@@ -926,11 +926,12 @@ export class World {
       const id = w.species;
       const tag = m.act === 'tag';
       if (tag && w.seals) return note('Finish sealing or walk away.');
+      const sameIdx = p.haul.findIndex((c) => c.species === id);
       if (!tag) {
         // A paid seal from an older journal can finish under its original terms.
         const reason = !(w.seals && w.jar) && requirement(h, p, id);
         if (reason) return note(reason);
-        if (p.haul.length >= capacity(h.tier)) return note('Pack full. Return to camp.');
+        if (sameIdx < 0 && p.haul.length >= capacity(h.tier)) return note('Pack full. Return to camp.');
       }
       if (w.contest && t >= w.contest.start) return note('Defend your claim first.');
       if (distance(p, w) > 7 || !clearLine(p, w, this.sky.sea)) return note('Get within 7 m with a clear path.');
@@ -981,15 +982,17 @@ export class World {
         return note('Seal ' + w.seals + '/' + total + ' · dodge the counter!');
       }
       b.joyUntil = t + 3;
-      p.haul.push({
+      const caughtEntry = {
         specimen: provenance(w, p, t),
         species: w.species,
         shiny: w.shiny,
         level: catchLevel(w, b),
         id: randomUUID(),
-      });
+      };
+      if (sameIdx >= 0) p.haul[sameIdx] = caughtEntry;
+      else p.haul.push(caughtEntry);
       this.retire(w);
-      return note('Caught ' + species[w.species].name + '! Get it back to camp.');
+      return note('Caught ' + species[w.species].name + (sameIdx >= 0 ? ' · Let earlier catch go!' : '!') + ' Get it back to camp.');
     }
     if (m.act === 'scan' && !(timers.scan > t)) {
       const ash = this.sky.volcanic > 0.34;

@@ -36,7 +36,12 @@ export const ACTIVE_MAX = 6;                    // never more than six bugs in t
 // Anything a barn gains with every stall full goes there (placeNewBug); the barn swaps bugs in and out (farm.js routes).
 export const FARM_NAME = 'GFR Farms';
 /** The line the mine and the circuit show after a jar holds. `farm`: the catch itself went to the farm. `bumped`: the name of the stall bug STEEZE sent there instead. */
-export function jarCatchLine(caught, { farm = false, bumped = null } = {}) {
+export function jarCatchLine(caught, { farm = false, bumped = null, replaced = null } = {}) {
+  if (replaced) {
+    return farm
+      ? `In the jar. ${caught} is off to ${FARM_NAME}, and ${replaced} was let go.`
+      : `In the jar. ${caught} takes a stall, and ${replaced} was let go.`;
+  }
   if (farm) return `In the jar. Every stall is taken, so ${caught} is off to ${FARM_NAME}.`;
   if (bumped) return `In the jar. ${caught} has a stall waiting. ${bumped} is off to ${FARM_NAME}.`;
   return `In the jar. ${caught} has a stall waiting.`;
@@ -505,8 +510,12 @@ export class Barn {
     return null;
   }
   /** True when a catch of this species would itself go to GFR Farms (no free stall, and STEEZE has nobody to bump). */
-  catchGoesToFarm(playerId, species) {
+  catchGoesToFarm(playerId, species, { replace = false } = {}) {
     if (this.room(playerId)) return false;
+    if (replace) {
+      const old = this.replaceCandidate(playerId, species);
+      if (old && !old.blocked && old.where !== 'farm') return false;
+    }
     return !(isSteeze(species) && this.steezeTarget(playerId));
   }
   /**
@@ -703,20 +712,129 @@ export class Barn {
     const caught = this.doc.wildCatches?.[id];
     return battleId === undefined ? !!caught : caught === battleId;
   }
+  /** Why an owned bug cannot be replaced right now, or null if it can be let go for a new catch. */
+  cannotReplaceWhy(playerId, pen) {
+    const name = givenName(pen.species, pen.name);
+    if (rarityOf(pen.species) === LEGENDARY) return 'A legendary cannot be let go. There is only the one.';
+    if (isSteeze(pen.species)) return STEEZE_STUCK;
+    if (isHeesheeHeld(pen)) return `${name} is with the Heeshee Mazode.`;
+    if (pen.taken) return `${name} is with the specialist.`;
+    if (pen.sick) return `${name} needs the Bug Center first.`;
+    const partner = this.doc.pens?.[playerId];
+    if (this.onExpedition?.(playerId) && partner && idOf(pen) === idOf(partner)) return `${name} is in Shaft 13 with you.`;
+    if (this.store.players?.[playerId]?.barnBouts?.open?.petBornAt === pen.bornAt) return `${name} has an open bout posted. Cancel it first.`;
+    return null;
+  }
+  /** The existing living bug of `species` to replace on a new catch, preferring replaceable farm > stall > partner, lowest evo/XP. */
+  replaceCandidate(playerId, species, base = null) {
+    const now = this.now();
+    const pens = base?.pens ?? this.doc.pens, bench = base?.bench ?? this.doc.bench, farm = base?.farm ?? this.doc.farm ?? {};
+    const entries = [];
+    const partner = pens?.[playerId];
+    if (partner?.species === species && partner.stage === 'creature' && now < this.deathAt(partner)) {
+      entries.push({ pen: partner, where: 'partner' });
+    }
+    for (const pen of bench?.[playerId] || []) {
+      if (pen?.species === species && pen.stage === 'creature' && now < this.deathAt(pen)) {
+        entries.push({ pen, where: 'stall' });
+      }
+    }
+    for (const pen of farm?.[playerId] || []) {
+      if (pen?.species === species && pen.stage === 'creature') {
+        entries.push({ pen, where: 'farm' });
+      }
+    }
+    if (!entries.length) return null;
+    const locOrder = { farm: 0, stall: 1, partner: 2 };
+    const ranked = entries.map((e) => ({ ...e, blocked: this.cannotReplaceWhy(playerId, e.pen) }))
+      .sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked)
+        || locOrder[a.where] - locOrder[b.where]
+        || (a.pen.evo || 0) - (b.pen.evo || 0)
+        || (a.pen.xp || 0) - (b.pen.xp || 0));
+    const pick = ranked[0];
+    return {
+      pen: pick.pen,
+      where: pick.where,
+      id: idOf(pick.pen),
+      name: givenName(pick.pen.species, pick.pen.name),
+      level: levelFor(pick.pen.xp, pick.pen.cap),
+      evo: pick.pen.evo || 0,
+      ...(pick.where === 'farm' ? { farm: true } : {}),
+      ...(pick.blocked ? { blocked: pick.blocked } : {}),
+    };
+  }
+  /** Remove `old` from `changes` in the same atomic write as placing its replacement, returning true if an open trade was voided. */
+  removeReplacedBug(playerId, old, changes, now = this.now()) {
+    if (old.where === 'partner') {
+      changes.pens = { ...(changes.pens ?? this.doc.pens) };
+      delete changes.pens[playerId];
+    } else if (old.where === 'stall') {
+      const all = changes.bench ?? this.doc.bench;
+      changes.bench = { ...all, [playerId]: (all[playerId] || []).filter((p) => idOf(p) !== old.id) };
+    } else if (old.where === 'farm') {
+      const all = changes.farm ?? this.doc.farm;
+      changes.farm = { ...all, [playerId]: (all[playerId] || []).filter((p) => idOf(p) !== old.id) };
+    }
+    if (!isValleySpecies(old.pen.species)) {
+      const stray = {
+        id: `stray:${playerId}:${old.pen.bornAt}`,
+        species: old.pen.species,
+        name: old.name,
+        level: old.level,
+        owner: this.store.players?.[playerId]?.name || 'Somebody',
+        at: now,
+        ...(old.pen.shiny ? { shiny: true } : {}),
+      };
+      changes.strays = [...(changes.strays ?? this.doc.strays ?? []), stray].slice(-STRAYS_KEPT);
+    }
+    const parties = changes.parties ?? this.doc.parties;
+    if (parties?.[playerId]?.includes(old.id)) {
+      changes.parties = { ...parties, [playerId]: parties[playerId].filter((id) => id !== old.id) };
+    }
+    const challenges = changes.challenges ?? this.doc.challenges;
+    if (challenges?.length) {
+      changes.challenges = challenges.filter((c) => !(
+        (c.from === playerId && (c.fromBug == null ? old.where === 'partner' : Number(c.fromBug) === old.id)) ||
+        (c.to === playerId && (c.toBug == null ? old.where === 'partner' : Number(c.toBug) === old.id))
+      ));
+    }
+    const playerChallenges = changes.playerChallenges ?? this.doc.playerChallenges;
+    if (playerChallenges?.length) {
+      changes.playerChallenges = playerChallenges.filter((c) => !(c.from === playerId && Array.isArray(c.bugs) && c.bugs.includes(old.id)));
+    }
+    let voidedTrade = false;
+    const trades = changes.trades ?? this.doc.trades;
+    if (trades?.length) {
+      changes.trades = trades.map((t) => {
+        if (t.status === 'open' && ((t.from === playerId && t.give?.some((b) => b.id === old.id)) || (t.to === playerId && t.want?.some((b) => b.id === old.id)))) {
+          voidedTrade = true;
+          return { ...t, status: 'void', closedAt: now, reason: 'A bug in it was let go.' };
+        }
+        return t;
+      });
+    }
+    return voidedTrade;
+  }
   /** A wild bug jarred in the mine takes a free stall at the level it was caught, at full health. */
-  adopt(playerId, { wildId, battleId, species, level, name = null, shiny = false }) { // `name`: a released stray keeps the one it had
+  adopt(playerId, { wildId, battleId, species, level, name = null, shiny = false, replace = false }) { // `name`: a released stray keeps the one it had
     if (!wildId || !battleId || this.wildCaught(wildId)) throw new GameError('There is nothing wild here.', 409);
+    const old = replace ? this.replaceCandidate(playerId, species) : null;
+    if (old?.blocked) throw new GameError(old.blocked, 409);
     const now = this.now();
     let at = now; while ([...this.bugs(playerId), ...this.farmBugs(playerId)].some((pen) => idOf(pen) === at || pen.bornAt === at)) at++; // its id, and the bornAt its fight receipts go by
     const changes = { names: { ...this.doc.names }, count: { ...this.doc.count }, wildCatches: { ...this.doc.wildCatches, [wildId]: battleId } };
+    let voidedTrade = false;
+    if (old) voidedTrade = this.removeReplacedBug(playerId, old, changes, now);
     if (name) changes.names[name.toLowerCase()] = playerId;
     const pen = { stage: 'creature', species, name: givenName(species, name || this.newName(playerId, BY_ID[species], changes)), eggAt: at, bornAt: at, caughtAt: now, fedAt: now, xp: xpFor(level), dayXpAt: now, cool: {}, combatVersion: 1,
       stats: Object.fromEntries(STATS.map((s) => [s, { v: 60, at: now }])), variety: varietyFor(at, species), ...(shiny && !isSteeze(species) ? { shiny: true } : {}) };
     pen.cap = capOf(pen);
     const placed = this.placement(playerId, pen, changes); // a free stall, GFR Farms when every stall is taken, or STEEZE bumping stall 4
-    this.lastPlacement = placed;
+    const replaced = old ? { id: old.id, name: old.name, level: old.level, evo: old.evo, where: old.where } : null;
+    this.lastPlacement = { ...placed, ...(replaced ? { replaced } : {}) };
     this.commitDoc(placed.changes); // ownership and removal from the mine survive a restart together
-    if (placed.bumped) this.expireBouts();
+    if (voidedTrade) { try { this.trades?.reconcile(); } catch { /* next settle returns held cash */ } }
+    if (placed.bumped || old) this.expireBouts();
     const kept = placed.where === 'farm' ? this.farmBugs(playerId).at(-1) : this.penOf(playerId, at);
     if (placed.where === 'farm' && this.saw(playerId, formsOf(kept))) this.save(); // the Bugdex: met it, though it never sees a stall
     return kept;
@@ -725,12 +843,18 @@ export class Barn {
   depositValley(playerId, run, haul) {
     const last = this.doc.valleyReceipts?.[playerId];
     if (last?.run === run) return last.text;
+    const uniqueHaul = [...haul.reduce((m, item) => m.set(item.species, item), new Map()).values()];
     const now = this.now(), dex = { ...this.doc.dex[playerId] };
-    let at = now, farm = 0;
+    let at = now, farm = 0, replaced = 0, voidedTrade = false;
     const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
     let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
-    for (const { species, shiny, level, specimen } of haul) {
+    for (const { species, shiny, level, specimen } of uniqueHaul) {
       if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
+      const old = this.replaceCandidate(playerId, species, changes);
+      if (old && !old.blocked) {
+        voidedTrade = this.removeReplacedBug(playerId, old, changes, now) || voidedTrade;
+        replaced++;
+      }
       while (used.has(at)) at++;
       const pen = { stage: 'creature', species, name: givenName(species, this.newName(playerId, BY_ID[species], changes)),
         caughtAt: now, valley: true, ...(specimen ? { specimen } : {}), eggAt: at, bornAt: at, fedAt: now, dayXpAt: now, cool: {}, combatVersion: 1,
@@ -742,9 +866,11 @@ export class Barn {
       dex[species] ||= now;
       at++;
     }
-    const text = (haul.length - farm) + ' to Barn · ' + farm + ' to GFR Farms · supplies banked';
+    const text = (uniqueHaul.length - farm) + ' to Barn · ' + farm + ' to GFR Farms' + (replaced ? ' · ' + replaced + ' replaced' : '') + ' · supplies banked';
     this.commitDoc({ ...changes, dex: { ...this.doc.dex, [playerId]: dex },
       valleyReceipts: { ...this.doc.valleyReceipts, [playerId]: { run, text } } });
+    if (voidedTrade) { try { this.trades?.reconcile(); } catch { /* next settle returns held cash */ } }
+    if (replaced) this.expireBouts();
     return text;
   }
   /** Another stall, paid for on the spot. */
@@ -1369,8 +1495,9 @@ export class Barn {
   }
   /** The one of this species the miner already keeps, in a stall or at the farm, furthest along first. Null if none. An egg does not count: nobody knows what is in it. */
   keeps(playerId, species) {
+    const now = this.now();
     const mine = [...this.bugs(playerId).map((pen) => ({ pen })), ...this.farmBugs(playerId).map((pen) => ({ pen, farm: true }))]
-      .filter(({ pen }) => pen?.species === species && pen.stage === 'creature')
+      .filter(({ pen, farm }) => pen?.species === species && pen.stage === 'creature' && (farm || now < this.deathAt(pen)))
       .map(({ pen, farm }) => ({ name: givenName(pen.species, pen.name), level: levelFor(pen.xp, pen.cap), evo: pen.evo || 0, ...(farm ? { farm: true } : {}) }));
     return mine.sort((x, y) => y.evo - x.evo || y.level - x.level)[0] || null;
   }
