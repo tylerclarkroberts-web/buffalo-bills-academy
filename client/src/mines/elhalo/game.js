@@ -1071,9 +1071,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else land();
   }
   function land() {
-    const w = L.WEAPONS[P.current]; lunge = null;
+    const w = L.WEAPONS[P.current], alreadyRaised = !!lunge;
+    lunge = null;
     pending.push(['m', 'w']); sfx(w.slam ? 'slam' : 'slash');
-    if (w.slam) { shake = Math.max(shake, 0.5); swing = 0; atk.kind = 'slam'; atk.dur = L.ATTACKS.slam.dur; atk.t = Math.max(atk.t, atk.dur * 0.42); }
+    if (w.slam) {
+      shake = Math.max(shake, 0.5); swing = 0;
+      // A lunge holds the raised pose. Standing swings need the full visible arc.
+      atk.t = alreadyRaised ? atk.dur * L.ATTACKS.slam.raised : 0;
+    }
     else shake = Math.max(shake, 0.1);
   }
 
@@ -1261,6 +1266,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       },
       onFire(on) {
         padOn = false; input.fire = on; if (on) tick(10);
+        // A short tap can begin and end between two frames.
+        if (on && L.WEAPONS[P.current]?.kind === 'melee') input.edges.add('swing');
         flash('fire', on);
       },
       onAds(on, rec) { // tap to latch the scope, tap again to drop it; a long press or a drag is a peek
@@ -1700,7 +1707,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (charging !== null && t - charging >= cw.charge) { charging = null; if (L.tryFire(P, t, reloadK)) shoot(); }
         if (firing && cs.mag === 0 && t > emptyT) { if (!L.startReload(P, t, reloadK)) sfx('empty'); emptyT = t + 0.4; }
       } else if (cw.kind === 'melee') {
-        if (firing && !input.fireHeld && !lunge) { if (L.tryFire(P, t, reloadK)) weaponSwing(); else if (cs.mag === 0 && t > emptyT) { sfx('empty'); emptyT = t + 0.3; } input.fireHeld = true; }
+        if ((firing || input.edges.has('swing')) && !input.fireHeld && !lunge) { if (L.tryFire(P, t, reloadK)) weaponSwing(); else if (cs.mag === 0 && t > emptyT) { sfx('empty'); emptyT = t + 0.3; } input.fireHeld = true; }
       } else if (firing && (cw.auto || auto || !input.fireHeld) && swing < 0 && burstQ === 0) {
         if (L.tryFire(P, t, reloadK)) { shoot(); if (cw.burst) { burstQ = Math.min(cw.burst - 1, cs.mag); burstT = t + cw.burstGap; } }
         else if (cs.mag === 0 && cs.reserve === 0 && !cw.mounted && t > emptyT) { sfx('empty'); emptyT = t + 0.3; }
@@ -2084,6 +2091,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       spr.rise.x + ap.rx + rl.pitch - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
       0.06 + ap.ry + rl.yaw + spr.twist.x - spr.swx.x * 2,
       spr.roll.x + spr.lean.x + ap.rz + rl.roll + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
+    // Lift the hammer into view at rest. The hands follow the same arc.
+    if (vmLast === 'martillo') {
+      g.rotation.x += .69;
+      g.rotation.y += .41;
+    }
     const parts = vm.parts[vmLast];
     if (parts) {
       const recBack = gf.firedId === vmLast ? Math.max(0, 1 - gf.since / 0.075) : 0;

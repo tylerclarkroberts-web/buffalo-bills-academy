@@ -206,6 +206,15 @@ test('close-up finishes stay in their parent draws with a bounded visible pose p
   disposeCast(cast);
 });
 
+test('the hammer end plates follow the downward arc and the glow stays in the head', () => {
+  const { head, core } = makeViewModels().parts.martillo;
+  // The two end plates lie on the sculpt's local X axis. The handle runs along -Z.
+  const axis = new Vector3(1, 0, 0).applyQuaternion(head.quaternion);
+  assert.ok(Math.abs(axis.y) > .999);
+  assert.equal(core.parent, head);
+  assert.equal(core.position.length(), 0);
+});
+
 test('sandstone follows the same cover radius and top at both levels of detail', () => {
   const random = rng(1987);
   const rocks = MAP.circles.filter(c => c.k === 'rock');

@@ -557,7 +557,7 @@ export function makeViewModels({ display = false } = {}) {
   inlay(G, painted);
   const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.16, -0.16, -0.4, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
-    cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.197, -0.3, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
+    cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.44, -0.27, -0.41, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
 
   const out = { shield, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
@@ -690,7 +690,9 @@ export function makeViewModels({ display = false } = {}) {
   ], [0.03, 0.03, -0.18]));
   addPart('cohetes', 'handle', meshPart([B(0.16, 0.035, 0.055, 0, 0, 0, steel), B(0.045, 0.05, 0.045, 0, 0.03, 0, [1, 0.65, 0.1])], [0.03, 0.145, -0.06]));
 
-  const mHead = groupPart([0, -0.05, -0.6]);
+  // The slam sweeps through the YZ plane. Turn the two end plates into
+  // that arc, with the mask on the left cheek and its horns along the haft.
+  const mHead = groupPart([0, -0.05, -0.6], [-Math.PI / 2, -Math.PI / 2, 0]);
   mHead.add(new THREE.Mesh(mergeGeometries([
     B(0.38, 0.24, 0.24, 0, 0, 0, [.18,.09,.28]),
     B(0.4, 0.06, 0.26, 0, 0.115, 0, dark),
@@ -712,9 +714,8 @@ export function makeViewModels({ display = false } = {}) {
   ]), m));
   addPart('martillo', 'head', mHead);
   const mCore = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.255, 14).rotateZ(Math.PI / 2), glowMat(0xa65eff));
-  mCore.position.set(0, -0.05, -0.6);
-  mCore.userData = { home: { x: 0, y: -0.05, z: -0.6, rx: 0, ry: 0, rz: 0 } };
-  addPart('martillo', 'core', mCore);
+  mHead.add(mCore);
+  out.parts.martillo.core = mCore;
 
   const tBarrel = groupPart([0, 0.02, -0.5]);
   const tBars = [cyl(0.046, 0.046, 0.06, 12, 0, 0, -0.26, dark), cyl(0.046, 0.046, 0.05, 12, 0, 0, 0.1, dark), ring(0.048, 0.008, 0, 0, -0.1, gold)];
