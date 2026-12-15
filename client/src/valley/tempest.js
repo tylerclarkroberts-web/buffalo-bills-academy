@@ -201,7 +201,7 @@ export function tempest(scene) {
     const angle = ((sky.day ?? 0.5) - 0.25) * tau;
     clouds.sun.value.set(Math.cos(angle) * 0.65 + 0.28, 0.135 + Math.abs(Math.sin(angle)) * 0.107, -1).normalize();
     // Cross the sun during the warning and uncover it as the storm withdraws.
-    clouds.eclipse.value = sky.weather === 'storm' || sky.warning === 'storm';
+    clouds.eclipse.value = sky.event === 'Eclipse flood' || sky.floodWarning;
     const direction = sky.day < 0.5 ? -1 : 1;
     clouds.transit.value = reduced ? 0 : direction * 0.12 * Math.max(0, 1 - gale / 0.7);
     clouds.weight.value = Math.min(1, gale * 1.6);
@@ -212,7 +212,8 @@ export function tempest(scene) {
       bolts.material.uniforms.flash.value = sky.flash;
     }
     drops.clock.value = time;
-    drops.weight.value = gale;
-    rain.geometry.setDrawRange(0, rain.geometry.attributes.position.count / (low ? 2 : 1));
+    const drizzle = sky.weather === 'drizzle';
+    drops.weight.value = drizzle ? gale * 1.8 : gale;
+    rain.geometry.setDrawRange(0, rain.geometry.attributes.position.count / (low ? 2 : 1) / (drizzle ? 4 : 1));
   };
 }

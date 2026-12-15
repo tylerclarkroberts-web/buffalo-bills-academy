@@ -1,3 +1,4 @@
+import { weatherName } from './weatherCues.js';
 import { hauntAt } from '../../../server/valley/haunts.js';
 import { lampSeconds } from '../../../server/valley/nightShift.js';
 import React, { useEffect, useRef, useState } from 'react';
@@ -79,14 +80,15 @@ const walkKeys = [
   'KeyV',
 ];
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-function skyLabel(s) {
-  if (s.warning) {
-    const name = { storm: 'Flood', rain: 'Monsoon', ash: 'Eruption' }[s.warning];
-    return name + ' in ' + Math.ceil(300 - (s.time % 300)) + 's';
-  }
-  if (s.weather === 'storm') return s.low ? 'Eclipse · Great ebb' : 'Eclipse · Flood';
-  const name = s.weather === 'rain' ? 'Monsoon' : s.event || (s.night ? 'Night' : 'Day') + ' · ' + s.weather;
-  return name + ' · ' + (s.low ? 'low' : 'high') + ' tide';
+function skyLabel(s, me) {
+  const area = region(me.x, me.z);
+  const coastal = area === 2 || area === 6;
+  if (!s.safe && coastal && s.floodWarning) return 'Flood in ' + Math.ceil(300 - s.time % 300) + 's';
+  if (s.warning) return weatherName(s.warning, area) + ' in ' + s.changeIn + 's';
+  const tide = !s.safe && coastal && s.event === 'Eclipse flood'
+    ? s.low ? 'Great ebb' : 'Flood'
+    : s.low ? 'low tide' : 'high tide';
+  return (s.night ? 'Night' : 'Day') + ' · ' + weatherName(s.weather, area) + ' · ' + tide;
 }
 
 const bearing = (me, other) =>
@@ -1069,7 +1071,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </button>
               <div>
                 <strong>{here}</strong>
-                <small className={s.warning ? 'ev-warning' : undefined}>{skyLabel(s)}</small>
+                <small className={s.warning || (!s.safe && s.floodWarning && [2, 6].includes(region(me.x, me.z))) ? 'ev-warning' : undefined}>{skyLabel(s, me)}</small>
                 <button
                   data-act={s.safe ? "camp" : "home"}
                   aria-label={s.safe ? 'Open camp' : 'Face camp'}

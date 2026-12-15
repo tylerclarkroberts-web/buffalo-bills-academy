@@ -192,7 +192,7 @@ test('walking lets the noise die down. A missed trail roll stays spent until a n
 });
 
 test('night, extra jars and acid each raise the risk of drawing a patrol. Empty runners are exempt', (t) => {
-  let roll = 0.55;
+  let roll = 0.11;
   t.mock.method(Math, 'random', () => roll);
   function risk(jars, acid = false, night = false) {
     const visits = new DinosaurVisits(),
@@ -205,9 +205,16 @@ test('night, extra jars and acid each raise the risk of drawing a patrol. Empty 
   assert.equal(risk(1), 0);
   assert.equal(risk(1, false, true), 1);
   assert.equal(risk(2), 1);
-  roll = 0.7;
+  roll = 0.14;
   assert.equal(risk(2), 0);
   assert.equal(risk(0, true), 1);
+  // The same roll misses in the jungle but attracts a pack in Glasswood.
+  roll = 0.25;
+  assert.equal(risk(1), 0);
+  const visits = new DinosaurVisits();
+  const p = { ...runner(), ...crossings[5], heading: Math.PI };
+  visits.trail(p, [p], 3, 3, 0, false);
+  assert.equal(visits.visits.size, 1);
   roll = 0;
   assert.equal(risk(0, false, true), 0);
 });

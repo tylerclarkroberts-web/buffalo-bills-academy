@@ -127,7 +127,7 @@ function drifting(scene, fog, count, haze) {
     const dusk = clamp((Math.abs((s.day ?? 0.5) - 0.5) - 0.22) * 16);
     const dawn = clamp(1 - Math.abs((s.day ?? 0.5) - 0.25) * 12);
     const weight = fog
-      ? max(dawn, s.weather === 'mist' ? 0.8 : 0)
+      ? max(dawn, .8 * (s.fog ?? Number(s.weather === 'mist')))
       : dusk * (1 - (s.gale || 0)) * (1 - (s.volcanic || 0));
     mesh.visible = weight > 0.02;
     if (!mesh.visible) return;

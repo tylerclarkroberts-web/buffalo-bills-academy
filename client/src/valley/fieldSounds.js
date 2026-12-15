@@ -53,7 +53,7 @@ export function forestSound(bank) {
     },
     update(ac, channel, s, busy, quiet) {
       if (!bank.ready) return false;
-      const wet = s.weather === 'rain' || s.weather === 'storm';
+      const wet = s.weather === 'drizzle' || s.weather === 'rain' || s.weather === 'storm';
       const name = wet ? 'rain' : s.night ? 'swamp' : 'canopy';
       const now = ac.currentTime;
       if (bed?.name !== name) {
@@ -62,7 +62,7 @@ export function forestSound(bank) {
         level.connect(channel);
         bed = { name, level, next: now };
       }
-      const volume = wet ? (s.weather === 'storm' ? 0.32 : 0.2) : s.night ? 0.135 : 0.12;
+      const volume = wet ? (s.weather === 'storm' ? 0.32 : s.weather === 'drizzle' ? 0.075 : 0.2) : s.night ? 0.135 : 0.12;
       const target = quiet && !wet ? 0 : volume * (busy ? 0.46 : 1);
       if (bed.volume !== target) {
         if (bed.volume == null) bed.level.gain.value = target;

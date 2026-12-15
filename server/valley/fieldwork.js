@@ -31,23 +31,18 @@ export const anchors = [
 
 export function surveySite(area) {
   const [x, z] = anchors[area];
-  const scale = area < 4 ? 1.75 : 1.2;
+  const scale = area < 4 ? 1.75 : 1.1;
   return { x: x * scale, z: z * scale };
 }
 
-// The outer habitats wrap around the old valley on two sides. Choose a
-// continuous strip at random, rather than stacking all new life in the corners.
+// Sample either side of a winding divide, then check the actual survey
+// district. A point in the right compass direction alone isn't sufficient.
 export function spots(area, rng, min = 78) {
   for (let i = 0; i < 36; i++) {
-    const draw = () => min + rng() * ((area < 4 ? 416 : 670) - min);
-    let x = draw(),
-      z = draw();
-    if (area >= 4) {
-      if (rng() < 0.5) x = 480 + rng() * 190;
-      else z = 480 + rng() * 190;
-    }
-    x *= area % 2 ? 1 : -1;
-    z *= area % 4 < 2 ? 1 : -1;
+    const extent = area < 4 ? 520 : 670;
+    const x = (rng() * (extent + 70) - 70) * (area % 2 ? 1 : -1);
+    const z = (rng() * (extent + 165) - 165) * (area % 4 < 2 ? 1 : -1);
+    if (Math.hypot(x, z) < min || region(x, z) !== area) continue;
     if (!nearDen(x, z) && !blocked(x, z) && !inCamp({ x, z }) && lavaDistance(x, z) > 2) return { x, z };
   }
   return { x: anchors[area][0], z: anchors[area][1] };

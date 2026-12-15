@@ -1,5 +1,19 @@
 import { randomStream } from '../../../server/valley/land.js';
 
+const names = { clear: 'Clear', drizzle: 'Light rain', rain: 'Rain', storm: 'Thunderstorm', mist: 'Mist', ash: 'Ashfall', rift: 'Time fracture' };
+
+export function weatherName(kind, area) {
+  if (kind === 'mist' && area === 0) return 'Marsh fog';
+  if (area === 2 || area === 6) {
+    if (kind === 'mist') return 'Sea fog';
+    if (kind === 'storm') return 'Coastal squall';
+  }
+  if (kind === 'rain' && area === 4) return 'Monsoon';
+  return names[kind] || kind;
+}
+
+export const weatherWait = (seconds) => seconds < 60 ? seconds + 's' : Math.ceil(seconds / 60) + ' min';
+
 // Keep the main bolt and the two smaller forks on the same bearings for
 // everyone in the valley. The thunder follows the brightest of the three.
 export function stormCell(seed) {

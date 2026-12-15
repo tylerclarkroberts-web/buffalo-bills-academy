@@ -1,4 +1,4 @@
-import { randomStream, regions, region, distance, LIMIT, plots } from './land.js';
+import { randomStream, regions, region, distance, LIMIT, plots, rimDistance } from './land.js';
 import { fieldReward } from './traces.js';
 import { species, materials, completed, undergrowth } from './catalog.js';
 
@@ -210,7 +210,7 @@ export function campAction(h, p, m, t, note) {
   switch (m.act) {
     case 'waypoint':
       if (m.clear === true) h.waypoint = null;
-      else if (validPoint(m)) {
+      else if (validPoint(m) && rimDistance(Math.round(m.x), Math.round(m.z)) >= 0) {
         h.waypoint = { x: Math.round(m.x), z: Math.round(m.z), label: 'My marker' };
         h.followCase = false;
       } else return false;

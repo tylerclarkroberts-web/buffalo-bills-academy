@@ -145,41 +145,92 @@ export const powers = {
   amber: ['Seal', 'Extend an opening.'],
   stone: ['Fortify', 'Block the counterattack.'],
 };
-const cycle = ['clear', 'rain', 'mist', 'clear', 'storm', 'rift', 'ash', 'mist'];
-const events = ['', 'Migration', '', '', 'Eclipse flood', 'Time fracture', 'Ashfall', ''];
+// Five-minute fronts ride the shared 40-minute day. The gorge takes the
+// prevailing weather. Marshes hold fog, the flats catch coastal squalls,
+// and the ridge gets the heavier fallout. Keep a daily window for every hunt.
+const prevailing = ['clear', 'rain', 'mist', 'clear', 'storm', 'rift', 'ash', 'mist'];
+const climates = [
+  ['mist',  'rain',  'mist',  'clear', 'rain',  'clear', 'mist',  'mist'],  // Boot Marsh
+  ['clear', 'rain',  'mist',  'clear', 'rain',  'clear', 'clear', 'mist'],  // Amberwood
+  ['mist',  'rain',  'clear', 'clear', 'storm', 'mist',  'rain',  'clear'], // Dead Sea
+  prevailing,
+  ['rain',  'rain',  'storm', 'clear', 'storm', 'rift',  'mist',  'mist'],  // Fern Hollow
+  ['storm', 'rain',  'mist',  'clear', 'storm', 'rift',  'clear', 'mist'],  // Glasswood
+  ['storm', 'rain',  'mist',  'clear', 'storm', 'rift',  'mist',  'storm'], // Salt Flats
+  ['ash',   'clear', 'storm', 'clear', 'storm', 'rift',  'ash',   'ash'],   // Cinder Ridge
+];
+const shelteredFront = { rain: 'drizzle', storm: 'rain', ash: 'clear', rift: 'mist' };
+const variable = [0, 2, 7];
+
+function weatherFor(turn, area, sheltered) {
+  const day = Math.floor(turn / 8);
+  let i = (turn % 8 + 8) % 8;
+  if (area === 'camp') return i === 1 + (day & 1) ? 'drizzle' : 'clear';
+  // Rotate the overnight and dawn fronts without moving the eclipse,
+  // migration or fracture. Rejoining never rerolls a region's weather.
+  const k = variable.indexOf(i);
+  if (k >= 0 && area != null && area !== 3) {
+    const shift = (day * (1 + area % 2) % 3 + 3) % 3;
+    i = variable[(k + shift) % 3];
+  }
+  const weather = (climates[area] || prevailing)[i];
+  return sheltered ? shelteredFront[weather] || weather : weather;
+}
+
 const smooth = (x) => {
   const f = Math.min(1, Math.max(0, x));
   return f * f * (3 - 2 * f);
 };
 
-// A whole valley day lasts 40 minutes. All weather, including the timing
-// of individual lightning forks, is reconstructible on a late join.
-export function conditions(seconds) {
+// The tide, light, migration and eclipse are valley-wide. Rain, ash,
+// lightning and warnings belong to the front at the observer's location.
+export function conditions(seconds, area, sheltered = false) {
   const local = seconds % 2400;
   const day = local / 2400;
   const i = Math.floor(local / 300);
+  const turn = Math.floor(seconds / 300);
   const elapsed = local % 300;
-  const front = (start) => smooth((local - start + 42) / 65) * smooth((start + 310 - local) / 44);
-  const gale = 0.64 * front(300) + front(1200);
-  const volcanic = front(1800);
-  const storm = i === 4;
-  const surge = storm ? smooth((elapsed - 12) / 65) * smooth((150 - elapsed) / 45) : 0;
+  const weather = weatherFor(turn, area, sheltered);
+  const before = weatherFor(turn - 1, area, sheltered);
+  const after = weatherFor(turn + 1, area, sheltered);
+  let turns = 1, next = after;
+  while (next === weather && turns < 16) {
+    turns++;
+    next = weatherFor(turn + turns, area, sheltered);
+  }
+  // Start building the incoming front during the warning and let the
+  // outgoing one taper off. Consecutive wet turns stay wet.
+  const fadeIn = smooth((elapsed + 42) / 65);
+  const fadeOut = smooth((310 - elapsed) / 44);
+  function strength(kind) {
+    if (weather === kind) return (before === kind ? 1 : fadeIn) * (after === kind ? 1 : fadeOut);
+    if (before === kind && elapsed < 10) return smooth((10 - elapsed) / 44);
+    return after === kind ? smooth((elapsed - 258) / 65) : 0;
+  }
+  const gale = Math.max(0.16 * strength('drizzle'), 0.64 * strength('rain'), strength('storm'));
+  const volcanic = strength('ash');
+  const eclipse = i === 4;
+  const surge = eclipse ? smooth((elapsed - 12) / 65) * smooth((150 - elapsed) / 45) : 0;
   // A storm surge interrupts the ebb. The following drawdown leaves a
   // short, unusually wide shelf exposed before the regular tide returns.
-  const low = storm ? elapsed >= 150 : i % 2 === 0;
-  const sea = storm
+  const low = eclipse ? elapsed >= 150 : i % 2 === 0;
+  const sea = eclipse
     ? surge * 1.04 - 0.98 * Math.sin((Math.PI * Math.max(0, elapsed - 150)) / 150) ** 2
     : (low ? -0.62 : i === 1 ? 0.74 : 0.56) * Math.sin((Math.PI * elapsed) / 300) ** 2;
-  const interval = storm ? 12 : i === 6 ? 18 : 30;
+  const interval = weather === 'storm' ? 12 : weather === 'ash' ? 18 : 30;
   const bolt = Math.floor(elapsed / interval);
   const strike = bolt * interval + 2 + ((bolt * 37 + i) % (interval - 4));
   const age = elapsed - strike;
-  const thunder = (storm || i === 1 || i === 6) && age >= 0 && age < 1.3 ? Math.floor(seconds - elapsed) + strike : 0;
+  const charged = weather === 'storm' || weather === 'rain' || weather === 'ash';
+  const thunder = charged && age >= 0 && age < 1.3 ? turn * 300 + strike : 0;
   return {
+    time: seconds,
     day,
-    event: events[i],
-    weather: cycle[i],
-    next: cycle[(i + 1) % cycle.length],
+    event: i === 1 ? 'Migration' : eclipse ? 'Eclipse flood' : weather === 'rift' ? 'Time fracture' : weather === 'ash' ? 'Ashfall' : '',
+    weather,
+    shelter: area === 'camp' ? 'Meadow' : sheltered ? 'Jungle' : undefined,
+    next,
+    changeIn: Math.ceil(turns * 300 - elapsed),
     low,
     night: day < 0.22 || day > 0.78,
     gale,
@@ -188,30 +239,35 @@ export function conditions(seconds) {
     sea,
     thunder,
     flash: thunder ? (1 - age / 1.3) ** 2 : 0,
-    warning: elapsed >= 255 && ['rain', 'storm', 'ash'].includes(cycle[i + 1]) ? cycle[i + 1] : '',
+    floodWarning: i === 3 && elapsed >= 255,
+    warning: elapsed >= 255 && weather !== after && ['rain', 'storm', 'ash'].includes(after) ? after : '',
   };
 }
 export function available(id, c) {
+  // The journal can be open at camp while the quarry is several valleys
+  // away. Its emergence window always follows its native district.
+  const weather = c.time == null ? c.weather : weatherFor(Math.floor(c.time / 300), species[id]?.area);
   switch (species[id]?.condition) {
     case 'Daylight':
       return !c.night;
     case 'After dark':
       return c.night;
     case 'Rain or mist':
-      return ['mist', 'rain', 'storm'].includes(c.weather);
+      return ['mist', 'rain', 'storm'].includes(weather);
     case 'Low tide':
       return c.low;
     case 'High tide':
       return !c.low;
     case 'Time fracture':
-      return c.weather === 'rift';
+      return weather === 'rift';
     case 'Eclipse':
+      return c.time == null ? weather === 'storm' : c.event === 'Eclipse flood';
     case 'Storm':
-      return c.weather === 'storm';
+      return weather === 'storm';
     case 'Clear skies':
-      return c.weather === 'clear';
+      return weather === 'clear';
     case 'Mist':
-      return c.weather === 'mist';
+      return weather === 'mist';
     default:
       return true;
   }

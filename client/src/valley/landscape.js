@@ -1,7 +1,7 @@
 // Briar Isle's atmospheric sky, instanced foliage and faceted ground, rebuilt in
 // world-space cells. Only the neighbourhood around a miner is generated.
 import * as T from 'three';
-import { height, region, CORE_LIMIT, LIMIT, TERRAIN_STEP, randomStream, trees, rocks, plots } from '../../../server/valley/land.js';
+import { height, region, habitat, divides, LIMIT, TERRAIN_STEP, randomStream, trees, rocks, plots } from '../../../server/valley/land.js';
 import { den, inDen } from '../../../server/valley/den.js';
 import { rootedRocks } from '../../../server/valley/haunts.js';
 import { Facets } from './facets.js';
@@ -33,7 +33,9 @@ function campRoad(x, z) {
   return min(abs(hypot(x, z) - 19), u, v,
     hypot(u - 16, max(0, v - 35)), hypot(v - 16, max(0, u - 46)));
 }
-const plotGround = (x, z) => plots.some(p => abs(x - p.x) <= 14 && abs(z - p.z) <= 14);
+// Only the tent pads are worn bare. Short grass can grow right up to the
+// marker posts, and furniture still uses the whole level site.
+const tentPad = (x, z) => plots.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < 14);
 
 function atmosphere(scene, water) {
   const sun = new T.DirectionalLight(0xffe6b5, 2.14);
@@ -96,12 +98,12 @@ function atmosphere(scene, water) {
     const dusk = max(0, 1 - abs(sin(angle)) * 3.1);
     const { gale = 0, volcanic = 0 } = forecast;
     const flash = reduced || weather === 'ash' ? 0 : forecast.flash || 0;
-    const mist = weather === 'mist';
+    const mist = forecast.fog;
     haze.update(low, mist);
     const skyData = sky.material.uniforms;
     skyData.skyTop.value.setHex(0x030a1a).lerp(tint.setHex(0x184965), lit);
     skyData.dusk.value = dusk;
-    skyData.cover.value = min(1, .09 + .72*gale + .47*volcanic + (mist ? .4 : 0));
+    skyData.cover.value = min(1, .09 + .72*gale + .47*volcanic + .4 * mist);
     const rift = weather === 'rift';
     const age = rift && !reduced ? (forecast.time ?? 120) % 300 : 120;
     skyData.fracture.value = rift ? min(1, age / 4, (300 - age) / 7) : 0;
@@ -114,10 +116,11 @@ function atmosphere(scene, water) {
       skyData.skyTop.value.lerp(tint.setHex(0x362553), .76 * strength);
       skyData.horizon.value.lerp(tint.setHex(0x758b9c), strength * (.22 + .39 * skyData.toll.value));
     }
-    const fringe = min(1, max(0, (max(abs(x),abs(z)) - CORE_LIMIT + 24) / 84));
-    if (fringe) {
+    const { outer, east, north } = habitat(x, z);
+    if (outer) {
       const haze = [0x7bc191, 0xb1a2ed, 0xffecc5, 0xe59065][region(x, z) % 4];
-      skyData.horizon.value.lerp(tint.setHex(haze), (.055 + .37 * lit) * fringe * min(1,abs(x)/55,abs(z)/55));
+      const blend = 2 * min(abs(east - .5), abs(north - .5));
+      skyData.horizon.value.lerp(tint.setHex(haze), (.055 + .37 * lit) * outer * blend);
     }
     skyData.skyTop.value.lerp(tint.setHex(0x101929), gale).lerp(tint.setHex(0x34202b), volcanic);
     skyData.horizon.value.lerp(tint.setHex(0x3f5768), gale * (.57 + .43*lit)).lerp(tint.setHex(0xe77c44), volcanic * .73);
@@ -128,7 +131,9 @@ function atmosphere(scene, water) {
     skyData.sun.value.set(cos(angle) * 1.25 + 0.38, 0.145 + abs(sin(angle)) * 0.88, -0.85)
       .normalize().lerp(skyData.moon.value, 1 - lit).normalize();
     scene.fog.color.copy(skyData.horizon.value);
-    scene.fog.density = (mist ? .0176 : .0084 + .0057 * gale + .004 * volcanic + .0027 * (1-lit)) * (low ? 1.19 : 1);
+    // A light shower lets the sun through. Dense fog, squalls and falling
+    // ash hide the far bank while keeping nearby threats readable.
+    scene.fog.density = (.0084 + .012 * mist + .012 * gale * gale + .011 * volcanic + .0027 * (1-lit)) * (low ? 1.19 : 1);
     // A small shadow camera travels with the miner. Snap to the texel
     // grid to keep rock edges steady when the camera moves.
     const ultra = water.quality.value >= 3;
@@ -167,7 +172,7 @@ function atmosphere(scene, water) {
     ridge.position.set(x * 0.95, 0, z * 0.95);
     ridge.material.color.copy(scene.fog.color).lerp(tint.setHex(0xffffff), lit * 0.66);
     ridge.material.color.lerp(tint.setHex(0x3b4961), gale).lerp(tint.setHex(0xab6351), volcanic);
-    rim(x, z, lit, gale, volcanic, mist);
+    rim(x, z, lit, gale, volcanic, mist > .5);
   }
   return { illuminate, haze, skyUniforms: sky.material.uniforms };
 }
@@ -320,43 +325,41 @@ for (const plants of [trees, rocks]) for (const p of plants) {
 
 // Shared edge samples are identical between cells, including at the shallows.
 function groundCell(cx, cz) {
-  const g = new T.BufferGeometry(), positions = [], normals = [], colors = [], indices = [];
+  const g = new T.BufferGeometry(), positions = [], normals = [], colors = [], biomes = [], indices = [];
   const count = CELL / step + 1, tint = new T.Color(), mix = new T.Color(), outer = new T.Color();
   for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
     const x = cx * CELL + i * step, z = cz * CELL + j * step, y = height(x, z);
-    const d = hypot(x, z), area = region(x, z);
+    const d = hypot(x, z);
     const noise = sin(x * 0.54 + z * 0.16) * cos(z * 0.42) + sin(x * 0.13 - z * 0.29);
     // Soft ecotones hide the edges between biomes. Moisture gathers in
     // low hollows and red scree gives way to streaks of basalt up high.
-    const north = min(1,max(0,.5 - z/39 + noise*.083)), east = min(1,max(0,.5 + x/43 + noise*.08));
+    const { north, east, outer: fringe, meadow, jungle } = habitat(x, z);
+    const quadrant = (east > .5 ? 1 : 0) + (north > .5 ? 2 : 0);
+    const iron = north * east * (1 - jungle);
+    biomes.push(east, north, fringe, jungle);
     tint.setHex(0x5a7438).lerp(mix.setHex(0x346459), north);
     tint.lerp(mix.setHex(0xaf8839), east * (1 - north));
     tint.lerp(mix.setHex(0x934930), east * north);
     const patch = sin(x*.15 + cos(z*.17)) * cos(z*.15) + .58*sin(x*.28 + z*.086);
-    tint.lerp(mix.setHex(area === 3 ? 0xed7439 : 0x48612c), max(0,patch)*.21);
-    if (y > 8) tint.lerp(mix.setHex(area === 3 ? 0x553e4d : 0x726543), min(.88, (y - 8) * .045));
-    if (y < 1.12) tint.lerp(mix.setHex(area === 3 ? 0xd78047 : 0xf4d998), 1 - max(0, y / 1.12));
-    if (y < -.1) tint.lerp(mix.setHex(area === 3 ? 0x256f69 : 0x297980), min(1, .06-y*(area === 3 ? 1.3 : .88)));
-    const fringe = min(1, max(0, .5 + (max(abs(x),abs(z)) - CORE_LIMIT) / 54 + noise*.05));
+    tint.lerp(mix.setHex(0x48612c).lerp(outer.setHex(0xed7439), iron), max(0,patch)*.21);
+    if (y > 8) tint.lerp(mix.setHex(0x726543).lerp(outer.setHex(0x553e4d), iron), min(.88, (y - 8) * .045));
     if (fringe > 0) {
       outer.setHex(0x246343).lerp(mix.setHex(0xe3ceb6), north);
       outer.lerp(mix.setHex(0x66639a), east * (1 - north));
       outer.lerp(mix.setHex(0x453844), east * north);
-      const quadrant = area % 4;
       const streak = max(0,patch) * .34;
       outer.lerp(mix.setHex([0x94af3d, 0x3898ac, 0xf6f9de, 0x952f25][quadrant]), streak);
       if (quadrant === 3) outer.lerp(mix.setHex(0x292634), min(.79,max(0,y-27)*.038));
-      if (y < 1.25) outer.lerp(mix.setHex(quadrant === 2 ? 0xfff2ce : 0xdaa674), 1 - max(0, y / 1.25));
-      if (y < -.1) outer.lerp(mix.setHex(quadrant === 2 ? 0x398ba9 : 0x297980), min(1,.06-y*.88));
-      const trail = min(1, max(0, (4.6 + noise*.51 - abs(abs(x)-abs(z))) * .36));
-      if (trail) outer.lerp(mix.setHex([0xb48b50, 0xa395b3, 0xffebbc, 0xab6042][quadrant]), .56 * trail);
       tint.lerp(outer, fringe);
     }
+    tint.lerp(mix.setHex(0x225336).lerp(outer.setHex(0x54843e), .48 + patch * .25), jungle);
+    tint.lerp(mix.setHex(0x77a64c).lerp(outer.setHex(0xb9bd5a), .39 + patch * .24), meadow);
+    if (y < 1.12) tint.lerp(mix.setHex(0xf4d998).lerp(outer.setHex(0xd78047), iron), 1 - max(0, y / 1.12));
+    if (y < -.1) tint.lerp(mix.setHex(0x297980), min(1, .06-y*.88));
     if (d < 96) {
-      tint.lerp(mix.setHex(0x728446), min(1, (96 - d) * 0.047));
-      if (plotGround(x, z)) tint.lerp(mix.setHex(0xbe9657), 0.49 + noise * 0.19);
-      const path = max(0, min(1, (3 + noise * 0.48 - campRoad(x, z)) / 1.9, (92 - d) / 17));
-      tint.lerp(mix.setHex(0xb48d5c), max(path, min(1, max(0, (12.1 - d) * 0.43))));
+      if (tentPad(x, z)) tint.lerp(mix.setHex(0xbe9657), .31 + noise * .12);
+      const path = max(0, min(1, (2.5 + noise * .56 - campRoad(x, z)) / 1.7, (92 - d) / 17));
+      tint.lerp(mix.setHex(0xb48d5c), max(path, min(1, max(0, (8 - d) * .39))));
     }
     const shade = max(abs(x),abs(z)) > LIMIT ? 1 : undergrowth[((z+LIMIT) * shadowStride + x+LIMIT)/step];
     tint.multiplyScalar((1 + noise * .135) * shade);
@@ -379,6 +382,7 @@ function groundCell(cx, cz) {
   }
   g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  g.setAttribute('biome', new T.Float32BufferAttribute(biomes, 4));
   if (g.userData.wet) {
     // Same world-space distance on both sides of each 48 m tile seam.
     const froth = new Float32Array(positions.length / 3);
@@ -417,7 +421,7 @@ function weatherFX(scene) {
   particles.frustumCulled = false;
   scene.add(particles);
   return (x, z, time, kind, reduced, volcanic) => {
-    const raining = kind === 'rain' || kind === 'storm';
+    const raining = kind === 'drizzle' || kind === 'rain' || kind === 'storm';
     particles.visible = !reduced && !raining;
     if (!particles.visible) return;
     const area = region(x,z), spores = area === 4, ash = area === 7 || volcanic > .12;
@@ -649,10 +653,10 @@ function landmarks(scene, water) {
   for (const m of details) m.castShadow = m.receiveShadow = true;
   scene.add(...details);
   return (x, z) => {
-    const extent = max(abs(x),abs(z));
+    const { east, south, rim } = divides(x, z);
     details.forEach((m, i) => {
-      m.visible = (i % 2 ? x > -150 : x < 150) && (i % 4 < 2 ? z > -150 : z < 150)
-        && (i < 4 ? extent < CORE_LIMIT + 150 : extent > CORE_LIMIT - 150);
+      m.visible = (i % 2 ? east > -230 : east < 230) && (i % 4 < 2 ? south > -265 : south < 265)
+        && (i < 4 ? rim < 230 : rim > -230);
     });
   };
 }
@@ -759,19 +763,29 @@ function scatter(a, b) {
     const px = 12 * (a + rng()), pz = 12 * (b + rng()), n = rng(), size = 0.54 + rng() * 0.8;
 
     const radius = hypot(px, pz);
-    if (radius < 72 && (plotGround(px, pz) || campRoad(px, pz) < 2.4 || radius < 10.9 ||
+    if (radius < 72 && (tentPad(px, pz) || campRoad(px, pz) < 1.72 || radius < 6.4 ||
+      (abs(px + 7) < 3.2 && abs(pz + 3) < 3.3) ||
       (abs(abs(px) - 12) < 3.8 && abs(pz - 11) < 3.6))) continue;
     if (inDen(px, pz) || lavaDistance(px, pz) < 1.5 || trampled(px, pz)) continue;
     const h = height(px, pz), area = region(px, pz);
     const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
-    const camp = radius < 75;
+    const { meadow, jungle } = habitat(px, pz);
+    const camp = meadow > .5;
     if (h < 0) {
       if ((area === 2 || area === 6) && h > -.89 && n < .09) add('coral', px, h, pz, size, px);
       if ((area < 2 || area === 4) && h > -.73 && patch > .4 && n < .27) add('lily', px, h, pz, size, px);
       if (area < 2 && h > -.41 && patch < -.15 && n < .37) add('horsetail', px, h, pz, size, px);
       continue;
     }
-    if (area === 4) {
+    if (camp) {
+      if (n < .18 && patch > .16) add('flower', px, h-.043, pz, size, px, patch > .73 ? 0xffcc57 : 0xfff6dd);
+      else if (patch > -.94) add('grass', px, h-.04, pz, size*(1.28 + patch*.39), px, patch < 0 ? 0x80c67e : 0xe4f8a4);
+    } else if (jungle > .48 + .28 * patch) {
+      if (n < .048) add('fan', px, h-.07, pz, size*1.14, px);
+      else if (n < .11) add('cycad', px, h-.09, pz, size*1.17, px);
+      else if (n < .35) add('fern', px, h-.08, pz, size*(1.29+.37*patch), px, 0xa9eba4);
+      else if (n < .84) add('grass', px, h-.06, pz, size, px, 0x76b86c);
+    } else if (area === 4) {
       if (n < .036 && patch > .44) add('fungi',px,h-.08,pz,size*1.5,px);
       else if (n < .097 && patch > 0) add('cycad',px,h-.12,pz,size*1.24,px);
       else if (n < .23 && patch > -.32) add('fern',px,h-.06,pz,size*(1.1+.41*patch),px,0xc1f7a7);
@@ -792,24 +806,24 @@ function scatter(a, b) {
       add('pebbles', px, h, pz, size * .82, px);
     } else if (h < 1.06 && area < 2 && n < .28 && patch > .28) {
       add('horsetail', px, h-.14, pz, size * .87, px);
-    } else if (!camp && area === 3) {
+    } else if (area === 3) {
       if (n < .086 && patch > -.28) add('agave',px,h-.09,pz,size,px);
       else if (n < .2 ) add('pebbles',px,h-.03,pz,size,px,0xef9977);
       else if (patch > .26 && n < .74) add('grass',px,h-.12,pz,size*1.21,px,0xff9649);
     } else if (n < .06 && patch > .1) {
       add('flower', px, h-.053, pz, size, px, area === 2 ? 0xf0c5ff : 0xffffff);
-    } else if (n < .112 && !camp && patch > .31 && area < 2) {
+    } else if (n < .112 && patch > .31 && area < 2) {
       add(n < .089 ? 'cycad' : 'fan', px, h-.073, pz, size * 1.08, px);
     } else if (n < .143 + max(0,patch)*.104) {
-      add('fern', px, h-.045, pz, size * (!camp && area === 0 ? 1.21 : .84), px,
-        !camp && area === 2 ? 0x83e2ff : 0xffffff);
+      add('fern', px, h-.045, pz, size * (area === 0 ? 1.21 : .84), px,
+        area === 2 ? 0x83e2ff : 0xffffff);
     } else if (patch > -.98) {
-      const shade = !camp && area === 1 ? 0xffb756 :
-        !camp && area === 2 ? 0x65daba : patch < -.17 ? 0x68b283 : 0xe2ef9a;
+      const shade = area === 1 ? 0xffb756 :
+        area === 2 ? 0x65daba : patch < -.17 ? 0x68b283 : 0xe2ef9a;
       add('grass', px, h - .032, pz, size*(1.22+patch*.35), px, shade);
       // Uneven colonies, with tall heads at the wet margins and young
       // shoots in their lee. Reuse the same six-triangle grass batch.
-      if (!camp && patch > .12 && n < .68) {
+      if (patch > .12 && n < .68) {
         const qx = px + .51*cos(pz*2.3), qz = pz + .53*sin(px);
         const y = height(qx,qz);
         if (y > .12 && !trampled(qx,qz)) add('grass',qx,y-.06,qz,size*.89,pz,0x80bd87);
@@ -837,20 +851,21 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
   // A little grit for the banks and broken strata for the high red cliffs.
   // The texture stays in world space as the camera and streamed cells move.
   groundMaterial.onBeforeCompile = shader => {
-    shader.vertexShader = 'varying vec3 groundPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+    shader.vertexShader = 'attribute vec4 biome; varying vec4 habitatMix; varying vec3 groundPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       groundPoint = position;
+      habitatMix = biome;
     `);
     Object.assign(shader.uniforms, roots.uniforms);
     shader.uniforms.eruption = eruption;
-    shader.fragmentShader = 'uniform float eruption; varying vec3 groundPoint;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+    shader.fragmentShader = 'uniform float eruption; varying vec4 habitatMix; varying vec3 groundPoint;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
       vec2 p = groundPoint.xz;
 
-      if (max(p.x,-p.y) > ${CORE_LIMIT}. && min(p.x,-p.y) > 0.) {
+      if (habitatMix.z > 0.) {
         // Hairline incandescent seams in the rock. The dark, grooved
         // surface stays solid, including along the lip of the crater.
-        float heat = smoothstep(${CORE_LIMIT}.,${CORE_LIMIT + 84}.,max(p.x,-p.y)) * smoothstep(0.,54.,min(p.x,-p.y));
+        float heat = habitatMix.x * habitatMix.y * habitatMix.z;
         float cracks = sin(p.x*.59 + p.y*.34 + sin(p.y*1.38)) + sin(groundPoint.y*.61 + p.y*.21);
         cracks += .22*sin(3.51*p.x + .48*p.y) + .09*sin(5.1*p.y);
         float vent = eruption * (1. - smoothstep(40.,170.,distance(p,vec2(581.,-568.))));
@@ -930,7 +945,7 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
     for (const list of [trees, rocks]) for (const o of list) {
       const d = (o.x - x) ** 2 + (o.z - z) ** 2;
       if (d > far) continue;
-      const h = height(o.x, o.z), area = region(o.x, o.z);
+      const h = height(o.x, o.z), area = o.jungle ? 0 : region(o.x, o.z);
       if (list === trees) {
         if (d < 100 ** 2 && area !== 7 && sin(o.x * 2.7) > -.21) {
           const rise = (area === 1 ? 13 : 9) * o.size;
@@ -938,14 +953,16 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
         }
         if (area === 7) add('snag',o.x,h,o.z,o.size,o.x);
         else if (d >= distant) {
-          if (area === 3) add('fir',o.x,h,o.z,o.size,o.x);
+          if (o.jungle) add('distant',o.x,h,o.z,o.size*1.23,o.x,0x409c68);
+          else if (area === 3) add('fir',o.x,h,o.z,o.size,o.x);
           else if (area === 5) add('farGlass',o.x,h,o.z,o.size,o.x);
           else add('distant',o.x,h,o.z,o.size*(area === 1 ? 1.45 : area === 4 ? 1.16 : .92),o.x, area === 1 ? 0xff9821 : 0x3a946b);
         }
         if (d <= near && area !== 7) {
           const old = sin(o.x * .18) + .6 * cos(o.z * .38) > (area === 0 ? .36 : 1.05);
-          const type = old && area < 3 ? 'lycopod' : ['moss','amber','moss','conifer','treeFern','glass',null,'snag'][area];
-          add(type, o.x, h, o.z, o.size, o.x);
+          const type = o.jungle && !old ? (o.x % 3 > 1 ? 'moss' : 'treeFern')
+            : old && area < 3 ? 'lycopod' : ['moss','amber','moss','conifer','treeFern','glass','moss','snag'][area];
+          add(type, o.x, h, o.z, o.size, o.x, 0xffffff, o.jungle ? 1.21 : 1);
           const humid = area < 2 || area === 4;
           if (humid && d < radius(bands.vine) ** 2 && cos(o.z*1.73) > -.47) {
             add('vine',o.x,h,o.z,o.size,o.x,area === 1 ? 0xffce7f : 0xffffff,area === 1 ? 1.47 : 1);
@@ -1027,7 +1044,16 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
       ground.delete(k);
     }
   }
+  // Ease the sky across a district boundary without delaying gameplay,
+  // lightning or tide samples. A fresh arrival sees the local front at once.
+  let wind = 0, ash = 0, fog = 0;
   return (x, z, time, day, weather, low, reduced, dt = 1/60, s = {}, quality = 'auto') => {
+    const rate = reduced || (x - prevX) ** 2 + (z - prevZ) ** 2 > 40 ** 2 ? 1 : dt;
+    const approach = (from, to) => from + max(-rate, min(rate, to - from));
+    wind = approach(wind, s.gale || 0);
+    ash = approach(ash, s.volcanic || 0);
+    fog = approach(fog, weather === 'mist' ? 1 : 0);
+    s = { ...s, gale: wind, volcanic: ash, fog };
     const cinematic = quality === 'cinematic', ultra = cinematic || quality === 'ultra';
     water.uniforms.quality.value = low ? 0 : cinematic ? 4 : ultra ? 3 : quality === 'high' ? 2 : 1;
     illuminate(x, z, time, day, weather, low, s, reduced || !!s.den);

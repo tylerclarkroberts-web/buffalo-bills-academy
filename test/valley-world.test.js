@@ -5,7 +5,7 @@ import { LEVEL_CAP, ROSTER } from '../server/engine/creatures.js';
 import { newWorld, World } from '../server/valley/world.js';
 import { capacity, conditions, available, species, materials, missing } from '../server/valley/catalog.js';
 import { requirement } from '../server/valley/research.js';
-import { blocked, clearLine, inCamp, region, distance, rocks, MAX_WADE, deepWater, waterDepth } from '../server/valley/land.js';
+import { blocked, clearLine, inCamp, region, distance, rocks, MAX_WADE, deepWater, waterDepth, rimDistance } from '../server/valley/land.js';
 
 function fixture() {
   let now = 2400 * 1e6 + 1200000;
@@ -49,7 +49,57 @@ function fixture() {
   return { w, p, join, step, at, bug, act, deposits, opening };
 }
 
-test('the same wild previews a personal hunt, keeping regional floors and Barn arrivals separate', () => {
+test('new specimens roll higher levels farther from camp, with overlap and a level 13 ceiling', () => {
+  const { w } = fixture();
+  const bins = [[], [], []];
+  for (let cycle = 0; cycle < 12; cycle++) {
+    for (const wild of w.wilds) {
+      wild.cycle = cycle;
+      w.spawn(wild);
+      const r = Math.hypot(wild.home.x, wild.home.z);
+      const rank = species[wild.species].rank;
+      assert.ok(wild.level >= 2 + rank && wild.level <= 13);
+      if (r <= 140) assert.ok(wild.level <= 5 + rank);
+      if (rank > 0) continue;
+      if (r < 160) bins[0].push(wild.level);
+      if (r > 340 && r < 480) bins[1].push(wild.level);
+      if (r > 610) bins[2].push(wild.level);
+    }
+  }
+  const [near, middle, far] = bins.map((levels) => {
+    assert.ok(new Set(levels).size >= 3);
+    return levels.reduce((a, b) => a + b, 0) / levels.length;
+  });
+  assert.ok(near + 2 < middle && middle + 2 < far);
+});
+
+test('a pre-meadow corner save moves inside the cliffs without banking a pack or rerolling a catch', () => {
+  const { w, p, at, bug } = fixture();
+  at(p, 699, -699);
+  p.haul.push({ id: 'rare', level: 7 });
+  for (const site of w.sites) {
+    assert.ok(rimDistance(site.x, site.z) > 22 && region(site.x, site.z) === site.area);
+  }
+  const corner = { x: 699, z: -699 };
+  w.profile(p).waypoint = { ...corner, label: 'My marker' };
+  const acid = w.doc.nodes.find((n) => n.id === 'acid-7');
+  Object.assign(acid, corner, { until: w.t + 90 });
+  Object.assign(bug, corner, { home: corner, shiny: true });
+  const saved = new World(structuredClone(w.doc), w.now, () => assert.fail('no deposit'));
+  const restored = saved.players[p.id], wild = saved.wilds.find((a) => a.id === bug.id);
+  for (const a of [restored, restored.partner, wild, wild.home, saved.profile(restored).waypoint]) {
+    assert.ok(!blocked(a.x, a.z) && region(a.x, a.z) === 7 && rimDistance(a.x, a.z) > 22);
+  }
+  assert.deepEqual(restored.haul, p.haul);
+  assert.equal(wild.level, bug.level);
+  assert.ok(wild.shiny);
+  const seep = saved.doc.nodes.find((n) => n.id === acid.id);
+  assert.equal(seep.until, acid.until);
+  assert.equal(region(seep.x, seep.z), 7);
+  assert.ok(!blocked(seep.x, seep.z, false, 1.04));
+});
+
+test('the same wild previews a personal hunt, keeping spawn rolls and Barn arrivals separate', () => {
   const { w, p, at, join } = fixture();
   const veteran = join('veteran', 16, 1);
   const rookie = join('rookie', 1);
@@ -169,7 +219,10 @@ test('all 40 hunts are reachable in a complete day, with no spawn inside rocks o
     if (area >= 4) assert.equal(region(wild.x, wild.z), area, wild.id);
   }
   step(10);
-  for (const n of w.doc.nodes) assert.ok(!blocked(n.x, n.z) && !inCamp(n));
+  for (const n of w.doc.nodes) {
+    assert.ok(!blocked(n.x, n.z) && !inCamp(n));
+    assert.equal(n.area, region(n.x, n.z), n.id);
+  }
   const rock = rocks[10];
   assert.ok(!clearLine({ x: rock.x - 4, z: rock.z }, { x: rock.x + 4, z: rock.z }));
 });

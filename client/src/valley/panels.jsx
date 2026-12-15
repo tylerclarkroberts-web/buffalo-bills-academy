@@ -1,3 +1,4 @@
+import { weatherName, weatherWait } from './weatherCues.js';
 import { RARITY } from '../../../server/engine/bug-types.js';
 import { keepsakes } from '../../../server/valley/den.js';
 import { haunts } from '../../../server/valley/haunts.js';
@@ -19,8 +20,10 @@ import React, { useState } from 'react';
 import {
   distance,
   regions,
+  region,
   plots,
-  CORE_LIMIT,
+  habitat,
+  rimDistance,
   LIMIT,
   MAX_WADE,
   height,
@@ -40,6 +43,7 @@ import {
   upgrades,
   missing,
   available,
+  conditions,
 } from '../../../server/valley/catalog.js';
 
 import {
@@ -59,11 +63,31 @@ import {
 import { tip, baitFor, lureRadius } from '../../../server/valley/instinct.js';
 import { flightProfile } from '../../../server/valley/flight.js';
 
+// Shade the survey once from the same slopes and blended habitats as the
+// streamed ground. Keep the changing water on a separate transparent layer.
+const marsh = [84, 127, 70], amber = [175, 120, 49], delta = [54, 106, 110], gorge = [176, 81, 49];
+const hollow = [22, 89, 68], glass = [101, 94, 152], salt = [177, 175, 148], cinder = [99, 55, 66];
+const grass = [185, 200, 98], canopy = [23, 88, 51];
+const mix = (a, b, t) => a + (b - a) * t;
+function paintLand(data, i, x, z, y, edge) {
+  const { east, north, outer, meadow, jungle } = habitat(x, z);
+  // Light from the northwest picks out the ridges, crater and river banks.
+  const slope = height(x + 2, z) + height(x, z + 2) - 2*y;
+  const shade = 1 + .36 * Math.tanh(slope * .73) + .04 * Math.sin(.24*x + Math.sin(.19*z)) * Math.cos(.23*z);
+  for (let k = 0; k < 3; k++) {
+    const inner = mix(mix(marsh[k], amber[k], east), mix(delta[k], gorge[k], east), north);
+    const outerLand = mix(mix(hollow[k], glass[k], east), mix(salt[k], cinder[k], east), north);
+    const base = mix(mix(inner, outerLand, outer), canopy[k], jungle);
+    data[i + k] = edge < 3 ? [228, 196, 128][k] : mix(base, grass[k], meadow) * shade;
+  }
+  data[i + 3] = 255;
+}
+
 // Precompute the tide heights at which each coastal cell floods and
 // becomes too deep. Round up to the next 3 cm so the chart errs on the
 // safe side at the water's edge without repainting on every snapshot.
 let survey;
-function waterMap(sea = 0) {
+function chart(sea = 0) {
   if (!survey) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = LIMIT;
@@ -74,16 +98,21 @@ function waterMap(sea = 0) {
       for (let i = 0; i < LIMIT; i++) {
         const x = 2 * i - LIMIT,
           z = 2 * j - LIMIT;
+        const edge = rimDistance(x, z);
+        if (edge < 0) continue;
         const y = height(x, z);
+        paintLand(map.data, 4 * (j * LIMIT + i), x, z, y, edge);
         if (y < 1.05) {
           const scale = tidalScale(x, z);
           cells.push(4 * (j * LIMIT + i), y / scale, (y + MAX_WADE) / scale);
         }
       }
-    survey = { ctx, map, cells: Float32Array.from(cells) };
+    ctx.putImageData(map, 0, 0);
+    survey = { ctx, map, land: canvas.toDataURL(), cells: Float32Array.from(cells) };
+    map.data.fill(0);
   }
   const level = Math.ceil(sea * 32) / 32;
-  if (level === survey.level) return survey.url;
+  if (level === survey.level) return survey;
   const { ctx, map, cells } = survey;
   for (let j = 0; j < cells.length; j += 3) {
     const i = cells[j],
@@ -95,42 +124,56 @@ function waterMap(sea = 0) {
   }
   ctx.putImageData(map, 0, 0);
   survey.level = level;
-  survey.url = ctx.canvas.toDataURL();
-  return survey.url;
+  survey.water = ctx.canvas.toDataURL();
+  return survey;
 }
 
-const fronts = { rain: 'Megamonsoon', storm: 'Eclipse flood', ash: 'Cinder eruption', rift: 'Time fracture' };
-function FieldWeather({ s, forecast }) {
-  const remaining = Math.ceil(300 - (s.time % 300));
-  const next = fronts[s.next] || s.next;
+function FieldWeather({ s, me, forecast }) {
+  const area = region(me.x, me.z);
   const hint = {
-    rain: 'Rain muffles your steps. Watch for herds moving between feeding grounds.',
-    storm: s.low
-      ? 'The sea has pulled back. Search the exposed Salt Flats for low-tide bugs.'
-      : 'Western channels are flooding. Take the diagonal ridge through the Salt Flats.',
-    ash: 'Look northeast. Ash grounds fliers and holds scanned tracks for 8s longer.',
-    mist: 'Hunt by tracks in the fog. The eyespots belong to Kalligramma.',
-    rift: 'Check Cinder Ridge for Titan hoppers before the fracture closes.',
+    rain: s.event === 'Migration' ? 'Rain masks footsteps. Herds are on the move.' : 'Rain masks your footsteps.',
+    storm: 'Rough water slows crossings. Most fliers take shelter.',
+    ash: 'Ash grounds fliers and holds scanned tracks for 8s longer.',
+    mist: 'Use Scan to follow tracks in the fog.',
+    rift: 'The lift bell is ringing. There’s no lift out here.',
   }[s.weather];
+  const next = weatherName(s.next, area);
   return (
     <div className="ev-forecast">
-      <strong>{fronts[s.weather] || (s.night ? 'Night' : 'Day') + ' · ' + s.weather}</strong>
+      <strong>{s.safe ? 'Base camp' : s.shelter || regions[area]} · {weatherName(s.weather, area)}</strong>
       <small>
         West coast · {s.low ? 'Low' : 'High'} tide · {s.sea > 0 ? '+' : ''}
         {(s.sea || 0).toFixed(1)} m
       </small>
-      {s.warning ? (
-        <strong className="ev-warning">
-          {next} in {remaining}s{s.warning === 'storm' && ' · Seek high ground'}
-        </strong>
-      ) : (
-        forecast && (
-          <small>
-            Next · {next} in {remaining}s
-          </small>
-        )
+      {s.floodWarning && (
+        <strong className="ev-warning">West coast flood in {Math.ceil(300 - s.time % 300)}s · Seek high ground</strong>
       )}
+      {s.event === 'Eclipse flood' && (
+        <small>{s.low ? 'The sea has pulled back. Search the Salt Flats.' : 'Western channels are flooding. Stay on the ridges.'}</small>
+      )}
+      {s.warning ? (
+        <strong className="ev-warning">{next} in {s.changeIn}s</strong>
+      ) : forecast && <small>Next · {next} in {weatherWait(s.changeIn)}</small>}
       {hint && <p>{hint}</p>}
+      {forecast && (
+        <details className="ev-haunts ev-regional" onToggle={({ currentTarget }) => {
+          if (currentTarget.open) currentTarget.scrollIntoView({ block: 'nearest' });
+        }}>
+          <summary>Weather by region</summary>
+          {regions.map((name, i) => {
+            const local = conditions(s.time, i);
+            return (
+              <small key={name}>
+                <span>{name}</span>
+                <span className={local.warning ? 'ev-warning' : undefined}>
+                  {weatherName(local.weather, i)}
+                  {local.warning && ' → ' + weatherName(local.next, i) + ' in ' + local.changeIn + 's'}
+                </span>
+              </small>
+            );
+          })}
+        </details>
+      )}
     </div>
   );
 }
@@ -171,11 +214,18 @@ function NotebookLink({ show, h }) {
   );
 }
 
+const labels = [
+  [-244, 298], [254, 302], [-224, -332], [230, -207],
+  [-373, 552], [369, 553], [-375, -551], [370, -519],
+];
+
 export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
   const radius = big ? LIMIT + 24 : 116;
+  const { land, water } = chart(s.sea);
   const x = big ? 0 : me.x,
     z = big ? 0 : me.z,
-    unit = radius / 100;
+    unit = radius / 100,
+    marker = big ? unit * .5 : unit;
   return (
     <svg
       className={big ? 'ev-chart' : 'ev-radar'}
@@ -193,27 +243,14 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
           : undefined
       }
     >
-      {[
-        [LIMIT, ['#135348', '#514973', '#879b93', '#462b39']],
-        [CORE_LIMIT, ['#386347', '#716038', '#235869', '#803d30']],
-      ].map(([size, palette]) => (
-        <g key={size}>
-          {palette.map((color, i) => (
-            <rect key={color} x={i % 2 ? 0 : -size} y={i < 2 ? 0 : -size} width={size} height={size} fill={color} />
-          ))}
-        </g>
-      ))}
-      <image x={-LIMIT} y={-LIMIT} width={LIMIT * 2} height={LIMIT * 2} href={waterMap(s.sea)} />
+      <image x={-LIMIT} y={-LIMIT} width={LIMIT * 2} height={LIMIT * 2} href={land} />
+      <image data-tide="" x={-LIMIT} y={-LIMIT} width={LIMIT * 2} height={LIMIT * 2} href={water} />
       <g fill="none" stroke="#ff7129" strokeLinecap="round" strokeLinejoin="round" strokeWidth={big ? 11 : 7}>
         {lavaFlows.map((path, i) => (
           <polyline key={i} points={path.map(([x, z]) => x + ',' + z).join(' ')} />
         ))}
       </g>
-      <g fill="none" stroke="#cedfb391" strokeDasharray={unit * 1.8} strokeWidth={unit * 0.7}>
-        <path d={'M0 ' + -LIMIT + ' V' + LIMIT + ' M' + -LIMIT + ' 0 H' + LIMIT} />
-        <rect x={-CORE_LIMIT} y={-CORE_LIMIT} width={CORE_LIMIT * 2} height={CORE_LIMIT * 2} />
-      </g>
-      <circle cx="0" cy="0" r="68" fill="#142b23" stroke="#f2cc78" strokeWidth={unit * 2} />
+      <circle cx="0" cy="0" r="68" fill="none" stroke="#ffdf79" strokeWidth={unit * (big ? 1.35 : 2)} />
       {big && s.home.notebook && (
         <g fill="#ffdf94" stroke="#ffdf94">
           {route.map(({ x, z }, i) => (
@@ -236,7 +273,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
             <path
               key={n.id}
               d="M0 -8 Q-11 6 0 6 Q11 6 0 -8Z"
-              transform={'translate(' + n.x + ' ' + n.z + ') scale(' + unit + ')'}
+              transform={'translate(' + n.x + ' ' + n.z + ') scale(' + marker + ')'}
               fill="#caff42"
               stroke="#123e27"
               strokeWidth="1.5"
@@ -276,16 +313,16 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
           fill={isPredator(d.species) ? '#ff4141' : '#c0fb8f'}
           stroke="#202d28"
           strokeWidth="1.7"
-          transform={'translate(' + d.x + ' ' + d.z + ') rotate(' + (d.yaw * 180) / Math.PI + ') scale(' + unit + ')'}
+          transform={'translate(' + d.x + ' ' + d.z + ') rotate(' + (d.yaw * 180) / Math.PI + ') scale(' + marker + ')'}
         />
       ))}
       {s.wilds.map((w) => (
-        <circle key={w.id} cx={w.x} cy={w.z} r={unit * 4.5} fill={w.shiny ? 'cyan' : '#ff875d'} />
+        <circle key={w.id} cx={w.x} cy={w.z} r={marker * 4.5} fill={w.shiny ? 'cyan' : '#ff875d'} />
       ))}
       {s.players
         .filter((q) => q !== me)
         .map((q) => (
-          <circle key={q.id} cx={q.x} cy={q.z} r={unit * 5} fill="#e2afff" />
+          <circle key={q.id} cx={q.x} cy={q.z} r={marker * 5} fill="#e2afff" />
         ))}
       {big && haunts.map((site) => (
         <circle key={site.id} cx={site.x} cy={site.z} r={unit * 2.3} fill="#fce1ac" stroke="#321910" strokeWidth={unit} />
@@ -294,8 +331,8 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         regions.map((name, i) => (
           <text
             key={name}
-            x={(i % 2 ? 1 : -1) * (i < 4 ? CORE_LIMIT : LIMIT) * 0.5}
-            y={(i % 4 < 2 ? 1 : -1) * (i < 4 ? CORE_LIMIT * (s.home.notebook ? 0.74 : 0.5) : (CORE_LIMIT + LIMIT) * 0.5)}
+            x={labels[i][0]}
+            y={labels[i][1]}
             dominantBaseline="middle"
             fill="white"
             fontSize={unit * 7.2}
@@ -311,7 +348,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
       {s.guide && (
         <path
           d="M0 -10L8 0L0 10L-8 0Z"
-          transform={'translate(' + s.guide.x + ' ' + s.guide.z + ') scale(' + unit + ')'}
+          transform={'translate(' + s.guide.x + ' ' + s.guide.z + ') scale(' + marker + ')'}
           fill="#ffe388"
           stroke="#26160b"
           strokeWidth="2"
@@ -322,7 +359,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         fill="#fff"
         stroke="#13201c"
         strokeWidth="2"
-        transform={'translate(' + me.x + ' ' + me.z + ') rotate(' + (yaw * 180) / Math.PI + ') scale(' + unit + ')'}
+        transform={'translate(' + me.x + ' ' + me.z + ') rotate(' + (yaw * 180) / Math.PI + ') scale(' + marker + ')'}
       />
       <text
         x={x}
@@ -1104,6 +1141,7 @@ export function Details({
               </div>
               <div>
                 <h2>The Lost Valley</h2>
+                <p>Start in the meadow and nearby jungle. Farther out, expect stronger bugs and more predators.</p>
                 <details className="ev-haunts">
                   <summary>Landmarks · Set a course</summary>
                   {haunts.map((site) => (
@@ -1114,34 +1152,17 @@ export function Details({
                     </div>
                   ))}
                 </details>
-                <FieldWeather s={s} forecast={s.safe || h.tier >= 3} />
-                <p>
-                  {s.guide && (
-                    <>
-                      ◆ {s.guide.label} · tap the arrow to face it
-                      <br />
-                    </>
-                  )}
-                  Gold ring · Base camp
-                  <br />
-                  Orange · Wildlife
-                  <br />
-                  Violet · Miners
-                  <br />
-                  Pink · Time echoes
-                  <br />
-                  Green drop · First Acid
-                  <br />
-                  Yellow · Timecards in amber
-                  <br />
-                  Mint · Natural traces
-                  <br />
-                  Pale blue · Wade here
-                  <br />
-                  Deep blue · Swim, watch for sharks
-                  <br />
-                  Orange · Lava
-                </p>
+                <FieldWeather s={s} me={me} forecast={s.safe || h.tier >= 3} />
+                {s.guide && <p>◆ {s.guide.label} · tap the arrow to face it</p>}
+                <p>Gold ring · Base camp<br />Pale blue · Wade<br />Deep blue · Swim, watch for sharks</p>
+                <details className="ev-haunts">
+                  <summary>Map symbols</summary>
+                  <p>
+                    Orange dots · Wildlife<br />Violet · Miners<br />Pink · Time echoes<br />
+                    Green drop · First Acid<br />Yellow · Timecards in amber<br />
+                    Mint · Natural traces<br />Orange lines · Lava
+                  </p>
+                </details>
                 {h.cards.includes(3) && <p>A stone seat overlooks Red Gorge about 230 m northeast of camp.</p>}
                 <p>{h.notebook ? 'County route · 1 Boot Marsh · 2 Amberwood · 3 Dead Sea' : '▲ County lamp · Just past the north rails'}</p>
                 <small>Pick a region in the journal to follow its survey markers.</small>

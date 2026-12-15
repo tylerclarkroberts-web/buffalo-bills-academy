@@ -1,4 +1,4 @@
-import { blocked, clearLine, distance, height, inCamp, region, surface, waterDepth } from './land.js';
+import { blocked, clearLine, distance, height, inCamp, region, remoteness, surface, waterDepth } from './land.js';
 import { lavaDistance } from './lava.js';
 import { dinosaurs, isPredator, lampReaches, nearbyHide, predator, crossings } from './dinosaurField.js';
 import { dinosaurTrails, riverTrails } from './dinosaurTrails.js';
@@ -31,11 +31,11 @@ const tactics = {
   velociraptor: { alert: 2.3, speed: 13.4, reach: 6.1, stop: 3.7, wind: 0.92, radius: 2.6, rest: 0.96 },
   spinosaurus: { alert: 2.65, speed: 9.6, reach: 6.7, stop: 5.25, wind: 1.25, radius: 3.1, rest: 1.65 },
 };
-export function rollDinosaur(roll, river = true) {
-  if (roll < 0.1) return predator;
-  if (roll < 0.2) return raptor;
-  if (roll < 0.3) return river ? spino : raptor;
-  return herbivores[min(3, Math.floor(((roll - 0.3) * 4) / 0.7))];
+export function rollDinosaur(roll, river, chance) {
+  if (roll < chance / 3) return predator;
+  if (roll < (2 * chance) / 3) return raptor;
+  if (roll < chance) return river ? spino : raptor;
+  return herbivores[min(3, Math.floor(((roll - chance) * 4) / (1 - chance)))];
 }
 const outdoors = (p) => p.hp > 0 && !p.safe && !p.duel && !inCamp(p);
 const free = (p) => outdoors(p) && !p.hunt && !p.target;
@@ -494,20 +494,30 @@ export class DinosaurVisits {
     this.nextCheck = t + 2;
     for (const { area, points } of dinosaurTrails) {
       const river = riverTrails[area];
-      const near = (pt, radius) =>
-        players.some((p) => outdoors(p) && region(p.x, p.z) === area && distance(p, pt) < radius);
-      const onTrail = near(crossings[area], 220);
-      const byWater = river && near(river[1], 145);
-      if (this.visits.has(area) || !(onTrail || byWater)) continue;
+      if (this.visits.has(area)) continue;
+      // Visitors are shared. Use the least remote miner in range so another
+      // party farther up the trail can't raise the danger for a beginner.
+      let onTrail = false, byWater = false, risk = 1;
+      for (const p of players) {
+        if (!outdoors(p) || region(p.x, p.z) !== area) continue;
+        const land = distance(p, crossings[area]) < 220;
+        const shore = river && distance(p, river[1]) < 145;
+        if (!land && !shore) continue;
+        onTrail ||= land;
+        byWater ||= shore;
+        risk = min(risk, remoteness(p));
+      }
+      if (!(onTrail || byWater)) continue;
       if (!this.due.has(area)) this.due.set(area, t + 65 + Math.random() * 95);
       if (this.due.get(area) > t) continue;
       // A shoreline visit can only start while somebody is in that basin.
       const roll = Math.random();
-      if (!onTrail && roll >= 0.3) {
+      const chance = 0.06 + 0.54 * risk;
+      if (!onTrail && roll >= chance) {
         this.due.set(area, t + 65 + Math.random() * 95);
         continue;
       }
-      const species = onTrail ? rollDinosaur(roll, !!byWater) : spino;
+      const species = onTrail ? rollDinosaur(roll, byWater, chance) : spino;
       const route = species === spino ? river : points;
       let reverse = Math.random() < 0.5;
       const occupied = (pt) => players.some((p) => distance(p, pt) < (species === raptor ? 60 : 54));
@@ -592,7 +602,7 @@ export class DinosaurVisits {
     }
     state.done = true;
     const chance = (p.acid ? 0.76 : p.haul.length > 1 ? 0.64 : 0.48) + (night ? 0.16 : 0);
-    if (Math.random() < chance) {
+    if (Math.random() < chance * (0.2 + 0.8 * remoteness(p))) {
       const visitor = createVisit('dino-' + ++this.serial, pass.species, t, pass.route);
       visitor.intercept = true;
       this.visits.set(key, visitor);
