@@ -456,10 +456,12 @@ export class Match {
       if (h.e) this.hurtEnemy(h.e, dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, stun: w.stun, push: L.SHOVE[id] }); else this.hurtPlayer(h.q, dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head);
     }
   }
-  // rockets fly straight; needles home in on whatever was nearest the crosshair
+  // rockets and needles fly straight off the right-hand barrel first; needles home after a beat
   launch(p, o, d, kind) {
-    const w = WEAPONS[p.w];
-    const s = { id: this.nextId++, kind, by: p.id, x: o.x + d.x * 0.5, y: o.y + d.y * 0.5 - 0.1, z: o.z + d.z * 0.5, vx: d.x * w.speed, vy: d.y * w.speed, vz: d.z * w.speed, life: kind === 'rocket' ? 4 : 1.7, age: 0, w: p.w, tgt: null };
+    const w = WEAPONS[p.w], r = rightOf(p.yaw);
+    let sx = o.x + d.x * 0.55 + r.x * 0.14, sy = o.y + d.y * 0.55 - 0.12, sz = o.z + d.z * 0.55 + r.z * 0.14;
+    if (insideSolid({ x: sx, y: sy, z: sz })) { sx = o.x + d.x * 0.45; sy = o.y + d.y * 0.45 - 0.08; sz = o.z + d.z * 0.45; }
+    const s = { id: this.nextId++, kind, by: p.id, x: sx, y: sy, z: sz, vx: d.x * w.speed, vy: d.y * w.speed, vz: d.z * w.speed, life: kind === 'rocket' ? 5.5 : 1.8, age: 0, w: p.w, tgt: null };
     if (kind === 'needle') {
       let best = null, bs = 0.32;
       const consider = (k, c) => { const v = { x: c.x - o.x, y: c.y - o.y, z: c.z - o.z }, l = Math.hypot(v.x, v.y, v.z); if (l > w.range) return; const a = Math.acos(Math.max(-1, Math.min(1, (v.x * d.x + v.y * d.y + v.z * d.z) / l))); if (a < bs && wallDist(o, { x: v.x / l, y: v.y / l, z: v.z / l }, l) >= l - 0.5) { bs = a; best = k; } };
@@ -1007,7 +1009,7 @@ export class Match {
       target: null, retarget: 0, route: null, hist: [], chk: { x: 0, z: 0, t: 0 }, detour: null, los: false, losT: 0, flash: 0, strafe: this.rnd() < 0.5 ? 1 : -1, strafeT: 0, dead: false, damagers: new Set(),
       side: this.rnd() < 0.5 ? 1 : -1, hold: false, aiming: false, aimT: 0, burstLeft: 0, burstT: 0, repos: null, reposT: 2 + this.rnd() * 3, reposLeft: 0,
       stunUntil: 0, jit: 0, jx: 0, jz: 0, wolf: false, shiftT: st.shift ? st.shift.every * this.rnd() : 0, wailT: st.wail ? 3 + this.rnd() * 3 : 0, blinkT: st.blink ? st.blink.every : 0,
-      climb: null, swoop: 0, rise: 0, fortRoute: null, leapS: null, lcool: st.leap ? 1.5 + this.rnd() * 2 : 0, grabT: 0, recover: 0 };
+      climb: null, swoop: 0, swoopWind: 0, rise: 0, fortRoute: null, leapS: null, lcool: st.leap ? 1.5 + this.rnd() * 2 : 0, grabT: 0, recover: 0 };
     e.y = groundAt(e.x, e.z, 50);
     if (st.fly) e.y += st.fly.cruise;
     this.enemies.push(e); this.ev('sp', e.id);
@@ -1455,13 +1457,18 @@ export class Match {
       e.swoop -= dt; e.state = 'swoop';
       const to = { x: tg.x - e.x, y: tg.y + 1.3 - e.y, z: tg.z - e.z }, l = Math.hypot(to.x, to.y, to.z) || 1;
       vx = to.x / l; vz = to.z / l; vy = to.y / l; spd = st.fly.swoop;
-      if (l < st.reach) { if (e.cool <= 0) { e.cool = st.every; this.hurtPlayer(tg, st.hit * e.dmg, e, null, 'lechuza'); } e.swoop = 0; e.rise = 1.4; }
+      if (l < st.reach) { if (e.cool <= 0) { e.cool = st.every; this.hurtPlayer(tg, st.hit * e.dmg, e, null, 'lechuza'); } e.swoop = 0; e.rise = 1.8; }
       const nx = e.x + vx * spd * dt, ny = e.y + vy * spd * dt, nz = e.z + vz * spd * dt;
-      if (insideSolid({ x: nx, y: ny, z: nz })) { e.swoop = 0; e.rise = 1; } else { e.x = nx; e.y = ny; e.z = nz; }
+      if (insideSolid({ x: nx, y: ny, z: nz })) { e.swoop = 0; e.rise = 1.2; } else { e.x = nx; e.y = ny; e.z = nz; }
+    } else if (e.swoopWind > 0) {
+      e.swoopWind -= dt; e.state = 'windup';
+      e.x += (dx / d) * spd * 0.25 * dt; e.z += (dz / d) * spd * 0.25 * dt;
+      e.y += Math.max(-2 * dt, Math.min(2 * dt, Math.max(ground + 2.2, tg.y + 3.2) - e.y));
+      if (e.swoopWind <= 0) e.swoop = 1.5;
     } else {
       if (e.rise > 0) e.rise -= dt;
       if (d < st.fly.near && e.rise <= 0 && e.cool <= 0) {
-        if (!indoors) { e.swoop = 1.6; this.ev('sh', e.id); }
+        if (!indoors) { e.swoopWind = st.fly.windup || 0.45; e.state = 'windup'; this.ev('sh', e.id); }
         else {
           const ops = tb ? OPENINGS.filter((o) => o.b === tb.id && o.door) : (tf?.doors || []);
           const door = ops.slice().sort((a, b) => Math.hypot(a.out.x - e.x, a.out.z - e.z) - Math.hypot(b.out.x - e.x, b.out.z - e.z))[0];
@@ -1469,7 +1476,7 @@ export class Match {
             const tx = door.out.x, tz = door.out.z, dd = Math.hypot(tx - e.x, tz - e.z) || 1;
             vx = (tx - e.x) / dd; vz = (tz - e.z) / dd;
             cruise = tg.y + 1.25;
-            if (Math.hypot(door.out.x - e.x, door.out.z - e.z) < 3.5 && Math.abs(e.y - cruise) < 1.8) { e.swoop = 1.4; this.ev('sh', e.id); }
+            if (Math.hypot(door.out.x - e.x, door.out.z - e.z) < 3.5 && Math.abs(e.y - cruise) < 1.8) { e.swoopWind = st.fly.windup || 0.45; e.state = 'windup'; this.ev('sh', e.id); }
           }
         }
       }
@@ -1725,7 +1732,7 @@ export class Match {
       let gone = s.life <= 0;
       for (let k = 0; k < 4 && !gone; k++) {
         const h = dt / 4;
-        if (s.kind === 'needle' && s.tgt) { // steer toward the target
+        if (s.kind === 'needle' && s.tgt && s.age >= 0.09) { // steer smoothly after leaving the gun barrel straight
           const T = s.tgt.e && !s.tgt.e.dead ? { x: s.tgt.e.x, y: this.lift(s.tgt.e) + s.tgt.e.st.height * 0.55, z: s.tgt.e.z } : s.tgt.q && s.tgt.q.state === 'alive' ? { x: s.tgt.q.x, y: s.tgt.q.y + 1, z: s.tgt.q.z } : null;
           if (T) { const v = { x: T.x - s.x, y: T.y - s.y, z: T.z - s.z }, l = Math.hypot(v.x, v.y, v.z) || 1, sp = Math.hypot(s.vx, s.vy, s.vz), a = Math.min(1, h * 7); s.vx += (v.x / l * sp - s.vx) * a; s.vy += (v.y / l * sp - s.vy) * a; s.vz += (v.z / l * sp - s.vz) * a; }
         }
@@ -1742,7 +1749,7 @@ export class Match {
         }
         const wall = insideSolid({ x: nx, y: ny, z: nz }) || ny < terrain(nx, nz);
         s.x = nx; s.y = ny; s.z = nz;
-        if (s.kind === 'rocket' && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, 'rocket', 'grenade', 0.5, L.SHOVE.rocket); gone = true; }
+        if (s.kind === 'rocket' && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, 'rocket', 'grenade', 0.38, L.SHOVE.rocket); gone = true; }
         else if (s.kind === 'needle' && domeHit) gone = true;
         else if (s.kind === 'needle' && (hitE || hitQ)) {
           const tgt = hitE || hitQ, dmg = w.damage * (head ? w.head : 1);
@@ -2422,7 +2429,7 @@ export class Match {
       df: this.diff, ff: this.ff ? 1 : 0,
       dg: dogsAt(this.t).map((d) => [r2(d.x), r2(d.z), r2(d.yaw), d.gait]), el: eloteShout(this.t),
       pj: this.notes.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z), n.kind || 0]), gr: this.nades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z), NADE_IDX[g.kind], g.on ? 1 : 0]),
-      pr: this.shots.map((q) => [q.id, q.kind === 'rocket' ? 0 : 1, r2(q.x), r2(q.y), r2(q.z)]),
+      pr: this.shots.map((q) => [q.id, q.kind === 'rocket' ? 0 : 1, r2(q.x), r2(q.y), r2(q.z), r1(q.vx), r1(q.vy), r1(q.vz)]),
       pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || k.eq || 0, k.rack ? 1 : 0]),
       tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0] : 0,
       jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.ty), r2(j.tp), j.passenger] : 0,

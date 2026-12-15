@@ -455,7 +455,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // notes, grenades, rockets and needles, pickups
     syncSimple(ents.pj, s.pj, (kind) => shapeOf(`pj${kind}`, () => makeEnemyShot(kind)), s.t);
     syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => { if (kind === 1) return shapeOf('sticky', makeSticky); const c = Math.floor(R() * PICADO.length); return shapeOf(`pinata${c}`, () => makePinata(PICADO[c])); }, s.t);
-    syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? shapeOf('rocket', makeRocket) : shapeOf('needle', makeNeedle)), s.t);
+    const seenPr = new Set();
+    for (const [id, kind, x, y, z, vx = 0, vy = 0, vz = 0] of s.pr || []) {
+      seenPr.add(id); let o = ents.pr.get(id);
+      if (!o) {
+        o = { m: kind === 0 ? shapeOf('rocket', makeRocket) : shapeOf('needle', makeNeedle), kind, vx, vy, vz, at: now };
+        o.m.position.set(x, y, z);
+        if (Math.hypot(vx, vy, vz) > 0.01) o.m.lookAt(x - vx, y - vy, z - vz);
+        scene.add(o.m); ents.pr.set(id, o);
+      }
+      o.vx = vx; o.vy = vy; o.vz = vz; o.at = now;
+      lerpTo(o, x, y, z, 0, s.t);
+    }
+    for (const [id, o] of ents.pr) if (!seenPr.has(id)) { scene.remove(o.m); disposeTree(o.m); ents.pr.delete(id); }
     const seenK = new Set();
     for (const [n, kind, x, y, z, w, rack] of s.pk) {
       const id = rack ? `r${n}` : n; seenK.add(id); if (ents.pk.has(id)) continue; // a gun moving to the rack comes back under a new key
@@ -1145,7 +1157,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
       if (w.kind === 'beam') beam(mz, { x: o.x + aim.x * 160, y: o.y + aim.y * 160, z: o.z + aim.z * 160 });
       else tracer(mz, hp, TRACER[id], F.streak);
-    } // rockets and needles are the server's to fly: here they are just the kick and the flash
+    } else if (w.kind === 'needle') {
+      tracer(mz, { x: mz.x + aim.x * 2.6, y: mz.y + aim.y * 2.6, z: mz.z + aim.z * 2.6 }, 0xff5ce0, 1.8);
+    } // rockets and needles are the server's to fly: here they are the kick, muzzle flash, and straight needle gleam
     pending.push(['s', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +aim.x.toFixed(4), +aim.y.toFixed(4), +aim.z.toFixed(4)]);
   }
   // a streak that flies from the muzzle to where the round landed (gunFx moves it), in 60 to 120 ms whatever the
@@ -1172,21 +1186,43 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const o = eye(); pending.push(['g', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), kind]);
   }
   function explode(x, y, z, kind = 0) {
-    if (near(x, z, 45)) sfx(kind === 4 ? 'slam' : 'boom');
-    const dd = Math.hypot(x - pos.x, z - pos.z); shake = Math.max(shake, Math.max(0, (kind === 4 ? 0.9 : 0.7) - dd / 25));
-    const cols = kind === 1 ? BLUE : kind === 3 ? PINK : kind === 4 ? DUST : kind === 2 ? [...MARIGOLD, ...SMOKE] : [...PICADO, ...MARIGOLD, [1, 1, 1]];
-    emit(x, y + 0.2, z, touch ? 110 : 170, cols, { speed: kind === 4 ? 7 : 9, up: kind === 4 ? 2 : 5, life: 2, g: 5, drag: 1.2 });
-    const color = kind === 1 ? 0x7fe8ff : kind === 3 ? 0xff6ad0 : kind === 4 ? 0xd8b080 : 0xffd27a;
+    if (near(x, z, 55)) sfx(kind === 4 ? 'slam' : 'boom');
+    const isRocket = kind === 2, scaleK = isRocket ? 1.45 : kind === 3 ? 1.18 : 1;
+    const dd = Math.hypot(x - pos.x, z - pos.z);
+    shake = Math.max(shake, Math.max(0, (isRocket ? 0.95 : kind === 4 ? 0.9 : 0.7) - dd / (isRocket ? 34 : 25)));
+    const cols = kind === 1 ? BLUE : kind === 3 ? PINK : kind === 4 ? DUST : isRocket ? [[1, 0.45, 0.08], [1, 0.78, 0.2], [0.95, 0.22, 0.06], ...SMOKE] : [...PICADO, ...MARIGOLD, [1, 1, 1]];
+    emit(x, y + 0.2, z, Math.round((touch ? 105 : 165) * (isRocket ? 1.25 : 1)), cols, { speed: kind === 4 ? 7 : isRocket ? 11.5 : 9, up: kind === 4 ? 2 : isRocket ? 6.5 : 5, life: isRocket ? 2.1 : 1.9, g: 5.5, drag: 1.15 });
+    const color = kind === 1 ? 0x7fe8ff : kind === 3 ? 0xff6ad0 : kind === 4 ? 0xd8b080 : isRocket ? 0xff7b29 : 0xffd27a;
     const gy = terrain(Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z)));
-    const flash = (geo, look, col, at, life, big, op) => { const m = blastMesh(look, geo, col, op, x, at, z); blasts.push({ m, life, dur: life, big, op, ease: true }); return m; };
-    if (kind === 4) { flash(ringGeo, 'plain', color, gy + 0.15, 0.3, 16, 0.8).rotation.x = -Math.PI / 2; return; }
-    // a white-hot core that snaps out, the coloured fireball after it, sparks, smoke, and a ring racing along the ground
-    flash(coreGeo, 'addBoth', 0xfff6dc, y, 0.16, 18, 1).rotation.set(R() * 3, R() * 3, 0);
-    flash(flashGeo, 'plain', color, y, 0.3, 12, 0.6).renderOrder = 1; // over the core, as when each blast was new (pooled ids no longer say which came first)
-    if (y - gy < 2.5) flash(ringGeo, 'plain', color, gy + 0.12, 0.42, 15, 0.7).rotation.x = -Math.PI / 2;
-    emit(x, y + 0.3, z, touch ? 10 : 24, [[1, 0.92, 0.55], [1, 0.72, 0.25]], { speed: 14, up: 5, life: 0.5, g: 14, drag: 2.5, look: 'spark' });
-    if (kind !== 1) emit(x, y + 0.5, z, touch ? 6 : 14, SMOKE, { speed: 2.4, up: 2.2, life: 2.2, g: -1.1, drag: 1.5 });
-    if (blastLight && dd < 45) { blastLight.color.setHex(color); blastLight.position.set(x, y + 0.8, z); blastLight.intensity = 70; }
+    const flash = (geo, look, col, atX, atY, atZ, life, big, op) => {
+      const m = blastMesh(look, geo, col, op, atX, atY, atZ);
+      blasts.push({ m, life, dur: life, big, op, ease: true });
+      return m;
+    };
+    if (kind === 4) { flash(ringGeo, 'plain', color, x, gy + 0.15, z, 0.32, 17, 0.85).rotation.x = -Math.PI / 2; return; }
+    // multi-stage detonation: blinding core flash, inner additive fireball, rolling outer smoke-fireball plumes, and dual shockwave rings
+    flash(coreGeo, 'addBoth', 0xfffbe6, x, y, z, 0.14, 22 * scaleK, 1).rotation.set(R() * 3, R() * 3, R() * 3);
+    flash(flashGeo, 'add', isRocket ? 0xff9428 : color, x, y, z, 0.28, 16 * scaleK, 0.85).renderOrder = 1;
+    flash(flashGeo, 'plain', isRocket ? 0xff5218 : color, x, y, z, 0.42, 14 * scaleK, 0.58).renderOrder = 2;
+    if (isRocket && !reduceMotion) {
+      for (const [ox, oz, dly] of [[-0.45, 0.35, 0.48], [0.45, -0.35, 0.46]]) {
+        const lobe = flash(flashGeo, 'plain', 0xff8a24, x + ox, y + 0.45, z + oz, dly, 10 * scaleK, 0.48);
+        lobe.renderOrder = 2;
+      }
+      if (y - gy < 3.5) flash(ringGeo, 'plain', 0xe2b886, x, gy + 0.14, z, 0.56, 26, 0.52).rotation.x = -Math.PI / 2;
+    }
+    if (!reduceMotion) {
+      const aura = flash(ringGeo, 'addBoth', isRocket ? 0xffe0a0 : color, x, y, z, 0.26, 23 * scaleK, 0.8);
+      aura.quaternion.copy(camera.quaternion);
+    }
+    if (y - gy < 3.0) flash(ringGeo, 'plain', color, x, gy + 0.12, z, 0.46, 19 * scaleK, 0.72).rotation.x = -Math.PI / 2;
+    emit(x, y + 0.3, z, touch ? 14 : isRocket ? 34 : 24, [[1, 0.96, 0.72], [1, 0.74, 0.26]], { speed: isRocket ? 18 : 14, up: 6, life: 0.6, g: 13, drag: 2.2, look: 'spark' });
+    if (kind !== 1) {
+      emit(x, y + 0.5, z, touch ? 10 : isRocket ? 24 : 14, SMOKE, { speed: isRocket ? 3.4 : 2.4, up: isRocket ? 3.2 : 2.2, life: 2.6, g: -1.4, drag: 1.35, look: 'puff' });
+      emit(x, y + 0.35, z, touch ? 5 : isRocket ? 12 : 6, [[1, 0.55, 0.12], [1, 0.32, 0.06]], { speed: 2.2, up: 2.8, life: 0.9, g: -2.2, drag: 1.8, look: 'puff' });
+    }
+    if (y - gy < 3.0) emit(x, gy + 0.2, z, touch ? 6 : 12, DUST, { speed: 6.5, up: 1.6, life: 1.1, g: 3, drag: 1.8, look: 'puff' });
+    if (blastLight && dd < 55) { blastLight.color.setHex(color); blastLight.position.set(x, y + 0.8, z); blastLight.intensity = isRocket ? 115 : 75; }
   }
   function bash() { // F: the stock smack with whatever is in hand
     if (!L.tryMelee(P, t)) return;
@@ -2092,9 +2128,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const o of ents.pj.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind === 2) { o.m.rotation.x = 0; o.m.rotation.y += dt * 5; } else { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } }
     for (const o of ents.gr.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind !== 1) { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } else o.m.rotation.y += dt * 3; }
     for (const o of ents.pr.values()) {
-      const c = cur(o, now, 0); o.m.position.set(c.x, c.y, c.z); // they fly straight: drawn where they are now, not a moment ago
-      if (Math.hypot(o.to.x - o.from.x, o.to.y - o.from.y, o.to.z - o.from.z) > 0.01) o.m.lookAt(o.from.x, o.from.y, o.from.z);
-      if (o.kind === 0 && R() < dt * 40) emit(c.x, c.y, c.z, 1, SMOKE, { speed: 0.4, up: 0.5, life: 0.8, g: -0.5 });
+      const age = Math.max(0, Math.min(0.14, (now - (o.at || now)) / 1000));
+      const px = o.to.x + (o.vx || 0) * age, py = o.to.y + (o.vy || 0) * age, pz = o.to.z + (o.vz || 0) * age;
+      o.m.position.set(px, py, pz);
+      const dx = o.vx || (o.to.x - o.from.x), dy = o.vy || (o.to.y - o.from.y), dz = o.vz || (o.to.z - o.from.z);
+      if (Math.hypot(dx, dy, dz) > 0.01) o.m.lookAt(px - dx, py - dy, pz - dz);
+      if (o.kind === 0) {
+        if (R() < dt * 55) emit(px, py, pz, 1, SMOKE, { speed: 0.45, up: 0.55, life: 0.9, g: -0.6, look: 'puff' });
+        if (!reduceMotion && R() < dt * 45) emit(px, py, pz, 1, [[1, 0.85, 0.35], [1, 0.45, 0.1]], { speed: 1.8, up: 0.3, life: 0.25, g: 4, look: 'spark' });
+      } else if (o.kind === 1 && !reduceMotion && R() < dt * 24) {
+        emit(px, py, pz, 1, PINK, { speed: 0.7, up: 0.2, life: 0.22, g: 0, look: 'spark' });
+      }
     }
     let i = 0; for (const k of ents.pk.values()) { if (k.flat) { k.m.position.y = k.y + 0.05; continue; } k.m.rotation.y += dt * 1.6; k.m.position.y = k.y + 0.15 + Math.sin(now / 330 + i++) * 0.08; }
     if (caveCamo?.item.visible) {

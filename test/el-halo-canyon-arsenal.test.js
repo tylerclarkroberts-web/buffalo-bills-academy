@@ -7,10 +7,10 @@ import {
   BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
-import { WEAPONS, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
+import { WEAPONS, SHOVE, ENEMIES, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
 import { picadoSpans, buildWorld } from '../client/src/mines/elhalo/world.js';
-import { makeViewModels, makePickup, makeEquipField } from '../client/src/mines/elhalo/models.js';
+import { makeViewModels, makePickup, makeEquipField, makeNeedle, makeRocket } from '../client/src/mines/elhalo/models.js';
 import { reloadCues, reloadPose, RELOADS } from '../client/src/mines/elhalo/gunfeel.js';
 import { inlay } from '../client/src/mines/elhalo/finishes.js';
 
@@ -251,4 +251,68 @@ test('street dogs occasionally bring health or ammo to needy nearby players whil
   m.tickDogGifts(0.05);
   const ammoGift = m.pickups.find((k) => k.dog);
   assert.ok(ammoGift && ammoGift.kind === 'ammo', 'healthy player low on reserve gets ammo');
+});
+
+test('needles shoot straight out of the barrel with snapshot velocity before homing, and orient along -Z', () => {
+  const needle = makeNeedle();
+  const box = new THREE.Box3().setFromObject(needle);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  assert.ok(size.z > size.x * 3 && size.z > size.y * 3, 'needle geometry is elongated strictly along -Z/+Z axis');
+
+  const m = setup(['a']);
+  const p = put(m, 'a', 0, 10, 0);
+  m.takeWeapon(p, 'agujas');
+  p.tokens = 3;
+  // Target slightly right of aim line so homing triggers, while first 0.09s stays dead straight along -Z
+  const foe = m.spawn('granjero');
+  foe.x = 2.0; foe.z = -5; foe.y = groundAt(foe.x, foe.z, 50); foe.hp = 9999; foe.hist = [];
+  m.input('a', { yaw: 0, ev: [['s', p.x, p.y + 1.62, p.z, 0, 0, -1]] }, (clock += 100));
+  const row = m.snapshot().pr[0];
+  assert.equal(row.length, 8, 'snapshot projectile entry includes velocity [id, kind, x, y, z, vx, vy, vz]');
+  assert.equal(Math.abs(row[5]), 0, 'needle leaves barrel straight with zero sideways velocity');
+  assert.ok(row[7] < -20, 'needle velocity points downrange along aim vector');
+
+  m.tick(0.05); // within initial 0.09s straight-flight window
+  assert.ok(Math.abs(m.shots[0].vx) < 0.01, 'needle flies straight out of the barrel before homing engages');
+  m.tick(0.15); // past 0.09s, homing curves smoothly toward off-center target
+  assert.ok(m.shots[0].vx > 0.5, 'needle curves toward target after clearing the barrel');
+});
+
+test('lechuza is slower than player sprint and screeches to wind up before swooping', () => {
+  const owlSpec = ENEMIES.lechuza;
+  assert.ok(owlSpec.speed < 5.4, 'lechuza cruise speed is slower than player base speed (5.4)');
+  assert.ok(owlSpec.fly.swoop < 7.0, 'lechuza dive speed leaves room to dodge');
+  assert.ok(owlSpec.fly.windup >= 0.4, 'lechuza telegraphs a dive before swooping in');
+
+  const m = setup(['a']);
+  const p = put(m, 'a', 0, 0);
+  const owl = m.spawn('lechuza');
+  owl.x = 0; owl.z = -6; owl.y = p.y + 5; owl.cool = 0; owl.rise = 0; owl.hist = [];
+  m.events = [];
+  m.tick(0.1);
+  assert.equal(owl.state, 'windup', 'close-range lechuza enters windup telegraph instead of instant dive');
+  assert.ok(m.events.some((e) => e[0] === 'sh' && e[1] === owl.id), 'owl screeches at start of dive windup');
+  assert.equal(p.P.shield, 100, 'player takes zero damage during initial windup telegraph');
+});
+
+test('cohetes launcher deals buffed blast damage & radius with slightly slower visible rocket speed', () => {
+  const rSpec = WEAPONS.cohetes;
+  assert.ok(rSpec.damage >= 300, 'rocket launcher damage buffed');
+  assert.ok(rSpec.radius >= 6.5, 'rocket splash radius buffed');
+  assert.ok(SHOVE.rocket >= 2.5, 'rocket blast shoves enemies harder');
+  assert.ok(rSpec.speed < 30 && rSpec.speed >= 20, 'rocket speed slowed slightly so rockets are readable in flight');
+
+  assert.doesNotThrow(() => makeRocket(), 'upgraded finned rocket mesh builds cleanly');
+  const m = setup(['a']);
+  const p = put(m, 'a', 0, 10, 0);
+  m.takeWeapon(p, 'cohetes');
+  p.tokens = 2;
+  const f1 = m.spawn('luchador');
+  const f2 = m.spawn('luchador');
+  f1.x = 0; f1.z = -6; f1.y = groundAt(0, -6, 50); f1.hp = 280; f1.hist = [];
+  f2.x = 2.5; f2.z = -6; f2.y = groundAt(2.5, -6, 50); f2.hp = 150; f2.hist = [];
+  m.input('a', { ev: [aimAt(p, f1.x, f1.y + 1, f1.z)] }, (clock += 100));
+  for (let i = 0; i < 12; i++) m.tick(0.1);
+  assert.ok(f1.dead && f2.dead, 'buffed rocket splash clears multiple nearby enemies');
 });

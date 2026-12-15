@@ -1357,11 +1357,25 @@ export function makeSticky() { // la pegajosa: a glowing blue spiky ball
 }
 export function makeRocket() {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(mergeGeometries([painted(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6).rotateX(Math.PI / 2), [0.4, 0.42, 0.25]), painted(new THREE.ConeGeometry(0.06, 0.16, 6).rotateX(-Math.PI / 2).translate(0, 0, -0.33), [1, 0.65, 0.1])]), mat()));
-  const fire = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 6).rotateX(Math.PI / 2).translate(0, 0, 0.45), new THREE.MeshBasicMaterial({ color: 0xffa040 })); g.add(fire);
+  const body = [
+    painted(new THREE.CylinderGeometry(0.06, 0.06, 0.54, 8).rotateX(Math.PI / 2), [0.38, 0.42, 0.24]),
+    painted(new THREE.ConeGeometry(0.064, 0.18, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.36), [1, 0.62, 0.1]),
+    painted(new THREE.BoxGeometry(0.18, 0.015, 0.12).translate(0, 0, 0.22), [0.24, 0.26, 0.28]),
+    painted(new THREE.BoxGeometry(0.015, 0.18, 0.12).translate(0, 0, 0.22), [0.24, 0.26, 0.28]),
+  ];
+  g.add(new THREE.Mesh(mergeGeometries(body), mat()));
+  const plumeOuter = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.48, 7).rotateX(Math.PI / 2).translate(0, 0, 0.51), new THREE.MeshBasicMaterial({ color: 0xff6a18, transparent: true, opacity: 0.85 }));
+  const plumeCore = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 6).rotateX(Math.PI / 2).translate(0, 0, 0.42), new THREE.MeshBasicMaterial({ color: 0xfff0a0 }));
+  g.add(plumeOuter, plumeCore);
   return g;
 }
-export function makeNeedle() { return new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.32, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4fc0 })); }
+export function makeNeedle() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.38, 5).rotateX(-Math.PI / 2).translate(0, 0, -0.14), new THREE.MeshBasicMaterial({ color: 0xff4fc0 })));
+  g.add(new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.12, 5).rotateX(Math.PI / 2).translate(0, 0, 0.11), new THREE.MeshBasicMaterial({ color: 0xa2289a })));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 5).rotateX(Math.PI / 2).translate(0, 0, -0.04), new THREE.MeshBasicMaterial({ color: 0xffd4f6 })));
+  return g;
+}
 export function makeBleedRing() { // over a downed friend: a ring that empties as the bleed-out clock runs
   const g = new THREE.Group();
   const bg = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.42, 32), new THREE.MeshBasicMaterial({ color: 0x220810, transparent: true, opacity: 0.6, depthTest: false, side: THREE.DoubleSide }));

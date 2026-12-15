@@ -51,7 +51,7 @@ export const WEAPONS = {
   francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
   machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
   laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
-  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.1, auto: false, head: 1, kind: 'rocket', tier: 9 },
+  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 10, rate: 1, damage: 340, radius: 6.8, speed: 24, reload: 2.0, auto: false, head: 1, kind: 'rocket', tier: 9 },
   martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
   // the jeep's mounted gun: endless belt, it just gets hot
   torreta: { id: 'torreta', name: 'AMETRALLADORA', en: 'MACHINE GUN', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
@@ -70,7 +70,7 @@ export function truckWeapon(waveCleared, rnd = Math.random) {
 // How far a hit shoves an enemy back, in metres, by gun or by blast (anything not listed uses `gun`). La Doña takes
 // a fifth of it, La Llorona none, and nothing gets shoved in mid-leap. A shotgun shoves by the share of its pellets
 // that landed; a blast shoves hardest at its middle and 40% as hard at its edge (the hammer throws everyone the same).
-export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 1.35, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2, combine: 1.2, slam: 3 };
+export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 1.35, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2.8, combine: 1.2, slam: 3 };
 // The piñata off the ground and the walls: `up` of its drop comes back as a bounce and `keep` of its pace survives one
 // (a drop slower than `min` m/s just rolls, losing pace at `roll` per second); off a wall it keeps `wall` of the speed
 // into it and `slide` of the speed along it.
@@ -120,7 +120,7 @@ export const ENEMIES = {
   // ten luchadors' worth of health; heavy (barely shoved by hits) and only fits through doors
   gordo: { role: 'melee', hp: 900, speed: 2.1, radius: 0.78, height: 2.15, hit: 24, every: 1.3, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
     leap: { min: 2.6, range: 6.5, windup: 1.1, air: 0.6, apex: 1.5, radius: 2.8, damage: 115, cool: 4.5, push: 2.8, recover: 1.0, dy: 1.0 }, heavy: true, doors: true, points: 800, cap: 3, head: { y: 2.0, r: 0.33, f: 0.05 } },
-  lechuza: { role: 'special', hp: 120, speed: 5.9, radius: 0.5, height: 1.0, hit: 15, every: 1.5, reach: 1.7, fly: { cruise: 7, swoop: 8.6, near: 9 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
+  lechuza: { role: 'special', hp: 120, speed: 4.5, radius: 0.5, height: 1.0, hit: 12, every: 2.1, reach: 1.7, fly: { cruise: 7, swoop: 6.6, near: 9, windup: 0.45 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
 };
 export const ENEMY_TYPES = Object.keys(ENEMIES);
 export const FOLKLORE = ['llorona', 'cucuy', 'nahual', 'lechuza'];
