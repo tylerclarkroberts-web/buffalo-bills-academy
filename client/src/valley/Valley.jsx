@@ -800,8 +800,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const lampKey = s?.target || hunt || me?.duel || incoming ? 'P' : 'F';
   const needs =
     wild &&
-    ((!hunt?.jar && requirement(s.home, s, wild.id)) ||
-      (s.haul.length >= capacity(s.home.tier) ? 'Pack full · Return to camp' : ''));
+    ((!hunt?.jar && requirement(s.home, { ...s, partner: pet }, wild.id)) ||
+      (!s.haul.some((c) => c.species === wild.id) && s.haul.length >= capacity(s.home.tier) ? 'Pack full · Return to camp' : ''));
   const jar = hunt?.jar || s?.nextJar;
   const outOfJars = s?.jars ? 'Choose Velvet Bag in Log' : 'No jars · General Store';
   const tagOnly = needs || !jar;
