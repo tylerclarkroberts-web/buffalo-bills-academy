@@ -423,6 +423,21 @@ export default function Mines() {
     else { audio.current.stop(); setSound(false); }
     setOffice(null); setPhase('intro'); refreshSession();
   }
+  function visitOffice(tab) {
+    setShaft(tab);
+    setOffice(null);
+    setPhase('intro');
+  }
+  async function returnGuide() {
+    const duty = office.valley.duty;
+    if (!duty || starting) return;
+    setStarting(true);
+    try {
+      await api('POST', '/valley/guide', { partner: duty.guide, bug: duty.home, where: duty.where });
+      visitOffice('13');
+    } catch (e) { setErr(e.message); }
+    finally { setReload(n => n + 1); setStarting(false); }
+  }
   function descend() {
     prepareExpedition();
     if (office.valley.visited) { leaveTunnel('cart'); return; }
@@ -470,7 +485,7 @@ export default function Mines() {
 
   if (phase === 'ritual') return (
     <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE CATWALK…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
-      <Ritual miner={me?.id} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
+      <Ritual onDuty={() => { setShaft('7'); returnToOffice(); }} miner={me?.id} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
     </React.Suspense>
   );
   if (phase === 'descent' || phase === 'valley') return (
@@ -494,11 +509,11 @@ export default function Mines() {
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
         {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onOffice={showOffice} onRitual={() => { prepareExpedition(true); setPhase('ritual'); }} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
+        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onOffice={showOffice} onReturnGuide={returnGuide} onRitual={() => { prepareExpedition(true); setPhase('ritual'); }} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
-        {phase === 'result' && result && <Result r={result} onAgain={start} onLeave={leave} starting={starting} fare={going?.fare} />}
+        {phase === 'result' && result && <Result r={result} onOffice={() => visitOffice('13')} onAgain={start} onLeave={leave} starting={starting} fare={going?.fare} />}
       </div>
       {lecture?.reason === 'valley-rescue' && seenRescue !== lecture.id
         ? <Rescue key={lecture.id} cause={lecture.cause} onDone={() => setSeenRescue(lecture.id)} />
@@ -535,7 +550,7 @@ const PART_BLURB = {
   drill: '🛠️ DRILL ARM (+10% ACID PAY)',
 };
 
-function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onRitual, onDescend, onTravel, onEvacuate }) {
+function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onReturnGuide, onRitual, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
@@ -566,6 +581,15 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
     );
   }
   const p = office?.partner;
+  const duty = valley?.duty;
+  const dutyLine = duty && p && (
+    <div className="m-duty" data-test="guide-duty">
+      <span>{p.name} · {duty.trips}/{duty.goal} paid trips together</span>
+      <button type="button" className="m-link" disabled={starting} onClick={onReturnGuide} data-test="guide-return">
+        Switch back to {duty.homeName} · {p.name} to {duty.where === 'farm' ? 'GFR Farms' : 'Barn'}
+      </button>
+    </div>
+  );
   const partnerStrip = p && !office?.heesheeHold?.alone && (
     <div className="m-partner" data-test="mine-partner">
       <span><button type="button" className="m-link" onClick={() => navigate(`/barn?tab=gear${p.id ? `&bug=${p.id}` : ''}`)}>★ {p.name}</button> Lv {p.level} · {p.sick ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>DYING (BUG CENTER ►)</button> : p.taken ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>COLLECTED (BUG CENTER ►)</button> : p.fainted ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>FAINTED (BUG CENTER ►)</button> : `HP ${p.hp}/${p.maxHp}`}</span>
@@ -648,6 +672,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                 {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady, p?.level)}</p>}
                 {office?.chimera && <p className="m-chimera-office" data-test="mine-chimera" style={{ '--chimera-vein': office.chimera.tint?.vein, '--chimera-eye': office.chimera.tint?.eye }}><b>⛏ CHIMERA PICKAXE</b> · {String(office.chimera.name).toUpperCase()} LIVES IN IT · {CHIMERA_MINE_MULT}× MINING · LUNGE</p>}
                 {partnerStrip}
+                {dutyLine}
                 {loading ? null : me
                   ? <button className="m-btn" data-test="mine-clock-in" disabled={starting || !!valley?.resume} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : training ? '[ CLOCK IN · TRAINING ]' : '[ CLOCK IN · SHAFT 7 ]'}</button>
                   : <div className="m-signin"><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button><span className="m-dim">Sign in so payroll knows where to send your money.</span></div>}
@@ -663,7 +688,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   <span className="m-s13-status">{closed ? shaft13Sub : owes ? 'ONE-TIME SACRIFICE · LV 10+' : 'OFF THE CLOCK · NO BUCKET'}</span>
                 </div>
                 <p className="m-mystery-lead">
-                  {owes ? 'Cross the old catwalk with a level 10+ bug. Beyond it, the pyramid wants half your level 10+ bugs, rounded down. At least one.' : !closed
+                  {owes ? duty ? (duty.trips >= duty.goal ? 'Your scout knows the way home. Switch back to your old partner before crossing.' : 'Bring a paid haul up Shaft 7 with your scout. Empty buckets don’t count.')
+                    : 'Mine together in Shaft 7 first. The sacrifice includes your scout and costs half your level 10+ bugs, rounded down. At least one.' : !closed
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
@@ -685,9 +711,14 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                     <button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button>
                     <span className="m-dim">Sign in so payroll knows where to send your money.</span>
                   </div>
+                ) : owes && duty ? (
+                  <>
+                    {dutyLine}
+                    {duty.trips < duty.goal && <button type="button" className="m-btn" onClick={() => onShaft('7')}>[ GO TO SHAFT 7 ]</button>}
+                  </>
                 ) : owes ? (
                   <>
-                    <button type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ SCOUT THE CATWALK ]</button>
+                    <button type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ CHOOSE A SCOUT ]</button>
                     <span className="m-early-reason">{valley.reason || 'You can still say no.'}</span>
                   </>
                 ) : shaft13Open && valley.resume ? (
@@ -2273,7 +2304,7 @@ const CHIMERA_ART = String.raw`
         |:::|
        (_____)`;
 
-function Result({ r, onAgain, onLeave, starting, fare }) {
+function Result({ r, onOffice, onAgain, onLeave, starting, fare }) {
   const big = ['motherlode', 'aliens', 'diamonds'].includes(r.outcome);
   return (
     <main className={`m-result o-${r.outcome} ${big ? 'jackpot' : ''}`}>
@@ -2282,6 +2313,11 @@ function Result({ r, onAgain, onLeave, starting, fare }) {
       <pre className="m-art" aria-hidden="true">{ART[r.outcome]}</pre>
       <h1 className="m-title">{r.title}</h1>
       <p className="m-story">{r.text}</p>
+      {r.guideTrip && <p className="m-guide-trip" data-test="guide-trip">
+        {r.guideTrip.name} · {r.guideTrip.trips}/{r.guideTrip.goal} paid trips together<br />
+        {r.guideTrip.trips === 1 ? 'Waited by the lift until you got on.' : r.guideTrip.trips < r.guideTrip.goal
+          ? 'Took the long way back to walk beside you.' : 'Kept one claw on your boot the whole ride up.'}
+      </p>}
       {r.training && <p className="m-dim m-training-done" data-test="training-result">{r.training.trip >= r.training.of ? 'TRAINING DONE. YOUR NEXT SHIFT IS THE REAL SHAFT 7.' : `TRAINING TRIP ${r.training.trip} OF ${r.training.of}`}</p>}
       {r.pvp ? <div className="m-pay lost" data-test="pvp-loss">−${r.pvp.cash.toLocaleString('en-US')}</div> : <div className="m-pay">+${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</div>}
       {r.pvp && <p className="m-twin" data-test="pvp-receipt">{r.pvp.by.toUpperCase()} TOOK {r.pvp.cash ? `$${r.pvp.cash}` : 'NO CASH (YOU HIT TODAY\'S LOSS CAP)'}{r.pvp.acid ? `, ${Math.floor(r.pvp.acid)} ACID` : ''}{r.pvp.tobacco?.length ? ` AND YOUR ${r.pvp.tobacco.map((t) => t.toUpperCase()).join(', ')}` : ''}. NO PAY FOR THIS SHIFT.</p>}
@@ -2294,6 +2330,7 @@ function Result({ r, onAgain, onLeave, starting, fare }) {
       {r.bugReturned && <p className={`m-dim m-bug-back${r.bugShaken ? ' shaken' : ''}`} data-test="heeshee-return">YOUR BUG IS BACK. HE'S SHAKEN UP, BUT THE CIGARETTES HELPED.</p>}
       <p className="m-dim">BANKROLL NOW ${r.bankroll.toLocaleString('en-US', { maximumFractionDigits: 2 })}</p>
       <div className="m-actions">
+        {r.guideTrip && r.guideTrip.trips >= r.guideTrip.goal && <button className="m-btn" onClick={onOffice} disabled={starting}>[ SHAFT 13 OFFICE ]</button>}
         <button className="m-btn" disabled={starting} onClick={onAgain}>[ ANOTHER SHIFT{fare ? ` · $${fare} FARE` : ''} ]</button>
         <button className="m-btn ghost" disabled={starting} onClick={onLeave}>[ BACK TO THE CARD ROOM ]</button>
       </div>

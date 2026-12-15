@@ -12,12 +12,12 @@ const place = { partner: 'Partner', stall: 'Barn', farm: 'GFR Farms' };
 const detail = b => (b.rare ? 'Rare · ' : '') + 'Lv ' + b.level + ' · ' + place[b.where];
 const price = n => n === 1 ? 'one bug' : n + ' bugs';
 
-function Browse({ bugs, index, browse }) {
+function Browse({ bugs, index, browse, disabled, progress }) {
   const bug = bugs[index];
   return <div className="rite-select">
-    {bugs.length > 1 && <button aria-label="Previous bug" onClick={() => browse(-1)}>‹</button>}
-    <div><strong>{bug.name}</strong><span>{detail(bug)}{bugs.length > 1 && ' · ' + (index + 1) + '/' + bugs.length}</span></div>
-    {bugs.length > 1 && <button data-test="ritual-forward" aria-label="Next bug" onClick={() => browse(1)}>›</button>}
+    {bugs.length > 1 && <button disabled={disabled} aria-label="Previous bug" onClick={() => browse(-1)}>‹</button>}
+    <div><strong>{bug.name}</strong><span>{detail(bug)}{progress && ' · ' + progress}{bugs.length > 1 && ' · ' + (index + 1) + '/' + bugs.length}</span></div>
+    {bugs.length > 1 && <button data-test="ritual-forward" disabled={disabled} aria-label="Next bug" onClick={() => browse(1)}>›</button>}
   </div>;
 }
 
@@ -73,12 +73,13 @@ function Stage({ shot, still, onReady, onError, finish, claw, score }) {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
-export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
+export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty }) {
   const [still] = useState(() => reducedMotion() || preferences().still);
   const [ready, setReady] = useState(false), [sceneError, setSceneError] = useState(false);
   const [phase, setPhase] = useState('approach'), [line, setLine] = useState(0);
   const [quote, setQuote] = useState(null), [error, setError] = useState('');
   const [index, setIndex] = useState(0), [picked, setPicked] = useState([]);
+  const [switching, setSwitching] = useState(false);
   const [companion, setCompanion] = useState(0), [pulls, setPulls] = useState(0);
   const [returned, setReturned] = useState(false);
   const [landed, setLanded] = useState(false), [answered, setAnswered] = useState(false);
@@ -86,24 +87,27 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
   const [armed, setArmed] = useState(false);
   const flick = useRef(), claw = useRef(), score = useRef(), committed = useRef(false), panel = useRef();
   const bugs = quote?.bugs || [], count = quote?.count || 0;
-  const chosen = bugs.filter(b => picked.includes(b.id));
   const scouts = React.useMemo(() => scoutsFor(quote), [quote]);
   const scout = scouts[companion];
-  const familiar = phase === 'approach' && scout && hasSavedYou(miner, scout.id);
+  const trained = scout && scout.trips >= quote.guideGoal;
+  // A scout and any required spares are always on the review list. Browsing
+  // a different scout before crossing does not add both to the offering.
+  const chosen = bugs.filter(b => b.required || b === scout || picked.includes(b.id));
+  const familiar = phase === 'approach' && trained && hasSavedYou(miner, scout.id);
   const outside = ['approach', 'collapse', 'reach', 'pull', 'safe', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase);
   const bug = outside ? scout : phase === 'choose' ? bugs[index] : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
   const savedMe = !!bug && bug.id === scout?.id;
   const last = turn === count - 1;
   const script = testimony(scout?.name, count);
   const [speaker, text] = phase === 'demand' ? script[line] : [];
-  const shot = { phase: phase === 'error' ? 'arrival' : phase, stomps: outside ? pulls : stomps, speaker, bug, savedMe: phase === 'open' ? chosen.includes(scout) : savedMe };
+  const shot = { phase: phase === 'error' ? 'arrival' : phase, stomps: outside ? pulls : stomps, speaker, bug, savedMe: phase === 'open' || savedMe };
 
   async function read() {
     setError('');
     setQuote(null);
     try {
       const q = await api('GET', '/valley/offering');
-      setPicked(q.bugs.filter(b => b.required).map(b => b.id));
+      setPicked([]); setCompanion(0);
       const choice = q.bugs.find(b => !b.blocked && !b.required) || q.bugs.find(b => b.required);
       setIndex(Math.max(0, q.bugs.indexOf(choice)));
       setQuote(q);
@@ -120,7 +124,20 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
     } catch { /* The ceremony still works without audio. */ }
   }, [ctx, sound, ready]);
 
+  async function takeGuide() {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      await api('POST', '/valley/guide', { bug: scout.id, where: scout.where, partner: quote.partner.id, token: quote.token });
+      onDuty();
+    } catch (e) {
+      setError(e.message + ' Check the office before switching again.');
+      setSwitching(false);
+    }
+  }
+
   function leave() {
+    if (switching) return;
     if (sceneError || phase === 'error' || phase === 'open' || phase === 'rescue') return onExit();
     if (committed.current) return;
     if (['ledge', 'confirm', 'stomp', 'throw'].includes(phase)) setPhase('rescue');
@@ -130,6 +147,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
   }
 
   const browse = step => {
+    if (switching) return;
     if (phase === 'approach') setCompanion((companion + step + scouts.length) % scouts.length);
     else setIndex((index + step + bugs.length) % bugs.length);
   };
@@ -208,7 +226,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
     if (!armed || committed.current || phase !== 'confirm') return;
     committed.current = true;
     stomp();
-    const body = { token: quote.token, bugs: chosen.map(b => b.id) };
+    const body = { token: quote.token, scout: scout.id, bugs: chosen.map(b => b.id) };
     let receipt;
     try {
       receipt = await api('POST', '/valley/offering', body);
@@ -228,10 +246,19 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
     else { setPhase('error'); setError(result.error); }
   }, [phase, result]);
 
-  const selected = bug && picked.includes(bug.id);
-  const quota = bug?.rare ? quote.rareCount : count - (quote?.rareCount || 0);
-  const full = !selected && chosen.filter(b => b.rare === bug?.rare).length >= quota;
-  const status = bug?.blocked || (bug?.required ? 'Required' : full ? 'Unselect another ' + (bug?.rare ? 'Rare' : 'non-Rare') + ' first.' : '');
+  const selected = chosen.includes(bug);
+  function choiceStatus() {
+    if (phase !== 'choose' || !bug) return '';
+    if (bug.blocked) return bug.blocked;
+    if (savedMe) return 'Your scout · required';
+    if (bug.required) return 'Required';
+    const quota = bug.rare ? quote.rareCount : count - quote.rareCount;
+    const same = chosen.filter(b => b.rare === bug.rare);
+    if (selected || same.length < quota) return '';
+    if (!same.some(b => picked.includes(b.id))) return 'Your scout fills this place.';
+    return 'Unselect another ' + (bug.rare ? 'Rare' : 'non-Rare') + ' first.';
+  }
+  const status = choiceStatus();
   const taking = !committed.current && ['throw', 'ledge', 'stomp', 'confirm', 'farewell'].includes(phase);
   const done = sceneError || error || quote?.paid || phase === 'open';
   const loading = !ready || !quote;
@@ -254,7 +281,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
     <header>
       <span>SHAFT 13</span>
       <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
-      {(done || !committed.current) && <button className="rite-exit" onClick={leave} data-test="ritual-leave">
+      {(done || !committed.current) && <button className="rite-exit" disabled={switching} onClick={leave} data-test="ritual-leave">
         {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : outside ? 'Head home' : 'Say no & leave'}
       </button>}
     </header>
@@ -268,11 +295,14 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
         : quote?.paid ? <p>Paid in full. The lift is yours.</p>
         : loading ? <p role="status">Lighting the catwalk…</p>
         : phase === 'approach' ? <>
-          <small>Side cut 13 · Inspection walk</small>
+          <small>{trained ? 'Side cut 13 · Inspection walk' : 'Shaft 7 · Choose a guide'}</small>
           {scout ? <>
-            <p>{familiar ? scout.name + ' knows a way around the broken boards.' : scouts.length > 1 ? 'Pick a scout. You choose the offering later.' : 'Your scout is ready to cross.'}</p>
-            <Browse bugs={scouts} index={companion} browse={browse} />
-            {familiar ? fork : <button data-test="ritual-cross" onClick={() => setPhase('collapse')}>Step onto the boards</button>}
+            <p>{familiar ? scout.name + ' knows the shortcut. The sacrifice still includes your scout.' : trained ? 'Your scout must be part of the sacrifice.' : 'To open the lift, you’ll have to sacrifice the bug you mine with.'}</p>
+            <Browse bugs={scouts} index={companion} browse={browse} disabled={switching} progress={trained ? scout.trips + '/' + quote.guideGoal + ' trips' : null} />
+            {!trained ? <>
+              <span>{scout.trips}/{quote.guideGoal} paid trips · {quote.partner.name} will wait {scout.where === 'farm' ? 'at GFR Farms' : 'in the Barn'}. Switch back between shifts.</span>
+              <button data-test="ritual-guide" disabled={switching} onClick={takeGuide}>{switching ? 'Switching…' : 'Make ' + scout.name + ' my Shaft 7 guide'}</button>
+            </> : familiar ? fork : <button data-test="ritual-cross" onClick={() => setPhase('collapse')}>Step onto the boards</button>}
           </> : <><p>{quote.reason}</p><button onClick={onExit}>Back to office</button></>}
         </> : phase === 'reach' ? <>
           <small>Return line · {pulls + 1} of 3</small>
@@ -308,7 +338,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
               <button data-test="ritual-pick" onClick={() => setPicked(selected ? picked.filter(id => id !== bug.id) : [...picked, bug.id])}>
                 {selected ? 'Unselect' : 'Select'}
               </button>}
-            <button data-test="ritual-review" disabled={picked.length !== count} onClick={() => setPhase('review')}>Review {picked.length}/{count}</button>
+            <button data-test="ritual-review" disabled={chosen.length !== count} onClick={() => setPhase('review')}>Review {chosen.length}/{count}</button>
           </div>
         </> : phase === 'review' ? <>
           <small>One-time sacrifice · permanent</small>
@@ -337,7 +367,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
         : phase === 'fall' ? <small>{bug.name}</small>
         : phase === 'open' ? <>
           <small>Payroll · paid in full</small>
-          <p>{chosen.includes(scout) ? 'The cable pulls twice.' : 'Your timecard reads RETURN CLEARED. The inspector’s still says IN.'}</p>
+          <p>The cable pulls twice.</p>
           <button onClick={onExit}>Return to Shaft 13</button>
         </> : null}
     </section>

@@ -761,6 +761,24 @@ export class Barn {
   /** Written before it replaces what is in memory, so a failed write leaves the last saved barn in place. */
   commitDoc(changes) {
     const next = { ...this.doc, ...changes };
+    // A manual Barn change ends this assignment. Selecting the same guide
+    // later must not bring back an old instruction to switch partners.
+    if (changes.pens && !changes.guideDuty && this.doc.guideDuty) {
+      for (const [owner, duty] of Object.entries(this.doc.guideDuty)) {
+        const old = this.doc.pens[owner], pen = next.pens[owner];
+        if (!old || idOf(old) !== duty.guide || (pen && idOf(pen) === duty.guide)) continue;
+        if (next.guideDuty === this.doc.guideDuty) next.guideDuty = { ...this.doc.guideDuty };
+        delete next.guideDuty[owner];
+      }
+    }
+    // Putting the original guide back just before clock-out cannot undo a
+    // mid-shift swap. Keep that fact in the same write as the switch.
+    if (changes.pens) for (const [owner, shift] of Object.entries(this.mines?.doc?.active || {})) {
+      const pen = next.pens[owner], old = this.doc.pens[owner];
+      if (shift?.guideId != null && pen && idOf(pen) === shift.guideId && (!old || idOf(old) !== shift.guideId)) {
+        next.pens[owner] = { ...pen, guideSwappedOn: shift.id };
+      }
+    }
     this.store.saveDoc('barn', next);
     this.doc = next;
   }
@@ -1020,7 +1038,7 @@ export class Barn {
       if (where === 'partner') blocked = 'Your active partner stays.';
       else if (pen.faintedAt) blocked ||= `Revive ${name} at the Bug Center first.`;
       else if (offered.has(id)) blocked ||= `Withdraw the trade posting for ${name} first.`;
-      bugs.push({ id, species, name, level, where, blocked, required: false, rare: rarityOf(species) === RARE_RARITY,
+      bugs.push({ id, species, name, level, where, blocked, trips: this.store.players[playerId]?.mining?.guideTrips?.[id] || 0, required: false, rare: rarityOf(species) === RARE_RARITY,
         shiny: !!pen.shiny, evo: pen.evo || 0, style, variety: style?.variety || null, botched: pen.botched || null, specimen: pen.specimen || null });
     };
     for (const pen of this.bugs(playerId)) add(pen, pen === partner ? 'partner' : 'stall');
@@ -1032,8 +1050,12 @@ export class Barn {
     const quote = this.shaftOffering(playerId);
     if (quote.paid) return quote.receipt;
     const chosen = checkOffering(quote, body), now = this.now();
-    const receipt = { version: 1, at: now, bugs: chosen.map(({ id, name, species, level, rare }) => ({ id, name, species, level, rare })) };
+    const receipt = { version: 1, at: now, scout: body.scout, bugs: chosen.map(({ id, name, species, level, rare }) => ({ id, name, species, level, rare })) };
     const changes = { shaftOfferings: { ...this.doc.shaftOfferings, [playerId]: receipt } };
+    if (this.doc.guideDuty?.[playerId]) {
+      changes.guideDuty = { ...this.doc.guideDuty };
+      delete changes.guideDuty[playerId];
+    }
     const graves = [...(this.doc.graves[playerId] || [])];
     let voidedTrade = false;
     for (const bug of chosen) {
@@ -1103,7 +1125,7 @@ export class Barn {
     return this.view(playerId);
   }
   /** Choose the bug that comes with you. The old partner takes its stall, and its clock slows from now. */
-  setPartner(playerId, bug) {
+  setPartner(playerId, bug, { guideDuty } = {}) {
     this.refresh(playerId);
     const pen = this.refresh(playerId, bug), partner = this.doc.pens[playerId];
     if (!pen || pen.stage !== 'creature') throw new GameError('Only a hatched, living bug can be your partner.', 409);
@@ -1122,8 +1144,9 @@ export class Barn {
       });
       if (nextParty.length !== this.doc.parties[playerId].length) changes.parties = { ...this.doc.parties, [playerId]: nextParty };
     }
+    if (guideDuty) changes.guideDuty = guideDuty;
     this.commitDoc(changes);
-    return this.view(playerId);
+    if (!guideDuty) return this.view(playerId);
   }
   /** The partner's place is never left empty while a stall has someone in it: the first living bug steps up. */
   promote(playerId) {
@@ -2861,7 +2884,7 @@ export class Barn {
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
     // A former miner can still have a camp receipt or fossil cooldown after emptying the Barn.
     const changes = {};
-    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts', 'shaftOfferings']) {
+    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts', 'shaftOfferings', 'guideDuty']) {
       if (!Object.hasOwn(this.doc[key] || {}, playerId)) continue;
       changes[key] = { ...this.doc[key] };
       delete changes[key][playerId];

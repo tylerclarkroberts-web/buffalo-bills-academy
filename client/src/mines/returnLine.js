@@ -21,12 +21,12 @@ export function rememberRescue(miner, id) {
   try { window.localStorage.setItem(key(miner), JSON.stringify(ids)); } catch { /* Keep it for this visit. */ }
 }
 
-// On the catwalk, choose a friend to go ahead of the lift party. Visiting the
-// catwalk never nominates that bug for sacrifice or changes the active partner.
+// On the catwalk, choose a friend to go ahead of the lift party. The scout
+// will be on the final list. Only an explicit guide swap changes partners.
 export function scoutsFor(quote) {
   if (!quote || quote.paid || quote.reason) return [];
   const bugs = quote.bugs.filter(b => !b.blocked);
-  return bugs.sort((a, b) => Number(b.required) - Number(a.required));
+  return bugs.sort((a, b) => (b.trips || 0) - (a.trips || 0) || Number(b.required) - Number(a.required));
 }
 
 export function testimony(scout, count) {

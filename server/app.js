@@ -525,6 +525,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/fawn', needPlayer, wrap((req) => fawn.status(accounts.ensure(req.player))));
   api.post('/fawn/claim', needPlayer, wrap((req) => fawn.claim(accounts.ensure(req.player))));
   api.get('/mines/office', needPlayer, wrap(req => ({ ...mines.office(req.player), valley: valley.office(req.player) })));
+  api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
   api.get('/valley/offering', needPlayer, wrap(req => valley.offering(req.player)));
   api.post('/valley/offering', needPlayer, wrap(req => valley.offer(req.player, req.body)));
   api.post('/valley/enter', needPlayer, wrap(req => valley.ticket(req)));

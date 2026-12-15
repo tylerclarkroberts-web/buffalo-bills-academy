@@ -4,7 +4,7 @@ import { GameError } from './engine/game.js';
 import { bucketChain, rng, farthest, RUBBLE, eggSpot, fossilSpot } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { TRAINING_TRIPS, TRAINING_CELLS, TRAINING_POOL_ROLL, trainingMaze, trainingTripOf } from './engine/training-shaft.js';
-import { ROSTER, LEVEL_CAP } from './engine/creatures.js';
+import { ROSTER, LEVEL_CAP, levelFor, givenName } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM, SHAFT_13_SEALED_TAG } from './catalog/mine.js';
 import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
@@ -14,7 +14,8 @@ import { roamRoute } from './engine/wild-roam.js';
 import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isValleySpecies } from './engine/bug-types.js';
 import { HEESHEE_RETURN } from './foreman.js';
 import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
-import { heesheeAfraidLine } from './barn.js';
+import { heesheeAfraidLine, idOf } from './barn.js';
+import { GUIDE_TRIPS } from './valley/offering.js';
 import { rollTamperer } from './engine/tamperer.js';
 import { STEEZE_ID, STEEZE_LEVEL, STEEZE_DAYS, isSteeze } from './engine/steeze.js';
 import { isShinySeed } from './engine/shiny.js';
@@ -440,8 +441,7 @@ export class Mines {
     // The clock-in and the trip count are one players.json write.
     const draft = { ...player, mining: { ...player.mining, recentStarts: [...recent, now], training: { ...player.mining?.training, trips: trip, ...(trip === TRAINING_TRIPS ? { done: now } : {}) } } };
     this.store.commitPlayerDrafts([draft]);
-    const guide = alone ? null : this.guideBug(player.id);
-    if (guide && !guide.fainted && !guide.held) { try { this.barn.tireGuide?.(player.id); } catch { /* the walk goes ahead either way */ } }
+    const guide = this.clockInGuide(player.id, shift, alone);
     this.commit(player.id, shift); this.holds.delete(player.id);
     try { this.onShiftStart?.(player.id, shift, 0); } catch { /* admin stats only */ }
     return this.publicShift(shift, false, player.id, guide);
@@ -558,12 +558,28 @@ export class Mines {
     if (this.wildsFor(shift).some((w) => w.species === STICK_ID)) shift.stick = true;
     const ambushes = quiet ? [] : rollCaveAmbushes(shift, maze);
     if (ambushes.length) shift.caveAmbushes = ambushes;
-    const guide = alone ? null : this.guideBug(player.id);
-    if (guide && !guide.fainted && !guide.held) { try { this.barn.tireGuide?.(player.id); } catch { /* the walk goes ahead either way */ } } // it walks this shift as it came in; the next one feels it
+    const guide = this.clockInGuide(player.id, shift, alone); // it walks this shift as it came in; the next one feels it
     if (shift.heeshee && this.livingGuide(player.id, guide)) shift.heesheeHadBug = true;
     this.commit(player.id, shift); this.holds.delete(player.id);
     try { this.onShiftStart?.(player.id, shift, shaft.fare || 0); } catch { /* admin stats only */ }
     return this.publicShift(shift, false, player.id, guide);
+  }
+  // Only a new clock-in can stamp the guide. Resuming a shift (including
+  // one from before these records existed) never changes who took it down.
+  clockInGuide(playerId, shift, alone) {
+    const guide = alone ? null : this.guideBug(playerId);
+    if (this.livingGuide(playerId, guide)) {
+      if (this.tripGuide(playerId, shift, guide.id)) shift.guideId = guide.id;
+      try { this.barn.tireGuide?.(playerId); } catch { /* the walk goes ahead either way */ }
+    }
+    return guide;
+  }
+  tripGuide(playerId, shift, id) {
+    if (!this.shaft13Open || shift.rulesVersion !== 2 || shift.shaft !== '7' || !Number.isSafeInteger(id) || this.barn?.shaftPaid?.(playerId)) return null;
+    const pen = this.barn?.penOf?.(playerId);
+    if (!pen || idOf(pen) !== id || !this.barn.standing(pen) || levelFor(pen.xp, pen.cap) < 10) return null;
+    if (isValleySpecies(pen.species) || rarityOf(pen.species) === LEGENDARY) return null;
+    return pen;
   }
   /** Living hatched Barn bug the player can bring into the tunnels as a guide (v64). */
   guideBug(playerId) {
@@ -1038,6 +1054,15 @@ export class Mines {
       }
       // A stage two bug that was due leaves with him at the lift, whatever the shift made. Not one the Heeshee has.
       let taken = null; if (cur.collect && !sick && !chimera && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { taken = this.barn?.collect?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
+      // Freeze this decision in the settlement. A restart between saving it
+      // and paying the miner must not re-check a newly selected partner.
+      if (paidAcid && result.amount > 0 && !cur.heesheeStolen && cur.guideId != null) {
+        const pen = this.tripGuide(player.id, cur, cur.guideId);
+        const trips = player.mining?.guideTrips?.[cur.guideId] || 0;
+        if (pen && pen.guideSwappedOn !== cur.id && trips < GUIDE_TRIPS) {
+          result.guideTrip = { id: cur.guideId, name: givenName(pen.species, pen.name), trips: trips + 1, goal: GUIDE_TRIPS };
+        }
+      }
       // Return the bug only after a successful acid find (this steal shift, or a later one that still has a leftover
       // hold — including a stolen bug the player benched after picking a new partner). Quitting, disconnecting, or
       // settling empty must not hand it back free.

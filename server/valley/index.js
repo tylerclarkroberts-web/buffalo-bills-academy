@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { STAGE_CAPS } from '../engine/creatures.js';
+import { idOf } from '../barn.js';
+import { GUIDE_TRIPS } from './offering.js';
+import { changeGuide } from './guideSwap.js';
+import { givenName, STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
 import { acidCart, medic, species } from './catalog.js';
@@ -216,16 +219,52 @@ export class Expedition {
   reason(player) {
     return this.travelBlock(player) || (this.service.barn.shaftPaid(player.id) ? '' : 'The pyramid requires an offering.');
   }
+  // The original partner may be outside the level or species range of
+  // the offering. Look it up independently so the miner can switch back.
+  guideDuty(player) {
+    const { barn } = this.service, id = player.id;
+    const duty = barn.doc.guideDuty?.[id];
+    if (!duty || barn.whereIs(id, duty.guide) !== 'partner') return null;
+    const home = [...barn.bugs(id), ...barn.farmBugs(id)].find(p => idOf(p) === duty.home);
+    if (!home) return null;
+    return { ...duty, homeName: givenName(home.species, home.name), where: barn.whereIs(id, home),
+      trips: player.mining?.guideTrips?.[duty.guide] || 0, goal: GUIDE_TRIPS };
+  }
+  switchGuide(player, body) {
+    const { barn } = this.service, duty = this.guideDuty(player);
+    if (!duty) this.requireOpen();
+    const reason = this.travelBlock(player);
+    if (reason) throw new GameError(reason, 409);
+    if (duty) {
+      if (body?.bug !== duty.home || body?.partner !== duty.guide || body?.where !== duty.where) {
+        throw new GameError('Your guide changed. Check the office before switching back.', 409);
+      }
+    } else {
+      const quote = barn.shaftOffering(player.id);
+      const pick = quote.bugs.find(b => b.id === body?.bug);
+      if (quote.reason || !pick || pick.blocked || quote.token !== body?.token || pick.where !== body?.where) {
+        throw new GameError(quote.reason || 'Your Barn changed. Check the scout list again.', 409);
+      }
+    }
+    changeGuide(barn, player.id, body);
+    return { ok: true };
+  }
   offering(player) {
     this.requireOpen();
     const quote = this.service.barn.shaftOffering(player.id);
-    if (!quote.paid) quote.reason = this.travelBlock(player) || quote.reason;
+    if (!quote.paid) {
+      const partner = this.service.barn.doc.pens[player.id], duty = this.guideDuty(player);
+      if (partner) quote.partner = { id: idOf(partner), name: givenName(partner.species, partner.name) };
+      quote.reason = this.travelBlock(player) || (duty ? 'Switch back to ' + duty.homeName + ' at the office first.' : quote.reason);
+    }
     return quote;
   }
   offer(player, body) {
     this.requireOpen();
     const barn = this.service.barn;
     if (!barn.shaftPaid(player.id)) {
+      const duty = this.guideDuty(player);
+      if (duty) throw new GameError('Switch back to ' + duty.homeName + ' at the office first.', 409);
       const reason = this.travelBlock(player);
       if (reason) throw new GameError(reason, 409);
     }
@@ -238,9 +277,11 @@ export class Expedition {
     const id = player.id,
       d = this.world.doc,
       visited = !!d.profiles[id];
+    const duty = this.guideDuty(player);
     if (!this.open)
       return {
         open: false,
+        ...(duty ? { duty } : {}),
         resume: !!d.runs[id],
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
@@ -249,6 +290,7 @@ export class Expedition {
     const reason = this.travelBlock(player);
     return {
       open: true,
+      ...(duty ? { duty } : {}),
       paid,
       locker: this.locker(player),
       visited,

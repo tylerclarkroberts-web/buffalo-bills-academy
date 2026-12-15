@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
+import { guideTrips } from '../test/support/shaft.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
 const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
@@ -46,6 +47,7 @@ async function check(width, height) {
     const lastRare = add('halobates', 12, 'Juniper');
     const owned = () => [...barn.bugs(id), ...barn.farmBugs(id)].map(idOf);
     const before = owned();
+    guideTrips(barn, id, highest, firstRare);
     const quote = barn.shaftOffering(id);
     assert.deepEqual([quote.eligible, quote.count, quote.rareCount], [5, 2, 1]);
     assert.deepEqual(quote.bugs.filter((b) => b.required).map((b) => b.id), [highest]);
@@ -75,7 +77,7 @@ async function check(width, height) {
       // Try a different scout on the second visit. This choice never
       // preselects a sacrifice or changes the active partner.
       if (!rescue) {
-        assert.match(await script.textContent(), /around the broken boards/);
+        assert.match(await script.textContent(), /knows the shortcut/);
         assert.equal(await button('ritual-cross').count(), 0);
         await press('ritual-forward');
       }
@@ -148,10 +150,14 @@ async function check(width, height) {
       await phase('choose');
       if (rescue) await shot('choose');
       const pick = page.locator('[data-test=ritual-pick]:enabled').first();
-      if (touch) await pick.tap();
-      else await pick.click();
+      if (rescue) {
+        if (touch) await pick.tap();
+        else await pick.click();
+      } else assert.match(await script.textContent(), /Your scout/);
+      assert.equal(await button('ritual-review').innerText(), 'Review 2/2');
       await press('ritual-review');
       await phase('review');
+      assert.deepEqual(await script.locator('.rite-names b').allTextContents(), ['Thimble', 'Pip']);
       if (rescue) await shot('review');
       await press('ritual-begin');
       for (let i = 0; i < 2; i++) {

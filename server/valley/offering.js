@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { GameError } from '../engine/game.js';
 
+export const GUIDE_TRIPS = 3;
+
 // Rank spares before accounting for temporary holds. Posting the most valuable
 // one for trade must never let a cheaper bug take its place.
 export function shaftQuote(playerId, partnerId, bugs, reason) {
@@ -32,7 +34,7 @@ export function shaftQuote(playerId, partnerId, bugs, reason) {
   // A roster fingerprint, not authorization. At the final step the server
   // computes it again and checks every selection against that fresh quote.
   const token = createHash('sha256').update(JSON.stringify([playerId, partnerId, bugs, count, rareCount, reason])).digest('base64url');
-  return { paid: false, count, eligible, rareCount, bugs, reason, token };
+  return { paid: false, count, eligible, rareCount, bugs, reason, token, guideGoal: GUIDE_TRIPS };
 }
 
 export function checkOffering(quote, body) {
@@ -47,6 +49,11 @@ export function checkOffering(quote, body) {
   if (chosen.some((b) => !b || b.blocked)) throw new GameError('One of those bugs cannot be offered.', 409);
   if (chosen.filter((b) => b.rare).length !== quote.rareCount || quote.bugs.some((b) => b.required && !ids.includes(b.id))) {
     throw new GameError('Surplus Rares first, then your highest-level spares.', 409);
+  }
+  // Recheck the very same scout among the losses. A second, untravelled
+  // spare of equal rank can't take its place once the ceremony begins.
+  if (!chosen.some(b => b.id === body.scout && b.trips >= GUIDE_TRIPS)) {
+    throw new GameError('Include the scout who brought you home from ' + GUIDE_TRIPS + ' paid Shaft 7 trips.', 409);
   }
   return chosen;
 }

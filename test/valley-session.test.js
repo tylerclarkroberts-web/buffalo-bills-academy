@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
-import { earnShaft } from './support/shaft.js';
+import { earnShaft, guideTrips } from './support/shaft.js';
 import { Store } from '../server/store.js';
 import { species } from '../server/valley/catalog.js';
 import { enter, home } from '../server/valley/world.js';
@@ -696,6 +696,39 @@ test('the camp box awards one mystery fossil per week and its hatch timer surviv
   assert.ok(a.barn.farmBugs(miner.id)[0].tailings);
 });
 
+test('the scout swap survives a restart and never opens a window to sacrifice the original partner', async t => {
+  const a = await setup(t), miner = await a.login('Marv', false, false), id = miner.id;
+  const add = (species, level, name) => {
+    a.clock.now += 100;
+    return a.barn.adopt(id, { species, level, name, wildId: name, battleId: name }).eggAt;
+  };
+  const home = add('lamprima', 18, 'Blue'), scout = add('sagra', 14, 'Pip');
+  const low = add('brachinus', 10, 'Pepper');
+  guideTrips(a.barn, id, home);
+  const q = (await miner.offering()).body;
+  const swap = body => miner.post('/api/valley/guide', body);
+  const plan = { bug: scout, partner: home, token: q.token, where: 'stall' };
+  assert.equal((await a.request('/api/valley/guide', null, plan)).status, 401);
+  assert.equal((await swap({ ...plan, bug: low })).status, 409);
+  assert.equal((await swap({ ...plan, token: 'stale' })).status, 409);
+  assert.equal((await swap(plan)).status, 200);
+  assert.equal((await swap(plan)).status, 409);
+  await a.restart();
+  const duty = (await miner.office()).duty;
+  assert.deepEqual([duty.home, duty.guide, duty.trips], [home, scout, 0]);
+  const token = (await miner.offering()).body.token;
+  const bad = await miner.post('/api/valley/offering', { token, bugs: [home], scout: home });
+  assert.equal(bad.status, 409);
+  assert.match(bad.body.error, /Switch back/);
+  const back = { partner: scout, bug: home, where: 'stall' };
+  assert.equal((await swap({ ...back, where: 'farm' })).status, 409);
+  assert.equal((await swap(back)).status, 200);
+  assert.equal((await miner.office()).duty, undefined);
+  assert.equal((await miner.offering()).body.partner.id, home);
+  assert.equal(a.barn.shaftPaid(id), false);
+  assert.equal(a.barn.bugs(id).length, 3);
+});
+
 test('every former open setting requires the offering, once, even across a restart', async t => {
   for (const flag of [undefined, 'playtest', '1', 'public']) {
     const env = flag === undefined ? {} : { SHAFT_13_OPEN: flag, SHAFT_13_CODEWORD: randomUUID() };
@@ -709,9 +742,12 @@ test('every former open setting requires the offering, once, even across a resta
     a.valley.tickets.set(token, { id: miner.id, until: a.clock.now + 30000 });
     assert.equal(await (await a.connect(token)).closed, 4003);
     const spare = a.barn.adopt(miner.id, { species: 'brachinus', level: 10, wildId: 'spare', battleId: 'one' });
+    const first = (await miner.offering()).body;
+    assert.equal((await miner.post('/api/valley/offering', { token: first.token, scout: spare.eggAt, bugs: [spare.eggAt] })).status, 409);
+    guideTrips(a.barn, miner.id, spare.eggAt);
     const quote = await miner.offering();
     assert.equal(quote.status, 200);
-    const body = { token: quote.body.token, bugs: [spare.eggAt] };
+    const body = { token: quote.body.token, scout: spare.eggAt, bugs: [spare.eggAt] };
     assert.equal((await miner.post('/api/valley/offering', { ...body, bugs: [] })).status, 400);
     assert.equal(a.barn.bugs(miner.id).length, 2);
     a.service.mines.doc.active[miner.id] = { shaft: '7' };

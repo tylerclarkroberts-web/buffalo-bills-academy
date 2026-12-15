@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, idOf } from '../server/barn.js';
+import { GUIDE_TRIPS } from '../server/valley/offering.js';
 import { Trades } from '../server/trades.js';
 
 function fixture(t) {
@@ -26,10 +27,13 @@ function fixture(t) {
   store.savePlayers();
   function add(species, level = 10, extra = {}) {
     time += 50;
-    return barn.adopt('ann', { wildId: 'w' + time, battleId: 'b' + time, species, level, ...extra });
+    const pen = barn.adopt('ann', { wildId: 'w' + time, battleId: 'b' + time, species, level, ...extra });
+    const m = store.players.ann.mining;
+    (m.guideTrips ??= {})[idOf(pen)] = GUIDE_TRIPS;
+    return pen;
   }
   const quote = () => barn.shaftOffering('ann');
-  const offer = (q, ...bugs) => barn.offerShaft('ann', { token: q.token, bugs });
+  const offer = (q, ...bugs) => barn.offerShaft('ann', { token: q.token, scout: bugs[0], bugs });
   return { barn, store, trades, open, add, quote, offer };
 }
 
@@ -196,4 +200,24 @@ test('one durable transaction removes every selected bug, clears references, ref
   assert.equal(restarted.doc.strays?.length || 0, 0);
   restarted.forget('ann');
   assert.equal(open().shaftPaid('ann'), false);
+});
+
+test('the named scout must earn the trips and be in the offering, including when both Rares are interchangeable', t => {
+  const { add, quote, barn, store } = fixture(t);
+  add('lamprima', 18);
+  const first = idOf(add('phloeodes', 15)), other = idOf(add('halobates', 12));
+  const trips = store.players.ann.mining.guideTrips;
+  trips[first] = GUIDE_TRIPS - 1;
+  trips[other] = 0;
+  const early = quote(), pay = (token, scout, bug) => barn.offerShaft('ann', { token, scout, bugs: [bug], trips: 99 });
+  assert.throws(() => pay(early.token, first, first), /paid Shaft 7/);
+  trips[first]++;
+  assert.throws(() => pay(early.token, first, first), /changed/);
+  const ready = quote();
+  assert.throws(() => pay(ready.token, first, other), /paid Shaft 7/);
+  assert.throws(() => pay(ready.token, other, other), /paid Shaft 7/);
+  assert.throws(() => pay(ready.token, undefined, first), /paid Shaft 7/);
+  assert.equal(barn.shaftPaid('ann'), false);
+  assert.equal(pay(ready.token, first, first).scout, first);
+  assert.ok(barn.penOf('ann', other));
 });
