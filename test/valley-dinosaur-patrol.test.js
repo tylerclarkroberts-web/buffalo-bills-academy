@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { conditions } from '../server/valley/catalog.js';
 import { clearLine, distance, pond, waterDepth } from '../server/valley/land.js';
 import { dinosaurTrails, riverTrails } from '../server/valley/dinosaurTrails.js';
-import { dinosaurs, predator, validDinosaurLog } from '../server/valley/dinosaurField.js';
+import { crossings, dinosaurs, isPredator, predator, validDinosaurLog } from '../server/valley/dinosaurField.js';
 import { DinosaurVisits, rollDinosaur } from '../server/valley/dinosaurs.js';
 
 const sea = conditions(1290).sea;
@@ -12,14 +12,34 @@ const miner = ({ x, z }) => ({ x, z, hp: 100, yaw: 0, running: true });
 const face = (p, animal) => Math.atan2(animal.x - p.x, p.z - animal.z);
 const noBite = () => assert.fail('A grazing animal sent someone to the office');
 
-test('seven in ten visits are herbivores with equal chances for the four grazers', () => {
-  const rolls = Array.from({ length: 240 }, (_, i) => rollDinosaur((i + 0.5) / 240));
-  for (const hunter of [predator, 'velociraptor', 'spinosaurus'])
-    assert.equal(rolls.filter((id) => id === hunter).length, 24);
-  assert.equal(rollDinosaur(0.25, false), 'velociraptor');
-  for (const id of herbivores) assert.equal(rolls.filter((v) => v === id).length, 42);
-  assert.equal(rollDinosaur(0), predator);
-  assert.equal(rollDinosaur(0.3), herbivores[0]);
+test('the local predator roll divides equally among hunters and preserves the four grazers', () => {
+  for (const chance of [.06, .3, .6]) {
+    const rolls = Array.from({ length: 600 }, (_, i) => rollDinosaur((i + .5) / 600, true, chance));
+    for (const hunter of [predator, 'velociraptor', 'spinosaurus'])
+      assert.equal(rolls.filter((id) => id === hunter).length, 200 * chance);
+    assert.equal(rollDinosaur(chance * .9, false, chance), 'velociraptor');
+    for (const id of herbivores) assert.equal(rolls.filter((v) => v === id).length, Math.round(150 * (1 - chance)));
+    assert.equal(rollDinosaur(0, true, chance), predator);
+    assert.equal(rollDinosaur(chance, true, chance), herbivores[0]);
+  }
+});
+
+test('shared visits get riskier with distance, including shoreline-only encounters', (t) => {
+  t.mock.method(Math, 'random', () => .19);
+  function visit(area, ...places) {
+    const visits = new DinosaurVisits();
+    visits.due.set(area, 1);
+    visits.schedule(places.map(miner), 2);
+    return visits.visits.get(area)?.species;
+  }
+  assert.ok(herbivores.includes(visit(1, crossings[1])));
+  assert.ok(isPredator(visit(5, crossings[5])));
+  const near = { x: 84, z: 94 }, far = { x: 270, z: 225 };
+  assert.ok(isPredator(visit(1, far)));
+  assert.ok(herbivores.includes(visit(1, near, far)));
+  assert.ok(herbivores.includes(visit(1, far, near)));
+  assert.equal(visit(1, { x: 96, z: 305 }), undefined);
+  assert.equal(visit(6, riverTrails[6][1]), 'spinosaurus');
 });
 
 test('the visit clock waits for a nearby miner, an unoccupied entrance and a regional cooldown', (t) => {
@@ -40,7 +60,7 @@ test('the visit clock waits for a nearby miner, an unoccupied entrance and a reg
   visits.schedule([a], when + 2);
   const animal = visits.visits.get(0);
   assert.equal(distance(animal, points.at(-1)), 0);
-  assert.equal(animal.species, rollDinosaur(0.5));
+  assert.equal(animal.species, 'brachiosaurus');
   assert.equal(visits.view(a, animal.start)[0].fade, 0);
   assert.equal(visits.view(a, animal.start + 2)[0].fade, 1);
   assert.equal(visits.view(b, animal.start + 2)[0].id, animal.id);

@@ -40,16 +40,18 @@ function crossing(p, sea, side) {
 export class FaunVisit {
   next = null;
   visit = null;
-  tick(players, t, sky) {
+  tick(players, t, sky, skyAt = () => sky) {
     if (!this.visit) {
       if (this.next == null) {
         if (players.some(eligible)) this.next = t + 75 + Math.random() * 95;
         return;
       }
-      if (t < this.next || sky.volcanic > 0.2 || sky.gale > 0.7) return;
+      if (t < this.next) return;
       this.next = t + 8;
       for (const p of players) {
         if (!eligible(p) || p.running) continue;
+        const local = skyAt(p);
+        if (local.volcanic > 0.2 || local.gale > 0.7) continue;
         const route = crossing(p, sky.sea, Math.random() < 0.5 ? -1 : 1);
         if (!route) continue;
         this.visit = { ...route, start: t, pause: 8 };
@@ -84,7 +86,7 @@ export class FaunVisit {
           ? 'I’d keep that end up. I lost a Tuesday to a leak.'
           : audience.haul.length
             ? 'Has yours signed for itself? Mine did.'
-            : sky.weather === 'rain'
+            : ['drizzle', 'rain'].includes(skyAt(v).weather)
               ? 'It’s been coming down for several million years.'
               : lines[Math.floor(Math.random() * lines.length)];
       }

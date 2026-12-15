@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { CORE_LIMIT, randomStream } from '../../../server/valley/land.js';
+import { randomStream } from '../../../server/valley/land.js';
 
 const size = 512;
 const pixel = (x, y) => 4 * ((y & (size - 1)) * size + (x & (size - 1)));
@@ -133,12 +133,12 @@ export function gorgeGround(material, water) {
       float level = tide * (.34 + .66 * smoothstep(35.,108.,min(-bank.x,-bank.y)));
       float y = groundPoint.y - level;
       float slope = 1. - clamp(dot(normal, viewMatrix[1].xyz), 0., 1.);
-      vec2 flank = smoothstep(vec2(-32.), vec2(32.), vec2(bank.x, -bank.y));
-      float outer = smoothstep(${CORE_LIMIT - 30}.,${CORE_LIMIT + 30}., max(abs(bank.x), abs(bank.y)));
+      vec2 flank = habitatMix.xy;
+      float outer = habitatMix.z;
       float wild = smoothstep(67., 103., length(bank));
-      float iron = flank.x * flank.y * wild;
+      float iron = flank.x * flank.y * wild * (1. - habitatMix.w);
       float salt = (1. - flank.x) * flank.y * outer;
-      float forest = wild * (1. - flank.y);
+      float forest = wild * max(1. - flank.y, habitatMix.w);
 
       // Warp three different scales in world space so the texture doesn't
       // repeat in stripes across a hillside or slide while walking.

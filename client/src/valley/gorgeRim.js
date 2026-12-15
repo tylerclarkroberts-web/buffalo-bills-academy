@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { CORE_LIMIT, randomStream } from '../../../server/valley/land.js';
+import { divides, randomStream } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
 
 // Far cliffs have no collision. Keep the entire apron beyond even Ultra's
@@ -101,7 +101,8 @@ export function gorgeRim(scene, cloudMap) {
   cliffs.name = 'Ironstone rim';
   scene.add(cliffs);
   return (x, z, light, gale, volcanic, mist) => {
-    const edge = min(x, -z, CORE_LIMIT - max(abs(x), abs(z)));
+    const { east, south, rim } = divides(x, z);
+    const edge = min(east, -south, -rim);
     const strength = min(1, max(0, (edge - 4) / 55));
     cliffs.visible = strength > 0;
     if (!cliffs.visible) return;

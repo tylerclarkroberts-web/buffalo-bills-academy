@@ -82,6 +82,22 @@ test('reduced motion keeps a still eclipse without falling rain, lightning, or a
   disposeTree(scene);
 });
 
+test('camp showers are quiet and sparse, and ordinary coastal squalls do not cause an eclipse', () => {
+  const { scene, draw, clouds, bolts, rain } = visit();
+  const drizzle = conditions(420, 'camp');
+  draw(0, 0, 1, drizzle, false, false);
+  const drops = rain.geometry.drawRange.count;
+  assert.ok(rain.visible && !bolts.visible && !clouds.material.uniforms.eclipse.value);
+  const storm = conditions(2, 6);
+  draw(-127, -567, 2, storm, false, false);
+  assert.equal(storm.weather, 'storm');
+  assert.ok(bolts.visible && rain.visible && !clouds.material.uniforms.eclipse.value);
+  assert.ok(rain.geometry.drawRange.count > drops && drizzle.gale < storm.gale);
+  draw(0, 0, 3, conditions(1206, 'camp'), false, false);
+  assert.ok(scene.children.every((mesh) => !mesh.visible));
+  disposeTree(scene);
+});
+
 test('the apparent moon crosses the sun on the warning and moves clear as the weather lifts', () => {
   const { scene, draw, clouds } = visit();
   const transit = (seconds) => {

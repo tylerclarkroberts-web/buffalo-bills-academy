@@ -8,10 +8,14 @@ import {
   blocked,
   clearLine,
   height,
+  habitat,
+  trees,
+  rimDistance,
   region,
   regions,
   waterDepth,
 } from '../server/valley/land.js';
+import { lavaFlows } from '../server/valley/lava.js';
 import { makeLandscape } from '../client/src/valley/landscape.js';
 import { disposeTree } from '../client/src/valley/facets.js';
 
@@ -22,19 +26,53 @@ const diagonals = [
   [1, -1],
 ];
 
-test('old region IDs survive up to the former wall and the four outer trails are open', () => {
-  assert.equal(CORE_LIMIT, 456);
-  assert.equal(LIMIT, 700);
+test('the four diagonal approaches reach their original districts inside a rounded rim', () => {
   assert.deepEqual(regions.slice(4), ['Fern Hollow', 'Glasswood', 'Salt Flats', 'Cinder Ridge']);
+  assert.ok(blocked(608, 0, true) && !blocked(-608, 0, true), 'eastern cliffs reach farther inland');
+  assert.ok(blocked(132, -612, true) && !blocked(-132, -612, true), 'the salt pans open to the north');
+  for (const path of lavaFlows) {
+    for (const [x, z, radius] of path) assert.ok(rimDistance(x, z) > radius, 'lava stays on the valley floor');
+  }
+  // The playable outline must fit inside the saved world and the chart.
+  for (let t = -LIMIT; t <= LIMIT; t++) {
+    for (const edge of [-LIMIT, LIMIT]) {
+      assert.ok(rimDistance(t, edge) < 0 && rimDistance(edge, t) < 0);
+    }
+  }
   for (const [i, [sx, sz]] of diagonals.entries()) {
     const point = (r) => ({ x: sx * r, z: sz * r });
-    assert.equal(region(sx * CORE_LIMIT, sz * CORE_LIMIT), i);
-    assert.equal(region(sx * (CORE_LIMIT + 1), sz), i + 4);
-    assert.equal(region(sx, sz * (CORE_LIMIT + 1)), i + 4);
-    assert.ok(clearLine(point(CORE_LIMIT), point(LIMIT)), regions[i + 4]);
-    assert.ok(!blocked(sx * LIMIT, sz * LIMIT));
+    assert.equal(region(sx * 230, sz * 230), i);
+    assert.equal(region(sx * CORE_LIMIT, sz * CORE_LIMIT), i + 4);
+    assert.ok(clearLine(point(CORE_LIMIT), point(590)), regions[i + 4]);
+    assert.ok(!blocked(sx * 590, sz * 590));
+    assert.ok(rimDistance(sx * 665, sz * 665) < 0 && blocked(sx * 665, sz * 665, true));
     assert.ok(blocked(sx * (LIMIT + 1), sz));
     assert.ok(blocked(sx, sz * (LIMIT + 1)));
+  }
+});
+
+test('the marsh follows a river bend, with a soft transition on either bank', () => {
+  for (const [x, z] of [[-400, -135], [-375, -145], [-350, -162], [-325, -186]]) {
+    assert.ok(waterDepth(x, z) > 0);
+    assert.equal(region(x, z - 5), 2);
+    assert.equal(region(x, z + 5), 0);
+    assert.ok(Math.abs(habitat(x, z).north - .5) < .03);
+    assert.ok(habitat(x, z - 20).north > .8);
+    assert.ok(habitat(x, z + 20).north < .2);
+  }
+});
+
+test('the camp clearing opens into jungle on every side', () => {
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    const cover = (r) => habitat(r * Math.sin(a), r * Math.cos(a));
+    assert.equal(cover(58).meadow, 1);
+    assert.ok(cover(109).jungle > .8);
+    assert.equal(cover(260).jungle, 0);
+    const sector = trees.filter((o) => o.jungle && Math.hypot(o.x, o.z) < 165 &&
+      Math.cos(Math.atan2(o.x, o.z) - a) > Math.cos(Math.PI / 8));
+    assert.ok(sector.length >= 5, 'tree cover on bearing ' + i * 45);
+    assert.ok(sector.every((o) => blocked(o.x, o.z, true)));
   }
 });
 

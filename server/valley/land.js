@@ -4,13 +4,13 @@ import { denFloor, denBlocked } from './den.js';
 
 export const CORE_LIMIT = 456;
 export const LIMIT = 700;
-export const region = (x, z) =>
-  (x > 0 ? 1 : 0) + (z < 0 ? 2 : 0) + (Math.max(Math.abs(x), Math.abs(z)) > CORE_LIMIT ? 4 : 0);
 export const regions = [
   'Boot Marsh', 'Amberwood', 'The Dead Sea', 'Red Gorge',
   'Fern Hollow', 'Glasswood', 'Salt Flats', 'Cinder Ridge',
 ];
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// Spawn rolls use distance from camp, independent of survey boundaries.
+export const remoteness = ({ x, z }) => fade(125, 810, Math.hypot(x, z));
 export const inCamp = (p) => Math.hypot(p.x, p.z) <= 68;
 // The tram needs a 4 m aisle. Preserve every saved 28 m square lot intact
 // between the rails, the arrival plaza and the camp boundary (radius 68).
@@ -82,6 +82,71 @@ const channels = [
     bank: (x) => 563 + 32 * sin(x * 0.018) + 13 * cos(x * 0.063),
   },
 ];
+
+// Survey districts still index the same journal. Their divides meander through
+// the hills and follow the western reach of the northern river into the delta.
+// Keep signed distances so a hard survey decision and soft vegetation agree.
+export function divides(x, z) {
+  const westBank = fade(-227, -315, x) * fade(-585, -425, x);
+  const bend = (44 * sin(x * .016) + 21 * sin(x * .036)) * fade(0, 189, abs(x));
+  const south = z - (bend + westBank * (channels[0].bank(max(-432, x)) - bend));
+  const east = x - (46 * sin(z * .014) + 23 * sin(z * .032)) * fade(80, 202, abs(z));
+  const rim = hypot(x, z) - CORE_LIMIT + 27 * sin(x * .017 + z * .008)
+    + 21 * cos(z * .023 - x * .006) + 10 * sin(z * .039 + x * .027)
+    + 41 * fade(-340, -458, x) * fade(153, 30, abs(z))
+    - 88 * fade(172, 42, hypot(x - 369, z + 335));
+  return { east, south, rim };
+}
+
+export function region(x, z) {
+  const { east, south, rim } = divides(x, z);
+  return (east > 0 ? 1 : 0) + (south < 0 ? 2 : 0) + (rim > 0 ? 4 : 0);
+}
+
+// The meadow spills beyond the safe ring. Fingers of jungle reach down
+// between open patches, then thin out again on the way to the river basins.
+export function habitat(x, z) {
+  const { east, south, rim } = divides(x, z);
+  const edge = hypot(x, z) + 7 * sin(.065*x + .033*z) + 5 * cos(.081*z - .021*x);
+  const meadow = fade(92, 72, edge);
+  // A tongue of bare ground around the first Red Gorge vent.
+  const clearing = fade(18, 44, hypot(x - 131, z + 70));
+  const jungle = clearing * (1 - meadow) * fade(205, 136, edge + 18 * sin(.039*x - .024*z));
+  return {
+    east: fade(-36, 36, east),
+    north: fade(36, -36, south),
+    outer: fade(-36, 36, rim),
+    meadow,
+    jungle,
+  };
+}
+
+// Blend the shoulders where two basins meet. The rim stays well clear of
+// the outer river channels, the migration trails and the den entrance.
+function joinRim(a, b) {
+  const width = 72;
+  return max(a, b) + max(0, width - abs(a - b)) ** 2 / (4 * width);
+}
+
+// Positive inside the valley. Use the same contour for the cliffs, map,
+// movement and projecting old saves onto the new terrain.
+export function rimDistance(x, z) {
+  const spur = 17 + 11 * sin(.018*x + .014*z) + 6 * cos(.036*z - .013*x);
+  const valley = 558 - hypot(x, z);
+  const west = 305 - hypot(x + 395, (z - 74) * .63);
+  const salt = 265 - hypot(x + 435, z + 435);
+  const pans = 207 - hypot((x + 189) * .78, z + 493);
+  const cinder = 220 - hypot(x - 478, z + 480);
+  const ledge = 151 - hypot(x - 517, z + 127);
+  const glass = 244 - hypot(x - 456, (z - 368) * .74);
+  const river = 174 - hypot(x * .32, z - 525);
+  const hollow = 289 - hypot(x + 409, z - 410);
+  const vents = 120 - hypot((x - 176) * .66, z + 492);
+  const north = joinRim(joinRim(salt, pans), joinRim(vents, cinder));
+  const south = joinRim(joinRim(hollow, river), glass);
+  const centre = joinRim(valley, max(west, ledge));
+  return joinRim(centre, max(north, south)) - spur * fade(23, 96, hypot(x - 540, z + 672));
+}
 
 function channelAt(c, t) {
   const gravel = abs(t - c.offset - 108 * Math.round((t - c.offset) / 108));
@@ -172,9 +237,8 @@ function elevation(x, z) {
   const low = 1.14 + 1.36 * hill + (6.3 + north * 4.5) * ridges + knolls;
   const high = 9.6 + 6.3 * hill + (14 + 10 * north) * ridges + 1.54 * knolls;
   let h = max(0.22, low + (high - low) * east);
-  const extent = max(abs(x), abs(z)), outer = fade(CORE_LIMIT, CORE_LIMIT + 55, extent);
-  const oldHeight = poolsHeight(lakes, x, z, h, knolls);
-  h = oldHeight;
+  const outer = fade(-8, 75, divides(x, z).rim);
+  h = poolsHeight(lakes, x, z, h, knolls);
   if (outer) {
     const hollow = max(0.35, low * 1.6 + 3.8 * hill + 3);
     const salt = 0.76 + 0.37 * hill + 0.25 * knolls;
@@ -183,8 +247,10 @@ function elevation(x, z) {
     const cinder = 14 + high * 0.78 + 25 * fade(54, 0, rim) + 2 * knolls;
     const west = hollow + (salt - hollow) * north;
     const plateau = west + (glass + (cinder - glass) * north - west) * east;
-    h = poolsHeight(outerPools, x, z, plateau, knolls);
+    h += outer * (poolsHeight(outerPools, x, z, plateau, knolls) - h);
   }
+  // Cut channels after blending the hills so the watercourse stays
+  // continuous wherever a winding district boundary crosses it.
   for (const c of channels) {
     if (c.outer && !outer) continue;
     const t = c.vertical ? z : x;
@@ -192,23 +258,25 @@ function elevation(x, z) {
     const dx = x - q.x,
       dz = z - q.z;
     if (abs(dx) > 136 || abs(dz) > 136) continue;
-    h = basin(h, hypot(dx, dz), q.r, q.depth);
+    const bed = basin(h, hypot(dx, dz), q.r, q.depth);
+    h = c.outer ? h + outer * (bed - h) : bed;
   }
   if (outer) {
     // Leave a dry tongue of land down each diagonal, even across the salt pans.
     const path = fade(14, 6, abs(abs(x) - abs(z)));
-    h = oldHeight + outer * (max(h, -3 + path * 3.45) - oldHeight);
+    h = max(h, -3 + path * fade(590, 635, r) * 3.45);
   }
+  // The Bone Orchard crossing runs along a raised spit through the salt
+  // pans. Keep the gold fern cover and the patrol lane above the high tide.
+  const spit = fade(56, 17, abs(x + 472 - .22 * (z + 425))) * fade(136, 86, abs(z + 427));
+  h = max(h, -3 + 4.6 * spit);
   // Keep the first climb beyond the camp boundary gentle.
   h = min(h, 1.45 + (r - 72) * 0.39);
   // Keep a dry foothold beside the ford in the Dead Sea delta.
   const jetty = fade(17, 6, hypot(x + 120, z + 141));
   const crossing = fade(15, 6, abs(x - 0.851 * z)) * fade(94, 114, -z) * fade(225, 170, -z);
-  // Retain the old river mouths but taper the old boundary down to a low
-  // berm, so a miner saved there never reconnects below the wading limit.
-  const berm = min(3, 27 * fade(CORE_LIMIT - 19, CORE_LIMIT + 13, extent)) * fade(CORE_LIMIT + 20, CORE_LIMIT, extent);
   const cliff = 25 + 8 * hill + 4 * knolls;
-  const edge = berm + cliff * fade(LIMIT - 19 + 5 * spur, LIMIT + 13, extent);
+  const edge = cliff * fade(22 + 5 * spur, -11, rimDistance(x, z));
   let bed = 1.45 + fade(72, 108, r) * (max(h, -3 + jetty * 4.3, -3 + crossing * 2.57) - 1.45) + edge;
   if (bed < -1.05) {
     for (const [cx, cz, radius, depth] of diveBowls) {
@@ -258,37 +326,48 @@ const cells = new Map(),
   key = (x, z) => Math.floor(x / 16) * 1000 + Math.floor(z / 16);
 function obstacle(x, z, tree, size) {
   const o = { x, z, size, r: (tree ? 0.56 : 1.05) * size + 0.4 };
+  // Root the canopy in existing solid footprints. Let fern trees take
+  // over dry boulders as the forest thickens, without blocking new paths.
+  const cover = habitat(x, z).jungle;
+  if (cover > 0 && height(x, z) > .35 && cover > .45 + .44 * sin(3*x + z)) {
+    o.jungle = true;
+    if (!tree) o.size *= 1.35;
+    tree = true;
+  }
   (tree ? trees : rocks).push(o);
   const k = key(x, z);
   if (!cells.has(k)) cells.set(k, []);
   cells.get(k).push(o);
 }
-// Preserve the original stream and coordinates for old survey stakes and saves.
+// Only the historical planting grid uses the old quadrants. Changing the
+// sequence of random draws would move thousands of solid trunks and boulders.
+const plantingZone = (x, z) => (x > 0 ? 1 : 0) + (z < 0 ? 2 : 0);
 const rng = randomStream(1994);
 for (let i = 0; i < 3600; i++) {
   const x = (rng() * 2 - 1) * (CORE_LIMIT - 1),
     z = (rng() * 2 - 1) * (CORE_LIMIT - 1);
   if (hypot(x, z) < 79 || abs(x) < 5 || abs(z) < 5 || abs(x + z) < 5) continue;
-  const tree = rng() < [0.74, 0.86, 0.08, 0.21][region(x, z)] && !pond(x, z);
+  const tree = rng() < [0.74, 0.86, 0.08, 0.21][plantingZone(x, z)] && !pond(x, z);
   obstacle(x, z, tree, 0.72 + rng() * 1.36);
 }
 const fringe = randomStream(13571);
 for (let i = 0; i < 10400; i++) {
   const x = (fringe() * 2 - 1) * (LIMIT - 1),
     z = (fringe() * 2 - 1) * (LIMIT - 1);
-  const area = region(x, z);
-  if (area < 4 || abs(x) < 6 || abs(z) < 6 || abs(abs(x) - abs(z)) < 8) continue;
-  if (fringe() > [1, 0.86, 0.42, 0.65][area - 4]) continue;
-  const tree = fringe() < [0.9, 0.86, 0, 0.12][area - 4] && !pond(x, z);
+  const area = plantingZone(x, z);
+  if (max(abs(x), abs(z)) <= CORE_LIMIT || abs(x) < 6 || abs(z) < 6 || abs(abs(x) - abs(z)) < 8) continue;
+  if (fringe() > [1, 0.86, 0.42, 0.65][area]) continue;
+  const tree = fringe() < [0.9, 0.86, 0, 0.12][area] && !pond(x, z);
   const size = 0.74 + fringe() * 1.36;
   if (max(abs(x), abs(z)) > CORE_LIMIT + 3) obstacle(x, z, tree, size);
 }
 // A flier or a swimming miner can cross the channel, but never the bank's obstacles.
 export function blocked(x, z, crossWater = false, sea = 0) {
+  // The central basin alone covers 558 m minus a maximum 34 m spur.
   if (
     !Number.isFinite(x) ||
     !Number.isFinite(z) ||
-    max(abs(x), abs(z)) > LIMIT ||
+    (x * x + z * z > 510 * 510 && rimDistance(x, z) < 0) ||
     denBlocked(x, z) ||
     (!crossWater && deepWater(x, z, sea)) ||
     (Math.abs(x) < 5.2 && Math.abs(z - 18) < 2.4)
@@ -314,6 +393,14 @@ export function nearestGround(x, z, sea = 0) {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x: 0, z: 8 };
   x = min(LIMIT, max(-LIMIT, x));
   z = min(LIMIT, max(-LIMIT, z));
+  // Bring legacy corners past the steep cliff face before searching for
+  // a nearby bank. Leave valid positions on the rim untouched.
+  if (rimDistance(x, z) < 0) {
+    do {
+      x *= .99;
+      z *= .99;
+    } while (rimDistance(x, z) < 28);
+  }
   if (!blocked(x, z, false, sea)) return { x, z };
   for (let i = 1; i <= 256; i++) {
     const angle = i * 2.39996323,

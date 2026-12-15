@@ -171,6 +171,13 @@
   padding-left: 12px;
   margin-bottom: 16px;
 }
+.ev .ev-regional small {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+}
+.ev-regional small span:last-child { text-align: right; }
 .ev-forecast > * {
   display: block;
   margin: 4px 0;
@@ -852,7 +859,29 @@
   }
 }
 
+.ev-overlay article[data-section=map] {
+  width: min(920px, 100%);
+}
+@media (min-width: 780px) and (min-height: 521px) {
+  article[data-section=map] .ev-split {
+    grid-template-columns: 1.5fr 1fr;
+    gap: 26px;
+  }
+}
+@media (max-height: 520px) {
+  article[data-section=map] .ev-split {
+    align-items: start;
+  }
+  .ev-chart {
+    max-width: max(240px, calc(100dvh - 106px));
+    margin-inline: auto;
+  }
+  .ev-chart text:not(:last-child) {
+    font-size: 60px;
+  }
+}
 .ev-chart {
+  background: #142b28;
   cursor: crosshair;
 }
 .ev-settings label {

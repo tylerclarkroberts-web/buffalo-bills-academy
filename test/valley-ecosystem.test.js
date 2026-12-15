@@ -50,13 +50,105 @@ test('warning, eclipse surge, great ebb and the outpost forecast share one clock
   for (let i = 0; i < 2400; i++) {
     assert.ok(Math.abs(conditions(i + 1).sea - conditions(i).sea) < 0.04, 'continuous waterline');
   }
-  const { world, join, p, step } = visit(1206);
-  const other = join('b');
+  const { world, join, p, step, place } = visit(1206);
+  const other = join('b'), camper = join('c');
+  place(-196, -228);
+  Object.assign(other, { x: -198, z: -228, safe: false });
+  Object.assign(other.partner, { x: -198, z: -228 });
   step();
   const a = world.snapshot(p),
     b = world.snapshot(other);
   for (const field of ['sea', 'gale', 'thunder', 'flash', 'weather', 'surge']) assert.equal(a[field], b[field]);
   assert.ok(a.flash > 0 && a.thunder);
+  const dry = world.snapshot(camper);
+  assert.equal(dry.weather, 'clear');
+  assert.ok(!dry.gale && !dry.thunder && !dry.flash && !dry.volcanic);
+  for (const key of ['time', 'day', 'night', 'sea', 'low', 'surge']) assert.equal(a[key], dry[key]);
+});
+
+test('the meadow stays mild, fog pools in the marsh and severe weather favours the outer districts', () => {
+  const severe = (sky) => ['storm', 'ash', 'rift'].includes(sky.weather);
+  for (let d = 0; d < 6; d++) {
+    const day = (area, sheltered) => Array.from({ length: 8 }, (_, i) => conditions(2400 * d + 300 * i + 80, area, sheltered));
+    const camp = day('camp');
+    assert.equal(camp.filter((s) => s.weather === 'clear').length, 7);
+    assert.equal(camp.filter((s) => s.weather === 'drizzle').length, 1);
+    assert.ok(camp.every((s) => !s.warning && !s.volcanic && !s.thunder && s.gale < 0.2));
+    assert.equal(day(0).filter((s) => s.weather === 'mist').length, 4);
+    assert.ok(day(7).filter((s) => s.weather === 'ash').length >= 2);
+    for (let area = 0; area < 8; area++) {
+      const skies = day(area);
+      if (area < 4) assert.ok(!day(area, true).some(severe));
+      else {
+        assert.ok(skies.filter(severe).length >= 3);
+        assert.ok(new Set(skies.map((s) => s.weather)).size >= 4);
+      }
+      if (area !== 3 && area !== 7) assert.ok(skies.every((s) => !s.volcanic));
+      for (const [i, s] of skies.entries()) {
+        for (const field of ['night', 'day', 'sea', 'surge', 'low']) assert.equal(s[field], camp[i][field]);
+      }
+    }
+  }
+});
+
+test('the treeline shelters the approach but the exposed gorge gets the full front', () => {
+  const { world } = visit(1860);
+  assert.equal(world.skyAt({ x: 0, z: 8 }).weather, 'clear');
+  const trail = world.skyAt({ x: 36, z: -146 });
+  assert.equal(trail.shelter, 'Jungle');
+  assert.equal(trail.volcanic, 0);
+  assert.equal(world.skyAt({ x: 132, z: -308 }).weather, 'ash');
+  const coast = conditions(1180, 6);
+  assert.equal(coast.warning, 'storm');
+  assert.equal(conditions(1180, 'camp').warning, '');
+  assert.equal(conditions(1180, 'camp').floodWarning, true);
+});
+
+test('regional forecasts skip unchanged turns and predict the next front across midnight', () => {
+  for (const area of ['camp', 0, 1, 2, 3, 4, 5, 6, 7]) {
+    for (let t = 0; t < 7200; t += 13) {
+      const s = conditions(t, area);
+      assert.notEqual(s.weather, s.next);
+      assert.equal(conditions(t + s.changeIn - 1, area).weather, s.weather);
+      assert.equal(conditions(t + s.changeIn, area).weather, s.next);
+      if (s.warning) assert.ok(s.changeIn <= 45 && s.warning === s.next);
+    }
+  }
+});
+
+test('camp and the native district agree on a distant weather-gated hunt and its next window', () => {
+  const { world, p, step, place } = visit(1280, ['cascoplecia-0']);
+  step();
+  const atCamp = world.snapshot(p);
+  assert.equal(atCamp.weather, 'clear');
+  assert.ok(available('cascoplecia', atCamp));
+  assert.equal(world.wilds[0].hidden, false);
+  assert.equal(nextWindow('gigatitan', atCamp, atCamp.time), 4);
+  place(520, 520);
+  const there = world.snapshot(p);
+  assert.equal(there.weather, 'storm');
+  assert.equal(available('cascoplecia', there), available('cascoplecia', atCamp));
+  assert.equal(nextWindow('gigatitan', there, there.time), 4);
+  assert.equal(available('meganeuropsis', atCamp), false, 'sun at camp cannot wake a clear-weather Glasswood flier');
+});
+
+test('a local squall slows a crossing without flooding a distant swimmer', () => {
+  const { world, join, p, place, step } = visit(60);
+  const marsh = join('marsh');
+  place(-127, -567);
+  p.swimming = true;
+  Object.assign(marsh, { x: -161, z: 283, safe: false, swimming: true });
+  Object.assign(marsh.partner, { x: -161, z: 283 });
+  for (let i = 0; i < 12; i++) {
+    for (const miner of [marsh, p]) world.action(miner, { act: 'move', x: 0, z: -1, yaw: 0 });
+    step();
+  }
+  const a = world.snapshot(p), b = world.snapshot(marsh);
+  assert.equal(a.sea, b.sea);
+  assert.equal(a.surge, 0);
+  assert.equal(a.weather, 'storm');
+  assert.equal(b.weather, 'mist');
+  assert.ok(Math.abs(p.speed - 3) < .01 && Math.abs(marsh.speed - 3.6) < .01);
 });
 
 test('an advancing tide moves a wading miner and bait to safety without damage or loot', () => {
@@ -99,7 +191,10 @@ test('the surge cannot award a contested claim during the warning', () => {
 
 test('a rising tide invalidates a previously visible pickup at the edge of reach', () => {
   const { world, p, place } = visit(1290);
-  const n = world.doc.nodes.find((a) => a.id === 'n16');
+  const n = world.doc.nodes.find((a) => a.kind === 'wood' &&
+    !deepWater(a.x, a.z) && deepWater(a.x, a.z, world.sky.sea) &&
+    !blocked(a.x, a.z + 0.56, false, world.sky.sea));
+  assert.ok(n, 'a flooded gatherable beside a walkable bank');
   assert.ok(deepWater(n.x, n.z, world.sky.sea));
   place(n.x, n.z + 0.56);
   assert.ok(!world.snapshot(p).nodes.some((a) => a.id === n.id));
@@ -183,16 +278,22 @@ test('predator pursuit, territorial displays and scavenging yield to claimed hun
 });
 
 test('ash brings fliers down and preserves scanned tracks', () => {
-  const { world, p, step, place } = visit(1848, ['darwinylus-0']);
-  place(-98, 24);
+  const { world, join, p, step, place } = visit(1848, ['darwinylus-0']);
+  const camper = join('camper');
+  place(265, -230);
   step();
   const flyer = world.wilds[0];
-  flyer.rhythm = 0;
+  // Keep the miner outside its alert range so shelter can take priority.
+  Object.assign(flyer, { x: 228, z: -230, home: { x: 228, z: -230 }, rhythm: 0 });
   step(35);
   assert.equal(flyer.behavior, 'shelter');
   assert.equal(flyer.altitude, 0);
   world.action(p, { act: 'scan' });
   assert.equal(p.scan - world.t, p.partner.ability === 'Glow' ? 30 : 21);
+  world.action(camper, { act: 'scan' });
+  assert.equal(camper.scan - world.t, p.scan - world.t - 8);
+  assert.equal(world.snapshot(p).weather, 'ash');
+  assert.equal(world.snapshot(camper).weather, 'clear');
 });
 
 test('ambient wings, low fog, fireflies and swimmers respect light, water and reduced motion', () => {

@@ -374,7 +374,11 @@ function sites() {
       }
     }
   }
-  return { ferns, shelves, cycads, reeds, tufts };
+  // The banks now curve around other habitats, including in the old
+  // northeast quadrant. Keep offset stems on the gorge side as well.
+  const inGorge = ([x, , z]) => region(x, z) === 3;
+  return { ferns: ferns.filter(inGorge), shelves, cycads: cycads.filter(inGorge),
+    reeds: reeds.filter(inGorge), tufts: tufts.filter(inGorge) };
 }
 
 // Keep the same wind, player brushing, reduced motion and range fades as

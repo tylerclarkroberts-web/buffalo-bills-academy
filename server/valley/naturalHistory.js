@@ -64,7 +64,7 @@ export function validNaturalHistory(h) {
 export function historyWeather(id, sky) {
   if (id === 'nursery') return sky.night;
   if (id === 'megarachne' || id === 'platyceramus') return sky.low;
-  if (id === 'burmaculex') return ['mist', 'storm', 'rain'].includes(sky.weather);
+  if (id === 'burmaculex') return ['mist', 'storm', 'rain', 'drizzle'].includes(sky.weather);
   return true;
 }
 

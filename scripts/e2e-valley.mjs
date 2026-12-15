@@ -503,6 +503,12 @@ async function play(width, height) {
       0
     );
     assert.equal(await page.locator('.ev-chart circle[fill="#73ffe6"]').count(), 0);
+    const chart = page.locator('.ev-chart');
+    await chart.waitFor();
+    assert.equal(await chart.locator('image').count(), 2, 'land and tide share the same view');
+    const bounds = await chart.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= height, 'the whole chart fits');
+    await shot('chart');
     await click('.ev-chart');
     await until(() => world.profile(p()).waypoint, 'custom map marker');
     await click('button:has-text("Clear marker")');
@@ -825,6 +831,12 @@ async function play(width, height) {
       );
     }, 'free flight above 2 m');
     const inspectFly = '.ev-target:has-text("Tube fly") [data-act=inspect]';
+    // A gatherable beside the new meadow trail may have focus first.
+    await page.waitForSelector('.ev-target');
+    if (!(await page.locator(inspectFly).isVisible())) {
+      if (phone) await click('[data-act=next]');
+      else await page.keyboard.press('Tab');
+    }
     await page.waitForSelector(inspectFly);
     await shot('flight');
     if (phone) await click(inspectFly);
@@ -898,30 +910,43 @@ async function play(width, height) {
     await until(() => p().meal > world.t, 'cookfire');
     await click('[aria-label="Close"]');
     Object.assign(p(), { x: 0, z: 8 });
-    // Advance the shared clock at camp. Exercise the same chart and HUD
-    // through a coastal surge, its ebb, and ashfall on both inputs.
+    // The coast floods on the shared clock, even under clear skies in camp.
     const advance = (second) => {
       const local = (Date.now() + morning) % 2400000;
       morning += (2400000 + second * 1000 - local) % 2400000;
     };
     advance(1160);
-    await page.waitForSelector('.ev-compass .ev-warning:has-text("Flood")');
     await click('[aria-label="Map"]');
     await page.waitForSelector('.ev-forecast:has-text("Seek high ground")');
+    await click('.ev-regional summary');
     advance(1280);
     await page.waitForSelector('.ev-forecast:has-text("Western channels")');
-    const coast = () => page.locator('.ev-chart image').getAttribute('href');
+    await page.waitForSelector('.ev-forecast strong:has-text("Base camp · Clear")');
+    await page.waitForSelector('.ev-regional small:has-text("Salt Flats"):has-text("Coastal squall")');
+    const lastRegion = page.locator('.ev-regional small').last();
+    await lastRegion.waitFor();
+    const row = await lastRegion.boundingBox();
+    assert.ok(row.y > 0 && row.y + row.height <= height, 'regional weather opens in view');
+    const coast = () => page.locator('.ev-chart image[data-tide]').getAttribute('href');
     const flood = await coast();
     await shot('flood-map');
+    await click('.ev-regional summary');
     advance(1425);
     await page.waitForSelector('.ev-forecast:has-text("pulled back")');
     assert.notEqual(await coast(), flood, 'chart follows the changing tide');
     await click('[aria-label="Close"]');
-    await page.waitForSelector('.ev-compass:has-text("Great ebb")');
-    await shot('eclipse');
+    const visitWeather = async (x, z, expected, name) => {
+      Object.assign(p(), { x, z, vx: 0, vz: 0, yaw: 0 });
+      Object.assign(p().partner, { x: x + 1, z });
+      await page.waitForSelector('.ev-compass:has-text("' + expected + '")');
+      await sleep(850);
+      await shot(name);
+    };
+    await visitWeather(-196, -228, 'Great ebb', 'eclipse');
     advance(1860);
-    await page.waitForSelector('.ev-compass:has-text("Ashfall")');
-    await shot('ashfall');
+    await visitWeather(-226, 82, 'Marsh fog', 'marsh-fog');
+    await visitWeather(520, -520, 'Ashfall', 'ashfall');
+    await visitWeather(0, 8, 'Clear', 'camp-clear');
     advance(1020);
     await page.waitForSelector('.ev-compass:has-text("clear")');
     // Check a bite telegraph on both keyboard and touch, then leave the lava.

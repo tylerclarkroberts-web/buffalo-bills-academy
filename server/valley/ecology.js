@@ -102,7 +102,7 @@ export class Ecology {
 
   // Refresh neighbours once a second, only in occupied patches. Limit
   // pursuits to part of each cycle so the same prey has time to rest.
-  survey(wilds, players, t, sky) {
+  survey(wilds, players, t, sky, skyAt) {
     const tick = Math.floor(t);
     if (tick === this.tick) return;
     this.tick = tick;
@@ -170,7 +170,8 @@ export class Ecology {
       free.filter((w) => !this.pairs.has(w)),
       players,
       t,
-      sky
+      sky,
+      skyAt
     );
   }
 

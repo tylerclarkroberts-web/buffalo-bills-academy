@@ -112,7 +112,7 @@ export class Sightings {
 
   // Called on the ecology's one-second neighbourhood scan. Starting times
   // vary by individual. A mating pair can quarrel on a subsequent visit.
-  plan(local, players, t, sky) {
+  plan(local, players, t, sky, skyAt = () => sky) {
     const { sea } = sky;
     const free = local.filter(
       (w) => !this.roles.has(w) && !flightProfile(w.species) && players.some((p) => !p.safe && distance(w, p) < 58)
@@ -140,7 +140,7 @@ export class Sightings {
       }
       if (!plan && w.species === 'mazoscolopendra') plan = atDen(w, sea);
       if (!plan && hunters.has(w.species)) plan = ambush(w, sea);
-      if (!plan && !sky.night && !(sky.gale > 0.6) && watchers.has(w.species)) plan = flyby(w, sea);
+      if (!plan && !sky.night && watchers.has(w.species) && !(skyAt(w).gale > 0.6)) plan = flyby(w, sea);
       if (!plan) continue;
       const bugs = other ? [w, other] : [w];
       const event = { ...plan, bugs, created: t, start: null, seen: [] };

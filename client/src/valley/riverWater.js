@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { CORE_LIMIT, MAX_WADE, LIMIT, height, rocks, trees } from '../../../server/valley/land.js';
+import { MAX_WADE, LIMIT, height, rocks, trees } from '../../../server/valley/land.js';
 
 // Project rough reflections against the actual obstacles. Two metres per
 // texel, at the terrain's resolution. R stores height, G the footprint,
@@ -66,8 +66,9 @@ export function pondSurface() {
     },
     vertexShader: `
       varying vec3 surfacePoint;
-      varying float depth, spring;
+      varying float depth, spring, salt;
       attribute float froth;
+      attribute vec4 biome;
       uniform float sea;
       #include <fog_pars_vertex>
       void main() {
@@ -75,13 +76,14 @@ export function pondSurface() {
         surfacePoint = vec3(position.x, level, position.z);
         depth = level - position.y;
         spring = froth;
+        salt = (1. - biome.x) * biome.y * biome.z;
         vec4 mvPosition = viewMatrix * vec4(surfacePoint, 1.);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `
       varying vec3 surfacePoint;
-      varying float depth, spring;
+      varying float depth, spring, salt;
       uniform float clock, light, wade, chop, quality, rainfall;
       uniform vec3 sun, skyTop, horizon;
       uniform sampler2D bankMap, cloudMap;
@@ -163,8 +165,6 @@ export function pondSurface() {
         // Teal over the gravel, mineral blue beyond the ford. Keep the
         // navigation cue centred on the server's real wading limit.
         float deep = smoothstep(wade - .085, wade + .075, depth);
-        float salt = smoothstep(${CORE_LIMIT}., ${CORE_LIMIT + 50}., max(-p.x, -p.y))
-          * smoothstep(0., 32., min(-p.x, -p.y));
         float path = depth / max(.45, facing);
         vec3 shallow = mix(vec3(.057, .52, .37), vec3(.095, .66, .83), salt);
         vec3 water = mix(vec3(.003, .079, .106), shallow, exp(-1.11 * path));

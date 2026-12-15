@@ -27,6 +27,9 @@ import {
 import {
   region,
   regions,
+  habitat,
+  rimDistance,
+  remoteness,
   plots,
   blocked,
   clearLine,
@@ -256,7 +259,7 @@ function beach(a, sea) {
 
 // Input describes a direction and gait. The server decides distance, slope,
 // acceleration and swimming speed, even when the client misses a few frames.
-function stride(p, t, flood, sea, chased) {
+function stride(p, t, rough, sea, chased) {
   const intent = p.input?.until >= t ? p.input : null;
   if (intent) p.yaw = intent.yaw;
   const input = p.dodge > 0 ? p.dash : intent;
@@ -267,9 +270,9 @@ function stride(p, t, flood, sea, chased) {
   p.sneaking = !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
   const run = moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
   let pace = p.sneaking ? 2.1 : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
-  if (depth > MAX_WADE) pace = (flood ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83);
-  else if (depth > 0 && run) pace = (9 - 3 * depth / MAX_WADE) * (flood ? 0.85 : 1) * (p.partner.hp ? 1 : 0.72);
-  else if (depth > 0) pace = Math.min(pace, (flood ? 3.6 : 4.5) - (2.05 * depth) / MAX_WADE);
+  if (depth > MAX_WADE) pace = (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83);
+  else if (depth > 0 && run) pace = (9 - 3 * depth / MAX_WADE) * (rough ? 0.85 : 1) * (p.partner.hp ? 1 : 0.72);
+  else if (depth > 0) pace = Math.min(pace, (rough ? 3.6 : 4.5) - (2.05 * depth) / MAX_WADE);
   if (moving && !dash && depth <= MAX_WADE) {
     const rise = height(x + input.x, z + input.z) - height(x, z);
     pace *= clamp(1 - 0.42 * rise, 0.64, 1.06);
@@ -359,7 +362,8 @@ function nodes() {
     rng = randomStream(1994);
   let nextId = 0;
   function node(kind, pos, area) {
-    out.push({ id: 'n' + nextId++, kind, ...ground(pos), area });
+    const site = ground(pos);
+    out.push({ id: 'n' + nextId++, kind, ...site, area: materials.includes(kind) ? region(site.x, site.z) : area });
   }
   for (let a = 0; a < anchors.length; a++) {
     if (a === 4) node('chair', { x: 189, z: -137 }, 3);
@@ -388,12 +392,18 @@ export function newWorld(now) {
 const catchLevel = (w, partner) => Math.min(w.level, partner.level);
 const fieldLevel = (w, partner) => Math.max(w.level, partner.level + species[w.species].rank);
 
-const habitatLevel = (s, roll) =>
-  Math.min(13, 2 + (s.area % 4) * 2 + (s.area >= 4 ? 3 : 0) + s.rank * 2 + roll);
+// Share the distance curve with dinosaur visits. A den keeps its location,
+// but each new resident gets its own roll before rounding to a whole level.
+function habitatLevel(s, home, roll) {
+  return Math.min(13, 2 + s.rank + Math.floor(9 * remoteness(home) + 3 * roll));
+}
 
-// The same species at the same field level should fight equally hard,
-// regardless of whether its Barn roll landed at the top or bottom of the range.
-const extraLevels = (s, level) => Math.max(0, level - habitatLevel(s, 2));
+// Keep the existing combat thresholds independent of where a specimen rolled.
+// The same species at the same field level should fight equally hard.
+const extraLevels = (s, level) => {
+  const threshold = Math.min(13, 4 + (s.area % 4) * 2 + (s.area >= 4 ? 3 : 0) + s.rank * 2);
+  return Math.max(0, level - threshold);
+};
 
 function wildHealth(w, level = w.level) {
   const s = species[w.species];
@@ -530,20 +540,36 @@ export class World {
       // Upgrade existing claims once, retaining the fraction of health left.
       if (w.owner && doc.runs[w.owner]) matchPartner(w, doc.runs[w.owner].partner);
     }
-    // A saved expedition can predate the ridge. Keep inventory and claims intact.
-    const unstick = (a) => {
-      if (!a || !denBlocked(a.x, a.z)) return;
+    // Old trips and supplies may be behind the new rim or inside the den wall.
+    // Keep valid swimmers in the water, and preserve IDs, claims and cooldowns.
+    const unstick = (a, dry = false) => {
+      if (!a) return;
+      const stuck = dry ? blocked(a.x, a.z) : denBlocked(a.x, a.z) || rimDistance(a.x, a.z) < 0;
+      if (!stuck) return;
       Object.assign(a, nearestGround(a.x, a.z));
       this.dirty = true;
     };
-    for (const n of doc.nodes) unstick(n);
+    for (const n of doc.nodes) {
+      if (n.kind === 'acid' && (region(n.x, n.z) !== n.area || blocked(n.x, n.z, false, 1.04))) {
+        Object.assign(n, seep(n.area, doc.nodes));
+        this.dirty = true;
+      }
+      unstick(n, true);
+      if (materials.includes(n.kind) && n.area !== region(n.x, n.z)) {
+        n.area = region(n.x, n.z);
+        this.dirty = true;
+      }
+    }
+    for (const h of Object.values(doc.profiles)) unstick(h.waypoint);
     for (const w of doc.wilds) {
       unstick(w);
       unstick(w.home);
+      unstick(w.dest);
+      unstick(w.refuge);
     }
     this.sites = doc.nodes.filter((n) => n.kind === 'card');
     this.supplies = regions.map(() => []);
-    for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[region(n.x, n.z)].push(n);
+    for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[n.area].push(n);
     for (const p of Object.values(doc.runs)) {
       unstick(p);
       unstick(p.partner);
@@ -557,9 +583,20 @@ export class World {
       if (p.duel) this.endDuel(p, 'Duel interrupted.');
     }
   }
+  // Share a front between all actors in the same habitat on this tick.
+  // The meadow stays mild and the trees shelter the first stretch of trail.
+  skyAt = ({ x, z }) => {
+    const cover = habitat(x, z);
+    if (cover.meadow >= .5) return this.campSky;
+    const area = region(x, z);
+    const sheltered = cover.jungle > .5;
+    return this.fronts[area + (sheltered ? regions.length : 0)] ??= conditions(this.t, area, sheltered);
+  };
   clock() {
     this.t = this.now() / 1000;
     this.sky = conditions(this.t);
+    this.campSky = conditions(this.t, 'camp');
+    this.fronts = [];
     const day = Math.floor(this.t / 30);
     if (this.checkDay !== day) {
       this.epoch = mineDay(this.t * 1000);
@@ -715,7 +752,7 @@ export class World {
     let home = at ? ground({ x: at[0], z: at[1] }) : spots(s.area, rng);
     // Keep marine creatures in the shallows and nest-builders on dry ground.
     if (!at) for (let i = 0; i < 30 && pond(home.x, home.z) !== (s.area % 4 === 2); i++) home = spots(s.area, rng);
-    w.level = habitatLevel(s, Math.floor(3 * rng()));
+    w.level = habitatLevel(s, home, rng());
     const hp = wildHealth(w);
     Object.assign(w, {
       ...home,
@@ -1180,7 +1217,7 @@ export class World {
       return note('Caught ' + species[w.species].name + '! Walk it home. Running rattles the jar.');
     }
     if (m.act === 'scan' && !(timers.scan > t)) {
-      const ash = this.sky.volcanic > 0.34;
+      const ash = this.skyAt(p).volcanic > 0.34;
       const rank = trained(h, p);
       signal(b, 'scan');
       p.scan = t + (b.ability === 'Glow' ? 22 : 13) + (ash ? 8 : 0) + (p.meal > t ? 6 : 0) + (rank >= 2 ? 3 : 0);
@@ -1320,7 +1357,8 @@ export class World {
     }
     if ((!swimming && !b.swimming) || p.target) beach(b, this.sky.sea);
     if (p.lure) beach(p.lure, this.sky.sea);
-    stride(p, t, this.sky.surge > 0, this.sky.sea, this.dinosaurs.hunting(p));
+    const rough = this.sky.surge > 0 || this.skyAt(p).weather === 'storm';
+    stride(p, t, rough, this.sky.sea, this.dinosaurs.hunting(p));
     diveStep(p, h, STEP);
     burnMiner(p, t);
     if (!p.hp) return this.leave(p, true, 'lava');
@@ -1668,6 +1706,7 @@ export class World {
       w.trail.push(point(w));
       if (w.trail.length > 60) w.trail.shift();
     }
+    const sky = this.skyAt(w);
     const participants = [owner, this.players[w.contest?.id]].filter(Boolean);
     let prey = this.players[w.aggro];
     w.behavior = null;
@@ -1693,7 +1732,7 @@ export class World {
             !withinReach(p.partner, w, this.sky.sea) &&
             clearLine(p.partner, w, this.sky.sea)
         );
-      const reaction = challenger || instinct(w, nearby, t, this.walk, this.sky, this.ecology.feeding(w, t));
+      const reaction = challenger || instinct(w, nearby, t, this.walk, sky, this.ecology.feeding(w, t));
       if (reaction === true) return;
       prey = reaction;
       w.aggro = prey?.id;
@@ -1702,7 +1741,7 @@ export class World {
       w.aim = null;
       w.wind = 0;
       const phase = (Math.floor((t + (w.rhythm || 0)) / 8) + w.id.charCodeAt(0) + Number(w.id.split('-')[1])) % 8;
-      if (this.ecology.roam(w, t, this.sky, this.walk, profile)) return;
+      if (this.ecology.roam(w, t, sky, this.walk, profile)) return;
       const migration = this.sky.event === 'Migration' && s.rank === 0 && !w.boot;
       if (!migration && !w.boot) {
         // Even creatures that only emerge in daylight take an occasional nap.
@@ -1825,7 +1864,7 @@ export class World {
       this.ecology.scavenge(this.doc.sites, this.t);
     }
     const field = players.filter(p => this.players[p.id] === p && !this.lessons.clearing(this.profile(p), p));
-    this.ecology.survey(this.wilds, field, this.t, this.sky);
+    this.ecology.survey(this.wilds, field, this.t, this.sky, this.skyAt);
     for (const w of this.wilds) this.stepWild(w, field);
     for (const p of players) {
       if (!p.guardian || this.players[p.id] !== p || this.lessons.page(p)) continue;
@@ -1857,9 +1896,9 @@ export class World {
     );
     if (this.frame % 20 === 0) {
       for (const p of field) if (this.online.has(p.id))
-        this.slips.step(p, this.t, this.sky, this.dinosaurs.view(p, this.t), this.doc.sites);
+        this.slips.step(p, this.t, this.skyAt(p), this.dinosaurs.view(p, this.t), this.doc.sites);
     }
-    this.visitor.tick(field, this.t, this.sky);
+    this.visitor.tick(field, this.t, this.sky, this.skyAt);
     for (const p of field) {
       if (!this.online.has(p.id)) continue;
       if (this.players[p.id] !== p) continue;
@@ -1867,7 +1906,7 @@ export class World {
         w.aim && !w.hidden && (w.aggro === p.id || insideStrike(w.aim, p) || insideStrike(w.aim, p.partner))
       );
       this.den.step(p, this.profile(p), this.t, threatened);
-      const entry = this.history.step(p, this.profile(p), this.t, this.sky, threatened);
+      const entry = this.history.step(p, this.profile(p), this.t, this.skyAt(p), threatened);
       const result = observe(p, this.profile(p), this.wilds, this.sky.sea) || entry;
       if (result) {
         this.dirty = true;
@@ -2046,7 +2085,6 @@ export class World {
     const { haul, items, timers, hunt, target, safe, invite, scan, notice, noticeAt, slot } = p;
     const freight = (p.acid || (safe && h.acid)) && { ...acidCart, label: 'Mine cart' };
     return {
-      time: this.t,
       fossilAt: p.fossilAt,
       drill: practiceView(p),
       lesson: this.lessons.page(p),
@@ -2054,7 +2092,7 @@ export class World {
       trained: trained(h, p),
       dressing: p.dressing,
       poisoned: p.poison > this.t || undefined,
-      ...this.sky,
+      ...this.skyAt(p),
       me: p.id,
       players,
       plots: layouts,

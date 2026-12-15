@@ -660,7 +660,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     nextThunder = now + 3.6;
     const at = now + vary(0.85, 1.25),
       pan = thunderPan(s, p),
-      power = (busy ? 0.37 : vary(0.8, 1)) * (s.weather === 'rain' ? 0.72 : s.weather === 'ash' ? 0.43 : 1);
+      power = (busy ? 0.37 : vary(0.8, 1)) * (s.weather === 'drizzle' ? 0.9 : s.weather === 'rain' ? 0.72 : s.weather === 'ash' ? 0.43 : 1);
     play('thunderCrack', at, 0.46 * power, pan);
     noise(at, 1430, 170, 0.64, 0.18 * power, pan, 0.024);
     noise(at + 0.07, 342, 73, 2.41, 0.63 * power, pan, 0.12);
@@ -749,7 +749,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       nextBed = now + vary(1.05, 1.27);
       if (!recorded || stream) noise(now, stream ? 1340 : 526, 244, 2.59, stream ? 0.081 : 0.053, 0.38, 0.91);
       if (gale) swell(now, vary(319, 745), 148, 0.23 * gale, vary(-0.74, 0.74));
-      if (!recorded && (storm || s.weather === 'rain')) {
+      if (!recorded && (storm || s.weather === 'rain' || s.weather === 'drizzle')) {
         swell(now, 3400, 2600, 0.094 * gale, -0.36);
         swell(now + 0.38, 4900, 3480, 0.064 * gale, 0.42);
       }
