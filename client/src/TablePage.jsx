@@ -47,6 +47,7 @@ import { SayBox, SayBubble } from './table/Say.jsx';
 import { useActiveTheme, TEA_NOW, reducedMotion } from './themes/store.js';
 import { emotesFor, teaDue, THEMES } from './themes/theme-core.js';
 import { Emotes, GeishaTea, FeltConsoles } from './themes/decor.jsx';
+import './tourney.css';
 
 // The cinematic showdown starts once per hand in a browser session; the server remembers it for the player.
 const sdKey = (code, number) => `bba.sd.${code}.${number}`;
@@ -228,6 +229,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   }
   const seated = mySeat !== null && mySeat !== undefined;
   const hand = view.hand;
+  const tq = view.tourney ? ` tq tq-t${view.tourney.tier}` : ''; // tourney level: its own room, plainer to richer
   const players = view.seats.filter(Boolean);
 
   // Phones (upright or on their side) have no room for a row of icon buttons next to the table name: they clipped
@@ -237,7 +239,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const closeMenu = () => setMenuOpen(false);
   const rules = (view.settings.skipPreflop || view.settings.autoCheck) && <span className="rule-badges" data-test="rule-badges"><span>Defaults:</span>{view.settings.skipPreflop && <span className="rule-badge" title="Future hands start at the flop; changing this default leaves the current hand unchanged" data-test="badge-skip">Flop start</span>}{view.settings.autoCheck && <span className="rule-badge" title="Future hands default to checking when free; players can override their own setting" data-test="badge-autocheck">Auto-check</span>}</span>;
   const kind = view.bots ? '🤖 Bot table · practice chips' : view.econ === false ? 'Practice chips' : '';
-  const access = view.bots ? '' : view.visibility === 'public' ? 'Public · listed in the lobby' : 'Private · anyone with the invite link can join';
+  const access = view.bots ? '' : view.tourney ? view.tourney.blurb : view.visibility === 'public' ? 'Public · listed in the lobby' : 'Private · anyone with the invite link can join';
   const stakes = <>Blinds {chips(view.settings.smallBlind)}/{chips(view.settings.bigBlind)} · Buy-in {money(view.settings.buyIn)} · {formatDuration(view.settings.turnSeconds)} a turn</>;
   const controls = <>
     {open && (
@@ -256,7 +258,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const head = (
     <div className={`tp-head ${compact ? 'compact' : ''}`}>
       <div className="tp-title">
-        <p className="kicker"><Link to="/?tab=tables">← Tables</Link> / <span className="mono">{code}</span>{!compact && <>{kind && <span className="tp-botlabel"> · {kind}</span>}{rules}</>}</p>
+        <p className="kicker">{view.tourney ? <Link to="/tourney">← Tourney</Link> : <Link to="/?tab=tables">← Tables</Link>} / <span className="mono">{code}</span>{!compact && <>{kind && <span className="tp-botlabel"> · {kind}</span>}{rules}</>}</p>
         <h1 className="display">{tableName}</h1>
         {!compact && access && <p className="small muted">{access}</p>}
       </div>
@@ -312,7 +314,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   if (pane) {
     const left = hand?.deadline ? hand.deadline - now : 0;
     return (
-      <div className={`tp tp-pane-mode ${focused ? 'focused' : 'unfocused'} ${myTurn ? 'my-turn' : ''}`} data-code={code}>
+      <div className={`tp tp-pane-mode${tq} ${focused ? 'focused' : 'unfocused'} ${myTurn ? 'my-turn' : ''}`} data-code={code}>
         <div className="pane-inner" ref={innerRef}>
           <div className="pane-head">
             <b className="pane-name">{tableName}</b><span className="mono pane-code">{code}</span>
@@ -333,7 +335,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   if (land) {
     // Phone on its side: the felt takes the left, and the controls stack on the right where a thumb can reach.
     return (
-      <div className="screen tp tp-land">
+      <div className={`screen tp tp-land${tq}`}>
         <div className="tp-land-felt">{stage}</div>
         <div className="tp-land-side">
           {head}
@@ -346,7 +348,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   }
   if (wide) {
     return (
-      <div className="screen tp tp-wide">
+      <div className={`screen tp tp-wide${tq}`}>
         <div className="tp-main">{head}{stage}{bottom}</div>
         <aside className="tp-side panel">
           <Tabs label="Table details" value={side} onChange={setSide} tabs={sideTabs} />
@@ -357,7 +359,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     );
   }
   return (
-    <div className="screen tp tp-narrow">
+    <div className={`screen tp tp-narrow${tq}`}>
       {head}
       <Tabs label="Table views" className="tp-tabs" value={tab} onChange={setTab} tabs={[['table', 'Table'], ...sideTabs]} />
       {tab === 'table' ? <>{stage}{bottom}</> : <div className="tp-pane">{panels[tab]}</div>}
@@ -616,7 +618,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
         <div className="dealer-spot" style={{ height: `${tall ? (crowd ? 28 : 25) : 34}%` }}><Dealer /></div>
         {onCalhoun !== undefined && !family && <CalhounChair code={code} view={view} crowd={crowd} onOpen={onCalhoun} boxH={h} boxW={w} tall={tall} />}
         <div className="felt" style={{ left: `${geo.cx - geo.frx}%`, right: `${100 - geo.cx - geo.frx}%`, top: `${geo.cy - geo.fry}%`, bottom: `${100 - geo.cy - geo.fry}%` }}>
-          <div className="felt-logo script" aria-hidden="true">{theme === 'anime' ? 'バッファロー・ビル' : theme === 'arcade' ? 'Free Play' : "Buffalo Bill's"}</div>
+          <div className="felt-logo script" aria-hidden="true">{view.tourney ? view.tourney.name : theme === 'anime' ? 'バッファロー・ビル' : theme === 'arcade' ? 'Free Play' : "Buffalo Bill's"}</div>
         </div>
         <DealerPlate style={{ top: `${geo.cy - geo.fry}%` }} />
         {/* the board sits up toward the dealer (never under his plate), which leaves the middle of the felt to the pot */}
