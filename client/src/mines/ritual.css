@@ -51,6 +51,10 @@
   background: linear-gradient(transparent, #0b060783 20%, #090508dc 63%, #090508f0);
 }
 .rite-script:empty { display: none; }
+/* The line can swing under the caption on a short phone. Leave the 3D
+   target tappable behind the gradient without swallowing the fallback. */
+.rite:is([data-phase="reach"], [data-phase="thief"]) .rite-script { pointer-events: none; }
+.rite .rite-script button { pointer-events: auto; }
 .rite-script > * { margin: 0; max-width: min(100%, 670px); flex-shrink: 0; overflow-wrap: anywhere; }
 .rite h1 { font-size: clamp(32px, 5vw, 62px); line-height: 1; font-weight: normal; letter-spacing: .025em; margin-bottom: 10px; }
 .rite p { font-size: clamp(20px, 2.3vw, 28px); line-height: 1.22; text-wrap: balance; }
@@ -81,5 +85,6 @@
   .rite-select { gap: 7px; }
   .rite-select strong { display: inline; font-size: 18px; margin-right: 10px; }
   .rite-names b { font-size: 16px; }
+  .rite[data-phase="approach"] .rite-script > small { display: none; }
   .rite[data-phase="choose"] .rite-script, .rite[data-phase="review"] .rite-script { gap: 4px; }
 }

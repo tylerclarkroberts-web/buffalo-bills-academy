@@ -69,12 +69,82 @@ async function check(width, height) {
     };
     async function reachFinal(rescue) {
       await press('mine-pyramid');
+      await phase('approach');
+      const script = page.locator('.rite-script');
+      assert.match(await script.textContent(), /Pip/);
+      // Try a different scout on the second visit. This choice never
+      // preselects a sacrifice or changes the active partner.
+      if (!rescue) {
+        assert.match(await script.textContent(), /around the broken boards/);
+        assert.equal(await button('ritual-cross').count(), 0);
+        await press('ritual-forward');
+      }
+      const scout = rescue ? 'Pip' : 'Thimble';
+      assert.equal(await script.locator('strong').innerText(), scout);
+      if (rescue) await shot('approach');
+      await press('ritual-cross');
+      await phase('collapse');
+      for (let i = 0; i < 3; i++) {
+        await phase('reach');
+        if (i === 0) {
+          assert.ok((await script.textContent()).includes(scout));
+          await page.waitForTimeout(touch ? 80 : 950);
+          if (rescue) await shot('reach');
+          const ring = page.locator('.rite-claw');
+          assert.ok(await ring.evaluate(el => {
+            const b = el.getBoundingClientRect();
+            return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === el;
+          }));
+          const r = await ring.boundingBox();
+          if (touch) await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+          else await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+        } else if (touch) await press('ritual-pull');
+        else await button('ritual-pull').press('Enter');
+        await phase('pull');
+        unchanged();
+      }
+      await phase('safe');
+      if (rescue && OUT) {
+        if (!touch) await page.waitForTimeout(1150);
+        await shot('safe');
+      }
+      assert.ok((await script.textContent()).includes(scout));
+      await press('ritual-answer');
+      if (rescue) {
+        await press('ritual-detour');
+        await phase('snatch');
+        await phase('thief');
+        assert.match(await script.textContent(), /Heeshee Mazode.*pickaxe/);
+        assert.ok((await script.textContent()).includes(scout));
+        await shot('thief');
+        if (touch) await press('ritual-signal');
+        else {
+          const target = await page.locator('.rite-claw').boundingBox();
+          await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
+        }
+        await phase('pursuit');
+        await phase('fetch');
+        await button('ritual-follow').waitFor();
+        assert.ok((await script.textContent()).includes(scout));
+        await shot('fetch');
+        unchanged();
+      }
+      await press('ritual-follow');
+      assert.ok(await page.evaluate(({ id, bug }) =>
+        JSON.parse(localStorage.getItem('acidMine.returnLine.' + id)).includes(bug), { id, bug: rescue ? highest : firstRare }));
+      unchanged();
       await phase('arrival');
       if (rescue && OUT) await shot('arrival');
       await press('ritual-next');
       await phase('demand');
       if (rescue && OUT) await shot('auditor');
-      for (let line = 0; line < 4; line++) await press('ritual-next');
+      for (let line = 0; line < 6; line++) {
+        if (line === 1) assert.match(await script.textContent(), /shirt pocket/);
+        if (line === 2) assert.match(await script.textContent(), /First Acid/);
+        if (line === 3) assert.ok((await script.textContent()).includes(scout));
+        if (line === 4) assert.match(await script.textContent(), /2 bugs/);
+        await press('ritual-next');
+      }
       await phase('choose');
       if (rescue) await shot('choose');
       const pick = page.locator('[data-test=ritual-pick]:enabled').first();
@@ -86,6 +156,8 @@ async function check(width, height) {
       await press('ritual-begin');
       for (let i = 0; i < 2; i++) {
         await phase('farewell');
+        const carried = i === 0 ? 'Thimble' : 'Pip';
+        assert.equal((await script.textContent()).includes('same claw'), carried === scout);
         if (rescue && i === 0 && OUT) {
           if (!touch) await page.waitForTimeout(2300);
           await shot('farewell');
@@ -137,6 +209,7 @@ async function check(width, height) {
     if (OUT && !touch) { await page.waitForTimeout(1780); await shot('fall'); }
     await phase('open');
     await shot('open');
+    assert.match(await page.locator('.rite-script').textContent(), /cable pulls twice/);
     assert.equal(posts.length, 1);
     assert.deepEqual(owned(), [partner, low, lastRare]);
     const paid = barn.shaftOffering(id);
@@ -167,5 +240,5 @@ try {
   await check(1200, 720);
   await check(390, 780);
   await check(740, 360);
-  console.log('Shaft 13 rescue, offering, and locker return passed on desktop and touch.');
+  console.log('Shaft 13 pit, pickaxe recovery, rescue, offering and locker return passed on desktop and touch.');
 } finally { await browser.close(); }

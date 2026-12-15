@@ -4,12 +4,22 @@ import { reducedMotion } from '../themes/store.js';
 import { preferences } from '../valley/preferences.js';
 import { makeRitualScene } from './ritualScene.js';
 import { ritualAudio } from './ritualAudio.js';
+import { hasSavedYou, rememberRescue, scoutsFor, testimony } from './returnLine.js';
 import './ritual.css';
 
-const duration = { throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
+const duration = { collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2, throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
 const place = { partner: 'Partner', stall: 'Barn', farm: 'GFR Farms' };
 const detail = b => (b.rare ? 'Rare · ' : '') + 'Lv ' + b.level + ' · ' + place[b.where];
 const price = n => n === 1 ? 'one bug' : n + ' bugs';
+
+function Browse({ bugs, index, browse }) {
+  const bug = bugs[index];
+  return <div className="rite-select">
+    {bugs.length > 1 && <button aria-label="Previous bug" onClick={() => browse(-1)}>‹</button>}
+    <div><strong>{bug.name}</strong><span>{detail(bug)}{bugs.length > 1 && ' · ' + (index + 1) + '/' + bugs.length}</span></div>
+    {bugs.length > 1 && <button data-test="ritual-forward" aria-label="Next bug" onClick={() => browse(1)}>›</button>}
+  </div>;
+}
 
 function Names({ bugs }) {
   return <ul className="rite-names" aria-label="Permanent losses" tabIndex={0}>
@@ -63,27 +73,30 @@ function Stage({ shot, still, onReady, onError, finish, claw, score }) {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
-export default function Ritual({ sound, toggleSound, ctx, onExit }) {
+export default function Ritual({ miner, sound, toggleSound, ctx, onExit }) {
   const [still] = useState(() => reducedMotion() || preferences().still);
   const [ready, setReady] = useState(false), [sceneError, setSceneError] = useState(false);
-  const [phase, setPhase] = useState('arrival'), [line, setLine] = useState(0);
+  const [phase, setPhase] = useState('approach'), [line, setLine] = useState(0);
   const [quote, setQuote] = useState(null), [error, setError] = useState('');
   const [index, setIndex] = useState(0), [picked, setPicked] = useState([]);
+  const [companion, setCompanion] = useState(0), [pulls, setPulls] = useState(0);
+  const [returned, setReturned] = useState(false);
+  const [landed, setLanded] = useState(false), [answered, setAnswered] = useState(false);
   const [turn, setTurn] = useState(0), [stomps, setStomps] = useState(0);
   const [armed, setArmed] = useState(false);
   const flick = useRef(), claw = useRef(), score = useRef(), committed = useRef(false), panel = useRef();
   const bugs = quote?.bugs || [], count = quote?.count || 0;
   const chosen = bugs.filter(b => picked.includes(b.id));
-  const bug = phase === 'choose' ? bugs[index] : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
+  const scouts = React.useMemo(() => scoutsFor(quote), [quote]);
+  const scout = scouts[companion];
+  const familiar = phase === 'approach' && scout && hasSavedYou(miner, scout.id);
+  const outside = ['approach', 'collapse', 'reach', 'pull', 'safe', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase);
+  const bug = outside ? scout : phase === 'choose' ? bugs[index] : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
+  const savedMe = !!bug && bug.id === scout?.id;
   const last = turn === count - 1;
-  const script = [
-    ['auditor', 'July ’94. One inspector. Two timecards. Both punched IN.'],
-    ['witness', 'The Foreman wound it back 613 times. We’re still in that last minute.'],
-    ['auditor', 'To put you on the lift, I have to take ' + price(count) + ' off the books. Permanently.'],
-    ['witness', 'I got as far as the last stomp. Little fella climbed right back up my sleeve.'],
-  ];
+  const script = testimony(scout?.name, count);
   const [speaker, text] = phase === 'demand' ? script[line] : [];
-  const shot = { phase: phase === 'error' ? 'arrival' : phase, stomps, speaker, bug };
+  const shot = { phase: phase === 'error' ? 'arrival' : phase, stomps: outside ? pulls : stomps, speaker, bug, savedMe: phase === 'open' ? chosen.includes(scout) : savedMe };
 
   async function read() {
     setError('');
@@ -116,12 +129,15 @@ export default function Ritual({ sound, toggleSound, ctx, onExit }) {
     } else onExit();
   }
 
-  const browse = step => setIndex((index + step + bugs.length) % bugs.length);
+  const browse = step => {
+    if (phase === 'approach') setCompanion((companion + step + scouts.length) % scouts.length);
+    else setIndex((index + step + bugs.length) % bugs.length);
+  };
   useEffect(() => {
     function key(e) {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') { e.preventDefault(); leave(); }
-      if (phase === 'choose' && bugs.length > 1) {
+      if ((phase === 'choose' && bugs.length > 1) || (phase === 'approach' && scouts.length > 1)) {
         if (e.key === 'ArrowRight') browse(1);
         if (e.key === 'ArrowLeft') browse(-1);
       }
@@ -138,7 +154,24 @@ export default function Ritual({ sound, toggleSound, ctx, onExit }) {
     return () => clearTimeout(delay);
   }, [phase]);
 
+  function pull() {
+    setPulls(pulls + 1);
+    setPhase('pull');
+  }
+
   function finish() {
+    if (phase === 'collapse') setPhase('reach');
+    if (phase === 'pull') {
+      if (pulls < 3) setPhase('reach');
+      else {
+        rememberRescue(miner, scout.id);
+        setPhase('safe');
+      }
+    }
+    if (phase === 'safe') setLanded(true);
+    if (phase === 'snatch') setPhase('thief');
+    if (phase === 'pursuit') setPhase('fetch');
+    if (phase === 'fetch') setReturned(true);
     if (phase === 'throw') setPhase('ledge');
     if (phase === 'rescue') onExit();
     if (phase === 'stomp') {
@@ -208,6 +241,13 @@ export default function Ritual({ sound, toggleSound, ctx, onExit }) {
     else setPhase('choose');
   };
 
+  const follow = <button data-test="ritual-follow" onClick={() => setPhase('arrival')}>Follow the cable</button>;
+  const fork = <div className="rite-actions">
+    <button data-test="ritual-detour" onClick={() => setPhase('snatch')}>Investigate the giggling</button>
+    {follow}
+  </div>;
+  const hitAction = { reach: pull, ledge: stomp, thief: () => setPhase('pursuit') }[phase];
+
   return <main className="rite" data-test="ritual" data-phase={loading && !done ? 'loading' : phase}
     aria-label="Shaft 13 · The pyramid" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
     {!sceneError && <Stage {...{ shot, still, finish, claw, score }} onReady={() => setReady(true)} onError={() => setSceneError(true)} />}
@@ -215,41 +255,61 @@ export default function Ritual({ sound, toggleSound, ctx, onExit }) {
       <span>SHAFT 13</span>
       <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
       {(done || !committed.current) && <button className="rite-exit" onClick={leave} data-test="ritual-leave">
-        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : 'Say no & leave'}
+        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : outside ? 'Head home' : 'Say no & leave'}
       </button>}
     </header>
     {phase === 'farewell' && !sceneError && <div className="rite-flick" aria-hidden="true"
       onPointerDown={startThrow} onPointerUp={releaseThrow} onPointerCancel={() => { flick.current = null; }} />}
-    {phase === 'ledge' && !sceneError && <button ref={claw} tabIndex={-1} aria-hidden="true" className="rite-claw" onClick={stomp} />}
+    {hitAction && !sceneError &&
+      <button ref={claw} tabIndex={-1} aria-hidden="true" className="rite-claw" onClick={hitAction} />}
     <section ref={panel} className="rite-script" aria-live="polite" aria-atomic="true">
       {sceneError ? <p>{committed.current ? 'The picture went out. Check the office for your receipt.' : 'The pyramid could not load. Your bugs are safe.'}</p>
         : error ? <><p role="alert">{error}</p>{!committed.current && <button onClick={read}>Try again</button>}</>
         : quote?.paid ? <p>Paid in full. The lift is yours.</p>
-        : loading ? <p role="status">Lighting the pyramid…</p>
-        : phase === 'arrival' ? <>
+        : loading ? <p role="status">Lighting the catwalk…</p>
+        : phase === 'approach' ? <>
+          <small>Side cut 13 · Inspection walk</small>
+          {scout ? <>
+            <p>{familiar ? scout.name + ' knows a way around the broken boards.' : scouts.length > 1 ? 'Pick a scout. You choose the offering later.' : 'Your scout is ready to cross.'}</p>
+            <Browse bugs={scouts} index={companion} browse={browse} />
+            {familiar ? fork : <button data-test="ritual-cross" onClick={() => setPhase('collapse')}>Step onto the boards</button>}
+          </> : <><p>{quote.reason}</p><button onClick={onExit}>Back to office</button></>}
+        </> : phase === 'reach' ? <>
+          <small>Return line · {pulls + 1} of 3</small>
+          <p>{[scout.name + ' came back for you.', 'The line slips. ' + scout.name + ' digs in.', 'The boards are splitting. One more.'][pulls]}</p>
+          <button data-test="ritual-pull" onClick={pull}>{pulls ? 'Pull together' : 'Take the line'}</button>
+        </> : phase === 'safe' ? <>
+          <small>{scout.name}</small>
+          <p>{answered ? 'Two little taps come back. Something giggles in the side passage.' : scout.name + ' checks you over, then taps your helmet twice.'}</p>
+          {answered ? fork :
+            <button data-test="ritual-answer" disabled={!landed} onClick={() => { setAnswered(true); score.current?.reply(); }}>Tap twice back</button>}
+        </> : phase === 'thief' ? <>
+          <small>Heeshee Mazode</small>
+          <p>That’s your pickaxe. {scout.name} looks up at your helmet.</p>
+          <button data-test="ritual-signal" onClick={hitAction}>Tap twice</button>
+        </> : phase === 'fetch' && returned ? <>
+          <small>{scout.name}</small>
+          <p>Right back in your hand. Handle first, like you taught {scout.name}.</p>
+          {follow}
+        </> : phase === 'arrival' ? <>
           <small>Department of unpaid time · July 1994</small>
           <h1>The Last Minute</h1>
           <button data-test="ritual-next" onClick={next}>Approach the clock</button>
         </> : phase === 'demand' ? <>
           <small>The {speaker}</small>
           <p>“{text}”</p>
-          <button data-test="ritual-next" onClick={next}>{line === 3 ? 'See the names' : 'Continue'}</button>
+          <button data-test="ritual-next" onClick={next}>{line === script.length - 1 ? 'See the names' : 'Continue'}</button>
         </> : phase === 'choose' ? <>
           <small>{quote.eligible} at Lv 10+ · {count} owed{quote.rareCount ? ' · ' + quote.rareCount + ' Rare' : ''}</small>
-          {quote.reason ? <><p>{quote.reason}</p><button onClick={onExit}>Back to office</button></> : <>
-            <div className="rite-select">
-              {bugs.length > 1 && <button aria-label="Previous bug" onClick={() => browse(-1)}>‹</button>}
-              <div><strong>{bug.name}</strong><span>{detail(bug)} · {index + 1}/{bugs.length}</span></div>
-              {bugs.length > 1 && <button data-test="ritual-forward" aria-label="Next bug" onClick={() => browse(1)}>›</button>}
-            </div>
-            <div className="rite-actions">
-              {status ? <span>{status}</span> :
-                <button data-test="ritual-pick" onClick={() => setPicked(selected ? picked.filter(id => id !== bug.id) : [...picked, bug.id])}>
-                  {selected ? 'Unselect' : 'Select'}
-                </button>}
-              <button data-test="ritual-review" disabled={picked.length !== count} onClick={() => setPhase('review')}>Review {picked.length}/{count}</button>
-            </div>
-          </>}
+          <Browse bugs={bugs} index={index} browse={browse} />
+          {savedMe && <span>{bug.name} pulled you out.</span>}
+          <div className="rite-actions">
+            {status ? <span>{status}</span> :
+              <button data-test="ritual-pick" onClick={() => setPicked(selected ? picked.filter(id => id !== bug.id) : [...picked, bug.id])}>
+                {selected ? 'Unselect' : 'Select'}
+              </button>}
+            <button data-test="ritual-review" disabled={picked.length !== count} onClick={() => setPhase('review')}>Review {picked.length}/{count}</button>
+          </div>
         </> : phase === 'review' ? <>
           <small>One-time sacrifice · permanent</small>
           <Names bugs={chosen} />
@@ -258,12 +318,12 @@ export default function Ritual({ sound, toggleSound, ctx, onExit }) {
             <button data-test="ritual-begin" onClick={() => setPhase('farewell')}>Carry to the edge</button></div>
         </> : phase === 'farewell' ? <>
           <small>{bug.name} · {turn + 1} of {count}</small>
-          <p>{turn === 0 ? bug.name + ' knows this part. You put out your hand and the two of you go home.' :
+          <p>{savedMe ? bug.name + ' puts the same claw that held the line in your palm.' : turn === 0 ? bug.name + ' knows this part. You put out your hand and the two of you go home.' :
             'The clock hasn’t moved. ' + bug.name + ' climbs into your hand without being asked.'}</p>
           <button data-test="ritual-throw" onClick={() => setPhase('throw')}>Throw into the fire · flick up or press</button>
         </> : phase === 'ledge' ? <>
           <small>{bug.name} · {turn + 1} of {count}</small>
-          <p>{['One little claw catches the edge.', 'It still knows your step.', 'Time will hold here. You can still save everyone.'][stomps]}</p>
+          <p>{savedMe ? ['One little claw catches the edge. Two taps.', 'Two more. Just like on your helmet.', 'The claw is slipping. You can still pull everyone up.'][stomps] : ['One little claw catches the edge.', 'It still knows your step.', 'Time will hold here. You can still save everyone.'][stomps]}</p>
           <button data-test="ritual-stomp" onClick={stomp}>Stomp on the claw · {stomps + 1}/3</button>
         </> : phase === 'confirm' ? <>
           <small>Last chance · permanent loss</small>
@@ -273,11 +333,11 @@ export default function Ritual({ sound, toggleSound, ctx, onExit }) {
             <button className="rite-final" disabled={!armed} data-test="ritual-final" onClick={commit}>Final stomp · lose {price(count)} forever</button>
           </div>
         </> : phase === 'saving' ? <p role="status">Waiting for the clock…</p>
-        : phase === 'rescue' ? <p>{count > 1 ? 'You take them all home.' : 'There. That’s how you usually do it.'}</p>
+        : phase === 'rescue' ? <p>{savedMe ? 'You tap twice. ' + bug.name + ' taps back.' : count > 1 ? 'You take them all home.' : 'There. That’s how you usually do it.'}</p>
         : phase === 'fall' ? <small>{bug.name}</small>
         : phase === 'open' ? <>
           <small>Payroll · paid in full</small>
-          <p>The minute hand moves.</p>
+          <p>{chosen.includes(scout) ? 'The cable pulls twice.' : 'Your timecard reads RETURN CLEARED. The inspector’s still says IN.'}</p>
           <button onClick={onExit}>Return to Shaft 13</button>
         </> : null}
     </section>

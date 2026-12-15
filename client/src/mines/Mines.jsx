@@ -39,6 +39,7 @@ import { usePayrollSignal } from './shaftPayroll.js';
 import { Rescue } from '../valley/Rescue.jsx';
 import MinerLocker from '../valley/MinerLocker.jsx';
 import { soundscape } from '../valley/audio.js';
+import BugFriendship from './bugFriendship.jsx';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
 import { FaunFollower } from './faunFollower.js';
@@ -426,9 +427,9 @@ export default function Mines() {
     prepareExpedition();
     if (office.valley.visited) { leaveTunnel('cart'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
-      'I bricked up Thirteen myself in ’94.',
-      'Every Friday somebody slips a timecard through a crack in the mortar.',
-      'Every Friday I slip it back. He’s gotta sign the damn thing.',
+      'I bricked up Thirteen myself in ’94. My bug rode home in my shirt pocket.',
+      'Every Friday that inspector slips his timecard through a crack in the mortar.',
+      'If you see him, tell him I still need a signature. Either one of his will do.',
     ] });
   }
   function endLecture() {
@@ -468,8 +469,8 @@ export default function Mines() {
   }
 
   if (phase === 'ritual') return (
-    <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE PYRAMID…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
-      <Ritual sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
+    <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE CATWALK…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
+      <Ritual miner={me?.id} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
     </React.Suspense>
   );
   if (phase === 'descent' || phase === 'valley') return (
@@ -662,7 +663,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   <span className="m-s13-status">{closed ? shaft13Sub : owes ? 'ONE-TIME SACRIFICE · LV 10+' : 'OFF THE CLOCK · NO BUCKET'}</span>
                 </div>
                 <p className="m-mystery-lead">
-                  {owes ? 'Payroll wants half your level 10+ bugs, rounded down. At least one. Your partner and your last Rare stay.' : !closed
+                  {owes ? 'Cross the old catwalk with a level 10+ bug. Beyond it, the pyramid wants half your level 10+ bugs, rounded down. At least one.' : !closed
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
@@ -686,7 +687,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   </div>
                 ) : owes ? (
                   <>
-                    <button type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ ENTER THE PYRAMID ]</button>
+                    <button type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ SCOUT THE CATWALK ]</button>
                     <span className="m-early-reason">{valley.reason || 'You can still say no.'}</span>
                   </>
                 ) : shaft13Open && valley.resume ? (
@@ -758,7 +759,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
               <h2>&gt; SHAFT 13 NOTES</h2>
               <ol data-test="mine-harm">
-                {owes && <li><b>One permanent offering.</b> Barn and GFR Farms count. Surplus Rares first, then your highest-level spares. Legends, STEEZE and Valley bugs are exempt.</li>}
+                {owes && <li><b>One permanent offering.</b> Barn and GFR Farms count. Surplus Rares first, then your highest-level spares. Your partner and last Rare stay. Legends, STEEZE and Valley bugs are exempt.</li>}
                 <li><b>Off the clock.</b> No shift timer, no bucket, and no payroll quota.</li>
                 <li><b>Bring a healthy partner bug.</b> Whatever is past the bend, you do not go alone.</li>
                 <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll still gets the county inspector's timecard.</li>
@@ -768,7 +769,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
               <h2>&gt; WHAT'S DOWN THERE</h2>
               <ul className="m-finds">
-                <li><b>THE '94 PROJECT.</b> The crew built something heavy at the bottom of the shaft in '94. Two weeks later, the company bricked the whole level shut.</li>
+                {owes ? <li><b>THE EARLY SHIFT.</b> A permanent route to the Valley. Build a camp, bring home Relics and ship First Acid for $1,300 a canister.</li> :
+                  <li><b>THE '94 PROJECT.</b> The crew built something heavy at the bottom of the shaft in '94. Two weeks later, the company bricked the whole level shut.</li>}
                 <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. His signed report arrived three days before he left. He still hasn't punched out.</li>
                 <li><b>STRANGE BUGS.</b> Old-timers swear the things past the bend aren't in the regular Bugdex — and shouldn't still be walking around.</li>
                 <li><b>???</b> Clocks lose hours past the first bend. Payroll insists nothing is scratching behind the masonry.</li>
@@ -877,7 +879,13 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [healMenu, setHealMenu] = useState(false);
   const healBusy = useRef(false);
   const takeKit = (v) => setKit((v?.items || []).filter((x) => x.use === 'heal' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, hp: x.hp, have: v.own[x.id] })));
-  useEffect(() => { if (shift.bug && !shift.bugStolen) api('GET', '/shop').then(takeKit).catch(() => {}); }, []);
+  const [friendshipOn, setFriendshipOn] = useState(false);
+  useEffect(() => {
+    if (shift.bug && !shift.bugStolen) api('GET', '/shop').then((v) => {
+      takeKit(v);
+      setFriendshipOn(!v.noGags);
+    }).catch(() => {});
+  }, []);
   const faintGuide = () => {
     if (guideOutRef.current) return;
     guideOutRef.current = true; setGuideOut(true); setHealMenu(false);
@@ -1903,12 +1911,19 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const showDuel = !battle && !doom && !mapOpen && !wildAsk && !stickIntro && !stolen && mazode?.phase !== 'caught';
   useEffect(() => { if (!showDuel && duelPickerRef.current) showDuelPicker(null); }, [showDuel]);
   const duelOffer = duel.invite || duel.target;
+  const busy = !!(mineError || clockingOut || mapOpen || dance || picker || bugMenu || healMenu || battle || duelPicker ||
+    duelOffer || wildAsk || stickIntro || npcAt || liftNear || doorNear || eggNear || near || holding || progress >= 1);
+  const danger = !!(visitor || prey || lungeTarget || doom || purple || mazode || stolen || guideOut || scare ||
+    ambushFlash || tamperFx || wrecked || worms.length || cutting.length);
   return (
     <><div className={`m-play${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
       {tamperFx && <div className="m-tamper-vignette" data-test="tamper-hold" aria-hidden="true" />}
       {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
+      {friendshipOn && shift.shaft === '7' && !horror && shift.bug?.name && (
+        <BugFriendship sceneRef={sceneRef} miner={me?.id} bug={shift.bug} blocked={busy || danger} still={lowFlash} />
+      )}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
       <div className="m-hud tl">{training ? <span className="m-tier m-training-chip" data-test="mine-training-chip">TRAINING · {shift.training}/{shift.trainingOf}</span> : tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
         {showDuel && duelOffer && <div className="m-duel-action" data-test="mine-duel-action">

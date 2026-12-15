@@ -2,6 +2,7 @@ import * as T from 'three';
 import { loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
 import { loadRitualStage } from './ritualStage.js';
+import { makePitScene, pitPhases } from './pitScene.js';
 import { ritualBug, workBoot, gauntlet } from './ritualActors.js';
 import { ritualFire, IMPACT, MOLTEN } from './ritualFire.js';
 
@@ -43,7 +44,7 @@ function lighting(scene) {
 
 // Pose around the head, so a long snout or a different gait never moves the
 // whole shot. Time values match the sound cues in the ceremony.
-function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced) {
+function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced, savedMe) {
   const cast = phase === 'throw', save = phase === 'rescue', fall = phase === 'fall';
   const grab = save ? smoothstep(e,0,.77) : 0;
   const lift = save ? smoothstep(e,.77,2.13) : 0;
@@ -101,6 +102,8 @@ function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced) {
   }
   const turn = cast ? sin(fly*PI) : 0;
   const plead = phase === 'choose' ? .21 : phase === 'farewell' ? .21+.79*smoothstep(e,.1,1.24) : 1;
+  const knock = !reduced && savedMe && phase === 'ledge' && stomps < 2
+    ? max(0,sin(PI*smoothstep(e,0,.12)),sin(PI*smoothstep(e,.23,.38))) : 0;
   hero.group.visible = !fall || e < IMPACT;
   hero.pose(t,dt,{
     x, y, z,
@@ -108,7 +111,7 @@ function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced) {
     pitch: -.16*wind+.28*turn-drop*2.2,
     roll: -.08*hang+.19*jolt-.41*turn-drop*1.27,
     gazeUp: .1+.234*plead+.13*hang, hang, reach, slip,
-    flinch: max(jolt,press*.62), plead, reduced,
+    flinch: max(jolt,press*.62), plead, reduced, knock, tears: !held.includes(phase),
     scramble: .21*hang + .76*turn + .79*jolt + drop*.74,
   });
   return jolt;
@@ -184,7 +187,7 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
   const lights = lighting(scene);
   const stagePaint = new Set();
   const fire = ritualFire(scene);
-  let stage, models, lastTime=0, hero, currentId;
+  let stage, models, pit, lastTime=0, hero, currentId;
   let stillFrame, hit;
   let done = false;
   const lost = () => { if (!done) onError?.(new Error('The furnace went dark.')); };
@@ -193,13 +196,13 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
   Promise.all([loadRitualStage(),loadModels()]).then(([loaded,library]) => {
     if (done) return loaded.dispose();
     stage = loaded;
-    models = library.bugs;
+    models = library;
     scene.add(stage.root);
     stage.root.traverse(o => { if (o.isMesh) stagePaint.add(o.material); });
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
-  function draw({phase,elapsed=0,time=0,bug,stomps=0,speaker}) {
+  function draw({phase,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
     if (done || !stage) return;
     if (phase === 'review') phase = 'choose';
     if (phase === 'confirm') phase = 'ledge';
@@ -218,6 +221,7 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
       renderer.setSize(Math.round(w*dpr),Math.round(h*dpr),false);
     }
     camera.aspect = w/h;
+    camera.fov = 39;
     scene.fog.density = phase === 'arrival' ? .046*clamp(camera.aspect,.45,1) : .046;
     camera.updateProjectionMatrix();
 
@@ -226,18 +230,39 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     lastTime = t;
     // Fixed shots for reduced motion. All choices and server waits remain.
     const e = still ? ({
+      approach:3, collapse:2.1, reach:1, pull:1.3, safe:2.5,
+      snatch:2.3, thief:1, pursuit:3.2, fetch:2.2,
       arrival:5, demand:2, farewell:2, throw:2.4, stomp:.4,
       fall:3.5, rescue:2.8, open:4,
     }[phase] || 0) : elapsed;
     if (currentId !== id) {
       hero?.dispose();
-      hero = bug ? ritualBug(scene, bug, models) : null;
+      hero = bug ? ritualBug(scene, bug, models.bugs) : null;
       currentId = id;
+    }
+    if (pitPhases.includes(phase)) {
+      pit ??= makePitScene(models.miner);
+      if (hand.mesh.parent !== pit.scene) pit.scene.add(hand.mesh);
+      if (hero && hero.group.parent !== pit.scene) pit.scene.add(hero.group);
+      const interaction = pit.draw(camera, hero, hand, {phase,elapsed:e,time:t,dt,stomps,bug,still});
+      renderer.render(pit.scene,camera);
+      hit = undefined;
+      if (interaction) {
+        interaction.project(camera);
+        hit = { claw:{x:.5+.5*interaction.x,y:.5-.5*interaction.y} };
+      }
+      return hit;
+    }
+    if (pit) {
+      scene.add(hand.mesh);
+      if (hero) scene.add(hero.group);
+      pit.dispose();
+      pit = null;
     }
     const active = hero && (held.includes(phase) || hanging.includes(phase) || phase==='throw');
     if (hero) hero.group.visible = !!active;
     hand.mesh.visible = boot.visible = false;
-    const jolt = active ? perform(hero,hand,boot,phase,e,t,dt,stomps,still) : 0;
+    const jolt = active ? perform(hero,hand,boot,phase,e,t,dt,stomps,still,savedMe) : 0;
     // Dim the officials during the close-ups so the partner reads first.
     for (const material of stagePaint) material.color.setScalar(active ? .38 : 1);
     stage.tick(t,{speaker,phase,reduced:still});
@@ -260,6 +285,7 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     done = true;
     canvas.removeEventListener('webglcontextlost',lost);
     stage?.dispose();
+    pit?.dispose();
     lights.dispose();
     disposeTree(scene);
     renderer.dispose();

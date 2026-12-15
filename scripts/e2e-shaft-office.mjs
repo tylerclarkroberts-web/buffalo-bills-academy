@@ -69,8 +69,9 @@ async function check(width, height, closed) {
         await page.getByText('Payroll asleep').waitFor();
         await use(page.getByRole('button', { name: 'Try again' }));
       }
-      const next = page.locator('[data-test=ritual-next]');
-      for (let i = 0; i < 5; i++) await use(next);
+      await page.locator('[data-test=ritual][data-phase=approach]').waitFor();
+      assert.equal(await page.locator('[data-test=ritual-cross]').count(), 0);
+      assert.equal(await page.locator('[data-test=ritual-next]').count(), 0);
       await page.getByText(/Choose a healthy, battle-ready Barn partner/).waitFor();
       assert.equal(await page.locator('[data-test=ritual-review]').count(), 0);
       await shot('empty');

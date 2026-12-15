@@ -133,7 +133,7 @@ function glassEyes(head, eyes) {
     eye.add(orb,drop);
     return { orb, eye, r, drop };
   });
-  return (t, plead, flinch, eyePoint) => {
+  return (t, plead, flinch, eyePoint, tears) => {
     eyePoint.set(0,0,0);
     gaze.set(.061 * sin(t * 1.76), .031 + .13 * plead);
     for (const {orb,eye,r,drop} of details) {
@@ -146,7 +146,7 @@ function glassEyes(head, eyes) {
       const phase = (t + (eye.position.x > 0 ? 2.67 : .17)) % 4.58;
       const fall = clamp((phase-2.03)*2.65,0,1);
       const d = size*.218*max(0,(plead-.29)/.71)*T.MathUtils.smoothstep(phase,0,2.03)*(1-fall*fall);
-      drop.visible = d>.001 && eye.scale.y>.55;
+      drop.visible = !!tears && d>.001 && eye.scale.y>.55;
       drop.position.set(-.081*size,-size*(.81+fall*fall*4.77),1.274*size);
       drop.scale.set(d,d*(.85+fall*2.17),d);
       orb.scale.set(size, size * (1.03 + .08 * plead), size * .978);
@@ -187,23 +187,33 @@ function reachingLeg(parent, bug, head, legs, arms) {
     mesh.lookAt(w);
     mesh.scale.z = v.distanceTo(w);
   }
-  return (reach, slip, flinch) => {
+  return (reach, slip, flinch, anchor, tap, knock) => {
     a.visible = b.visible = hand.visible = reach > .001;
-    if (shoulder) shoulder.scale.setScalar(max(.001, 1 - reach));
+    if (shoulder) {
+      shoulder.scale.setScalar(max(.001, 1 - reach));
+      if (tap) {
+        shoulder.rotation.z += .34*tap;
+        shoulder.rotation.x -= .441*tap;
+      }
+    }
     if (!hand.visible) return;
     if (shoulder) shoulder.getWorldPosition(arm);
     else head.localToWorld(arm.set(.24, -.21, -.06));
-    wrist.set(.316, .044, .124 + .026 * slip);
+    if (anchor) wrist.copy(anchor);
+    else wrist.set(.316, .044, .124 + .026 * slip);
+    wrist.y += knock*.088;
     wrist.lerpVectors(arm, wrist, reach);
     joint.lerpVectors(arm, wrist, .52);
     joint.x += reach * (.21 - .087 * slip);
     joint.z += reach * (.091 + .042 * flinch);
     connect(a, arm, joint);
     connect(b, joint, wrist);
-    hand.position.set(wrist.x, .006, wrist.z - .117);
-    if (reach < 1) hand.position.y = wrist.y - .039;
+    hand.position.set(wrist.x, .006+knock*.088, wrist.z - .117);
+    hand.rotation.x = knock*.32;
+    if (reach < 1 || anchor) hand.position.y = wrist.y - .039;
+    if (anchor) hand.position.z = wrist.z + .075;
     hand.scale.set(reach, reach * (1 - flinch * .56), reach);
-    hand.rotation.y = -.18 + slip * .096;
+    hand.rotation.y = anchor ? Math.PI : -.18 + slip * .096;
   };
 }
 
@@ -227,8 +237,8 @@ export function ritualBug(scene, data, models) {
   const lean = arms ? -.12 : -1.35;
   const state = { hp: 1, altitude: 0 };
   return {
-    group, height, gap, headPoint, eyePoint, upright: !!arms,
-    pose(t, dt, { x, y, z, yaw, pitch, roll, gazeUp, hang, reach, flinch, slip, plead, scramble, reduced }) {
+    group, height, gap, headPoint, eyePoint, upright: !!arms, standing: head.userData.pivot.y * scale,
+    pose(t, dt, { x, y, z, yaw, pitch, roll, gazeUp, hang, reach, flinch, slip, plead, scramble, reduced, anchor, tap, knock=0, tears=false }) {
       bug.pose(t, dt, scramble, state, reduced, 0);
       mesh.rotation.set(pitch + lean * hang, yaw, roll, 'YXZ');
       head.rotation.set(-gazeUp - lean * hang + flinch * .28, -.64 * yaw + .045 * sin(1.6 * t), .074 * cos(1.7 * t));
@@ -237,8 +247,8 @@ export function ritualBug(scene, data, models) {
       head.getWorldPosition(tmp);
       mesh.position.set(x - tmp.x, y - tmp.y, z - tmp.z);
       head.getWorldPosition(headPoint);
-      gaze(t, plead, flinch, eyePoint);
-      grip(reach, slip, flinch);
+      gaze(t, plead, flinch, eyePoint, tears);
+      grip(reach, slip, flinch, anchor, tap, knock);
     },
     dispose() { disposeTree(group); }
   };

@@ -1,6 +1,7 @@
 import { sfxBank, fieldClips } from '../valley/sfxBank.js';
 
-const names = ['volcanoRumble', 'punchClock', 'mineGate', 'clothDash0', 'bugTrill', 'chitinClick', 'bootStep0', 'lavaSizzle'];
+const names = ['volcanoRumble', 'punchClock', 'mineGate', 'clothDash0', 'bugTrill', 'chitinClick', 'bootStep0', 'lavaSizzle',
+  'waterDrip0', 'railJoint0', 'railJoint1', 'cartBrake', 'clothDash1', 'fieldHit', 'titanSlam'];
 const foley = sfxBank(undefined, Object.fromEntries(names.map(name => [name, fieldClips[name]])));
 const beat = 60 / 58;
 const bass = [38, 34, 41, 33, 38, 34, 31, 33];
@@ -49,11 +50,45 @@ export function ritualAudio(ctx, options, still) {
     osc.connect(env); osc.start(t); osc.stop(t + duration);
   }
 
+  // A helmet has a bright metallic ring. The miner answers with a
+  // lower, gloved knock. Keep the spacing identical down by the furnace.
+  function taps(glove = false, delay = 0) {
+    const start = ctx.currentTime + delay;
+    for (const gap of [0, .26]) {
+      const t = start + gap;
+      for (const harmonic of [1, 2.37, 3.81]) {
+        const ring = ctx.createOscillator();
+        const env = bus(effects, .0001);
+        ring.frequency.value = (glove ? 376 : 558) * harmonic;
+        env.gain.linearRampToValueAtTime(.12 / harmonic, t + .002);
+        env.gain.exponentialRampToValueAtTime(.0001, t + (glove ? .08 : .18));
+        ring.connect(env);
+        ring.start(t);
+        ring.stop(t + .2);
+      }
+    }
+  }
+
   let step = 0, phase, next = 0, rumble = 0, cueIndex = 0, cues = [];
   function tick({ elapsed }) {
     while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) cues[cueIndex++][1]();
-    if (['fall', 'saving', 'open', 'rescue'].includes(phase)) return;
+    if (['fall', 'saving', 'open', 'rescue', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
     const t = ctx.currentTime;
+    if (['approach', 'reach', 'collapse', 'pull', 'safe'].includes(phase)) {
+      if (t >= rumble) {
+        clip('waterDrip0', .21, .81, air);
+        rumble = t + 5;
+      }
+      if (t < next || ['collapse', 'pull', 'safe'].includes(phase)) return;
+      next = t + beat;
+      if (phase === 'approach') {
+        const pitch = [74, null, 69, 66, null, 64, 62, null][step % 8];
+        if (pitch) note(pitch - 12, .082, 3.4);
+        if (step % 4 === 0) note(38, .042, 4.5, true);
+      } else note(38 + (step % 2 ? 7 : 0), .071, .83);
+      step++;
+      return;
+    }
     if (t >= rumble) {
       clip('volcanoRumble', .16, .68, air);
       rumble = t + 9;
@@ -84,7 +119,53 @@ export function ritualAudio(ctx, options, still) {
     main.gain.setTargetAtTime(document.hidden ? 0 : .8, t, .03);
     // Leave room for the last hiss without bringing the strings back up.
     music.gain.setTargetAtTime(['fall', 'saving'].includes(phase) ? 0 : options.music / 100, t, .04);
-    if (phase === 'arrival') at(.7, () => clip('punchClock', .38, .72));
+    if (phase === 'collapse') {
+      at(0, () => clip('railJoint0', .32, .61));
+      at(.28, () => clip('fieldHit', .67, .72));
+      at(.56, () => clip('clothDash1', .63, .67));
+      at(.78, () => clip('titanSlam', .32, .68));
+      at(1.39, () => clip('railJoint1', .52, .77));
+    }
+    if (phase === 'reach' && !shot.stomps) at(.62, () => clip('chitinClick', .4, 1.2));
+    if (phase === 'pull') {
+      at(.27, () => clip('clothDash0', .47, .8));
+      at(.38, () => clip('cartBrake', .14, .89 + .11 * shot.stomps));
+      at(1.2, () => clip('bootStep0', .45, .85));
+    }
+    if (phase === 'safe') {
+      at(.32, () => {
+        note(50,.095,4); note(57,.074,4,false,0,.14); note(66,.062,4,false,0,.3);
+        clip('bugTrill', .21, 1.08);
+      });
+      at(1.45, () => taps());
+    }
+    if (phase === 'snatch') {
+      at(.17, () => clip('bootStep0', .46, 1.25));
+      at(.55, () => clip('clothDash1', .54, 1.28));
+      at(.78, () => clip('railJoint0', .58, 1.2));
+      at(1.17, () => clip('bootStep0', .4, 1.4));
+      at(1.42, () => clip('bootStep0', .34, 1.22));
+      at(1.66, () => clip('bootStep0', .26, 1.35));
+    }
+    if (phase === 'pursuit') {
+      at(0, () => taps(true));
+      at(.3, () => clip('clothDash0', .6, 1.13));
+      at(.61, () => clip('chitinClick', .57, 1.25));
+      at(1.84, () => clip('fieldHit', .68, .79));
+      at(2.28, () => clip('railJoint1', .56, 1.12));
+      at(2.93, () => clip('chitinClick', .41, 1.19));
+    }
+    if (phase === 'fetch') {
+      at(.5, () => note(62,.07,2));
+      at(.78, () => note(69,.07,2));
+      at(1.33, () => clip('railJoint0', .32, 1.21));
+      at(1.52, () => { note(74,.085,3); clip('bugTrill', .25, 1.31); });
+    }
+    if (phase === 'arrival') {
+      step = next = rumble = 0;
+      at(.7, () => clip('punchClock', .38, .72));
+    }
+    if (shot.savedMe && phase === 'ledge' && shot.stomps < 2) at(.12, () => taps());
     if (phase === 'farewell') {
       step = 0; next = t;
       at(.52, () => clip('bugTrill', .23, .86));
@@ -110,10 +191,12 @@ export function ritualAudio(ctx, options, still) {
     if (phase === 'rescue') {
       at(.77, () => clip('clothDash0', .42, .8));
       at(1.18, () => { note(50,.08,3); note(57,.07,3,false,0,.13); note(65,.08,2.8,false,0,.25); });
+      if (shot.savedMe) at(1.48, () => taps());
       at(2.13, () => clip('bugTrill', .38, 1.05));
     }
     if (phase === 'open') {
       at(.25, () => clip('mineGate', .38, .75));
+      if (shot.savedMe) at(.55, () => taps());
       at(1.33, () => clip('punchClock', .47, .83));
       at(2.05, () => { note(38,.08,5,true); note(74,.055,5); note(69,.043,4,false,0,.84); });
     }
@@ -125,6 +208,7 @@ export function ritualAudio(ctx, options, still) {
   document.addEventListener('visibilitychange', visibility);
   return {
     cue, tick,
+    reply() { taps(true); taps(false, .74); },
     dispose() {
       document.removeEventListener('visibilitychange', visibility);
       main.disconnect();

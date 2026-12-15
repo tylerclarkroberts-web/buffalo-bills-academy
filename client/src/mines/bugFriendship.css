@@ -1,0 +1,43 @@
+.m-friend {
+  --width: min(238px, 100vw - 28px);
+  --center: clamp(14px + var(--width) / 2, var(--guide-x), 100vw - 14px - var(--width) / 2);
+  position: absolute;
+  left: var(--center);
+  top: var(--guide-y);
+  transform: translate(-50%, calc(-100% - 22px));
+  width: var(--width);
+  box-sizing: border-box;
+  z-index: 4;
+  pointer-events: none;
+  padding: 5px 9px 7px;
+  background: #271e29f5;
+  color: #fff1cf;
+  text-align: center;
+  font: 19px/1.02 'VT323', monospace;
+  overflow-wrap: anywhere;
+  text-shadow: 1px 1px #160f1c;
+  box-shadow: -2px 0 #e2bf91, 2px 0 #e2bf91, 0 -2px #e2bf91, 0 2px #e2bf91, 0 5px #19111d99;
+}
+.m-friend svg {
+  position: absolute;
+  left: calc(50% + var(--guide-x) - var(--center) - 11px);
+  top: calc(100% - 3px);
+  width: 22px;
+  height: 20px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .m-friend[data-still=false] svg { animation: m-heartbeat .55s ease-out; }
+}
+@keyframes m-heartbeat {
+  0%, 65% { transform: scale(.86); }
+  30%, 85% { transform: scale(1.15); }
+}
+@media (max-height: 450px) {
+  /* Leave the map and movement controls clear in phone landscape. */
+  .m-friend {
+    --width: min(204px, 100vw - 28px);
+    top: min(var(--guide-y), 198px);
+    font-size: 16px;
+    padding-block: 3px 5px;
+  }
+}
