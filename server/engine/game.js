@@ -711,6 +711,12 @@ function canRebuy(t, s) {
   return m !== 0 && (m < 0 || s.rebuys < m);
 }
 
+/** The Rebuy button would work right now for whoever sits in `seat`. */
+export function canRebuyNow(t, seat) {
+  const s = t.seats[seat];
+  return !!s && canRebuy(t, s) && !inLiveHand(t, seat) && s.stack < t.settings.buyIn && t.status !== 'closed';
+}
+
 export function rebuy(t, playerId, ctx) {
   if (t.status === 'closed') throw new GameError('This table is closed');
   const i = requireSeat(t, playerId); const s = t.seats[i];
@@ -842,7 +848,7 @@ export function viewFor(t, playerId, now) {
       pastCards,
       canShow: t.muck && t.muck.playerId === playerId && t.lastHand?.number === t.muck.number
         ? { number: t.muck.number, cards: t.muck.cards, shown: t.muck.shown } : null, // the winner's own cards, to them only
-      canRebuy: mySeat >= 0 && canRebuy(t, t.seats[mySeat]) && !inLiveHand(t, mySeat) && t.seats[mySeat].stack < t.settings.buyIn && t.status !== 'closed' },
+      canRebuy: mySeat >= 0 && canRebuyNow(t, mySeat) },
     fightOffer: h?.fightOffer?.status === 'open' && h.fightOffer.playerId === playerId ? { hand: h.number, refund: h.fightOffer.refund } : null,
     fight: fightView(t.fight),
     seats, hand, legal: mySeat >= 0 ? legalActions(t, mySeat) : null,

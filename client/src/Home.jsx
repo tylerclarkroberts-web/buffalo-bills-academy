@@ -2,8 +2,8 @@ import { InviteGate } from './NotifyCard.jsx';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { KingRat } from './slots/art.jsx';
 import { Paged, Tabs, useWide } from './ui.jsx';
-import { showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
-import { api, useSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
+import { showBroke, showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
+import { api, refreshSession, useSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
 import { navigate, rememberTable } from './App.jsx';
 import { Link } from './Shell.jsx';
 import { inAppBrowser } from './inAppBrowser.js';
@@ -285,6 +285,13 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
     return () => clearInterval(id);
   }, []);
   const finished = (t) => t.status === 'closed' || (!poker && t.status === 'over');
+  const [rebuying, setRebuying] = useState(null);
+  const rebuy = async (t) => {
+    setRebuying(t.code);
+    try { await api('POST', `/tables/${t.code}/rebuy`); refreshSession(); retry(); }
+    catch (e) { if (e.status === 402) showBroke('join', { need: t.rebuy }); else navigate(`${tablePath}${t.code}`); } // the table says why
+    finally { setRebuying(null); }
+  };
   const open = openTables(tables);
   const shown = open;
   const seated = open.filter((t) => t.seated);
@@ -317,18 +324,22 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
         const status = !poker ? `${t.turnLabel}${t.myTurn && t.deadline ? ` · ${left(t.deadline)}` : ''}`
           : t.status === 'closed' ? 'Closed'
           : t.myTurn ? `Your turn${t.deadline ? ` · ${left(t.deadline)}` : ''}`
+          : t.rebuy ? 'Out of chips'
           : t.status === 'lobby' ? t.isHost && readyOf(t) >= 2 ? 'Ready to start' : 'Not started'
           : turn?.state === 'pending' && turn.ahead > 0 ? turn.ahead === 1 ? 'You’re next' : `${turn.ahead} players ahead`
           : TURN_STATES[turn?.state] || 'Waiting on this betting round';
-        return (
-        <button className={`trow ${t.myTurn || t.canDeal ? 'myturn' : ''}`} data-test={t.canDeal ? 'bj-deal-now' : t.myTurn ? 'table-your-turn' : 'table-row'} data-code={t.code} onClick={() => { if (poker) rememberTable(t.code); navigate(`${tablePath}${t.code}`); }}>
+        const row = (
+        <button className={`trow ${t.myTurn || t.canDeal ? 'myturn' : t.rebuy ? 'busted' : ''}`} data-test={t.canDeal ? 'bj-deal-now' : t.myTurn ? 'table-your-turn' : 'table-row'} data-code={t.code} onClick={() => { if (poker) rememberTable(t.code); navigate(`${tablePath}${t.code}`); }}>
           <span className="t-name">{labelOf(t)}</span>
           <span className="t-meta mono">{t.bots ? '🤖 Bots · ' : ''}{t.code} · {t.players}/{poker ? t.maxPlayers : t.maxSeats}{t.isHost ? ' · host' : ''}{poker ? t.handNumber ? ` · Hand ${t.handNumber}` : '' : t.round ? ` · Round ${t.round}` : ''}</span>
-          <span className={`badge ${finished(t) ? 'dim' : t.myTurn || t.canDeal ? 'hot' : poker && t.status === 'lobby' && t.isHost && readyOf(t) >= 2 ? 'gold' : ''}`}>{status}</span>
+          <span className={`badge ${finished(t) ? 'dim' : t.myTurn || t.canDeal ? 'hot' : t.rebuy ? 'rebuy' : poker && t.status === 'lobby' && t.isHost && readyOf(t) >= 2 ? 'gold' : ''}`}>{status}</span>
           {!t.myTurn && turn?.actorName && <span className="t-actor"><span className="ell">{who(turn.actorName)}</span><span>to act{turn.deadline ? ` · ${left(turn.deadline)}` : ''}</span></span>}
           {!poker && (t.myTurn || !turn?.actorName) && <span className="t-actor ell">{game === 'blackjack' ? `House: ${who(t.house)}${t.isHouse ? ' (you)' : ''}` : (family && t.titleLabel ? t.titleLabel.replace(/Baby Scum/gi, 'Page').replace(/\bScum\b/gi, 'Low Seat') : t.titleLabel) || ''}</span>}
         </button>
-      ); }} />
+        );
+        if (!t.rebuy) return row;
+        return <div className="trow-rebuy">{row}<button type="button" className="btn small rebuy-go" disabled={rebuying === t.code} onClick={() => rebuy(t)} data-test="list-rebuy">{rebuying === t.code ? 'Buying…' : `Rebuy ${money(t.rebuy)}`}</button></div>;
+      }} />
   );
 }
 
