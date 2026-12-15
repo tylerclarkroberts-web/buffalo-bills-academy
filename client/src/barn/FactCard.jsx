@@ -148,7 +148,7 @@ export default function FactCard({ species, bug = null, field = null, caught = f
           {field && <div className="bf-field-note">
             <p className="bf-dt">Shaft 13 · {field.condition || 'Resident'}</p>
             {bug.catchLevel != null && <p className="bf-dd">Hunts scale with your partner. Arrives in the Barn at Lv {bug.catchLevel}.</p>}
-            {bug.boot && <p className="bf-dd">The county inspector swore that was his missing left boot. It’s a curled fern. He filed for reimbursement anyway.</p>}
+            {bug.county && <p className="bf-dd">County specimen 013. The Inspector underlined “stand well back” hard enough to tear the page.</p>}
             <p className="bf-dd">{field.tell}</p>
           </div>}
           <p className="bf-dt">{card.foundLabel}</p>

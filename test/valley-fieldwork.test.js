@@ -136,9 +136,9 @@ test('three distinct reports open the lift once. Research survives a lost catch 
   const { w, p, h, join } = fixture();
   const id = 'hallucinochrysa';
   const guide = () => w.snapshot(p).guide;
-  assert.equal(guide().label, 'Boot');
+  assert.equal(guide().label, 'Inspector');
   w.action(p, { act: 'survey', area: 0 });
-  assert.equal(guide().label, 'Boot');
+  assert.equal(guide().label, 'Tag a local');
   w.action(p, { act: 'survey', area: 0 });
   for (const [area, local] of ['hallucinochrysa', 'chimerarachne', 'isotelus'].entries()) {
     assert.equal(requirement(h, p, id), area + '/3 surveys · Open Log');

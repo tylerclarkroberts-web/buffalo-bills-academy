@@ -10,7 +10,11 @@ import { varietyFor } from '../server/engine/variety.js';
 import { species } from '../server/valley/catalog.js';
 import { disposeTree } from '../client/src/valley/facets.js';
 import { makeBug, makeMiner } from '../client/src/valley/figures.js';
-import { loadModels, refine } from '../client/src/valley/models.js';
+import { clockParts, timeMachine, tram } from '../client/src/valley/timeMachine.js';
+import { travelFraction, turnRate } from '../client/src/valley/motion.js';
+import { arrivalFrame, crossing, rideDuration } from '../client/src/valley/arrival.js';
+import { Group } from 'three';
+import { library, loadModels, refine } from '../client/src/valley/models.js';
 
 async function loadAssets(missing) {
   const files = [];
@@ -226,7 +230,7 @@ test('late bug models preserve a flying pose even if the miner download fails', 
   disposeTree(mesh);
 });
 
-test('painted shapes keep miner dyes, custom Barn skins and the travelling fern distinct', async () => {
+test('painted shapes keep miner dyes, custom Barn skins and the county millipede distinct', async () => {
   const models = await loadAssets();
   const colors = (figure) => figure.mesh.geometry.attributes.color.array;
   const a = makeMiner('a', models.miner);
@@ -248,8 +252,8 @@ test('painted shapes keep miner dyes, custom Barn skins and the travelling fern 
   const custom = makeBug({ ...bug, style }, false, models.bugs);
   assert.ok(colors(custom).some((v, i) => v !== colors(plain)[i]));
   for (const figure of [a, jacket, skin, plain, custom]) disposeTree(figure.mesh);
-  const fern = { species: 'hallucinochrysa', boot: true, specimen: { mark: 'Copper brow', tint: 2 } };
-  checkRig('walking boot', makeBug(fern, true), makeBug(fern, true, models.bugs));
+  const w = { species: 'arthropleura', county: true, specimen: { mark: 'Ember rings', scale: 140 } };
+  checkRig('county millipede', makeBug(w, true), makeBug(w, true, models.bugs));
 });
 
 test('concealed hunts emerge from their own substrate, with no wild props on a partner', async (t) => {
@@ -343,4 +347,72 @@ test('distinct attack tells remain legible with ambient motion reduced', async (
   const closed = teeth.map((b) => b.quaternion.clone());
   buried.pose('maw');
   assert.ok(teeth.every((b, i) => b.quaternion.angleTo(closed[i]) > 1));
+});
+
+test('painted clock parts load, the doors clear the car and both ends share one continuous ride', async () => {
+  const parts = await library(async url => {
+    const b = await readFile(new URL(url));
+    return new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
+  }, new URL('../client/src/valley/assets/clock.glb', import.meta.url), clockParts);
+  for (const { position, normal, index } of Object.values(parts)) {
+    assert.ok(index.length > 0 && index.every(i => i < position.count));
+    assert.ok(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite));
+  }
+  const machine = timeMachine(new Group());
+  const doors = machine.root.children.filter(m => m.name === 'Door');
+  machine.update(0, 0);
+  assert.ok(doors.length === 2 && doors.every(m => m.visible && m.position.x === 0));
+  machine.update(2, 1);
+  for (const key of ['Tram', 'Wheelset']) {
+    const { position } = parts[key];
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i);
+      assert.ok(Math.abs(x) < Math.abs(doors[0].position.x));
+      assert.ok(x*x + (position.getY(i)-2.36)**2 < 3.56**2);
+    }
+  }
+  disposeTree(machine.root);
+  assert.equal(arrivalFrame(0, false, true).shot, 'tunnel');
+  assert.equal(arrivalFrame(crossing, false, true).shot, 'lift');
+  assert.equal(arrivalFrame(rideDuration, false, true).shot, 'camp');
+  assert.ok(rideDuration < 6);
+});
+
+test('the loose cart body rocks above level axles and settles when the brake catches', () => {
+  const { cart, body, roll } = tram(new Group());
+  const wheels = cart.children.filter(m => m.name === 'Wheelset');
+  assert.equal(wheels.length, 2);
+  roll(0, 0);
+  const rest = body.quaternion.clone();
+  roll(4, 1);
+  assert.ok(body.quaternion.angleTo(rest) > .01);
+  const moving = body.quaternion.clone();
+  for (const wheel of wheels) {
+    assert.equal(wheel.position.y, .46);
+    assert.equal(wheel.rotation.x, -4 / .366);
+    assert.equal(wheel.rotation.z, 0);
+  }
+  roll(8, 1);
+  roll(4, 1);
+  assert.ok(body.quaternion.equals(moving));
+  roll(124, 0);
+  assert.ok(body.quaternion.equals(rest));
+  assert.equal(body.position.y, 0);
+  disposeTree(cart);
+});
+
+test('snapshot interpolation covers equal ground per frame, stops at the packet and snaps on rescue', () => {
+  for (const fps of [30, 60, 120]) {
+    const a = {};
+    let x = 0;
+    assert.equal(travelFraction(a, 0, 1/fps), 1);
+    for (let i = 1; i <= fps; i++) {
+      const sample = Math.ceil(i * 10 / fps) / 10;
+      x += (sample - x) * travelFraction(a, sample, 1/fps);
+      assert.ok(Math.abs(x - i/fps) < 1e-6);
+      assert.ok(turnRate(a, 1/fps, 1/fps) < 1);
+    }
+    assert.equal(travelFraction(a, 1, 1/fps), 1);
+    assert.equal(travelFraction(a, 1.1, 1/fps, true), 1);
+  }
 });

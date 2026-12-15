@@ -113,18 +113,20 @@ test('a real partner win awards a claim but never bypasses the new hunter’s su
   assert.equal(rival.hunt, null);
 });
 
-test('a new miner follows a free bug when the boot is busy and gets no false lead if all are claimed', () => {
+test('a private lead survives a busy marsh and explicit surveys skip claimed bugs', () => {
   const { w, bug, owner, join } = contested();
   const spare = w.wilds.find((v) => v.species === bug.species && !v.boot);
   w.doc.wilds = [bug, spare];
   const fresh = join('fresh');
-  assert.doesNotMatch(fresh.notice, /boot/i);
+  assert.equal(w.snapshot(fresh).guide.label, 'Inspector');
+  w.action(fresh, { act: 'survey', area: 0 });
   assert.deepEqual(w.snapshot(fresh).guide, { x: spare.x, z: spare.z, label: 'Tag a local', species: spare.species });
   spare.owner = 'another';
   const waiting = join('waiting');
-  assert.doesNotMatch(waiting.notice, /boot/i);
+  assert.equal(w.snapshot(waiting).guide.label, 'Inspector');
+  w.action(waiting, { act: 'survey', area: 0 });
   assert.equal(w.snapshot(waiting).guide.label, 'Timecard', 'switch to a survey task when every target is busy');
   w.leave(owner, true);
-  assert.equal(w.snapshot(waiting).guide.label, 'Boot');
-  assert.match(join('later').notice, /boot/i);
+  assert.equal(w.snapshot(waiting).guide.label, 'Tag a local');
+  assert.match(join('later').notice, /county lamp/i);
 });

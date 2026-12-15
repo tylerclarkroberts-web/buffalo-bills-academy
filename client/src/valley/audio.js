@@ -292,7 +292,16 @@ export function soundscape() {
       case 'wade':
         step(kind);
         break;
+      case 'gate':
+        play('steel', at, .22, -.18, .78);
+        noise(at, 320, 64, .43, .12);
+        break;
+      case 'charge':
+        tone(at, 71, 354, .88, .07, 'triangle');
+        for (let i = 0; i < 12; i++) noise(at + i*.071, 5200, 1060, .034, .09, i%2 ? -.45 : .45);
+        break;
       case 'punch':
+        cue('charge');
         play('steel', at, 0.33, -0.13, 1.41);
         play('dust', at, 0.23, 0.18, 1.67);
         noise(at, 100, 2100, 1.72, 0.18, 0, 0.74);

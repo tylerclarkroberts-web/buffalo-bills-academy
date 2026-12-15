@@ -308,7 +308,7 @@ test('a Velvet Bag requires an explicit choice and covers timing for just one at
 test('tagging releases a living bug, records it once and guides the first survey back to camp', () => {
   const { w, p, at, act, opening, bug, step, deposits } = fixture();
   const h = w.profile(p);
-  assert.equal(w.snapshot(p).guide.species, bug.species);
+  assert.equal(w.snapshot(p).guide.label, 'Inspector');
   opening(bug);
   act('capture');
   assert.match(p.notice, /0\/3 surveys/);
@@ -377,7 +377,7 @@ test('only valid pins reveal a trail, and anomaly tracking needs a tuned receive
   assert.equal(w.snapshot(p).guide.speciesId, 'uniontick');
   pin('');
   assert.equal(h.pin, null);
-  assert.equal(w.snapshot(p).guide.label, 'Boot');
+  assert.equal(w.snapshot(p).guide.label, 'Inspector');
 });
 
 test('an uncommon hunt needs three personal trail signs, a counterattack and two distinct seals', () => {
@@ -733,7 +733,7 @@ test('a shallow crossing slows a sprint and deep water permits swimming and evas
   for (let i = 0; i < 255 && p.z > -143; i++) {
     north();
     if (p.depth > 0.28) {
-      assert.ok(!p.running && p.speed < 4.5);
+      assert.ok(p.running && p.speed > 4.5 && p.speed < 10.5);
       waded = true;
     }
   }
@@ -743,6 +743,7 @@ test('a shallow crossing slows a sprint and deep water permits swimming and evas
   for (let i = 0; i < 72; i++) north();
   assert.ok(p.depth > MAX_WADE && p.swimming && !p.running);
   assert.match(p.notice, /Swimming/);
+  assert.ok(Math.abs(p.speed - (w.sky.surge > 0 ? 3 : 3.6)) < 0.01);
   const z = p.z;
   w.action(p, { act: 'dodge' });
   for (let i = 0; i < 14; i++) {
@@ -814,7 +815,95 @@ test('an inspection needs proximity, adds notes in camp and never starts or clai
   act('inspect');
   act('inspect');
   assert.deepEqual(h.seen, [bug.species]);
-  assert.ok(h.foundBoot && p.safe && !bug.owner && !p.hunt && !p.target);
+  assert.ok(!h.notebook && p.safe && !bug.owner && !p.hunt && !p.target);
   assert.equal(h.book.length, 0);
   assert.equal(p.haul.length, 0);
+});
+
+test('two miners search the remains and fight their own millipedes, with free retries until a successful return', () => {
+  const { w, p, at, join, act, step, deposits } = fixture();
+  const other = join('vet');
+  const h = w.profile(p), veteran = w.profile(other);
+  veteran.book.push('arthropleura');
+  veteran.reports.push(1);
+  act('use', 'inspector');
+  assert.equal(h.notebook, undefined, 'cannot search from camp');
+  for (const a of [p, other]) {
+    at(a, -2, -75);
+    act('use', 'inspector', a);
+    assert.ok(w.profile(a).notebook);
+    const g = a.guardian;
+    assert.equal(g.species, 'arthropleura');
+    assert.equal(g.specimen.scale, 140);
+    assert.equal(w.snapshot(a).guide.id, g.id);
+    act('use', 'inspector', a);
+    assert.equal(a.guardian, g);
+  }
+  assert.notEqual(p.guardian.id, other.guardian.id);
+  for (const a of [p, other]) {
+    const rival = a === p ? other : p;
+    assert.deepEqual(w.snapshot(a).wilds.filter(v => v.county).map(v => v.id), [a.guardian.id]);
+    act('attack', rival.guardian.id, a);
+    assert.ok(!a.target);
+    act('attack', a.guardian.id, a);
+  }
+  for (let i = 0; i < 320 && !(p.guardian.ready && other.guardian.ready); i++) step();
+  const g = p.guardian;
+  assert.ok(g.ready && other.guardian.ready);
+  act('contest', g.id, other);
+  assert.ok(!g.contest);
+  g.ready = g.window - 0.8;
+  act('tag', g.id);
+  assert.ok(g.ready && !h.tagged.length);
+  act('capture', other.guardian.id);
+  assert.equal(p.haul.length, 0);
+  g.ready = g.window;
+  act('capture', g.id);
+  assert.equal(g.ready, 0);
+  assert.equal(h.lastJar, undefined);
+  for (let i = 0; i < 300 && !g.ready; i++) step();
+  assert.ok(g.ready);
+  for (const a of [p, other]) {
+    const bug = a.guardian;
+    assert.ok(bug.ready);
+    bug.ready = bug.window - 0.8;
+    act('capture', bug.id, a);
+    act('capture', bug.id, a);
+    assert.equal(a.haul.length, 1);
+    assert.ok(a.haul[0].county && !a.guardian);
+    assert.equal(w.snapshot(a).guide.label, 'Bank specimen');
+    assert.equal(w.profile(a).countyCatch, undefined);
+    at(a, 0, -65);
+    a.safe = false;
+  }
+  step(3);
+  assert.equal(deposits.length, 2);
+  assert.equal(h.countyCatch, 'first');
+  assert.match(requirement(h, p, 'arthropleura'), /0\/3/);
+  assert.equal(w.snapshot(p).guide.label, 'Timecard', 'the deposited millipede proves the local species');
+  h.reports = [0, 1, 2];
+  assert.equal(requirement(h, p, 'arthropleura'), '');
+  assert.equal(veteran.countyCatch, 'extra');
+  assert.deepEqual(veteran.reports, [1]);
+  assert.equal(requirement(veteran, other, 'arthropleura'), '');
+  for (const a of [p, other]) {
+    at(a, -2, -75);
+    act('use', 'inspector', a);
+    assert.equal(a.guardian, undefined);
+  }
+});
+
+test('a rescue loses the unbanked jar but keeps the notebook and the same personal specimen', () => {
+  const { w, p, at, join, act, opening } = fixture();
+  at(p, -2, -75);
+  act('use', 'inspector');
+  const g = p.guardian;
+  opening(g);
+  act('capture', g.id);
+  assert.equal(p.haul.length, 1);
+  w.leave(p, true);
+  const back = join('a');
+  assert.equal(back.haul.length, 0);
+  assert.equal(w.profile(back).notebook, true);
+  assert.deepEqual(back.guardian.specimen, g.specimen);
 });

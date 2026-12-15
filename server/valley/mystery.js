@@ -1,5 +1,17 @@
 import { clearLine, distance } from './land.js';
 
+export const inspector = { id: 'inspector', kind: 'inspector', name: 'County Inspector', x: -2, z: -76 };
+export const burrow = { x: -4.5, z: -78 };
+
+export function countyGuide(h, p) {
+  if (p.haul.some((c) => c.county)) return { x: 0, z: 0, label: 'Bank specimen' };
+  if (h.countyCatch || h.pin || h.route != null || p.haul.length) return;
+  if (p.guardian) return { id: p.guardian.id, x: p.guardian.x, z: p.guardian.z, label: 'Arthropleura' };
+  // Never interrupt a survey already in progress.
+  if (!h.notebook && (h.book.length || (!h.tagged.length && !h.reports.length)))
+    return { ...inspector, label: 'Inspector' };
+}
+
 // The coordinates mark dry ground where crystals replay moments from the mine. Only the next
 // interaction travels over the wire. The journal also keeps skipped dialogue.
 export const caseFiles = [
@@ -55,13 +67,15 @@ export const caseFiles = [
     lead: 'A crystal above Red Gorge whistles back.',
     lines: [
       'Dale’s log, 11:08. The Foreman’s wound the clock back 613 times. I asked if we could go home.',
-      '“You can. I’m not leaving that poor bastard down here with one shoe.”',
+      '“You can. I heard him answer, Dale. I was standing over his grave.”',
     ],
   },
 ];
 
 export function validCase(h) {
   return (
+    (h.notebook === undefined || h.notebook === true) &&
+    (h.countyCatch === undefined || (h.notebook && ['first', 'extra'].includes(h.countyCatch))) &&
     (h.dossier === undefined || (Number.isInteger(h.dossier) && h.dossier >= 0 && h.dossier <= caseFiles.length)) &&
     (h.followCase === undefined || typeof h.followCase === 'boolean')
   );
@@ -69,7 +83,7 @@ export function validCase(h) {
 
 export function caseMissing(h) {
   if (h.dossier !== caseFiles.length - 1) return null;
-  if (!h.foundBoot) return 'Inspect the walking boot just north of camp.';
+  if (!h.notebook && !h.foundBoot) return 'Find the Inspector’s notebook just north of camp.';
   if (!h.cards.includes(7)) return 'Who answered the whistle? Find the Cinder Ridge timecard.';
   return null;
 }

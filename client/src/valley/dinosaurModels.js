@@ -758,7 +758,7 @@ export function makeDinosaur(species) {
       mesh.geometry = geometry;
       mesh.boundingSphere = mesh.boundingBox = null;
     },
-    pose(time, dt, speed, state, reduced, meal) {
+    pose(time, dt, speed, state, reduced, meal, steer = 0) {
       const { mode, wind = 0 } = state;
       const ease = 1 - Math.exp(-dt * 8);
       drive += (clamp(speed / 0.94) - drive) * ease;
@@ -800,7 +800,9 @@ export function makeDinosaur(species) {
       const pitch = spino ? (swim ? 0.035 : 0.142) : raptor ? 0.18 : 0.26;
       const tug = reduced ? 0 : feeding * clamp(2 * Math.sin(time * 3.8) - 1);
       const lean = pitch * (lunge + feeding - 0.56 * tug + 0.43 * smelling) + 0.11 * crouch - 0.15 * leap;
+      const curve = reduced ? 0 : steer * (1 - leap);
       root.rotation.x = lean;
+      root.rotation.z = -0.065 * curve * moving;
       // Dip on the injured hind side and lift that foot prematurely.
       const limp = state.wounded ? moving * clamp(0.5 - 0.62 * sin(phase)) : 0;
       const bob =
@@ -812,9 +814,9 @@ export function makeDinosaur(species) {
       root.position.y = root.userData.pivot.y + bob + 0.61 * leap;
       root.position.x = height * (0.005 * moving * sin(phase) - 0.008 * limp);
       const idle = reduced ? 0 : 1;
-      const turn = idle * ((0.12 + 0.17 * smelling) * sin(time * 1.42) * (1 - drive) + 0.13 * tug * sin(time * 8));
+      const turn = 0.19 * curve + idle * ((0.12 + 0.17 * smelling) * sin(time * 1.42) * (1 - drive) + 0.13 * tug * sin(time * 8));
       for (const leg of legs) {
-        stride(leg, cycle, pace, drive, run, bob, !leg.front && leg.s > 0 ? limp : 0);
+        stride(leg, cycle, pace * (1 - leg.s * curve * 0.18), drive, run, bob, !leg.front && leg.s > 0 ? limp : 0);
         leg.hip.rotation.x -= lean;
         if (swim) {
           leg.hip.rotation.x = 0.48 + 0.19 * leg.s * idle * sin(time * 4);
@@ -835,6 +837,7 @@ export function makeDinosaur(species) {
         bone.rotation.y = swim
           ? 0.22 * sin(paddle - 0.75 * i) * idle
           : 0.085 * sin(phase - 0.88 * i) * moving + 0.072 * sin(time * 1.46 - 0.7 * i) * idle;
+        bone.rotation.y -= curve * (0.055 + 0.014 * i);
         bone.rotation.x = 0.037 * sin(phase * 2 - i) * moving + 0.023 * idle * sin(time * 1.31 - i) + 0.023 * run;
       });
       const lowering = (bronto ? 0.71 : giant ? 0.32 : species === 'triceratops' ? 0.45 : 1.44) * graze;

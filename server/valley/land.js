@@ -291,7 +291,7 @@ export function blocked(x, z, crossWater = false, sea = 0) {
     max(abs(x), abs(z)) > LIMIT ||
     denBlocked(x, z) ||
     (!crossWater && deepWater(x, z, sea)) ||
-    (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
+    (Math.abs(x) < 5.2 && Math.abs(z - 18) < 2.4)
   )
     return true;
   const k = key(x, z);

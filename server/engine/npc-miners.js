@@ -87,7 +87,7 @@ export const CAST = [
       'Greenhorn Gulch days got no worms in Shaft 7. I still count my fingers.',
       'Every day is one of five tiers, one in five chance each. Rougher days pay hazard: ten percent more on a Tenderfoot day, double on Dead Man\'s Dig.',
       'Acid gets richer the farther you walk from the lift. Past eighty tiles out, every sixty-two more tiles pays the shaft\'s rate again. Walk, you lazy so-and-so.',
-      'Shafts 8 through 12 are bricked shut since \'94. Broke into hot pitch and something ate the inspector\'s boot. Crew drilled Shaft 13 sideways under the seal.',
+      'Shafts 8 through 12 are bricked shut since \'94. Broke into hot pitch and the inspector went missing. Crew drilled Shaft 13 sideways under the seal.',
       'County inspector had ten fingers. I remember on account of being jealous.',
       'There’s a second time clock down in 13. I won’t touch it. Look what the first one did to my life.',
       'Bendy Straw fills twice as fast. Shop-Vac ten times. Dale says it\'s cheating. Dale owns one.',
