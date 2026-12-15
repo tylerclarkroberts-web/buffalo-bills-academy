@@ -114,7 +114,6 @@ export function research(h, id) {
 
 export function requirement(h, run, id) {
   if (run.haul.some((c) => c.county)) return 'Take the county specimen to camp';
-  if (run?.partner?.species === id) return 'Swap partners at the Barn to replace';
   if (!h.book.length && run.haul.length) return 'Take your first catch to camp';
   if (learning(h)) return h.reports.length + '/' + firstSurveys + ' surveys · Open Log';
   const missing = research(h, id).find((step) => !step.done);

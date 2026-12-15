@@ -1081,12 +1081,11 @@ export class World {
       if (w.county && (tag || !h.notebook || h.countyCatch || p.haul.length))
         return note(p.haul.length ? 'Bank your haul first.' : 'Use the county jar on green.');
       if (tag && w.seals) return note('Finish sealing or walk away.');
-      const sameIdx = p.haul.findIndex((c) => c.species === id);
       if (!tag) {
         // A paid seal from an older journal can finish under its original terms.
         const reason = !w.county && !(w.seals && w.jar) && requirement(h, p, id);
         if (reason) return note(reason);
-        if (sameIdx < 0 && p.haul.length >= capacity(h.tier)) return note('Pack full. Return to camp.');
+        if (p.haul.length >= capacity(h.tier)) return note('Pack full. Return to camp.');
       }
       if (w.contest && t >= w.contest.start) return note('Defend your claim first.');
       if (distance(p, w) > 7 || !clearLine(p, w, this.sky.sea)) return note('Get within 7 m with a clear path.');
@@ -1151,10 +1150,9 @@ export class World {
         this.dirty = true;
         return note('County specimen sealed! Cross the gold ring to keep it.');
       }
-      if (sameIdx >= 0) p.haul[sameIdx] = caughtEntry;
-      else p.haul.push(caughtEntry);
+      p.haul.push(caughtEntry);
       this.retire(w);
-      return note('Caught ' + species[w.species].name + (sameIdx >= 0 ? ' · Let earlier catch go!' : '!') + ' Walk it home. Running rattles the jar.');
+      return note('Caught ' + species[w.species].name + '! Walk it home. Running rattles the jar.');
     }
     if (m.act === 'scan' && !(timers.scan > t)) {
       const ash = this.sky.volcanic > 0.34;

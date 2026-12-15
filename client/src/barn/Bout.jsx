@@ -203,7 +203,7 @@ function Jar({ jar, jarOptions = null, yours, level, onJar, setToss, reduced }) 
       )}
       <button className={`btn small bout-jar${why ? '' : ' ready'}${sel.master ? ' master' : ''}`} onClick={throwIt} disabled={busy || !!why} data-test="bout-jar">
         {said || why || `${jar.replaces ? `Jar & replace ${jar.replaces.name}` : `Throw ${jarOptions ? sel.short : 'a jar'}`} · ${sel.master ? '100% CATCH' : `${pct(sel.chance)} to hold`}${jar.keeps < level ? ` · arrives Lv ${jar.keeps}` : ''}`}
-        <small> · {jar.replaces ? `lets ${jar.replaces.name} (Lv ${jar.replaces.level}) go · ` : ''}{jar.left} {jar.left === 1 ? 'throw' : 'throws'} left{jar.have > 0 ? `, ${jar.have} ${jar.have === 1 ? 'left' : 'total'}` : ''}{jar.farm ? ' · stalls full: to GFR Farms' : jar.bumped ? ` · stalls full: ${jar.bumped} to GFR Farms` : ''}</small>
+        <small> · {jar.replaces ? `lets ${jar.replaces.name} (Lv ${jar.replaces.level}) go · ` : ''}{jar.left} {jar.left === 1 ? 'throw' : 'throws'} left{jar.have > 0 ? `, ${jar.have} ${jar.have === 1 ? 'left' : 'total'}` : ''}{jar.farm ? (jar.duplicate ? ' · in barn: to GFR Farms' : ' · stalls full: to GFR Farms') : jar.bumped ? ` · stalls full: ${jar.bumped} to GFR Farms` : ''}</small>
       </button>
     </div>
   );
