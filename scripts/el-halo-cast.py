@@ -8,6 +8,9 @@ Keep these in sync with cast.js. RGB includes baked contact shading.
 from math import pi, tau, sin, cos, sqrt
 from pathlib import Path
 
+import json
+import struct
+
 import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -602,6 +605,58 @@ def player():
     m.finish()
 
 
+def toro_panels(m):
+    # The course marshal's least favourite cart. Leave the top open between
+    # the bars for the chase view and the passenger's line of sight.
+    rubber, turquoise = (.025,.026,.041), (.015,.31,.35)
+    for s in (-1,1):
+        # Three folded panels over each wheel, and raised, broken tyre treads.
+        for z in (-1.25,1.25):
+            for i in range(12):
+                a = i*tau/12
+                p = [(s*x,.5+r*cos(a+t),z+r*sin(a+t))
+                     for x,t,r in [(.847,-.12,.494),(1.148,-.21,.494),
+                                   (1.148,.084,.494),(.847,.174,.494)]]
+                q = [(x,.5+(y-.5)*1.083,z+(zz-z)*1.083) for x,y,zz in p]
+                m.loft([p[::s],q[::s]], rubber)
+            m.box(s*1.026,1.088,z,.364,.12,.84,turquoise)
+            for end in (-1,1):
+                m.rod((s*1.027,1.087,z+end*.39),(s*1.027,.803,z+end*.668),.165,.125,turquoise,6)
+            m.box(s*1.212,1.096,z,.022,.039,.76,lemon)
+        m.box(s*.956,.842,0,.043,.431,1.07,turquoise)
+        m.box(s*.979,.74,0,.022,.043,1.05,gold)
+        m.rod((s*1.003,.574,-.565),(s*1.003,.574,.565),.069,.069,silver,8)
+        for i in range(-2,3):
+            m.rod((s*.975,.916,i*.185),(s*.994,.916,i*.185),.08,.071,ivory if i%2 else gold,4)
+        # Wing mirrors, roll bar wraps, striped seats and rear lamps.
+        m.rod((s*.876,1.51,-.502),(s*1.089,1.602,-.482),.039,.039,rubber)
+        m.box(s*1.115,1.674,-.47,.218,.236,.079,turquoise)
+        m.box(s*1.115,1.674,-.42,.183,.184,.024,silver)
+        for z in (-.5,.5):
+            m.rod((s*.9,1.18,z),(s*.9,1.44,z),.068,.068,gold)
+            m.rod((s*.9,1.98,z),(s*.9,2.206,z),.07,.07,turquoise)
+        for i,col in enumerate((aqua,lemon,scarlet,ivory)):
+            m.box(s*.42,1.321+i*.052,.222,.469,.05,.12,col)
+        m.box(s*.642,.913,1.931,.412,.233,.06,rubber)
+        m.box(s*.642,.96,1.971,.294,.036,.031,gold)
+        m.box(s*.553,1.463,-1.19,.18,.035,1.066,ivory)
+        m.box(s*.553,1.486,-1.19,.086,.018,1.046,gold)
+        # Headlamp brows and wrapped roots for the ivory horns.
+        m.box(s*.688,1.186,-1.98,.42,.062,.17,turquoise)
+        m.rod((s*.168,1.142,-2.005),(s*.311,1.198,-2.005),.105,.087,gold,8)
+    m.box(0,.56,-2.022,1.844,.129,.202,rubber)
+    m.box(0,.602,1.963,1.84,.139,.163,rubber)
+    m.box(0,.901,1.934,.717,.285,.063,turquoise)
+    m.box(0,.9,1.973,.529,.167,.024,ivory)
+    m.rod((0,.9,1.98),(0,.9,1.996),.067,.059,scarlet,4)
+    # Little bull mask over the grille.
+    m.rod((0,1.217,-1.921),(0,1.217,-2.105),.201,.17,turquoise,8)
+    for s in (-1,1):
+        m.patch(-2.112,[(s*.013,1.225),(s*.128,1.29),(s*.095,1.222),(s*.022,1.191)],lemon)
+    m.box(0,1.13,-2.118,.158,.077,.062,jet)
+    for s in (-1,1):
+        m.rod((s*.045,1.134,-2.14),(s*.045,1.134,-2.159),.018,.017,gold,6)
+
 def trim(jeep):
     m=Model('toro' if jeep else 'troca')
     # Fitted to the existing bodies. Leave seat positions and cargo intact.
@@ -634,11 +689,36 @@ def trim(jeep):
             m.box(s*1.12,1.664,-1.198,.203,.233,.075,jet)
             m.box(s*1.12,1.657,-1.15,.159,.177,.022,silver)
             m.box(s*.962,1.542,-1.183,.048,.955,.082,scarlet)
+    if jeep:
+        toro_panels(m)
     m.box(0,.985,front,.979,.283,.048,ink)
     for i in range(-4,5):
         m.box(i*.109,.985,front-.037,.037,.24,.03,silver)
     m.box(0,.701,front-.064,.451,.136,.047,ivory)
     m.star(0,.701,front-.091,.057,scarlet)
+    m.finish()
+
+
+def elote():
+    m = Model('elote')
+    for s in (-1,1):
+        m.box(s*.595,.971,-.384,.069,.32,.049,aqua)
+        m.box(s*.61,.334,-.283,.069,.554,.068,jet)
+        m.rod((s*.62,.22,.32),(s*.659,.22,.32),.175,.168,silver,10)
+        m.rod((s*.65,.22,.32),(s*.683,.22,.32),.077,.065,scarlet,8)
+        for i in range(3):
+            x=s*(.267+i*.124)
+            m.patch(-.389,[(x-.05,.603),(x,.689),(x+.05,.603),(x,.517)],lemon if i%2 else ivory)
+    m.box(0,.45,-.367,1.28,.045,.045,aqua)
+    m.box(0,.754,-.367,1.28,.047,.045,gold)
+    m.rod((0,.681,-.36),(0,.681,-.405),.247,.226,ivory,16)
+    m.rod((0,.681,-.403),(0,.681,-.419),.197,.196,aqua,16)
+    m.oval(0,.698,-.444,.082,.152,.05,lemon,8)
+    for s in (-1,1):
+        m.patch(-.501,[(0,.534),(s*.123,.631),(s*.158,.751),(s*.043,.647)],leaf)
+    m.lathe(-.3,0,[(1.431,.265,.265),(1.488,.288,.288)],jet,12)
+    for x,c in [(.25,scarlet),(.42,ivory)]:
+        m.rod((x,1.3,-.12),(x,1.432,-.12),.055,.012,c)
     m.finish()
 
 
@@ -710,13 +790,48 @@ def sun_crest():
     m.finish(flat=True)
 
 
+def pack_colors(path):
+    """Blender writes 16-bit colors. The game reads byte paint and flags.
+    Convert before shipping, keeping the standard GLB layout and alignment."""
+    data = path.read_bytes()
+    size, = struct.unpack_from('<I', data, 12)
+    doc = json.loads(data[20:20+size])
+    binary = memoryview(data)[28+size:]
+    colors = {p['attributes']['COLOR_0'] for m in doc['meshes'] for p in m['primitives']}
+    views = set()
+    for i in colors:
+        a = doc['accessors'][i]
+        assert a['type'] == 'VEC4' and a['normalized'] and a['componentType'] == 5123
+        assert not a.get('byteOffset') and 'sparse' not in a
+        views.add(a['bufferView'])
+        a['componentType'] = 5121
+
+    packed = bytearray()
+    for i, view in enumerate(doc['bufferViews']):
+        start = view.get('byteOffset', 0)
+        chunk = binary[start:start+view['byteLength']]
+        if i in views:
+            assert not view.get('byteStride')
+            chunk = bytes((v+128)//257 for v, in struct.iter_unpack('<H', chunk))
+        view.update(byteOffset=len(packed), byteLength=len(chunk))
+        packed.extend(chunk)
+        packed.extend(bytes(-len(packed) % 4))
+    doc['buffers'][0]['byteLength'] = len(packed)
+    meta = json.dumps(doc, separators=(',', ':')).encode()
+    meta += b' ' * (-len(meta) % 4)
+    path.write_bytes(struct.pack('<4sIII4s', b'glTF', 2, 28+len(meta)+len(packed), len(meta), b'JSON')
+                     + meta + struct.pack('<I4s', len(packed), b'BIN\0') + packed)
+
+
 player()
 sun_crest()
 trim(True)
 trim(False)
 prickly_pear()
+elote()
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=str(OUT), export_format='GLB', export_vertex_color='ACTIVE',
                           export_extras=True, export_yup=True, export_animations=False, export_texcoords=False)
+pack_colors(OUT)
 print(OUT.name, OUT.stat().st_size, 'bytes')

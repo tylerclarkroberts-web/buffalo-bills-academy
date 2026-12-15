@@ -3,6 +3,7 @@
 // sombrero-brim crest that reads as a halo, a striped serape cape) and the first-person guns.
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
+import { inlay } from './finishes.js';
 import { rig } from './cast.js';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -358,7 +359,15 @@ function enamel(shader, shield) {
     float edge = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
     vec3 sky = mix(vec3(.07,.035,.025), vec3(.31,.60,.85), smoothstep(-.3,.65,normal.y));
     outgoingLight *= (.58 + .42 * vColor.rgb) * (1. + grain * .18);
-    outgoingLight += sky * edge * edge * .66;
+    // A broad sky reflection with a narrow highlight at the horizon.
+    vec3 reflected = reflect(-normalize(vViewPosition), normal);
+    float gloss = .14 + .6 * max(vColor.b - vColor.g, 0.) + edge*edge*.33;
+    float horizon = 1. - smoothstep(.0,.19,abs(reflected.y-.18));
+    float gleam = smoothstep(.21, .85, reflected.y);
+    outgoingLight += sky * edge * edge * .56;
+    outgoingLight += gloss * (vec3(.29,.42,.62) * gleam + vec3(.66,.54,.39) * horizon);
+    if (vColor.b > .4 && vColor.g < .12 && vColor.r > .42)
+      outgoingLight += vColor.rgb * (.4 + .65*edge);
     if (vColor.r < .04 && min(vColor.g, vColor.b) > .48) outgoingLight += vec3(.04,.8,1.);
     // Shield contact catches the edges. A full recharge sends one line of
     // light away from the visor, continuous across the hands and the casing.
@@ -391,9 +400,9 @@ export function makeViewModels({ display = false } = {}) {
   const steel = [0.62, 0.64, 0.7], violet = [0.48, 0.22, 0.82], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16], iron = [0.11, 0.11, 0.13];
   const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 12)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
   const cone = (r, h, seg, x, y, z, c, rot = 'x', dir = 1) => { const g = new THREE.ConeGeometry(r, h, Math.max(seg, 6)); if (rot === 'x') g.rotateX(dir * Math.PI / 2); else if (rot === 'z') g.rotateZ(dir * Math.PI / 2); return painted(g.translate(x, y, z), c); };
-  const B = (w, h, d, x, y, z, c, rx = 0, ry = 0, rz = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return painted(g.translate(x, y, z), c); };
+  const B = (w, h, d, x, y, z, c, rx = 0, ry = 0, rz = 0) => { const g = new RoundedBoxGeometry(w, h, d, 1, Math.min(w, h, d) * 0.26); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return painted(g.translate(x, y, z), c); };
   const orb = (rx, ry, rz, x, y, z, c) => painted(new THREE.SphereGeometry(1, 18, 12).scale(rx, ry, rz).translate(x, y, z), c);
-  const ring = (r, t, x, y, z, c) => painted(new THREE.TorusGeometry(r, t, 8, 20).translate(x, y, z), c);
+  const ring = (r, t, x, y, z, c) => painted(new THREE.TorusGeometry(r, t, 5, 16).translate(x, y, z), c);
 
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 68, specular: 0x766c62 });
   const shield = { value: new THREE.Vector2(0, -1) };
@@ -545,9 +554,10 @@ export function makeViewModels({ display = false } = {}) {
     ],
   };
 
+  inlay(G, painted);
   const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.16, -0.16, -0.4, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
-    cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.25, -0.3, 0.6], torreta: [0, -0.22, -0.5, 0.7] };
+    cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.197, -0.3, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
 
   const out = { shield, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
@@ -641,14 +651,36 @@ export function makeViewModels({ display = false } = {}) {
   needleCluster.userData.needles = needleMeshes;
   addPart('agujas', 'crystals', needleCluster);
 
-  const bladeG = [
-    painted(new THREE.BoxGeometry(0.02, 0.095, 0.64).translate(0, 0.022, -0.34).rotateX(-0.1), [0.3, 0.88, 0.94]),
-    painted(new THREE.BoxGeometry(0.012, 0.05, 0.56).translate(0, 0.072, -0.38).rotateX(-0.15), [0.55, 1, 0.98]),
-  ];
+  // The edge bends up into a single luminous plume. Give both sides real
+  // facets and keep the bright vein attached during the existing swing.
+  const bladeG = [];
+  const arc = [[-.01,.003,.025],[-.16,.014,.065],[-.39,.044,.079],[-.54,.096,.064],[-.646,.187,.002]];
+  for (let i=1; i<arc.length; i++) {
+    const [az,ay,aw] = arc[i-1], [bz,by,bw] = arc[i];
+    for (const s of [-1,1]) {
+      const a = [s*.02,ay,az], b = [s*.02,by,bz];
+      for (const side of [-1,1]) {
+        const edgeA = [0,ay+side*aw,az], edgeB = [0,by+side*bw,bz];
+        const tri = [a,b,edgeA, edgeA,b,edgeB];
+        if (side*s < 0) tri.reverse();
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute(tri.flat(),3));
+        g.computeVertexNormals();
+        const face = painted(g,side===1 ? [.07,.54,.89] : [.03,.15,.39]);
+        for (let v=0; v<tri.length; v++) {
+          if (tri[v][0] === 0) face.attributes.color.setXYZ(v,.01,.98,1);
+        }
+        bladeG.push(face);
+      }
+    }
+  }
+  for (let i=0; i<6; i++) {
+    const p = new THREE.OctahedronGeometry(1).scale(.03,.013,.02).translate(0,.012+i*.009,-.121-i*.062);
+    bladeG.push(painted(p,i%2 ? gold : [.095,.165,.323]));
+  }
   addPart('machete', 'blade', meshPart(bladeG, [0, 0, -0.08]));
-  const macheteCore = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.06, 0.58), glowMat(0x88faff, 0.9));
-  macheteCore.position.set(0, 0.055, -0.45); macheteCore.rotation.x = -0.12;
-  macheteCore.userData = { home: { x: 0, y: 0.055, z: -0.45, rx: -0.12, ry: 0, rz: 0 } };
+  const macheteCore = new THREE.Mesh(new THREE.OctahedronGeometry(.027), glowMat(0xc6ffff));
+  macheteCore.position.set(0,.034,-.178);
   addPart('machete', 'core', macheteCore);
 
   addPart('cohetes', 'mag', meshPart([
@@ -660,11 +692,23 @@ export function makeViewModels({ display = false } = {}) {
 
   const mHead = groupPart([0, -0.05, -0.6]);
   mHead.add(new THREE.Mesh(mergeGeometries([
-    B(0.38, 0.24, 0.24, 0, 0, 0, steel),
+    B(0.38, 0.24, 0.24, 0, 0, 0, [.18,.09,.28]),
     B(0.4, 0.06, 0.26, 0, 0.115, 0, dark),
     B(0.06, 0.25, 0.26, -0.18, 0, 0, dark), B(0.06, 0.25, 0.26, 0.18, 0, 0, dark), // strike plates
     B(0.18, 0.12, 0.26, 0, 0, 0, gold),                                              // bronze crest frame
-    cone(0.038, 0.1, 6, 0, 0.18, 0, steel, 'y', 1),
+    // A little storm god, with gold ear discs and amethyst brows.
+    B(.161,.158,.038,0,.013,.142,[.084,.053,.142]),
+    ...[-1,1].flatMap(s => [
+      B(.087,.026,.026,s*.051,.073,.165,gold,0,0,s*.35),
+      B(.059,.029,.013,s*.045,.042,.166,[.74,.054,.96],0,0,s*.32),
+      cyl(.049,.049,.035,8,s*.139,.019,.127,gold),
+      cyl(.035,.032,.015,8,s*.139,.019,.148,[.45,.063,.92]),
+      B(.03,.19,.027,s*.192,.007,.137,[.48,.083,.911]),
+      B(.018,.196,.279,s*.216,.004,0,gold),
+      ...[-1,0,1].map(i=>B(.016,.052,.048,s*.226,0,.075*i,[.48,.083,.91],.6)),
+      cone(.052,.117,6,s*.105,.18,.014,gold,'y',1),
+    ]),
+    ...[-1,0,1].map(i=>B(.021,.037,.021,i*.033,-.056,.163,gold)),
   ]), m));
   addPart('martillo', 'head', mHead);
   const mCore = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.255, 14).rotateZ(Math.PI / 2), glowMat(0xa65eff));
@@ -1052,6 +1096,11 @@ export function makeEloteCart() { // a little steel cart with a striped umbrella
   root.add(new THREE.Mesh(mergeGeometries(g), m));
   const umb = new THREE.Group(); umb.position.set(0.55, 2.65, 0.25);
   const panels = []; for (let i = 0; i < 8; i++) panels.push(painted(new THREE.ConeGeometry(1.15, 0.45, 2, 1, true, (i / 8) * Math.PI * 2, Math.PI / 4), i % 2 ? [1, 1, 1] : [0.95, 0.2, 0.25]));
+  for (let i = 0; i < 16; i++) {
+    const a = (i + .5) * Math.PI / 8;
+    const scallop = new THREE.CircleGeometry(.224, 7, Math.PI, Math.PI).translate(0, -.222, 1.124).rotateY(a);
+    panels.push(painted(scallop, (i & 2) ? [1, .96, .78] : [.93, .07, .13]));
+  }
   umb.add(new THREE.Mesh(mergeGeometries(panels), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }))); // eight panels, one mesh
   root.add(umb);
   // the vendor: white apron, straw hat, a big mustache. Arms move (fanning the grill, holding up an elote).
@@ -1137,7 +1186,7 @@ export function makeTruck() {
 
 // ---- EL TORO: an open 4x4 with bull horns on the grille, a roll cage and a gun on a post in the back. Faces -Z.
 export function makeJeep() {
-  const body = [0.72, 0.55, 0.3], body2 = [0.55, 0.4, 0.22], black = [0.08, 0.08, 0.08], horn = [0.95, 0.9, 0.78], red = [0.85, 0.15, 0.2];
+  const body = [.045, .36, .38], body2 = [.018, .26, .31], black = [.026, .022, .034], horn = [0.95, 0.9, 0.78], red = [0.85, 0.15, 0.2];
   const g = [B(1.9, 0.55, 3.8, 0, 0.85, 0, body), B(1.8, 0.4, 1.2, 0, 1.25, -1.2, body2), B(1.6, 0.25, 0.08, 0, 1.0, -1.92, black), B(1.94, 0.1, 3.84, 0, 1.13, 0, red),
     B(0.25, 0.4, 0.4, -0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, -0.4, 1.0, 0.0, black), B(0.25, 0.4, 0.4, 0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, 0.4, 1.0, 0.0, black)]; // seats
   for (const s of [-1, 1]) { const h = new THREE.ConeGeometry(0.08, 0.7, 5); h.rotateZ(s * -1.2); h.translate(s * 0.45, 1.25, -2.0); g.push(painted(h, horn)); }

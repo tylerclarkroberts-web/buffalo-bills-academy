@@ -10,7 +10,7 @@ import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -63,7 +63,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
   const CAM_NEAR = 0.15;
   const camera = new THREE.PerspectiveCamera(PAD ? 74 : 70, 1, CAM_NEAR, gfx0.far); camera.rotation.order = 'YXZ'; scene.add(camera);
-  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD });
+  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD, reduceMotion });
   world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
   // first-person guns in their own scene so they never clip into walls
@@ -335,7 +335,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const truck = makeTruck(); truck.root.visible = false; scene.add(truck.root);
   let truckObj = null, truckGun = null, truckGunIdx = -1;
   const jeep = makeJeep(); jeep.root.visible = false; scene.add(jeep.root);
-  let jeepObj = null;
+  let jeepObj = null, localDriver = null;
 
   // Never hold the lobby or a live match for the art download. Keep actors
   // already mid-action on their original rigs until the next spawn.
@@ -356,6 +356,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (cast.sol) fitSunCrest(vm, cast.sol);
     if (cast.troca) fitTrim(truck, cast.troca);
     if (cast.toro) fitTrim(jeep, cast.toro);
+    if (cast.elote) fitTrim(cart, cast.elote);
     if (cast.nopal) {
       world.nopales.geometry.dispose();
       world.nopales.geometry = cast.nopal.near;
@@ -389,7 +390,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
     }
     for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
-    // players (yourself is the camera, not a model)
+    // Remote players. The local chase-camera model rides on the cart.
     const seenP = new Set();
     for (const r of s.pl) {
       const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look] = r;
@@ -495,6 +496,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (mode === 'lobby' && s.ph !== 'lobby') enterPlay();
       else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby' && !roaming && !me.ready) { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
     } else if (joined && !joining) { joined = false; roaming = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
+    // Attach to the predicted cart so the driver never lags behind it.
+    if (veh && me.in && cast.player && !localDriver) {
+      const color = s.pl.find(r => r[0] === myId)?.[14] ?? pvColor;
+      localDriver = makePlayerModel(color, null, lookArr(me.look), cast);
+      localDriver.gunMount.visible = false;
+      localDriver.root.position.set(-.42, .36, -.07);
+      localDriver.root.scale.setScalar(.79);
+      for (const leg of localDriver.legs) leg.rotation.x = -1.4;
+      for (const arm of localDriver.arms) arm.rotation.x = -1.17;
+      jeep.root.add(localDriver.root);
+    } else if (localDriver && (!veh || !me.in)) {
+      jeep.root.remove(localDriver.root);
+      disposeTree(localDriver.root);
+      localDriver = null;
+    }
     for (const e of s.ev) event(e);
     nightTarget = s.nt ? 1 : 0;
     if (mode === 'loading') setMode('title');
@@ -1917,7 +1933,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!truckObj.stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine'); engineT = t + 0.6; }
     }
     const j = jeepNow(now);
+    world.wake.w = 0;
     if (j) {
+      const old = jeep.root.position;
+      const travel = Math.hypot(j.x-old.x, j.z-old.z);
+      // Local prediction carries only the transform. Occupancy comes from the snapshot.
+      if (!reduceMotion && jeepObj?.driver && dt > 0 && travel < 2 && Math.abs(j.x-creekX(j.z)) < 3.5 && j.y < creekWaterY(j.z)+.12) {
+        const sign = (j.x-old.x)*Math.sin(j.yaw) + (j.z-old.z)*Math.cos(j.yaw);
+        world.wake.set(j.x, j.z, sign > 0 ? j.yaw+Math.PI : j.yaw, Math.min(1, travel/(dt*9)));
+      }
       jeep.root.position.set(j.x, j.y, j.z); jeep.root.rotation.y = j.yaw;
       const ty = me?.seat === 'g' ? yaw : jeepObj?.ty ?? j.yaw, tp = me?.seat === 'g' ? pitch : jeepObj?.tp ?? 0;
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;

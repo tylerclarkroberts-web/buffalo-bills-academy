@@ -9,6 +9,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, SPAWN_ALCOVES, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
+import { portal, sandstone } from './scenery.js';
 import { GROUNDED } from './models.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
@@ -45,7 +46,7 @@ const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // Shadows by tier: 'live' (desktop: a sun shadow map drawn every frame, so the horde casts too), 'still' (weaker
 // laptops and tablets: the same map drawn once for the town and cliffs), 'baked' (phones: no shadow map at run time,
 // the ground carries a shade texture painted once at load). Everyone gets a soft blob under each character.
-export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false } = {}) {
+export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false, reduceMotion = false } = {}) {
   const shadows = tier === 'low' ? 'baked' : tier === 'high' && !touch ? 'live' : 'still';
   const R = rng(1987);
   const parts = [];
@@ -313,6 +314,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (const sx of LOCKER.slots) box(sx - 0.05, sx + 0.05, y + 1.62, y + 1.7, az + 0.16, az + 0.3, [0.85, 0.65, 0.25]);
     }
   }
+  const masonry = (g, col) => parts.push(paint(g, col));
   // fort dressing: a flagpole plus stone river culvert arches and recessed channel curbs
   for (const f of fortRects) {
     const fx = (f.x0 + f.x1) / 2, fz = (f.z0 + f.z1) / 2;
@@ -322,6 +324,16 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const archTrim = tint(WALL.norte, 0.62), curbTop = f.y + 0.04;
     for (const a of (f.arches || [])) {
       const z0 = a.z - 0.36, z1 = a.z + 0.36;
+      const facing = a.side === 'n' ? -1 : 1, front = a.z+facing*.33;
+      // Matching flag colours carry round both faces of each fort.
+      box(f.x0-.04,f.x1+.04,f.y+3.06,f.y+3.28,front-.11,front+.11,archTrim);
+      box(f.x0,f.x1,f.y+3.28,f.y+3.35,front-.08,front+.08,flag);
+      for (const s of [-1,1]) {
+        const x = a.x+s*2.48, banner = front+facing*.094;
+        box(x-.346,x+.346,f.y+1.36,f.y+3,front-.079,front+.079,flag);
+        masonry(new THREE.BoxGeometry(.305,.305,.049).rotateZ(Math.PI/4).translate(x,f.y+2.28,banner),[1,.85,.48]);
+        for (const h of [1.49,2.85]) box(x-.34,x+.34,f.y+h,f.y+h+.051,banner-.021,banner+.021,MWHITE);
+      }
       box(a.x - a.w / 2 - 0.32, a.x - a.w / 2 + 0.06, f.y - 0.6, f.y + 2.45, z0, z1, archTrim);
       box(a.x + a.w / 2 - 0.06, a.x + a.w / 2 + 0.32, f.y - 0.6, f.y + 2.45, z0, z1, archTrim);
       box(a.x - a.w / 2 - 0.35, a.x + a.w / 2 + 0.35, f.y + 2.25, f.y + 2.62, z0 - 0.04, z1 + 0.04, archTrim);
@@ -335,6 +347,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   for (const a of SPAWN_ALCOVES) {
     const y = terrain(a.x, a.z), yaw = Math.atan2(a.nx, a.nz);
     const local = (u0, u1, y0, y1, d0, d1, col) => { const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, d1 - d0); g.translate((u0 + u1) / 2, (y0 + y1) / 2, (d0 + d1) / 2); g.rotateY(yaw); g.translate(a.x, 0, a.z); parts.push(paint(g, col)); };
+    portal(masonry, a.x-.4*a.nx, y, a.z-.4*a.nz, yaw+Math.PI, 1.6, 3.2);
     local(-1.6, 1.6, y - 0.5, y + 3.2, -0.08, 1.4, [0.08, 0.04, 0.05]);
     local(-2.2, 2.2, y + 3.2, y + 3.7, -0.35, 0.9, C.rock3);
     for (const s of [-1, 1]) local(s < 0 ? -2.2 : 1.6, s < 0 ? -1.6 : 2.2, y - 0.5, y + 3.2, -0.35, 0.9, C.rock3);
@@ -342,6 +355,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   // supply truck tunnels in the north & south canyon walls: separated portal arch + rear bore liner (no coplanar overlap, zero flicker)
   for (const tn of TRUCK_TUNNELS) {
     const y = terrain(tn.x, tn.z), hw = tn.width / 2, H = tn.height, s = tn.nz;
+    portal(masonry, tn.x, y, tn.z-s*.73, s<0 ? 0 : Math.PI, hw, H, tn.depth);
     const zf0 = s < 0 ? tn.z - 0.36 : tn.z - 0.65, zf1 = s < 0 ? tn.z + 0.65 : tn.z + 0.36;
     const zb0 = s < 0 ? tn.z - tn.depth : tn.z + 0.40, zb1 = s < 0 ? tn.z - 0.40 : tn.z + tn.depth;
     box(tn.x - hw - 0.75, tn.x - hw, y - 0.5, y + H + 0.6, zf0, zf1, C.rock3);
@@ -357,6 +371,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   // La Boca del Río: South River Cavern outlet arch + recessed drainage bore & iron grate bars at (0, BOUNDS.z1)
   {
     const cz = BOUNDS.z1, wy = creekWaterY(cz), rw = 2.8, rH = 3.2;
+    portal(masonry, 0, wy, cz-.76, Math.PI, rw, rH, 8);
     box(-rw - 0.85, -rw - 0.05, wy - 1.2, wy + rH + 0.4, cz - 0.65, cz + 0.36, C.rock3);
     box(rw + 0.05, rw + 0.85, wy - 1.2, wy + rH + 0.4, cz - 0.65, cz + 0.36, C.rock3);
     box(-rw - 0.95, rw + 0.95, wy + rH, wy + rH + 0.75, cz - 0.72, cz + 0.42, C.rock2);
@@ -366,12 +381,29 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(-rw - 0.35, rw + 0.35, wy - 1.0, wy + rH + 0.55, cz + 8.0, cz + 8.6, [0.015, 0.01, 0.02]);
     for (let bx = -2.0; bx <= 2.01; bx += 0.8) cyl(bx, cz + 2.4, 0.07, 0.07, wy - 0.8, wy + rH, C.dark, 6);
   }
-  // timber & stone entrance arches framing both mouths of La Cueva del Eco
-  for (const m of [CAVE.northMouth, CAVE.southMouth]) {
-    const my = terrain(m.x, m.z);
-    box(m.x - 3.6, m.x - 2.9, my - 0.4, my + CAVE.roof.clearH + 0.2, m.z - 0.35, m.z + 0.35, C.wood);
-    box(m.x + 2.9, m.x + 3.6, my - 0.4, my + CAVE.roof.clearH + 0.2, m.z - 0.35, m.z + 0.35, C.wood);
-    box(m.x - 3.8, m.x + 3.8, my + CAVE.roof.clearH - 0.2, my + CAVE.roof.clearH + 0.45, m.z - 0.4, m.z + 0.4, C.wood);
+  // Both entrances face west. Span the gaps between the outer cliff
+  // and the pillar so no decorative post stands across a walkable path.
+  for (const [z0,z1] of [[-20,-9.2],[12.2,24]]) {
+    const x = CAVE.pillar.x0, z = (z0+z1)/2, floor = terrain(x,z);
+    const ceiling = terrain(CAVE.mid.x,CAVE.mid.z) + CAVE.roof.clearH;
+    portal(masonry, x-.48, floor-.25, z, -Math.PI/2, (z1-z0)/2, ceiling-floor+.25);
+    box(x-.63,x+.46,ceiling,ceiling+.48,z0-.5,z1+.5,C.wood);
+  }
+  // Seams of aquamarine along the gallery's dark ceiling edges. Keep the
+  // centre open, and leave the pickup silhouettes on the floor alone.
+  const vault = terrain(CAVE.mid.x,CAVE.mid.z) + CAVE.roof.clearH;
+  for (let i = 0; i < 9; i++) {
+    const x = i%2 ? 36.6 : CAVE.pillar.x1+.38;
+    const z = CAVE.northMouth.z+2+i*3.6;
+    for (let k = -1; k <= 1; k++) {
+      const h = 1.14 + .28*Math.sin(i*7) - .33*Math.abs(k);
+      const crystal = new THREE.CylinderGeometry(.19,.124,h,5,1,true);
+      crystal.rotateZ(k*.38).translate(x+k*.29,vault+.31-h*.5,z+k*.19);
+      masonry(crystal, k ? [.073,.43,.56] : [.091,.677,.653]);
+      const tip = new THREE.ConeGeometry(.125,.36,5);
+      tip.rotateZ(Math.PI+k*.38).translate(x+k*(.36+h*.19),vault+.15-h,z+k*.19);
+      masonry(tip,[.44,.98,.84]);
+    }
   }
   // plaza trouble bell out front of La Michoacana: ring it during free-roam to kick off wave 1
   {
@@ -398,11 +430,30 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const { x, z, y } = p;
     if (p.k === 'saguaro') {
       cyl(x, z, 0.24, 0.2, y - 0.2, y + p.h, C.cactus, 7);
+      cyl(x, z, .202, .133, y+p.h, y+p.h+.12, [.28,.46,.21], 7);
+      cyl(x, z, .065, .114, y+p.h+.12, y+p.h+.24, [.96,.029,.237], 6);
+      for (let k=0; k < 7; k++) {
+        const angle = k*Math.PI*2/7;
+        cyl(x+.214*Math.sin(angle), z+.214*Math.cos(angle), .033,.018,y-.05,y+p.h,[.15,.354,.16],4);
+      }
       for (const { s, at, len } of p.arms) { box(x + (s > 0 ? 0.2 : -0.7), x + (s > 0 ? 0.7 : -0.2), y + at, y + at + 0.3, z - 0.13, z + 0.13, C.cactus); cyl(x + s * 0.6, z, 0.13, 0.12, y + at, y + at + len, C.cactus, 6); }
     } else if (p.k === 'nopal') {
       nopales.setMatrixAt(plant++, new THREE.Matrix4().makeRotationY(R() * Math.PI).setPosition(x, y, z));
     } else { // dry shrub
       const g = new THREE.IcosahedronGeometry(0.5 + R() * 0.4, 0); g.scale(1, 0.6, 1); g.translate(x, y + 0.2, z); parts.push(paint(g, [0.55, 0.5, 0.28]));
+    }
+  }
+
+  // A cut-stone spillway in the cliff above the spring.
+  {
+    const lip = creekWaterY(BOUNDS.z0)+6.8, z = BOUNDS.z0;
+    box(-1.32,1.32,lip+.08,lip+.49,z-3,z+.02,C.stoneA);
+    box(-1.48,1.48,lip+.49,lip+.67,z-3,z+.14,C.stoneD);
+    box(-.65,.65,lip-.42,lip+.09,z-3,z-.56,C.dark);
+    for (const s of [-1,1]) {
+      const x = s*.91;
+      box(x-.29,x+.29,lip-.62,lip+.08,z-3,z-.05,C.stoneB);
+      box(x-.34,x+.34,lip-.78,lip-.62,z-3,z+.02,C.stoneC);
     }
   }
 
@@ -581,7 +632,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       const at = (x, y) => { // a point on the face, a hand out from it
         const k = north.findIndex((c) => c.bx > x), b = north[Math.max(1, k) - 1], a = north[Math.max(1, k)] || b, t = a === b ? 0 : (x - b.bx) / (a.bx - b.bx);
         const o = back(b, y) + (back(a, y) - back(b, y)) * t - 0.18;
-        return [x, y, BOUNDS.z0 - o];
+        // Let the stream clear protruding ledges on its way down.
+        const fall = Math.max(0, (nwy + 6.8 - y) / 7.1);
+        return [x, y, BOUNDS.z0 + Math.max(-o, 1.5*Math.sqrt(fall)-.53)];
       };
       const XS = 8, YS = 16, top = nwy + 6.8, p = [], ix = [];
       for (let j = 0; j <= YS; j++) for (let i = 0; i <= XS; i++) p.push(...at((-1.2 + 2.4 * i / XS) * (1 - 0.6 * j / YS), nwy - 0.3 + (top - nwy + 0.3) * j / YS)); // out of a crack, spreading as it falls
@@ -590,32 +643,24 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
   }
 
-  // ---- loose rock: the boulders you can hide behind, and talus piled along the foot of the walls. Rounded and lumpy.
-  const rockParts = [], rv = new THREE.Vector3(), cut = new THREE.Vector3();
-  const boulder = (x, y, z, r, squash, col, detail) => {
-    let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g);
-    const p = g.attributes.position, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2);
-    const sx = r * (0.96 + R() * 0.14), sz = r * (0.96 + R() * 0.14), sy = r * squash, seed = R() * 50;
-    // a ball with a few flat faces broken off it, then weathered: reads as rock, not as a bean
-    const cuts = Array.from({ length: 6 }, () => ({ n: new THREE.Vector3(R() - 0.5, R() - 0.35, R() - 0.5).normalize(), d: 0.6 + R() * 0.3 }));
-    for (let i = 0; i < p.count; i++) {
-      rv.fromBufferAttribute(p, i).normalize();
-      let k = 1; for (const q of cuts) { const along = rv.dot(q.n); if (along > 1e-3) k = Math.min(k, q.d / along); }
-      const n1 = fbm2(rv.x * 1.3 + seed, (rv.y + rv.z * 0.7) * 1.3 + seed, 3);
-      k *= 0.9 + 0.22 * n1;
-      const lit = (0.68 + 0.32 * smooth((rv.y + 0.7) / 1.2)) * (0.82 + 0.36 * n1);
-      p.setXYZ(i, rv.x * sx * k, rv.y * sy * k, rv.z * sz * k);
-      c.set([col[0] * lit, col[1] * lit, col[2] * lit], i * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.rotateY(R() * 6); g.translate(x, y, z);
-    for (let i = 0; i < p.count; i++) uv.set([(p.getX(i) + p.getZ(i) * 0.6) / 3.5, p.getY(i) / 3.5], i * 2);
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g.toNonIndexed()); // the cave's rock slabs are unindexed: one merge needs them all alike
-  };
+  // Hard cover reaches the server's top plane. Loose fragments stay small.
+  const rockParts = [];
   for (const c of MAP.circles) {
-    if (c.k === 'cave_rock') continue;
-    boulder(c.x, c.y0 + 0.5 + c.r * 0.4, c.z, c.r, 0.78, tint(C.rock2, 1.1 + R() * 0.25), lowEnd ? 1 : 2);
+    if (c.k !== 'rock') continue;
+    const y = c.y0 + .5;
+    rockParts.push(sandstone(c.x, y, c.z, c.r, c.y1-y, tint(C.rock2, 1.05 + R()*.24), R, !lowEnd));
   }
-  for (const q of MAP.talus) if (!lowEnd || q.r >= 0.35) boulder(q.x, q.y + q.r * 0.25, q.z, q.r, q.sq, tint(R() < 0.5 ? C.scree : C.stoneA, 1.05 + R() * 0.2), 1);
+  for (const q of MAP.talus) {
+    if (lowEnd && q.r < .35) continue;
+    rockParts.push(sandstone(q.x, q.y, q.z, q.r, q.r*(.25+q.sq), R()<.5 ? C.scree : C.stoneA, R, false));
+  }
+  // The spring spills out of a cleft and divides around the wet stones.
+  const spring = rng(381), wy = creekWaterY(BOUNDS.z0);
+  for (const s of [-1,1]) {
+    for (const [x,z,r,h] of [[1.68,.4,1.14,1.97],[2.15,1.58,.82,1.07],[1.03,1.86,.54,.66]]) {
+      rockParts.push(sandstone(s*x,wy-.31,BOUNDS.z0+z,r,h,tint(C.rock,.75),spring,!lowEnd));
+    }
+  }
   // Sculpted sandstone formation for La Cueva del Eco: central rock headland pillar, vaulted cave roof, overhang & waterfall ledges
   {
     const caveFloorY = terrain(CAVE.mid.x, CAVE.mid.z);
@@ -662,14 +707,48 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     // Vaulted Cave Roof & stepped mesa ridge blending up to the east canyon rim
     addRockBox(CAVE.roof.x0 - 0.3, 39.5, ceilY, ceilY + 5.5, CAVE.roof.z0, CAVE.roof.z1, C.stoneC); // a hand proud of the pillar's face: one plane shared by both flickered
     addRockBox(27.2, 40.5, ceilY + 5.5, ceilY + 10.5, CAVE.roof.z0 + 1.5, CAVE.roof.z1 - 1.5, C.stoneA);
-    for (let i = 0; i < 8; i++) boulder(31.5 + (i % 3) * 2.2, ceilY + 0.05, -13 + i * 3.8, 0.8 + R() * 0.5, 1.3, C.stoneC, 1); // ceiling ribs/stalactites
+    // Bundles of tapering calcite hang from the vault instead of floating
+    // rocks. Stop well above the player and the lamp line.
+    for (let i = 0; i < 11; i++) {
+      const x = 31.1 + R()*4, z = -14 + i*3.16;
+      for (let k = 0; k < (lowEnd ? 2 : 4); k++) {
+        const h = 1.02 + R()*.55 - k*.14;
+        const tooth = new THREE.CylinderGeometry(.34+.15*R(), .027, h, 6, 1, true);
+        tooth.translate(x+.42*Math.sin(k*2), ceilY+.48-h/2, z+.42*Math.cos(k*2));
+        const g = tooth.toNonIndexed(), p = g.attributes.position, c = [];
+        for (let j = 0; j < p.count; j++) c.push(...tint(C.stoneD, p.getY(j)<ceilY ? 1.18 : .45));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(c,3));
+        rockParts.push(g);
+      }
+    }
   }
   const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
 
+  const current = { value: 0 };
   // ---- El Manantial: North Waterfall splash cascade feeding the downhill creek at (0, BOUNDS.z0)
   {
     const nwy = creekWaterY(BOUNDS.z0);
     const wf = new THREE.Mesh(wfGeo, new THREE.MeshLambertMaterial({ color: 0x62dce8, emissive: 0x165564, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+    // Vertical ribbons split into white threads and spray at the bottom.
+    wf.material.onBeforeCompile = shader => {
+      shader.uniforms.flow = current;
+      const varying = 'varying vec2 fall;\n';
+      shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        fall = vec2(position.x, position.y - ${nwy.toFixed(4)});
+      `);
+      shader.fragmentShader = 'uniform float flow;\n' + varying + shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        float x = fall.x/(1. - .084*fall.y);
+        float drift = fall.y*2.8 + flow*6.5;
+        float strand = sin(x*31. + 2.*sin(x*8. + drift*.4)) + .54*sin(x*74. + drift);
+        strand += .45*sin(x*12. + drift*.81) + .21*sin(x*43.-drift);
+        float spray = 1. - smoothstep(.1,1.6,fall.y + .2*strand);
+        float white = smoothstep(-.12,1.38,strand + .35*sin(drift));
+        diffuseColor.rgb = mix(vec3(.036,.4,.57), vec3(.82,1.,1.), .16+.64*white+.2*spray);
+        diffuseColor.a = (.59 + .34*white + .07*spray) * (1.-smoothstep(.96,1.19,abs(x)));
+      `);
+    };
     scene.add(wf);
     const foam = new THREE.Mesh(new THREE.CircleGeometry(2.6, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd8f8ff, transparent: true, opacity: 0.55, depthWrite: false }));
     foam.position.set(0, nwy + 0.04, BOUNDS.z0 + 0.4);
@@ -677,7 +756,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
 
   // ---- the creek: faceted water that ripples, runs south and catches the sky
-  const creek = buildCreek(scene, { lowEnd });
+  const creek = buildCreek(scene, { lowEnd, current });
   const water = creek.mesh;
 
   // ---- La Bufadora: a rocky blowhole near the south mouth of the creek
@@ -751,9 +830,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     before.call(scene, renderer, sc, camera, target);
     if (target) return; // the one-off shade bake draws into a texture: nothing to animate
     const t = performance.now() / 1000;
-    sky.tick(t, camera); creek.tick(t); blobs.tick(night.k);
+    sky.tick(t, camera); creek.tick(reduceMotion ? 0 : t); blobs.tick(night.k);
   };
-  return { water, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight };
+  return { water, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
@@ -1138,10 +1217,10 @@ function buildBeyond(tex, lowEnd) {
   return new THREE.Mesh(g, groundMaterial(tex));
 }
 
-// ---- the creek. Faceted water: the surface ripples (flat shading turns that into shifting facets), the current runs
+// ---- the creek. The surface ripples beneath the reflected sky, the current runs
 // south in pale streaks, foam hugs the banks, and seen at a low angle it mirrors the sky. The game still sets
 // material.emissive every frame; here that glow is turned well down so the creek can sit in shade like everything else.
-function buildCreek(scene, { lowEnd }) {
+function buildCreek(scene, { lowEnd, current }) {
   const dz = lowEnd ? 2.5 : 1.25, cols = [-1, -0.6, 0, 0.6, 1], pos = [], col = [], edge = [], idx = [];
   const deep = [0.02, 0.34, 0.46], shallow = [0.1, 0.62, 0.6];
   let rows = 0;
@@ -1155,24 +1234,45 @@ function buildCreek(scene, { lowEnd }) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1)); g.setIndex(idx); g.computeVertexNormals();
-  const U = { uTime: { value: 0 }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44 });
+  const wake = new THREE.Vector4(0, 0, 0, 0);
+  const U = { uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nattribute float aEdge;\nvarying float vEdge;\nvarying vec3 vWater;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed.y += min(1.0, aEdge * 2.5) * (sin(position.z * 1.9 - uTime * 2.3) * 0.07 + sin(position.x * 2.6 + position.z * 1.1 + uTime * 1.7) * 0.06);
         vEdge = aEdge; vWater = transformed;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
       .replace('#include <color_fragment>', `#include <color_fragment>
         // Break up the grid with fine cross-currents. Fade the fine detail
         // where individual ripples would be smaller than a pixel.
         float detail = 1. - smoothstep(6., 26., length(vViewPosition));
         float run = vWater.z * 4.6 - uTime * 2.2;
+        run += 1.24*sin(vWater.x*3.4 + vWater.z*1.7 + uTime*.61);
         vec2 ripple = sin(vec2(run + vWater.x*7., run*1.72 - vWater.x*5.) + sin(vWater.xz*3.3));
+        // The two front corners of El Toro peel a V of white water back
+        // from the tyres. It vanishes when the cart stops or leaves the creek.
+        float spray = 0.;
+        if (uWake.w > 0.) {
+          vec2 delta = vWater.xz - uWake.xy;
+          vec2 back = vec2(sin(uWake.z), cos(uWake.z));
+          float trail = dot(delta, back) + 1.25;
+          float side = abs(dot(delta, vec2(back.y,-back.x)));
+          float path = side - (.92 + .25*trail) + ripple.x*.065;
+          spray = (1.-smoothstep(.02,.34,abs(path))) * smoothstep(0.,.45,trail)
+                * (1.-smoothstep(1.,5.6,trail)) * uWake.w;
+        }
         float shore = vEdge + sin(vWater.z * 3. + uTime * 1.7) * .035 + ripple.x*.042*detail;
         float foam = 1. - smoothstep(.06, .18, shore);
-        foam += (1.-smoothstep(.0,.03,abs(shore-.23))) * detail * .48;
+        foam += (1.-smoothstep(.0,.03,abs(shore-.23))) * detail * (.3 + .24*ripple.y);
+        foam = max(spray, foam);
+        float drift = sin(vWater.x*14. + sin(run*.57) + 2.5*ripple.x);
+        float lace = smoothstep(.72,1.,drift)*smoothstep(.22,.97,ripple.y)*detail;
+        float pool = length(vWater.xz - vec2(0., ${(BOUNDS.z0+1).toFixed(1)}));
+        float froth = sin(pool*11.-uTime*3.8 + 1.5*ripple.x);
+        foam = max(foam, (1.-smoothstep(.45,2.88,pool))*(.73+.26*froth));
+        diffuseColor.rgb *= .91 + .09*ripple.y*detail + lace*.48;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.97,.95), foam * .75);
         #ifdef USE_SHADE
           diffuseColor.rgb *= texture2D(uShade, vec2(vWater.x / 120.0 + 0.5, 0.5 - vWater.z / 196.0)).rgb;
@@ -1180,15 +1280,20 @@ function buildCreek(scene, { lowEnd }) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= uGlow;')
       .replace('#include <opaque_fragment>', `vec3 toEye = normalize(vViewPosition);
         #if NUM_DIR_LIGHTS > 0
-          // each facet tips toward or away from the sun as the ripples pass: show that off
+          // Each ripple tilts the normal toward or away from the sun.
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           vec3 wave = mat3(viewMatrix) * vec3(ripple.x, 0., ripple.y);
-          normal = normalize(normal + wave * .115 * detail);
+          normal = normalize(normal + wave * (.074 + spray*.12) * detail);
           float tip = dot(normal, directionalLights[0].direction) - dot(upV, directionalLights[0].direction);
           outgoingLight *= 1.0 + clamp(tip * 4.0, -0.3, 0.45);
         #endif
         float fres = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 5.0);
-        outgoingLight = mix(outgoingLight, uSky, fres * 0.4);
+        // A cheap reflected sky gradient. No second camera or reflection map.
+        vec3 ray = inverseTransformDirection(reflect(-toEye, normal), viewMatrix);
+        float altitude = smoothstep(.04,.67,ray.y-.18*abs(ray.x));
+        vec3 reflection = mix(uSky, vec3(.035,.23,.42)*uGlow*3., altitude);
+        outgoingLight = mix(outgoingLight, reflection, (.08+fres*.38)*(1.-foam));
+        outgoingLight += uGlow * vec3(.32,.79,.84) * (lace*.18 + spray*.54);
         #if NUM_DIR_LIGHTS > 0
           float shine = max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.);
           outgoingLight += directionalLights[0].color * pow(shine, 84.) * .19;
@@ -1198,7 +1303,7 @@ function buildCreek(scene, { lowEnd }) {
   };
   const mesh = new THREE.Mesh(g, m); scene.add(mesh);
   return {
-    mesh, sky: U.uSky.value, glow: U.uGlow,
+    mesh, wake, sky: U.uSky.value, glow: U.uGlow,
     tick(t) { U.uTime.value = t % 3600; },
     setShade(tex) { U.uShade.value = tex; m.defines = { USE_SHADE: '' }; m.needsUpdate = true; },
   };

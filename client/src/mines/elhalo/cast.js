@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 function unpack(node) {
   const { geometry: g, userData: { pivots } } = node;
   const { color, position, normal } = g.attributes;
-  const jointCount = { dog: 7, wolf: 7, chupacabra: 7, luchador: 6, volador: 6, sol: 1, nopal: 1, toro: 1, troca: 1 };
+  const jointCount = { dog: 7, wolf: 7, chupacabra: 7, luchador: 6, volador: 6, elote: 1, sol: 1, nopal: 1, toro: 1, troca: 1 };
   if (!g.index || !position || !normal || color?.itemSize !== 4 || color.count !== position.count ||
       pivots?.length !== (jointCount[node.name] || 5) * 3 || !pivots.every(Number.isFinite))
     throw new Error('Incomplete canyon model ' + node.name);

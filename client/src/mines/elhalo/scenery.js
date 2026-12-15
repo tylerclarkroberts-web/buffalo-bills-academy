@@ -1,0 +1,95 @@
+// Warm broken sandstone and the cut-stone portals built into it. The town
+// and rocks each keep their existing batch and shadow pass.
+import * as THREE from 'three';
+
+// Use the actual cover radius and crown height. Each column follows a fault
+// through successive sediment beds, with a shadow line under the ledge.
+export function sandstone(x, y, z, radius, height, col, random, detailed) {
+  const n = detailed ? 11 : 7, phase = random() * 6.28;
+  const seam = .35 + random() * .19;
+  // Height, radius, shade. Keep the underside buried in sloped ground.
+  const beds = detailed
+    ? [[-.48,.8,.41], [.05,1,.62], [seam-.075,.97,.93], [seam,.89,.57],
+      [seam+.042,1,1.15], [.74,.91,.99], [.92,.74,1.08], [1,.52,1.26]]
+    : [[-.46,.72,.4], [.06,1,.72], [seam,.96,.91], [.8,.85,1.06], [1,.48,1.2]];
+  const pos = [], rgb = [], uv = [], faces = [];
+  for (let i = 0; i < n; i++) {
+    const a = phase + (i + random()*.33) * Math.PI*2/n;
+    const size = radius * (.88 + .12*random()), fault = random()*.14-.07;
+    const lean = .14*Math.cos(a+phase) + fault;
+    const chip = random()*.22;
+    for (const [h, width, light] of beds) {
+      const r = size * width * (1 - chip*Math.max(0,h));
+      const px = x + r*Math.cos(a), pz = z + r*Math.sin(a);
+      const py = y + height * (h + lean * (1 - Math.abs(2*h-1)) + Math.min(0,fault) * h - chip*.34*h*h);
+      pos.push(px, py, pz);
+      rgb.push(col[0]*light, col[1]*light, col[2]*light);
+      uv.push((px+pz*.6)/3.5, py/3.5);
+    }
+  }
+  const rows = beds.length;
+  for (let i = 0; i < n; i++) {
+    const a = i*rows, b = ((i+1)%n)*rows;
+    for (let j = 0; j < rows-1; j++) {
+      faces.push(a+j,a+j+1,b+j, b+j,a+j+1,b+j+1);
+    }
+    faces.push(n*rows, b+rows-1, a+rows-1);
+  }
+  pos.push(x,y+height,z);
+  rgb.push(...col.map(v=>v*1.19));
+  uv.push((x+z*.6)/3.5,(y+height)/3.5);
+  const rock = new THREE.BufferGeometry();
+  rock.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  rock.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  rock.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  rock.setIndex(faces);
+  const facets = rock.toNonIndexed();
+  facets.computeVertexNormals();
+  return facets;
+}
+
+// Face each entrance in local +Z. The recessed ribs stay inside the liner,
+// while the arch and its keystone sit proud of the original masonry.
+export function portal(put, x, y, z, yaw, half, height, depth = 0) {
+  const brick = [.51,.201,.105], stone = [.81,.48,.25], wood = [.226,.091,.057];
+  const iron = [.073,.077,.108], brass = [1,.6,.142], chalk = [.98,.768,.459];
+  const add = (g, color) => put(g.rotateY(yaw).translate(x, y, z), color);
+  const box = (u, h, d, w, tall, thick, color) =>
+    add(new THREE.BoxGeometry(w, tall, thick).translate(u,h,d), color);
+  const big = half>2, width = big ? .68 : .49;
+  const n = big ? 15 : 9;
+  // Wedge-shaped voussoirs. Two depths pick up the sunlight on the joints.
+  const rise = big ? 1.27 : .82;
+  for (let i = 0; i < n; i++) {
+    const key = i === (n-1)/2;
+    // Each segment is a closed block with radial sides.
+    const a = (i+.5)*Math.PI/n, step = Math.PI/n*.48;
+    const depth = key ? .51 : .35;
+    const block = new THREE.BoxGeometry(1,1,depth), p = block.attributes.position;
+    for (let j=0; j<p.count; j++) {
+      const angle = a - Math.sign(p.getX(j))*step;
+      const extra = p.getY(j)>0 ? width*(key ? 1.27 : 1) : 0;
+      p.setXY(j, (half+extra)*Math.cos(angle), (rise+extra)*Math.sin(angle));
+    }
+    block.computeVertexNormals();
+    add(block.translate(0,height-rise,depth/2-.09), key ? chalk : i%2 ? stone : brick);
+  }
+  for (const side of [-1,1]) {
+    const u = side*(half+width/2), h = height-rise;
+    for (let i = 0; i < 5; i++) box(u, h*(i+.5)/5, .046, width, h/5-.026, .28, i%2 ? brick : stone);
+    for (const v of [.22,h]) box(u,v,.12,width+.16,.25,.4,chalk);
+    if (!big) continue;
+    box(u,h*.68,.2,.36,.78,.24,iron);
+    for (const dh of [-.19,0,.19]) box(u,h*.68+dh,.336,.228,.096,.043,brass);
+    // Oak frames recede into the truck tunnels and drainage gallery.
+    for (let d = 1.6; d < depth; d += 2.3) {
+      box(side*(half-.08),height*.5,-d,.18,height,.25,wood);
+      box(side*(half-.18),height-.91,-d,.071,.38,.24,brass);
+      if (side === 1) box(0,height-.06,-d,half*2,.16,.27,wood);
+    }
+  }
+  if (big) {
+    box(0,height+.22,.442,.35,.35,.068,iron);
+    add(new THREE.BoxGeometry(.19,.19,.046).rotateZ(Math.PI/4).translate(0,height+.22,.49),brass);
+  }
+}

@@ -2,11 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MAP, rng } from '../server/elhalo/map.js';
+import { sandstone, portal } from '../client/src/mines/elhalo/scenery.js';
 import { Vector3 } from 'three';
 import { ENEMY_TYPES, LOOK, MATCH } from '../server/elhalo/rules.js';
 import { loadCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import {
-  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, fitSunCrest, makeViewModels,
+  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, fitSunCrest, makeViewModels, makeEloteCart,
 } from '../client/src/mines/elhalo/models.js';
 
 const fixed = () => .35;
@@ -18,6 +20,12 @@ async function library() {
     const glb = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '');
     const { asset, buffers, images, textures } = glb.parser.json;
     assert.match(asset.generator, /Blender/);
+    const { meshes, accessors } = glb.parser.json;
+    for (const m of meshes) for (const p of m.primitives) {
+      const attr = accessors[p.attributes.COLOR_0];
+      assert.equal(attr.componentType, 5121, 'ship byte paint, including the joint and dye flags');
+      assert.ok(attr.normalized);
+    }
     assert.ok(buffers.length === 1 && !buffers[0].uri && !images && !textures, 'self-contained vertex paint');
     return glb;
   });
@@ -31,7 +39,7 @@ function meshes(root) {
 
 test('the checked-in cast has valid rigid weights, normals, dyes and shared distance variants', async () => {
   const cast = await library();
-  assert.deepEqual(Object.keys(cast).sort(), [...ENEMY_TYPES, 'wolf', 'dog', 'player', 'sol', 'nopal', 'troca', 'toro'].sort());
+  assert.deepEqual(Object.keys(cast).sort(), [...ENEMY_TYPES, 'wolf', 'dog', 'player', 'sol', 'elote', 'nopal', 'troca', 'toro'].sort());
   for (const [key, { near, far, joints }] of Object.entries(cast)) {
     const { position, color, normal, skinIndex, skinWeight, dye } = near.attributes;
     assert.equal(near.index, far.index);
@@ -43,7 +51,7 @@ test('the checked-in cast has valid rigid weights, normals, dyes and shared dist
       assert.equal(attr.count, position.count);
       assert.ok(attr.array.every(Number.isFinite), key);
     }
-    if (['sol', 'nopal', 'troca', 'toro'].includes(key)) continue;
+    if (['elote', 'sol', 'nopal', 'troca', 'toro'].includes(key)) continue;
     assert.equal(joints.length, key === 'dog' || key === 'chupacabra' || key === 'wolf' ? 7
       : key === 'luchador' || key === 'volador' ? 6 : 5, key);
     assert.ok(joints.every(v => v.toArray().every(Number.isFinite)), key);
@@ -146,7 +154,7 @@ test('player outfit changes keep the mount, dogs retain moving parts and vehicle
   const dog = makeDog(2, cast);
   assert.equal(meshes(dog.root).length, 1);
   assert.equal(new Set([...dog.legs, dog.head, dog.tail]).size, 6);
-  for (const [vehicle, detail] of [[makeJeep(), cast.toro], [makeTruck(), cast.troca]]) {
+  for (const [vehicle, detail] of [[makeJeep(), cast.toro], [makeTruck(), cast.troca], [makeEloteCart(), cast.elote]]) {
     const before = meshes(vehicle.root);
     const count = before[0].geometry.attributes.position.count;
     fitTrim(vehicle, detail);
@@ -177,4 +185,55 @@ test('the bind pose keeps hands at rest, then reaches forward and spreads the ca
   root.updateMatrixWorld(true);
   assert.ok(mesh.getVertexPosition(lowest, hand).x < -.9);
   disposeCast(cast);
+});
+
+test('close-up finishes stay in their parent draws with a bounded visible pose per model', async () => {
+  const cast = await library(), vm = makeViewModels();
+  fitSunCrest(vm, cast.sol);
+  for (const [id, group] of Object.entries(vm.guns)) {
+    group.visible = true;
+    const visible = meshes(group);
+    let triangles = 0;
+    for (const { geometry } of visible) {
+      const { position, color } = geometry.attributes;
+      if (color) assert.equal(color.count, position.count, id);
+      triangles += (geometry.index || position).count / 3;
+      assert.ok(position.array.every(Number.isFinite), id);
+    }
+    assert.ok(visible.length <= (id === 'agujas' ? 11 : 7), id);
+    assert.ok(triangles < 7000, id + ' resting pose: ' + triangles);
+  }
+  disposeCast(cast);
+});
+
+test('sandstone follows the same cover radius and top at both levels of detail', () => {
+  const random = rng(1987);
+  const rocks = MAP.circles.filter(c => c.k === 'rock');
+  assert.ok(rocks.length > 0);
+  for (const c of rocks) for (const detailed of [true, false]) {
+    const y = c.y0 + .5;
+    const g = sandstone(c.x, y, c.z, c.r, c.y1-y, [1,1,1], random, detailed);
+    const { position, color, uv, normal } = g.attributes;
+    assert.ok(!g.index && position.count/3 <= (detailed ? 180 : 80));
+    for (const attr of [color, uv, normal]) assert.equal(attr.count, position.count);
+    let top = -Infinity, radius = 0;
+    for (let i = 0; i < position.count; i++) {
+      top = Math.max(top, position.getY(i));
+      radius = Math.max(radius, Math.hypot(position.getX(i)-c.x, position.getZ(i)-c.z));
+    }
+    assert.ok(Math.abs(top-c.y1)<.0001);
+    assert.ok(radius > c.r*.87 && radius <= c.r+.0001);
+    g.dispose();
+  }
+});
+
+test('the tunnel stonework leaves the central road clear in either direction', () => {
+  for (const yaw of [0, Math.PI]) {
+    portal(g => {
+      g.computeBoundingBox();
+      const { min, max } = g.boundingBox;
+      assert.ok(min.y > 3.1 || min.x > 1.5 || max.x < -1.5);
+      g.dispose();
+    }, 0, 0, 0, yaw, 2.2, 4.6, 9);
+  }
 });
