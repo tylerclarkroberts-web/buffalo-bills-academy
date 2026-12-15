@@ -17,7 +17,7 @@ export const TOURNEY_TURN_SECONDS = 4 * 3600; // drop-in tables: a stalled turn 
 export const TOURNEY_LEVELS = [
   { id: 'cellar', tier: 1, name: 'The Root Cellar', buyIn: 100, smallBlind: 1, bigBlind: 2,
     blurb: 'Bare bulb, wet concrete, felt nobody has washed since the silver strike.' },
-  { id: 'saloon', tier: 2, name: 'Muddy Boot Saloon', buyIn: 500, smallBlind: 5, bigBlind: 10,
+  { id: 'saloon', tier: 2, name: 'Sore Saddle Saloon', buyIn: 500, smallBlind: 5, bigBlind: 10,
     blurb: 'Sawdust floor, lantern light, a table that only wobbles a little.' },
   { id: 'parlor', tier: 3, name: "Prospector's Parlor", buyIn: 1000, smallBlind: 10, bigBlind: 20,
     blurb: 'Clean green felt and brass lamps for miners who just struck color.' },
@@ -45,7 +45,12 @@ export class Tourney {
     if (!l) throw new G.GameError('No tourney table by that name', 404);
     const store = this.service.store;
     const open = store.allTables().find((t) => t.tourney === l.id && t.status !== 'closed');
-    if (open) return open;
+    if (open) {
+      // Tables keep their level by the internal id, so a renamed level keeps its table, seats and ledger. Only the
+      // stored display name catches up, so later buy-in and cash-out notes use the current name too.
+      if (open.name !== l.name) { open.name = l.name; store.saveTable(open); }
+      return open;
+    }
     const now = this.service.now();
     const settings = G.normalizeSettings({ maxPlayers: TOURNEY_SEATS, buyIn: l.buyIn, smallBlind: l.smallBlind, bigBlind: l.bigBlind, turnSeconds: TOURNEY_TURN_SECONDS });
     const t = {

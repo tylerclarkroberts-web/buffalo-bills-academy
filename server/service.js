@@ -208,7 +208,7 @@ export class PokerService {
       }
     }
     const v = { ...G.viewFor(t, player?.id ?? null, this.now()), visibility: t.visibility === 'public' ? 'public' : 'private', econ: !!t.econ, avatars };
-    if (t.tourney) v.tourney = tourneyInfo(t);
+    if (t.tourney) { v.tourney = tourneyInfo(t); if (v.tourney) v.name = v.tourney.name; }
     if (t.bots) { v.bots = { count: t.bots.count, friends: t.bots.friends }; for (const st of v.seats) if (st && t.seats[st.seat]?.bot) st.bot = true; }
     if (v.fightOffer) v.fightOffer.stake = G.fightStake(this.ctx().bankrollOf(player.id), t.settings.bigBlind);
     if (v.fight && this.avatars && !(v.fight.playerId in avatars) && this.store.players[v.fight.playerId]) avatars[v.fight.playerId] = this.avatars.info(this.store.players[v.fight.playerId]);
@@ -224,7 +224,7 @@ export class PokerService {
       .map((t) => {
         const seat = t.seats.findIndex((s) => s && s.playerId === player.id);
         return {
-          code: t.code, name: t.name, status: t.status, visibility: t.visibility === 'public' ? 'public' : 'private', players: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
+          code: t.code, name: tourneyInfo(t)?.name || t.name, status: t.status, visibility: t.visibility === 'public' ? 'public' : 'private', players: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
           seated: seat >= 0, myTurn: holdemMyTurn(t, player.id, seat), deadline: t.hand && t.hand.toAct === seat && seat >= 0 ? t.hand.deadline : null,
           turn: G.turnSummary(t, player.id),
           handNumber: t.handNumber, isHost: t.hostId === player.id, createdAt: t.createdAt, bots: !!t.bots,
