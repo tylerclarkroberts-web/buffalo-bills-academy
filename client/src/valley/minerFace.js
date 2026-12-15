@@ -1,6 +1,46 @@
 import * as T from 'three';
 import { hashSeed, headPartsFromHash, shade } from '../avatar/genbust.js';
 import { drawHead } from '../avatar/drawHead.js';
+import { ranges } from '../../../server/valley/locker.js';
+
+// Count solid pixels in each row and column. Ignore sparse rows and
+// columns at the margins so a stray brush speck can't shrink the head.
+export function measureMinerPhoto({ data, width, height }) {
+  const cols = new Uint32Array(width), rows = new Uint32Array(height);
+  let total = 0;
+  for (let i = 0; i < width * height; i++) {
+    if (data[i * 4 + 3] < 128) continue;
+    cols[i % width]++;
+    rows[Math.floor(i / width)]++;
+    total++;
+  }
+  if (!total) return null;
+  function bounds(counts) {
+    const threshold = Math.max(...counts) * 0.1;
+    let start = 0, end = counts.length;
+    while (counts[start] < threshold) start++;
+    while (counts[end - 1] < threshold) end--;
+    return { size: end - start, center: (start + end) / 2 };
+  }
+  return { width, height, across: bounds(cols), down: bounds(rows) };
+}
+
+export function fitMinerPhoto({ width, height, across, down }, shape = {}) {
+  const limit = (key, n) => Math.round(T.MathUtils.clamp(n, ranges[key][0], ranges[key][1]));
+  const aspect = across.size / down.size;
+  const headWidth = shape.headWidth ?? limit('headWidth', Math.min(100, 125 * aspect));
+  const headHeight = shape.headHeight ?? limit('headHeight', Math.max(100, 140 - 40 * aspect));
+  // In the 256px unwrap, span both cheeks but leave room under the brim
+  // for the eyes and above the scarf for the mouth. Match paint() below.
+  const zoom = limit('zoom', 202 * headHeight * height / (284 * down.size));
+  const scale = 284 * zoom / (100 * height);
+  const stretch = limit('width', 260 * headWidth / (scale * across.size));
+  return {
+    headWidth, headHeight, jaw: shape.jaw ?? 86, zoom, width: stretch,
+    x: limit('x', (width / 2 - across.center) * scale * stretch / 256),
+    y: limit('y', (height * 0.49 - down.center) * scale / 2.56 - 4),
+  };
+}
 
 // Make one portrait per field actor. A late model, the arrival and the
 // time-slip double can all borrow it while the same PNG is in flight.
@@ -21,16 +61,17 @@ export function minerPortrait({ id, colors, face, outfit = {} }, onPhoto) {
   portrait.map = map;
   map.colorSpace = T.SRGBColorSpace;
 
-  let fit = face?.fit, source;
+  let fit = face?.fit, source, shape = outfit;
   function paint(image) {
     if (image) {
       ctx.clearRect(0, 0, 256, 256);
       const { x = 0, y = 0, zoom = 100, width = 100, tilt = 0, light = 100 } = fit ?? {};
-      // The profile editor adds a margin around the cutout. Fill the cheeks
-      // at 100% without changing the source aspect ratio.
       const scale = 284 * zoom / (100 * image.naturalHeight);
       ctx.save();
-      ctx.translate(128 + x * 2.56, 128 + y * 2.56);
+      ctx.translate(128, 128);
+      // Move the skull around the photo without stretching the features.
+      ctx.scale(100 / (shape.headWidth ?? 100), 100 / (shape.headHeight ?? 100));
+      ctx.translate(x * 2.56, y * 2.56);
       ctx.rotate(tilt * Math.PI / 180);
       ctx.scale(scale * width / 100, scale);
       ctx.filter = 'brightness(' + light + '%)';
@@ -39,7 +80,7 @@ export function minerPortrait({ id, colors, face, outfit = {} }, onPhoto) {
       // moving or zooming out doesn't leave a sharp line on either cheek.
       ctx.filter = 'none';
       ctx.scale(image.naturalWidth, image.naturalHeight);
-      const fade = ctx.createRadialGradient(0, 0, 0.24, 0, 0, 0.45);
+      const fade = ctx.createRadialGradient(0, 0, 0.32, 0, 0, 0.51);
       fade.addColorStop(0, '#fff');
       fade.addColorStop(1, '#fff0');
       ctx.globalCompositeOperation = 'destination-in';
@@ -85,8 +126,9 @@ export function minerPortrait({ id, colors, face, outfit = {} }, onPhoto) {
   paint();
   if (photo) {
     // Refitting an already decoded PNG only changes the texture.
-    if (onPhoto) portrait.refit = (next) => {
+    if (onPhoto) portrait.refit = (next, proportions) => {
       fit = next;
+      shape = proportions;
       if (source) onPhoto(paint(source));
     };
     const image = new Image();
@@ -97,9 +139,18 @@ export function minerPortrait({ id, colors, face, outfit = {} }, onPhoto) {
     map.addEventListener('dispose', release);
     image.onload = () => {
       release();
-      if (onPhoto) source = image;
+      let bounds;
+      if (onPhoto) {
+        source = image;
+        const measure = document.createElement('canvas');
+        measure.width = image.naturalWidth;
+        measure.height = image.naturalHeight;
+        const pixels = measure.getContext('2d');
+        pixels.drawImage(image, 0, 0);
+        bounds = measureMinerPhoto(pixels.getImageData(0, 0, measure.width, measure.height));
+      }
       const visible = paint(image);
-      onPhoto?.(visible);
+      onPhoto?.(visible, bounds);
     };
     image.onerror = () => { release(); onPhoto?.(false); };
     image.src = `/api/avatars/${encodeURIComponent(id)}.png?v=${face.photo}`;
@@ -124,6 +175,7 @@ function drawBeard(ctx, beard, color) {
 // the +Z axis. Run the seam along the unpainted margin behind the ears.
 export function wrapPortrait(mesh, portrait, count) {
   const { position } = mesh.geometry.attributes;
+  mesh.geometry.userData.faceStart = position.count - count;
   const uv = new T.BufferAttribute(new Float32Array(position.count * 2), 2);
   for (let i = position.count - count; i < position.count; i++) {
     const angle = Math.atan2(position.getX(i), position.getZ(i) - 0.02);
@@ -146,4 +198,34 @@ export function wrapPortrait(mesh, portrait, count) {
       #include <opaque_fragment>
     `);
   };
+}
+
+// Taper only the face shell below the ears. Work from the original mesh so
+// dragging back to 100% undoes the edit exactly, including the smooth normals.
+export function shapeJaw(geometry, jaw = 100) {
+  const state = geometry.userData;
+  if ((state.jaw ?? 100) === jaw) return;
+  const { position, normal } = geometry.attributes;
+  const first = state.faceStart;
+  state.jaw = jaw;
+  state.restFace ??= position.array.slice(first * 3);
+  state.restNormals ??= normal.array.slice(first * 3);
+  const n = new T.Vector3();
+  for (let i = first; i < position.count; i++) {
+    const j = (i - first) * 3;
+    const x = state.restFace[j], y = state.restFace[j + 1];
+    if (y >= 1.54) continue;
+    const t = Math.min(1, (1.54 - y) / 0.13);
+    const scale = 1 + (jaw / 100 - 1) * t * t * (3 - 2 * t);
+    const slope = (1 - jaw / 100) * 6 * t * (1 - t) / 0.13;
+    position.setX(i, x * scale);
+    n.fromArray(state.restNormals, j);
+    if (jaw !== 100) {
+      n.x /= scale;
+      n.y -= n.x * x * slope;
+      n.normalize();
+    }
+    normal.setXYZ(i, n.x, n.y, n.z);
+  }
+  position.needsUpdate = normal.needsUpdate = true;
 }

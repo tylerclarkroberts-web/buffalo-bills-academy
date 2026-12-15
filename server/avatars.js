@@ -48,8 +48,15 @@ export class Avatars {
     const file = this.file(p.id);
     if (kind === 'photo') {
       const buf = parsePng(png), tmp = `${file}.tmp`;
+      const prior = fs.existsSync(file) ? fs.readFileSync(file) : null;
       fs.writeFileSync(tmp, buf); fs.renameSync(tmp, file);
-      return this.save(p, skinTone, { kind, v: this.now() });
+      try { return this.save(p, skinTone, { kind, v: this.now() }); }
+      catch (error) {
+        // A failed player save must not publish the retake under the old URL.
+        if (prior) { fs.writeFileSync(tmp, prior); fs.renameSync(tmp, file); }
+        else fs.unlinkSync(file);
+        throw error;
+      }
     }
     if (kind !== 'gen') throw new GameError('Choose a photo avatar or a generated one.');
     const s = String(seed ?? '').slice(0, 40) || p.id;

@@ -185,12 +185,16 @@ async function play(width, height) {
       if (phone) await click(locker);
       else await page.keyboard.press('e');
       await mirror.locator('canvas[data-photo-span]').waitFor();
+      await mirror.getByLabel('Head width').press('PageDown');
+      await mirror.getByLabel('Jaw width').press('ArrowLeft');
       await click('.locker-tabs button:has-text("Gear")');
       await click('[aria-label="Hard hat #ab3931"]');
       await shot('tent-locker');
       await click('[data-test=locker-save]');
       await mirror.waitFor({ state: 'hidden' });
       await until(() => world.minerLooks.get(miner).outfit.helmet === '#ab3931', 'red helmet in camp');
+      assert.equal(world.minerLooks.get(miner).outfit.jaw, 99);
+      assert.ok(world.minerLooks.get(miner).outfit.headWidth < 100);
       await page.waitForTimeout(350);
       await shot('changed');
       if (phone) await click('[data-act=camp]');
@@ -198,6 +202,7 @@ async function play(width, height) {
       await page.waitForSelector('[data-act=locker]');
       await shot('camp-menu');
       await click('[data-act=locker]');
+      assert.equal(await mirror.getByLabel('Jaw width').inputValue(), '99');
       await click('.locker-tabs button:has-text("Gear")');
       assert.equal(await mirror.locator('[aria-label="Hard hat #ab3931"]').getAttribute('aria-pressed'), 'true');
       await click('[aria-label="Hard hat #32776a"]');

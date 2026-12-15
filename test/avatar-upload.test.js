@@ -116,6 +116,26 @@ test('other miners and a seated poker table receive the current tone', async (t)
   assert.deepEqual(tick.others.find(miner => miner.id === id).avatar, skin.avatar);
 });
 
+test('a failed profile save never publishes a first photo or replaces the old cutout', async t => {
+  const { service, id } = await fixture(t);
+  const player = service.store.players[id], { body, png } = renderedHead();
+  const save = service.store.savePlayers;
+  const fail = () => { throw new Error('player file write failed'); };
+  service.store.savePlayers = fail;
+  assert.throws(() => service.avatars.setAvatar(player, body), /write failed/);
+  assert.equal(service.avatars.read(id), null);
+  service.store.savePlayers = save;
+  const original = service.avatars.setAvatar(player, body);
+  const replacement = PNG.sync.write({ width: 32, height: 32, data: Buffer.alloc(32 * 32 * 4, 255) });
+  service.store.savePlayers = fail;
+  assert.throws(() => service.avatars.setAvatar(player, {
+    kind: 'photo', png: 'data:image/png;base64,' + replacement.toString('base64'),
+  }), /write failed/);
+  assert.deepEqual(service.avatars.read(id), png);
+  assert.deepEqual(service.avatars.info(player), original);
+  service.store.savePlayers = save;
+});
+
 test('a failed skin tone save keeps the prior preference on the live player', async (t) => {
   const { service, id } = await fixture(t);
   const player = service.store.players[id], tone = SKIN_TONES[3];
