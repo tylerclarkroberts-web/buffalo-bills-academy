@@ -514,7 +514,7 @@ test('a wildlife knockout releases the hunt during the warning or the live conte
   }
 });
 
-test('a carried partner cannot hunt or secure a pack remotely, and recovers at camp', () => {
+test('a carried partner cannot hunt or secure a pack remotely, and needs the medic after depositing at camp', () => {
   const { p, at, act, bug, step, deposits } = fixture();
   at(p);
   p.partner.hp = 0;
@@ -526,7 +526,7 @@ test('a carried partner cannot hunt or secure a pack remotely, and recovers at c
   assert.equal(deposits.length, 0);
   p.z = -67;
   step();
-  assert.equal(p.partner.hp, p.partner.maxHp);
+  assert.equal(p.partner.hp, 0);
   assert.equal(deposits.length, 1);
 });
 test('camp upgrades need banked discoveries, supplies, five regions, three apex species and six timecards', () => {

@@ -14,6 +14,7 @@ import {
   powers,
   materials,
   acidCart,
+  medic,
   upgrades,
   missing,
   furniture,
@@ -393,7 +394,8 @@ function matchPartner(w, partner) {
 }
 
 export class World {
-  constructor(doc, now, bank, sift, ship, shop) {
+  constructor(doc, now, bank, sift, ship, shop, payMedic) {
+    this.payMedic = payMedic;
     this.shop = shop;
     this.ship = ship;
     this.sift = sift;
@@ -878,6 +880,15 @@ export class World {
       h = this.profile(p),
       timers = p.timers;
     const note = (text) => say(p, text, t);
+    if (m.act === 'medic') {
+      if (!p.safe || !inCamp(p) || p.duel || p.drill || p.hunt || p.target || !p.hp) return;
+      if (p.hp === 100 && b.hp === b.maxHp) return note('Clean bill of health. No charge ♡');
+      if (!this.payMedic?.(p.id)) return note('Treatment costs $' + medic.fee + '.');
+      p.hp = 100;
+      b.hp = b.maxHp;
+      this.dirty = true;
+      return note('Nurse Hikari · All patched up ♡');
+    }
     if (m.act === 'lamp') {
       switchLamp(p, t, note);
       return;
@@ -1280,8 +1291,6 @@ export class World {
         if (filed && h.lastTrip?.at === t) h.lastTrip.filed = filed;
         say(p, filed ? receipt + ' · ' + (filed === 1 ? 'Survey filed' : filed + ' surveys filed') : receipt, t);
         p.lure = null;
-        p.hp = 100;
-        b.hp = b.maxHp;
         p.safe = true;
         p.target = null;
         this.dirty = true;

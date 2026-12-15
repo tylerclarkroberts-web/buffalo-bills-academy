@@ -1,14 +1,15 @@
 import React from 'react';
 import { distance } from '../../../server/valley/land.js';
-import { species } from '../../../server/valley/catalog.js';
+import { medic, species } from '../../../server/valley/catalog.js';
 import { canUseDye, dyes } from '../../../server/valley/expedition.js';
 
 const shared = [
+  medic,
   { x: -12, z: 11, place: 'stove' },
   { x: 12, z: 11, place: 'desk' },
   { x: 12, z: 9.13, place: 'station' },
 ];
-const services = { stove: 'Cookfire', desk: 'Research desk', station: 'Weather station', tent: 'Tent', pen: 'Exhibit' };
+const services = { medic: 'Medic tent · Nurse Hikari', stove: 'Cookfire', desk: 'Research desk', station: 'Weather station', tent: 'Tent', pen: 'Exhibit' };
 export function nearbyService(s, me) {
   if (!s.safe || me.duel) return;
   const options = [...shared];

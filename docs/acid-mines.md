@@ -78,6 +78,8 @@ The eight camp sites surround the time machine. The server reserves a free site 
 
 Each live specimen keeps its field ID, measurements, markings, temperament, discoverer and capture details through the Barn deposit. Inspection records the longest sighting per species separately from the longest deposited catch. Visitors can inspect physical traits at an exhibit. Capture history stays private. Existing catches without measurements remain eligible for display. One in 512 rolls is a giant and one in four giants is colossal. Size and markings have no effect on combat stats or jar cost.
 
+Crossing the camp ring banks the haul and clears poison. Injuries last until treatment or the end of the trip. Nurse Hikari’s medic tent (also in Camp) restores the miner and active partner, including a downed partner, for $10 total. A healthy pair pays nothing.
+
 Signal practice records ranks by the Barn partner’s birth timestamp. Camp tiers I through III unlock faster recall, three extra seconds per scan and a four-second reduction in scan cooldown. A restart cancels an unfinished drill. At tier II a miner can pack one dressing for one resin and one fiber. Use it on land between hunts for 25 HP. Tier III restores 40 HP and cures poison. Tier IV also restores up to 25 HP to a conscious partner.
 
 The first expedition has one trace per region. Read the first three and recover the Inspector’s emergency signal to answer on the camp radio. The journal shows the notes even with audio disabled. An answer and all eight traces unlock Ghost canvas. Trace, dive, training and sighting records are optional fields in version 5 saves.
