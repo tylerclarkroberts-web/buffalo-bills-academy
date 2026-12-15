@@ -455,6 +455,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // v179: the poker leaderboard (hands won, money won) and the Roly Polyex moments. Reading is open like /leaderboard.
   api.get('/poker/board', wrap((req) => pokerBoard.board(req.player?.id || null)));
   api.post('/poker/watch/ack', needPlayer, wrap((req) => { pokerBoard.ack(req.player.id, Number(req.body?.id) || 0); return { watch: pokerBoard.viewFor(req.player.id) }; }));
+  let elhalo = null;
   api.get('/leaderboard', wrap(async (req) => {
     const sort = req.query.sort ?? 'wealth';
     const direction = req.query.direction ?? 'desc';
@@ -488,7 +489,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       const { xp: _xp, ...bug } = row.bug;
       return { id: row.id, name: row.name, picture: row.picture, avatar: avatars.info(row.player), bug };
     });
-    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction, bugTrainers };
+    const elHalo = elhalo ? elhalo.leaderboard(
+      Object.values(service.store.players)
+        .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true))
+        .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p) })),
+    ) : [];
+    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction, bugTrainers, elHalo };
   }));
 
   // ----- bug battles on the leaderboard (server/battles.js) -----
@@ -631,7 +637,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/pvp/jar', needPlayer, wrap((req) => pvp.jar(accounts.ensure(req.player), req.body || {}))); // a jar thrown at the wild bug you are fighting
   api.post('/mines/pvp/forfeit', needPlayer, wrap((req) => { const b = pvp.forfeit(req.player.id); return b ? { battle: pvp.battleView(b, req.player.id) } : { battle: null }; }));
   // EL HALO (Hall of Doors): the shared horde match (free to play; daily wave cash + partner bug XP + saved look).
-  const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, now: service.now, testHooks: barnTest, store: service.store, accounts: service.accounts, barn });
+  elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, now: service.now, testHooks: barnTest, store: service.store, accounts: service.accounts, barn });
   elhalo.mount(api, needPlayer);
   pvp.exempt = (pid) => elhalo.current.has(pid); // in the El Halo room the mine heartbeat is held on purpose: not idle
   bichos.mount(api, needPlayer, wrap);

@@ -295,17 +295,27 @@ export function createAudio() {
     },
     shieldDown() {
       const t = ctx.currentTime;
-      if (fclip(sfx, 'shieldDown', t, 0.85)) return;
-      for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.14, 0.09, 880, { type: 'square', v: 0.16 });
-      nz(sfx, t, 0.32, { type: 'bandpass', f: 2400, f2: 320, q: 1.4, v: 0.38 });
-      tone(sfx, t, 0.3, 620, { f2: 140, type: 'sawtooth', v: 0.18 });
+      fclip(sfx, 'shieldDown', t, 0.9);
+      // Distinct Halo-style electric shield pop crack + descending alert triad
+      nz(sfx, t, 0.22, { type: 'bandpass', f: 2800, f2: 460, q: 1.5, v: 0.32 });
+      [1120, 740, 440].forEach((hz, k) => tone(sfx, t + k * 0.065, 0.09, hz, { type: k === 0 ? 'sawtooth' : 'triangle', v: 0.18 }));
     },
     blockHit() {
       const t = ctx.currentTime;
       tone(sfx, t, 0.09, 2400, { f2: 3400, type: 'sine', v: 0.12 });
       tone(sfx, t + 0.015, 0.07, 1750, { f2: 2600, type: 'triangle', v: 0.09 });
     },
-    alarm() { tone(sfx, ctx.currentTime, 0.08, 1100, { type: 'square', v: 0.07 }); },
+    alarm() {
+      const t = ctx.currentTime;
+      tone(sfx, t, 0.065, 1360, { type: 'square', v: 0.14 });
+      tone(sfx, t + 0.075, 0.065, 1080, { type: 'triangle', v: 0.17 });
+    },
+    camo() {
+      const t = ctx.currentTime;
+      nz(sfx, t, 0.45, { type: 'bandpass', f: 650, f2: 2600, q: 1.8, v: 0.24 });
+      tone(sfx, t, 0.38, 480, { f2: 960, type: 'sine', v: 0.18, a: 0.04 });
+      tone(sfx, t + 0.08, 0.32, 720, { f2: 1440, type: 'triangle', v: 0.12, a: 0.04 });
+    },
     recharge() {
       const t = ctx.currentTime;
       if (fclip(sfx, 'shieldRecharge', t, 0.75)) return;

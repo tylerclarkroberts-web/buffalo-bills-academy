@@ -118,6 +118,7 @@ export const CAVE = {
   southMouth: { x: 28.6, z: 17.8 },
   mid: { x: 34.4, z: 1.5 },
 };
+export const CAMO_SPOT = { x: CAVE.mid.x, z: CAVE.mid.z };
 export const RIDGE_PASS = { x0: -36, x1: -25.4, z0: -18, z1: 18, lift: 3.3 };
 
 function ridgeLift(x, z) {
@@ -163,18 +164,18 @@ function creekCut(x, z, h) {
 // ---- buildings. Openings: side n|s|e|w, u = metres from the low corner along that side, w = width.
 export const BUILDINGS = [
   { id: 'mision', name: 'LA MISIÓN', en: 'THE MISSION', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
-    openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 5, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.3 }],
+    openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 5, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.8, door: true }],
     buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // La Michoacana: a pink-and-white paletería. The storefront (two wide windows either side of the door) faces the creek.
   { id: 'michoacana', name: 'LA MICHOACANA', en: 'THE MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
-    openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 10.5, w: 1.3 }],
+    openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.0, w: 1.3 }, { side: 'n', u: 9.4, w: 1.8, door: true }, { side: 's', u: 10.5, w: 1.3 }],
     buy: { kind: 'ammo', x: 12, z: -1.2, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // Two storeys: `floor` is the upstairs floor, reached by a stair inside; the balcony door (up, sill 0) opens over the porch.
   // An opening marked `up` is cut into the upper storey; one at the same u and w as a ground opening stacks above it.
   { id: 'mansion', name: 'LA MANSIÓN', en: 'THE MANSION', x0: -21, x1: -8, z0: 22, z1: 34, h: 6.0, floor: 3.0, wall: 0.45, open: true,
-    openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.0, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 },
+    openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.0, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 'n', u: 10.5, w: 1.8, door: true }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 },
       { side: 'e', u: 6, w: 2, up: true, sill: 0, top: 2.4 }, { side: 'e', u: 2.4, w: 1.3, up: true }, { side: 'e', u: 9.0, w: 1.3, up: true },
-      { side: 'n', u: 2.5, w: 1.3, up: true }, { side: 'n', u: 6.5, w: 1.3, up: true }, { side: 'n', u: 10.5, w: 1.3, up: true },
+      { side: 'n', u: 2.5, w: 1.3, up: true }, { side: 'n', u: 6.5, w: 1.3, up: true }, { side: 'n', u: 10.5, w: 1.8, up: true },
       { side: 's', u: 2.5, w: 1.3, up: true }, { side: 's', u: 6.5, w: 1.3, up: true }, { side: 's', u: 10.5, w: 1.3, up: true },
       { side: 'w', u: 3, w: 1.3, up: true }, { side: 'w', u: 9, w: 1.3, up: true }],
     buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', en: 'PIÑATAS', cost: 750 } },
@@ -415,7 +416,7 @@ function buildStatic() {
     ...openings.filter((o) => o.door).map((o) => o.out),
     ...doors.map((d) => d.out),
     { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -8.7, z: -28.8 },
-    CAVE.northMouth, CAVE.southMouth,
+    CAVE.northMouth, CAVE.southMouth, CAMO_SPOT,
   ];
   const nearPad = (x, z, m) => PADS.some((p) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m);
   const road = TRUCK_PATH.slice(1).map(([x, z], i) => [{ x: TRUCK_PATH[i][0], z: TRUCK_PATH[i][1] }, { x, z }]);
@@ -506,6 +507,12 @@ export const STATIONS = [
 // La Armería: a gun rack on the mansion's south wall. Guns left lying around get hung here when a round ends.
 export const LOCKER = { b: 'mansion', z: 22.75, y: padOf(BUILDINGS[2]).y, slots: [-19.6, -18.9, -18.2, -17.5, -16.8, -16.1], reach: 2.4 };
 export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
+export function onBuildingRoof(x, z, y) {
+  const b = buildingAt(x, z);
+  if (!b) return null;
+  const py = padOf(b)?.y ?? 0;
+  return y >= py + b.h - 0.35 ? b : null;
+}
 // where something set down at (x, z) stands: the top of whatever is there, except that in a building it is the ground
 // floor (the roof is solid now, and nothing put indoors should end up on it)
 export const floorAt = (x, z) => groundAt(x, z, buildingAt(x, z) ? terrain(x, z) + 1 : 50);

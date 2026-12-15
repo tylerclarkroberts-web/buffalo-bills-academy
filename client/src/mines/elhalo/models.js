@@ -502,9 +502,12 @@ export function makeViewModels({ display = false } = {}) {
       B(0.06, 0.145, 0.075, 0, -0.115, 0.085, [0.24, 0.13, 0.35], 0.28),
       B(0.068, 0.02, 0.082, 0, -0.175, 0.108, pink, 0.28),
     ],
-    rafaga: [ // RIFLE DE RÁFAGA: bone-white tactical bullpup with scoped rail
+    rafaga: [ // RIFLE DE RÁFAGA: bone-white tactical bullpup with prominent 2x optic on raised rail
       gunModel('rafaga', muzzle.rafaga, 1.16, 1.5, { Main: [0.9, 0.88, 0.8], MainLight: red, MainDark: iron }),
-      gunModel('scope', [0, 0.098, -0.2], 0.3, 1, { Black: iron, DarkMetal: iron, Glass: teal }),
+      B(0.038, 0.026, 0.28, 0, 0.092, -0.18, dark),
+      gunModel('scope', [0, 0.122, -0.18], 0.48, 1.48, { Black: iron, DarkMetal: iron, Glass: teal }),
+      ring(0.036, 0.007, 0, 0.126, -0.41, teal),
+      ring(0.031, 0.006, 0, 0.126, 0.05, steel),
     ],
     escopeta: [ // ESCOPETA: heavy tactical pump gun with ventilated top shroud & fiber sight
       gunModel('escopeta', muzzle.escopeta, 1.22, 2, { LightMetal: dark, Metal: dark, DarkMetal: iron }),
@@ -836,27 +839,96 @@ export function makePinata(color) { // the grenade: a little star piñata with p
 }
 
 export function makePickup(kind, w) {
-  if (kind === 'ammo') return new THREE.Mesh(mergeGeometries([B(0.5, 0.3, 0.32, 0, 0.15, 0, [0.1, 0.55, 0.55]), B(0.52, 0.06, 0.34, 0, 0.27, 0, [1, 0.8, 0.2]), B(0.12, 0.04, 0.34, 0, 0.31, 0, [0.95, 0.95, 0.95])]), mat());
-  if (kind === 'health') return new THREE.Mesh(mergeGeometries([ // an agua fresca jug
-    painted(new THREE.CylinderGeometry(0.2, 0.24, 0.44, 8).translate(0, 0.22, 0), [0.95, 0.45, 0.6]),
-    painted(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8).translate(0, 0.46, 0), [0.4, 0.85, 0.35]),
-    B(0.06, 0.06, 0.08, 0, 0.3, -0.26, [0.9, 0.9, 0.9])]), mat());
-  if (kind === 'sticky') return makeSticky();
-  if (kind === 'chaleco') return new THREE.Mesh(mergeGeometries([ // a vest: chest plate, shoulders, a strap over it
-    B(0.42, 0.42, 0.15, 0, 0.3, 0, SERAPE[0]),
-    B(0.28, 0.24, 0.04, 0, 0.32, -0.09, SERAPE[2]),
-    B(0.15, 0.13, 0.19, -0.25, 0.45, 0, SERAPE[1]),
-    B(0.15, 0.13, 0.19, 0.25, 0.45, 0, SERAPE[1]),
-    B(0.06, 0.5, 0.03, 0.13, 0.3, 0.09, SERAPE[3]),
-    painted(new THREE.BoxGeometry(0.07, 0.56, 0.03).rotateZ(0.4).translate(-0.14, 0.3, 0.1), SERAPE[6]),
-    B(0.08, 0.06, 0.04, 0.06, 0.29, 0.11, [1, 0.85, 0.3])]), mat());
+  const glowRing = (hex) => {
+    const r = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.44, 22).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.46, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    r.position.y = 0.02;
+    return r;
+  };
+  if (kind === 'ammo') {
+    const g = new THREE.Group();
+    const mCase = new THREE.Mesh(mergeGeometries([
+      B(0.52, 0.24, 0.32, 0, 0.14, 0, [0.16, 0.42, 0.36]),
+      B(0.54, 0.07, 0.34, 0, 0.28, 0, [0.22, 0.56, 0.5]),
+      B(0.54, 0.025, 0.34, 0, 0.23, 0, [1, 0.78, 0.18]),
+      B(0.08, 0.06, 0.35, -0.18, 0.24, 0, [0.75, 0.78, 0.82]),
+      B(0.08, 0.06, 0.35, 0.18, 0.24, 0, [0.75, 0.78, 0.82]),
+      B(0.18, 0.04, 0.06, 0, 0.34, 0, [0.25, 0.28, 0.32]),
+      ...[-0.12, -0.04, 0.04, 0.12].map((x) => painted(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8).translate(x, 0.33, 0.11), [0.96, 0.76, 0.24])),
+    ]), mat());
+    g.add(mCase, glowRing(0xffc83a));
+    return g;
+  }
+  if (kind === 'health') {
+    const g = new THREE.Group();
+    const pack = new THREE.Mesh(mergeGeometries([
+      B(0.46, 0.18, 0.34, 0, 0.12, 0, [0.96, 0.96, 0.98]),
+      B(0.48, 0.04, 0.36, 0, 0.05, 0, [0.85, 0.22, 0.3]),
+      B(0.24, 0.035, 0.075, 0, 0.22, 0, [0.95, 0.15, 0.24]),
+      B(0.075, 0.035, 0.24, 0, 0.22, 0, [0.95, 0.15, 0.24]),
+      B(0.14, 0.04, 0.03, 0, 0.12, -0.18, [0.95, 0.15, 0.24]),
+      B(0.04, 0.12, 0.03, 0, 0.12, -0.18, [0.95, 0.15, 0.24]),
+      B(0.14, 0.04, 0.03, 0, 0.12, 0.18, [0.95, 0.15, 0.24]),
+      B(0.04, 0.12, 0.03, 0, 0.12, 0.18, [0.95, 0.15, 0.24]),
+      painted(new THREE.CylinderGeometry(0.065, 0.075, 0.2, 8).translate(-0.18, 0.26, -0.06), [0.35, 0.92, 0.45]),
+      B(0.12, 0.035, 0.06, 0.08, 0.225, 0, [0.22, 0.24, 0.28]),
+    ]), mat());
+    g.add(pack, glowRing(0xff4d6d));
+    return g;
+  }
+  if (kind === 'sticky') {
+    const g = new THREE.Group();
+    const n = makeSticky(); n.position.y = 0.18; n.scale.setScalar(1.22);
+    g.add(n, glowRing(0x4df6ff));
+    return g;
+  }
+  if (kind === 'chaleco') {
+    const g = new THREE.Group();
+    const vest = new THREE.Mesh(mergeGeometries([
+      B(0.44, 0.42, 0.18, 0, 0.28, 0, [0.12, 0.62, 0.72]),
+      B(0.32, 0.26, 0.05, 0, 0.31, -0.1, [0.2, 0.85, 0.92]),
+      B(0.32, 0.26, 0.05, 0, 0.31, 0.1, [0.2, 0.85, 0.92]),
+      B(0.15, 0.13, 0.22, -0.25, 0.44, 0, [0.1, 0.45, 0.56]),
+      B(0.15, 0.13, 0.22, 0.25, 0.44, 0, [0.1, 0.45, 0.56]),
+      B(0.46, 0.07, 0.22, 0, 0.12, 0, [0.16, 0.2, 0.26]),
+      B(0.1, 0.09, 0.05, 0, 0.33, -0.13, [1, 0.85, 0.3]),
+      B(0.1, 0.09, 0.05, 0, 0.33, 0.13, [1, 0.85, 0.3]),
+    ]), mat());
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), glowMat(0x6effff));
+    core.position.set(0, 0.33, 0);
+    g.add(vest, core, glowRing(0x4dc8ff));
+    return g;
+  }
+  if (kind === 'camo') {
+    const g = new THREE.Group();
+    const shell = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.26, 0),
+      new THREE.MeshBasicMaterial({ color: 0x7ef9ff, transparent: true, opacity: 0.42, wireframe: false, fog: false }),
+    );
+    shell.scale.set(0.95, 1.35, 0.95);
+    shell.position.y = 0.36;
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), glowMat(0xd4ffff));
+    core.position.y = 0.36;
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.3, 0.022, 6, 20).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x9fffff, transparent: true, opacity: 0.72, fog: false }),
+    );
+    halo.position.y = 0.36;
+    g.add(shell, core, halo, glowRing(0x7ef9ff));
+    return g;
+  }
   if (kind === 'weapon') { // a gun somebody dropped: the same model the truck shows, lying on the dirt
     const o = makeWeaponDisplay(w || 'rifle'), g = o.children[0];
     o.userData.shared = true; // the geometry belongs to the truck's gun: never disposed under it
     if (g) { g.scale.setScalar(1); g.rotation.set(0, 0.55, Math.PI / 2); g.position.set(0, 0.06, 0); }
     return o;
   }
-  return makePinata([1, 0.4, 0.7]);
+  const g = new THREE.Group();
+  const fg = makePinata([1, 0.45, 0.72]); fg.position.y = 0.2; fg.scale.setScalar(1.24);
+  g.add(fg, glowRing(0xff9632));
+  return g;
 }
 
 // ---- the night things. Original designs; each has eyes that glow (unlit) so they read in the dark.

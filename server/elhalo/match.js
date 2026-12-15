@@ -4,7 +4,7 @@
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
-  buildingAt, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER,
+  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT,
   inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -41,6 +41,7 @@ export class Match {
     this.bufNext = null; this.bfPh = 'idle'; this.bfUntil = 0;
     this.chile = null; this.chileAt = null; this.chileWave = 0; this.caballosUntil = 0;
     this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = [];
+    this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
     this.lastWaveKiller = null;
     if (hard) { this.players.clear(); return; }
     for (const [id, p] of this.players) { if (!p.joined) this.players.delete(id); else this.freshStats(p); }
@@ -49,8 +50,9 @@ export class Match {
   baseShieldMax(p) { return L.SHIELD.max + (L.streakTier(p.streak)?.shieldBonus || 0); }
   syncShieldMax(p) { p.shMax = this.baseShieldMax(p) * (p.power?.id === 'gigante' ? L.CHILE.giganteVitals : 1); }
   freshStats(p) {
-    Object.assign(p, { kills: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, ready: false, truckGot: -1, eloteAt: -Infinity, eloteWave: 0,
-      revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(p.id) || 0 });
+    Object.assign(p, { kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, ready: false, truckGot: -1, eloteAt: -Infinity, eloteWave: 0,
+      revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(p.id) || 0,
+      camoUntil: 0, camoReveal: 0, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] } });
     p.state = 'dead'; // a new match: back to the starting guns
     this.respawn(p);
   }
@@ -66,8 +68,9 @@ export class Match {
       let color = 0; while (used.has(color) && color < COLORS - 1) color++;
       p = { id, name: String(name).slice(0, 18), color, joined: false, online: true, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, state: 'dead', P: L.createPlayer(),
         w: 'rifle', slots: [...L.START_WEAPONS], wv: 0, moving: 0, firing: 0, lastIn: nowMs, tokens: 3, act: false, actWas: false, rev: 0, revOf: null, prompt: null,
-        hist: [], kills: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, eloteAt: -Infinity, eloteWave: 0, inputs: 0, inWin: 0, until: 0, offT: 0, corr: null, seq: 0,
+        hist: [], kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, eloteAt: -Infinity, eloteWave: 0, inputs: 0, inWin: 0, until: 0, offT: 0, corr: null, seq: 0,
         revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(id) || 0,
+        camoUntil: 0, camoReveal: 0, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] },
         ready: false, joinedAt: 0, seat: null, lungeMs: 0, airT: 0, groundY: 0, look: L.cleanLook(look ?? this.looks?.(id)), needles: null, truckGot: -1 };
       this.players.set(id, p);
       if (this.online().length > MATCH.maxPlayers) { this.players.delete(id); return { error: 'full' }; }
@@ -143,10 +146,11 @@ export class Match {
   countdown() {
     this.phase = 'break'; this.wave = 0; this.phaseUntil = this.t + MATCH.lobbyCountdown;
     this.nades = []; this.shots = [];
+    this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
     this.bufNext = this.t + BF.period;
     if (this.bfPh !== 'blow') this.bfPh = 'idle';
     for (const p of this.online()) {
-      p.ready = false;
+      p.ready = false; p.camoUntil = 0; p.camoReveal = 0;
       if (p.state !== 'alive') this.respawn(p);
       else {
         p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1;
@@ -252,8 +256,8 @@ export class Match {
     // high above the ground is fine on the way DOWN (stepping or jumping off a roof deck: no fall damage, no snapping
     // back); going up is capped by a jump from the last place you stood
     const high = p.power?.id === 'schnuttin';
-    if (y > Math.max(g + (high ? 9 : 2.6), p.groundY + (high ? 8 : 1.7))) return reject();
-    if (y - p.y > (high ? 4 : 1.5) + 2 * Math.min(dt, 0.5)) return reject(); // a jump tops out near 1.2 m: no hopping onto roofs
+    if (y > Math.max(g + (high ? 9 : 2.9), p.groundY + (high ? 8 : 2.45))) return reject();
+    if (y - p.y > (high ? 4 : 1.85) + 2.2 * Math.min(dt, 0.5)) return reject();
     // no walking through walls: check the path at shin, chest and head height, then sub-step the body
     if (dist > 0.05) {
       const d = { x: (x - p.x) / dist, y: 0, z: (z - p.z) / dist };
@@ -394,6 +398,7 @@ export class Match {
     o = this.aimOrigin(p, o, d);
     if (p.tokens < 1) return; p.tokens -= 1;
     const id = p.w, w = WEAPONS[id]; p.firing = 2;
+    this.revealCamo(p);
     if (!w || w.kind === 'melee') return;
     const slot = p.P.weapons[id];
     if (slot && !w.mounted) {
@@ -443,6 +448,7 @@ export class Match {
     const cp = Math.cos(p.pitch), f = { x: -Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: -Math.cos(p.yaw) * cp };
     o = this.aimOrigin(p, o, f);
     if (!L.throwGrenade(p.P, kind)) return;
+    this.revealCamo(p);
     const G = kind === 'sticky' ? L.STICKY : L.GRENADES;
     const n = { id: this.nextId++, kind, by: p.id, x: o.x + f.x * 0.6, y: o.y - 0.15 + f.y * 0.6, z: o.z + f.z * 0.6,
       vx: f.x * G.speed, vy: f.y * G.speed + G.lift, vz: f.z * G.speed, fuse: G.fuse, on: null, age: 0 };
@@ -451,6 +457,7 @@ export class Match {
   }
   melee(p) {
     if (!L.tryMelee(p.P, this.t)) return;
+    this.revealCamo(p);
     this.ev('ml', p.id);
     this.cone(p, L.MELEE.range, L.MELEE.damage, 'melee', true);
   }
@@ -477,6 +484,7 @@ export class Match {
   weaponMelee(p) {
     const w = WEAPONS[p.w];
     if (!L.tryMelee(p.P, this.t, 1 / w.rate)) return;
+    this.revealCamo(p);
     if (w.slam) {
       const f = fwdOf(p.yaw), c = { x: p.x + f.x * 1.6, y: p.y + 0.4, z: p.z + f.z * 1.6 };
       this.blast(c, w.radius, w.damage, p, 'slam', 'melee', 0, L.SHOVE.slam);
@@ -505,6 +513,10 @@ export class Match {
       if (by.power.id === 'gigante' && how === 'melee') dmg = Math.max(dmg, e.hp);
     }
     e.hp -= dmg; e.flash = 1;
+    if (by?.id && dmg > 0 && this.players.has(by.id)) {
+      if (!e.damagers) e.damagers = new Set();
+      e.damagers.add(by.id);
+    }
     if (stun) e.stunUntil = this.t + stun;
     // a hit spoils their aim: the shot you land while they are lining you up is worth taking
     if (e.aiming && this.rnd() < 0.7) { e.aiming = false; e.aimT = 0; e.burstLeft = 0; e.ncool = Math.max(e.ncool, 0.4); }
@@ -526,6 +538,7 @@ export class Match {
     if (this.phase === 'wave' && by?.id) this.lastWaveKiller = by.id;
     const pts = L.killPoints(e.type, how);
     if (by) { by.kills++; by.pts += pts; by.score += pts; if (head) by.heads++; if (how === 'melee') by.melee = (by.melee || 0) + 1; }
+    if (e.damagers) for (const aid of e.damagers) if (aid !== by?.id) { const helper = this.players.get(aid); if (helper) helper.assists = (helper.assists || 0) + 1; }
     this.ev('k', e.id, TYPE_IDX[e.type], r2(e.x), r2(this.lift(e)), r2(e.z), by ? by.id : null, how);
     const roll = this.rnd();
     const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
@@ -584,6 +597,8 @@ export class Match {
         if (p.ready) this.action(p, dt); else p.prompt = null;
       }
       if (online.some((p) => p.ready)) this.tickBufadora();
+      this.tickPowers(dt);
+      this.tickCamo(online.filter((p) => p.ready));
       this.projectiles(dt);
       this.flush(); return;
     }
@@ -598,6 +613,7 @@ export class Match {
       if (p.seat && this.jeep) Object.assign(p, this.seatPos(p.seat));
     }
     this.tickChile(dt);
+    this.tickCamo(online);
     this.tickPowers(dt);
     for (const p of online) this.action(p, dt);
     this.phases(dt);
@@ -612,18 +628,45 @@ export class Match {
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const k = this.pickups[i]; k.life -= dt;
       const who = online.find((p) => p.state === 'alive' && !p.seat && Math.hypot(p.x - k.x, p.z - k.z) < 1.4 && Math.abs(p.y - k.y) < 1.8);
-      let took = false;
+      let took = false, amt = 0;
       if (who) {
-        if (k.kind === 'ammo') { who.ammo++; for (const wid of Object.keys(who.P.weapons)) L.addAmmo(who.P, wid, L.ammoPack(wid)); took = true; }
-        else if (k.kind === 'health' && who.P.health < L.HEALTH.max) { L.heal(who.P, 40); took = true; }
-        else if (k.kind === 'chaleco') { const max = who.shMax || L.SHIELD.max; if (who.P.shield < max) { who.P.shield = Math.min(max, who.P.shield + L.ARMOR.amount); took = true; } }
-        else if (k.kind === 'frag' || k.kind === 'sticky') took = L.addGrenade(who.P, 1, k.kind, L.streakTier(who.streak)?.extraNade || 0) > 0;
-        else if (k.kind === 'weapon' && k.w && !k.rack) {
+        if (k.kind === 'ammo') {
+          const before = Object.values(who.P.weapons).reduce((a, s) => a + (s?.reserve || 0), 0);
+          who.ammo++;
+          for (const wid of Object.keys(who.P.weapons)) L.addAmmo(who.P, wid, L.ammoPack(wid));
+          const after = Object.values(who.P.weapons).reduce((a, s) => a + (s?.reserve || 0), 0);
+          amt = Math.max(0, after - before);
+          took = true;
+        } else if (k.kind === 'health' && who.P.health < (who.hpMax || L.HEALTH.max)) {
+          const before = who.P.health;
+          L.heal(who.P, 40, who.hpMax || L.HEALTH.max);
+          amt = Math.round(who.P.health - before);
+          took = amt > 0;
+        } else if (k.kind === 'chaleco') {
+          const max = who.shMax || L.SHIELD.max;
+          if (who.P.shield < max) {
+            const before = who.P.shield;
+            who.P.shield = Math.min(max, who.P.shield + L.ARMOR.amount);
+            amt = Math.round(who.P.shield - before);
+            took = amt > 0;
+          }
+        } else if (k.kind === 'frag' || k.kind === 'sticky') {
+          amt = L.addGrenade(who.P, 1, k.kind, L.streakTier(who.streak)?.extraNade || 0);
+          took = amt > 0;
+        } else if (k.kind === 'weapon' && k.w && !k.rack) {
           if (k.by === who.id && this.t - (k.at || 0) < 1.2) continue;
-          if (who.slots.includes(k.w) || who.slots.length < 2) took = this.takeWeapon(who, k.w, k.dropped ? { mag: k.mag, reserve: k.reserve } : null);
+          if (who.slots.includes(k.w) || who.slots.length < 2) {
+            const existing = who.P.weapons[k.w];
+            const before = existing ? existing.mag + existing.reserve : 0;
+            took = this.takeWeapon(who, k.w, k.dropped ? { mag: k.mag, reserve: k.reserve } : null);
+            if (took && existing) {
+              const nowS = who.P.weapons[k.w];
+              amt = Math.max(0, (nowS ? nowS.mag + nowS.reserve : before) - before);
+            }
+          }
         }
       }
-      if (took) this.ev('pk', k.id, who.id, k.kind, k.w);
+      if (took) this.ev('pk', k.id, who.id, k.kind, k.w || 0, amt);
       if (!took && k.life <= 0 && k.dropped && !k.rack) { this.rackGun(k); continue; }
       if (took || k.life <= 0) this.pickups.splice(i, 1);
     }
@@ -709,7 +752,13 @@ export class Match {
       const rewards = this.onWaveClear(this.wave, survivors, this.diff) || [];
       for (const r of rewards) {
         const sp = this.players.get(r.pid);
-        if (sp) sp.bestWave = Math.max(sp.bestWave || 0, r.bestWave || 0);
+        if (sp) {
+          sp.bestWave = Math.max(sp.bestWave || 0, r.bestWave || 0);
+          if (!sp.gains) sp.gains = { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] };
+          sp.gains.cash += Number(r.cash) || 0;
+          if (r.xp) { sp.gains.xp += Number(r.xp) || 0; if (r.bugName) sp.gains.bugName = r.bugName; if (r.leveledUp) sp.gains.leveledUp = true; }
+          if (r.unlocked && !sp.gains.unlocked.includes(r.unlocked)) sp.gains.unlocked.push(r.unlocked);
+        }
         this.ev('rw', r.pid, this.wave, r.cash || 0, r.xp || 0, r.bugName || '', r.leveledUp || 0, r.unlocked || '', r.already ? 1 : 0, r.diff || this.diff);
       }
     }
@@ -865,8 +914,12 @@ export class Match {
     if (idx < 0 || !wpk.w || !WEAPONS[wpk.w]) return false;
     const ammo = { mag: wpk.mag, reserve: wpk.reserve };
     if (p.slots.includes(wpk.w)) {
+      const slotBefore = p.P.weapons[wpk.w], before = slotBefore ? slotBefore.mag + slotBefore.reserve : 0;
       const took = this.takeWeapon(p, wpk.w, wpk.dropped ? ammo : null);
-      if (took) { this.pickups.splice(idx, 1); this.ev('pk', wpk.id, p.id, 'weapon', wpk.w); }
+      if (took) {
+        const slotAfter = p.P.weapons[wpk.w], amt = Math.max(0, (slotAfter ? slotAfter.mag + slotAfter.reserve : before) - before);
+        this.pickups.splice(idx, 1); this.ev('pk', wpk.id, p.id, 'weapon', wpk.w, amt);
+      }
       return took;
     }
     if (p.slots.length < 2) {
@@ -906,7 +959,7 @@ export class Match {
     const e = { id: this.nextId++, type, st, x: s.x + (this.rnd() - 0.5) * 2, z: s.z + (this.rnd() - 0.5) * 2, y: 0, yaw: 0,
       hp: Math.round(st.hp * sc.hp), maxHp: Math.round(st.hp * sc.hp), spd: st.speed * sc.speed * (0.92 + this.rnd() * 0.16), dmg: sc.damage,
       cool: 0.8 + this.rnd(), tcool: 1 + this.rnd() * 2, gcool: 0, tackle: 0, tdir: null, ncool: 1 + this.rnd(), bcool: 2, haste: 0, state: 'walk', act: 0,
-      target: null, retarget: 0, route: null, hist: [], chk: { x: 0, z: 0, t: 0 }, detour: null, los: false, losT: 0, flash: 0, strafe: this.rnd() < 0.5 ? 1 : -1, strafeT: 0, dead: false,
+      target: null, retarget: 0, route: null, hist: [], chk: { x: 0, z: 0, t: 0 }, detour: null, los: false, losT: 0, flash: 0, strafe: this.rnd() < 0.5 ? 1 : -1, strafeT: 0, dead: false, damagers: new Set(),
       side: this.rnd() < 0.5 ? 1 : -1, hold: false, aiming: false, aimT: 0, burstLeft: 0, burstT: 0, repos: null, reposT: 2 + this.rnd() * 3, reposLeft: 0,
       stunUntil: 0, jit: 0, jx: 0, jz: 0, wolf: false, shiftT: st.shift ? st.shift.every * this.rnd() : 0, wailT: st.wail ? 3 + this.rnd() * 3 : 0, blinkT: st.blink ? st.blink.every : 0,
       climb: null, swoop: 0, rise: 0, fortRoute: null, leapS: null, lcool: st.leap ? 1.5 + this.rnd() * 2 : 0, grabT: 0, recover: 0 };
@@ -938,10 +991,10 @@ export class Match {
       e.aimT -= dt; e.burstT -= dt; e.reposT -= dt;   // the tell, the burst and the search for cover
       if (e.act > 0) e.act -= dt;
       e.retarget -= dt;
-      if (e.retarget <= 0 || !e.target || e.target.state !== 'alive' || !e.target.online || !e.target.joined || e.target.power?.id === 'invis') {
+      if (e.retarget <= 0 || !e.target || e.target.state !== 'alive' || !e.target.online || !e.target.joined || this.isHidden(e.target)) {
         e.retarget = 1; e.target = null; let bd = Infinity;
         for (const p of ps) {
-          if (p.power?.id === 'invis') continue; // they don't see you or go for you
+          if (this.isHidden(p)) continue; // cloaked & not shooting: the horde does not know where you are
           const d = Math.hypot(p.x - e.x, p.z - e.z) + (e.route && buildingAt(p.x, p.z)?.id === e.route.bid ? -6 : 0); if (d < bd) { bd = d; e.target = p; }
         }
       }
@@ -959,6 +1012,8 @@ export class Match {
       if (st.fly) { this.flyer(e, tg, spd, dt); continue; }
       if (st.etereo) { this.etereo(e, tg, spd, dt, ps); continue; }
       if (st.role === 'ranged') { this.aiRanged(e, tg, spd, dt); continue; }
+      const roofB = onBuildingRoof(tg.x, tg.z, tg.y);
+      if (roofB && st.proj) { this.aiRoofRanged(e, tg, spd, dt); continue; }
       const eStair = onFortStair(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y);
       const goal = this.goalFor(e, tg, dt);
       let dx = goal.x - e.x, dz = goal.z - e.z; const gd = Math.hypot(dx, dz) || 1; dx /= gd; dz /= gd;
@@ -1074,7 +1129,9 @@ export class Match {
     const pr = this.projOf(e);
     const dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
     this.updateLos(e, tg, dt);
-    const needRoute = buildingAt(e.x, e.z) !== buildingAt(tg.x, tg.z)
+    const eb = buildingAt(e.x, e.z), tb = onBuildingRoof(tg.x, tg.z, tg.y) ? null : buildingAt(tg.x, tg.z);
+    if (onBuildingRoof(tg.x, tg.z, tg.y)) { this.aiRoofRanged(e, tg, spd, dt, true); return; }
+    const needRoute = eb !== tb
       || !!fortAt(e.x, e.z, e.y)
       || !!onFortStair(e.x, e.z, e.y)
       || !!onTowerStair(e.x, e.z, e.y)
@@ -1126,6 +1183,67 @@ export class Match {
     this.blessFoes(e);
     this.fireProjectile(e, tg, pr, !e.hold && e.los && d < pr.range);
     this.stepEnemy(e, vx, vz, spd, dt, tg);
+  }
+  // When a target stands on a building roof, ranged-capable foes stay outdoors (or exit via doors) at an open
+  // sightline and keep firing up instead of crowding beneath the building ceiling.
+  aiRoofRanged(e, tg, spd, dt, bless = false) {
+    const pr = this.projOf(e);
+    const dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
+    this.updateLos(e, tg, dt);
+    const eb = buildingAt(e.x, e.z);
+    const moved = e.repos && Math.hypot((e.repos.tx ?? tg.x) - tg.x, (e.repos.tz ?? tg.z) - tg.z) > 5;
+    if (!e.repos || moved || (!e.los && e.reposT <= 0 && Math.hypot(e.repos.x - e.x, e.repos.z - e.z) < 1.5)) {
+      e.repos = this.pickRoofVantage(e, tg, pr) || e.repos;
+      e.reposT = e.repos ? 6 : 0.8;
+    }
+    let vx = 0, vz = 0;
+    if (eb || fortAt(e.x, e.z, e.y) || onFortStair(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y)) {
+      const dest = e.repos || { x: 0, z: 0 };
+      const g = this.goalFor(e, { x: dest.x, y: groundAt(dest.x, dest.z, 50), z: dest.z }, dt);
+      vx = g.x - e.x; vz = g.z - e.z;
+    } else if (!e.los || d > pr.range * 0.92) {
+      if (e.repos) {
+        const g = this.around(e, e.repos, null);
+        vx = g.x - e.x; vz = g.z - e.z;
+        if (Math.hypot(e.repos.x - e.x, e.repos.z - e.z) < 1.0) e.repos = null;
+      } else {
+        vx = -dx / d; vz = -dz / d; // step away from the wall so roof angle opens up
+      }
+    } else if (d < Math.max(8, pr.keep * 0.8)) {
+      vx = -dx / d; vz = -dz / d;
+    } else {
+      if (e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = 1.2 + this.rnd() * 1.4; }
+      vx = -dz / d * e.strafe; vz = dx / d * e.strafe;
+    }
+    e.yaw = Math.atan2(-dx, -dz);
+    if (bless) this.blessFoes(e);
+    this.fireProjectile(e, tg, pr, !e.hold && e.los && d < pr.range);
+    this.stepEnemy(e, vx, vz, spd, dt, tg);
+  }
+  pickRoofVantage(e, tg, pr) {
+    const rb = buildingAt(tg.x, tg.z);
+    const maxR = Math.max(10, (pr.range || 24) - 1.5);
+    const baseR = Math.min(maxR, Math.max(11, (pr.keep || 10) + 3));
+    let best = null, score = -Infinity;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      for (const rr of [baseR, Math.min(maxR, baseR + 5), Math.max(8.5, baseR - 3)]) {
+        const x = tg.x + Math.cos(a) * rr, z = tg.z + Math.sin(a) * rr;
+        if (!inCanyon(x, z, 1.0) || buildingAt(x, z) || fortAt(x, z)) continue;
+        if (rb && x > rb.x0 - 3 && x < rb.x1 + 3 && z > rb.z0 - 3 && z < rb.z1 + 3) continue;
+        const gy = groundAt(x, z, 50);
+        if (!outdoorClear(x, z, gy, e.st.radius, Math.min(e.st.height, 2.2))) continue;
+        const o = { x, y: gy + e.st.height * 0.85, z };
+        const to = { x: tg.x - o.x, y: tg.y + 1.2 - o.y, z: tg.z - o.z };
+        const l = Math.hypot(to.x, to.y, to.z) || 1;
+        if (l > maxR) continue;
+        const clear = wallDist(o, { x: to.x / l, y: to.y / l, z: to.z / l }, l) >= l - 0.5;
+        if (!clear) continue;
+        const sc = 5 - Math.hypot(x - e.x, z - e.z) / 8;
+        if (sc > score) { score = sc; best = { x, z, tx: tg.x, tz: tg.z }; }
+      }
+    }
+    return best;
   }
   // Open flanking vantage with clear LOS onto the player (never inside solids, buildings, or under forts).
   pickCover(e, tg, pr) {
@@ -1659,8 +1777,14 @@ export class Match {
       }
       const atEloteLobby = Math.hypot(ELOTE.x - p.x, ELOTE.z - p.z) < ELOTE.range && Math.abs(p.y - terrain(ELOTE.x, ELOTE.z)) < 1.6;
       if (atEloteLobby) {
-        if (edge) { L.heal(p.P, L.HEALTH.max); L.refillWeapon(p.P, p.w); const s = p.P.weapons[p.w]; this.ev('el', p.id, 1, p.w, s ? s.mag : 0, s ? s.reserve : 0); }
-        p.prompt = { k: 'elote', label: 'ELOTE Y BALAS', ready: true };
+        if (edge) {
+          const hp0 = p.P.health;
+          L.heal(p.P, L.HEALTH.max); L.refillWeapon(p.P, p.w);
+          const gotN = L.addGrenade(p.P, MATCH.elote.grenades || 2, 'frag', 0);
+          const s = p.P.weapons[p.w];
+          this.ev('el', p.id, 1, p.w, s ? s.mag : 0, s ? s.reserve : 0, gotN, Math.round(p.P.health - hp0));
+        }
+        p.prompt = { k: 'elote', label: 'ELOTE Y BALAS +2 PIÑATAS', ready: true };
       }
       p.actWas = p.act; return;
     }
@@ -1706,15 +1830,18 @@ export class Match {
       p.actWas = p.act; return;
     }
     if (atElote) {
-      const used = p.eloteWave === this.wave, full = p.P.health >= L.HEALTH.max;
+      const used = p.eloteWave === this.wave, hpMax = p.hpMax || L.HEALTH.max, full = p.P.health >= hpMax;
       if (edge && !used) {
-        if (!full) L.heal(p.P, MATCH.elote.heal);
+        const hp0 = p.P.health;
+        if (!full) L.heal(p.P, MATCH.elote.heal, hpMax);
         L.refillWeapon(p.P, p.w);
+        const extraNade = L.streakTier(p.streak)?.extraNade || 0;
+        const gotN = L.addGrenade(p.P, MATCH.elote.grenades || 2, 'frag', extraNade);
         const s = p.P.weapons[p.w];
         p.eloteWave = this.wave; p.eloteAt = this.t;
-        this.ev('el', p.id, 1, p.w, s ? s.mag : 0, s ? s.reserve : 0);
+        this.ev('el', p.id, 1, p.w, s ? s.mag : 0, s ? s.reserve : 0, gotN, Math.round(p.P.health - hp0));
       }
-      p.prompt = { k: 'elote', label: used ? 'Ya comiste este round' : 'ELOTE Y BALAS', ready: !used };
+      p.prompt = { k: 'elote', label: used ? 'Ya comiste este round' : 'ELOTE Y BALAS +2 PIÑATAS', ready: !used };
       p.actWas = p.act; return;
     }
     if (stn) {
@@ -1980,8 +2107,31 @@ export class Match {
     }
     this.ev('pw0', p.id, id);
   }
+  revealCamo(p) {
+    if (!p) return;
+    if ((p.camoUntil || 0) > this.t || p.power?.id === 'invis') p.camoReveal = this.t + L.CAVE_CAMO.reveal;
+  }
+  isHidden(p) {
+    return !!p && ((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t >= (p.camoReveal || 0);
+  }
+  tickCamo(ps = this.alive()) {
+    if (!this.camo) return;
+    if (!this.camo.up && this.t >= this.camo.at) {
+      this.camo.up = true;
+      this.ev('camoUp', r2(this.camo.x), r2(this.camo.y), r2(this.camo.z));
+    }
+    if (!this.camo.up) return;
+    const who = ps.find((p) => p.state === 'alive' && !p.seat && Math.hypot(p.x - this.camo.x, p.z - this.camo.z) <= L.CAVE_CAMO.radius && Math.abs(p.y - this.camo.y) < 1.8);
+    if (!who) return;
+    this.camo.up = false;
+    this.camo.at = this.t + L.CAVE_CAMO.respawn;
+    who.camoUntil = this.t + L.CAVE_CAMO.duration;
+    who.camoReveal = 0;
+    this.ev('pk', 0, who.id, 'camo', 0, L.CAVE_CAMO.duration);
+  }
   tickPowers(dt) {
     for (const p of this.players.values()) {
+      if (p.camoUntil && (this.t >= p.camoUntil || p.state !== 'alive')) { p.camoUntil = 0; p.camoReveal = 0; }
       if (!p.power) continue;
       if (this.t >= p.power.until || p.state !== 'alive') { this.clearPower(p); continue; }
       if (p.power.id === 'gigante') { // if they somehow ended up indoors or wedged, pop them back into the open
@@ -2057,7 +2207,7 @@ export class Match {
     this.phase = 'over';
     this.phaseUntil = this.t + MATCH.overSecs;
     this.truck = null;
-    this.last = { wave: this.wave, board: L.buildEndBoard([...this.players.values()]) };
+    this.last = { wave: this.wave, diff: this.diff, board: L.buildEndBoard([...this.players.values()]) };
     this.ev('over', this.wave);
     return { ok: true, last: this.last };
   }
@@ -2079,7 +2229,7 @@ export class Match {
     for (const p of this.players.values()) {
       const here = p.joined && p.online;
       pl.push([p.id, p.name, here ? r2(p.x) : 0, here ? r2(p.y) : 0, here ? r2(p.z) : 0, r2(p.yaw), r2(p.pitch),
-        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0),
+        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') ? 256 : 0) | ((((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0),
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
         p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
     }
@@ -2102,6 +2252,7 @@ export class Match {
       last: this.phase === 'over' ? this.last : undefined,
       ev: events ? this.events : [],
       bf: this.bfPh === 'idle' ? 0 : [this.bfPh === 'blow' ? 1 : 0, r2(this.bfPh === 'blow' ? Math.max(0, this.bfUntil - this.t) : Math.max(0, this.bufNext - this.t))],
+      cm: this.camo?.up ? [r2(this.camo.x), r2(this.camo.y), r2(this.camo.z)] : 0,
       ch: this.chile ? [this.chile.id, this.chile.power, r2(this.chile.x), r2(this.chile.y), r2(this.chile.z)] : 0,
       pw: [...this.players.values()].filter((p) => p.power).map((p) => [p.id, p.power.id, r2(Math.max(0, p.power.until - this.t))]),
     };
@@ -2113,7 +2264,10 @@ export class Match {
     if (!p || !p.joined) return { id, in: false, look: p ? L.lookStr(p.look) : undefined };
     const me = { id, in: true, st: p.state, sh: Math.round(p.P.shield), hp: Math.round(p.P.health), nd: [p.P.nades.frag, p.P.nades.sticky], sl: p.salsa || 0, pts: p.pts, ag: p.ammo,
       cd: 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
-      pw: p.power?.id || null, pwl: p.power ? r2(Math.max(0, p.power.until - this.t)) : 0, hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
+      pw: p.power?.id || null, pwl: p.power ? r2(Math.max(0, p.power.until - this.t)) : 0,
+      cm: (p.camoUntil || 0) > this.t ? r1(p.camoUntil - this.t) : 0,
+      cmr: (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 1 : 0,
+      hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
     if (p.corr) { me.corr = p.corr; p.corr = null; }
     if (p.seat === 'd' && this.jeep?.corr) { me.vc = this.jeep.corr; this.jeep.corr = null; }
     return me;
