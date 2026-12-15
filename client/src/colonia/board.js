@@ -902,7 +902,6 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           id: u.id,
           type: u.type,
           owner: u.owner,
-          tribe: game.players[u.owner]?.tribe,
           color: playerColor(game, u.owner, seats),
           hp: u.hp,
           maxHp: mHp,

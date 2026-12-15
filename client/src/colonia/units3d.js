@@ -188,10 +188,10 @@ function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol, al
   const modelId = modelForSpecies(spId, spLook);
   const [bx, by, bz] = bakedBox(modelId);
   const horiz = Math.max(0.42, bx, bz);
-  const maxSpanX = 0.34 * s;
-  const maxSpanY = 0.34 * s;
+  const maxSpanX = 0.52 * s;
+  const maxSpanY = 0.52 * s;
   let scale = Math.min(maxSpanX / horiz, maxSpanY / Math.max(0.42, by));
-  if (modelId === 'char_steeze') scale = 0.31 * s;
+  if (modelId === 'char_steeze') scale = 0.47 * s;
 
   const yStretch = by < 0.43 ? 1.28 : 1.0;
   const xStretch = bx < 0.35 ? 1.25 : 1.0;
