@@ -69,12 +69,13 @@ function Compose({ d, Thumb, busy, send, done }) {
   </form>;
 }
 
-/** The Foreman's bounty: one rotating Common/Uncommon type a day, plus an always-open buyout for spare Rares. Tapping a bug asks first; it is not coming back. */
+/** The Foreman's bounty: one rotating Common/Uncommon type a day at a bonus price, plus always-open standing offers for any modern bug. */
 function Bounty({ b, Thumb, busy, act }) {
   const [pick, setPick] = useState(null);
-  const rareBugs = b.rareBugs || [], rarePay = b.rarePay || 5000;
+  const standingBugs = b.standingBugs || b.rareBugs || [];
   const dailyPays = [1, 2].filter((r) => b.pays?.[r]).map((r) => `${RARITY[r].name} ${money(b.pays[r])}`).join(' · ');
-  const bug = [...rareBugs, ...(b.sold ? [] : b.bugs)].find((x) => x.id === pick), kind = TYPES[b.type].name;
+  const standingPays = [1, 2, 3].map((r) => `${RARITY[r].name} ${money(b.standingPays?.[r] ?? (r === 3 ? b.rarePay || 5000 : r === 2 ? 250 : 150))}`).join(' · ');
+  const bug = [...(b.sold ? [] : b.bugs), ...standingBugs].find((x) => x.id === pick), kind = TYPES[b.type].name;
   const sell = async (pickedBug) => {
     const ok = await act('POST', '/barn/bounty', `Sold. ${money(pickedBug.pay)} is in your bankroll.`, { bug: pickedBug.id });
     if (ok) setPick(null);
@@ -88,16 +89,17 @@ function Bounty({ b, Thumb, busy, act }) {
         <p className="small"><b className="western">The Foreman</b> “{b.sold.name} is settling in fine. Do not call.”</p>
         <p className="small muted">Tomorrow’s order: {TYPES[b.next].name}.</p>
       </> : <>
-        <p className="small"><b className="western">Wanted: one {kind} bug</b> “Do not ask what for.” <span className="muted">The Foreman</span></p>
+        <p className="small"><b className="western">Today’s ask: one {kind} bug</b> “Do not ask what for.” <span className="muted">The Foreman</span></p>
         {dailyPays && <p className="small muted num">{dailyPays}</p>}
         {b.bugs.length ? <div className="tr-pick" role="group" aria-label={`Your ${kind} bugs`}>
           {b.bugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="bounty-bug"><Thumb bug={x} /><small>{x.name}</small><span className="num">Lv {x.level}</span><b className="num">{money(x.pay)}</b></button>)}
-        </div> : <p className="small muted">You have none to spare. He won't take your partner, or anything rebuilt.</p>}
+        </div> : <p className="small muted">No spare {kind} bug for today’s ask.</p>}
       </>}
-      <p className="small" data-test="rare-bounty"><b className="western">Standing offer: any Rare bug · {money(rarePay)}</b> “Always open. Cash on the barrel. Still do not ask.”</p>
-      {rareBugs.length ? <div className="tr-pick" role="group" aria-label="Your Rare bugs">
-        {rareBugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="rare-bounty-bug"><Thumb bug={x} /><small>{x.name}</small><span className="num">Lv {x.level}</span><b className="num">{money(x.pay)}</b></button>)}
-      </div> : <p className="small muted">No spare rares in your stalls or GFR Farms.</p>}
+      <p className="small" data-test="rare-bounty"><b className="western">Standing offer</b> “Always open. Cash on the barrel. Still do not ask.”</p>
+      <p className="small muted num">{standingPays}</p>
+      {standingBugs.length ? <div className="tr-pick" role="group" aria-label="Spare bugs for the Foreman">
+        {standingBugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="rare-bounty-bug"><Thumb bug={x} /><small>{x.name}</small><span className="num">Lv {x.level}</span><b className="num">{money(x.pay)}</b></button>)}
+      </div> : <p className="small muted">{b.bugs.length && !b.sold ? 'All of your spares match today’s ask above.' : 'No spare bugs in your stalls or GFR Farms. He won’t take your partner, relics, or anything rebuilt.'}</p>}
     </>}
   </section>;
 }

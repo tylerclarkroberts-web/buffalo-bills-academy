@@ -228,11 +228,11 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade 
       heading.current?.focus({ preventScroll: true });
     }
   };
-  const spareRares = farm.some((bug) => bug.stage !== 'egg' && !isValleySpecies(bug.species) && !bug.evo && rarityOf(bug.species) === 3);
+  const spareSellable = farm.some((bug) => bug.stage !== 'egg' && !isValleySpecies(bug.species) && !bug.evo && bug.species !== 'steeze' && rarityOf(bug.species) >= 1 && rarityOf(bug.species) <= 3);
   const line = FARM_LINES[farm.length % FARM_LINES.length], moveLabel = full ? 'Swap in' : 'Bring back';
   return <div className="farm-panel" data-test="farm">
     <p ref={heading} tabIndex={-1} className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span></p>
-    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. {stable.stalls} stalls are active in the barn.{spareRares && <> The Foreman pays $5,000 for spare rares at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}</p>
+    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. {stable.stalls} stalls are active in the barn.{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}</p>
     {full && farm.length > 0 && !out.length && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
     {farm.length ? <ul className="farm-list">
       {farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">

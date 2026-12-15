@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, BOUNTY, RARE_BOUNTY, bountyType, idOf } from '../server/barn.js';
+import { Barn, BOUNTY, STANDING_BOUNTY, RARE_BOUNTY, bountyType, idOf } from '../server/barn.js';
 import { ROSTER } from '../server/engine/creatures.js';
 import { BOUNTY_TYPES, ANCIENT_TYPES, LEGENDARY, rarityOf, typeOf } from '../server/engine/bug-types.js';
 import { jarChance, WILD } from '../server/pvp.js';
@@ -44,32 +44,49 @@ test('the bounty takes every modern type in turn, never ancient types, and pays 
   assert.equal(WILD.throws, 5);
 });
 
-test('he buys one bug a day, from a stall or the farm, and pays once', (t) => {
+test('he pays today’s bonus once a day, always buys any type of spare Common/Uncommon at standing prices, and pays once', (t) => {
   const { barn, keep, of, cash, clock, store } = setup(t);
   const other = BOUNTY_TYPES.find((x) => x !== bountyType(clock.now));
   keep(of(1)); // the partner: never for sale
-  const wrong = keep(of(1, other)), stalled = keep(of(1)), farmed = keep(of(1));
+  const wrong = keep(of(1, other)), wrongUncommon = keep(of(2, other)), stalled = keep(of(1)), farmed = keep(of(1));
   assert.equal(barn.whereIs('a', farmed), 'farm');
-  assert.deepEqual(barn.bounty('a').bugs.map((b) => b.id).sort(), [idOf(stalled), idOf(farmed)].sort());
-  for (const bug of [idOf(barn.doc.pens.a), idOf(wrong), 12345, undefined]) assert.throws(() => barn.sellBounty('a', bug), (e) => e.status === 409);
+  assert.deepEqual(barn.bounty('a').bugs.map((b) => [b.id, b.pay]).sort((x, y) => x[0] - y[0]), [[idOf(stalled), BOUNTY[1]], [idOf(farmed), BOUNTY[1]]].sort((x, y) => x[0] - y[0]));
+  assert.deepEqual(barn.bounty('a').standingBugs.map((b) => [b.id, b.pay]).sort((x, y) => x[0] - y[0]), [[idOf(wrong), STANDING_BOUNTY[1]], [idOf(wrongUncommon), STANDING_BOUNTY[2]]].sort((x, y) => x[0] - y[0]));
+  for (const bug of [idOf(barn.doc.pens.a), 12345, undefined]) assert.throws(() => barn.sellBounty('a', bug), (e) => e.status === 409);
   assert.equal(cash(), 1000);
+
+  // Standing offer buys off-type Common and Uncommon without consuming today's rotating ask.
+  barn.sellBounty('a', idOf(wrong));
+  barn.sellBounty('a', idOf(wrongUncommon));
+  assert.equal(cash(), 1000 + STANDING_BOUNTY[1] + STANDING_BOUNTY[2]);
+  assert.equal(barn.bounty('a').sold, null);
+
+  // Today's rotating ask pays the higher daily price once, then extra same-type spares fall back to the standing price.
   barn.sellBounty('a', idOf(farmed));
-  assert.equal(cash(), 1000 + BOUNTY[1]); assert.equal(barn.whereIs('a', farmed), null);
+  const afterDaily = 1000 + STANDING_BOUNTY[1] + STANDING_BOUNTY[2] + BOUNTY[1];
+  assert.equal(cash(), afterDaily); assert.equal(barn.whereIs('a', farmed), null);
   assert.deepEqual(barn.bounty('a').sold, { name: farmed.name, paid: BOUNTY[1] });
-  assert.throws(() => barn.sellBounty('a', idOf(stalled)), (e) => e.status === 409, 'one a day');
-  assert.equal(cash(), 1000 + BOUNTY[1]); assert.equal(barn.whereIs('a', stalled), 'stall');
+  assert.deepEqual(barn.bounty('a').standingBugs.map((b) => [b.id, b.pay]), [[idOf(stalled), STANDING_BOUNTY[1]]]);
+  barn.sellBounty('a', idOf(stalled));
+  assert.equal(cash(), afterDaily + STANDING_BOUNTY[1]); assert.equal(barn.whereIs('a', stalled), null);
   assert.equal(store.loadDoc('barn', {}).bounty.a.paid, BOUNTY[1], 'the day is on disk');
   assert.deepEqual(classify(store.players.a.txns.at(-1).type), { source: 'barn', sub: 'Foreman bounty' });
   clock.now += BOUNTY_TYPES.length * DAY; // round to the same type again
-  barn.sellBounty('a', idOf(stalled));
-  assert.equal(cash(), 1000 + 2 * BOUNTY[1]);
+  const nextDay = keep(of(1));
+  barn.sellBounty('a', idOf(nextDay));
+  assert.equal(cash(), afterDaily + STANDING_BOUNTY[1] + BOUNTY[1]);
 });
 
-test('he will not take a rebuilt bug, one that is out cold, or anything when the save fails', (t) => {
+test('he will not take a rebuilt bug, STEEZE, one that is out cold, or anything when the save fails', (t) => {
   const { barn, keep, of, cash } = setup(t);
-  keep(of(1)); const bug = keep(of(1)), id = idOf(bug);
-  barn.commitPen('a', { ...barn.penOf('a', id), evo: 1 }); assert.equal(barn.bounty('a').bugs.length, 0, 'rebuilt');
-  barn.commitPen('a', { ...barn.penOf('a', id), evo: 0, faintedAt: barn.now() }); assert.equal(barn.bounty('a').bugs.length, 0, 'fainted');
+  keep(of(1)); const bug = keep(of(1)), id = idOf(bug), steeze = keep('steeze');
+  assert.ok(!barn.bounty('a').standingBugs.some((b) => b.id === idOf(steeze)), 'STEEZE never for sale');
+  barn.commitPen('a', { ...barn.penOf('a', id), evo: 1 });
+  assert.equal(barn.bounty('a').bugs.length, 0, 'rebuilt');
+  assert.equal(barn.bounty('a').standingBugs.length, 0, 'rebuilt not in standing offer either');
+  barn.commitPen('a', { ...barn.penOf('a', id), evo: 0, faintedAt: barn.now() });
+  assert.equal(barn.bounty('a').bugs.length, 0, 'fainted');
+  assert.equal(barn.bounty('a').standingBugs.length, 0, 'fainted not in standing offer');
   barn.commitPen('a', { ...barn.penOf('a', id), faintedAt: undefined });
   const save = barn.store.saveDoc; barn.store.saveDoc = () => { throw new Error('disk full'); };
   assert.throws(() => barn.sellBounty('a', id), /disk full/);
