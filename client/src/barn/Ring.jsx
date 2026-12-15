@@ -10,6 +10,7 @@ import { BY_ID } from '../../../server/engine/creatures.js';
 import { TYPES, typeOf } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { TypeChip } from './BugCard.jsx';
+import { BugName, RealName, BugFacts } from './BugChip.jsx';
 import { navigate } from '../App.jsx';
 import { fightersOf, pickMine, opponents, incoming, people, grudgeLine, lastTime, rotLine, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
 import PlayerChallenge from './PlayerChallenge.jsx';
@@ -312,7 +313,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
           {theirBout && <div className="rs-bout-up" data-test="their-bout"><span><b>{theirBout.fighter.name} is standing in the ring.</b> <span className="num muted">{theirBout.stake ? `${money(theirBout.stake)} up` : 'free'} · {left(theirBout.expiresAt - now)} left</span></span>
             <button className="btn small" onClick={() => open({ kind: 'bout', key: `bout:${theirBout.id}`, back: step })} data-test="step-in">Step in</button></div>}
           {fighters.length > 1 && <div className="pc-block"><span className="pc-label">With</span>
-            <div className="rs-swap" role="radiogroup" aria-label="Fight with">{fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-swap-pick${bug.id === mine?.id ? ' on' : ''}`} onClick={() => setWithId(bug.id)} disabled={bug.fainted} data-test="ring-with" aria-label={`Fight with ${bug.name}, ${bug.hp} of ${bug.maxHp} HP`}><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? `0/${bug.maxHp}` : `${bug.hp}/${bug.maxHp}`}</small></button>)}</div>
+            <div className="rs-swap" role="radiogroup" aria-label="Fight with">{fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-swap-pick${bug.id === mine?.id ? ' on' : ''}`} onClick={() => setWithId(bug.id)} disabled={bug.fainted} data-test="ring-with" aria-label={`Fight with ${bug.name}, ${bug.hp} of ${bug.maxHp} HP`}><Thumb bug={bug} /><BugName bug={bug} /><RealName bug={bug} /><BugFacts bug={bug} /></button>)}</div>
           </div>}
           <div className="pc-block"><span className="pc-label">{theirBout ? `Or call out one of ${person.name}'s` : `Call out one of ${person.name}'s`}</span>
             {theirRows.length ? <ul className="rs-list" data-test="ring-list">{theirRows.map((r) => <li key={r.key}>
@@ -344,7 +345,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
         </div>
         <Line win={kind === 'post' ? null : win} note={kind === 'post' ? 'Anyone can join. The line sets what they put up.' : them?.species ? edgeNote((me || mine)?.species, them.species) : ''} />
         {kind !== 'accept' && fighters.length > 1 && !sent && !other && <div className="rs-swap" role="radiogroup" aria-label="Fight with">
-          {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-swap-pick${bug.id === mine?.id ? ' on' : ''}`} onClick={() => setWithId(bug.id)} disabled={bug.fainted} data-test="matchup-swap" aria-label={`Fight with ${bug.name}, ${bug.hp} of ${bug.maxHp} HP`}><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? `0/${bug.maxHp}` : `${bug.hp}/${bug.maxHp}`}</small></button>)}
+          {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-swap-pick${bug.id === mine?.id ? ' on' : ''}`} onClick={() => setWithId(bug.id)} disabled={bug.fainted} data-test="matchup-swap" aria-label={`Fight with ${bug.name}, ${bug.hp} of ${bug.maxHp} HP`}><Thumb bug={bug} /><BugName bug={bug} /><RealName bug={bug} /><BugFacts bug={bug} /></button>)}
         </div>}
         {named && !sent && <div className={`rs-stake${other ? ' padding' : ''}`} role="group" aria-label="Your stake">
           {other ? <StakePad value={stakeRaw ?? ''} step={b.stakeStep || 10} onChange={setStakeRaw} onDone={() => setOther(false)} />

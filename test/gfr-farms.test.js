@@ -136,3 +136,16 @@ test('a barn with more bugs than stalls is sorted once on load: partner and best
   assert.equal(saved.farm[ann].length, farm.length, 'written on that load');
   assert.equal(f.boot().farmBugs(ann).length, farm.length, 'and not moved again');
 });
+test('a farm row says where the bug stands with the gym, as a stall row does, and the lock stands as it was when it rode out', (t) => {
+  const f = fixture(t), ann = f.player('ann'); f.fill(ann);
+  const [fresh, trained] = f.barn.doc.bench[ann], freshId = idOf(fresh), trainedId = idOf(trained);
+  f.barn.train(ann, 'clean', trainedId);
+  const inStall = f.barn.view(ann).stable.bugs.find((b) => b.id === trainedId).gym;
+  f.barn.toFarm(ann, freshId); f.barn.toFarm(ann, trainedId);
+  const row = (id) => f.barn.view(ann).stable.farm.find((b) => b.id === id);
+  assert.deepEqual(row(freshId).gym, { readyAt: 0, readyIn: 0 }, 'never trained: free to train');
+  assert.ok(inStall.readyIn > 0, 'trained today: locked in its stall');
+  assert.deepEqual(row(trainedId).gym, { readyAt: inStall.readyAt, readyIn: inStall.readyIn }, 'and locked at the farm too');
+  assert.ok(row(trainedId).maxHp > 0 && row(trainedId).hp > 0, 'health, as everywhere else');
+});
+

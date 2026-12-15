@@ -8,6 +8,7 @@ import { readBarnUrl, barnUrl } from './circuitNav.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { typeOf, edge, RARITY, rarityOf } from '../../../server/engine/bug-types.js';
 import { TypeChip } from './BugCard.jsx';
+import { BugName, RealName, BugFacts } from './BugChip.jsx';
 import { drawBug } from './sprite.js';
 
 function Thumb({ species, level, style, w = 52, h = 42 }) {
@@ -66,7 +67,7 @@ function Pick({ bugs, ready, run, foe, selected, pickBug, teamSize }) {
       const reason = bug.fainted ? 'Fainted' : out ? 'Out of this one' : bug.heesheeHeld ? 'Held by the Heeshee' : "Can't fight";
       return <button key={bug.id} aria-pressed={on} className={`cc-bug${on ? ' on' : ''}`} disabled={off || (teamSize > 1 && !on && selected.length === teamSize)} onClick={() => pickBug(bug.id)} data-test="circuit-bug">
         <Thumb species={bug.species} level={bug.level} style={bug.style} />
-        <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{bug.maxHp ? <> · <span className="num">{bug.fainted ? `0/${bug.maxHp}` : `${curHp}/${bug.maxHp}`} HP</span></> : null}{bug.lunch ? <> · 🍱+{bug.lunch.heal}%</> : null}</small>
+        <span><BugName bug={bug}>{bug.partner && <b aria-label="Partner">★ </b>}</BugName><RealName bug={bug} /><BugFacts bug={bug} hp={curHp}>{bug.lunch && <small>🍱+{bug.lunch.heal}%</small>}</BugFacts>
           {off ? <small>No XP · {reason}</small> : <span>
             <small>XP on win · </small><small className={e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}</small>{teamSize > 1 && on && slot === 0 && <small> · First in</small>}
           </span>}

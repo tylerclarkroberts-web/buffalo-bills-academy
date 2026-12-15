@@ -18,6 +18,7 @@ import { mergeFight } from './liveFight.js';
 import Ring from './Ring.jsx';
 import FightFx from './FightFx.jsx';
 import BugCard, { TypeChip, STAGES, VarietyNote } from './BugCard.jsx';
+import { BugName, RealName, BugFacts } from './BugChip.jsx';
 import EvoBadge from './evoBadge.js';
 import { readyLine, newFormsOf, evoNewsLine, dyingLine } from './evoNotes.js';
 import FactCard from './FactCard.jsx';
@@ -196,14 +197,14 @@ function Stalls({ stable, sel, onPick, drag, setDrag, onDrop }) {
   return <div className={`barn-stalls${drag ? ' dragging' : ''}`} role="group" aria-label="Your stalls" data-test="barn-stalls">
     {stable.bugs.map((bug) => {
       const pct = Math.max(0, Math.min(100, bug.health ?? 100));
-      const trained = (bug.gym?.readyIn || 0) > 0;
       return <button key={bug.id} className={`barn-stall-pick${bug.id === sel ? ' on' : ''}${bug.fainted ? ' out' : ''}${dropClass(bug, bug.id)}`} aria-pressed={bug.id === sel} onClick={() => onPick(bug.id)} data-test="stall"
         draggable={!!bug.farmable} onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', bug.name); setDrag({ from: 'stall', bug }); }} onDragEnd={() => { setDrag(null); setOver(null); }}
         {...dropProps(bug, bug.id)}>
         {bug.stage === 'creature' ? <BugThumb bug={bug} /> : <span className="barn-stall-glyph" aria-hidden="true">{bug.stage === 'egg' ? (bug.fossil === 'amber' ? '🔶' : bug.fossil ? '🪨' : '🥚') : '🪦'}</span>}
         <span className="stall-meta">
-          <span className="small">{bug.partner ? <b aria-label="Partner">★ </b> : (stable.partyPicks || []).includes(bug.id) && <b className="stall-party" aria-label="Comes to the mine" data-test="stall-party">⛏ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}{bug.stage === 'egg' ? (bug.fossil === 'amber' ? 'Amber' : bug.fossil ? 'Fossil' : 'Egg') : evolutionName(bug.name, bug)}</span>
-          {bug.stage === 'creature' && <span className="stall-sub"><small className="num">Lv {bug.level}</small><TypeChip type={typeOf(bug.species)} small />{bug.gym && <small className={`stall-gym${trained ? ' done' : ''}`} data-test="stall-gym">{trained ? '✓ Gym' : '○ Gym'}</small>}</span>}
+          {bug.stage === 'creature'
+            ? <><BugName bug={bug}>{bug.partner ? <b aria-label="Partner">★ </b> : (stable.partyPicks || []).includes(bug.id) && <b className="stall-party" aria-label="Comes to the mine" data-test="stall-party">⛏ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}</BugName><RealName bug={bug} /><BugFacts bug={bug} hp={false} /></>
+            : <span className="small">{bug.stage === 'egg' ? (bug.fossil === 'amber' ? 'Amber' : bug.fossil ? 'Fossil' : 'Egg') : evolutionName(bug.name, bug)}</span>}
           {bug.stage === 'creature' && bug.maxHp > 0 && <span className="stall-hp-wrap"><span className={`stall-hp-bar${bug.fainted || pct <= 25 ? ' low' : pct <= 50 ? ' mid' : ''}`} aria-hidden="true"><i style={{ width: `${bug.fainted ? 0 : pct}%` }} /></span><small className="num stall-hp" data-test="stall-hp">{bug.fainted ? 'Fainted' : `${bug.hp}/${bug.maxHp} HP`}</small></span>}
         </span>
       </button>;
@@ -278,9 +279,9 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade,
           <button type="button" className="farm-inspect" onClick={() => open(bug)} aria-haspopup="dialog" data-test="farm-inspect">
             <BugThumb bug={bug} />
             <span className="farm-name">
-              <b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{evolutionName(bug.name, bug)}</b>
-              <span className="small muted farm-details">{bug.stage === 'egg' ? `Cold storage · ${coldStorageTime(bug)}` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>
-              {bug.species && <span className="farm-badges"><TypeChip type={typeOf(bug.species)} />{bug.stage !== 'egg' && <RelicLabel species={bug.species} />}{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>}
+              <BugName bug={bug}>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}</BugName>
+              {bug.stage === 'egg' ? <span className="small muted farm-details">Cold storage · {coldStorageTime(bug)}</span> : <><RealName bug={bug} /><BugFacts bug={bug} /></>}
+              {bug.species && <span className="farm-badges">{bug.stage !== 'egg' && <RelicLabel species={bug.species} />}{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>}
             </span>
           </button>
           <div className="farm-actions">
@@ -806,7 +807,7 @@ function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, eq
           : <div className="bs-pane bs-cardpane" id="barn-panel-card" role="tabpanel" aria-labelledby="barn-tab-card"><BugCard species={pen.species} bug={pen} /></div>}
       </div>
     </div>
-    {facts && <FactCard species={pen.species} bug={pen} onClose={() => setFacts(false)} reduced={reduced} />}
+    {facts && <FactCard species={pen.species} bug={pen} name={pen.name} onClose={() => setFacts(false)} reduced={reduced} />}
   </div>;
 }
 

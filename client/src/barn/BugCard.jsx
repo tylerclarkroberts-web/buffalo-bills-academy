@@ -85,12 +85,13 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const progress = bug ? `Lv ${level}${record ? ` · ${record}` : ''}` : evo ? `Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : null;
   const details = [size, progress].filter(Boolean).join(' · ');
   return (
-    <article className={`bugcard r${rarityNum}${relic ? ' relic' : ''}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
+    <article className={`bugcard r${rarityNum}${relic ? ' relic' : ''}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${name}${common ? `, ${common}` : ''}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
       <header>
-        <small>{b.order} · <span className="bc-sci"><i>{b.sci}</i>{b.genus && ' (genus)'}</span>{common && ` · ${common}`}</small>
         <h3>{name}</h3>
         <b className="bc-hp num" data-test="card-hp">{hpText}<i>HP</i></b>
         <TypeChip type={type} />
+        {common && <p className="bc-common">{common}</p>}
+        <small>{b.order} · <span className="bc-sci"><i>{b.sci}</i>{b.genus && ' (genus)'}</span></small>
         <EvoBadge evo={bug ? (bug.evo || bug.style?.evo || 0) : evo} botched={bug?.botched || bug?.style?.botched || null} small />
       </header>
       <div className="bc-window"><Art bug={b} style={artStyle} level={level} /><i className="bc-foil" aria-hidden="true" /></div>

@@ -104,8 +104,8 @@ export default function FactCard({ species, bug = null, field = null, caught = f
           </span>
         </div>
         <Art bug={spec} style={bug?.style} level={bug?.level ?? 10} />
-        <h3 id="bf-title">{card.name}</h3>
-        {shownName && shownName !== card.name && <p className="bf-aka">Goes by <b>{shownName}</b></p>}
+        <h3 id="bf-title">{shownName || card.name}</h3>
+        {shownName && shownName !== card.name && <p className="bf-aka">{card.name}</p>}
         <p className="bf-sci"><i>{card.sci}{card.genus ? ' (genus)' : ''}</i>{card.order ? ` · ${card.order}` : ''}{caught && bug?.level ? ` · Lv ${bug.level}` : ''}</p>
         {caught && (
           <p className="bf-stats num" data-test="fact-stats">
