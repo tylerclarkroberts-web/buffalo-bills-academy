@@ -9,7 +9,7 @@ import { stormCell, thunderPan, hearsFracture } from './weatherCues.js';
 import { fieldBank, fieldCuts, sessionBank, sessionCuts, soundBank } from './soundBank.js';
 import { lyriaBank } from './lyriaBank.js';
 import { sfxBank, fieldClips } from './sfxBank.js';
-import { underscore } from './score.js';
+import { musicEnvelope, underscore } from './score.js';
 import { stepLength } from '../../../server/valley/catalog.js';
 import { region } from '../../../server/valley/land.js';
 const hz = (key) => 440 * 2 ** ((key - 69) / 12);
@@ -47,12 +47,12 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     return source.play(ac, output(), route, name, at, gain, pan, rate, cutoff, envelope, send);
   };
   let song,
+    requestedCue,
+    settledAt = 0,
     shipments = 0,
     nextCamp = 0,
-    nextDusk = 0,
-    nextOverworld = 0,
-    nextCataclysm = 0,
-    nextDive = 0;
+    nextTravel = 0,
+    nextAction = {};
   const field = fieldSounds(tone, noise, play);
   const den = denSound(tone, noise, play, (at) => Boolean(lyria.play(ac, channels.motif, 'den', at, 0.24)));
   let depthFilter, scoreLevel;
@@ -125,7 +125,9 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     field.reset();
     forest.reset();
     biomes.reset();
-    nextCamp = nextDusk = nextOverworld = nextCataclysm = nextDive = 0;
+    requestedCue = null;
+    nextAction = {};
+    settledAt = nextCamp = nextTravel = 0;
     stride = 0;
     beat = nextBeat = nextBed = nextThunder = nextRumble = nextWings = nextCall = nextSpot = nextSurge = nextFoliage = 0;
   }
@@ -268,98 +270,92 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     tone(at + 0.05, 164, 79, 0.15, 0.071 * power, 'triangle');
   }
 
-  // Fade the feature cue alone. Predator warnings stay on the effects bus,
-  // and the normal score can resume immediately after an interrupted escape.
-  function stopSong() {
+  // Retire just this cue. Cancel its scheduled hold and ending or they can
+  // turn it back up long after a new song has taken over.
+  function stopSong(fade = 0.3) {
     if (!song) return;
-    song.gain.setTargetAtTime(0, ac.currentTime, 0.085);
+    const now = ac.currentTime;
+    const { gain, end } = song;
+    const level = gain.value;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(level, now);
+    gain.linearRampToValueAtTime(0, Math.max(now, Math.min(now + fade, end)));
     song = null;
   }
-  function feature(name, at, volume) {
-    stopSong();
+  function feature(name, at, volume, fadeIn = 0.5, fadeOut = 1.8) {
+    stopSong(3);
     const fromField = Object.hasOwn(fieldCuts, name);
     const [, length] = (fromField ? fieldCuts : sessionCuts)[name];
     function start(level) {
+      musicEnvelope(level.gain, at, length, volume, fadeIn, fadeOut);
       level.connect(channels.music);
       song = { name, gain: level.gain, end: at + length };
     }
     (fromField ? recordings : session).play(ac, channels.music, start, name, at, volume);
   }
   function featureLyria(name, at, volume, options) {
-    stopSong();
+    stopSong(3);
     song = lyria.play(ac, channels.music, name, at, volume, options);
-    return Boolean(song);
   }
+
   function score(zone, predator, quiet, underwater, weather) {
     const now = ac.currentTime;
-    if (song && now >= song.end) song = null;
-    if (predator && !last?.pursued) feature('flight', now + 0.42, 0.37);
-    if (song) {
-      // Arrival, camp music and the freight jingle all belong at the lift.
-      const current =
-        song.name === 'flight'
-          ? predator
-          : song.name === 'dusk'
-            ? zone === 'dusk' && !underwater
-            : song.name === 'rival'
-              ? zone === 'rival'
-              : song.name === 'hunt'
-                ? zone === 'hunt' && !predator
-                : song.name === 'cataclysm'
-                  ? (zone === 'grass' || zone === 'dusk') &&
-                    !underwater &&
-                    (weather === 'ash' || weather === 'rift')
-                  : song.name === 'overworld'
-                    ? zone === 'grass' && !underwater && weather !== 'ash' && weather !== 'rift'
-                    : song.name === 'den'
-                      ? underwater && (zone === 'grass' || zone === 'dusk')
-                      : zone === 'camp';
-      if (current && !quiet) return;
-      stopSong();
+    const action = zone === 'hunt' || zone === 'rival';
+    let cue = zone;
+    if (predator) cue = 'flight';
+    else if (zone === 'grass' || zone === 'dusk') {
+      if (underwater) cue = 'den';
+      else if ((weather === 'ash' || weather === 'rift') && lyria.has('cataclysm')) cue = 'cataclysm';
+      else if (zone === 'grass') cue = 'overworld';
     }
-    if (quiet) return;
-    // Keep the pauses between phrases. Crossing the camp line or surfacing
-    // should never restart the same tune over and over.
-    if (recordings.ready && zone === 'camp') {
-      if (now >= nextCamp) {
-        feature('camp', now, 0.22);
-        nextCamp = now + vary(95, 135);
+
+    // Give a chase time to stick and a predator time to pick up the
+    // trail again. Alarms still play on the first dangerous snapshot.
+    if (cue !== requestedCue) {
+      settledAt = now + (action ? 2 : requestedCue ? 4 : 0);
+      requestedCue = cue;
+    }
+    if (song && now >= song.end) {
+      song = null;
+      nextBeat = now + 5;
+    }
+    if (now < settledAt || song?.name === cue) return;
+    if (zone === 'camp' && ['valley', 'advert', 'union'].includes(song?.name)) return;
+
+    if (action) {
+      // A long or interrupted fight can keep its pulse without replaying
+      // the opening bars every time the recording ends or the target changes.
+      const ready = cue === 'flight' ? session.ready : lyria.has(cue);
+      if (!ready || now < (nextAction[cue] ?? 0)) {
+        stopSong(3);
+        rhythm(zone);
+        return;
       }
-    } else if (zone === 'rival' && lyria.has('rival')) {
-      featureLyria('rival', now, 0.27);
-    } else if (zone === 'hunt' && !predator && lyria.has('hunt')) {
-      featureLyria('hunt', now, 0.26);
-    } else if (
-      (weather === 'ash' || weather === 'rift') &&
-      (zone === 'grass' || zone === 'dusk') &&
-      !underwater &&
-      lyria.has('cataclysm')
-    ) {
-      if (now >= nextCataclysm) {
-        featureLyria('cataclysm', now, 0.2);
-        nextCataclysm = now + vary(75, 115);
-      } else rhythm(zone);
-    } else if (recordings.ready && zone === 'dusk') {
-      if (!underwater && now >= nextDusk) {
-        feature('dusk', now, 0.18);
-        nextDusk = now + vary(62, 100);
-      } else if (underwater && lyria.has('den')) {
-        if (now >= nextDive) {
-          featureLyria('den', now, 0.22, { cutoff: 620 });
-          nextDive = now + vary(65, 95);
-        } else rhythm(zone);
-      }
-    } else if (underwater && zone === 'grass' && lyria.has('den')) {
-      if (now >= nextDive) {
-        featureLyria('den', now, 0.22, { cutoff: 620 });
-        nextDive = now + vary(65, 95);
-      } else rhythm(zone);
-    } else if (zone === 'grass' && !underwater && lyria.has('overworld')) {
-      if (now >= nextOverworld) {
-        featureLyria('overworld', now, 0.19);
-        nextOverworld = now + vary(90, 130);
-      } else rhythm(zone);
+      if (cue === 'flight') feature(cue, now, 0.37, 2.5, 4);
+      else featureLyria(cue, now, cue === 'rival' ? 0.27 : 0.26);
+      nextAction[cue] = now + 60;
+      return;
+    }
+
+    // Let each exploration phrase finish. Camp, water, daylight and weather
+    // share a rest so a run across all four can't queue four different songs.
+    if (song) {
+      if (['camp', 'dusk', 'overworld', 'cataclysm', 'den'].includes(song.name)) return;
+      stopSong(5);
+      nextBeat = now + 5;
+    }
+    // The score bus ducks for stalking. Keep the playhead moving but
+    // don't start a fresh phrase until the coast is clear.
+    if (quiet || (cue === 'camp' && now < nextCamp)) return;
+    const fieldCue = cue === 'camp' || cue === 'dusk';
+    if (fieldCue && recordings.ready) {
+      if (now < nextTravel) return;
+      feature(cue, now, cue === 'camp' ? 0.22 : 0.18, 5, 6);
+    } else if (now >= nextTravel && lyria.has(cue)) {
+      if (cue === 'den') featureLyria(cue, now, 0.22, { cutoff: 620 });
+      else featureLyria(cue, now, cue === 'cataclysm' ? 0.2 : 0.19);
     } else rhythm(zone);
+    if (song) nextTravel = now + vary(75, 115);
   }
   function rhythm(zone) {
     const now = ac.currentTime;
@@ -1019,7 +1015,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     if (hush && visit.radio != null && !last?.radio && s.time - visit.radio < .32) sceneCue('inspector');
     if (!hush && last?.hush) stopScene();
     const quiet = hush || !combat && !p.duel && (s.dinosaurs?.some((d) => d.stalking) || s.wilds.some((w) => w.watching));
-    if (!!quiet !== !!last?.quiet) scoreLevel.gain.setTargetAtTime(quiet ? 0 : 1, ac.currentTime, quiet ? 0.48 : 0.7);
+    if (!!quiet !== !!last?.quiet) scoreLevel.gain.setTargetAtTime(quiet ? 0 : 1, ac.currentTime, quiet ? 0.48 : 1.4);
     const underwater = p.dive > 0.2;
     const denDepth = underwater ? 0 : s.den?.depth || 0;
     const moved = denDepth !== (last?.denDepth || 0);
@@ -1028,7 +1024,8 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     if (underwater !== !!last?.underwater || moved)
       depthFilter.frequency.setTargetAtTime(underwater ? 420 : 19000 * 0.04 ** denDepth, ac.currentTime, 0.12);
     channel = 'music';
-    const zone = wild?.contest || p.duel ? 'rival' : combat ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass';
+    // A passing wind-up gets its warning below, without starting a hunt song.
+    const zone = wild?.contest || p.duel ? 'rival' : s.hunt || predator ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass';
     score(zone, predator, quiet, underwater, s.weather);
     channel = 'ambient';
     outdoors(s, p, waterDepth, combat || p.duel || p.shark || p.dive, quiet);
@@ -1125,7 +1122,6 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       quiet,
       hush,
       radio: visit?.radio != null,
-      pursued: !!predator,
       lamp: p.lamp,
       underwater,
       denDepth,

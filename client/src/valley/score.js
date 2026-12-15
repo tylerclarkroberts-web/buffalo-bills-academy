@@ -5,6 +5,16 @@ const bass = [0, -5, -4, null, -7, -6, -5, null, -12, -5, -1, 0, null, null, -7,
 const answer = [7, null, 1, 3, null, -1, null, null, 5, 6, null];
 const pitch = (n) => 2 ** (n / 12);
 
+// Start silent even when the lift schedules a song a second ahead.
+export function musicEnvelope(gain, at, span, volume, fadeIn, fadeOut) {
+  const attack = Math.min(fadeIn, span * 0.35);
+  gain.value = 0;
+  gain.setValueAtTime(0, at);
+  gain.linearRampToValueAtTime(volume, at + attack);
+  gain.setValueAtTime(volume, at + Math.max(attack, span - fadeOut));
+  gain.linearRampToValueAtTime(0, at + span);
+}
+
 export function underscore(zone, at, tick, play, tone, noise) {
   const measure = Math.floor(tick / 8),
     beat = tick % 8;

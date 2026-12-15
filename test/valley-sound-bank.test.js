@@ -361,108 +361,134 @@ test('lyriaBank rejects SPA HTML and 404s, remains retryable, and plays with env
   assert.equal(voices[0].source.next.frequency.value, 1800);
   assert.equal(voices[0].source.next.next.next.pan.value, -0.25);
   assert.equal(voices[0].source.next.next.next.next, destination);
-  assert.deepEqual(
-    gainEvents.map(([kind, value]) => [kind, value]),
-    [
-      ['set', 0.0001],
-      ['ramp', 0.26],
-      ['set', 0.26],
-      ['ramp', 0.0001],
-    ]
-  );
+  assert.deepEqual(gainEvents, [
+    ['set', 0, 10],
+    ['ramp', 0.26, 12.5],
+    ['set', 0.26, 30],
+    ['ramp', 0, 34],
+  ]);
 });
 
-test('soundscape cues gate and triggers Lyria hunt/rival/overworld/cataclysm tracks with procedural fallback', async (t) => {
-  const prevDocument = globalThis.document;
-  globalThis.document = { hidden: false };
-  t.after(() => {
-    if (prevDocument === undefined) delete globalThis.document;
-    else globalThis.document = prevDocument;
-  });
-
-  const oscStarts = [];
-  const makeGain = () => {
-    const g = {
-      value: 1,
-      setValueAtTime() {},
-      linearRampToValueAtTime() {},
-      exponentialRampToValueAtTime() {},
-      setTargetAtTime() {},
-    };
-    return { gain: g, connect(n) { return n; }, disconnect() {} };
-  };
-  const ctx = {
-    state: 'running',
-    currentTime: 10,
-    sampleRate: 48000,
-    destination: {},
-    resume: async () => {},
-    createGain: makeGain,
-    createDelay: () => ({ delayTime: {}, connect(n) { return n; } }),
-    createBiquadFilter: () => ({
-      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-      type: '',
-      connect(n) { return n; },
-    }),
-    createStereoPanner: () => ({ pan: {}, connect(n) { return n; } }),
-    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
-    createOscillator: () => ({
-      type: 'sine',
-      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-      start: (at) => oscStarts.push(at),
-      stop() {},
-      connect(n) { return n; },
-    }),
-    createBufferSource: () => ({
-      playbackRate: {},
-      start() {},
-      stop() {},
-      connect(n) { return n; },
-    }),
-  };
-
-  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
-
-  // Fallback path when Lyria tracks are absent.
-  const fallbackMix = soundscape();
-  await fallbackMix.enable(ctx);
-  fallbackMix.cue('gate');
+test('soundscape cues the gate and plays the procedural score if recordings are missing', async (t) => {
+  const { ctx, oscStarts } = mixerContext(t, []);
+  const mix = soundscape();
+  await mix.enable(ctx);
+  mix.cue('gate');
   assert.ok(oscStarts.length >= 1, 'gate cue schedules oscillator on effects');
-  const oscBefore = oscStarts.length;
-  fallbackMix.update(
+  const before = oscStarts.length;
+  mix.update(
     { time: 1, wilds: [], weather: 'clear', night: false, safe: false, haul: [], items: {}, dinosaurs: [] },
     { id: 'me', x: 0, z: 100, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
   );
-  assert.ok(oscStarts.length > oscBefore, 'procedural underscore plays when Lyria is unavailable');
+  assert.ok(oscStarts.length > before, 'procedural underscore plays when Lyria is unavailable');
+});
 
-  // Lyria path when tracks are loaded.
-  const played = [];
-  const available = new Set(['overworld', 'hunt', 'rival', 'cataclysm']);
-  const mockLyria = {
-    load: async () => true,
-    has: (name) => available.has(name),
-    play: (_ctx, _dest, name, at) => {
-      played.push(name);
-      return { name, gain: { setTargetAtTime() {} }, end: at + 25 };
-    },
-  };
-  const lyriaMix = soundscape(mockLyria);
-  await lyriaMix.enable(ctx);
-  const step = (overrides = {}, pOverrides = {}) =>
-    lyriaMix.update(
-      { time: 2, wilds: [], weather: 'clear', night: false, safe: false, haul: [], items: {}, dinosaurs: [], ...overrides },
-      { id: 'me', x: 0, z: 100, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0, ...pOverrides }
+async function scoreMixer(t) {
+  const { ctx, started, oscStarts } = mixerContext(t, ['.mp3']);
+  const bank = lyriaBank();
+  const tracks = t.mock.method(bank, 'play');
+  const mix = soundscape(bank, { load: async () => false, has: () => false, play: () => false });
+  await mix.enable(ctx);
+  await bank.load(ctx);
+  const frame = (time, state = {}, miner = {}) => {
+    ctx.currentTime = time;
+    mix.update(
+      { time, wilds: [], weather: 'clear', safe: false, haul: [], items: {}, dinosaurs: [], ...state },
+      { id: 'me', x: 0, z: 100, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0, ...miner }
     );
+  };
+  const plays = () => tracks.mock.calls.map(({ result }) => result.name);
+  const cutsPlayed = ([offset, length]) => started.filter((args) => args[1] === offset && args[2] === length);
+  return { mix, frame, plays, tracks, cutsPlayed, oscStarts };
+}
 
-  step();
-  ctx.currentTime = 40;
-  step({ hunt: 'w1', wilds: [{ id: 'w1', x: 2, z: 100, species: 'arthropleura', wind: 0 }] });
-  ctx.currentTime = 45;
-  step({ hunt: 'w1', wilds: [{ id: 'w1', x: 2, z: 100, species: 'arthropleura', contest: { id: 'p2' }, wind: 0 }] });
-  ctx.currentTime = 50;
-  step({ weather: 'rift' });
+test('a minute running across camp, water and weather keeps one song through passing threats', async (t) => {
+  const { frame, plays, tracks, cutsPlayed, oscStarts } = await scoreMixer(t);
+  frame(0);
+  const song = tracks.mock.calls[0].result;
+  const cancel = t.mock.method(song.gain, 'cancelScheduledValues');
+  const bug = { id: 'w1', x: 2, z: 100, species: 'arthropleura' };
+  frame(1, { wilds: [{ ...bug, watching: true }] });
+  frame(2, { wilds: [{ ...bug, wind: 1, aim: { x: 0, z: 100 } }] });
+  assert.ok(oscStarts.includes(2), 'the warning sounds on the first dangerous snapshot');
+  frame(3, { hunt: 'w1', wilds: [bug] });
+  frame(4);
+  for (let time = 5; time <= 60; time++) {
+    frame(
+      time,
+      { safe: time < 16, night: time >= 16 && time < 38, weather: time >= 49 ? 'ash' : 'clear' },
+      { running: true, x: time * 3, dive: time >= 38 && time < 49 ? 1 : 0 }
+    );
+  }
+  assert.equal(cancel.mock.callCount(), 0);
+  assert.deepEqual(plays(), ['overworld']);
+  assert.equal(cutsPlayed(fieldCuts.camp).length + cutsPlayed(fieldCuts.dusk).length, 0);
+  frame(120, { weather: 'rift' });
+  assert.deepEqual(plays(), ['overworld', 'cataclysm']);
+});
 
-  assert.deepEqual(played, ['overworld', 'hunt', 'rival', 'cataclysm']);
+test('a sustained hunt crossfades from the current level and a contest survives a brief break', async (t) => {
+  const { frame, plays, tracks } = await scoreMixer(t);
+  frame(0);
+  const { gain } = tracks.mock.calls[0].result;
+  gain.value = 0.12; // Partway through the opening swell.
+  const cancel = t.mock.method(gain, 'cancelScheduledValues');
+  const hold = t.mock.method(gain, 'setValueAtTime');
+  const fade = t.mock.method(gain, 'linearRampToValueAtTime');
+  const bug = { id: 'w1', x: 2, z: 100, species: 'arthropleura' };
+  const hunt = { hunt: 'w1', wilds: [bug] };
+  const contest = { ...hunt, wilds: [{ ...bug, contest: { id: 'p2' } }] };
+  frame(1, hunt);
+  frame(2.9, hunt);
+  assert.deepEqual(plays(), ['overworld']);
+  frame(3, hunt);
+  assert.deepEqual(cancel.mock.calls[0].arguments, [3]);
+  assert.deepEqual(hold.mock.calls[0].arguments, [0.12, 3]);
+  assert.deepEqual(fade.mock.calls[0].arguments, [0, 6]);
+  frame(8, contest);
+  frame(10, contest);
+  frame(11);
+  frame(14, contest);
+  frame(17, contest);
+  frame(40, contest);
+  frame(43, hunt);
+  frame(45, hunt);
+  assert.deepEqual(plays(), ['overworld', 'hunt', 'rival']);
+  frame(65, hunt);
+  assert.deepEqual(plays(), ['overworld', 'hunt', 'rival', 'hunt']);
+});
+
+test('a short dip cannot take the next song, but settling underwater still brings in the muffled cue', async (t) => {
+  const { frame, plays, tracks, cutsPlayed } = await scoreMixer(t);
+  frame(0, { night: true });
+  assert.equal(cutsPlayed(fieldCuts.dusk).length, 1);
+  frame(120, {}, { dive: 1 });
+  frame(122);
+  frame(124, {}, { dive: 1 });
+  frame(127, {}, { dive: 1 });
+  assert.deepEqual(plays(), []);
+  frame(128, {}, { dive: 1 });
+  assert.deepEqual(plays(), ['den']);
+  assert.equal(tracks.mock.calls[0].arguments[5].cutoff, 620);
+});
+
+test('a predator can lose and regain sight without restarting pursuit music, and pause clears the wait', async (t) => {
+  const { mix, frame, cutsPlayed, plays } = await scoreMixer(t);
+  const rex = { id: 'rex', species: 'tyrannosaurus', x: 3, z: 110, targeting: true, mode: 'chase' };
+  const chase = { dinosaurs: [rex] };
+  frame(0, { safe: true });
+  frame(1, chase);
+  frame(2, chase);
+  assert.equal(cutsPlayed(sessionCuts.flight).length, 0);
+  frame(3, chase);
+  frame(5, { dinosaurs: [{ ...rex, mode: 'search' }] });
+  frame(8, chase);
+  frame(11, chase);
+  assert.deepEqual(cutsPlayed(sessionCuts.flight), [[3, ...sessionCuts.flight]]);
+  assert.deepEqual(plays(), []);
+  mix.pause();
+  frame(12, { safe: true });
+  assert.equal(cutsPlayed(fieldCuts.camp).length, 2);
 });
 
 test('sfxBank trims encoder silence via onset, rejects HTML/404s, remains retryable, and uses 2-arg start', async (t) => {
@@ -597,7 +623,7 @@ test('fieldSounds routes bug classes, non-spider pounces, and dino breaths/meals
   assert.equal(noises.length, 2);
 });
 
-function mixerContext(t) {
+function mixerContext(t, assets = ['valley-sounds.mp3']) {
   const prevDocument = globalThis.document;
   globalThis.document = { hidden: false };
   t.after(() => {
@@ -611,6 +637,7 @@ function mixerContext(t) {
   const makeGain = () => ({
     gain: {
       value: 1,
+      cancelScheduledValues() {},
       setValueAtTime() {},
       linearRampToValueAtTime() {},
       exponentialRampToValueAtTime() {},
@@ -631,7 +658,7 @@ function mixerContext(t) {
     createGain: makeGain,
     createDelay: () => ({ delayTime: {}, connect(n) { return n; } }),
     createBiquadFilter: () => ({
-      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} },
       type: '',
       connect(n) { return n; },
     }),
@@ -656,7 +683,7 @@ function mixerContext(t) {
   };
 
   t.mock.method(globalThis, 'fetch', async (url) => {
-    if (url.pathname.endsWith('valley-sounds.mp3')) return new Response('bank-bytes', { status: 200 });
+    if (assets.some((asset) => String(url).endsWith(asset))) return new Response('bank-bytes', { status: 200 });
     return new Response(null, { status: 404 });
   });
 
