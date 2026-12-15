@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import { TOURNEY_LEVELS, TOURNEY_HOUSE } from '../server/tourney.js';
+import { TOURNEY_LEVELS, TOURNEY_HOUSE, TOURNEY_TURN_SECONDS, Tourney } from '../server/tourney.js';
 import { client } from './helpers.js';
 
 async function boot(t) {
@@ -170,4 +170,23 @@ test('nobody hosts a tourney table: no closing, starting, options or rigging', a
     assert.ok(r.status >= 400, url);
   }
   assert.equal(s.service.getTable(body.code).status, 'playing');
+});
+
+test('tourney tables use the standard 24-hour turn clock, including ones made earlier with a shorter one', async (t) => {
+  const s = await boot(t); const a = await s.player('Ann', 1500);
+  assert.equal(TOURNEY_TURN_SECONDS, 24 * 3600);
+  const lobby = (await a.api.get('/tourney')).body.levels;
+  for (const l of lobby) assert.equal(s.service.getTable(l.code).settings.turnSeconds, 24 * 3600, l.name);
+  // a table saved by an older build (4-hour clock, old name) is brought up to date when the service starts, seats and ledger untouched
+  const code = lobby.find((l) => l.id === 'parlor').code;
+  await a.api.post('/tourney/parlor/sit');
+  const old = structuredClone(s.service.getTable(code));
+  old.settings.turnSeconds = 4 * 3600; old.name = 'Old Name';
+  s.service.store.saveTable(old);
+  new Tourney(s.service);
+  const now = s.service.getTable(code);
+  assert.equal(now.settings.turnSeconds, 24 * 3600);
+  assert.equal(now.name, TOURNEY_LEVELS.find((l) => l.id === 'parlor').name);
+  assert.deepEqual(now.seats, old.seats); assert.deepEqual(now.ledger, old.ledger);
+  assert.equal((await a.api.get(`/tables/${code}`)).body.settings.turnSeconds, 24 * 3600);
 });

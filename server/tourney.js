@@ -11,7 +11,7 @@ import * as G from './engine/game.js';
 
 export const TOURNEY_HOUSE = 'house:tourney';
 export const TOURNEY_SEATS = 6;
-export const TOURNEY_TURN_SECONDS = 4 * 3600; // drop-in tables: a stalled turn shouldn't freeze a table for a day
+export const TOURNEY_TURN_SECONDS = G.DEFAULT_SETTINGS.turnSeconds; // the standard 24-hour turn clock, same as regular tables
 
 // Cheapest to richest. Blinds are 1/50 of the buy-in everywhere (50 big blinds deep), so every step up is a real step up.
 export const TOURNEY_LEVELS = [
@@ -37,7 +37,22 @@ export const tourneyInfo = (t) => {
 };
 
 export class Tourney {
-  constructor(service) { this.service = service; }
+  constructor(service) {
+    this.service = service;
+    this.syncExisting();
+  }
+
+  /** Tables made earlier keep their code, seats and ledger; only the level's name and turn clock catch up to today's. */
+  syncExisting() {
+    const store = this.service.store;
+    for (const t of store.allTables()) {
+      const l = t.tourney && t.status !== 'closed' ? tourneyLevel(t.tourney) : null;
+      if (!l) continue;
+      if (t.name === l.name && t.settings.turnSeconds === TOURNEY_TURN_SECONDS) continue;
+      t.name = l.name; t.settings.turnSeconds = TOURNEY_TURN_SECONDS; // a hand already in play keeps its running deadline; the next turn uses 24h
+      store.saveTable(t);
+    }
+  }
 
   /** The open table for a level, made on first use. Synchronous, so two requests can never make two of them. */
   table(levelId) {
@@ -46,9 +61,9 @@ export class Tourney {
     const store = this.service.store;
     const open = store.allTables().find((t) => t.tourney === l.id && t.status !== 'closed');
     if (open) {
-      // Tables keep their level by the internal id, so a renamed level keeps its table, seats and ledger. Only the
-      // stored display name catches up, so later buy-in and cash-out notes use the current name too.
-      if (open.name !== l.name) { open.name = l.name; store.saveTable(open); }
+      // Tables keep their level by the internal id, so a renamed level keeps its table, seats and ledger. The stored
+      // name and turn clock catch up, so later buy-in and cash-out notes use the current name.
+      if (open.name !== l.name || open.settings.turnSeconds !== TOURNEY_TURN_SECONDS) this.syncExisting();
       return open;
     }
     const now = this.service.now();
