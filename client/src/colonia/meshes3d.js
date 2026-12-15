@@ -361,6 +361,7 @@ export function cityName(seed, x, y, tribe = 'ants', isCap = false) {
 }
 
 // Merge array of [BufferGeometry, hexColor] into a single vertex-colored non-indexed BufferGeometry.
+// A part that already carries vertex colours (a baked model with its shading) keeps them.
 export function paint(parts) {
   if (!parts || parts.length === 0) return new THREE.BufferGeometry();
   const list = [];
@@ -373,14 +374,17 @@ export function paint(parts) {
     if (!g.getAttribute('normal')) g.computeVertexNormals();
     const pos = g.getAttribute('position');
     if (!pos || pos.count === 0) continue;
-    tmp.set(hex);
-    const colors = new Float32Array(pos.count * 3);
-    for (let j = 0; j < pos.count; j++) {
-      colors[j * 3] = tmp.r;
-      colors[j * 3 + 1] = tmp.g;
-      colors[j * 3 + 2] = tmp.b;
+    if (g.getAttribute('ao')) g.deleteAttribute('ao');
+    if (!g.getAttribute('color')) {
+      tmp.set(hex);
+      const colors = new Float32Array(pos.count * 3);
+      for (let j = 0; j < pos.count; j++) {
+        colors[j * 3] = tmp.r;
+        colors[j * 3 + 1] = tmp.g;
+        colors[j * 3 + 2] = tmp.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     list.push(g);
   }
   if (list.length === 0) return new THREE.BufferGeometry();
@@ -400,7 +404,11 @@ function xf(geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz
   return g;
 }
 
+/** How strongly baked ambient occlusion (0..1 per vertex) darkens a model's vertex colours. */
+export const AO_STRENGTH = 0.6;
+
 const BAKED_SLICE_CACHE = new Map();
+const tmpColor = new THREE.Color();
 
 function decodeB64(b64, TypedArray) {
   if (typeof Buffer !== 'undefined') {
@@ -419,22 +427,26 @@ function getBakedSlices(id) {
   const entry = COLONIA_MESHES[id];
   if (!entry) throw new Error(`Unknown baked mesh: ${id}`);
   const verts = decodeB64(entry.v, Int16Array);
-  const idx = decodeB64(entry.i, Uint16Array);
+  const idx = decodeB64(entry.i, entry.w === 1 ? Uint8Array : Uint16Array);
+  const occ = entry.a ? decodeB64(entry.a, Uint8Array) : null;
   slices = [];
   let cursor = 0;
   for (const [hex, triCount] of entry.m) {
     const count = triCount * 3;
     const pos = new Float32Array(count * 3);
+    const ao = occ ? new Uint8Array(count) : null;
     for (let k = 0; k < count; k++) {
       const vi = idx[cursor + k] * 3;
       pos[k * 3] = verts[vi] / COLONIA_Q;
       pos[k * 3 + 1] = verts[vi + 1] / COLONIA_Q;
       pos[k * 3 + 2] = verts[vi + 2] / COLONIA_Q;
+      if (ao) ao[k] = occ[idx[cursor + k]];
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (ao) geo.setAttribute('ao', new THREE.BufferAttribute(ao, 1, true));
     geo.computeVertexNormals();
-    slices.push({ geo, hex });
+    slices.push({ geo, hex, role: entry.r?.[slices.length] || null });
     cursor += count;
   }
   BAKED_SLICE_CACHE.set(id, slices);
@@ -447,6 +459,16 @@ export function bakedBox(id) {
 
 export function bakedColors(id) {
   return COLONIA_MESHES[id]?.m || [];
+}
+
+/** Role name of every colour slice of an own model, in slice order (empty for third-party models). */
+export function bakedRoles(id) {
+  return COLONIA_MESHES[id]?.r || [];
+}
+
+/** A named anchor point or size of an own model, in normalized units (Model.anchor / Model.extent in the kit). */
+export function bakedMark(id, name) {
+  return COLONIA_MESHES[id]?.k?.[name];
 }
 
 /** Stamp a baked GLB model from coloniaMeshesData into parts (minY = 0, centered X/Z, facing +Z). */
@@ -462,7 +484,7 @@ export function stampMesh(parts, id, {
   const uz = scale * sz;
   for (let i = 0; i < slices.length; i++) {
     const sl = slices[i];
-    const col = mapColor ? mapColor(sl.hex, i, slices.length) : sl.hex;
+    const col = mapColor ? mapColor(sl.hex, i, slices.length, sl.role) : sl.hex;
     if (col === null || col === undefined) continue;
     const g = sl.geo.clone();
     if (ux !== 1 || uy !== 1 || uz !== 1) g.scale(ux, uy, uz);
@@ -470,6 +492,19 @@ export function stampMesh(parts, id, {
     if (ry) g.rotateY(ry);
     if (rz) g.rotateZ(rz);
     if (x || y || z) g.translate(x, y, z);
+    const ao = g.getAttribute('ao');
+    if (ao) {
+      // Baked ambient occlusion darkens the mapped colour per vertex
+      const colors = new Float32Array(ao.count * 3);
+      tmpColor.set(col);
+      for (let j = 0; j < ao.count; j++) {
+        const f = 1 - AO_STRENGTH * ao.getX(j);
+        colors[j * 3] = tmpColor.r * f;
+        colors[j * 3 + 1] = tmpColor.g * f;
+        colors[j * 3 + 2] = tmpColor.b * f;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
     parts.push([g, col]);
   }
 }
@@ -488,8 +523,6 @@ const DOD0 = new THREE.DodecahedronGeometry(1, 0);
 const OCTA = new THREE.OctahedronGeometry(1, 0);
 const DOME = new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.56);
 const SPHERE_SOFT = new THREE.SphereGeometry(1, 10, 8);
-const MTN_BASE = new THREE.CylinderGeometry(0.28, 1, 1, 5);
-const MTN_SNOW = new THREE.CylinderGeometry(0.28, 0.56, 1, 5);
 
 function addBox(parts, w, h, d, x, y, z, col, ry = 0, rx = 0, rz = 0) {
   parts.push([xf(BOX, x, y, z, rx, ry, rz, w, h, d), col]);
@@ -632,9 +665,26 @@ function mixHexRgb(a, b, t = 0.5) {
   return mixA.lerp(mixB, t).getHex();
 }
 
-function mapTreeColor(cli, i) {
-  const leaf = i % 2 === 0 ? cli.treeA : cli.treeB;
-  return (hex) => ((hex & 0xff) >= ((hex >> 16) & 0xff) ? leaf : cli.trunk);
+// Own trees name their slices (trunk, leaf, leaf2): the climate palette paints them, alternating the two greens per tree
+function treeTint(cli, i = 0) {
+  const swap = i % 2 === 1;
+  return (hex, idx, n, role) => (role === 'trunk' ? cli.trunk : role === 'leaf' ? (swap ? cli.treeB : cli.treeA) : role === 'leaf2' ? (swap ? cli.treeA : cli.treeB) : hex);
+}
+
+// Bark takes the climate's trunk colour, cut wood a lighter mix of it
+function woodTint(cli) {
+  const cut = mixHexRgb(cli.trunk, 0xe7c9a0, 0.55);
+  return (hex, idx, n, role) => (role === 'wood' ? cut : role === 'bark' ? cli.trunk : hex);
+}
+
+// Own mound pieces name their slices: roof (or crystal, cap) takes the style's roof colour so it shows the owner, trim and glow take the palette, the rest keeps its authored colour
+function moundTint(pal, extra = null) {
+  return (hex, idx, n, role) => {
+    if (role === 'roof' || role === 'crystal' || role === 'cap') return pal.roof;
+    if (role === 'trim') return pal.trim;
+    if (role === 'glow') return pal.light;
+    return extra && role in extra ? extra[role] : hex;
+  };
 }
 
 export const MOUND_STYLE = {
@@ -645,6 +695,17 @@ export const MOUND_STYLE = {
   grotto: 'grotto', lanterns: 'grotto',
   picasso: 'atelier',
   steeze: 'monolith',
+};
+
+// Original mound pieces (scripts/colonia-mounds-a.py, -b.py) by style and node kind
+const MOUND_PIECES = {
+  anthill: { keep: 'mound_anthill_keep', wing: 'mound_anthill_brood', sub: 'mound_anthill_cocoon', spire: 'mound_anthill_brood' },
+  timber: { keep: 'mound_timber_keep', wing: 'mound_timber_hive', sub: 'mound_timber_hive', spire: 'mound_timber_spire' },
+  carapace: { keep: 'mound_carapace_keep', wing: 'mound_carapace_tower', sub: 'mound_carapace_tower', spire: 'mound_carapace_tower' },
+  aquatic: { keep: 'mound_aquatic_keep', wing: 'mound_aquatic_pod', sub: 'mound_aquatic_dock', spire: 'mound_aquatic_pod' },
+  grotto: { keep: 'mound_grotto_keep', wing: 'mound_grotto_shroom', sub: 'mound_grotto_shroom', spire: 'mound_grotto_spire' },
+  atelier: { keep: 'mound_atelier_keep', wing: 'mound_atelier_tower', sub: 'mound_atelier_tower', spire: 'mound_atelier_tower' },
+  monolith: { keep: 'mound_monolith_keep', wing: 'mound_monolith_tower', sub: 'mound_monolith_tower', spire: 'mound_monolith_tower' },
 };
 
 // Sculpted bug-architecture mounds with strict back-left footprint so front-right garrison court (0.21, 0.21) never clips
@@ -722,96 +783,17 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null, 
     nodes.push({ kind: 'spire', x: 0.05, z: -0.32, s: wingScale * 1.16, ry: -0.2 });
   }
 
-  const recolorCastle = (colBase, colRoof) => (hex, i, n) => {
-    const r = (hex >> 16) & 255;
-    const b = hex & 255;
-    if (b > r + 25) return colRoof;
-    return i >= n - 2 ? pal.base : colBase;
-  };
-
   for (let i = 0; i < nodes.length; i++) {
     const nd = nodes[i];
-    const bodyCol = i % 2 === 0 ? pal.wall : pal.alt;
     const nodeStartIdx = parts.length;
-    if (style === 'anthill') {
-      const id = nd.kind === 'wing' ? 'mound_brood' : nd.kind === 'sub' ? 'mound_cocoon' : 'mound_termite';
-      const sc = nd.kind === 'wing' ? nd.s * 0.82 : nd.s;
-      stampMesh(parts, id, {
-        x: nd.x,
-        y: baseY,
-        z: nd.z,
-        ry: nd.ry || 0,
-        scale: sc,
-        sy: nd.kind === 'keep' ? 1.18 : 1.05,
-        mapColor: (hex, idx, n) => (idx === n - 1 ? accentHex : mixHexRgb(hex, bodyCol, 0.45)),
-      });
-    } else if (style === 'timber') {
-      const id = nd.kind === 'keep' ? 'bldg_mushroom_hut' : nd.kind === 'spire' ? 'mound_wasp' : 'mound_beehive';
-      stampMesh(parts, id, {
-        x: nd.x,
-        y: baseY,
-        z: nd.z,
-        ry: nd.ry || 0,
-        scale: nd.s * (nd.kind === 'keep' ? 0.92 : 0.85),
-        mapColor: (hex, idx) => (idx === 0 ? pal.roof : mixHexRgb(hex, bodyCol, 0.35)),
-      });
-    } else if (style === 'carapace') {
-      const id = nd.kind === 'keep' ? 'bldg_castle' : 'bldg_tower';
-      stampMesh(parts, id, {
-        x: nd.x,
-        y: baseY,
-        z: nd.z,
-        ry: nd.ry || 0,
-        scale: nd.s * (nd.kind === 'keep' ? 0.95 : 0.88),
-        mapColor: recolorCastle(bodyCol, accentHex),
-      });
-    } else if (style === 'aquatic') {
-      const id = nd.kind === 'keep' ? 'bldg_tower' : nd.kind === 'sub' ? 'bldg_dock' : 'mound_beehive';
-      stampMesh(parts, id, {
-        x: nd.x,
-        y: baseY,
-        z: nd.z,
-        ry: nd.ry || 0,
-        scale: nd.s * 0.88,
-        mapColor: id === 'bldg_tower' ? recolorCastle(pal.alt, accentHex) : (hex, idx) => (idx === 0 ? accentHex : hex),
-      });
-    } else if (style === 'grotto') {
-      const id = nd.kind === 'keep' ? 'prop_crystal_col' : nd.kind === 'spire' ? 'prop_crystal' : 'prop_mushroom_glow';
-      stampMesh(parts, id, {
-        x: nd.x,
-        y: baseY,
-        z: nd.z,
-        ry: nd.ry || 0,
-        scale: nd.s * (nd.kind === 'keep' ? 1.05 : 0.92),
-        mapColor: (hex, idx) => {
-          if (idx === 0) return pal.roof;
-          if (idx === 1) return tribe === 'lanterns' ? 0xfbbf24 : accentHex;
-          return mixHexRgb(hex, pal.wall, 0.55);
-        },
-      });
-    } else if (style === 'monolith') {
-      // Pro Shop clubhouse + putting-green motif in back-left
-      const id = nd.kind === 'keep' ? 'bldg_market' : 'bldg_tower';
-      stampMesh(parts, id, {
-        x: nd.x,
-        y: baseY,
-        z: nd.z,
-        ry: nd.ry || 0,
-        scale: nd.s * (nd.kind === 'keep' ? 0.94 : 0.86),
-        mapColor: recolorCastle(i % 2 === 0 ? 0xf8fafc : 0xe2e8f0, accentHex),
-      });
-    } else {
-      // Atelier (Picasso): crisp cubist studio pavilion & painted towers
-      const id = nd.kind === 'keep' ? 'bldg_market' : 'bldg_tower';
-      stampMesh(parts, id, {
-        x: nd.x,
-        y: baseY,
-        z: nd.z,
-        ry: nd.ry || 0.25,
-        scale: nd.s * (nd.kind === 'keep' ? 0.96 : 0.88),
-        mapColor: recolorCastle(i % 2 === 0 ? 0xf8fafc : 0xffe4f2, accentHex),
-      });
-    }
+    stampMesh(parts, MOUND_PIECES[style][nd.kind], {
+      x: nd.x,
+      y: baseY,
+      z: nd.z,
+      ry: nd.ry || 0,
+      scale: nd.s * (nd.kind === 'keep' ? 0.95 : 0.88),
+      mapColor: moundTint(pal, { crystal2: tribe === 'lanterns' ? 0xfbbf24 : accentHex }),
+    });
 
     if (nd.flag) {
       let keepTopY = baseY + nd.s * 0.6;
@@ -842,7 +824,7 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null, 
     y: baseY,
     z: -0.06,
     scale: 0.15,
-    mapColor: mapTreeColor(cli, 0),
+    mapColor: treeTint(cli, 0),
   });
 
   if (m.wall) {
@@ -861,36 +843,18 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null, 
   }
 
   if (m.shop) {
-    stampMesh(parts, 'bldg_smelter', {
-      x: -0.29,
-      y: baseY,
-      z: -0.29,
-      scale: 0.2,
-      mapColor: recolorCastle(0xc78942, gold),
-    });
+    stampMesh(parts, 'mound_shop', { x: -0.29, y: baseY, z: -0.29, scale: 0.2 });
   }
 
   const parkCount = Math.min(3, m.parks || 0);
   const parkSpots = [[0.31, -0.14], [-0.15, 0.29], [-0.3, 0.3]];
   for (let i = 0; i < parkCount; i++) {
     const [px, pz] = parkSpots[i];
-    stampMesh(parts, 'prop_obelisk', {
-      x: px,
-      y: baseY,
-      z: pz,
-      scale: 0.21,
-      mapColor: (hex, idx) => (idx === 0 ? gold : 0x94a3b8),
-    });
+    stampMesh(parts, 'mound_park', { x: px, y: baseY, z: pz, scale: 0.21, ry: i * 0.8 });
   }
 
   if (m.embassies?.length) {
-    stampMesh(parts, 'bldg_market', {
-      x: 0.28,
-      y: baseY,
-      z: -0.32,
-      scale: 0.18,
-      mapColor: recolorCastle(0xf8fafc, gold),
-    });
+    stampMesh(parts, 'mound_embassy', { x: 0.28, y: baseY, z: -0.32, scale: 0.18 });
   }
 
   if (style === 'monolith') {
@@ -930,20 +894,46 @@ export function buildCloudPuff(seed = 1, mats = null) {
   return mesh;
 }
 
+const PEAKS = ['terrain_peak_a', 'terrain_peak_b', 'terrain_peak_c'];
+
+function rockTint(cli) {
+  return (hex, i, n, role) => (role === 'snow' ? cli.snow : role === 'rock2' ? mixHexRgb(cli.rock, 0x334155, 0.3) : cli.rock);
+}
+
 function addMountain(parts, cli, x, z, seed, hasBuilding = false) {
   const h = mountainHeight(seed, hasBuilding);
   const r = hasBuilding ? 0.32 : 0.43;
-  const ry = hash2(seed, 9, 23) * Math.PI * 0.4;
-  // Flat-topped 5-sided frustum so a unit stands cleanly on the snowy summit ledge
-  parts.push([xf(MTN_BASE, x, h * 0.5, z, 0, ry, 0, r, h, r), cli.rock]);
-  parts.push([xf(MTN_SNOW, x, h * 0.78 + 0.002, z, 0, ry, 0, r, h * 0.44, r), cli.snow]);
+  const id = hasBuilding ? 'terrain_mesa' : PEAKS[Math.floor(hash2(seed, 9, 23) * PEAKS.length)];
+  const scale = r / bakedMark(id, 'radius');
+  // Stretched so the flat summit lands exactly where units and rock buildings stand
+  stampMesh(parts, id, {
+    x,
+    y: 0,
+    z,
+    ry: Math.floor(hash2(seed, 7, 31) * 4) * Math.PI / 2,
+    scale,
+    sy: h / (scale * bakedMark(id, 'summit')[1]),
+    mapColor: rockTint(cli),
+  });
+  // Loose rocks in the tile corners the peak leaves free
+  for (let k = 0; k < 2; k++) {
+    const a = Math.floor(hash2(seed + k, 3, 5) * 4) * Math.PI / 2 + Math.PI / 4;
+    stampMesh(parts, k ? 'terrain_boulder_b' : 'terrain_boulder_a', {
+      x: x + Math.cos(a) * 0.4,
+      y: 0,
+      z: z + Math.sin(a) * 0.4,
+      ry: hash2(seed + k, 4, 9) * Math.PI * 2,
+      scale: 0.1 + hash2(seed + k, 5, 2) * 0.05,
+      mapColor: rockTint(cli),
+    });
+  }
 }
 
 function addTreeShape(parts, cli, wx, wz, th, tr, i) {
   const st = cli.style;
   if (st === 'grotto' || st === 'lanterns') {
     const mushroomCol = i % 2 === 0 ? cli.treeA : cli.treeB;
-    stampMesh(parts, 'prop_mushroom_glow', {
+    stampMesh(parts, 'mound_grotto_shroom', {
       x: wx,
       y: 0,
       z: wz,
@@ -951,7 +941,7 @@ function addTreeShape(parts, cli, wx, wz, th, tr, i) {
       scale: th * 1.02,
       sx: 1.1,
       sz: 1.1,
-      mapColor: (hex, idx) => (idx === 0 ? mushroomCol : idx === 1 ? cli.snow : cli.trunk),
+      mapColor: (hex, idx, n, role) => (role === 'cap' ? mushroomCol : role === 'stem' ? cli.snow : hex),
     });
     return;
   }
@@ -971,7 +961,7 @@ function addTreeShape(parts, cli, wx, wz, th, tr, i) {
     scale,
     sx: 0.92 + tr * 2.5,
     sz: 0.92 + tr * 2.5,
-    mapColor: mapTreeColor(cli, i),
+    mapColor: treeTint(cli, i),
   });
 }
 
@@ -1014,7 +1004,7 @@ function addForest(parts, cli, x, z, seed, opts = true) {
       z: z + 0.14,
       ry: 0.45,
       scale: 0.22,
-      mapColor: () => cli.trunk,
+      mapColor: woodTint(cli),
     });
   }
 }
@@ -1046,13 +1036,13 @@ function addResource(parts, res, x, z, climate = null) {
       [-0.01, -0.09, 0.9, 0xfacc15, 0x713f12],
     ];
     for (const [ox, oz, ry, col, legCol] of bugs) {
-      stampMesh(parts, 'bug_aphid', {
+      stampMesh(parts, 'prop_aphid', {
         x: x + ox,
         y: 0.024,
         z: z + oz,
         ry,
-        scale: 0.16,
-        mapColor: (hex, idx) => (idx === 0 ? col : idx === 1 ? 0xfff6a1 : legCol),
+        scale: 0.15,
+        mapColor: (hex, idx, n, role) => (role === 'mid' ? col : role === 'light' || role === 'pale' ? 0xfff6a1 : role === 'dark' ? legCol : hex),
       });
     }
   } else if (res === 'fish') {
@@ -1065,7 +1055,7 @@ function addResource(parts, res, x, z, climate = null) {
       ry: 0.55,
       rz: 0.35,
       scale: 0.22,
-      mapColor: (hex, idx) => (idx % 2 === 0 ? 0x38bdf8 : 0xfb923c),
+      mapColor: (hex, idx, n, role) => (role === 'fin' ? 0xfb923c : 0x38bdf8),
     });
     stampMesh(parts, 'prop_fish', {
       x: x + 0.07,
@@ -1074,7 +1064,7 @@ function addResource(parts, res, x, z, climate = null) {
       ry: -0.7,
       rz: 0.2,
       scale: 0.17,
-      mapColor: (hex, idx) => (idx % 2 === 0 ? 0x7dd3fc : 0xfde047),
+      mapColor: (hex, idx, n, role) => (role === 'fin' ? 0xfde047 : 0x7dd3fc),
     });
   } else if (res === 'amber') {
     // Gleaming sunken fossilized amber pearl resting on a coral-shell cradle
@@ -1083,13 +1073,14 @@ function addResource(parts, res, x, z, climate = null) {
     parts.push([xf(OCTA, x, 0.02, z, 0.3, 0.5, 0, 0.085, 0.095, 0.085), 0xfbbf24]);
     parts.push([xf(ICO0, x + 0.07, -0.02, z + 0.05, 0, 0, 0, 0.036, 0.036, 0.036), 0xfef08a]);
   } else if (res === 'quartz') {
-    addCyl(parts, 0.2, 0.036, x, 0.018, z + 0.12, 0x64748b, 6);
+    // At the mountain's front foot: inside the peak the cluster was never seen
+    addCyl(parts, 0.1, 0.03, x, 0.015, z + 0.39, 0x64748b, 6);
     stampMesh(parts, 'prop_crystal', {
       x,
-      y: 0.032,
-      z: z + 0.12,
-      scale: 0.34,
-      mapColor: (hex, idx) => ([0xe879f9, 0x6cecff, 0xc084fc, 0xf0abfc][idx % 4]),
+      y: 0.026,
+      z: z + 0.39,
+      scale: 0.28,
+      mapColor: (hex, idx, n, role) => (role === 'crystal2' ? 0x6cecff : 0xe879f9),
     });
   }
 }
@@ -1099,30 +1090,10 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew',
   const accentHex = new THREE.Color(accent).getHex();
   // Rock buildings perch flush atop the truncated mountain peak instead of sinking at y=0.25
   const my = mountainHeight(seed, true) - 0.004;
-  const recolorBldg = (wallCol, roofCol) => (hex, idx, n) => {
-    const r = (hex >> 16) & 255;
-    const bl = hex & 255;
-    if (bl > r + 25) return roofCol;
-    return idx >= n - 2 ? 0x64748b : wallCol;
-  };
-
   if (b === 'garden') {
     addBox(parts, 0.62, 0.038, 0.62, x, 0.019, z, 0x5c3e24);
     addBox(parts, 0.5, 0.025, 0.5, x, 0.044, z, 0x3b2a19);
-    stampMesh(parts, 'prop_mushroom_clust', {
-      x: x - 0.08,
-      y: 0.054,
-      z: z - 0.04,
-      scale: 0.3,
-      mapColor: (hex, idx) => (idx % 3 === 0 ? 0x9b5de5 : idx % 3 === 1 ? 0xf15bb5 : 0xf4ecd8),
-    });
-    stampMesh(parts, 'prop_mushroom_glow', {
-      x: x + 0.14,
-      y: 0.054,
-      z: z + 0.11,
-      scale: 0.24,
-      mapColor: (hex, idx) => (idx === 0 ? 0xfee440 : 0xf4ecd8),
-    });
+    stampMesh(parts, 'bldg_garden', { x, y: 0.057, z, scale: 0.44 });
   } else if (b === 'tap') {
     addBox(parts, 0.56, 0.03, 0.52, x, 0.015, z, 0x4d341f);
     stampMesh(parts, 'tree_oak', {
@@ -1130,29 +1101,28 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew',
       y: 0.028,
       z: z - 0.05,
       scale: 0.34,
-      mapColor: (hex) => ((hex & 0xff) >= ((hex >> 16) & 0xff) ? 0x1ea838 : 0x724923),
+      mapColor: (hex, idx, n, role) => (role === 'trunk' ? 0x724923 : 0x1ea838),
     });
     addCyl(parts, 0.075, 0.115, x + 0.14, 0.08, z + 0.11, 0xbd7a2c, 6);
     addCyl(parts, 0.082, 0.02, x + 0.14, 0.125, z + 0.11, 0x475569, 6);
     addBox(parts, 0.12, 0.026, 0.026, x + 0.04, 0.115, z + 0.04, 0xffc633, -0.7);
   } else if (b === 'mine') {
     addBox(parts, 0.44, 0.032, 0.42, x, my + 0.016, z, 0x6b4728);
-    stampMesh(parts, 'bldg_headframe', {
-      x: x - 0.03,
-      y: my + 0.03,
-      z: z - 0.02,
-      scale: 0.38,
-      mapColor: (hex, idx) => (idx === 0 ? 0x92400e : hex),
+    stampMesh(parts, 'bldg_mine', {
+      x: x - 0.02,
+      y: my + 0.028,
+      z: z - 0.01,
+      scale: 0.36,
     });
     stampMesh(parts, 'prop_crystal', {
-      x: x + 0.11,
+      x: x + 0.09,
       y: my + 0.03,
-      z: z + 0.1,
+      z: z + 0.09,
       scale: 0.16,
-      mapColor: (hex, idx) => (idx % 2 === 0 ? 0xe879f9 : 0x6cecff),
+      mapColor: (hex, idx, n, role) => (role === 'crystal2' ? 0x6cecff : 0xe879f9),
     });
   } else if (b === 'port') {
-    stampMesh(parts, 'bldg_dock', { x, y: -0.055, z, scale: 0.62 });
+    stampMesh(parts, 'bldg_port', { x, y: -0.055, z, scale: 0.62 });
     addCyl(parts, 0.02, 0.3, x + 0.18, 0.16, z - 0.12, 0x5c3a1d, 6);
     addBox(parts, 0.15, 0.095, 0.02, x + 0.11, 0.26, z - 0.12, accentHex);
   } else if (b === 'bridge') {
@@ -1171,137 +1141,118 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew',
     for (const [px, pz, w, d] of [[0, 0.24, 0.5, 0.045], [0, -0.24, 0.5, 0.045], [-0.24, 0, 0.045, 0.5], [0.24, 0, 0.045, 0.5]]) {
       addBox(parts, w, 0.1, d, x + px, 0.085, z + pz, 0x854d0e);
     }
-    addDome(parts, 0.21, 0.17, 0.21, x, 0.045, z, 0x4f772d);
-    stampMesh(parts, 'prop_mushroom_clust', { x: x + 0.04, y: 0.14, z, scale: 0.16 });
+    stampMesh(parts, 'bldg_compost', { x, y: 0.045, z, scale: 0.42 });
   } else if (b === 'works') {
     addBox(parts, 0.58, 0.035, 0.52, x, 0.017, z, 0x7c5832);
-    stampMesh(parts, 'bldg_mill', {
-      x: x - 0.05,
-      y: 0.032,
-      z: z - 0.02,
-      scale: 0.44,
-      mapColor: recolorBldg(0xd98a2b, 0xffca3a),
-    });
-    addCyl(parts, 0.085, 0.14, x + 0.17, 0.1, z + 0.12, 0xfbbf24, 6);
+    stampMesh(parts, 'bldg_works', { x: x - 0.02, y: 0.035, z, scale: 0.46 });
   } else if (b === 'kiln') {
     addBox(parts, 0.56, 0.038, 0.54, x, 0.019, z, 0x57534e);
-    stampMesh(parts, 'bldg_kiln', {
-      x,
-      y: 0.036,
-      z,
-      scale: 0.4,
-      mapColor: (hex, idx) => (idx === 2 ? 0xff922b : hex),
-    });
+    stampMesh(parts, 'bldg_kiln', { x, y: 0.038, z, scale: 0.42 });
   } else if (b === 'brood') {
     addCyl(parts, 0.28, 0.036, x, 0.018, z, 0x7c2d12, 8);
-    stampMesh(parts, 'mound_brood', {
+    stampMesh(parts, 'mound_anthill_brood', {
       x: x - 0.03,
       y: 0.034,
       z: z - 0.02,
       scale: 0.42,
-      mapColor: (hex, idx) => (idx === 0 ? 0xd97706 : hex),
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? 0xd97706 : hex),
     });
-    stampMesh(parts, 'mound_cocoon', { x: x + 0.14, y: 0.034, z: z + 0.12, ry: 0.5, scale: 0.18, mapColor: () => 0xfde68a });
-    stampMesh(parts, 'mound_cocoon', { x: x - 0.14, y: 0.034, z: z + 0.15, ry: -0.3, scale: 0.16, mapColor: () => 0xfbbf24 });
+    stampMesh(parts, 'mound_anthill_cocoon', { x: x + 0.14, y: 0.034, z: z + 0.12, ry: 0.5, scale: 0.18, mapColor: (hex, idx, n, role) => (role === 'alt' ? 0xfde68a : hex) });
+    stampMesh(parts, 'mound_anthill_cocoon', { x: x - 0.14, y: 0.034, z: z + 0.15, ry: -0.3, scale: 0.16, mapColor: (hex, idx, n, role) => (role === 'alt' ? 0xfbbf24 : hex) });
   } else if (b === 'stone') {
     addBox(parts, 0.46, 0.036, 0.46, x, my + 0.018, z, 0x64748b);
-    stampMesh(parts, 'bldg_castle', {
+    stampMesh(parts, 'mound_carapace_keep', {
       x,
       y: my + 0.034,
       z,
       scale: 0.42,
-      mapColor: recolorBldg(0xcbd5e1, accentHex),
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? accentHex : hex),
     });
   } else if (b === 'canopy') {
     addForest(parts, CLIMATE_3D.sticks, x, z, seed, false);
     addBox(parts, 0.44, 0.036, 0.44, x, 0.14, z, 0xa1622e);
-    stampMesh(parts, 'bldg_mushroom_hut', {
+    stampMesh(parts, 'mound_timber_keep', {
       x,
       y: 0.156,
       z,
       scale: 0.3,
-      mapColor: (hex, idx) => (idx === 0 ? 0x22c55e : hex),
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? 0x22c55e : hex),
     });
   } else if (b === 'vent') {
     addCyl(parts, 0.28, 0.036, x, 0.018, z, 0x44403c, 8);
-    stampMesh(parts, 'mound_termite', {
+    stampMesh(parts, 'mound_anthill_keep', {
       x: x - 0.03,
       y: 0.034,
       z: z - 0.02,
       scale: 0.4,
-      mapColor: (hex, idx) => (idx === 0 ? 0xca8a04 : idx === 2 ? 0xfef08a : 0x57534e),
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? 0xca8a04 : role === 'glow' ? 0xfef08a : role === 'base' || role === 'wall' || role === 'alt' ? 0x57534e : hex),
     });
     addCyl(parts, 0.06, 0.13, x + 0.16, 0.09, z + 0.12, 0xf59e0b, 6);
   } else if (b === 'granary') {
     addBox(parts, 0.48, 0.034, 0.46, x, 0.017, z, 0x78350f);
-    stampMesh(parts, 'bldg_granary', {
-      x: x - 0.02,
-      y: 0.032,
-      z,
-      scale: 0.4,
-    });
-    stampMesh(parts, 'prop_croissant', { x: x + 0.16, y: 0.032, z: z + 0.12, ry: 0.4, scale: 0.14 });
+    stampMesh(parts, 'bldg_granary', { x: x - 0.02, y: 0.034, z, scale: 0.4 });
+    stampMesh(parts, 'prop_croissant', { x: x + 0.19, y: 0.032, z: z + 0.18, ry: 0.6, scale: 0.14 });
   } else if (b === 'midden') {
     addBox(parts, 0.56, 0.04, 0.56, x, 0.02, z, 0x5c3e24);
     addDome(parts, 0.2, 0.15, 0.2, x - 0.04, 0.04, z - 0.02, 0x6b4c2e);
     stampMesh(parts, 'prop_log', { x: x + 0.05, y: 0.04, z: z + 0.13, ry: 0.45, scale: 0.28 });
-    stampMesh(parts, 'prop_mushroom_clust', { x: x + 0.06, y: 0.11, z: z - 0.03, scale: 0.2 });
+    stampMesh(parts, 'mound_grotto_shroom', { x: x + 0.06, y: 0.11, z: z - 0.03, scale: 0.2, mapColor: (hex, idx, n, role) => (role === 'cap' ? 0x9b5de5 : hex) });
   } else if (b === 'gallery') {
     addBox(parts, 0.6, 0.045, 0.56, x, 0.022, z, 0xe2e8f0);
     stampMesh(parts, 'bldg_market', {
       x: x - 0.05,
-      y: 0.044,
+      y: 0.046,
       z: z - 0.04,
       scale: 0.4,
-      mapColor: recolorBldg(0xf8fafc, 0xd6457f),
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? 0xd6457f : role === 'wall' ? 0xf8fafc : hex),
     });
-    stampMesh(parts, 'prop_obelisk', {
+    stampMesh(parts, 'mound_park', {
       x: x + 0.17,
       y: 0.044,
       z: z + 0.13,
       scale: 0.24,
-      mapColor: (hex, idx) => (idx === 0 ? 0xfde047 : 0x94a3b8),
+      mapColor: (hex, idx, n, role) => (role === 'gold' ? 0xfde047 : 0x94a3b8),
     });
   } else if (b === 'gall') {
     addBox(parts, 0.48, 0.036, 0.48, x, 0.018, z, 0x55361d);
-    stampMesh(parts, 'prop_stump', { x, y: 0.034, z, scale: 0.22, mapColor: () => 0x6b4423 });
-    stampMesh(parts, 'mound_wasp', { x: x - 0.08, y: 0.07, z: z + 0.04, scale: 0.22, mapColor: () => 0xa855f7 });
-    stampMesh(parts, 'mound_beehive', { x: x + 0.1, y: 0.06, z: z - 0.05, scale: 0.2, mapColor: () => 0xfbbf24 });
+    stampMesh(parts, 'prop_stump', { x, y: 0.034, z, scale: 0.22, mapColor: (hex, idx, n, role) => (role === 'wood' ? 0x8a5a2b : 0x6b4423) });
+    stampMesh(parts, 'mound_timber_spire', { x: x - 0.08, y: 0.07, z: z + 0.04, scale: 0.22, mapColor: (hex, idx, n, role) => (role === 'base' ? 0x6b4423 : role === 'wall' ? 0xa855f7 : role === 'alt' ? 0xc084fc : hex) });
+    stampMesh(parts, 'mound_timber_hive', { x: x + 0.1, y: 0.06, z: z - 0.05, scale: 0.2, mapColor: (hex, idx, n, role) => (role === 'base' ? 0x6b4423 : role === 'wall' ? 0xfbbf24 : role === 'alt' ? 0xf59e0b : role === 'trim' ? 0x65a30d : hex) });
   } else if (b === 'weir') {
     for (const [ox, oz, ry] of [[-0.15, 0, 0.45], [0.15, 0, -0.45]]) {
       addBox(parts, 0.05, 0.16, 0.46, x + ox, 0.01, z + oz, 0x8d5f35, ry);
     }
-    stampMesh(parts, 'mound_beehive', { x, y: -0.02, z: z - 0.1, scale: 0.2, mapColor: () => 0xd97706 });
-    stampMesh(parts, 'prop_fish', { x, y: 0.02, z: z + 0.09, ry: 0.3, scale: 0.18, mapColor: () => 0x38bdf8 });
+    stampMesh(parts, 'mound_timber_hive', { x, y: -0.02, z: z - 0.1, scale: 0.2, mapColor: (hex, idx, n, role) => (role === 'base' ? 0x6b4423 : role === 'wall' ? 0xd97706 : role === 'alt' ? 0xb45309 : role === 'trim' ? 0x854d0e : hex) });
+    stampMesh(parts, 'prop_fish', { x, y: 0.02, z: z + 0.09, ry: 0.3, scale: 0.18, mapColor: (hex, idx, n, role) => (role === 'fin' ? 0xfb923c : 0x38bdf8) });
   } else if (b === 'gravel') {
     addBox(parts, 0.44, 0.034, 0.42, x, my + 0.017, z, 0x9ca3af);
-    stampMesh(parts, 'bldg_smelter', {
+    stampMesh(parts, 'mound_shop', {
       x: x - 0.03,
       y: my + 0.032,
       z,
       scale: 0.36,
-      mapColor: recolorBldg(0xd6d3d1, 0x64748b),
+      mapColor: (hex, idx, n, role) => (role === 'gold' ? 0x64748b : role === 'wall' ? 0xd6d3d1 : hex),
     });
     addCone(parts, 0.12, 0.13, x + 0.13, my + 0.09, z + 0.08, 0xd6d3d1, 5);
   } else if (b === 'aphidary') {
     addBox(parts, 0.56, 0.036, 0.52, x, 0.018, z, 0x5c3e24);
     addBox(parts, 0.44, 0.12, 0.38, x, 0.095, z, 0xa7f3d0);
     addBox(parts, 0.48, 0.035, 0.42, x, 0.165, z, 0x854d0e);
-    stampMesh(parts, 'bug_aphid', {
+    stampMesh(parts, 'prop_aphid', {
       x: x - 0.08,
       y: 0.18,
       z: z + 0.04,
       ry: 0.4,
-      scale: 0.16,
-      mapColor: (hex, idx) => (idx === 0 ? 0x84cc16 : 0xfef08a),
+      scale: 0.15,
+      mapColor: (hex, idx, n, role) => (role === 'mid' ? 0x84cc16 : role === 'light' || role === 'pale' ? 0xfef08a : hex),
     });
-    stampMesh(parts, 'bug_aphid', {
+    stampMesh(parts, 'prop_aphid', {
       x: x + 0.09,
       y: 0.18,
       z: z - 0.05,
       ry: -0.6,
-      scale: 0.15,
-      mapColor: (hex, idx) => (idx === 0 ? 0xfbbf24 : 0xfff6a1),
+      scale: 0.14,
+      mapColor: (hex, idx, n, role) => (role === 'mid' ? 0xfbbf24 : role === 'light' || role === 'pale' ? 0xfff6a1 : hex),
     });
   } else if (b === 'lamproom') {
     addBox(parts, 0.42, 0.03, 0.42, x, my + 0.015, z, 0x475569);
@@ -1310,78 +1261,58 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew',
       y: my + 0.028,
       z,
       scale: 0.34,
-      mapColor: (hex, idx) => (idx === 2 ? 0xfef08a : idx === 0 ? 0xf08a24 : 0x334155),
+      mapColor: (hex, idx, n, role) => (role === 'glow' ? 0xfef08a : role === 'metal' ? 0xf08a24 : 0x334155),
     });
   } else if (b === 'twignursery') {
     addBox(parts, 0.48, 0.036, 0.48, x, 0.018, z, 0x4a321a);
     stampMesh(parts, 'prop_log', { x: x - 0.02, y: 0.032, z: z + 0.04, ry: 0.4, scale: 0.32 });
     stampMesh(parts, 'prop_log', { x: x + 0.02, y: 0.038, z: z - 0.04, ry: -0.8, scale: 0.32 });
-    stampMesh(parts, 'mound_cocoon', { x, y: 0.09, z, scale: 0.22, mapColor: () => 0xa3e635 });
+    stampMesh(parts, 'mound_anthill_cocoon', { x, y: 0.09, z, scale: 0.22, mapColor: (hex, idx, n, role) => (role === 'alt' ? 0xa3e635 : hex) });
   } else if (b === 'scalestore') {
     addBox(parts, 0.56, 0.036, 0.52, x, 0.018, z, 0x593a44);
     stampMesh(parts, 'bldg_market', {
       x,
-      y: 0.034,
+      y: 0.036,
       z,
       scale: 0.42,
-      mapColor: recolorBldg(0x9f1239, 0xfda4af),
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? 0xfda4af : role === 'wall' ? 0x9f1239 : hex),
     });
   } else if (b === 'sawmill') {
     addBox(parts, 0.44, 0.034, 0.4, x, my + 0.017, z, 0x78350f);
-    stampMesh(parts, 'bldg_mill', {
+    stampMesh(parts, 'bldg_works', {
       x: x - 0.03,
       y: my + 0.032,
-      z: z - 0.02,
+      z: z - 0.04,
       scale: 0.34,
-      mapColor: recolorBldg(0x92400e, 0xd97706),
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? 0xd97706 : role === 'wall' ? 0x92400e : hex),
     });
-    stampMesh(parts, 'prop_log', { x: x + 0.1, y: my + 0.032, z: z + 0.1, ry: 0.5, scale: 0.2 });
-    addCyl(parts, 0.08, 0.02, x + 0.09, my + 0.11, z + 0.02, 0xcbd5e1, 8, 0, 0, Math.PI / 2);
+    stampMesh(parts, 'prop_log', { x: x + 0.1, y: my + 0.032, z: z + 0.15, ry: 1.45, scale: 0.2 });
+    addCyl(parts, 0.08, 0.02, x + 0.1, my + 0.16, z + 0.15, 0xcbd5e1, 8, 0, 0, Math.PI / 2);
   } else if (b === 'buoy') {
+    // Foam ring where the float meets the water
+    addCyl(parts, 0.15, 0.014, x, -0.052, z, 0xc7f4ff, 10);
     stampMesh(parts, 'bldg_buoy', {
       x,
       y: -0.04,
       z,
       scale: 0.36,
-      mapColor: (hex) => {
-        const r = (hex >> 16) & 255;
-        const bl = hex & 255;
-        if (r > bl + 35) return accentHex;
-        return 0xf8fafc;
-      },
+      mapColor: (hex, idx, n, role) => (role === 'team' ? accentHex : role === 'trim' ? 0xf8fafc : hex),
     });
   } else if (b === 'hostel') {
     addBox(parts, 0.56, 0.036, 0.5, x, 0.018, z, 0x6b4e34);
-    stampMesh(parts, 'bldg_mushroom_hut', {
-      x,
-      y: 0.034,
-      z,
-      scale: 0.38,
-      mapColor: (hex, idx) => (idx === 0 ? 0x92400e : idx === 1 ? 0xe8d9b0 : hex),
-    });
+    stampMesh(parts, 'bldg_hostel', { x, y: 0.036, z, scale: 0.42 });
   } else if (b === 'larder') {
     addBox(parts, 0.56, 0.04, 0.52, x, 0.02, z, 0x6b7280);
-    stampMesh(parts, 'bldg_granary', {
-      x,
-      y: 0.038,
-      z,
-      scale: 0.38,
-      mapColor: (hex, idx) => (idx % 3 === 0 ? 0xd6d3d1 : 0x854d0e),
-    });
+    stampMesh(parts, 'bldg_larder', { x, y: 0.04, z, scale: 0.42 });
   } else if (b === 'snare') {
     addBox(parts, 0.48, 0.028, 0.48, x, 0.014, z, 0x1e293b);
-    for (const [px, pz] of [[-0.2, 0.06], [0.2, -0.06]]) {
-      addCyl(parts, 0.022, 0.24, x + px, 0.13, z + pz, 0x475569, 6);
-    }
-    stampMesh(parts, 'bldg_web', {
+    stampMesh(parts, 'bldg_snare', {
       x,
-      y: 0.025,
+      y: 0.026,
       z,
       ry: -0.28,
-      scale: 0.34,
-      mapColor: () => 0x7dd3fc,
+      scale: 0.44,
     });
-    parts.push([xf(ICO0, x, 0.16, z, 0, 0, 0, 0.055, 0.055, 0.055), 0x38bdf8]);
   } else if (b === 'temple') {
     addBox(parts, 0.56, 0.05, 0.56, x, 0.025, z, 0xcbd5e1);
     addBox(parts, 0.4, 0.06, 0.4, x, 0.08, z, 0xe2e8f0);
@@ -1416,13 +1347,12 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew',
   } else if (b === 'market') {
     addBox(parts, 0.56, 0.036, 0.52, x, 0.018, z, 0x78350f);
     stampMesh(parts, 'bldg_market', {
-      x: x - 0.04,
-      y: 0.034,
-      z: z - 0.02,
-      scale: 0.42,
-      mapColor: recolorBldg(0xf59e0b, accentHex),
+      x: x - 0.03,
+      y: 0.036,
+      z: z - 0.01,
+      scale: 0.44,
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? accentHex : hex),
     });
-    addBox(parts, 0.11, 0.09, 0.11, x + 0.17, 0.08, z + 0.14, 0xfbbf24);
   } else if (b === 'altar') {
     addCyl(parts, 0.3, 0.045, x, 0.022, z, 0xf8fafc, 8);
     addCyl(parts, 0.2, 0.045, x, 0.065, z, 0xe2e8f0, 8);
@@ -1440,19 +1370,12 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew',
     }
   } else if (b === 'bazaar') {
     addBox(parts, 0.62, 0.042, 0.58, x, 0.021, z, 0x92400e);
-    stampMesh(parts, 'bldg_market', {
-      x: x - 0.1,
-      y: 0.04,
-      z: z - 0.06,
-      scale: 0.34,
-      mapColor: recolorBldg(0xfbbf24, accentHex),
-    });
-    stampMesh(parts, 'prop_obelisk', {
-      x: x + 0.15,
-      y: 0.04,
-      z: z + 0.12,
-      scale: 0.3,
-      mapColor: (hex, idx) => (idx === 0 ? 0xfacc15 : 0x38bdf8),
+    stampMesh(parts, 'bldg_bazaar', {
+      x,
+      y: 0.042,
+      z,
+      scale: 0.52,
+      mapColor: (hex, idx, n, role) => (role === 'roof' ? accentHex : hex),
     });
   } else if (b === 'tomb') {
     addBox(parts, 0.58, 0.05, 0.58, x, 0.025, z, 0x78350f);
@@ -1673,8 +1596,8 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
       }
 
       if (tile.cleared && !tile.b && tile.m == null) {
-        stampMesh(solidParts, 'prop_stump', { x: wx - 0.16, y: 0, z: wz + 0.14, scale: 0.12, mapColor: () => cli.trunk });
-        stampMesh(solidParts, 'prop_stump', { x: wx + 0.18, y: 0, z: wz - 0.12, ry: 1.1, scale: 0.1, mapColor: () => cli.trunk });
+        stampMesh(solidParts, 'prop_stump', { x: wx - 0.16, y: 0, z: wz + 0.14, scale: 0.12, mapColor: woodTint(cli) });
+        stampMesh(solidParts, 'prop_stump', { x: wx + 0.18, y: 0, z: wz - 0.12, ry: 1.1, scale: 0.1, mapColor: woodTint(cli) });
       }
       if (tile.res && !tile.b) addResource(solidParts, tile.res, wx, wz, tile.c);
       if (tile.b) {

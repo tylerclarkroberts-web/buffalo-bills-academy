@@ -1,0 +1,266 @@
+{
+ "mound_carapace_keep": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow",
+   "door"
+  ],
+  "hex": [
+   "#475569",
+   "#64748b",
+   "#94a3b8",
+   "#5d6673",
+   "#1e293b",
+   "#fef08a",
+   "#0f172a"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.36,
+    -0.0
+   ],
+   "gate": [
+    0.0,
+    0.4,
+    0.5
+   ]
+  }
+ },
+ "mound_carapace_tower": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow",
+   "door"
+  ],
+  "hex": [
+   "#475569",
+   "#64748b",
+   "#94a3b8",
+   "#5d6673",
+   "#1e293b",
+   "#fef08a",
+   "#0f172a"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.3,
+    -0.0
+   ],
+   "gate": [
+    0.0,
+    0.24,
+    0.39
+   ]
+  }
+ },
+ "mound_aquatic_keep": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow",
+   "door"
+  ],
+  "hex": [
+   "#3f4e4f",
+   "#8d5f35",
+   "#d6d3d1",
+   "#1f9aa8",
+   "#155e75",
+   "#67e8f9",
+   "#164e63"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.32,
+    -0.0
+   ],
+   "gate": [
+    0.31,
+    0.62,
+    -0.02
+   ]
+  }
+ },
+ "mound_aquatic_dock": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow",
+   "door"
+  ],
+  "hex": [
+   "#3f4e4f",
+   "#8d5f35",
+   "#d6d3d1",
+   "#1f9aa8",
+   "#155e75",
+   "#67e8f9",
+   "#164e63"
+  ],
+  "marks": {
+   "summit": [
+    -0.2,
+    1.1,
+    -0.06
+   ],
+   "mooring": [
+    0.375,
+    0.52,
+    -0.1
+   ]
+  }
+ },
+ "mound_aquatic_pod": {
+  "roles": [
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow"
+  ],
+  "hex": [
+   "#8d5f35",
+   "#d6d3d1",
+   "#1f9aa8",
+   "#155e75",
+   "#67e8f9"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.05,
+    -0.0
+   ]
+  },
+  "ground": false
+ },
+ "mound_atelier_keep": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow",
+   "door"
+  ],
+  "hex": [
+   "#9d86a8",
+   "#f1f5f9",
+   "#ffe4f2",
+   "#d6457f",
+   "#831843",
+   "#fde047",
+   "#3b0764"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.44,
+    -0.0
+   ],
+   "gate": [
+    -0.21,
+    0.37,
+    0.24
+   ]
+  }
+ },
+ "mound_atelier_tower": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow"
+  ],
+  "hex": [
+   "#9d86a8",
+   "#f1f5f9",
+   "#ffe4f2",
+   "#d6457f",
+   "#831843",
+   "#fde047"
+  ],
+  "marks": {
+   "summit": [
+    -0.02,
+    1.5,
+    -0.01
+   ]
+  }
+ },
+ "mound_monolith_keep": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim",
+   "glow",
+   "door"
+  ],
+  "hex": [
+   "#2d7a47",
+   "#f1f5f9",
+   "#389457",
+   "#101010",
+   "#1e293b",
+   "#fef08a",
+   "#0f172a"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.22,
+    -0.04
+   ],
+   "gate": [
+    0.28,
+    0.38,
+    0.21
+   ]
+  }
+ },
+ "mound_monolith_tower": {
+  "roles": [
+   "base",
+   "wall",
+   "alt",
+   "roof",
+   "trim"
+  ],
+  "hex": [
+   "#2d7a47",
+   "#f1f5f9",
+   "#389457",
+   "#101010",
+   "#1e293b"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.71,
+    -0.0
+   ]
+  }
+ }
+}

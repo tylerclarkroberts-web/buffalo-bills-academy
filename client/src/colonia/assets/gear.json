@@ -1,0 +1,180 @@
+{
+ "gear_sword": {
+  "roles": [
+   "metal",
+   "wood",
+   "trim"
+  ],
+  "hex": [
+   "#cbd5e1",
+   "#8b5a2b",
+   "#f8c630"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_spear": {
+  "roles": [
+   "wood",
+   "metal",
+   "trim",
+   "team"
+  ],
+  "hex": [
+   "#8b5a2b",
+   "#cbd5e1",
+   "#f8c630",
+   "#c8371f"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_halberd": {
+  "roles": [
+   "wood",
+   "metal",
+   "team",
+   "trim"
+  ],
+  "hex": [
+   "#8b5a2b",
+   "#cbd5e1",
+   "#c8371f",
+   "#f8c630"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_shield": {
+  "roles": [
+   "team",
+   "trim",
+   "metal"
+  ],
+  "hex": [
+   "#c8371f",
+   "#f8c630",
+   "#cbd5e1"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_mortar": {
+  "roles": [
+   "metal",
+   "dark",
+   "wood",
+   "team"
+  ],
+  "hex": [
+   "#cbd5e1",
+   "#334155",
+   "#8b5a2b",
+   "#c8371f"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_pickaxe": {
+  "roles": [
+   "wood",
+   "metal",
+   "dark"
+  ],
+  "hex": [
+   "#8b5a2b",
+   "#cbd5e1",
+   "#334155"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_staff": {
+  "roles": [
+   "wood",
+   "glow",
+   "trim"
+  ],
+  "hex": [
+   "#8b5a2b",
+   "#fef08a",
+   "#f8c630"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_lantern": {
+  "roles": [
+   "metal",
+   "glow",
+   "dark"
+  ],
+  "hex": [
+   "#cbd5e1",
+   "#fef08a",
+   "#334155"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_banner": {
+  "roles": [
+   "wood",
+   "team",
+   "trim",
+   "dark"
+  ],
+  "hex": [
+   "#8b5a2b",
+   "#c8371f",
+   "#f8c630",
+   "#334155"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "gear_cannon": {
+  "roles": [
+   "metal",
+   "wood",
+   "dark"
+  ],
+  "hex": [
+   "#cbd5e1",
+   "#8b5a2b",
+   "#334155"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "boat_raft": {
+  "roles": [
+   "wood",
+   "team",
+   "trim"
+  ],
+  "hex": [
+   "#8b5a2b",
+   "#c8371f",
+   "#f8c630"
+  ],
+  "marks": {},
+  "ground": false
+ },
+ "boat_warship": {
+  "roles": [
+   "wood",
+   "team",
+   "dark",
+   "trim"
+  ],
+  "hex": [
+   "#8b5a2b",
+   "#c8371f",
+   "#334155",
+   "#f8c630"
+  ],
+  "marks": {},
+  "ground": false
+ }
+}

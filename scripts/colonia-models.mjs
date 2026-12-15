@@ -1,8 +1,13 @@
-// Bakes free low-poly CC BY 4.0 (Polyfork) and CC0 1.0 (Kenney) .glb assets into
-// client/src/colonia/coloniaMeshesData.js, and writes client/public/credits/Colonia-Models-LICENSE.txt.
+// Bakes Colonia's low-poly .glb models into client/src/colonia/coloniaMeshesData.js, and writes
+// client/public/credits/Colonia-Models-LICENSE.txt.
+//
+// Sources: free CC BY 4.0 (Polyfork) and CC0 1.0 (Kenney) models fetched into cacheDir (outside the git repo),
+// plus original models made for Colonia in Blender (client/src/colonia/assets/*.glb, built by scripts/colonia-*.py).
+// Unless --no-shade is given, Blender then computes per-vertex ambient occlusion for every mesh
+// (scripts/colonia-shade.py); without Blender the bake still succeeds, just without that shading.
 //
 // Usage:
-//   node scripts/colonia-models.mjs [cacheDir]
+//   node scripts/colonia-models.mjs [cacheDir] [--no-shade] [--blender <path>]
 //
 // Only .glb mesh files and Kenney colormap.png textures are fetched into cacheDir (outside the git repo).
 // Never fetches or redistributes Polyfork .mjs source files.
@@ -10,11 +15,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import * as THREE from 'three';
 import { PNG } from 'pngjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const CACHE_DIR = path.resolve(process.argv[2] || path.join(os.tmpdir(), 'colonia-glb-cache'));
+const ARGS = process.argv.slice(2);
+const argValue = (name) => (ARGS.includes(name) ? ARGS[ARGS.indexOf(name) + 1] : null);
+const CACHE_DIR = path.resolve(ARGS.find((a, i) => !a.startsWith('--') && ARGS[i - 1] !== '--blender') || path.join(os.tmpdir(), 'colonia-glb-cache'));
+const SHADE = !ARGS.includes('--no-shade');
+const ASSETS_DIR = path.join(ROOT, 'client', 'src', 'colonia', 'assets');
+const SHADE_PY = path.join(ROOT, 'scripts', 'colonia-shade.py');
 const OUT_JS = path.join(ROOT, 'client', 'src', 'colonia', 'coloniaMeshesData.js');
 const OUT_LICENSE = path.join(ROOT, 'client', 'public', 'credits', 'Colonia-Models-LICENSE.txt');
 
@@ -24,74 +35,48 @@ const kn = (kit, file) => `https://raw.githubusercontent.com/shorepine/kenney/ma
 
 // Curated manifest: [sourceType, idOrKit, titleOrFile, opts]
 // opts: rotY (rad), rotX, rotZ, maxColors (default 12), cellDiv (optional vertex-cluster grid to reduce tris)
+// src 'own' entries name a file in client/src/colonia/assets and one node inside it; every model in that directory
+// that is not listed here is baked under its node name. The sibling .json legend (written by the kit) lists each
+// role and its colour; that order fixes the colour-slice order in the bake.
+// ao: 'none' for models that float or are carried (gear, boats) and so have no ground beneath them.
 const MANIFEST = {
   // === Insects & Steeze ===
   bug_ant:        { src: 'pf', id: 'wood-ant-base', title: 'Wood Ant', cellDiv: 48, maxColors: 10 },
   bug_queen:      { src: 'pf', id: 'ant-queen-base', title: 'Ant Queen', cellDiv: 48, maxColors: 10 },
-  bug_bee:        { src: 'pf', id: 'honeybee-base', title: 'Honeybee', cellDiv: 44, maxColors: 10 },
+  // Every other kind has an original model (bug_<kind>) in client/src/colonia/assets/bugs-*.glb, baked by node name.
   bug_stag:       { src: 'pf', id: 'stag-beetle-base', title: 'Stag Beetle', cellDiv: 46, maxColors: 10 },
-  bug_ladybird:   { src: 'pf', id: 'seven-spot-ladybird-base', title: 'Seven-Spot Ladybird', cellDiv: 44, maxColors: 10 },
-  bug_firefly:    { src: 'pf', id: 'firefly-base', title: 'Firefly', cellDiv: 44, maxColors: 10 },
-  bug_woodlouse:  { src: 'pf', id: 'pill-woodlouse-base', title: 'Pill Woodlouse', cellDiv: 44, maxColors: 10 },
   bug_mantis:     { src: 'pf', id: 'praying-mantis-base', title: 'Praying Mantis', cellDiv: 48, maxColors: 10 },
-  bug_hopper:     { src: 'pf', id: 'meadow-grasshopper-base', title: 'Meadow Grasshopper', cellDiv: 46, maxColors: 10 },
   bug_skater:     { src: 'pf', id: 'pond-skater-base', title: 'Pond Skater', cellDiv: 54, maxColors: 10 },
   bug_larva:      { src: 'pf', id: 'swallowtail-caterpillar-base', title: 'Swallowtail Caterpillar', cellDiv: 44, maxColors: 10 },
   bug_moth:       { src: 'pf', id: 'honey-moth-base', title: 'Honey Moth', cellDiv: 44, maxColors: 10 },
   bug_lacewing:   { src: 'pf', id: 'butterfly-base', title: 'Butterfly', cellDiv: 44, maxColors: 12 },
   bug_snail:      { src: 'pf', id: 'snail-base', title: 'Snail', cellDiv: 44, maxColors: 10 },
-  bug_aphid:      { src: 'pf', id: 'green-aphid-base', title: 'Green Aphid', cellDiv: 42, maxColors: 10 },
   char_steeze:    { src: 'kn', kit: 'mini-characters', file: 'character-male-a.glb', maxColors: 12 },
   golf_club:      { src: 'kn', kit: 'minigolf', file: 'club-blue.glb', maxColors: 8 },
 
   // === Unit Weapons, Gear & Naval Hulls ===
-  gear_sword:     { src: 'pf', id: 'arming-sword-401972', title: 'Arming Sword', maxColors: 8 },
-  gear_spear:     { src: 'pf', id: 'yari-spear-e72c1f', title: 'Yari Spear', rotY: Math.PI / 2, maxColors: 8 },
-  gear_halberd:   { src: 'pf', id: 'ji-halberd-1257ef', title: 'Ji Halberd', maxColors: 8 },
-  gear_shield:    { src: 'pf', id: 'heater-shield-c51b76', title: 'Heater Shield', maxColors: 8 },
-  gear_mortar:    { src: 'pf', id: 'infantry-mortar-5b6799', title: 'Infantry Mortar', maxColors: 8 },
-  gear_pickaxe:   { src: 'pf', id: 'mining-pickaxe-90bdf6', title: 'Mining Pickaxe', maxColors: 8 },
-  gear_staff:     { src: 'pf', id: 'living-wood-druid-staff-fd83c1', title: 'Living-Wood Druid Staff', maxColors: 10 },
-  gear_lantern:   { src: 'pf', id: 'miner-lantern-c13511', title: 'Miner Lantern', maxColors: 10 },
-  gear_banner:    { src: 'pf', id: 'nobori-banner-ae4d88', title: 'Nobori Banner', maxColors: 8 },
-  boat_raft:      { src: 'kn', kit: 'pirate', file: 'boat-row-small.glb', maxColors: 8 },
-  boat_warship:   { src: 'kn', kit: 'pirate', file: 'boat-row-large.glb', maxColors: 10 },
-  gear_cannon:    { src: 'kn', kit: 'pirate', file: 'cannon.glb', maxColors: 8 },
+  // Original models: scripts/colonia-gear.py -> client/src/colonia/assets/gear.glb (gear_*, boat_*), baked by node name.
 
   // === Mounds, Flora, Resources, Ruins & Buildings ===
+  // Original models: scripts/colonia-terrain.py, colonia-mounds-{a,b}.py, colonia-buildings.py and colonia-props.py
+  // -> client/src/colonia/assets/{terrain,mounds-a,mounds-b,buildings,props}.glb, baked by node name.
+  // The third-party entries left below are drawn only by Throwdown's stages (client/src/throwdown/stages3d.js).
   mound_termite:       { src: 'pf', id: 'termite-mound-9bc94b', title: 'Termite Mound', maxColors: 8 },
-  mound_brood:         { src: 'pf', id: 'brood-nest-1d3e6b', title: 'Brood Nest', maxColors: 10 },
-  mound_cocoon:        { src: 'pf', id: 'ant-pupa-cocoon-3e6ebd', title: 'Ant Pupa Cocoon', maxColors: 8 },
-  mound_wasp:          { src: 'pf', id: 'wasp-paper-nest-68a6c0', title: 'Wasp Paper Nest', cellDiv: 40, maxColors: 10 },
   mound_beehive:       { src: 'pf', id: 'beehive-2e70bf', title: 'Beehive', maxColors: 8 },
-  bldg_mushroom_hut:   { src: 'pf', id: 'mushroom-cottage-1135d1', title: 'Mushroom Cottage', maxColors: 12 },
-  prop_mushroom_glow:  { src: 'pf', id: 'glowing-bonnet-mushroom-13f518', title: 'Glowing Bonnet Mushroom', maxColors: 10 },
   prop_mushroom_clust: { src: 'pf', id: 'mushroom-cluster-18dc1d', title: 'Mushroom Cluster', maxColors: 10 },
-  prop_crystal:        { src: 'pf', id: 'crystal-cluster-624138', title: 'Crystal Cluster', maxColors: 8 },
   prop_crystal_col:    { src: 'pf', id: 'lair-crystal-column-877d1a', title: 'Glowing Crystal Cluster', maxColors: 10 },
   bldg_headframe:      { src: 'pf', id: 'mine-headframe-735cf4', title: 'Mine Headframe', maxColors: 10 },
-  bldg_kiln:           { src: 'pf', id: 'pottery-kiln-44f24b', title: 'Pottery Kiln', maxColors: 10 },
-  bldg_granary:        { src: 'pf', id: 'stilted-granary-3e7d7d', title: 'Stilted Granary', cellDiv: 40, maxColors: 10 },
-  bldg_web:            { src: 'pf', id: 'orb-web-133aba', title: 'Orb Web', maxColors: 8 },
-  prop_berry:          { src: 'pf', id: 'fallen-blackberry-27dc5a', title: 'Fallen Blackberry', cellDiv: 32, maxColors: 10 },
-  prop_croissant:      { src: 'kn', kit: 'food', file: 'croissant.glb', maxColors: 8 },
-  prop_fish:           { src: 'kn', kit: 'survival', file: 'fish.glb', maxColors: 8 },
-  bldg_buoy:           { src: 'kn', kit: 'watercraft', file: 'buoy-flag.glb', maxColors: 8 },
-  bldg_dock:           { src: 'kn', kit: 'pirate', file: 'structure-platform-dock-small.glb', maxColors: 10 },
   bldg_mill:           { src: 'kn', kit: 'hexagon', file: 'building-mill.glb', maxColors: 12 },
-  bldg_smelter:        { src: 'kn', kit: 'hexagon', file: 'building-smelter.glb', maxColors: 12 },
-  bldg_tower:          { src: 'kn', kit: 'hexagon', file: 'building-tower.glb', maxColors: 12 },
-  bldg_castle:         { src: 'kn', kit: 'hexagon', file: 'building-castle.glb', maxColors: 12 },
-  bldg_market:         { src: 'kn', kit: 'hexagon', file: 'building-market.glb', maxColors: 12 },
-  prop_ruin_col:       { src: 'kn', kit: 'nature', file: 'statue_columnDamaged.glb', noTex: true, maxColors: 8 },
-  prop_obelisk:        { src: 'kn', kit: 'nature', file: 'statue_obelisk.glb', noTex: true, maxColors: 8 },
-  tree_pine:           { src: 'kn', kit: 'nature', file: 'tree_pineDefaultA.glb', noTex: true, maxColors: 8 },
-  tree_oak:            { src: 'kn', kit: 'nature', file: 'tree_oak.glb', noTex: true, maxColors: 8 },
-  tree_cone:           { src: 'kn', kit: 'nature', file: 'tree_cone.glb', noTex: true, maxColors: 8 },
-  tree_palm:           { src: 'kn', kit: 'nature', file: 'tree_palmShort.glb', noTex: true, maxColors: 8 },
-  prop_stump:          { src: 'kn', kit: 'nature', file: 'stump_roundDetailed.glb', noTex: true, maxColors: 8 },
-  prop_log:            { src: 'kn', kit: 'nature', file: 'log.glb', noTex: true, maxColors: 8 },
 };
+
+// Every model in client/src/colonia/assets/*.glb that the manifest does not name is baked under its node name
+for (const file of fs.readdirSync(ASSETS_DIR).filter((f) => f.endsWith('.glb')).sort()) {
+  const legends = JSON.parse(fs.readFileSync(path.join(ASSETS_DIR, file.replace(/\.glb$/, '.json')), 'utf8'));
+  for (const node of Object.keys(legends)) {
+    if (MANIFEST[node]) continue;
+    MANIFEST[node] = { src: 'own', file, node };
+  }
+}
 
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 
@@ -130,7 +115,8 @@ function readAccessor(json, bin, idx) {
   const compSize = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }[acc.componentType];
   const stride = bv.byteStride || comps * compSize;
   const base = (bv.byteOffset || 0) + (acc.byteOffset || 0);
-  const out = acc.componentType === 5123 || acc.componentType === 5125
+  // Normalized integers become fractions, which an integer array would truncate to zero
+  const out = (acc.componentType === 5123 || acc.componentType === 5125) && !acc.normalized
     ? new Uint32Array(acc.count * comps)
     : new Float32Array(acc.count * comps);
   const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
@@ -244,7 +230,13 @@ function extractTriangles(glbBuf, colormapPng, entryOpts) {
 
   const rootNodes = json.scenes?.[json.scene ?? 0]?.nodes || [0];
   const ident = new THREE.Matrix4();
-  for (const rn of rootNodes) visitNode(rn, ident);
+  if (entryOpts?.node) {
+    const idx = json.nodes.findIndex((n) => n.name === entryOpts.node);
+    if (idx < 0) throw new Error(`no node named ${entryOpts.node} in the .glb`);
+    visitNode(idx, ident);
+  } else {
+    for (const rn of rootNodes) visitNode(rn, ident);
+  }
 
   // Optional rotation alignment before normalizing bounds
   const { rotX = 0, rotY = 0, rotZ = 0 } = entryOpts || {};
@@ -325,7 +317,7 @@ function quantizeColors(tris, maxColors = 12) {
   return tris.map((t) => ({ p: t.p, hex: remap.get(t.hex) }));
 }
 
-function normalizeAndPack(rawTris, opts) {
+function normalizeAndPack(rawTris, opts, legend = null) {
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (const t of rawTris) {
@@ -347,10 +339,12 @@ function normalizeAndPack(rawTris, opts) {
   // Center X/Z at 0, ground Y at 0, fit max dimension into [-0.5..+0.5] / [0..1]
   let tris = rawTris.map((t) => ({
     hex: t.hex,
+    role: t.role,
     p: t.p.map(([x, y, z]) => [(x - cx) / span, (y - minY) / span, (z - cz) / span]),
   }));
 
-  tris = quantizeColors(tris, opts.maxColors || 12);
+  // Own models already have one colour per role, and the legend fixes how many slices they get
+  if (!legend) tris = quantizeColors(tris, opts.maxColors || 12);
 
   // Weld vertices (optionally with cell clustering to keep high-tri meshes compact)
   const grid = opts.cellDiv || Q;
@@ -369,18 +363,29 @@ function normalizeAndPack(rawTris, opts) {
     }
   }
 
+  // Slices follow the legend's role order for own models, first appearance otherwise
   const byHex = new Map();
-  for (const t of tris) {
-    if (!byHex.has(t.hex)) byHex.set(t.hex, []);
-    byHex.get(t.hex).push(t);
+  if (legend) {
+    legend.roles.forEach((role, i) => {
+      const hex = parseInt(legend.hex[i].slice(1), 16);
+      const groupTris = tris.filter((t) => t.hex === hex);
+      if (groupTris.length) byHex.set(hex, { role, tris: groupTris });
+    });
+  } else {
+    for (const t of tris) {
+      if (!byHex.has(t.hex)) byHex.set(t.hex, []);
+      byHex.get(t.hex).push(t);
+    }
   }
 
   const vertMap = new Map();
   const pos = [];
   const idx = [];
   const m = [];
+  const roles = [];
 
-  for (const [hex, groupTris] of byHex) {
+  for (const [hex, group] of byHex) {
+    const groupTris = legend ? group.tris : group;
     let kept = 0;
     for (const t of groupTris) {
       const ix = t.p.map((pt) => {
@@ -404,32 +409,146 @@ function normalizeAndPack(rawTris, opts) {
       idx.push(ix[0], ix[1], ix[2]);
       kept++;
     }
-    if (kept > 0) m.push([hex, kept]);
+    if (kept > 0) {
+      m.push([hex, kept]);
+      if (legend) roles.push(group.role);
+    }
   }
 
   if (pos.length / 3 > 65535 || pos.some((x) => Math.abs(x) > 32767)) {
     throw new Error(`Mesh exceeds 16-bit packing limits (verts=${pos.length / 3})`);
   }
   const b64 = (arr) => Buffer.from(arr.buffer).toString('base64');
+  const posArr = Int16Array.from(pos);
+  const idxArr = Uint16Array.from(idx);
+  // Small meshes index with one byte per corner; the game reads w to pick the array type
+  const narrow = posArr.length / 3 <= 256;
+  let marks;
+  if (legend?.marks) {
+    marks = Object.fromEntries(Object.entries(legend.marks).map(([name, mk]) => [name, Array.isArray(mk)
+      ? [(mk[0] - cx) / span, (mk[1] - minY) / span, (mk[2] - cz) / span].map((v) => +v.toFixed(4))
+      : +(mk / span).toFixed(4)]));
+  }
   return {
     box,
     m,
-    v: b64(Int16Array.from(pos)),
-    i: b64(Uint16Array.from(idx)),
+    roles,
+    marks,
+    w: narrow ? 1 : 2,
+    v: b64(posArr),
+    i: b64(narrow ? Uint8Array.from(idxArr) : idxArr),
+    pos: posArr,
+    idx: idxArr,
     trisOut: idx.length / 3,
     vertsOut: pos.length / 3,
   };
 }
 
+const hexRgb = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+
+// Match every triangle of an own model to the legend role whose colour it carries
+function applyRoles(tris, legend, label) {
+  const roles = legend.roles.map((role, i) => ({ role, rgb: hexRgb(parseInt(legend.hex[i].slice(1), 16)) }));
+  for (let i = 0; i < roles.length; i++) {
+    for (let j = 0; j < i; j++) {
+      if (roles[i].rgb.every((c, k) => Math.abs(c - roles[j].rgb[k]) <= 2)) {
+        throw new Error(`${label}: roles ${roles[j].role} and ${roles[i].role} are too close in colour to tell apart; give each role its own`);
+      }
+    }
+  }
+  for (const t of tris) {
+    const rgb = hexRgb(t.hex);
+    const hit = roles.find((r) => r.rgb.every((c, k) => Math.abs(c - rgb[k]) <= 2));
+    if (!hit) throw new Error(`${label}: a triangle has colour #${t.hex.toString(16).padStart(6, '0')}, which is not one of the legend's roles`);
+    t.role = hit.role;
+  }
+}
+
+function findBlender() {
+  const candidates = [argValue('--blender'), process.env.BLENDER];
+  if (process.platform === 'win32') {
+    const base = 'C:\\Program Files\\Blender Foundation';
+    if (fs.existsSync(base)) {
+      const versions = fs.readdirSync(base).filter((d) => /^Blender\b/i.test(d)).sort().reverse();
+      for (const v of versions) candidates.push(path.join(base, v, 'blender.exe'));
+    }
+  } else if (process.platform === 'darwin') {
+    candidates.push('/Applications/Blender.app/Contents/MacOS/Blender');
+  }
+  return candidates.find((c) => c && fs.existsSync(c)) || 'blender';
+}
+
+// One Blender run shades every packed mesh: ambient occlusion per vertex, one byte each
+function shadeWithBlender(packedAll) {
+  const blender = findBlender();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'colonia-shade-'));
+  const job = path.join(dir, 'job.bin');
+  const result = path.join(dir, 'out.bin');
+  try {
+    const header = { models: [] };
+    const chunks = [];
+    let offset = 0;
+    for (const [key, p] of Object.entries(packedAll)) {
+      const verts = Float32Array.from(p.pos, (v) => v / Q);
+      const tris = Uint32Array.from(p.idx);
+      header.models.push({
+        name: key,
+        verts: [offset, verts.length / 3],
+        tris: [offset + verts.byteLength, tris.length / 3],
+        ground: p.ground,
+      });
+      chunks.push(Buffer.from(verts.buffer), Buffer.from(tris.buffer));
+      offset += verts.byteLength + tris.byteLength;
+    }
+    const head = Buffer.from(JSON.stringify(header), 'utf8');
+    const headLen = Buffer.alloc(4);
+    headLen.writeUInt32LE(head.length, 0);
+    fs.writeFileSync(job, Buffer.concat([headLen, head, ...chunks]));
+
+    const r = spawnSync(blender, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', SHADE_PY, '--', job, result], {
+      encoding: 'utf8',
+      timeout: 900000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (r.error?.code === 'ENOENT') {
+      console.warn(`\nNo Blender at ${blender}: baking without ambient occlusion (pass --blender <path> or set BLENDER).`);
+      return {};
+    }
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw new Error(`Blender shading failed (exit ${r.status}):\n${(r.stderr || r.stdout || '').slice(-2000)}`);
+
+    const data = fs.readFileSync(result);
+    const size = data.readUInt32LE(0);
+    const body = data.subarray(4 + size);
+    const ao = {};
+    for (const m of JSON.parse(data.toString('utf8', 4, 4 + size)).models) {
+      ao[m.name] = body.subarray(m.ao[0], m.ao[0] + m.ao[1]).toString('base64');
+    }
+    return ao;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const out = {};
+const packedAll = {};
 const kenneyMaps = new Map();
 const pfCredits = [];
 const knCredits = new Map();
+const ownCredits = new Map();
 
 for (const [key, entry] of Object.entries(MANIFEST)) {
   let glbBuf;
   let png = null;
-  if (entry.src === 'pf') {
+  let legend = null;
+  if (entry.src === 'own') {
+    glbBuf = fs.readFileSync(path.join(ASSETS_DIR, entry.file));
+    const legends = JSON.parse(fs.readFileSync(path.join(ASSETS_DIR, entry.file.replace(/\.glb$/, '.json')), 'utf8'));
+    legend = legends[entry.node];
+    if (!legend) throw new Error(`${entry.file}: the legend has no model named ${entry.node}`);
+    if (!ownCredits.has(entry.file)) ownCredits.set(entry.file, []);
+    ownCredits.get(entry.file).push(entry.node);
+  } else if (entry.src === 'pf') {
     glbBuf = await cachedFetch(pf(entry.id), path.join('pf', `${entry.id}.glb`));
     pfCredits.push(entry);
   } else {
@@ -446,25 +565,51 @@ for (const [key, entry] of Object.entries(MANIFEST)) {
   }
 
   const rawTris = extractTriangles(glbBuf, png, entry);
-  const packed = normalizeAndPack(rawTris, entry);
+  if (legend) applyRoles(rawTris, legend, `${entry.file}:${entry.node}`);
+  const packed = normalizeAndPack(rawTris, entry, legend);
+  packed.ground = entry.ao === 'none' || legend?.ground === false ? null : 0;
+  packedAll[key] = packed;
   out[key] = { box: packed.box, m: packed.m, v: packed.v, i: packed.i };
+  if (packed.roles.length) out[key].r = packed.roles;
+  if (packed.marks) out[key].k = packed.marks;
+  if (packed.w === 1) out[key].w = 1;
   const kb = ((packed.v.length + packed.i.length) / 1024).toFixed(1);
   console.log(`${key.padEnd(20)} box=[${packed.box.join(',')}] tris=${String(rawTris.length).padStart(4)}->${String(packed.trisOut).padStart(4)} cols=${String(packed.m.length).padStart(2)} ${kb}KB`);
 }
 
+if (SHADE) {
+  const t0 = Date.now();
+  const ao = shadeWithBlender(packedAll);
+  for (const [key, bytes] of Object.entries(ao)) out[key].a = bytes;
+  console.log(`Shaded ${Object.keys(ao).length} meshes with Blender in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+}
+
 fs.mkdirSync(path.dirname(OUT_JS), { recursive: true });
-fs.writeFileSync(OUT_JS, `// Generated by scripts/colonia-models.mjs from CC BY 4.0 (Polyfork) and CC0 1.0 (Kenney) .glb models.
+fs.writeFileSync(OUT_JS, `// Generated by scripts/colonia-models.mjs from CC BY 4.0 (Polyfork), CC0 1.0 (Kenney) and original Colonia .glb models.
 // Credits: client/public/credits/Colonia-Models-LICENSE.txt
 // Do not edit by hand. Each mesh is normalized so max(dx, dy, dz) === 1, minY === 0, X/Z centered at 0.
+// m: colour slices [hex, triangle count]; r: their role names (own models only);
+// w: 1 when i holds one-byte indices; k: named anchors and sizes in normalized units (own models only);
+// a: ambient occlusion per vertex, 0 (open sky) to 255 (fully enclosed).
 export const COLONIA_Q = ${Q};
-export const COLONIA_MESHES = ${JSON.stringify(out, null, 1).replace(/\[\n\s+(\d+),\n\s+(\d+)\n\s+\]/g, '[$1, $2]').replace(/\[\n\s+([0-9.]+),\n\s+([0-9.]+),\n\s+([0-9.]+)\n\s+\]/g, '[$1, $2, $3]')};
+export const COLONIA_MESHES = {
+${Object.entries(out).map(([key, e]) => {
+  const fields = [`box: ${JSON.stringify(e.box)}`, `m: ${JSON.stringify(e.m)}`, `v: '${e.v}'`, `i: '${e.i}'`];
+  if (e.r) fields.push(`r: ${JSON.stringify(e.r)}`);
+  if (e.k) fields.push(`k: ${JSON.stringify(e.k)}`);
+  if (e.w) fields.push(`w: ${e.w}`);
+  if (e.a) fields.push(`a: '${e.a}'`);
+  return `  ${JSON.stringify(key)}: { ${fields.join(', ')} },`;
+}).join('\n')}
+};
 `);
 
 fs.mkdirSync(path.dirname(OUT_LICENSE), { recursive: true });
 const creditLines = [
-  'Colonia 3D low-poly models (client/src/colonia/coloniaMeshesData.js) are baked from two free',
-  '3D asset libraries by scripts/colonia-models.mjs. Every mesh was normalized, rescaled, vertex-clustered,',
-  'recolored where needed to match Colonia species/colony palettes, and packed into vertex-colored geometry.',
+  'Colonia 3D low-poly models (client/src/colonia/coloniaMeshesData.js) are baked by scripts/colonia-models.mjs',
+  'from two free 3D asset libraries and from original models made for Colonia in Blender. Every mesh was',
+  'normalized, rescaled, vertex-clustered where needed, recolored to match Colonia species/colony palettes,',
+  'shaded with Blender-baked ambient occlusion, and packed into vertex-colored geometry.',
   '',
   '=== 1. Polyfork 3D Models (CC BY 4.0) ===',
   'License: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/)',
@@ -479,6 +624,14 @@ const creditLines = [
   '',
   ...[...knCredits.entries()].map(([kit, files]) => `- 3d/${kit}: ${files.join(', ')}`),
   '',
+  ...(ownCredits.size ? [
+    '=== 3. Original models made for Colonia ===',
+    'Modeled for this project in Blender with scripts/colonia_kit.py and the scripts/colonia-*.py beside it,',
+    'shaded by scripts/colonia-shade.py, and part of this repository:',
+    '',
+    ...[...ownCredits.entries()].map(([file, nodes]) => `- client/src/colonia/assets/${file}: ${nodes.join(', ')}`),
+    '',
+  ] : []),
 ];
 fs.writeFileSync(OUT_LICENSE, creditLines.join('\n'));
 
