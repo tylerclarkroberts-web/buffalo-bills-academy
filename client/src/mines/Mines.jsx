@@ -486,7 +486,7 @@ export default function Mines() {
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
         {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
+        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onOffice={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
@@ -527,79 +527,21 @@ const PART_BLURB = {
   drill: '🛠️ DRILL ARM (+10% ACID PAY)',
 };
 
-function ShaftCode({ onClose, onUnlock }) {
-  const dialog = useRef(null), field = useRef(null);
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  useEffect(() => {
-    const el = dialog.current;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  function close() {
-    field.current.value = '';
-    dialog.current.close();
-    onClose();
-  }
-  async function submit(event) {
-    event.preventDefault();
-    if (busy) return;
-    const input = field.current;
-    if (!input.value.trim()) { input.value = ''; setError('Enter a codeword.'); input.focus(); return; }
-    setBusy(true);
-    setError('');
-    try {
-      // Keep the word out of component state, URLs, saved preferences and error text.
-      const request = api('POST', '/valley/unlock', { codeword: input.value });
-      input.value = '';
-      const office = await request;
-      if (!dialog.current?.open) return;
-      close();
-      onUnlock(office);
-    } catch (e) {
-      if (!dialog.current?.open) return;
-      setBusy(false);
-      setError(e.status === 401 ? 'Sign in to your Academy account first.'
-        : e.status === 403 ? 'Wrong word. The tape stays on.'
-        : e.status === 429 ? 'Give the latch a rest. Try again later.'
-          : 'The office didn’t answer. Try again.');
-      input.focus();
-    }
-  }
-  return (
-    <dialog ref={dialog} className="m-latch" aria-labelledby="m-latch-title" data-test="mine-shaft-code"
-      onCancel={(e) => { e.preventDefault(); close(); }}>
-      <form onSubmit={submit} autoComplete="off">
-        <label id="m-latch-title" htmlFor="m-latch-word">SHAFT 13 · CODEWORD</label>
-        <input id="m-latch-word" ref={field} type="password" autoComplete="one-time-code" enterKeyHint="go"
-          autoCapitalize="none" spellCheck={false} autoCorrect="off" readOnly={busy} required
-          aria-invalid={!!error} aria-describedby={error ? 'm-latch-error' : undefined}
-          onInput={() => { if (error) setError(''); }} />
-        {error && <p id="m-latch-error" role="alert">{error}</p>}
-        <div>
-          <button type="button" className="m-link" onClick={close}>CANCEL</button>
-          <button type="submit" className="m-btn" disabled={busy}>{busy ? 'CHECKING…' : 'UNLOCK'}</button>
-        </div>
-      </form>
-    </dialog>
-  );
-}
-
-function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onUnlock, onDescend, onTravel, onEvacuate }) {
+function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
   const [brief, setBrief] = useState('orientation');
   const [sealedTap, setSealedTap] = useState(0);
-  const [codePrompt, setCodePrompt] = useState(false);
   const [locker, setLocker] = useState(null);
-  const lift = useRef(null);
   const allShafts = office?.shafts || [];
   const shaft13 = allShafts.find((s) => s.id === '13');
   const valley = office?.valley;
   const is13 = shaft === '13';
   const shaft13Open = !!valley?.open;
-  const sealed = valley && !shaft13Open && !valley.resume;
-  const showPayroll = sealed && !loading && !covered && !starting && !codePrompt;
+  const closed = valley?.open === false;
+  const sealed = closed && !valley.resume;
+  const showPayroll = sealed && !loading && !covered && !starting;
   const signal = usePayrollSignal(showPayroll ? me?.id : null, is13, audio);
   const training = office?.training, trainingStep = training && trainingTier(training.trip);
   if (signing && !me) {
@@ -625,9 +567,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
     </div>
   );
   const shaft7Sub = valley?.resume ? 'PAUSED · EXPEDITION ACTIVE' : 'ACID SHIFT · FREE';
-  const shaft13Sub = shaft13Open
-    ? (valley.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK')
-    : (valley?.locked ? 'SEALED \'94 · CODEWORD' : (shaft13?.status || SHAFT_13_SEALED_TAG));
+  const shaft13Sub = closed ? shaft13?.status || SHAFT_13_SEALED_TAG
+    : valley?.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK';
   return (
     <main className={`m-intro${office?.today && !is13 && !training ? ' has-today' : ''}${is13 ? ' is-13' : ''}`} data-test="mine-intro">
       <div className="hazard-bar" />
@@ -655,7 +596,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             aria-selected={is13}
             aria-controls="m-shaft-panel"
             data-test="mine-shaft-13-tab"
-            className={`m-shaft-tab is-13${!shaft13Open ? ' is-sealed' : ' is-open'}${is13 ? ' on' : ''}${signal ? ' is-punching' : ''}`}
+            className={`m-shaft-tab is-13${closed ? ' is-sealed' : shaft13Open ? ' is-open' : ''}${is13 ? ' on' : ''}${signal ? ' is-punching' : ''}`}
             onClick={() => onShaft('13')}
           >
             <span className="m-shaft-name">SHAFT 13</span>
@@ -709,11 +650,11 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <>
               <div className="m-mystery" data-test="mine-shaft-13-hints">
                 <div className="m-s13-head">
-                  <span className="m-s13-tag">{shaft13Open ? (valley.resume ? 'EXPEDITION ACTIVE' : 'THE EARLY SHIFT') : 'SEALED \'94'}</span>
-                  <span className="m-s13-status">{shaft13Open ? 'FREE · OFF THE CLOCK · NO BUCKET' : (shaft13?.status || SHAFT_13_SEALED_TAG)}</span>
+                  <span className="m-s13-tag">{closed ? 'SEALED \'94' : valley?.resume ? 'EXPEDITION ACTIVE' : 'THE EARLY SHIFT'}</span>
+                  <span className="m-s13-status">{closed ? shaft13Sub : 'FREE · OFF THE CLOCK · NO BUCKET'}</span>
                 </div>
                 <p className="m-mystery-lead">
-                  {shaft13Open
+                  {!closed
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
@@ -724,35 +665,29 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                     <span>OUT <b>—</b></span>
                   </div>
                 )}
-                {!shaft13Open && sealedTap > 0 && (
+                {closed && sealedTap > 0 && (
                   <p className="m-sealed-note" role="status" data-test="mine-shaft-13-note">{SHAFT_13_SEALED_LINES[(sealedTap - 1) % SHAFT_13_SEALED_LINES.length]}</p>
                 )}
               </div>
               <div className={`m-go${shaft13Open ? ' m-early-shift' : ''}`}>
                 {shaft13Open && partnerStrip}
-                {loading ? null : !me ? (
+                {loading || (me && !valley) ? null : !me ? (
                   <div className="m-signin">
                     <button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button>
                     <span className="m-dim">Sign in so payroll knows where to send your money.</span>
                   </div>
                 ) : shaft13Open && valley.resume ? (
                   <>
-                    <button ref={lift} className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
+                    <button className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
                     {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
                     <button className="m-link" onClick={onEvacuate}>Evacuate · lose unbanked haul</button>
                   </>
                 ) : shaft13Open ? (
                   <>
-                    <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13"
+                    <button type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13"
                       onClick={() => valley.locker.saved ? onDescend() : setLocker('enter')}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
                     {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.surveyJar ? 'Survey jar included' : valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
-                  </>
-                ) : valley?.locked ? (
-                  <>
-                    <button type="button" className="m-btn m-btn-13" data-test="mine-shaft-13-sealed" disabled={starting} aria-haspopup="dialog" onClick={() => setCodePrompt(true)}>[ ENTER CODEWORD ]</button>
-                    <button type="button" className="m-btn ghost m-btn-knock" data-test="mine-shaft-13-knock" onClick={() => setSealedTap((n) => n + 1)}>[ KNOCK ON THE MASONRY ]</button>
-                    {valley.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
                   </>
                 ) : (
                   <>
@@ -769,14 +704,12 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
         </div>
       </section>
       {me && shaft13Open && locker && <MinerLocker key={me.id} id={me.id} locker={valley.locker}
-        onUpdate={updated => onUnlock({ ...office, valley: { ...valley, locker: updated } })}
+        onUpdate={updated => onOffice({ ...office, valley: { ...valley, locker: updated } })}
         entering={locker === 'enter'} onCancel={() => setLocker(null)} onDone={(updated) => {
           setLocker(null);
-          if (updated) onUnlock({ ...office, valley: { ...valley, locker: updated } });
+          if (updated) onOffice({ ...office, valley: { ...valley, locker: updated } });
           if (locker === 'enter') onDescend();
         }} />}
-      {me && valley?.locked && codePrompt && <ShaftCode key={me.id} onClose={() => setCodePrompt(false)}
-        onUnlock={(next) => { onUnlock(next); requestAnimationFrame(() => lift.current?.focus()); }} />}
       <div className={`m-brief${is13 ? ' is-13' : ''}${is13 && shaft13Open ? ' is-open' : ''}`} data-test="mine-brief">
         <div className="m-brief-tabs" role="tablist" aria-label="Shift brief">
           <button type="button" role="tab" className={brief === 'orientation' ? 'on' : ''} aria-selected={brief === 'orientation'} data-test="mine-brief-orientation" onClick={() => setBrief('orientation')}>{is13 ? 'SHAFT 13 NOTES' : 'SHIFT ORIENTATION'}</button>

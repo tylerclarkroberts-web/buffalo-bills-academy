@@ -192,8 +192,6 @@ body.in-mines { background: #020402; }
 }
 
 @media (max-width: 370px) { .m-timecard span:first-child { flex-basis: 100%; } }
-.m-btn-13 { background: #ff6a5f; color: #160403; box-shadow: 0 0 18px rgba(255, 90, 75, .45), inset 0 -4px 0 rgba(0, 0, 0, .25); }
-.m-btn-13:hover, .m-btn-13:focus-visible { background: #ff9c90; color: #160403; }
 .m-btn-sealed { background: rgba(180, 40, 30, .25); color: #ff9c90; box-shadow: inset 0 0 0 2px rgba(255, 106, 95, .5); }
 .m-btn.ghost.m-btn-knock { color: #ff9c90; box-shadow: inset 0 0 0 2px rgba(255, 106, 95, .65); font-size: 18px; }
 .m-btn.ghost.m-btn-knock:hover, .m-btn.ghost.m-btn-knock:focus-visible { background: rgba(255, 106, 95, .2); color: #ffd9d2; }
@@ -284,26 +282,6 @@ body.in-mines { background: #020402; }
 .m-shafts .m-btn, .m-nephew .m-btn { font-size: 20px; padding: 8px 12px; min-height: 44px; }
 .m-shafts .m-btn.m-shaft-sealed { color: #ff8a7a; box-shadow: none; border: 2px dashed rgba(255, 110, 90, .55); opacity: .88; }
 .m-shafts .m-btn.m-shaft-sealed:hover, .m-shafts .m-btn.m-shaft-sealed:focus-visible { background: rgba(180, 30, 20, .22); color: #ffb3a8; border-color: #ff8a7a; }
-.m-latch {
-  width: min(350px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto;
-  padding: 16px 20px; color: var(--g); border: 1px solid var(--g2); background: #070d08;
-  font: inherit; text-shadow: none;
-}
-.m-latch::backdrop { background: rgba(0, 5, 0, .78); }
-.m-latch form { display: grid; gap: 12px; }
-.m-latch label { color: var(--y); letter-spacing: .08em; }
-.m-latch input {
-  width: 100%; min-width: 0; min-height: 46px; background: #020402; color: inherit;
-  border: 1px solid var(--g2); padding: 8px 12px; font: 19px monospace; letter-spacing: .12em;
-}
-.m-latch input:focus { outline: 2px solid var(--g); outline-offset: 1px; }
-.m-latch form > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.m-latch .m-link { min-height: 44px; }
-.m-latch p { margin: 0; color: #ffad95; font-size: 19px; }
-@media (max-height: 280px) {
-  .m-latch { padding: 8px 12px; }
-  .m-latch form { gap: 6px; }
-}
 .m-early-shift { align-items: center; }
 .m-early-shift .m-btn { background: #ffd271; box-shadow: inset 0 -4px 0 #c28a35; }
 .m-early-shift .m-btn:is(:hover, :focus-visible) { background: #ffefbf; }

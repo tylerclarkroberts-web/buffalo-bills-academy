@@ -8,7 +8,6 @@
 // per-table host switch. Avatar items can be re-fitted per player (nudge + size), stored here and drawn everywhere.
 import { GameError } from './engine/game.js';
 import { CATALOG, ITEM, TABS, AVATAR_SLOTS, BUG_SLOTS, GAG_RENAME, TOBACCO_NOTICE } from './catalog/index.js';
-import { SHAFT_13_OPEN } from './catalog/mine.js';
 import { GEAR_CAP } from './engine/bout.js';
 import { BOOST_XP, STALLS, STALL_COSTS, idOf } from './barn.js';
 import { JAR_IDS, JAR_TIERS } from './engine/jars.js';
@@ -49,12 +48,11 @@ export function lookOf(id) {
 }
 
 export class Shop {
-  constructor({ store, accounts, barn, now, shaft13Open = SHAFT_13_OPEN }) {
+  constructor({ store, accounts, barn, now }) {
     this.store = store; this.accounts = accounts; this.barn = barn; this.now = now;
     this.doc = store.loadDoc('shop', { inv: {}, tablesOff: {}, smokes: {}, smokeOff: {} });
     this.doc.inv ||= {}; this.doc.unique ||= {}; this.doc.tablesOff ||= {}; this.doc.smokes ||= {}; this.doc.smokeOff ||= {};
     this.migrate();
-    if (shaft13Open) this.refundShaft13();
     for (const pid of Object.keys(this.doc.inv)) this.settleJar(pid, true);
     this.gags = new Map(); // table code -> recent gag events (memory only; they're gone in seconds anyway)
     this.gagLog = new Map();

@@ -374,7 +374,7 @@ export class Mines {
       ...(trip ? { training: { trip, of: TRAINING_TRIPS } } : {}),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => {
-        if (s.id === '13' && this.valley?.canEnter(player.id)) return { id:'13', name:s.name, open:true, fare:0, expedition:true };
+        if (s.id === '13' && this.valley?.open) return { id:'13', name:s.name, open:true, fare:0, expedition:true };
         const sealed = s.id === '13' && !this.shaft13Open;
         return { id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: !sealed && g.shafts.includes(s), ...(sealed ? { sealed: true, status: SHAFT_13_SEALED_TAG } : {}) };
       }),
@@ -470,7 +470,7 @@ export class Mines {
   start(player, request = {}) {
     if (this.barn?.onExpedition?.(player.id)) throw new GameError('Return from Shaft 13 first.', 409);
     if (this.valley && String(request.shaft) === '13') {
-      this.valley.requireAccess(player.id);
+      this.valley.requireOpen();
       throw new GameError('Choose Shaft 13 in the Foreman’s office.', 409);
     }
     const now = this.now();

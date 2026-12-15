@@ -56,7 +56,7 @@ async function setupHttp(t, { incubateMs = String(DEFAULT_INCUBATE_MS), forceFos
   const clock = { now: Date.parse('2032-05-01T18:00:00Z') };
   const { app, service, shutdown } = createApp({
     dataDir, now: () => clock.now, devLogin: true,
-    env: { BARN_INCUBATE_MS: incubateMs, ...(forceFossil ? { MINE_TEST_FOSSIL: '1' } : {}), ...(shaft13Open ? { SHAFT_13_OPEN: 'public' } : {}) },
+    env: { BARN_INCUBATE_MS: incubateMs, ...(forceFossil ? { MINE_TEST_FOSSIL: '1' } : {}), ...(shaft13Open ? {} : { SHAFT_13_OPEN: '0' }) },
     randInt: (n) => Math.min(n - 1, Math.floor(n / 2)),
     scareInt: (n) => n - 1,
     poolInt: () => 50000,
@@ -220,6 +220,7 @@ test('Shaft 13 opens for free exploration only and old fossil eggs still hide th
   const landing = office.shafts.find((s) => s.id === '13');
   assert.equal(landing.open, true);
   assert.equal(landing.fare, 0);
+  assert.equal(landing.expedition, true);
   assert.equal(office.valley.open, true);
   assert.equal(office.valley.eligible, false, 'no partner for the time machine yet');
   assert.equal((await user.api('POST', '/api/mines/start', { rulesVersion: 2, shaft: '13' })).status, 409);
@@ -367,7 +368,7 @@ test('incubation clocks (5d Amber, 6d Stone) and active speedups (-2h lamp, -4h 
   assert.equal(view.pen.stage, 'egg');
 });
 
-test('Shaft 13 is gated by default ("closed for safety") across store and elevator until public launch', async (t) => {
+test('sealing Shaft 13 closes the elevator and keeps retired permits off the shelves', async (t) => {
   const { service, login } = await setupHttp(t, { shaft13Open: false, forceFossil: true });
   const user = await login('sealedminer');
   service.store.players[user.id].bankroll = 10000;

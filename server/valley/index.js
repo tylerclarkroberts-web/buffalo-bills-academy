@@ -15,7 +15,6 @@ import { validTraining } from './training.js';
 import { validDiveLog } from './diving.js';
 import { validCase } from './mystery.js';
 import { validCollection, validSpecimen } from './expedition.js';
-import { Gate } from './access.js';
 import { lockerFor, validOutfit } from './locker.js';
 import { World, newWorld } from './world.js';
 
@@ -75,8 +74,8 @@ function validSave(doc) {
 export class Expedition {
   constructor(service, env) {
     this.service = service;
-    this.gate = new Gate(env, service.now);
-    this.open = this.gate.enabled;
+    // Existing playtest installations open too. Keep 0 and unrecognized settings sealed.
+    this.open = [undefined, 'public', '1', 'playtest'].includes(env.SHAFT_13_OPEN);
     this.tickets = new Map();
     this.clients = new Map();
     this.server = new WebSocketServer({
@@ -125,12 +124,10 @@ export class Expedition {
         return true;
       }
     );
-    if (!this.open || (!existing && !this.gate.public)) return;
-    if (this.gate.public) {
-      doc.opened ??= now();
-      delete doc.admissions;
-      this.migrateOnLaunch();
-    }
+    if (!this.open) return;
+    doc.opened ??= now();
+    delete doc.admissions; // Retire saved playtest invitations without disturbing trips.
+    this.migrateOnLaunch();
     // A crash after the wallet commit may leave a paid cart in the checkpoint,
     // even if its owner quit camp. Reconcile the receipt without minting money.
     for (const [id, h] of Object.entries(doc.profiles)) {
@@ -175,25 +172,10 @@ export class Expedition {
     }
     if (changed) barn.save();
   }
-  canEnter(id) {
-    return this.open && (this.gate.public || this.world.doc.admissions?.[id] === this.gate.stamp(id));
-  }
-  requireAccess(id) {
-    if (!this.canEnter(id)) throw new GameError('Shaft 13 is closed for safety.', 403);
-  }
-  unlock(req) {
+  requireOpen() {
     if (!this.open) throw new GameError('Shaft 13 is closed for safety.', 403);
-    if (!req.sessionId) throw new GameError('Sign in first.', 401);
-    const id = req.player.id;
-    if (this.canEnter(id)) return;
-    this.gate.verify(id, req.body?.codeword);
-    const doc = this.world.doc;
-    const admissions = { ...doc.admissions, [id]: this.gate.stamp(id) };
-    this.service.store.saveDoc('valley', { ...doc, admissions });
-    doc.admissions = admissions;
   }
   forget(id) {
-    this.gate.guesses.clear(id);
     for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
     this.clients.get(id)?.terminate();
     this.clients.delete(id);
@@ -226,10 +208,9 @@ export class Expedition {
     const id = player.id,
       d = this.world.doc,
       visited = !!d.profiles[id];
-    if (!this.canEnter(id))
+    if (!this.open)
       return {
         open: false,
-        locked: this.open,
         resume: !!d.runs[id],
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
@@ -248,7 +229,7 @@ export class Expedition {
     };
   }
   saveOutfit(player, choices) {
-    this.requireAccess(player.id);
+    this.requireOpen();
     if (!validOutfit(choices)) throw new GameError('Check your locker choices and try again.');
     if (choices.photo && player.avatar?.kind !== 'photo')
       throw new GameError('Your profile photo is missing. Choose a generated face.', 409);
@@ -263,7 +244,7 @@ export class Expedition {
     return locker;
   }
   ack(id, receipt) {
-    this.requireAccess(id);
+    this.requireOpen();
     const d = this.world.doc;
     if (d.rescues[id]?.id === receipt) {
       delete d.rescues[id];
@@ -271,17 +252,16 @@ export class Expedition {
     }
   }
   evacuate(id) {
-    // A code rotation can lock a miner out mid-trip. Let them reclaim their own
+    // The shaft can close mid-trip. Let them reclaim their own
     // partner without granting entry or banking the pack.
     const p = this.world.players[id];
-    if (!p) return this.requireAccess(id);
+    if (!p) return this.requireOpen();
     this.world.leave(p);
     this.save();
     this.clients.get(id)?.close(4001, 'Evacuated');
   }
   ticket(req) {
-    this.requireAccess(req.player.id);
-    if (!this.gate.public && !req.sessionId) throw new GameError('Sign in first.', 401);
+    this.requireOpen();
     const reason = this.reason(req.player);
     if (reason) throw new GameError(reason, 409);
     const t = this.service.now();
@@ -300,7 +280,7 @@ export class Expedition {
     });
   }
   valid(a) {
-    return this.canEnter(a.id) && (!a.sid || this.service.sessions.lookup(a.sid)?.playerId === a.id);
+    return this.open && (!a.sid || this.service.sessions.lookup(a.sid)?.playerId === a.id);
   }
   join(ws) {
     ws.on('error', () => ws.terminate());
@@ -426,7 +406,7 @@ export class Expedition {
     for (const ws of this.server.clients) ws.terminate();
     this.clients.clear();
     this.server.close();
-    if (this.open && (this.gate.public || this.world.dirty || this.world.online.size)) {
+    if (this.open) {
       for (const id of [...this.world.online]) this.world.disconnect(id);
       try {
         this.save();

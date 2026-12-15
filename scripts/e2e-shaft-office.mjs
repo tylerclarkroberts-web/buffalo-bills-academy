@@ -1,7 +1,5 @@
 // Run after npm run build, with PLAYWRIGHT_DIR pointing to a project with playwright-core.
-// All credentials and saves for this check are disposable. No live codeword is used.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -14,18 +12,16 @@ const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR,
 const browser = await chromium.launch({ ...(CHROME_PATH ? { executablePath: CHROME_PATH } : { channel: 'chrome' }) });
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
 
-async function check(width, height, locked) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-lock-'));
-  const codeword = randomUUID(), touch = width < 900;
-  const env = { EVENT_THEME: 'off', ...(locked ? { SHAFT_13_CODEWORD: codeword } : { SHAFT_13_OPEN: '0' }) };
+async function check(width, height, closed) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-office-'));
+  const touch = width < 900;
+  const env = { EVENT_THEME: 'off', ...(closed ? { SHAFT_13_OPEN: '0' } : {}) };
   const { app, shutdown } = createApp({ dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const baseURL = 'http://127.0.0.1:' + server.address().port;
   const ctx = await browser.newContext({ baseURL, viewport: { width, height }, hasTouch: touch, isMobile: touch });
   try {
-    const login = await ctx.request.post('/auth/dev', { data: { name: 'Lin', email: 'lin@shaft.test' } });
-    assert.ok(login.ok());
     const page = await ctx.newPage();
     const reduce = height <= 400;
     await page.emulateMedia({ reducedMotion: reduce ? 'reduce' : 'no-preference' });
@@ -33,19 +29,52 @@ async function check(width, height, locked) {
     page.on('pageerror', (e) => errors.push(e.name));
     page.on('request', (r) => requests.push(new URL(r.url()).pathname));
     const shot = async (label) => {
-      if (OUT) await page.screenshot({ path: path.join(OUT, 'latch-' + width + '-' + label + '.png') });
+      if (OUT) await page.screenshot({ path: path.join(OUT, 'office-' + width + '-' + label + '.png') });
     };
     const sealed = page.locator('[data-test=mine-shaft-13-sealed]');
     const door = page.locator('[data-test=mine-shaft-13]');
-    const dialog = page.locator('[data-test=mine-shaft-code]');
-    const input = dialog.locator('input');
     const select13 = () => touch ? page.tap('[data-test=mine-shaft-13-tab]') : page.locator('[data-test=mine-shaft-13-tab]').press('Enter');
-    const open = () => touch ? sealed.tap() : sealed.press('Enter');
-    const submit = () => touch ? dialog.locator('button[type=submit]').tap() : input.press('Enter');
     const tab = page.locator('[data-test=mine-shaft-13-tab]');
     const payroll = page.locator('[data-test=mine-shaft-13-payroll]');
     const pulse = tab.getByText('1 STILL CLOCKED IN');
+    if (!closed && !touch) {
+      await page.goto('/mines');
+      await select13();
+      await page.getByRole('button', { name: /SIGN IN TO CLOCK IN/ }).waitFor();
+      assert.doesNotMatch(await tab.innerText(), /CLOSED|CODEWORD/);
+      await page.route('**/api/mines/office', route => route.fulfill({ status: 503, json: { error: 'Office offline' } }), { times: 1 });
+    }
+    const login = await ctx.request.post('/auth/dev', { data: { name: 'Lin', email: 'lin@shaft.test' } });
+    assert.ok(login.ok());
     await page.goto('/mines');
+    if (!closed) {
+      await select13();
+      if (!touch) {
+        const retry = page.getByRole('button', { name: 'RETRY OFFICE' });
+        await retry.waitFor();
+        assert.equal(await sealed.count() + await door.count(), 0);
+        await retry.press('Enter');
+      }
+      await door.waitFor();
+      assert.match(await tab.innerText(), /THE EARLY SHIFT/);
+      assert.equal(await sealed.count() + await payroll.count(), 0);
+      assert.doesNotMatch(await page.locator('body').innerText(), /CODEWORD|CLOSED FOR/);
+      await page.getByText(/Choose a healthy, battle-ready Barn partner/).waitFor();
+      await shot('open');
+      if (touch) await door.tap();
+      else await door.press('Enter');
+      const locker = page.locator('[data-test=miner-locker]');
+      await locker.waitFor();
+      if (touch) await locker.getByRole('button', { name: 'Cancel' }).tap();
+      else await page.keyboard.press('Escape');
+      await locker.waitFor({ state: 'detached' });
+      await page.reload();
+      await select13();
+      await door.waitFor();
+      assert.ok(!requests.some(url => url.startsWith('/api/valley/') || url === '/api/mines/start'));
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (!touch) await page.getByRole('button', { name: /OFF sound/ }).click();
     await pulse.waitFor({ timeout: 6000 });
     assert.equal(await tab.getAttribute('aria-selected'), 'false');
@@ -57,7 +86,7 @@ async function check(width, height, locked) {
     await shot('clock');
     if (width === 1200) {
       await pulse.waitFor({ state: 'hidden', timeout: 5000 });
-      assert.match(await tab.innerText(), /SEALED/);
+      assert.match(await tab.innerText(), /CLOSED FOR/);
       await page.reload();
       await lamp.waitFor();
       await page.waitForTimeout(1500);
@@ -71,52 +100,13 @@ async function check(width, height, locked) {
     if (touch) await page.waitForTimeout(220); // let Chrome clear its native tap highlight
     await shot('timecard');
     assert.ok(!(await door.count()));
-    assert.ok(!(await dialog.count()));
-    const hints = await page.locator('body').innerText();
-    assert.ok(!/early shift|time machine|expedition|valley/i.test(hints));
-    assert.ok(!hints.includes(codeword));
-    if (!locked) {
-      assert.ok(await sealed.isDisabled());
-      await page.locator('[data-test=mine-shaft-13-knock]').press('Enter');
-      await page.locator('[data-test=mine-shaft-13-note]').waitFor();
-      assert.ok(!(await dialog.count()));
-      assert.deepEqual(errors, []);
-      return;
-    }
-    await open();
-    await input.waitFor();
-    assert.equal(await input.getAttribute('type'), 'password');
-    assert.ok(await input.evaluate(el => el === document.activeElement));
-    await shot('prompt');
-    await input.fill('discard-me');
-    if (touch) await dialog.locator('button[type=button]').tap();
-    else await input.press('Escape');
-    await dialog.waitFor({ state: 'detached' });
-    assert.ok(!requests.includes('/api/valley/unlock'));
-    await open();
-    assert.ok(await input.evaluate(el => !el.value));
-    await input.fill('wrong');
-    await submit();
-    await dialog.locator('[role=alert]').waitFor();
-    assert.ok(await input.evaluate(el => !el.value));
-    assert.ok(!(await door.count()));
-    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
-    await shot('retry');
-    await input.fill(codeword);
-    await submit();
-    await door.waitFor();
-    assert.equal(await payroll.count(), 0);
-    assert.equal(await lamp.count(), 0);
-    assert.equal(requests.filter(url => url === '/api/valley/unlock').length, 2);
-    assert.ok(!requests.includes('/api/mines/start'));
-    assert.ok(!requests.includes('/api/valley/enter'));
-    assert.ok(await page.evaluate(word => ![location.href, document.body.innerText, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(v => v.includes(word)), codeword));
-    assert.ok(!(await dialog.count()));
-    assert.ok(!(await sealed.count()));
-    await page.reload();
-    await select13();
-    await door.waitFor();
-    assert.equal(await payroll.count(), 0);
+    assert.doesNotMatch(await page.locator('body').innerText(), /early shift|time machine|expedition|valley|codeword/i);
+    assert.ok(await sealed.isDisabled());
+    const knock = page.locator('[data-test=mine-shaft-13-knock]');
+    if (touch) await knock.tap();
+    else await knock.press('Enter');
+    await page.locator('[data-test=mine-shaft-13-note]').waitFor();
+    assert.ok(!requests.some(url => url.startsWith('/api/valley/')));
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
@@ -127,7 +117,9 @@ async function check(width, height, locked) {
   }
 }
 try {
-  await check(1024, 663, false);
-  for (const [w, h] of [[1200, 720], [390, 780], [740, 360]]) await check(w, h, true);
-  console.log('Sealed payroll pulses, timecard, codeword cancellation, retry, unlock and reload passed on desktop and touch.');
+  for (const [w, h] of [[1200, 720], [390, 780], [740, 360]]) {
+    await check(w, h, false);
+    await check(w, h, true);
+  }
+  console.log('Direct entry to the locker and emergency closure passed on desktop and touch.');
 } finally { await browser.close(); }

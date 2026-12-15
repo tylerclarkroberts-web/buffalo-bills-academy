@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -101,8 +100,7 @@ test('an empty Barn still removes a deleted miner’s fossil cooldown and field 
 
 test('self-delete disconnects a live miner and removes the saved trip, pending ticket and Barn receipts', async t => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-del-valley-'));
-  const codeword = randomUUID();
-  const { app, service, valley, shutdown } = createApp({ dataDir, devLogin: true, env: { SHAFT_13_CODEWORD: codeword } });
+  const { app, service, valley, shutdown } = createApp({ dataDir, devLogin: true, env: {} });
   const server = app.listen(0, '127.0.0.1');
   valley.attach(server);
   t.after(() => {
@@ -122,7 +120,6 @@ test('self-delete disconnects a live miner and removes the saved trip, pending t
   service.barn.adopt(id, { species: 'lamprima', level: 8, wildId: 'starter', battleId: 'first' });
   service.barn.depositValley(id, 'banked', [{ species: 'isotelus', level: 2 }]);
   service.barn.siftTailings(id);
-  assert.equal((await send('/api/valley/unlock', { codeword })).status, 200);
   const ticket = async () => {
     const response = await send('/api/valley/enter', {});
     assert.equal(response.status, 200);

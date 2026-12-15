@@ -33,7 +33,7 @@ const app = createApp({
   devLogin: true,
   snapshots: false,
   marketSources: {},
-  env: { SHAFT_13_OPEN: 'public', EVENT_THEME: 'off' },
+  env: { EVENT_THEME: 'off' },
 });
 const server = app.app.listen(0, '127.0.0.1');
 app.valley.attach(server);
