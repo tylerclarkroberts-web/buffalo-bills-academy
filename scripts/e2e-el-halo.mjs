@@ -240,6 +240,7 @@ async function main() {
   const ready = await until(K, () => document.querySelector('[data-test=pad-act]')?.classList.contains('ready') === true, null, 10000); // the pad can be mid-remount when React re-renders
   check(ready, `Kash: ACCIÓN lights up at the elote cart (${JSON.stringify((await st(K)).prompt)} / ${await K.getAttribute('[data-test=pad-act]', 'class')})`);
   await holdPad(K, 'act', 400);
+  check(!await K.isVisible('[data-test=elhalo-help]'), 'Kash: using the pad clears the first-time controls card');
   check(await until(K, () => window.__elHalo.state().health >= 70, null, 10000), `Kash: ACCIÓN buys an elote, +30 health (45 → ${(await st(K)).health})`);
   check(await until(K, () => /Ya comiste este round/.test(window.__elHalo.state().prompt?.label || ''), null, 8000), `Kash: already ate this wave (${JSON.stringify((await st(K)).prompt)})`);
   await K.evaluate(() => window.__elHalo.face(Math.PI * 0.75, -0.05));
