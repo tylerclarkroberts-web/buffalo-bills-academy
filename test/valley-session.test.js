@@ -761,6 +761,8 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), reports: [0, 0, 0] } } },
+    { ...base, profiles: { [miner.id]: { ...home(), clearance: { guiding: true, jar: true } } } },
+    { ...base, profiles: { [miner.id]: { ...home(), reports: [0, 1, 2], clearance: { guiding: true, jar: 2 } } } },
     { ...base, profiles: { [miner.id]: { ...home(), samples: [-1] } } },
     { ...base, profiles, runs: { [miner.id]: { ...trip, samples: [8] } } },
     { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: ['feed', 'feed'] } } } },
@@ -890,6 +892,11 @@ test('camp banks supplies without healing and Hikari bills once for both patient
   assert.equal(p.items.wood, 0);
   assert.equal(p.hp, 31);
   assert.equal(p.partner.hp, 0);
+  p.safe = false;
+  a.world.stepMiner(p);
+  assert.equal(p.notice, 'Back at camp.');
+  assert.equal(p.hp, 31);
+  assert.equal(p.partner.hp, 0);
   p.duel = 'opponent';
   treat();
   delete p.duel;
@@ -909,6 +916,42 @@ test('camp banks supplies without healing and Hikari bills once for both patient
   treat();
   assert.equal(wallet.bankroll, 10);
   await socket.disconnect();
+});
+
+test('a cleared county journal receives one survey jar, and even a missed seal spends it across restarts', async t => {
+  const a = await setup(t), user = await a.login('Tupperware'), { id } = user;
+  a.world.doc.profiles[id] = {
+    ...home(), reports: [0, 1, 2], notebook: true, countyCatch: 'first', book: ['arthropleura'],
+    tagged: ['hallucinochrysa'], notes: { hallucinochrysa: ['feed'] },
+  };
+  assert.equal((await user.office()).surveyJar, true, 'show the gift before the first ride on an older save');
+  assert.equal(a.world.doc.profiles[id].clearance, undefined, 'opening the office does not edit the journal');
+  const socket = await user.join();
+  const first = await socket.read();
+  assert.equal(first.nextJar, 'jar');
+  assert.equal(first.jarStock.jar, 1);
+  await a.restart();
+  assert.ok((await user.office()).surveyJar);
+  const live = await user.join();
+  assert.equal((await live.read()).jars, 1);
+  const player = a.world.players[id], bug = a.world.wilds.find(w => w.id === 'hallucinochrysa-0');
+  Object.assign(player, { x: bug.x, z: bug.z, safe: false });
+  Object.assign(player.partner, { x: bug.x, z: bug.z });
+  Object.assign(bug, { hp: 2, exposed: a.world.t + 10 });
+  live.send({ act: 'attack', id: bug.id });
+  await finishSwing(a.clock, live, player, bug);
+  await live.read(s => s.hunt === bug.id && s.wilds.some(w => w.id === bug.id && w.ready));
+  bug.ready = bug.window;
+  live.send({ act: 'capture', id: bug.id, jar: 'jar' });
+  await live.read(s => s.jars === 0 && /Missed/.test(s.notice));
+  await a.restart();
+  const back = await user.join();
+  const after = await back.read();
+  assert.equal(after.jars, 0);
+  assert.equal(after.home.lastJar, undefined);
+  assert.deepEqual(after.home.clearance, { guiding: true, jar: false });
+  assert.equal((await user.office()).surveyJar, false);
+  assert.equal(a.service.shop.jars(id), 0);
 });
 
 test('county jar survives a field restart and a replay between Barn and valley saves, preserving a veteran’s original', async t => {

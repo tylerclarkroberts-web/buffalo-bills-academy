@@ -169,14 +169,16 @@ function findOnset(buffer) {
   return 0;
 }
 
-export function sfxBank(baseUrl = VALLEY_SFX_URL, clips = VALLEY_SFX) {
+// The inspector's recorded radio line is separate from the generated Foley list.
+export const fieldClips = { ...VALLEY_SFX, inspector: { file: 'inspector.wav' } };
+export function sfxBank(baseUrl = VALLEY_SFX_URL, clips = fieldClips) {
   const entries = new Map();
   const pending = new Map();
 
   function loadClip(ctx, name) {
     if (entries.has(name)) return Promise.resolve(true);
     if (pending.has(name)) return pending.get(name);
-    const task = fetch(`${baseUrl}${name}.mp3`)
+    const task = fetch(baseUrl + (clips[name].file || name + '.mp3'))
       .then((response) => {
         if (!response.ok || /html/i.test(response.headers.get('content-type') || '')) {
           throw Error(`Valley SFX ${name} unavailable`);

@@ -187,6 +187,81 @@ test('movement is limited by server ticks, stops on stale input and cannot bypas
   step();
   assert.ok(Number.isFinite(p.x));
 });
+test('survey clearance points past the county catch, pays for one ordinary attempt and ends at the ring', () => {
+  const { w, p, step, bug, act, opening, deposits } = fixture();
+  const h = w.profile(p);
+  const shop = fieldJars(w, p, 1);
+  Object.assign(h, {
+    notebook: true, countyCatch: 'first', book: ['arthropleura'], reports: [1, 2],
+    tagged: [bug.species], cards: [0, 1, 2], notes: { [bug.species]: ['feed'] },
+  });
+  Object.assign(p, { safe: false, samples: [0], hp: 60 });
+  step();
+  assert.deepEqual(h.clearance, { jar: true, guiding: true });
+  assert.equal(p.hp, 60);
+  assert.equal(w.snapshot(p).jars, 2);
+  step(25);
+  const guide = w.snapshot(p).guide;
+  assert.equal(guide.label, 'Ready to catch');
+  assert.equal(guide.species, bug.species);
+  assert.ok(guide.id && guide.firstHunt);
+  w.action(p, { act: 'pin', species: 'darwinylus' });
+  assert.equal(w.snapshot(p).guide.species, 'darwinylus');
+  w.action(p, { act: 'pin', species: '' });
+  opening(bug);
+  w.action(p, { act: 'capture', id: bug.id, jar: 'jar-velvet' });
+  assert.equal(h.clearance.jar, true, 'a stale jar selection cannot consume the gift');
+  act('capture');
+  act('capture');
+  assert.equal(shop.jars(p.id), 1);
+  assert.equal(h.lastJar, undefined);
+  assert.equal(w.snapshot(p).jars, 1);
+  assert.equal(w.snapshot(p).guide.label, 'Bank catch');
+  Object.assign(p, { x: 0, z: 8 });
+  step(3);
+  assert.equal(deposits.length, 1);
+  assert.deepEqual(h.clearance, { jar: false, guiding: false });
+  assert.equal(w.snapshot(p).guide, null);
+});
+
+test('the first ordinary catch marker skips claimed bugs and deep water', () => {
+  const { w, p, bug } = fixture();
+  const h = w.profile(p);
+  Object.assign(h, {
+    reports: [0, 1, 2], notebook: true, countyCatch: 'first', book: ['arthropleura'],
+    tagged: [bug.species], notes: { [bug.species]: ['feed'] }, clearance: { jar: true, guiding: true },
+  });
+  const wet = { ...bug, x: 36, z: -151, id: 'wet' };
+  assert.ok(deepWater(wet.x, wet.z, w.sky.sea));
+  w.wilds.splice(0, w.wilds.length, wet, { ...bug, owner: 'other', id: 'claimed' }, { ...bug, z: -280 });
+  assert.equal(w.snapshot(p).guide.id, bug.id);
+});
+
+test('an explicit store jar preserves the survey jar, even after the guided hunt ends', () => {
+  const { w, p, bug, opening, act, step, join } = fixture();
+  const h = w.profile(p);
+  Object.assign(h, {
+    reports: [1, 2], tagged: [bug.species], cards: [0, 1, 2], notes: { [bug.species]: ['feed'] },
+  });
+  Object.assign(p, { safe: false, samples: [0] });
+  step();
+  const shop = fieldJars(w, p, 1, 'jar-mayo');
+  w.action(p, { act: 'chooseJar', kind: 'jar-mayo' });
+  assert.equal(w.snapshot(p).nextJar, 'jar-mayo');
+  opening(bug);
+  act('capture');
+  assert.equal(shop.jars(p.id), 0);
+  assert.equal(p.haul.length, 1);
+  Object.assign(p, { x: 0, z: 8 });
+  step();
+  assert.deepEqual(h.clearance, { guiding: false, jar: true });
+  assert.equal(w.snapshot(p).nextJar, 'jar');
+  const veteran = join('veteran');
+  Object.assign(w.profile(veteran), { book: ['isotelus'], reports: [0, 1, 2] });
+  join('veteran');
+  assert.equal(w.profile(veteran).clearance, undefined, 'do not reopen a veteran’s tutorial');
+});
+
 test('a complete real-time hunt needs contact, an exposed opening and a timed seal before extraction', () => {
   const { w, p, act, at, step, bug, deposits } = fixture();
   const shop = fieldJars(w, p, 2);

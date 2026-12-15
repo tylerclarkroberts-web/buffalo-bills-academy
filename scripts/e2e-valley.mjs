@@ -57,22 +57,38 @@ async function until(fn, msg, timeout = 15000) {
 }
 async function play(width, height) {
   const phone = width < 1000;
+  const quiet = county && width === 390;
   const ctx = await browser.newContext({
     viewport: { width, height },
     hasTouch: phone,
     isMobile: phone,
     deviceScaleFactor: profiling ? (phone ? 2 : 1.25) : 1,
-    reducedMotion: 'no-preference',
+    reducedMotion: quiet ? 'reduce' : 'no-preference',
   });
   const page = await ctx.newPage();
   // Check playback in the built client, including the asset URL and native decoder.
   await page.addInitScript(() => {
+    const clips = new WeakMap();
+    window.valleyFX = [];
+    const read = Response.prototype.arrayBuffer;
+    Response.prototype.arrayBuffer = async function (...args) {
+      const bytes = await read.apply(this, args);
+      if (this.url.includes('/valley/sfx/')) clips.set(bytes, this.url.split('/').pop());
+      return bytes;
+    };
+    const decode = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = function (bytes, ...args) {
+      const result = decode.call(this, bytes, ...args);
+      if (clips.has(bytes)) result.then(buffer => clips.set(buffer, clips.get(bytes)), () => {});
+      return result;
+    };
     window.valleyCuts = new Set();
     window.sessionCuts = new Set();
     window.fieldCuts = new Set();
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       start.apply(this, args);
+      if (clips.has(this.buffer)) window.valleyFX.push(clips.get(this.buffer));
       if (this.buffer?.duration > 48 && args.length === 3) {
         const bank =
           this.buffer.numberOfChannels === 1
@@ -122,7 +138,8 @@ async function play(width, height) {
   };
   const expectField = async (route) => {
     await page.waitForSelector('.ev-status, [data-test=valley-arrival]', { timeout: 18000 });
-    if (route === 'Ride') {
+    if (quiet) assert.equal(await page.locator('[data-test=valley-arrival]').count(), 0);
+    else if (route === 'Ride') {
       await page.waitForSelector('[data-test=valley-arrival]');
       if (county && !phone) {
         await page.waitForSelector('[data-shot=tunnel]');
@@ -131,6 +148,7 @@ async function play(width, height) {
         await page.waitForSelector('[data-shot=lift]');
         await sleep(700);
         await shot('cart');
+        assert.ok(await page.evaluate(() => window.valleyFX.includes('mineCart.mp3')), 'accelerating cart audio');
       } else if (phone) await click('[data-test=arrival-skip]');
       else await page.keyboard.press('Escape');
       await page.waitForSelector('.ev-status');
@@ -142,6 +160,7 @@ async function play(width, height) {
       const avatar = await ctx.request.post(base + '/api/me/avatar', { data: { kind: 'gen', seed: 'Crew', skinTone: '#b77a52' } });
       assert.ok(avatar.ok());
     }
+    if (quiet) await page.addInitScript(() => localStorage.setItem('shaft13-muted', '1'));
     await page.goto(base + '/mines');
     await click('[data-test=mine-shaft-13-tab]');
     await page.getByRole('button', { name: /County jar included.*General Store/i }).waitFor();
@@ -185,6 +204,10 @@ async function play(width, height) {
       await page.waitForSelector('[data-act=main]:has-text("Take notebook")');
       await sleep(900);
       await shot('inspector');
+      await page.waitForSelector('.ev-transmission', { timeout: 7500 });
+      const radio = await page.evaluate(() => window.valleyFX.filter(n => n === 'inspector.wav').length);
+      assert.equal(radio, quiet ? 0 : 1, 'inspector audio respects mute, caption always visible');
+      await shot('radio');
       await use();
       await until(() => h.notebook, 'take notebook');
       await click('[data-act=journal]');
@@ -216,7 +239,56 @@ async function play(width, height) {
       await until(() => h.countyCatch === 'first', 'bank free starter');
       assert.ok(barn.bugs(id).some(a => a.species === 'arthropleura'));
       assert.deepEqual(h.reports, []);
-      console.log('Return ride, notebook, survey map and free catch passed', width, height);
+      // Finish the last card on the way back in. The earlier surveys and
+      // discoveries are fixtures, the filing and clearance use the camp ring.
+      await page.waitForSelector('.ev-homecoming button');
+      await click('.ev-homecoming button');
+      Object.assign(h, {
+        cards: [1, 2, 0], reports: [1, 2], tagged: ['hallucinochrysa'], notes: { hallucinochrysa: ['strike'] },
+      });
+      // All viewports share a world. Restore the nearby lacewing after the previous deposit.
+      world.spawn(world.wilds.find(w => w.id === 'hallucinochrysa-0'));
+      Object.assign(p(), { x: -2, z: -72, samples: [0] });
+      await until(() => !p().safe, 'outside the camp ring');
+      await page.waitForSelector('[data-act=guide]:has-text("File at camp")');
+      Object.assign(p(), { x: -2, z: -66 });
+      await page.waitForSelector('.ev-homecoming:has-text("Cleared to catch")');
+      await sleep(410);
+      await shot('clearance');
+      assert.ok(h.clearance?.jar);
+      if (phone) await click('.ev-homecoming button');
+      else await page.keyboard.press('Enter');
+      await page.waitForSelector('[data-act=guide]:has-text("Ready to catch")');
+      await click('[data-act=guide]');
+      await sleep(380);
+      await shot('first-hunt');
+      await click('[data-act=journal]');
+      await page.getByText(/Tupperware jar is on the county/).waitFor();
+      await shot('cleared-log');
+      await click('[aria-label=Close]');
+      const lead = world.snapshot(p()).guide;
+      const target = world.wilds.find(b => b.id === lead.id);
+      assert.equal(target.species, 'hallucinochrysa');
+      Object.assign(p(), { x: target.x, z: target.z + 2 });
+      Object.assign(p().partner, { x: target.x, z: target.z });
+      Object.assign(target, { hp: 2, exposed: world.t + 10 });
+      await page.waitForSelector('[data-act=main]:has-text("Engage")');
+      await use();
+      await page.waitForSelector('[data-act=capture]');
+      // Hold the pulse in green while a slow software renderer dispatches the tap.
+      const pulse = setInterval(() => { if (target.ready) target.ready = target.window - .8; }, 25);
+      try {
+        await page.waitForSelector('.ev-pulse[data-open="true"]');
+        await shot('survey-jar');
+        if (phone) await click('[data-act=capture]');
+        else await page.keyboard.press('c');
+        await page.waitForSelector('[data-act=guide]:has-text("Bank catch")', { timeout: 5000 });
+      } finally { clearInterval(pulse); }
+      assert.equal(h.clearance.jar, false);
+      Object.assign(p(), { x: -2, z: -66 });
+      await until(() => !h.clearance.guiding, 'first regular deposit');
+      assert.ok(barn.bugs(id).some(a => a.species === target.species));
+      console.log('Inspector radio, free catch, survey clearance and first regular deposit passed', width, height);
       return;
     }
     if (profiling) return await measureValley(page, p, shot);

@@ -9,6 +9,7 @@ import {
   signsNeeded,
   trailSize,
   learning,
+  issueClearance,
   starterRegion,
   localTag,
   surveyStudy,
@@ -135,14 +136,23 @@ export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
   }
   const sign = nextSign(h, p, wilds, sea);
   if (sign) return { ...sign, label: clues[sign.clue] };
-  if (!h.pin && (p.haul.length || h.book.length)) return null;
+  const guided = h.clearance?.guiding && !h.pin;
+  if (guided && p.haul.length) return { x: 0, z: 0, label: 'Bank catch' };
+  if (!h.pin && !guided && (p.haul.length || h.book.length)) return null;
   const choices = wilds.filter(
-    (w) => w.home && !w.hidden && !w.owner && (h.pin ? w.species === h.pin : !species[w.species].rank)
+    (w) =>
+      w.home && !w.hidden && !w.owner &&
+      (h.pin ? w.species === h.pin : !species[w.species].rank) &&
+      (!guided || (w.hp > 0 && !(w.respawn > time) && !deepWater(w.x, w.z, sea)))
   );
-  const ready = closest(choices.filter((w) => !requirement(h, p, w.species)));
-  const w = ready || closest(choices.filter((w) => h.tagged.includes(w.species))) || closest(choices);
+  // Prefer a new species over another millipede, then fall back to the
+  // nearest legal catch or the next piece of research.
+  const ready = choices.filter((w) => !requirement(h, p, w.species));
+  const goal = (guided && closest(ready.filter((w) => !h.book.includes(w.species)))) || closest(ready);
+  const w = goal || closest(choices.filter((w) => h.tagged.includes(w.species))) || closest(choices);
   if (!w) return null;
-  return wildGuide(w, ready ? 'Ready to catch' : h.tagged.includes(w.species) ? 'Study behavior' : 'Tag a local', sea);
+  const lead = wildGuide(w, goal ? 'Ready to catch' : h.tagged.includes(w.species) ? 'Study behavior' : 'Tag a local', sea);
+  return guided ? { ...lead, id: w.id, firstHunt: true } : lead;
 }
 function wildGuide(w, label, sea) {
   // Rare tracks point to a search area. The last stretch needs eyes or a partner scan.
@@ -205,7 +215,9 @@ export function fileReports(h, p) {
   for (const a of p.samples || []) if (!h.samples.includes(a)) h.samples.push(a);
   p.samples = [];
   const completed = h.samples.filter((a) => !h.reports.includes(a) && reportSteps(h, p, a).every(([ok]) => ok));
+  const training = learning(h);
   h.reports.push(...completed);
+  if (training && !learning(h)) issueClearance(h, p);
   if (completed.includes(h.route)) h.route = null;
   return completed.length;
 }

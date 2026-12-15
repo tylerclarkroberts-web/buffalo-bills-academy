@@ -648,6 +648,12 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
   };
   const sfxMix = soundscape(noLyria, mockSfx);
   await sfxMix.enable(ctx);
+  sfxMix.sceneCue('wheels');
+  sfxMix.sceneCue('wheelsFast');
+  sfxMix.sceneCue('joint');
+  sfxMix.sceneCue('brake');
+  sfxMix.stopScene();
+  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 2);
   sfxMix.cue('gate');
   sfxMix.cue('punch');
   sfxMix.update(
@@ -668,6 +674,15 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
     },
     { id: 'me', x: 0, z: 0, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
   );
+  const miner = { id: 'me', x: -2, z: -75, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 };
+  const state = { time: 2, wilds: [], weather: 'clear', night: false, safe: false, haul: [], items: {}, dinosaurs: [] };
+  sfxMix.update(state, miner, null, { radio: 2 });
+  sfxMix.update(state, miner, null, { radio: 2 });
+  assert.equal(sfxCalls.filter(n => n === 'inspector').length, 1);
+  sfxMix.update(state, miner, null, { done: true });
+  sfxMix.disable();
+  sfxMix.sceneCue('wheels');
+  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 2);
   assert.ok(sfxCalls.includes('mineGate'));
   assert.ok(sfxCalls.includes('punchClock'));
   assert.ok(sfxCalls.includes('faunBleat'));
