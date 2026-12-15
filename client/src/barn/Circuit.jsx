@@ -6,7 +6,7 @@ import { api } from '../api.js';
 import { navigate } from '../App.jsx';
 import { readBarnUrl, barnUrl } from './circuitNav.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
-import { typeOf, edge } from '../../../server/engine/bug-types.js';
+import { typeOf, edge, RARITY, rarityOf } from '../../../server/engine/bug-types.js';
 import { TypeChip } from './BugCard.jsx';
 import { drawBug } from './sprite.js';
 
@@ -135,10 +135,11 @@ function Stop({ stop, areaId, c, b, busy, act: run0, setC, pin, pick, next, onAr
       <div className="cc-answers">{stop.ask.options.map(([text], k) => <button key={k} className="btn" disabled={busy} onClick={() => act(async () => { const r = await api('POST', '/circuit/talk', { stop: stop.id, answer: k }); setReply(r.reply); setC(r); })} data-test="circuit-answer">{text}</button>)}</div>
     </> : <><Say who={stop.who} lines={[...(reply ? [reply] : [`Conceived: ${c.conceived || 'somewhere'}. It's on file. Somewhere.`]), ...stop.after]} />{onward}</>}
   </div>;
+  const foeRarity = wild ? rarityOf(foe?.species) : 0, wildTier = RARITY[foeRarity] || RARITY[1], wildIsRare = foeRarity >= 3;
   return <div className="cc-stop" data-test="circuit-stop">
     <h3>{stop.who}{(leader || judge) && <small> · {stop.title}</small>}{boss && <small> · Feature presentation</small>}</h3>
     {champ && <p className="cc-poster cc-rare" data-test="circuit-champion">Held by {stop.heldBy}{stop.since ? ` since ${new Date(stop.since).toLocaleDateString()}` : ' for the house'}</p>}
-    {wild && <p className="cc-poster cc-rare" data-test="circuit-rare">★ Rare · wild · you carry {c.jars} {c.jars === 1 ? 'jar' : 'jars'}</p>}
+    {wild && <p className={`cc-poster${wildIsRare ? ' cc-rare' : ''}`} data-test="circuit-rare">{wildTier.mark} {wildTier.name} · wild · you carry {c.jars} {c.jars === 1 ? 'jar' : 'jars'}</p>}
     {boss && <p className="cc-poster" data-test="circuit-poster">“{stop.poster}” · one of a kind · no jar will hold it</p>}
     <Say who={stop.who} lines={champ ? (stop.done ? ['Your bug sits at the card table. It fights whoever comes, without you.'] : stop.intro) : wild ? (stop.done ? ['It is in your barn now.'] : stop.intro) : inExhibition ? (run ? [run.out.length ? stop.sub : run.foe ? stop.next : stop.intro.at(-1)] : stop.intro) : stop.done ? [paid ? reply || stop.paid : stop.won] : run ? [run.out.length ? stop.sub : run.foe ? stop.next : stop.intro.at(-1)] : stop.intro} />
     <div className="cc-lineup" aria-label={many ? `${stop.who}'s bugs, in order` : `${stop.who}'s bug`}>
@@ -251,13 +252,13 @@ export default function Circuit({ b, busy, act, boutOpen }) {
     </div>
     <div className="cc-body">
       <ol className="cc-trail" aria-label={`${area.name} stops`}>
-        {area.stops.map((s) => <li key={s.id}>
+        {area.stops.map((s) => { const wildTier = s.kind === 'wild' ? (RARITY[rarityOf(s.bugs?.[0]?.species)] || RARITY[1]) : null; return <li key={s.id}>
           <button className={`cc-node${s.id === stop.id ? ' on' : ''}${s.done ? ' done' : ''}${!s.open ? ' locked' : ''}${s.kind === 'leader' ? ' leader' : ''}${s.kind === 'boss' ? ' boss' : ''}`} aria-current={s.id === stop.id ? 'step' : undefined} onClick={() => pick(s.id)} data-test="circuit-node">
             <span className="cc-icon"><Icon stop={s} /></span>
-            <span className="cc-label"><b>{s.who}</b><small>{s.kind === 'champion' ? `Held by ${s.heldBy}` : s.title || (s.bugs ? `${s.bugs[0].name} · Lv ${s.bugs[0].level}` : '')}{s.kind === 'quest' ? (s.done ? '' : ` · errand · $${s.reward}`) : s.kind === 'wild' && !s.done ? ' · ★ rare' : s.purse && !s.done ? ` · $${s.purse}` : ''}</small></span>
+            <span className="cc-label"><b>{s.who}</b><small>{s.kind === 'champion' ? `Held by ${s.heldBy}` : s.title || (s.bugs ? `${s.bugs[0].name} · Lv ${s.bugs[0].level}` : '')}{s.kind === 'quest' ? (s.done ? '' : ` · errand · $${s.reward}`) : wildTier && !s.done ? ` · ${wildTier.mark} ${wildTier.name.toLowerCase()}` : s.purse && !s.done ? ` · $${s.purse}` : ''}</small></span>
             <span className={`cc-state${s.done ? ' done' : ''}`}>{s.done ? '✓ ' : ''}{stateOf(s, c.run, c.tolls)}</span>
           </button>
-        </li>)}
+        </li>; })}
       </ol>
       <div ref={detail} className="cc-detail"><Stop key={stop.id} stop={stop} areaId={area.id} c={c} b={b} busy={busy} act={act} setC={takeC} pin={pin} pick={pick} next={next} onArea={after?.open && area.stops.find((s) => s.kind === 'leader')?.done ? () => goArea(after.id) : null} afterName={after?.name} /></div>
     </div>

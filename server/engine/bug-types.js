@@ -162,6 +162,8 @@ export const typeEdge = (attacker, target) => moveTypeEdge(typeOf(attacker), typ
 // only from RARE_TIER up), and in an egg, which is always a common.
 export const WILD_ODDS = { 1: 10, 2: 4, 3: 1 };
 export const RARE_TIER = 3;
+export const RARE_RARITY = 3;
+export const isRarePlus = (species) => rarityOf(species) >= RARE_RARITY;
 
 const IGNORE_EFF = new Set(['heal', 'bounce', 'clam', 'dead', 'flourish', 'swap', 'snack']);
 /** Type matchup chip shown on move & squad buttons (accepts move type OR species; honours fire ants rafting over Water). */

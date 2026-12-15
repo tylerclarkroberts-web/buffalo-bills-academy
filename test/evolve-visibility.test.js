@@ -47,7 +47,7 @@ test('no charge before consent: a bare heal, the ordinary heal button and a stal
   assert.throws(() => f.barn.heal('kash', { pay: true }), (e) => e.code === 'specialist_required');
   const spec = f.barn.view('kash').pen.specialist;
   assert.deepEqual(spec.bill, { had: 6389.04, took: 3194.52, left: 3194.52 }, 'the consent screen quotes the exact bill');
-  assert.deepEqual([spec.from, spec.to, spec.capBefore, spec.capAfter], [0, 1, 13, 23]);
+  assert.deepEqual([spec.from, spec.to, spec.capBefore, spec.capAfter], [0, 1, 30, 30]);
   f.player.bankroll = 7000; // a payout lands while the consent screen is up
   assert.throws(() => f.barn.heal('kash', { confirmEvolve: true, quote: 3194.52 }), (e) => e.code === 'bill_changed' && /3500\.00/.test(e.message));
   assert.equal(f.player.bankroll, 7000);
@@ -104,11 +104,11 @@ test('HTTP: /barn/heal on a sick bug is 409 without confirmEvolve and moves no m
 test('ready to evolve: the Barn and the mine office warn, ominously, without naming it, odds or bill', (t) => {
   const f = fixture(t);
   const { evolveReady: ready, level, name } = f.barn.view('kash').pen;
-  assert.deepEqual(ready, { from: 0, to: 1, chance: 0.25, partner: true, capBefore: 13, capAfter: 23, bill: 3194.52 }, 'the server still knows; the words do not say');
+  assert.deepEqual(ready, { from: 0, to: 1, chance: 0.25, partner: true, capBefore: 30, capAfter: 30, bill: 3194.52 }, 'the server still knows; the words do not say');
   const barn = readyLine(name, ready, level), office = clockInLine({ name, ...ready }, level);
   assert.equal(barn, 'Pheropsophus II has started staring at the purple acid in the mines. Watch out for it.');
   assert.equal(office, 'WATCH OUT FOR THE PURPLE ACID. PHEROPSOPHUS II HAS BEEN STARING AT IT.');
-  const second = { from: 1, to: 2, chance: 0.5, partner: true, capBefore: 23, capAfter: 30, parts: true };
+  const second = { from: 1, to: 2, chance: 0.5, partner: true, capBefore: 30, capAfter: 30, parts: true };
   for (const line of [barn, office, readyLine('X', second), clockInLine({ name: 'X', ...second })]) {
     assert.doesNotMatch(line, SECRET); assert.doesNotMatch(line, /\$|in 4|half/i);
   }
@@ -118,12 +118,12 @@ test('ready to evolve: the Barn and the mine office warn, ominously, without nam
   assert.equal(f.barn.view('kash').pen.evolveReady, undefined, 'and not once it has drunk it');
 });
 
-test('a bug at level 13 gets an actionable mine hint while its XP carries forward', (t) => {
+test('a bug at level 13 gets an actionable mine hint without gating its level', (t) => {
   const f = fixture(t);
   f.barn.doc.pens.kash.xp = xpFor(14);
   f.barn.save();
   const { evolveReady: ready, level, name, xp, xpNext, abilities } = f.barn.view('kash').pen;
-  assert.deepEqual([level, xp, xpNext], [13, xpFor(14), null]);
+  assert.deepEqual([level, xp, xpNext], [14, xpFor(14), xpFor(15)]);
   assert.ok(abilities.find((move) => move.id === 'capstone')?.unlocked);
   const partner = readyLine(name, ready, level);
   const stall = readyLine(name, { ...ready, partner: false }, level);

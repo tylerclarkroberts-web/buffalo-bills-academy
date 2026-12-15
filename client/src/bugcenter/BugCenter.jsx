@@ -222,7 +222,7 @@ function Still({ species, style, level, size = 128, plain = false, label }) {
 }
 
 /** Before the bill: one screen, always in English. What it becomes and what it costs; nothing is taken until the button. */
-function Consent({ pen, c, onYes, onNo }) {
+function Consent({ pen, c, onYes, onDecline, onNo }) {
   const k = consentFor(pen, pen?.specialist, c.donor || null);
   if (!k) return null;
   return (
@@ -234,6 +234,7 @@ function Consent({ pen, c, onYes, onNo }) {
       {c.err && <p className="bc-consent-err" role="alert">{c.err}</p>}
       <div className="bc-consent-acts">
         <button className="bc-choice" onClick={onYes} disabled={c.busy} data-test="bc-consent-yes">{c.busy ? '…' : k.button}</button>
+        <button className="bc-choice ghost" onClick={onDecline} disabled={c.busy} data-test="bc-consent-decline">{pen?.sick ? 'Flush it out · Keep as-is' : 'Take it back · Keep as-is'}</button>
         <button className="bc-choice ghost" onClick={onNo} disabled={c.busy} data-test="bc-consent-no">Not now</button>
       </div>
     </div>
@@ -243,6 +244,7 @@ function Consent({ pen, c, onYes, onNo }) {
 /** The curtain opens: before and after side by side, the stage change, the new level cap and what got better. */
 function Moment({ evolved, before, after, held }) {
   const to = evolved.stage || 1, from = to - 1;
+  const capBefore = evolved.capBefore ?? STAGE_CAPS[from], capAfter = evolved.capAfter ?? STAGE_CAPS[to];
   const learned = (after?.abilities || []).filter((m) => m.unlocked && !(before?.abilities || []).find((o) => o.name === m.name && o.unlocked)).map((m) => m.name);
   const hp = before && after && before !== after && before.maxHp && after.maxHp ? [before.maxHp, after.maxHp] : null;
   const sameForm = after?.id === evolved.id && (after?.evo ?? after?.style?.evo) === to;
@@ -260,7 +262,7 @@ function Moment({ evolved, before, after, held }) {
       </div>
       <p className="bc-moment-name"><span lang="ja">{back.ja}</span><small>{back.en}</small></p>
       <dl className="bc-moment-stats" data-test="bc-moment-stats">
-        <div><dt>Level cap</dt><dd>{evolved.capBefore ?? STAGE_CAPS[from]} → {STAGE_CAPS[to]}</dd></div>
+        {capBefore < capAfter && <div><dt>Level cap</dt><dd>{capBefore} → {capAfter}</dd></div>}
         <div><dt>Level</dt><dd>{evolved.levelBefore} → {evolved.levelAfter}</dd></div>
         {hp && <div><dt>HP</dt><dd>{hp[0]} → {hp[1]}</dd></div>}
         {learned.length > 0 && <div><dt>New move</dt><dd>{learned.join(', ')}</dd></div>}
@@ -295,7 +297,7 @@ function Cheer({ cheer, en, onNext }) {
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNext(); } }}>
       <p className="bc-cheer-title" aria-live="polite">{n > 1 ? '全員元気！' : '元気になった！'}<small lang="en">{n > 1 ? `All ${n} healed!` : 'Healed!'}</small></p>
       <div className="bc-cheer-row" data-count={n}>{cheer.bugs.map((bug, i) => <CheerBug key={bug.id} bug={bug} i={i} />)}</div>
-      <p className="bc-cheer-bill" data-test="bc-cheer-bill">{cheer.cost ? `$${cheer.cost}` : '無料'}<small lang="en">{cheer.cost ? `Paid · ${cheer.paid} × $${cheer.each}` : 'No charge'}</small></p>
+      <p className="bc-cheer-bill" data-test="bc-cheer-bill">{cheer.cost ? `$${cheer.cost}` : '無料'}<small lang="en">{cheer.cost ? (cheer.each ? `Paid · ${cheer.paid} × $${cheer.each}` : `Paid · ${cheer.paid} ${cheer.paid === 1 ? 'bug' : 'bugs'}`) : 'No charge'}</small></p>
       <span className="bc-op-next" aria-hidden="true">▼</span>
     </div>
   );
@@ -474,6 +476,18 @@ export default function BugCenter() {
         setConsent(null); setTalk({ lines: [OOPS(e.message)], i: 0, mode: 'talk' });
       });
   };
+  const decline = () => {
+    if (!consent || consent.busy) return;
+    const c = consent;
+    setConsent({ ...c, busy: true, err: '' });
+    api('POST', '/barn/heal', healRequest(pen, { decline: true }))
+      .then((r) => {
+        setConsent(null); setB(r); refreshSession();
+        const patient = r.stable?.bugs.find((bug) => bug.id === pen?.id) || r.pen;
+        setTalk({ lines: done(patient, true, 0), i: 0, mode: 'talk' });
+      })
+      .catch((e) => { setConsent(null); setTalk({ lines: [OOPS(e.message)], i: 0, mode: 'talk' }); });
+  };
   const opNext = () => {
     if (!op || op.waiting) return;
     const P = op.panels;
@@ -545,7 +559,11 @@ export default function BugCenter() {
       const flushed = shown.some(isSteezePatient);
       const lines = allHealed(shown, cost, waiting);
       if (!healedAll.length) { setTalk({ lines, i: 0, mode: 'talk', flushed }); return; }
-      setTalk(null); setCheer({ bugs: shown, cost, paid: healedAll.filter((h) => h.paid).length, each: plan.paid[0]?.healCost || 0, lines, flushed });
+      const paidIds = new Set(healedAll.filter((h) => h.paid).map((h) => h.id));
+      const paidBugs = plan.paid.filter((b) => paidIds.has(b.id));
+      const firstCost = paidBugs[0]?.healCost || 0;
+      const each = paidBugs.length && paidBugs.every((b) => b.healCost === firstCost) ? firstCost : 0;
+      setTalk(null); setCheer({ bugs: shown, cost, paid: paidIds.size, each, lines, flushed });
     }, Math.max(0, 3300 - (Date.now() - t0)));
   };
   const cheerNext = () => { const lines = cheer?.lines; const flushed = !!cheer?.flushed; setCheer(null); if (lines) setTalk({ lines, i: 0, mode: 'talk', flushed }); };
@@ -561,7 +579,7 @@ export default function BugCenter() {
           {cheer && <Cheer cheer={cheer} en={en} onNext={cheerNext} />}
           {!(plan && plan.bugs.length > 1) && !cheer && !consent && pen?.stage === 'creature' && pen.fainted && !talk && !op && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${pen.name} ${pen.sick ? 'is not well' : 'fainted'}`} /> <span>{pen.name}：<b>{pen.sick ? 'むらさき' : pen.taken ? 'おあずかり' : 'ひんし'}</b></span>{en && <small lang="en">{pen.sick ? 'purple' : pen.taken ? 'collected' : 'fainted'}</small>}</div>}
           {op && <Operation op={op} pen={pen} en={en} onNext={opNext} now={Date.now()} />}
-          {consent && <Consent pen={pen} c={consent} onYes={agree} onNo={() => { setConsent(null); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} />}
+          {consent && <Consent pen={pen} c={consent} onYes={agree} onDecline={decline} onNo={() => { setConsent(null); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} />}
           {counter && <Counter bugs={bugs} initialBugId={pickedBugId} onPickBug={setPickedBugId} en={en} onClose={() => setCounter(false)} />}
           {portrait && <div className="bc-talk" data-test="bc-dialogue">
             <img className={`bc-portrait${talk.flushed ? ' flushed' : ''}`} style={{ height: Math.round(Math.min(box.h * 1.04, (box.w * (box.w / box.h > 1.3 ? 0.5 : 0.98)) / 0.75)) }} src={talk.flushed ? PORTRAIT_FLUSHED : PORTRAIT} alt={`${NURSE.en}, the Bug Center nurse`} data-test="bc-portrait" data-flushed={talk.flushed ? '1' : undefined} draggable="false" />

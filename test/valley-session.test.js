@@ -591,7 +591,7 @@ test('old fossils hatch once on upgrade, including frozen ones, keeping their id
   assert.deepEqual(hatched.map(b => b.species), fossils);
   assert.ok(hatched.every(b => b.stage === 'creature' && b.shiny && b.hatchedFrom));
   assert.equal(new Set(all.map(b => b.bornAt)).size, all.length);
-  assert.ok(hatched.every(b => b.cap === 13));
+  assert.ok(hatched.every(b => b.cap === 30));
   assert.ok(a.barn.farmBugs(id)[0].farmedAt);
   await a.restart();
   assert.deepEqual([...a.barn.bugs(id), ...a.barn.farmBugs(id)].map(b => b.bornAt), all.map(b => b.bornAt));

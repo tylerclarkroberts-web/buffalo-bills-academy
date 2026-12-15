@@ -22,7 +22,7 @@ import EvoBadge from './evoBadge.js';
 import { readyLine, newFormsOf, evoNewsLine, dyingLine } from './evoNotes.js';
 import FactCard from './FactCard.jsx';
 import { varietyFor } from '../../../server/engine/variety.js';
-import { TYPES, RARITY, typeOf, rarityOf, isValleySpecies } from '../../../server/engine/bug-types.js';
+import { TYPES, RARITY, typeOf, rarityOf, isValleySpecies, isRarePlus } from '../../../server/engine/bug-types.js';
 import { collectionRarity } from '../../../server/valley/catalog.js';
 import { DEX_ORDER, DEX_TIERS } from './dexOrder.js';
 import Dizzy from './Dizzy.jsx';
@@ -200,7 +200,7 @@ function RelicLabel({ species }) {
 }
 
 /** GFR Farms: every bug you keep beyond your stalls, frozen in time. Bring one back to a free stall, or swap it for a stall bug. */
-function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename }) {
+function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade }) {
   const [preview, setPreview] = useState(null);
   const dialog = useRef(null), cancel = useRef(null), heading = useRef(null);
   const farm = stable.farm || [], full = !stable.room, out = stable.bugs.filter((bug) => bug.farmable);
@@ -228,10 +228,11 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename }) {
       heading.current?.focus({ preventScroll: true });
     }
   };
+  const spareSellable = farm.some((bug) => bug.stage !== 'egg' && !isValleySpecies(bug.species) && !bug.evo && bug.species !== 'steeze' && rarityOf(bug.species) >= 1 && rarityOf(bug.species) <= 3);
   const line = FARM_LINES[farm.length % FARM_LINES.length], moveLabel = full ? 'Swap in' : 'Bring back';
   return <div className="farm-panel" data-test="farm">
     <p ref={heading} tabIndex={-1} className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span></p>
-    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. {stable.stalls} stalls are active in the barn.</p>
+    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. {stable.stalls} stalls are active in the barn.{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}</p>
     {full && farm.length > 0 && !out.length && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
     {farm.length ? <ul className="farm-list">
       {farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
@@ -287,11 +288,11 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename }) {
 
 /** What the ? button says in each room: the rules the screens themselves no longer spell out. */
 const HELP = {
-  stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'The Stats tab has every number a bug has. Tap one to see what it does and how to change it.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Injured bugs resting in a stall recover 10% HP an hour (20% while Fed is 70+); starvation pauses rest.', 'Store food packs a lunch (auto-heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Every combat bug learns up to six moves: three by level 4, its signature at 7, its capstone at 10, plus a 100%-even Normal move by level 6. No cooldowns: capstones and heals have a few uses a fight, and a guard, weaken or brace used turn after turn gets less likely to take. Speed sets hit rate and who goes first.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
+  stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'The Stats tab has every number a bug has. Tap one to see what it does and how to change it.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Injured bugs resting in a stall recover 10% HP an hour (20% while Fed is 70+); starvation pauses rest.', 'Store food packs a lunch (auto-heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now ($100 for a rare).', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Every combat bug learns up to six moves: three by level 4, its signature at 7, its capstone at 10, plus a 100%-even Normal move by level 6. No cooldowns: capstones and heals have a few uses a fight, and a guard, weaken or brace used turn after turn gets less likely to take. Speed sets hit rate and who goes first.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
   gym: ['One workout a day. Every workout spends Energy, a mine shift as your guide takes a little, and it comes back 30 a day.', 'Cardio, Sparring and Double Shift build Training: damage it keeps as long as it works out. A week off and it starts to slip.', 'A bug under 30 Energy is tired: slow in the mines and slow to act in a fight.', 'Roids make a bug far stronger and wreck its Mood. The edge fades as the Juice wears off.', 'A juiced bug stops listening: it wastes turns flexing in a fight, balks in the mines, and may go into a roid rage and kill a wild bug it knocks out before you can jar it.', 'Cool Down & Stretch flushes Juice and gives Energy back.'],
   ring: ['Tap a friend to call them out: up to three bugs a side, even money or none. When they take it, round one waits five minutes for you.', 'One bug calls out a single bug of theirs; Anyone leaves one of yours in the ring for an hour. The line sets what the other side puts up.', 'One fight at a time. The winner takes the pot; a knockout goes to the Bug Center.'],
   spar: ['Zero-risk practice under Coach Deb Pugh: no bug faints, no lunches are spent, and no XP or money changes hands.', 'Both bugs pick at once; Priority (+2, +1) goes first, then Speed. Try your signature, test off-type 2× coverage and open Math.', '⚡ Grit (3 pips) unlocks Grit Surge (100% hit, 1.45× power). Favoured % simulates 400 auto bouts; move % shows live damage & crit odds.'],
-  circuit: ['Beat the stops in order. A win pays battle XP and a one-time purse; a loss pays nothing.', 'Shaft 7 Legendaries turn up a few times a year, one of each in the whole Academy.', 'Circuit bugs are lightly drilled, with stronger foes, condition and gear at leader, boss and judge stops. Bring a type edge or a level.', 'After eight ribbons come the Fairgrounds: four judges, then the Grand Champion. The champion is a copy of the bug that last won the circuit. Take the rosette and yours defends it.', 'A stop marked ! is an errand: somebody wants something. Bring it and they pay. None of them are needed.', 'Your first ribbon and your first card each put something on the wall of My House.', 'Some stops hold a rare wild bug. Knock it out and you get five throws of a jar, as in the mine.', 'Every leader hands over a prize with the ribbon. Prizes work in circuit fights only.', 'Each area has a feature presentation after its ribbon: a one-of-a-kind bug with its own trick. Beat it for its card. You never have to.', 'Beaten stops can be fought again for battle XP and $0 purse.', 'After ribbon 2, the next four areas can be won in any order. Each ribbon you hold makes the ones you left tougher.', 'Match the posted team size. In gauntlets, health carries over between rounds and a beaten bug sits out.', 'When a leader gives their tell, their big move is next: line up a guard.'],
+  circuit: ['Beat the stops in order. A win pays battle XP and a one-time purse; a loss pays nothing.', 'Shaft 7 Legendaries turn up a few times a year, one of each in the whole Academy.', 'Circuit bugs are lightly drilled, with stronger foes, condition and gear at leader, boss and judge stops. Bring a type edge or a level.', 'After eight ribbons come the Fairgrounds: four judges, then the Grand Champion. The champion is a copy of the bug that last won the circuit. Take the rosette and yours defends it.', 'A stop marked ! is an errand: somebody wants something. Bring it and they pay. None of them are needed.', 'Your first ribbon and your first card each put something on the wall of My House.', 'Some stops hold a wild bug (one on your trail is rare). Knock it out and you get five throws of a jar, as in the mine.', 'Every leader hands over a prize with the ribbon. Prizes work in circuit fights only.', 'Each area has a feature presentation after its ribbon: a one-of-a-kind bug with its own trick. Beat it for its card. You never have to.', 'Beaten stops can be fought again for battle XP and $0 purse.', 'After ribbon 2, the next four areas can be won in any order. Each ribbon you hold makes the ones you left tougher.', 'Match the posted team size. In gauntlets, health carries over between rounds and a beaten bug sits out.', 'When a leader gives their tell, their big move is next: line up a guard.'],
   dex: ['Keep a bug, fight it, or spot it in Shaft 7 to add it to the Bugdex.', 'I, II and III on a tile are its stages. Each lights up once you have kept or fought one that far along. Tap a bug for its card.', 'Watching somebody else\'s fight does not count. The bug has to have seen you too.'],
 };
 
@@ -404,14 +405,16 @@ const PART_NOTE = {
 };
 const USE_COOLDOWN = { food: 15 * 60e3, clean: 30 * 60e3, mood: 30 * 60e3, feeder: 0, heal: 0 };
 
-function itemEffect(x) {
+const feederDaysFor = (days, species) => (isRarePlus(species) ? +(days / 2).toFixed(1) : days);
+
+function itemEffect(x, species) {
   if (!x) return '';
   if (x.slot === 'gear') return `+${+(x.gear * 100).toFixed(1)}% damage`;
   if (x.slot === 'defense') return `−${+(x.defense * 100).toFixed(1)}% damage taken`;
   if (x.slot === 'toy') return `+${x.xp} XP/d · +${x.mood} Play mood`;
   if (x.slot === 'part') return PART_NOTE[x.part] || 'Mine mech fitting';
-  if (x.use === 'food') return `+${x.food} Fed · +${x.heal}% HP lunch${x.days ? ` · +${x.days}d feeder` : ''}`;
-  if (x.use === 'feeder') return `${x.days}d full needs · +9 XP/d`;
+  if (x.use === 'food') return `+${x.food} Fed · +${x.heal}% HP lunch${x.days ? ` · +${feederDaysFor(x.days, species)}d feeder` : ''}`;
+  if (x.use === 'feeder') return `${feederDaysFor(x.days, species)}d full needs · +9 XP/d`;
   if (x.use === 'heal') return `Restores ${x.hp >= 100 ? 'full' : `${x.hp}%`} HP`;
   if (x.use === 'clean' || x.use === 'mood') return '+40 Mood · +5 XP';
   return 'Cosmetic';
@@ -611,7 +614,7 @@ function HealRow({ pen, kit, busy, heal }) {
   </div>;
 }
 
-function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, equipItem, makePartner, setParty, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, toGrudge, toSpar, onGym, replayLast, replayButton, kit = [], heal, hint = false, dismissHint, feedFood, mealResult, clearMeal }) {
+function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, equipItem, makePartner, setParty, setHoldForm, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, toGrudge, toSpar, onGym, replayLast, replayButton, kit = [], heal, hint = false, dismissHint, feedFood, mealResult, clearMeal }) {
   const type = typeOf(pen.species), next = pen.abilities?.find((a) => !a.unlocked);
   const [letGo, setLetGo] = useState(false); // Release asks once, in place
   const [facts, setFacts] = useState(false);
@@ -655,13 +658,21 @@ function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, eq
       {pen.shiny && <span className="bs-shiny" data-test="barn-shiny">✦ SHINY</span>}
       {stable.bugs.length > 1 && (pen.partner ? <span className="bs-partner small" data-test="barn-partner">★ Partner</span>
         : <button className="btn small ghost" onClick={makePartner} disabled={busy || !!b.live} data-test="make-partner">Make partner</button>)}
-      {stable.bugs.length > 1 && !pen.partner && pen.stage === 'creature' && (() => { const picks = stable.partyPicks || [], on = picks.includes(pen.id); return (
-        <button className="btn small ghost" aria-pressed={on} onClick={() => setParty(on ? picks.filter((id) => id !== pen.id) : [...picks, pen.id])} disabled={busy || (!on && picks.length >= 2)} title={!on && picks.length >= 2 ? 'Two come along. The partner makes three.' : undefined} data-test="party-toggle">{on ? '⛏ In the mine party' : picks.length >= 2 ? 'Mine party full' : 'Bring to the mine'}</button>); })()}
+      {stable.bugs.length > 1 && !pen.partner && pen.stage === 'creature' && (() => {
+        const picks = stable.partyPicks || [], on = picks.includes(pen.id);
+        const full = !on && picks.length >= 2;
+        const partyHasRare = [b.pen, ...picks.map((id) => stable.bugs.find((x) => x.id === id))].some((x) => x?.stage === 'creature' && isRarePlus(x.species));
+        const rareTaken = !on && !full && partyHasRare && isRarePlus(pen.species);
+        return (
+          <button className="btn small ghost" aria-pressed={on} onClick={() => setParty(on ? picks.filter((id) => id !== pen.id) : [...picks, pen.id])} disabled={busy || full || rareTaken} title={full ? 'Two come along. The partner makes three.' : rareTaken ? 'Only one rare bug in the mine party.' : undefined} data-test="party-toggle">{on ? '⛏ In the mine party' : full ? 'Mine party full' : rareTaken ? '1 rare in party' : 'Bring to the mine'}</button>
+        );
+      })()}
     </div>
     {pen.sick && <div className="barn-warn barn-dying" role="alert" data-test="barn-sick"><p>{dyingLine(pen.name)}</p><button className="btn small" onClick={() => navigate('/barn/center')} data-test="barn-dying-go">Bug Center</button></div>}
     {pen.taken && <p className="barn-warn small" role="status" data-test="barn-taken">{pen.name} left with someone at the mine lift. There is a ticket in its stall. Take it to the <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button>.</p>}
     {pen.fainted && !pen.sick && !pen.taken && <p className="barn-warn small" role="status" data-test="barn-fainted">Fainted {WHERE[pen.faintedIn] || 'in the mines'}{pen.faintedBy ? `, beaten by ${pen.faintedBy}` : ''}. The <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button> fixes it free in an hour, or now for ${pen.healCost}.</p>}
-    {pen.evolveReady && <p className="barn-warn barn-ready small" role="status" data-test="barn-ready">{readyLine(pen.name, pen.evolveReady, pen.level)}</p>}
+    {pen.evolveReady && <p className="barn-warn barn-ready small" role="status" data-test="barn-ready">{readyLine(pen.name, pen.evolveReady, pen.level)} <button type="button" className="linklike" data-test="barn-hold-form" disabled={busy} onClick={() => setHoldForm(true)}>{pen.evolveReady.from ? 'Stay close at the lift' : 'Keep off the purple stuff'}</button></p>}
+    {pen.holdForm && !pen.sick && !pen.taken && <p className="barn-warn small" role="status" data-test="barn-held-form">{pen.evo ? `${pen.name} stays right by your side at the mine lift.` : `${pen.name} is keeping clear of the purple acid.`} <button type="button" className="linklike" data-test="barn-unhold-form" disabled={busy} onClick={() => setHoldForm(false)}>Let off the leash</button></p>}
     {pen.heesheeHeld && !b.heesheeHold && <p className="barn-warn small" role="status" data-test="barn-heeshee-held">Your bug is nowhere to be found. The Heeshee Mazode took it.</p>}
     {pen.starving > 0 && <p className={`barn-warn w${pen.starving} small`} role="status" data-test="barn-warn">{pen.name} {WARN[pen.starving]}</p>}
     <div className="bs-grid">
@@ -715,10 +726,10 @@ function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, eq
                 {pantry.map((x) => {
                   const cd = useCooldownMs(x);
                   const blocked = busy || cd > 0 || pen.sick || pen.taken || pen.heesheeHeld || (x.use === 'heal' && (pen.fainted || !(pen.health < 100)));
-                  const btnLabel = cd > 0 ? left(cd) : x.use === 'heal' && pen.fainted ? 'Fainted' : x.use === 'heal' && !(pen.health < 100) ? 'Full HP' : x.use === 'feeder' ? `Stock +${x.days}d` : x.use === 'heal' ? 'Heal' : 'Use';
+                  const btnLabel = cd > 0 ? left(cd) : x.use === 'heal' && pen.fainted ? 'Fainted' : x.use === 'heal' && !(pen.health < 100) ? 'Full HP' : x.use === 'feeder' ? `Stock +${feederDaysFor(x.days, pen.species)}d` : x.use === 'heal' ? 'Heal' : 'Use';
                   return (
                     <li key={x.id} className="bs-pantry-row" data-test={`pantry-${x.id}`}>
-                      <span><b>{x.emoji} {x.name}</b> <small className="num muted">×{shop.own[x.id]}</small><small className="muted"> · {itemEffect(x)}</small></span>
+                      <span><b>{x.emoji} {x.name}</b> <small className="num muted">×{shop.own[x.id]}</small><small className="muted"> · {itemEffect(x, pen.species)}</small></span>
                       <button type="button" className="btn small" disabled={blocked} onClick={() => useItem(x)} data-test={`pantry-use-${x.id}`}>{btnLabel}</button>
                     </li>
                   );
@@ -1029,6 +1040,7 @@ function BarnHome({ me }) {
   const release = () => act(async () => { const name = pen.name; take(await api('POST', '/barn/release', { bug: pen.id })); setSel(null); setMsg(`${name} scuttles off toward the mines. Somebody might jar it someday.`); });
   const toFarm = () => act(async () => { const name = pen.name; take(await api('POST', '/barn/farm', { bug: pen.id })); setSel('farm'); setMsg(`${name} rides out to GFR Farms. Gus waves from the gate.`); });
   const setParty = (bugs) => act(async () => { take(await api('POST', '/barn/party', { bugs })); setMsg(bugs.includes(pen.id) ? `${pen.name} comes to the mine from now on.` : `${pen.name} stays home.`); });
+  const setHoldForm = (hold) => act(async () => { take(await api('POST', '/barn/hold-form', { bug: pen.id, hold })); setMsg(hold ? `${pen.name} will keep its distance down the mine.` : `${pen.name} is off the leash.`); });
   const makePartner = () => act(async () => { take(await api('POST', '/barn/partner', { bug: pen.id })); setMsg(`${pen.name} is coming with you now.`); });
   const build = () => act(async () => { take(await api('POST', '/barn/stalls')); await refreshSession(); setSel(null); setMsg('One new stall. It smells of sawdust and ambition.'); });
   if (!me) return <div className="screen barn"><div className="barn-empty panel"><h1 className="western">The Barn</h1><p>Sign in to see your barn.</p><SignIn /></div></div>;
@@ -1083,7 +1095,7 @@ function BarnHome({ me }) {
         {view === 'dex' && <Bugdex seen={b.dex || []} kept={[...(stable?.bugs || []), ...(stable?.farm || [])].filter((bug) => bug.stage === 'creature' || bug.stage === undefined).map((bug) => bug.species)} pin={[...new Set([...(pin ? [pin] : []), ...newFormsOf(stable?.bugs, b.serverNow)])]} />}
         {view === 'trade' && <Trades meId={me.id} Thumb={BugThumb} onChange={load} />}
         {stalls && (stable?.bugs.length > 0 || stable?.farm?.length > 0) && <Stalls stable={stable} sel={sel === 'build' || sel === 'farm' ? sel : pen?.id} onPick={pick} />}
-        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} err={err} setErr={setErr} onRename={setRenameBug} />}
+        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} err={err} setErr={setErr} onRename={setRenameBug} onTrade={() => openRoom('trade')} />}
         {stalls && sel === 'build' && stable?.nextStall != null && (
           <div className="barn-none" data-test="barn-build">
             <div className="barn-stall" aria-hidden="true"><span>STALL {stable.stalls + 1}</span></div>
@@ -1124,13 +1136,13 @@ function BarnHome({ me }) {
             <div className="barn-side barn-rip">
               <h2 className="barn-name" data-test="creature-name">{pen.name}</h2>
               <p className="small barn-kind">{pen.speciesName} · Level {pen.level} · {pen.record.w}W {pen.record.l}L</p>
-              <p className="small">It went without food for three weeks and quietly passed on {new Date(pen.diedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.</p>
+              <p className="small">It went without food for {isRarePlus(pen.species) ? 'ten days' : 'three weeks'} and quietly passed on {new Date(pen.diedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.</p>
               <p className="small muted">Bugs live fast. Lay it to rest when you're ready.</p>
               <div className="barn-acts"><button className="btn" onClick={bury} disabled={busy} data-test="bury">Lay to rest</button></div>
             </div>
           </div>
         )}
-        {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} onRename={setRenameBug} setParty={setParty} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
+        {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} onRename={setRenameBug} setParty={setParty} setHoldForm={setHoldForm} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
           tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} toGrudge={() => { setGrudge(pen.id); setRing(true); }} toSpar={() => openRoom('spar')} onGym={() => openRoom('gym')}
           replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
         {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? () => sendFightAction('forfeit') : undefined} onLeave={bout.live ? leaveFight : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { leaveFight(); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}

@@ -204,8 +204,9 @@ export class Shop {
     const targetId = idOf(target), used = (iv.bugUsed ||= {})[targetId] ||= {};
     const now = this.now(); const cd = USE_COOLDOWN_MS[x.use] || 0;
     if (cd && now - (used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);
-    // `days` (the feeder, and Golden Ambrosia) keeps Fed and Mood full that long; checked before anything is spent
-    if (x.days && Math.max(now, target.feederUntil || 0) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
+    // `days` (the feeder, and Golden Ambrosia) keeps Fed and Mood full that long (half as long for Rares); checked before anything is spent
+    const feederMs = x.days ? (this.barn.feederMsFor ? this.barn.feederMsFor(target, x.days * DAY) : x.days * DAY) : 0;
+    if (feederMs && Math.max(now, target.feederUntil || 0) + feederMs - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
     let fed = null;
     if (x.use !== 'feeder') {
       // snapshot lunch and XP on the already-refreshed target before boost mutates it
@@ -217,7 +218,7 @@ export class Shop {
         fed = { id: idOf(pen), name: pen.name, item: x.name, food: x.food, xp: (pen.xp || 0) - priorXp, lunch: pen.lunch || null, lunchKept, needs: this.barn.needs(pen, now) };
       }
     }
-    if (x.days) this.barn.addFeeder(p.id, x.days * DAY, bug);
+    if (feederMs) this.barn.addFeeder(p.id, feederMs, bug);
     iv.own[id] -= 1; if (!iv.own[id]) delete iv.own[id];
     used[x.use] = now; iv.used[x.use] = now; this.save();
     return fed ? { ...this.view(p), fed } : this.view(p);

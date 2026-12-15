@@ -80,7 +80,7 @@ for (const [id, name, price, slot] of WEAR) add({ id: `bugwear-${id}`, name, pri
 // the automatic feeder: consumable. Each one fills Fed and Mood, keeps both full and pauses the starvation
 // clock for 14 days, and adds 9 XP at each daily checkpoint it covers.
 add({ id: 'feeder', name: 'Automatic Feeder (14 days)', price: 600, emoji: '🥣', cat: 'bugcare', slot: null, use: 'feeder', days: 14,
-  desc: 'A bowl and a recording of you saying "good bug". Keeps Fed and Mood full for 14 days, so your bug stays in top fighting condition while you are away, and adds 9 XP a day. Use another to add 14 days, up to 60 days ahead.' });
+  desc: 'A bowl and a recording of you saying "good bug". Keeps Fed and Mood full for 14 days, so your bug stays in top fighting condition while you are away, and adds 9 XP a day. Use another to add 14 days, up to 60 days ahead. Rare bugs eat through a refill twice as fast (7 days).' });
 for (const id of JAR_IDS) {
   const t = JAR_TIERS[id];
   add({ id: t.id, name: t.name, price: t.price, emoji: t.emoji, pix: t.pix, cat: 'bugcare', slot: null, use: 'jar', ...(t.award ? { award: true } : {}), desc: t.desc });

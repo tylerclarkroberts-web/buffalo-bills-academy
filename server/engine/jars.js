@@ -26,7 +26,7 @@ export const JAR_TIERS = {
     pix: 'jar_tupper',
     mult: 1.0,
     cap: 0.95,
-    desc: 'Single use, down the mine or on the circuit. Solid burp-seal plastic; your mom wants it back. Knock the wild bug out first, then throw up to 5 times before it wakes: 60% a throw (30% on the Stick Insect, 90% on STEEZE). Shaft 13 gives this jar the standard timing window. It arrives at most 2 levels above your bug, and goes to GFR Farms if your stalls are full. Spent win or lose.',
+    desc: 'Single use, down the mine or on the circuit. Solid burp-seal plastic; your mom wants it back. Knock the wild bug out first, then throw up to 5 times before it wakes: 60% a throw (30% on the Stick Insect, 90% on STEEZE). Shaft 13 gives this jar the standard timing window. It arrives at most at your bug\'s level, and goes to GFR Farms if your stalls are full. Spent win or lose.',
   },
   'jar-shopvac': {
     id: 'jar-shopvac',

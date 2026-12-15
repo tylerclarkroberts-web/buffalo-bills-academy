@@ -21,7 +21,7 @@ import { stickTurn } from './controls.js';
 import { createMiningClient, readMineReceipt, rememberMineReceipt } from './miningClient.js';
 import MineMap, { wildWhat } from './MineMap.jsx';
 import { markWild, readExploration, rememberExploration, revealExploration } from './exploration.js';
-import { TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
+import { TYPES, typeOf, edge, isRarePlus } from '../../../server/engine/bug-types.js';
 
 // The BUG menu: what you can tell your guide. It leads to the acid unasked; the rest are orders.
 const HEESHEE_GONE = 'Your bug is nowhere to be found. The Heeshee Mazode took it.';
@@ -2101,6 +2101,7 @@ function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
     try { setStable((await api('POST', '/barn/party', { bugs: picks.includes(id) ? picks.filter((x) => x !== id) : [...picks, id] })).stable); } catch { /* the list stays as it was */ }
     setBusy(false);
   };
+  const partyHasRare = hatched.some((x) => (x.partner || picks.includes(x.id)) && isRarePlus(x.species));
   const row = (bug) => `${bug.name.toUpperCase()} · ${(TYPES[typeOf(bug.species)]?.name || '').toUpperCase()} · LV ${bug.level}${bug.maxHp ? ` · ${bug.fainted ? 'FAINTED' : `${bug.hp}/${bug.maxHp} HP`}` : ''}`;
   return (
     <div className="m-dances m-orders m-wild" role="dialog" aria-label="A wild bug" data-test="wild-prompt">
@@ -2108,10 +2109,10 @@ function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
       <p className="m-wild-what">{wild.ambush && <span className="m-ambush-tag">⚡ OUT OF THE CAVE-IN! · </span>}{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {changing ? 'WHO COMES ALONG:' : bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
       {stable && <p className={`m-wild-have${keptOf(stable, wild.species) ? '' : ' new'}`} data-test="wild-have">{keptLine(keptOf(stable, wild.species)).toUpperCase()}</p>}
       {changing ? <>
-        {hatched.map((bug) => { const inParty = bug.partner || picks.includes(bug.id), full = !inParty && picks.length >= 2; return (
-          <button key={bug.id} type="button" className={`m-dance${inParty ? ' on' : ''}`} aria-pressed={inParty} disabled={bug.partner || busy || full} data-test="party-pick" onClick={() => toggle(bug.id)}>
+        {hatched.map((bug) => { const inParty = bug.partner || picks.includes(bug.id), full = !inParty && picks.length >= 2, rareBlocked = !inParty && partyHasRare && isRarePlus(bug.species); return (
+          <button key={bug.id} type="button" className={`m-dance${inParty ? ' on' : ''}`} aria-pressed={inParty} disabled={bug.partner || busy || full || rareBlocked} data-test="party-pick" onClick={() => toggle(bug.id)}>
             <span className="m-dance-icon" aria-hidden="true">{bug.partner ? '★' : inParty ? '✓' : '＋'}</span>
-            <span className="m-dance-name">{row(bug)}{bug.partner ? ' · PARTNER' : ''}</span>
+            <span className="m-dance-name">{row(bug)}{bug.partner ? ' · PARTNER' : rareBlocked ? ' · 1 RARE MAX' : ''}</span>
           </button>); })}
         <button type="button" className="m-dance" data-test="party-done" onClick={() => setChanging(false)}><span className="m-dance-icon" aria-hidden="true">‹</span><span className="m-dance-name">DONE · TWO COME ALONG</span></button>
       </> : <>

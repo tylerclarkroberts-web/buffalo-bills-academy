@@ -95,8 +95,9 @@ test('a Denver mine day has a shared roster even for a miner with no bug, and th
   active.wild = { species: 'onymacris', level: 10, x: 1, y: 1 }; // saved by the old per-shift roll
   f.clock.now += 61000;
   const resumed = f.mines.start(f.ann, V);
-  assert.deepEqual(resumed.wilds, shift.wilds);
-  assert.deepEqual(resumed.wild, shift.wilds[0], 'older clients see a shared bug');
+  assert.deepEqual(resumed.wilds.map(({ level: _l, ...rest }) => rest), shift.wilds.map(({ level: _l, ...rest }) => rest));
+  assert.ok(resumed.wilds.every((w) => w.level === 1), 'with a freshly hatched Lv 1 partner, commons scale down to 1');
+  assert.deepEqual(resumed.wild, resumed.wilds[0], 'older clients see a shared bug');
   const tomorrow = f.mines.start(f.miner('newcomer'), V);
   assert.notEqual(tomorrow.day, shift.day);
   assert.ok(tomorrow.wilds.length >= 1 && tomorrow.wilds.every(w => !shift.wilds.some(old => old.id === w.id)));
@@ -210,7 +211,8 @@ test('a jar needs a knockout, a jar and a free stall; a miss spends one of three
   f.shop.buy(f.ann, 'jar'); f.shop.buy(f.ann, 'jar');
   assert.throws(() => f.shop.use(f.ann, 'jar'), /down the mine/, 'not something you use from the store');
   const chance = jarChance(rarityOf(s.wilds[0].species), s.wilds[0].level - 10);
-  assert.deepEqual(f.pvp.tick(f.ann, { ...V, shiftId: s.shiftId }).battle.jar, { have: 2, room: true, farm: false, left: WILD.throws, chance, keeps: s.wilds[0].level }, 'the page is shown the same odds');
+  const keeps = caughtLevel(s.wilds[0].level, 10);
+  assert.deepEqual(f.pvp.tick(f.ann, { ...V, shiftId: s.shiftId }).battle.jar, { have: 2, room: true, farm: false, left: WILD.throws, chance, keeps }, 'the page is shown the same odds');
   f.jarRoll = Math.round(chance * 1000); // just misses
   const miss = f.pvp.jar(f.ann, body);
   assert.deepEqual([miss.held, miss.battle.jar.have, miss.battle.jar.left, f.barn.bugs('ann').length], [false, 1, WILD.throws - 1, 1]);
@@ -219,7 +221,7 @@ test('a jar needs a knockout, a jar and a free stall; a miss spends one of three
   assert.equal(hit.held, true);
   assert.deepEqual([hit.battle.over.won, hit.battle.over.reason, hit.battle.over.caught, hit.battle.jar], [true, 'jarred', f.barn.bugs('ann')[1].name, undefined]);
   const caught = f.barn.view('ann').stable.bugs[1];
-  assert.deepEqual([caught.partner, caught.level, caught.species, caught.health], [false, s.wilds[0].level, s.wilds[0].species, 100]);
+  assert.deepEqual([caught.partner, caught.level, caught.species, caught.health], [false, keeps, s.wilds[0].species, 100]);
   assert.equal(f.barn.view('ann').pen.health, Math.round(100 * Math.floor(battle.fight.S.maxHp[0] / 2) / battle.fight.S.maxHp[0]), 'winning does not heal: the damage stays');
   assert.equal(f.shop.jars('ann'), 0);
   assert.deepEqual(f.mines.stateFor(f.ann).wilds, s.wilds.slice(1), 'caught: gone from the mine');
@@ -245,7 +247,7 @@ test('three misses and it comes to and leaves; left alone, it does the same when
   assert.deepEqual(g.mines.stateFor(g.ann).wilds, s2.wilds.slice(1), 'nobody threw anything: it wakes and goes');
 });
 
-test('a jar uses a flat 60% per throw across rarities and levels, with five throws and +2 caught level cap', () => {
+test('a jar uses a flat 60% per throw across rarities and levels, with five throws and clamped arrival level', () => {
   assert.equal(WILD.throws, 5);
   assert.equal(jarChance(1, 0), WILD.jarBase);
   assert.equal(jarChance(2, 0), WILD.jarBase);
@@ -254,7 +256,7 @@ test('a jar uses a flat 60% per throw across rarities and levels, with five thro
   assert.equal(jarChance(1, 2), WILD.jarBase);
   assert.equal(jarChance(1, 9), WILD.jarBase);
   assert.equal(jarChance(1, -3), WILD.jarBase);
-  assert.deepEqual([caughtLevel(10, 6), caughtLevel(7, 6), caughtLevel(3, 6)], [8, 7, 3]);
+  assert.deepEqual([caughtLevel(10, 6), caughtLevel(7, 6), caughtLevel(3, 6)], [6, 6, 3]);
   const all = (p) => 1 - (1 - p) ** WILD.throws;
   assert.ok(all(jarChance(1, 0)) > 0.98 && all(jarChance(4, 0)) > 0.98, 'five throws at 60% give >98% odds once knocked out');
 });
@@ -269,7 +271,7 @@ test('miners can take turns fighting the same bug until one jars it for good', t
   assert.throws(() => f.pvp.meetWild(bob, encounter), /another miner is fighting/i);
   f.pvp.forfeit(f.ann.id);
   assert.deepEqual(f.mines.stateFor(f.ann).wilds, others, 'walking off hides it from ann alone');
-  assert.deepEqual(f.mines.start(spectator, V).wilds, a.wilds);
+  assert.deepEqual(f.mines.start(spectator, V).wilds.map(({ level: _l, ...rest }) => rest), a.wilds.map(({ level: _l, ...rest }) => rest));
   const { battle } = f.pvp.meetWild(bob, encounter);
   f.shop.buy(bob, 'jar');
   knockOut(f, f.pvp.battles.get(battle.id));
@@ -278,7 +280,7 @@ test('miners can take turns fighting the same bug until one jars it for good', t
   assert.throws(() => f.pvp.jar(bob, { battleId: battle.id }), /It is gone/);
   assert.equal(f.barn.bugs(bob.id).length, 2);
   const remaining = f.pvp.tick(spectator, { ...V, shiftId: watching.shiftId }).wilds;
-  assert.deepEqual(remaining, others);
+  assert.deepEqual(remaining.map(({ level: _l, ...rest }) => rest), others.map(({ level: _l, ...rest }) => rest));
   assert.throws(() => f.pvp.meetWild(spectator, { shiftId: watching.shiftId, wildId: wild.id }), /nothing wild/);
   const now = () => f.clock.now, barn = new Barn({ store: f.store, accounts: f.accounts, now });
   barn.forget(bob.id);
