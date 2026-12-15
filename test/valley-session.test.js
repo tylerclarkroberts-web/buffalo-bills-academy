@@ -761,6 +761,8 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), reports: [0, 0, 0] } } },
+    { ...base, profiles: { [miner.id]: { ...home(), countyLessons: 2 } } },
+    { ...base, profiles: { [miner.id]: { ...home(), notebook: true, countyLessons: 4 } } },
     { ...base, profiles: { [miner.id]: { ...home(), clearance: { guiding: true, jar: true } } } },
     { ...base, profiles: { [miner.id]: { ...home(), reports: [0, 1, 2], clearance: { guiding: true, jar: 2 } } } },
     { ...base, profiles: { [miner.id]: { ...home(), samples: [-1] } } },
@@ -952,6 +954,32 @@ test('a cleared county journal receives one survey jar, and even a missed seal s
   assert.deepEqual(after.home.clearance, { guiding: true, jar: false });
   assert.equal((await user.office()).surveyJar, false);
   assert.equal(a.service.shop.jars(id), 0);
+});
+
+test('skipped inspector tips survive restart without leaving a paused trip in the save', async t => {
+  const a = await setup(t), user = await a.login('Surveyor'), socket = await user.join();
+  await socket.read();
+  const p = a.world.players[user.id];
+  Object.assign(p, { x: -2, z: -75, safe: false });
+  Object.assign(p.partner, { x: -4.5, z: -78 });
+  socket.send({ act: 'lessons' });
+  socket.send({ act: 'use', id: 'inspector' });
+  const found = await socket.read(s => s.lesson === 'notebook');
+  assert.equal(found.wilds.length, 1);
+  assert.ok(found.wilds[0].county);
+  socket.send({ act: 'continue', page: 'notebook', skip: true });
+  await socket.read(s => s.home.countyLessons === 3 && !s.lesson);
+  await a.restart();
+  const live = await user.join();
+  live.send({ act: 'lessons' });
+  const resumed = await live.read(s => s.home.countyLessons === 3);
+  assert.equal(resumed.lesson, undefined);
+  const player = a.world.players[user.id], bug = player.guardian;
+  Object.assign(bug, { hp: 2, exposed: a.world.t + 10 });
+  live.send({ act: 'attack', id: bug.id });
+  await finishSwing(a.clock, live, player, bug);
+  const seal = await live.read(s => s.hunt === bug.id && s.wilds.some(w => w.id === bug.id && w.ready));
+  assert.equal(seal.lesson, undefined);
 });
 
 test('county jar survives a field restart and a replay between Barn and valley saves, preserving a veteran’s original', async t => {

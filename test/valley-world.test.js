@@ -968,6 +968,97 @@ test('two miners search the remains and fight their own millipedes, with free re
   }
 });
 
+test('the clearing is private, including a wild already about to strike and a different miner hunting nearby', () => {
+  const { w, p, at, join, act, step, bug } = fixture();
+  const other = join('other');
+  Object.assign(w.profile(other), { notebook: true, countyCatch: 'first' });
+  at(p, -2, -75);
+  at(other, -5, -75);
+  Object.assign(bug, { x: -4, z: -75, aim: { x: p.x, z: p.z, r: 8 }, aggro: p.id, from: w.t - 1, at: w.t });
+  act('lessons');
+  step();
+  assert.equal(p.hp, 100);
+  assert.equal(bug.aim, null);
+  assert.deepEqual(w.snapshot(p).wilds, []);
+  act('attack');
+  assert.ok(!p.target);
+  assert.ok(w.snapshot(other).wilds.some(v => v.id === bug.id));
+  act('use', 'inspector');
+  assert.equal(w.snapshot(p).lesson, 'notebook');
+  assert.deepEqual(w.snapshot(p).wilds.map(v => v.id), [p.guardian.id]);
+  act('attack', bug.id, other);
+  step(24);
+  assert.equal(other.hunt, bug.id);
+  assert.equal(w.snapshot(p).lesson, 'notebook');
+  w.action(p, { act: 'continue', page: 'notebook', skip: true });
+  act('attack', p.guardian.id);
+  step(24);
+  assert.equal(w.snapshot(p).lesson, undefined);
+  assert.equal(p.hunt, p.guardian.id);
+  assert.equal(w.profile(p).countyLessons, 3);
+});
+
+test('a private warning and seal wait for the right lesson, then resume with the full timer', () => {
+  const { w, p, at, act, step } = fixture();
+  at(p, -2, -75);
+  act('lessons');
+  act('use', 'inspector');
+  const g = p.guardian;
+  const resume = page => w.action(p, { act: 'continue', page });
+  act('attack', g.id);
+  step(5);
+  assert.ok(!p.target);
+  resume('notebook');
+  act('attack', g.id);
+  for (let i = 0; i < 80 && !w.snapshot(p).lesson; i++) step();
+  assert.equal(w.snapshot(p).lesson, 'dodge');
+  const warning = g.at - w.t;
+  const health = [p.hp, p.partner.hp, g.hp];
+  resume('notebook');
+  w.action(p, { act: 'move', x: 1, z: 0, yaw: 1 });
+  act('skill', g.id);
+  step(160);
+  assert.equal(p.x, -2);
+  assert.equal(w.snapshot(p).lesson, 'dodge');
+  assert.ok(Math.abs(g.at - w.t - warning) < .001);
+  assert.deepEqual([p.hp, p.partner.hp, g.hp], health);
+  resume('dodge');
+  for (let i = 0; i < 320 && !g.ready; i++) step();
+  assert.equal(w.snapshot(p).lesson, 'catch');
+  const ready = g.ready;
+  act('capture', g.id);
+  step(180);
+  assert.equal(g.ready, ready);
+  resume('catch');
+  step(16);
+  act('capture', g.id);
+  assert.ok(p.haul[0]?.county);
+  at(p, 0, 0);
+  p.safe = false;
+  step();
+  at(p, -2, -75);
+  assert.ok(w.snapshot(p).wilds.length && !w.snapshot(p).clearing);
+});
+
+test('leaving a lesson releases the pause and reconnecting keeps only acknowledged progress', () => {
+  const { w, p, at, join, act, step } = fixture();
+  at(p, -2, -75);
+  act('lessons');
+  act('use', 'inspector');
+  w.disconnect(p.id);
+  assert.equal(w.snapshot(p).lesson, undefined);
+  join(p.id);
+  act('lessons');
+  assert.equal(w.snapshot(p).lesson, 'notebook');
+  w.action(p, { act: 'continue', page: 'notebook' });
+  w.disconnect(p.id);
+  join(p.id);
+  act('lessons');
+  step();
+  assert.equal(w.snapshot(p).lesson, undefined);
+  assert.equal(w.profile(p).countyLessons, 1);
+});
+
 test('a rescue loses the unbanked jar but keeps the notebook and the same personal specimen', () => {
   const { w, p, at, join, act, opening } = fixture();
   at(p, -2, -75);

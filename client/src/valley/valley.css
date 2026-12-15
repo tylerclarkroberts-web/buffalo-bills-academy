@@ -1073,7 +1073,177 @@
   color: #382e25;
   font: italic 17px/25px "Segoe Print", "Bradley Hand", Georgia, serif;
 }
-.ev-notebook summary { font-weight: bold; cursor: pointer; color: #762d1e; }
 .ev-notebook svg { float: right; max-width: 34%; }
 .ev-notebook p, .ev-notebook li { color: inherit; font: inherit; margin: .45em 0; }
 .ev-notebook ol { padding-left: 1.35em; }
+
+/* County survey slips. Keep the scene visible above the paused action. */
+.ev-lesson {
+  position: fixed;
+  inset: auto 0 max(env(safe-area-inset-bottom), 7vh);
+  width: min(548px, calc(100% - 26px));
+  max-width: none;
+  max-height: calc(100dvh - 26px);
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: #38291b;
+  background: #f6e8c3;
+  box-shadow: 0 6px #b29969, 0 18px 52px #06181c85;
+  touch-action: pan-y;
+}
+.ev-lesson::backdrop { background: linear-gradient(#071b1c38, #071b1c33 30%, #071b1c99); }
+.ev-lesson-sheet {
+  border-top: 5px solid #9e3922;
+  padding: 15px 22px 16px;
+  background: repeating-linear-gradient(0deg, transparent 0 25px, #6c8c8f22 25px 26px);
+}
+.ev-lesson-heading, .ev-lesson-body, .ev-lesson footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ev-lesson-heading, .ev-kit > small:first-child {
+  font: 700 12px/1.3 ui-monospace, monospace;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.ev-lesson-heading { justify-content: space-between; color: #903419; }
+.ev-lesson-body { margin: 12px 0 16px; }
+.ev-lesson-body h2 {
+  font: bold clamp(20px, 3vw, 27px)/1.09 Georgia, serif;
+  margin: 0 0 6px;
+  color: #203732;
+  letter-spacing: -.02em;
+}
+.ev-lesson-body i {
+  font: italic 17px/1.2 Georgia, serif;
+  color: #7a341f;
+}
+.ev-lesson-body p { font-size: 16px; margin: 6px 0 0; font-weight: 550; }
+.ev-sketch { flex: 0 0 24%; text-align: center; }
+.ev-sketch svg { display: block; width: 100%; max-height: 86px; }
+.ev-sketch b { display: inline-flex; align-items: center; gap: 5px; color: #115445; }
+.ev-sketch kbd { color: inherit; border: 1px solid; box-shadow: 0 2px; background: #fff7df; }
+.ev-lesson footer { gap: 5px; border-top: 1px dashed #5a463a80; padding-top: 10px; }
+.ev-lesson footer small { flex: 1; color: #63472a; font-size: 13px; }
+.ev-lesson small b { display: block; }
+.ev-lesson button {
+  color: #fff6d7;
+  background: #154c40;
+  font-size: 15px;
+  border-radius: 7px;
+  padding: 8px 18px;
+}
+.ev-lesson button:focus-visible { outline-color: #903419; }
+.ev-lesson button.ev-skip-tips { background: transparent; color: #60422a; box-shadow: none; padding: 8px; }
+.ev-lesson button.ev-skip-tips:hover { text-decoration: underline; }
+.ev-overlay article:has([data-act=browse]),
+.ev-overlay article:is([data-section=menu],[data-section=controls],[data-section=settings],[data-section=partner],[data-section=notebook]) {
+  width: min(500px, 100%);
+}
+.ev-overlay article { background: #102c29; border-color: #ceb17288; }
+.ev-overlay header { background: #0c2222; gap: 4px; }
+.ev-overlay header button { border-radius: 7px; padding-inline: clamp(7px, 1.5vw, 14px); }
+.ev-overlay header button[aria-pressed=true] { box-shadow: none; }
+.ev-overlay .ev-page button { text-transform: none; }
+.ev-overlay .ev-page > :first-child { margin-top: 0; }
+.ev-overlay .ev-settings { border: 0; padding: 0; }
+.ev-kit > small:first-child { color: #9ad3bc; }
+.ev-kit h2 { font-size: 2.15em; margin-bottom: 13px; }
+.ev-kit-links { margin: 12px 0 16px; border-top: 1px solid var(--line); }
+.ev-kit-links button, .ev-page .ev-read {
+  width: 100%;
+  margin: 0;
+  justify-content: flex-start;
+  font-weight: 650;
+  gap: 12px;
+  box-shadow: none;
+}
+.ev-kit-links button {
+  background: none;
+  min-height: 55px;
+  font-size: 1.04em;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding-inline: 5px;
+}
+.ev-kit-links button:hover, .ev-fold summary:hover { background: #84bdb215; }
+.ev-kit-links svg { width: 23px; color: var(--brass); }
+.ev-kit-links b, .ev-read b { font: bold 23px/1 Georgia, serif; margin-left: auto; }
+.ev-kit-links b { color: #b9dfca; }
+.ev-kit-links small { color: #b9dfca; text-overflow: ellipsis; overflow: hidden; }
+.ev-kit-exit { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ev-kit-exit button { margin: 0; }
+.ev-kit-exit [data-test=arrival-replay] { background: transparent; box-shadow: none; border-color: transparent; color: #b9dfca; }
+.ev-page .ev-read {
+  color: #70321f;
+  border-left: 6px solid #ad422b;
+  background: repeating-linear-gradient(0deg,transparent 0 16px,#527c8e31 16px 17px), #f3e1b3;
+  border-radius: 3px;
+  font: italic bold 19px/1.1 Georgia, serif;
+  padding-block: 5px;
+  white-space: normal;
+  text-align: left;
+}
+.ev-read small { display: block; font: 600 12px/1.3 system-ui, sans-serif; color: #59422a; }
+.ev-read svg { width: 56px; flex-shrink: 0; }
+.ev-page .ev-read + .ev-first-crossing { margin-top: 12px; }
+.ev-overlay .ev-notebook { padding: 18px; border-left: 6px solid #ad422b; }
+.ev-notebook h2, .ev-notebook small { color: #70321f; font-style: normal; }
+.ev-notebook h2 { font-size: 1.4em; }
+.ev-fold { border-top: 1px solid var(--line); margin-top: 5px; }
+.ev-fold > summary {
+  cursor: pointer;
+  line-height: 1.4;
+  padding: 13px 4px;
+  min-height: 46px;
+  color: var(--paper);
+  font-size: max(14px, 1em);
+}
+.ev-fold > summary::marker, .ev-fold[open] > summary { color: var(--brass); }
+.ev-fold > summary:focus-visible { outline: 2px solid var(--paper); }
+.ev-bindings { margin: 0 0 8px; }
+.ev-bindings div { display: grid; grid-template-columns: 5em auto; padding: 6px 0; }
+.ev-bindings dt { color: #8ce2bd; font: bold 14px/1.5 monospace; }
+.ev-bindings dd { margin: 0; font-size: max(14px, .94em); font-weight: 450; }
+.ev nav [data-act=menu] { font-weight: bold; }
+.ev-compass [data-act=camp] { color: #a0efc7; display: flex; gap: 6px; }
+.ev-actions button.ev-bright { min-width: 102px; font-weight: 750; }
+.ev-actions button[data-act=capture] { min-width: 124px; }
+.ev:has(.ev-pulse[data-open=true]) [data-act=capture]:enabled { background: #88f6ae; }
+.ev-toast:empty { display: none; }
+@media (max-width: 535px) {
+  .ev-lesson-sheet { padding: 12px 14px 14px; }
+  .ev-lesson-body { gap: 10px; }
+  .ev-lesson-body p, .ev-lesson-body i { font-size: 15px; }
+  .ev-lesson footer { flex-wrap: wrap; justify-content: flex-end; }
+  .ev-lesson footer small { flex: 1 0 100%; }
+  .ev-lesson small b { display: inline; }
+  .ev-lesson-heading { font-size: 11px; }
+  .ev-overlay .ev-page { font-size: 14px; }
+  .ev-overlay header { gap: 1px; }
+  .ev-overlay header button { min-height: 44px; padding-inline: 7px; }
+  .ev-overlay header button:last-child { min-width: 40px; }
+  .ev-kit-links button { min-height: 50px; }
+  .ev-kit-exit { gap: 2px; }
+  .ev-kit-exit button { padding-inline: 9px; font-size: 13px; }
+}
+@media (max-height: 520px) {
+  .ev-lesson { bottom: 14px; width: min(530px, calc(100% - 24px)); }
+  .ev-lesson-sheet { padding: 9px 16px; }
+  .ev-lesson-body { margin: 5px 0 7px; }
+  .ev-lesson-body p, .ev-lesson-body i { font-size: 14px; }
+  .ev-sketch svg { max-height: 60px; }
+  .ev-lesson footer { padding-top: 6px; }
+  .ev-kit { display: grid; grid-template-columns: minmax(124px, 39%) 1fr; grid-template-rows: auto auto 1fr; column-gap: 14px; }
+  .ev-kit > :not(.ev-kit-links) { grid-column: 1; }
+  .ev-kit-links { grid-column: 2; grid-row: 1 / span 5; margin: 0; }
+  .ev-kit-links button { min-height: 50px; }
+  .ev-kit-exit { gap: 1px; }
+  .ev-kit-exit button { min-height: 43px; }
+  .ev-kit .ev-read { grid-column: 1; font-size: 15px; padding: 5px; gap: 4px; margin-bottom: 6px; }
+  .ev-kit .ev-read svg { display: none; }
+}

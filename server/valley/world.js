@@ -59,7 +59,7 @@ import { advancePounce, burrows, instinct, tip, temperament, watching } from './
 import { flightProfile, flyingPet, beforeFlight, wildFlight, partnerFlight, withinReach, patrol } from './flight.js';
 
 import { VisitorDen, denSites, denBlocked } from './den.js';
-import { caseSites, caseGuide, caseAction, inspector, burrow, countyGuide } from './mystery.js';
+import { caseSites, caseGuide, caseAction, inspector, burrow, countyGuide, CountyLessons } from './mystery.js';
 import {
   individual,
   rememberSpecimen,
@@ -420,6 +420,7 @@ export class World {
     this.now = now;
     this.bank = bank;
     this.online = new Set();
+    this.lessons = new CountyLessons();
     this.minerLooks = new WeakMap();
     this.dirty = false;
     this.epoch = '';
@@ -607,6 +608,7 @@ export class World {
     h.site = p.slot = slot;
     p.off = null;
     p.input = null;
+    this.lessons.disconnect(p);
     this.online.add(id);
     this.dirty = true;
     return p;
@@ -631,6 +633,7 @@ export class World {
     this.online.delete(id);
     const p = this.players[id];
     if (!p) return;
+    this.lessons.disconnect(p);
     p.input = p.observation = null;
     p.off = this.t + 20;
     this.dirty = true;
@@ -918,6 +921,19 @@ export class World {
       h = this.profile(p),
       timers = p.timers;
     const note = (text) => say(p, text, t);
+    if (m.act === 'lessons') {
+      this.lessons.enable(p);
+      this.lessons.check(p, h, t);
+      return;
+    }
+    if (this.lessons.page(p) && m.act !== 'evacuate') {
+      if (m.act === 'continue' && this.lessons.dismiss(p, h, m, t)) this.dirty = true;
+      return;
+    }
+    if (this.lessons.clearing(h, p) && (
+      ['scan', 'contest', 'bait'].includes(m.act) ||
+      (['attack', 'inspect'].includes(m.act) && m.id !== p.guardian?.id)
+    )) return;
     if (m.act === 'medic') {
       if (!p.safe || !inCamp(p) || p.duel || p.drill || p.hunt || p.target || !p.hp) return;
       if (p.hp === 100 && b.hp === b.maxHp) return note('Clean bill of health. No charge ♡');
@@ -1182,8 +1198,9 @@ export class World {
         h.notebook = true;
         if (h.waypoint && distance(h.waypoint, inspector) <= 8) h.waypoint = null;
         p.guardian = this.countyHunt(p);
+        this.lessons.check(p, h, t);
         this.dirty = true;
-        return note('Inspector’s notebook · “If I answer the radio, don’t tell me where you found me.”');
+        return note('Notebook saved · Log → Inspector’s notebook');
       }
       const keepsake = this.den.inspect(p, h, m.id, t);
       if (keepsake) {
@@ -1414,7 +1431,7 @@ export class World {
         x: p.x + 2.8 * Math.sin(p.yaw) + 1.2 * Math.cos(p.yaw),
         z: p.z - 2.8 * Math.cos(p.yaw) + 1.2 * Math.sin(p.yaw),
         look: p,
-      } : !p.swimming && companion(p, h, this.wilds, t, () => {
+      } : !p.swimming && !this.lessons.clearing(h, p) && companion(p, h, this.wilds, t, () => {
         const site = caseSites(h)[0];
         return site && distance(p, site) < 15 ? site : nextSign(h, p, this.wilds, this.sky.sea);
       }) || {
@@ -1784,6 +1801,7 @@ export class World {
     this.clock();
     const players = Object.values(this.players).filter((p) => this.active(p));
     for (const p of players) {
+      if (this.lessons.hold(p, this.t)) continue;
       if (p.poison > this.t && !p.safe && this.frame % 20 === 0) {
         p.hp -= 3;
         if (p.hp <= 0) {
@@ -1810,13 +1828,17 @@ export class World {
       }
       this.ecology.scavenge(this.doc.sites, this.t);
     }
-    this.ecology.survey(this.wilds, players, this.t, this.sky);
-    for (const w of this.wilds) this.stepWild(w, players);
-    for (const p of players)
-      if (p.guardian && this.players[p.id] === p) this.moveWild(p.guardian, [p], species.arthropleura);
-    this.ecology.finish(this.t, players, this.sky.sea);
+    const field = players.filter(p => this.players[p.id] === p && !this.lessons.clearing(this.profile(p), p));
+    this.ecology.survey(this.wilds, field, this.t, this.sky);
+    for (const w of this.wilds) this.stepWild(w, field);
+    for (const p of players) {
+      if (!p.guardian || this.players[p.id] !== p || this.lessons.page(p)) continue;
+      this.moveWild(p.guardian, [p], species.arthropleura);
+      if (this.online.has(p.id)) this.lessons.check(p, this.profile(p), this.t);
+    }
+    this.ecology.finish(this.t, field, this.sky.sea);
     this.dinosaurs.tick(
-      players.filter((p) => this.players[p.id] === p), this.t, STEP, this.sky.sea,
+      field.filter((p) => this.players[p.id] === p), this.t, STEP, this.sky.sea,
       (p) => this.profile(p),
       (p, attacker, animal) => {
         const cause = animal === 'velociraptor' ? 'raptor' : animal === 'spinosaurus' ? 'spino' : 'rex';
@@ -1838,11 +1860,11 @@ export class World {
       }
     );
     if (this.frame % 20 === 0) {
-      for (const p of players) if (this.online.has(p.id))
+      for (const p of field) if (this.online.has(p.id))
         this.slips.step(p, this.t, this.sky, this.dinosaurs.view(p, this.t), this.doc.sites);
     }
-    this.visitor.tick(players, this.t, this.sky);
-    for (const p of players) {
+    this.visitor.tick(field, this.t, this.sky);
+    for (const p of field) {
       if (!this.online.has(p.id)) continue;
       if (this.players[p.id] !== p) continue;
       const threatened = this.dinosaurs.hunting(p) || this.wilds.some((w) =>
@@ -1931,9 +1953,11 @@ export class World {
     for (const q of Object.values(this.players))
       if (this.active(q) && q.lure?.until > this.t && near(q.lure)) nodes.push(q.lure);
     const habitats = this.ecology.remains(p, this.t);
-    const slip = !p.safe && !p.hunt && !p.duel && !this.dinosaurs.hunting(p) && this.slips.view(p, this.t);
+    const alone = this.lessons.clearing(h, p);
+    const slip = !alone && !p.safe && !p.hunt && !p.duel && !this.dinosaurs.hunting(p) && this.slips.view(p, this.t);
     const scanning = p.scan > this.t;
-    for (const w of p.guardian ? [...this.wilds, p.guardian] : this.wilds) {
+    const population = alone ? [] : this.wilds;
+    for (const w of p.guardian ? [...population, p.guardian] : population) {
       if (!w.home || (species[w.species].rank === 3 && !h.tuned)) continue;
       const nest = w.home;
       if (burrows(w.species) && distance(nest, p) < 71 && !pond(nest.x, nest.z, this.sky.sea)) {
@@ -2029,6 +2053,8 @@ export class World {
       time: this.t,
       fossilAt: p.fossilAt,
       drill: practiceView(p),
+      lesson: this.lessons.page(p),
+      clearing: alone || undefined,
       trained: trained(h, p),
       dressing: p.dressing,
       poisoned: p.poison > this.t || undefined,
@@ -2054,9 +2080,9 @@ export class World {
       den: this.den.view(p, h),
       ...this.jarStock(p),
       meal: p.meal > this.t ? p.meal : undefined,
-      guide: h.waypoint || caseGuide(h) || freight || countyGuide(h, p) || guideFor(h, p, this.wilds, this.sites, this.supplies, this.t, this.sky.sea),
+      guide: h.waypoint || caseGuide(h) || freight || countyGuide(h, p) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,
-      observation: p.observation,
+      observation: alone ? null : p.observation,
       lure: p.lure,
       samples: p.samples || [],
       haul,

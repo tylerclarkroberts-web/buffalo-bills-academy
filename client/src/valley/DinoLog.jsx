@@ -92,7 +92,7 @@ export function DinoLog({ h, send, onClose }) {
       </p>
       <p>
         Most eat plants. A T. rex or Spinosaurus bite ends the trip. Raptors flank you and aim ahead. Dodge sideways or
-        lose 40 HP. Break sight, sneak (H) in gold ferns and hold still for three seconds. A deep dive can shake a
+        lose 40 HP. Break sight, sneak (Q) in gold ferns and hold still for three seconds. A deep dive can shake a
         Spinosaurus.
       </p>
       <p>Running with jars of bugs or First Acid attracts predators, especially at night. Walk your haul home.</p>
