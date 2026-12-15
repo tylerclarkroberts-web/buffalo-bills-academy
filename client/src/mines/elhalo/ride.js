@@ -39,7 +39,7 @@ export function suspension(body) {
 
   let lastYaw, distance=0;
   const points=Array.from({length:4},()=>new T.Vector3());
-  return function ride(j,old,dt,calm,print) {
+  return function ride(j,old,dt,calm,print,splash) {
     const dx=j.x-old.x, dz=j.z-old.z, delta=Math.hypot(dx,dz);
     const reset=lastYaw==null || delta>2 || dt<=0;
     const sin=Math.sin(j.yaw), cos=Math.cos(j.yaw);
@@ -52,7 +52,7 @@ export function suspension(body) {
     steer.value+=(clamp(corner*.2*Math.sign(velocity),.48)-steer.value)*amount;
     if (reset) distance=0;
     else distance+=delta;
-    const mark=!calm && Math.abs(velocity)>2 && distance>.39;
+    const mark=Math.abs(velocity)>2 && distance>.39;
     if (mark) distance=0;
     let bank=0, pitch=0;
     for (let i=0;i<4;i++) {
@@ -65,7 +65,8 @@ export function suspension(body) {
       pitch-=h*z*.16;
       if (mark && i>=2 && Math.abs(p.y-j.y)<.45) {
         const wet=Math.abs(p.x-creekX(p.z))<2.9 && p.y<creekWaterY(p.z)+.1;
-        print(p,j.yaw,wet);
+        if (wet) splash?.(p); // Reduced motion only suppresses the visual marks.
+        if (!calm) print(p,j.yaw,wet);
       }
     }
     if (!calm) bank+=clamp(-velocity*corner*.003,.085);

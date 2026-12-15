@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene, Vector3, Group } from 'three';
-import { terrain } from '../server/elhalo/map.js';
+import { creekX, terrain } from '../server/elhalo/map.js';
 import { canyonLight, optics } from '../client/src/mines/elhalo/canyonLight.js';
 import { stride, fallPose } from '../client/src/mines/elhalo/motion.js';
 import { makeJeep } from '../client/src/mines/elhalo/models.js';
@@ -56,6 +56,23 @@ test('a fall settles and expires, with no spin or travel for reduced motion', ()
     assert.equal(fallPose(d,.21,calm),true);
     assert.equal(root.scale.x,0);
   }
+});
+
+test('El Toro still splashes in the creek with reduced motion, but not when parked or teleported', () => {
+  const jeep = makeJeep();
+  let splashes = 0;
+  const drive = (z, previous) => {
+    const x = creekX(-30);
+    jeep.ride({ x, y: terrain(x, z), z, yaw: 0 }, { x, z: previous }, .05, true,
+      () => assert.fail('reduced motion should hide wheel prints'), () => splashes++);
+  };
+  drive(-30, 0);
+  drive(-30, -30);
+  assert.equal(splashes, 0);
+  drive(-30.5, -30);
+  assert.equal(splashes, 2, 'both rear tyres are in the creek');
+  drive(-40, -30.5);
+  assert.equal(splashes, 2);
 });
 
 test('El Toro leaves a pair of tracks per step, skipping teleports and reduced motion', () => {

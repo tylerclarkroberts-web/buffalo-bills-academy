@@ -1,6 +1,7 @@
 // Downloads CC0 1.0 Freesound recordings (verifying license on each page), masters
 // isolated El Halo SFX + seamless stereo ambience loops via Blender + NumPy, and writes:
 //   client/public/elhalo/foley/*.mp3
+// Requires Blender 4.5 (BLENDER_PATH or PATH), curl and Python with NumPy.
 // Usage: node scripts/elhalo-cc0-sfx.mjs [--cache <dir>] [--force]
 import { access, mkdir, readFile, rename, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
@@ -75,13 +76,8 @@ export const ELHALO_CC0_SOURCES = [
 ];
 
 function findBlender() {
-  if (process.env.BLENDER_PATH && existsSync(process.env.BLENDER_PATH)) return process.env.BLENDER_PATH;
-  const candidates = [
-    'C:/Projects/buffalo-bills-academy/.scratch/blender-4.5.9-windows-x64/blender.exe',
-    'C:/Program Files/Blender Foundation/Blender 4.5/blender.exe',
-    'blender',
-  ];
-  return candidates.find((p) => p === 'blender' || existsSync(p)) || 'blender';
+  const windows = 'C:/Program Files/Blender Foundation/Blender 4.5/blender.exe';
+  return process.env.BLENDER_PATH || (process.platform === 'win32' && existsSync(windows) ? windows : 'blender');
 }
 
 async function downloadAll(rawDir, force) {
@@ -102,7 +98,7 @@ async function downloadAll(rawDir, force) {
       const mp3Url = html.match(/https:\/\/cdn\.freesound\.org\/previews\/[^"']+-hq\.mp3/)?.[0];
       if (!mp3Url) throw new Error(`Missing preview URL on ${pageUrl}`);
       const part = `${out}.part`;
-      await execFileAsync('curl.exe', ['--http1.1', '-fsSL', '--retry', '3', '--max-time', '120', '-o', part, mp3Url]);
+      await execFileAsync('curl', ['--http1.1', '-fsSL', '--retry', '3', '--max-time', '120', '-o', part, mp3Url]);
       await rename(part, out);
       console.log(`Downloaded CC0 ${user}/${id}`);
     }
@@ -113,14 +109,14 @@ async function downloadAll(rawDir, force) {
 async function runBlenderScript(blender, pyExpr, args = []) {
   const { stdout, stderr } = await execFileAsync(
     blender,
-    ['--background', '--factory-startup', '--python-expr', pyExpr, '--', ...args],
+    ['--background', '--factory-startup', '--python-exit-code', '1', '--python-expr', pyExpr, '--', ...args],
     { maxBuffer: 16 * 1024 * 1024 }
   );
   if (stderr && /Error:|Traceback/i.test(stderr)) console.error(stderr);
   return stdout;
 }
 
-if (import.meta.url === new URL(process.argv[1], 'file://').href || process.argv[1]?.endsWith('elhalo-cc0-sfx.mjs')) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   const args = process.argv.slice(2);
   const force = args.includes('--force');
   const cacheFlag = args.indexOf('--cache');
@@ -149,7 +145,7 @@ seq = scene.sequence_editor
 for fid in ${JSON.stringify(ELHALO_CC0_SOURCES.map(([, id]) => id))}:
     src = os.path.join(raw_dir, f"{fid}.mp3")
     dst = os.path.join(wav_dir, f"{fid}.wav")
-    if os.path.exists(dst) and os.path.getsize(dst) > 1000:
+    if os.path.exists(dst) and os.path.getsize(dst) > 1000 and os.path.getmtime(dst) >= os.path.getmtime(src):
         continue
     for s in list(seq.sequences_all):
         seq.sequences.remove(s)
@@ -163,7 +159,7 @@ for fid in ${JSON.stringify(ELHALO_CC0_SOURCES.map(([, id]) => id))}:
   if (decOut.trim()) console.log(decOut.trim());
 
   const masterPy = path.resolve('scripts/elhalo-cc0-master.py');
-  const { stdout: masterOut } = await execFileAsync('python', [masterPy, wavDir, masterDir], {
+  const { stdout: masterOut } = await execFileAsync(process.platform === 'win32' ? 'python' : 'python3', [masterPy, wavDir, masterDir], {
     maxBuffer: 8 * 1024 * 1024,
   });
   console.log(masterOut.trim());

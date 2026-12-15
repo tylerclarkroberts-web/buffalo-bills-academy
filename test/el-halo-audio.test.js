@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FOLEY_URL, ELHALO_FOLEY, ELHALO_VOICES, FOLEY_CLIPS } from '../client/src/mines/elhalo/foleyBank.js';
 import { ELHALO_LYRIA_URL, ELHALO_LYRIA, LYRIA_CLIPS } from '../client/src/mines/elhalo/lyriaBank.js';
+import { ELHALO_CC0_SOURCES } from '../scripts/elhalo-cc0-sfx.mjs';
 import { Match } from '../server/elhalo/match.js';
 import { floorAt, rng } from '../server/elhalo/map.js';
 
@@ -64,7 +65,7 @@ function mockWebAudio() {
         loop: false,
         playbackRate: param(1),
         start(...args) { started.push({ src: this, buf: this.buffer, loop: this.loop, args }); },
-        stop() {},
+        stop() { this.stopped = true; },
       });
       return s;
     }
@@ -99,6 +100,12 @@ test('El Halo foley & voice clips: every entry is present in client/public, comp
 
   const dir = path.join(ROOT, 'client/public/elhalo/foley');
   const credits = read('client/public/credits/El-Halo-Sounds-LICENSE.txt');
+  const recorded = Object.entries(ELHALO_FOLEY).filter(([, spec]) => spec.source === 'cc0');
+  assert.equal(recorded.length, 47);
+  const sources = credits.split('Freesound CC0 1.0 sources:')[1];
+  for (const [user, id] of ELHALO_CC0_SOURCES) {
+    assert.ok(sources.includes(`https://freesound.org/people/${user}/sounds/${id}/`), `missing credit for ${id}`);
+  }
   const actual = fs.readdirSync(dir).sort();
   assert.deepEqual(actual, FOLEY_CLIPS.map((n) => `${n}.mp3`).sort(), 'foley dir matches FOLEY_CLIPS');
 
@@ -109,7 +116,7 @@ test('El Halo foley & voice clips: every entry is present in client/public, comp
     assert.ok(size > 1000 && size < 300_000, `${name}.mp3 size is sensible (${size} B)`);
     assert.match(credits, new RegExp(`\\b${name}\\.mp3\\b`), `${name}.mp3 is credited`);
   }
-  assert.ok(total < 3_000_000, `foley bank stays under 3 MB (${total} B)`);
+  assert.ok(total < 1_600_000, `foley bank stays under 1.6 MB (${total} B)`);
 });
 
 test('El Halo Lyria tracks: every cue is present in client/public, non-empty, and credited', () => {
@@ -207,10 +214,24 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.ok(mock.panners.some((p) => Math.abs(p.pan.value + 0.4) < 0.01));
 
     mock.started.length = 0;
-    audio.setAmbience({ night: 0, combat: 0, indoors: 0 });
-    assert.ok(mock.started.some((s) => s.loop === true && s.args.length === 1 && Buffer.from(s.buf.bytes).toString().endsWith('/elhalo/foley/canyonWindLoop.mp3')));
-    audio.setAmbience({ night: 1, combat: 0, indoors: 0 });
-    assert.ok(mock.started.some((s) => s.loop === true && s.args.length === 1 && Buffer.from(s.buf.bytes).toString().endsWith('/elhalo/foley/canyonNightLoop.mp3')));
+    audio.setAmbience({ active: false });
+    assert.equal(mock.started.length, 0, 'the lobby does not start ambience');
+    audio.setAmbience({ night: 0 });
+    const wind = mock.started[0];
+    assert.ok(wind.loop && wind.args.length === 1 && playedNames()[0].endsWith('/foley/canyonWindLoop.mp3'));
+    const dayGain = wind.src.next.gain.value;
+    audio.setAmbience({ night: 1 });
+    const night = mock.started[1];
+    assert.ok(night.loop && night.args.length === 1 && playedNames()[1].endsWith('/foley/canyonNightLoop.mp3'));
+    assert.ok(dayGain > wind.src.next.gain.value);
+    const nightGain = night.src.next.gain.value;
+    audio.setAmbience({ night: 1, combat: 1, indoors: 1 });
+    assert.ok(nightGain > night.src.next.gain.value && night.src.next.gain.value > 0);
+    audio.setAmbience({ active: false });
+    assert.equal(wind.src.next.gain.value, 0);
+    assert.equal(night.src.next.gain.value, 0);
+    audio.setAmbience({ night: 1 });
+    assert.equal(mock.started.length, 2, 'resume reuses the same two loops');
 
     // 3D stereo panning + CC0 gun handling, casings, movement, and olla break clips
     mock.started.length = 0;
@@ -222,7 +243,8 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     audio.wail(-0.7, 0.75);
     audio.potBreak(0.45, 0.9);
     audio.bark(-0.5, 0.8);
-    for (const expectedPan of [-0.65, 0.55, -0.7, 0.45, -0.5]) {
+    audio.torta(0.7, 0.8);
+    for (const expectedPan of [-0.65, 0.55, -0.7, 0.45, -0.5, 0.7]) {
       assert.ok(mock.panners.some((p) => Math.abs(p.pan.value - expectedPan) < 0.01), `panned ${expectedPan}`);
     }
 
@@ -240,7 +262,10 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     audio.footstep(true, 0.9);
     audio.land(0.8, true);
     audio.potBreak(0.45, 0.9);
+    audio.waterSplash(0.3, 0.6);
+    audio.waterSplash(0.3, 0.6);
     const urls = playedNames();
+    assert.equal(urls.filter((u) => u.endsWith('/waterSplash.mp3')).length, 1, 'both wheels make one splash');
     for (const clip of ['dryFire', 'weaponSwap', 'magOut', 'magIn', 'shellLoad', 'tubeLoad', 'casingShell', 'canyonStep0', 'creekStep0', 'jumpLand']) {
       assert.ok(urls.some((u) => u.endsWith(`/elhalo/foley/${clip}.mp3`)), `${clip}.mp3 played`);
     }
@@ -249,7 +274,32 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.equal(mock.oscStarted.length, 0, 'CC0 clips suppress redundant procedural oscillator layers');
 
     audio.close();
+    assert.ok([wind, night, creekVoice].every(({ src }) => src.stopped), 'all three loops stop on exit');
     assert.equal(mock.isClosed(), true);
+  } finally {
+    mock.restore();
+  }
+});
+
+test('El Halo uses only the recorded shot when available and falls back per missing clip', async (t) => {
+  const mock = mockWebAudio();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    new Response(String(url), { status: url.endsWith('/rifle.mp3') ? 200 : 404 }));
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    t.mock.timers.tick(1500);
+    await new Promise(setImmediate);
+    audio.gun('rifle', 0.6, 0.4, 0, -0.65);
+    assert.equal(mock.started.length, 1, 'no noise layer over the recording');
+    assert.equal(Buffer.from(mock.started[0].buf.bytes).toString(), '/elhalo/sfx/rifle.mp3');
+    assert.equal(mock.oscStarted.length, 0);
+    assert.equal(mock.panners[0].pan.value, -0.65);
+    audio.gun('pistol', 0.6, 0, 0, 0.5);
+    assert.ok(mock.oscStarted.length > 0, 'missing clip still has a synthesized cue');
+    assert.equal(mock.panners[1].pan.value, 0.5);
+    audio.close();
   } finally {
     mock.restore();
   }

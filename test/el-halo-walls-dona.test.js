@@ -147,9 +147,9 @@ test('La Doña keeps the heavyweight stats, is named in the HUD, and shouts ¡TO
   assert.match(game, /gordo: 'LA DOÑA'/);
   assert.doesNotMatch(game, /EL GORDO/);
   assert.match(game, /¡TORTA!/);
-  assert.match(game, /sfx\('torta'\)/);
+  assert.match(game, /sfxAt\('torta', e\[1\], e\[3\], 50\)/);
   const audio = src('client/src/mines/elhalo/audio.js');
-  assert.match(audio, /torta\(\)/);
+  assert.match(audio, /torta\(pan = 0, vol = 1\)/);
   const models = src('client/src/mines/elhalo/models.js');
   assert.match(models, /La Doña/);
   assert.match(models, /huipil/);

@@ -1,5 +1,5 @@
 // EL HALO sound. The background music is Tyler's own track (re-encoded to 96 kbps and looped through WebAudio so its
-// volume works on phones too and starts after a tap). Real gunshots live under client/public/elhalo/sfx/, ElevenLabs
+// volume works on phones too and starts after a tap). Real gunshots live under client/public/elhalo/sfx/, CC0 and ElevenLabs
 // Foley + character voices under client/public/elhalo/foley/, and Google Lyria cues under client/public/elhalo/lyria/
 // (see client/public/credits/El-Halo-Sounds-LICENSE.txt). Until clips arrive (or if offline), procedural synths carry on.
 import { FOLEY_URL, ELHALO_FOLEY, FOLEY_CLIPS } from './foleyBank.js';
@@ -253,13 +253,13 @@ export function createAudio() {
       creekGain.gain.setTargetAtTime?.(v, t, 0.35) ?? (creekGain.gain.value = v);
       if (creekPan) creekPan.pan.setTargetAtTime?.(Math.max(-0.85, Math.min(0.85, Number(pan) || 0)), t, 0.25);
     },
-    setAmbience({ night = 0, combat = 0, indoors = 0 } = {}) {
+    setAmbience({ active = true, night = 0, combat = 0, indoors = 0 } = {}) {
       const n = Math.max(0, Math.min(1, Number(night) || 0));
       const c = Math.max(0, Math.min(1, Number(combat) || 0));
       const ind = Math.max(0, Math.min(1, Number(indoors) || 0));
       const t = ctx.currentTime;
-      const windV = muted ? 0 : 0.062 * (1 - 0.35 * n) * (1 - 0.55 * ind) * (1 - 0.45 * c);
-      const nightV = muted ? 0 : 0.085 * n * (1 - 0.45 * ind) * (1 - 0.5 * c);
+      const windV = muted || !active ? 0 : 0.062 * (1 - 0.35 * n) * (1 - 0.55 * ind) * (1 - 0.45 * c);
+      const nightV = muted || !active ? 0 : 0.085 * n * (1 - 0.45 * ind) * (1 - 0.5 * c);
       if (!windSrc && windV > 0.004 && foley.canyonWindLoop) {
         windSrc = ctx.createBufferSource();
         windSrc.buffer = foley.canyonWindLoop.buf;
@@ -287,10 +287,10 @@ export function createAudio() {
       if (fclip(sfx, 'dryFire', t, 0.62, 0.96 + Math.random() * 0.08)) return;
       nz(sfx, t, 0.025, { f: 3400, q: 5, v: 0.4 }); tone(sfx, t, 0.03, 1150, { f2: 800, type: 'triangle', v: 0.1 }); tone(sfx, t, 0.05, 210, { f2: 120, v: 0.22 });
     },
-    swap() {
-      const t = ctx.currentTime;
-      if (fclip(sfx, 'weaponSwap', t, 0.56, 0.95 + Math.random() * 0.1)) return;
-      nz(sfx, t, 0.08, { f: 2500, q: 3, v: 0.25 });
+    swap(pan = 0, vol = 1) {
+      const t = ctx.currentTime, d = bus(vol, 0, pan);
+      if (fclip(d, 'weaponSwap', t, 0.56, 0.95 + Math.random() * 0.1)) return;
+      nz(d, t, 0.08, { f: 2500, q: 3, v: 0.25 });
     },
     throw(pan = 0, vol = 1) {
       const t = ctx.currentTime, d = bus(vol, 0, pan), name = swingAlt++ % 2 ? 'meleeSwing1' : 'meleeSwing0';
@@ -359,10 +359,10 @@ export function createAudio() {
       nz(sfx, t, 0.22, { type: 'bandpass', f: 2800, f2: 460, q: 1.5, v: 0.32 });
       [1120, 740, 440].forEach((hz, k) => tone(sfx, t + k * 0.065, 0.09, hz, { type: k === 0 ? 'sawtooth' : 'triangle', v: 0.18 }));
     },
-    blockHit() {
-      const t = ctx.currentTime;
-      tone(sfx, t, 0.09, 2400, { f2: 3400, type: 'sine', v: 0.12 });
-      tone(sfx, t + 0.015, 0.07, 1750, { f2: 2600, type: 'triangle', v: 0.09 });
+    blockHit(pan = 0, vol = 1) {
+      const t = ctx.currentTime, d = bus(vol, 0, pan);
+      tone(d, t, 0.09, 2400, { f2: 3400, type: 'sine', v: 0.12 });
+      tone(d, t + 0.015, 0.07, 1750, { f2: 2600, type: 'triangle', v: 0.09 });
     },
     alarm() {
       const t = ctx.currentTime;
@@ -417,8 +417,8 @@ export function createAudio() {
       if (sayAhiVoy && fclip(d, 'voiceAhiVoy', t, 0.88, 0.93)) return;
       tone(d, t, 0.5, 130, { f2: 85, type: 'sawtooth', v: 0.22, a: 0.05 }); nz(d, t, 0.4, { type: 'lowpass', f: 400, v: 0.4 });
     },
-    torta() {
-      const t = ctx.currentTime, pan = arguments[0] || 0, vol = arguments[1] ?? 1;
+    torta(pan = 0, vol = 1) {
+      const t = ctx.currentTime;
       if (fclip(canyonSend(0.26, pan, vol), 'voiceTorta', t, 1.0, 0.92)) return;
       const d = bus(vol, 0, pan);
       tone(d, t, 0.28, 220, { f2: 170, type: 'sawtooth', v: 0.24, a: 0.04 });
@@ -577,8 +577,8 @@ export function createAudio() {
       if (fclip(d, 'stickyLatch', t, 0.7)) return;
       tone(d, t, 0.08, 500, { type: 'square', v: 0.1 }); tone(d, t + 0.09, 0.08, 500, { type: 'square', v: 0.1 });
     },
-    bounce(v = 0.6, pan = 0) { // the piñata off the ground: paper, and the candy inside
-      const t = ctx.currentTime, d = bus(1, 0, pan);
+    bounce(v = 0.6, pan = 0, vol = 1) { // the piñata off the ground: paper, and the candy inside
+      const t = ctx.currentTime, d = bus(vol, 0, pan);
       if (fclip(d, 'pinataBounce', t, 0.4 + 0.45 * v, 0.94 + Math.random() * 0.12)) return;
       tone(d, t, 0.06, 260, { f2: 170, type: 'triangle', v: 0.16 * v + 0.04 }); nz(d, t, 0.05, { f: 700, q: 1, v: 0.2 * v + 0.05 });
       for (let k = 0; k < 3; k++) nz(d, t + 0.02 + k * 0.03, 0.02, { f: 4800 + Math.random() * 1500, q: 6, v: 0.07 * v });
@@ -769,19 +769,19 @@ export function createAudio() {
       tone(sfx, t, 0.65, 190, { f2: 520, type: 'sine', v: 0.2, a: 0.08 });
       nz(sfx, t + 0.05, 0.35, { type: 'bandpass', f: 1600, f2: 3200, q: 2, v: 0.14 });
     },
-    equip(kind) {
-      const t = ctx.currentTime;
+    equip(kind, pan = 0, vol = 1) {
+      const t = ctx.currentTime, d = bus(vol, 0, pan);
       if (kind === 'burbuja') {
-        tone(sfx, t, 0.55, 220, { f2: 440, type: 'sine', v: 0.26, a: 0.04 });
-        tone(sfx, t + 0.04, 0.45, 330, { f2: 660, type: 'triangle', v: 0.16 });
-        nz(sfx, t, 0.25, { type: 'bandpass', f: 900, f2: 1800, q: 1.5, v: 0.18 });
+        tone(d, t, 0.55, 220, { f2: 440, type: 'sine', v: 0.26, a: 0.04 });
+        tone(d, t + 0.04, 0.45, 330, { f2: 660, type: 'triangle', v: 0.16 });
+        nz(d, t, 0.25, { type: 'bandpass', f: 900, f2: 1800, q: 1.5, v: 0.18 });
       } else if (kind === 'regenerador') {
-        [67, 71, 74, 79].forEach((n, i) => tone(sfx, t + i * 0.05, 0.28, midi(n), { type: 'sine', v: 0.16, a: 0.02 }));
-        tone(sfx, t, 0.4, 392, { f2: 587, type: 'triangle', v: 0.14 });
+        [67, 71, 74, 79].forEach((n, i) => tone(d, t + i * 0.05, 0.28, midi(n), { type: 'sine', v: 0.16, a: 0.02 }));
+        tone(d, t, 0.4, 392, { f2: 587, type: 'triangle', v: 0.14 });
       } else {
-        nz(sfx, t, 0.28, { type: 'highpass', f: 1200, f2: 3400, v: 0.3 });
-        tone(sfx, t, 0.24, 920, { f2: 240, type: 'sawtooth', v: 0.18 });
-        tone(sfx, t + 0.05, 0.22, 1380, { f2: 420, type: 'square', v: 0.12 });
+        nz(d, t, 0.28, { type: 'highpass', f: 1200, f2: 3400, v: 0.3 });
+        tone(d, t, 0.24, 920, { f2: 240, type: 'sawtooth', v: 0.18 });
+        tone(d, t + 0.05, 0.22, 1380, { f2: 420, type: 'square', v: 0.12 });
       }
     },
     close() {
