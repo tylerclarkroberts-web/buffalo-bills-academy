@@ -3,8 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // The export keeps all hinge positions relative to their parent. Each load owns
 // its meshes so leaving the shrine during a download can safely dispose it.
-export async function loadRitualStage() {
-  const { scene: root } = await new GLTFLoader().loadAsync(new URL('./assets/ritual.glb', import.meta.url).href);
+async function paintedStage(url) {
+  const { scene: root } = await new GLTFLoader().loadAsync(url.href);
   const paint = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
   const glow = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
   const joints = {};
@@ -20,6 +20,15 @@ export async function loadRitualStage() {
     node.receiveShadow = !lit;
   });
 
+  return { root, joints, buffers, paint, glow };
+}
+
+export function loadPressStage() {
+  return paintedStage(new URL('./assets/press.glb', import.meta.url));
+}
+
+export async function loadRitualStage() {
+  const { root, joints, buffers, paint, glow } = await paintedStage(new URL('./assets/ritual.glb', import.meta.url));
   let lastTime = 0, openedAt = null;
   let auditorTalk = 0, witnessTalk = 0, bow = 0;
   const turn = 2 * Math.PI;

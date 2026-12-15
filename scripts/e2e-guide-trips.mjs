@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
+import { crossPassage } from './shaft-passage.mjs';
 import { cents } from '../server/accounts.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
@@ -204,16 +205,21 @@ async function check(width, height) {
     assert.match(await page.locator('.rite-script').innerText(), /Pip/);
     await shot('ready');
     await use(control('ritual-cross'));
-    await page.locator('[data-test=ritual][data-phase=arrival]').waitFor();
     assert.equal(await control('guide-walk').count(), 0);
     if (onlyRare) {
       // One required Rare. The return journey never replays at the pyramid.
+      await crossPassage(page, { touch, unchanged: () => checkBarn(blue, 3) });
       for (let n = 0; n < 7; n++) await use(control('ritual-next'));
       await use(control('ritual-review'));
       assert.deepEqual(await page.locator('.rite-names b').allTextContents(), ['Pip']);
       await shot('last-rare');
+    } else {
+      await page.locator('[data-test=ritual][data-phase=listen][data-row="1"]').waitFor();
+      await control('press-stone-0').waitFor();
+      await shot('refuse-passage');
     }
     await use(control('ritual-leave'));
+    await control('ritual').waitFor({ state: 'detached' });
     await control('mine-pyramid').waitFor();
     checkBarn(blue, 3);
     assert.deepEqual(errors, []);

@@ -120,19 +120,10 @@ export function ritualFire(scene) {
   lava.rotation.x = -Math.PI/2;
   lava.position.set(0,MOLTEN,3.6);
   scene.add(lava);
-  const sheet = new T.PlaneGeometry();
+
   const fires = [...braziers];
   for (let i=0; i<12; i++) fires.push([2.58*sin(i*1.77),MOLTEN,3.6+2.58*cos(i*1.77)]);
-  const flames = fires.concat([[0,MOLTEN,2.25]]).map(([x,y,z],i) => {
-    const flame = new T.Mesh(sheet, new T.ShaderMaterial({
-      uniforms: { ...uniforms, seed: {value:i*63.73} },
-      vertexShader: vertex, fragmentShader: plume, transparent: true, depthWrite: false,
-    }));
-    const glow = halo(0xff6523);
-    const base = new T.Vector3(x,y,z);
-    scene.add(flame, glow);
-    return { flame, glow, base };
-  });
+  const flicker = torches(scene, [...fires,[0,MOLTEN,2.25]], uniforms, true);
   const cinders = embers(scene);
   const clock = halo(0xffdf8d);
   clock.position.set(0,3,-4.48);
@@ -147,9 +138,26 @@ export function ritualFire(scene) {
     clock.scale.setScalar(4+open*7);
     clock.material.uniforms.energy.value = open*.31;
     sky.material.uniforms.energy.value = open*.34;
+    flicker(t,impact,camera);
+  };
+}
+
+function torches(scene, fires, uniforms, eruption) {
+  const sheet = new T.PlaneGeometry();
+  const flames = fires.map(([x,y,z],i) => {
+    const flame = new T.Mesh(sheet, new T.ShaderMaterial({
+      uniforms: { ...uniforms, seed: {value:i*63.73} },
+      vertexShader: vertex, fragmentShader: plume, transparent: true, depthWrite: false,
+    }));
+    const glow = halo(0xff6523);
+    const base = new T.Vector3(x,y,z);
+    scene.add(flame, glow);
+    return { flame, glow, base };
+  });
+  return (t, impact, camera) => {
     for (const [i,{flame, glow, base}] of flames.entries()) {
-      const burst = i === fires.length;
-      const heat = burst ? max(0,1-Math.abs(impact-.17)*2.3)*4.5 : i<4 ? 1.14 : 1.83;
+      const burst = eruption && i === fires.length-1;
+      const heat = burst ? max(0,1-Math.abs(impact-.17)*2.3)*4.5 : !eruption || i<4 ? 1.14 : 1.83;
       flame.visible = glow.visible = heat>.02;
       if (!flame.visible) continue;
       const h = heat*(1+.085*sin(t*8.7+i*1.4));
@@ -162,5 +170,25 @@ export function ritualFire(scene) {
       glow.quaternion.copy(camera.quaternion);
       flame.quaternion.copy(camera.quaternion);
     }
+  };
+}
+
+export function pressFire(scene, bowls) {
+  const uniforms = { t:{value:0}, impact:{value:-10} };
+  const lava = new T.Mesh(new T.PlaneGeometry(10,12), new T.ShaderMaterial({
+    uniforms, vertexShader:vertex, fragmentShader:pool,
+  }));
+  lava.rotation.x = -Math.PI/2;
+  lava.position.set(0,-2.6,-1.8);
+  scene.add(lava);
+  const flicker = torches(scene, bowls, uniforms, false);
+  const beacon = halo(0xffbd72);
+  beacon.position.set(0,1.3,-5.9);
+  scene.add(beacon);
+  return (t,camera,lift) => {
+    uniforms.t.value = t;
+    flicker(t,-10,camera);
+    beacon.scale.set(7,9,1);
+    beacon.material.uniforms.energy.value = lift*.67;
   };
 }

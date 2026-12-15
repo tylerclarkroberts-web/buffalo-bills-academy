@@ -5,9 +5,10 @@ import { preferences } from '../valley/preferences.js';
 import { makeRitualScene } from './ritualScene.js';
 import { ritualAudio } from './ritualAudio.js';
 import { rememberRescue, scoutsFor, testimony } from './returnLine.js';
+import { enterPress, movePress, pressTiming, seals } from './timePress.js';
 import './ritual.css';
 
-const duration = { collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2, throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
+const duration = { ...pressTiming, collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2, throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
 const place = { partner: 'Partner', stall: 'Barn', farm: 'GFR Farms' };
 const detail = b => (b.rare ? 'Rare · ' : '') + 'Lv ' + b.level + ' · ' + place[b.where];
 const price = n => n === 1 ? 'one bug' : n + ' bugs';
@@ -29,12 +30,12 @@ function Names({ bugs }) {
 
 // One continuous clock for camera movement, impact sounds and the hit target.
 // Pausing a tab must never skip a shot or advance a choice for the player.
-function Stage({ shot, still, onReady, onError, finish, claw, score }) {
+function Stage({ shot, still, onReady, onError, finish, claw, score, stones }) {
   const canvas = useRef(), state = useRef(), clock = useRef(0);
   useLayoutEffect(() => {
     state.current = { ...shot, elapsed: 0, finish };
     score.current?.cue(shot);
-  }, [shot.phase, shot.stomps, shot.bug?.id, shot.speaker]);
+  }, [shot.phase, shot.stomps, shot.bug?.id, shot.speaker, shot.press]);
   useLayoutEffect(() => { state.current.finish = finish; });
   useEffect(() => {
     let scene, frame, last, dead = false;
@@ -46,7 +47,14 @@ function Stage({ shot, still, onReady, onError, finish, claw, score }) {
         clock.current += dt;
         s.elapsed += dt;
         try {
-          const hit = scene.draw({ ...s, time: clock.current })?.claw;
+          const targets = scene.draw({ ...s, time: clock.current });
+          const hit = targets?.claw;
+          if (targets?.stones && s.projected !== targets.stones) {
+            s.projected = targets.stones;
+            targets.stones.forEach((area, i) => {
+              if (stones.current[i]) Object.assign(stones.current[i].style, area);
+            });
+          }
           if (claw.current && hit) {
             claw.current.style.left = hit.x * 100 + '%';
             claw.current.style.top = hit.y * 100 + '%';
@@ -54,7 +62,7 @@ function Stage({ shot, still, onReady, onError, finish, claw, score }) {
           score.current?.tick(s);
         } catch { onError(); return; }
         const seconds = s.shaft7 && s.phase === 'approach' ? 2.7 : duration[s.phase];
-        if (!s.done && seconds && s.elapsed >= (still ? .55 : seconds)) {
+        if (!s.done && seconds && s.elapsed >= (still && s.phase !== 'knock' ? .55 : seconds)) {
           s.done = true;
           s.finish();
         }
@@ -170,6 +178,29 @@ export function GuideReturn({ miner, trip, sound, toggleSound, ctx, onDone }) {
   </main>;
 }
 
+function PressScript({ press, name, step }) {
+  const { phase, echoes, voided, lane, row } = press;
+  const hint = voided.length ? 'Payroll denied your claim. Try another seal.' : [
+    name + ' taps twice. Find the seal that answers twice.',
+    'Different seals. Same two knocks.',
+    'One last row. Listen for two.',
+  ][row];
+  if (phase === 'hall') return <><small>County payroll · The Time Press</small><p>{name} taps your wrist. Twice.</p></>;
+  if (phase === 'stamp') return <p>{name} yanks you clear. Payroll marks you absent.</p>;
+  if (phase === 'unseal') return <p>Two in. Two out. The gate remembers.</p>;
+  if (phase === 'crossing') return null;
+  return <>
+    <small>The Time Press · {row+1} / 3</small>
+    {phase === 'checked' ? <>
+      <p data-test="press-echoes" data-count={echoes}>{['','One knock.', 'Two knocks.', 'Three knocks.'][echoes]} <span>Try another seal or step.</span></p>
+      <button data-test="press-step" onClick={step}>Step on the {seals[lane]}</button>
+    </> : phase === 'knock' ? <p>Listening…</p> : <>
+      <p>{hint}</p>
+      <span>Tap a seal or press 1–3</span>
+    </>}
+  </>;
+}
+
 export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
   const [still] = useState(() => reducedMotion() || preferences().still);
   const [ready, setReady] = useState(false), [sceneError, setSceneError] = useState(false);
@@ -178,6 +209,8 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
   const [index, setIndex] = useState(0), [picked, setPicked] = useState([]);
   const [switching, setSwitching] = useState(false);
   const [companion, setCompanion] = useState(0);
+  const [press, setPress] = useState(null);
+  const stones = useRef([]);
   const [turn, setTurn] = useState(0), [stomps, setStomps] = useState(0);
   const [armed, setArmed] = useState(false);
   const flick = useRef(), claw = useRef(), committed = useRef(false), panel = useRef();
@@ -189,12 +222,14 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
   // a different scout before crossing does not add both to the offering.
   const chosen = bugs.filter(b => b.required || b === scout || picked.includes(b.id));
   const recognition = phase === 'demand' && line === 3;
-  const bug = phase === 'approach' || recognition ? scout : phase === 'choose' ? bugs[index] : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
+  const bug = press || phase === 'approach' || recognition ? scout
+    : phase === 'choose' ? bugs[index]
+    : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
   const savedMe = !!bug && bug.id === scout?.id;
   const last = turn === count - 1;
   const script = testimony(scout?.name, count);
   const [speaker, text] = phase === 'demand' ? script[line] : [];
-  const shot = { phase: phase === 'error' ? 'arrival' : recognition ? 'remember' : phase, stomps, speaker, bug, savedMe: phase === 'open' || savedMe };
+  const shot = { phase: phase === 'error' ? 'arrival' : recognition ? 'remember' : phase, press, stomps, speaker, bug, savedMe: phase === 'open' || savedMe };
 
   async function read() {
     setError('');
@@ -232,6 +267,10 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
     } else onExit();
   }
 
+  function passage(next) {
+    setPress(next);
+    setPhase(next?.phase || 'arrival');
+  }
   const browse = step => {
     if (switching) return;
     if (phase === 'approach') setCompanion((companion + step + scouts.length) % scouts.length);
@@ -241,6 +280,17 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
     function key(e) {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') { e.preventDefault(); leave(); }
+      if (press) {
+        if (['1','2','3'].includes(e.key)) {
+          e.preventDefault();
+          e.target.blur?.();
+          passage(movePress(press, 'knock', Number(e.key)-1));
+        } else if (e.key === 'Enter' && phase === 'checked' && !e.target.closest?.('button')) {
+          e.preventDefault();
+          passage(movePress(press, 'step'));
+        }
+        return;
+      }
       if ((phase === 'choose' && bugs.length > 1) || (phase === 'approach' && scouts.length > 1)) {
         if (e.key === 'ArrowRight') browse(1);
         if (e.key === 'ArrowLeft') browse(-1);
@@ -259,6 +309,7 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
   }, [phase]);
 
   function finish() {
+    if (press) { passage(movePress(press, 'finish')); return; }
     if (phase === 'throw') setPhase('ledge');
     if (phase === 'rescue') onExit();
     if (phase === 'stomp') {
@@ -339,9 +390,9 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
 
   const hitAction = phase === 'ledge' ? stomp : null;
 
-  return <main className="rite" data-test="ritual" data-phase={loading && !done ? 'loading' : phase}
+  return <main className="rite" data-test="ritual" data-row={press ? press.row+1 : undefined} data-phase={loading && !done ? 'loading' : phase}
     aria-label="Shaft 13 · The pyramid" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
-    {!sceneError && <Stage {...{ shot, still, finish, claw, score }} onReady={() => setReady(true)} onError={() => setSceneError(true)} />}
+    {!sceneError && <Stage {...{ shot, still, finish, claw, score, stones }} onReady={() => setReady(true)} onError={() => setSceneError(true)} />}
     <header>
       <span>SHAFT 13</span>
       <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
@@ -349,6 +400,12 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
         {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : 'Say no & leave'}
       </button>}
     </header>
+    {press && !sceneError && seals.map((seal,i) =>
+      <button key={seal} className="rite-stone" data-test={'press-stone-'+i} ref={el => { stones.current[i] = el; }}
+        disabled={!['listen','checked'].includes(phase) || press.voided.includes(i)}
+        aria-label={'Knock on the ' + seal + (press.heard[i] ? ', ' + press.heard[i] + ' knocks' : '')}
+        aria-pressed={press.lane === i} onClick={() => passage(movePress(press, 'knock', i))} />
+    )}
     {phase === 'farewell' && !sceneError && <div className="rite-flick" aria-hidden="true"
       onPointerDown={startThrow} onPointerUp={releaseThrow} onPointerCancel={() => { flick.current = null; }} />}
     {hitAction && !sceneError &&
@@ -366,9 +423,10 @@ export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
             {!trained ? <>
               <span>{scout.trips}/{quote.guideGoal} paid trips · {quote.partner.name} will wait {scout.where === 'farm' ? 'at GFR Farms' : 'in the Barn'}. Switch back between shifts.</span>
               <button data-test="ritual-guide" disabled={switching} onClick={takeGuide}>{switching ? 'Switching…' : 'Make ' + scout.name + ' my Shaft 7 guide'}</button>
-            </> : <button data-test="ritual-cross" onClick={() => setPhase('arrival')}>Enter the pyramid</button>}
+            </> : <button data-test="ritual-cross" onClick={() => passage(enterPress())}>Enter the pyramid</button>}
           </> : <><p>{quote.reason}</p><button onClick={onExit}>Back to office</button></>}
-        </> : phase === 'arrival' ? <>
+        </> : press ? <PressScript press={press} name={scout.name} step={() => passage(movePress(press, 'step'))} />
+        : phase === 'arrival' ? <>
           <small>Department of unpaid time · July 1994</small>
           <h1>The Last Minute</h1>
           <button data-test="ritual-next" onClick={next}>Approach the clock</button>

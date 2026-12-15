@@ -50,6 +50,39 @@ export function ritualAudio(ctx, options, still) {
     osc.connect(env); osc.start(t); osc.stop(t + duration);
   }
 
+  // Dry, inharmonic stone strikes live on their own effects fader. Recorded
+  // Foley can arrive late or contain extra clicks, so it never carries a count.
+  const stones = bus(main, options.effects / 100);
+  const ear = ctx.createStereoPanner?.();
+  ear?.connect(stones);
+  function ring(channel, hz, volume, length, end = hz, attack = .003) {
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator(), env = bus(channel, .0001);
+    osc.frequency.setValueAtTime(hz, t);
+    if (end !== hz) osc.frequency.exponentialRampToValueAtTime(end, t + length * .6);
+    env.gain.setValueAtTime(.0001, t);
+    env.gain.linearRampToValueAtTime(volume, t + attack);
+    env.gain.exponentialRampToValueAtTime(.0001, t + length);
+    osc.connect(env); osc.start(t); osc.stop(t + length);
+  }
+  function stoneTap(index) {
+    const hz = [392, 466.16, 587.33][index], out = ear || stones;
+    ring(out, hz, .175, .24);
+    ring(out, hz * 2.71, .069, .11);
+    ring(out, hz * 5.38, .038, .036);
+  }
+  function slam(force) {
+    clip('titanSlam', .46 * force, .79);
+    clip('punchClock', .37 * force, .71);
+    ring(effects, 126, .21 * force, .35, 41);
+    ring(effects, 732, .047 * force, .49, 714);
+  }
+  function wind(speed) {
+    clip('cartBrake', .16, speed);
+    clip('railJoint1', .22, speed * .81);
+    ring(effects, 83 * speed, .062, .47, 154 * speed, .13);
+  }
+
   // A helmet has a bright metallic ring. The miner answers with a
   // lower, gloved knock. Keep the spacing identical down by the furnace.
   function taps(glove = false, delay = 0) {
@@ -74,6 +107,21 @@ export function ritualAudio(ctx, options, still) {
     while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) cues[cueIndex++][1]();
     if (['fall', 'saving', 'open', 'rescue', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
     const t = ctx.currentTime;
+    if (['hall', 'knock', 'stamp', 'crossing', 'unseal'].includes(phase)) return;
+    if (phase === 'listen' || phase === 'checked') {
+      // No ticking clock over an untimed choice. Hold the fifth open under
+      // the changing upper voice until the gate resolves it into D minor.
+      if (t >= rumble) {
+        clip('volcanoRumble', .067, .75, air);
+        rumble = t + 11;
+      }
+      if (t >= next) {
+        note(38, .036, 6.8, true);
+        note([57, 58, 64, 57][step++ % 4], .022, 5.8, true, -3, .29);
+        next = t + 6 * beat;
+      }
+      return;
+    }
     if (['approach', 'reach', 'collapse', 'pull', 'safe'].includes(phase)) {
       if (t >= rumble) {
         clip('waterDrip0', .21, .81, air);
@@ -113,12 +161,67 @@ export function ritualAudio(ctx, options, still) {
     phase = shot.phase;
     cues = [];
     cueIndex = 0;
-    const at = (s, fn) => cues.push([still ? s * .15 : s, fn]);
+    // A still frame can be brief, but the three knocks keep their full spacing.
+    const testing = phase === 'knock';
+    const at = (s, fn) => cues.push([still && !testing ? s * .15 : s, fn]);
     const t = ctx.currentTime;
     main.gain.cancelScheduledValues(t);
     main.gain.setTargetAtTime(document.hidden ? 0 : .8, t, .03);
     // Leave room for the last hiss without bringing the strings back up.
-    music.gain.setTargetAtTime(['fall', 'saving'].includes(phase) ? 0 : options.music / 100, t, .04);
+    music.gain.setTargetAtTime(testing || ['fall', 'saving'].includes(phase) ? 0 : options.music / 100, t, testing ? .012 : .04);
+    air.gain.setTargetAtTime(testing ? 0 : options.ambient / 100, t, testing ? .012 : .09);
+    effects.gain.setTargetAtTime(testing ? 0 : options.effects / 100, t, testing ? .012 : .04);
+    if (phase === 'hall') {
+      step = 0; next = rumble = t + (still ? .7 : 3);
+      at(0, () => {
+        clip('clothDash1', .3, .63, air);
+        note(38, .051, 3.2, true);
+        note(45, .03, 2.6, true, -5, .11);
+      });
+      at(.69, () => slam(still ? .34 : .59));
+      if (!still) at(1.11, () => wind(1.22));
+      at(1.63, () => taps());
+    }
+    if (phase === 'knock') {
+      if (ear) ear.pan.value = ((shot.press.lane ?? 1) - 1) * .25;
+      [.20, .56, .92].forEach((s, i) => {
+        if (i < shot.press.echoes) at(s, () => stoneTap(i));
+      });
+    }
+    if (phase === 'stamp') {
+      at(.43, () => {
+        clip('clothDash0', .56, 1.17);
+        clip('bugTrill', .21, 1.43);
+      });
+      at(.83, () => slam(still ? .63 : 1));
+      if (!still) at(1.07, () => clip('clothDash1', .25, .57, air));
+      at(1.54, () => wind(.87));
+    }
+    if (phase === 'crossing') {
+      at(.73, () => {
+        clip('bootStep0', .43, .88);
+        const hz = [146.83, 174.61, 220][shot.press.row];
+        ring(effects, hz, .13, .68);
+        ring(effects, hz * 2.03, .05, .24);
+      });
+      at(1.1, () => wind(1.31));
+    }
+    if (phase === 'unseal') {
+      at(0, () => {
+        clip('railJoint0', .42, .68);
+        clip('mineGate', .45, .96);
+        clip('volcanoRumble', .17, .87, air);
+        note(38, .052, 4.5, true);
+        note(57, .063, 3.7, false, 0, .23);
+        note(53, .061, 3.1, false, 0, .82);
+        note(50, .075, 2.8, false, 0, 1.46);
+      });
+      if (!still) {
+        at(1.82, () => clip('fieldHit', .38, .64));
+        at(2.04, () => clip('bootStep0', .52, .83));
+        at(2.33, () => clip('bootStep0', .31, 1.12));
+      }
+    }
     if (phase === 'collapse') {
       at(0, () => clip('railJoint0', .32, .61));
       at(.28, () => clip('fieldHit', .67, .72));

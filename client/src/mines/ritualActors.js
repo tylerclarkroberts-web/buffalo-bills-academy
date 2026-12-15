@@ -18,10 +18,18 @@ function prop(f) {
 }
 
 // The heel pivots above the lip. Leave the toes and the claw in view on impact.
-export function workBoot() {
+export function workBoot(striding = false) {
   const f = new Facets();
   const cuff = [0, .39, -.21];
-  f.rod(cuff, [.22, 1.95, -1.06], .22, .34, 0x273648, 10);
+  if (striding) {
+    // In first person the lens looks along the leg. Bend at the knee
+    // and carry the trouser leg out of frame below the camera.
+    const knee = [.06, 1.12, -1.38];
+    f.rod(cuff, knee, .228, .316, 0x273648, 10);
+    f.oval(...knee, .321, .32, .36, 0x34495c, 12, 7);
+    f.rod(knee, [.17, 1.31, -4.3], .32, .49, 0x243142, 10);
+    f.rod([.05, .92, -1.06], [.06, .99, -1.15], .311, .315, 0x46576a, 10);
+  } else f.rod(cuff, [.22, 1.95, -1.06], .22, .34, 0x273648, 10);
   f.rod([.02, .62, -.335], [.03, .75, -.41], .277, .269, 0x566377, 10);
   f.rod([.03, .65, -.354], [.03, .69, -.377], .281, .28, welt, 10);
   f.rod([0, .18, -.14], [.025, .61, -.32], .24, .26, leather, 12);
@@ -217,7 +225,7 @@ function reachingLeg(parent, bug, head, legs, arms) {
   };
 }
 
-export function ritualBug(scene, data, models) {
+export function ritualBug(scene, data, models, size = 1) {
   const group = new T.Group();
   const style = { ...data.style, variety: data.variety || data.style?.variety };
   const bug = makeBug({ ...data, style, altitude: 0 }, false, models);
@@ -226,7 +234,7 @@ export function ritualBug(scene, data, models) {
   group.add(mesh);
   scene.add(group);
   const { max: high, min: low } = mesh.geometry.boundingBox;
-  const scale = clamp(.847 / max(high.y - low.y, (high.x - low.x) * .56, .7), .29, .92);
+  const scale = size * clamp(.847 / max(high.y - low.y, (high.x - low.x) * .56, .7), .29, .92);
   mesh.scale.setScalar(scale);
   const height = head.userData.pivot.y * scale * (arms ? .95 : .67);
   const gap = Math.abs(eyes[0]?.position.x || .16) * scale;

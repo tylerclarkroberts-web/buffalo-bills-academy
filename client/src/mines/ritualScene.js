@@ -2,7 +2,8 @@ import * as T from 'three';
 import { shiftScout } from './shiftScout.js';
 import { loadMiner, loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
-import { loadRitualStage } from './ritualStage.js';
+import { makePressScene } from './pressScene.js';
+import { loadRitualStage, loadPressStage } from './ritualStage.js';
 import { makePitScene, pitPhases } from './pitScene.js';
 import { ritualBug, workBoot, gauntlet } from './ritualActors.js';
 import { ritualFire, IMPACT, MOLTEN } from './ritualFire.js';
@@ -188,7 +189,7 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
   const lights = shaft7 ? null : lighting(scene);
   const stagePaint = new Set();
   const fire = shaft7 ? null : ritualFire(scene);
-  let stage, models, pit, lastTime=0, hero, currentId;
+  let stage, models, pit, hall, lastTime=0, hero, currentId;
   let stillFrame, hit;
   let done = false;
   const lost = () => { if (!done) onError?.(new Error('The furnace went dark.')); };
@@ -196,9 +197,13 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
 
   // The return walk needs only a miner and the live guide sprite. A missing
   // pyramid or an unloaded 3D bestiary must never block an ordinary payout.
-  const assets = shaft7 ? loadMiner().then(miner => [null,{miner}]) : Promise.all([loadRitualStage(),loadModels()]);
-  assets.then(([loaded,library]) => {
-    if (done) return loaded?.dispose();
+  const assets = shaft7 ? loadMiner().then(miner => [null,{miner}]) : Promise.all([loadRitualStage(),loadModels(),loadPressStage()]);
+  assets.then(([loaded,library,pressStage]) => {
+    if (done) {
+      if (pressStage) disposeTree(pressStage.root);
+      return loaded?.dispose();
+    }
+    if (pressStage) hall = makePressScene(pressStage);
     stage = loaded;
     models = library;
     if (stage) {
@@ -208,7 +213,7 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
-  function draw({phase,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
+  function draw({phase,press,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
     if (done || !models) return;
     if (phase === 'review') phase = 'choose';
     if (phase === 'confirm') phase = 'ledge';
@@ -220,7 +225,7 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     if (still) {
       // Keep the screen and the projected target between stills. The UI's
       // animation loop continues to advance the sound and decision timers.
-      const key = [phase,id,stomps,speaker,w,h,dpr].join('/');
+      const key = [phase,id,stomps,speaker,press?.row,press?.lane,w,h,dpr].join('/');
       if (key === stillFrame) return hit;
       stillFrame = key;
     }
@@ -239,12 +244,13 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     const e = still ? ({
       approach:3, collapse:2.1, reach:1, pull:1.3, safe:2.5,
       snatch:2.3, thief:1, pursuit:3.2, fetch:2.2,
+      hall:.86, knock:1.25, stamp:1.15, crossing:.91, unseal:1.84,
       arrival:5, demand:2, remember:2, farewell:2, throw:2.4, stomp:.4,
       fall:3.5, rescue:2.8, open:4,
     }[phase] || 0) : elapsed;
     if (currentId !== id) {
       hero?.dispose();
-      hero = !bug ? null : passage ? shiftScout(scene, bug) : ritualBug(scene, bug, models.bugs);
+      hero = !bug ? null : passage ? shiftScout(scene, bug) : ritualBug(scene, bug, models.bugs, press ? .78 : 1);
       currentId = id;
     }
     if (passage) {
@@ -266,6 +272,13 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
       pit.dispose();
       pit = null;
     }
+    if (press) {
+      const stones = hall.draw(camera,hero,press,e,t,dt,still);
+      renderer.render(hall.scene,camera);
+      hit = { stones };
+      return hit;
+    }
+    if (hall && phase === 'arrival') { hall.dispose(); hall = null; }
     const active = hero && (held.includes(phase) || hanging.includes(phase) || phase==='throw');
     if (hero) hero.group.visible = !!active;
     hand.mesh.visible = boot.visible = false;
@@ -292,6 +305,7 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     done = true;
     canvas.removeEventListener('webglcontextlost',lost);
     stage?.dispose();
+    hall?.dispose();
     pit?.dispose();
     lights?.dispose();
     disposeTree(scene);

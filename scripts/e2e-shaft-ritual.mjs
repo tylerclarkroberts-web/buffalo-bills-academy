@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
+import { crossPassage } from './shaft-passage.mjs';
 import { guideTrips } from '../test/support/shaft.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
@@ -84,7 +85,10 @@ async function check(width, height) {
       if (rescue) await shot('approach');
       await press('ritual-cross');
       assert.equal(await button('guide-walk').count(), 0);
-      await phase('arrival');
+      await crossPassage(page, {
+        touch, keyboard: rescue && !touch, mistake: rescue && width === 390,
+        unchanged, shot: rescue && OUT ? shot : undefined,
+      });
       if (rescue && OUT) await shot('arrival');
       await press('ritual-next');
       await phase('demand');
@@ -199,5 +203,5 @@ try {
   await check(1200, 720);
   await check(390, 780);
   await check(740, 360);
-  console.log('Shaft 13 arrival, refusal, offering and locker return passed on desktop and touch.');
+  console.log('Shaft 13 stone passage, refusal, offering and locker return passed on desktop and touch.');
 } finally { await browser.close(); }
