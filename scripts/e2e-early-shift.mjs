@@ -50,6 +50,7 @@ try {
     await page.screenshot({ path: path.join(OUT, (mobile ? 'phone-' : '') + 'early-' + name + '.png') });
   };
   await page.goto('/mines');
+  await page.locator('[data-test=mine-shaft-13-tab].is-open').waitFor();
   await press('mine-shaft-13-tab');
   await button('mine-shaft-13').waitFor();
   const spoiler = /time machine|time travel|million years|what(?:ever)? year/i;
@@ -63,6 +64,12 @@ try {
   };
   await locker.waitFor();
   assert.ok(await locker.getByRole('button', { name: 'Profile photo' }).isDisabled());
+  await choose('Add photo');
+  const editor = page.getByRole('dialog', { name: 'Academy profile photo' });
+  await editor.getByRole('button', { name: 'Take a selfie' }).waitFor();
+  await page.keyboard.press('Escape');
+  await editor.waitFor({ state: 'hidden' });
+  assert.ok(await locker.isVisible());
   await choose('long');
   await choose('full');
   await choose('Build');
@@ -160,6 +167,7 @@ try {
   });
   assert.ok((await ctx.request.post('/api/me/avatar', { data: { kind: 'photo', png } })).ok());
   await page.reload();
+  await page.locator('[data-test=mine-shaft-13-tab].is-open').waitFor();
   await press('mine-shaft-13-tab');
   await press('mine-locker');
   await locker.locator('canvas[data-photo-span]').waitFor();
@@ -172,6 +180,31 @@ try {
   await choose('Profile photo');
   await loaded;
   await locker.getByRole('status').waitFor({ state: 'hidden' });
+  await choose('Fit to photo');
+  if (mobile) {
+    const { x, y, width, height } = await locker.locator('canvas').boundingBox();
+    const start = { x: x + width / 2, y: y + height / 2 };
+    const across = locker.getByLabel('Across'), before = await across.inputValue();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...start, x: start.x + 18 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.ok(Number(await across.inputValue()) > Number(before));
+    await choose('Fit to photo');
+    assert.equal(await across.inputValue(), before, 'first tap after a quick drag refits the photo');
+  }
+  await locker.getByLabel('Head width').press('Home');
+  await locker.getByLabel('Head height').press('End');
+  await locker.getByLabel('Jaw width').press('ArrowRight');
+  await choose('Retake photo');
+  await editor.locator('input[type=file]').setInputFiles({
+    name: 'test.png', mimeType: 'image/png', buffer: Buffer.from(png.split(',')[1], 'base64'),
+  });
+  await editor.getByRole('button', { name: 'Remove background' }).waitFor();
+  const back = editor.getByRole('button', { name: /Back to locker/ });
+  await (mobile ? back.tap() : back.click());
+  await editor.waitFor({ state: 'hidden' });
+  assert.ok(!requests.includes('/api/me/avatar'));
+  assert.equal(await locker.getByLabel('Head width').inputValue(), '70');
   await locker.getByLabel('Zoom').press('PageUp');
   await choose('Reset photo fit');
   assert.equal(await locker.getByLabel('Zoom').inputValue(), '100');
@@ -185,6 +218,9 @@ try {
   await locker.waitFor({ state: 'hidden' });
   assert.equal(service.store.players[id].mining.locker.photo, true);
   assert.equal(service.store.players[id].mining.locker.tilt, 1);
+  assert.equal(service.store.players[id].mining.locker.headWidth, 70);
+  assert.equal(service.store.players[id].mining.locker.headHeight, 130);
+  assert.equal(service.store.players[id].mining.locker.jaw, 87);
   assert.equal(requests.filter(url => url === '/api/valley/enter').length, 1);
   assert.deepEqual(errors, []);
   console.log((mobile ? 'Touch' : 'Keyboard') + ' walk, punch clock, arrival, camp and Foreman rescue passed.');

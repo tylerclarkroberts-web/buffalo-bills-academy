@@ -1602,7 +1602,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         )}
       </div>
       {panel === 'locker' && s?.safe && !me.duel && !error && locker && (
-        <MinerLocker id={s.me} locker={locker} onCancel={() => show('')}
+        <MinerLocker id={s.me} locker={locker} onCancel={() => show('')} onUpdate={setLocker}
           onDone={updated => { setLocker(updated); show(''); }} />
       )}
       {card && (

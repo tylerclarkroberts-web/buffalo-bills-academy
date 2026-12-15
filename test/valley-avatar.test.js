@@ -7,8 +7,9 @@ import { hashSeed, headParts, headPartsFromHash, looks } from '../server/avatar/
 import { World, newWorld } from '../server/valley/world.js';
 import { arrivalFrame, makeArrival } from '../client/src/valley/arrival.js';
 import { disposeTree } from '../client/src/valley/facets.js';
-import { makeMiner } from '../client/src/valley/figures.js';
-import { minerPortrait } from '../client/src/valley/minerFace.js';
+import { makeMiner, sizeMiner } from '../client/src/valley/figures.js';
+import { fitMinerPhoto, measureMinerPhoto, minerPortrait } from '../client/src/valley/minerFace.js';
+import { validOutfit } from '../server/valley/locker.js';
 import { loadMiner } from '../client/src/valley/models.js';
 import { echoes } from '../client/src/valley/timeEcho.js';
 
@@ -87,6 +88,58 @@ function minerModel() {
     return new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   });
 }
+
+test('a narrow, off-centre cutout fits the cheeks without zooming the chin out of view', () => {
+  const data = new Uint8ClampedArray(240 * 300 * 4);
+  const measure = () => measureMinerPhoto({ width: 240, height: 300, data });
+  assert.equal(measure(), null);
+  for (let y = 60; y < 260; y++) for (let x = 75; x < 195; x++) data[(y * 240 + x) * 4 + 3] = 255;
+  const fit = fitMinerPhoto(measure());
+  data[3] = 255;
+  assert.deepEqual(fitMinerPhoto(measure()), fit, 'ignore a stray brush speck');
+  const custom = fitMinerPhoto(measure(), { headWidth: 104, headHeight: 97, jaw: 105 });
+  assert.deepEqual([custom.headWidth, custom.headHeight, custom.jaw], [104, 97, 105]);
+  assert.ok(custom.zoom < fit.zoom && custom.width > fit.width);
+  assert.ok(validOutfit(fit));
+  assert.ok(fit.headWidth < 100 && fit.headHeight > 100 && fit.width > 100);
+  assert.ok(fit.x < 0 && fit.y < 0, 'recenter both axes');
+  const scale = 284 * fit.zoom / (100 * 300);
+  assert.ok(Math.abs(120 * scale * fit.width / fit.headWidth - 260) < 3);
+  assert.ok(Math.abs(200 * scale * 100 / fit.headHeight - 202) < 3);
+  data.fill(0);
+  data[3] = 255;
+  assert.ok(validOutfit(fitMinerPhoto(measure())), 'even a damaged cutout stays inside the slider bounds');
+});
+
+test('head proportions follow the neck and a reversible jaw taper leaves hair and gear alone', async () => {
+  const model = await minerModel();
+  assert.ok(model);
+  for (const detail of [null, model]) {
+    const outfit = { glasses: 'round', head: 120, height: 90, weight: 130 };
+    const rig = makeMiner('Ada', detail, colors, minerPortrait({ id: 'Ada', colors, face: { photo: 1 }, outfit }));
+    const { mesh } = rig;
+    const { position, normal, uv } = mesh.geometry.attributes;
+    const xyz = position.array.slice(), normals = normal.array.slice();
+    sizeMiner(mesh, { ...outfit, headWidth: 75, headHeight: 125, jaw: 65 });
+    const neck = mesh.skeleton.bones[3].getWorldScale(new Vector3());
+    assert.ok(neck.distanceTo(new Vector3(0.9, 1.5, 1.2)) < 1e-6);
+    const hat = mesh.skeleton.bones.at(-1).getWorldScale(new Vector3());
+    assert.ok(hat.distanceTo(new Vector3(1.08, 1.08, 1.2)) < 1e-6);
+    assert.ok(Math.abs(rig.lampPosition(new Vector3()).y - (1.41 * 0.9 + 0.26 * 1.5 + 0.16 * 1.08)) < 1e-6);
+    let changed = 0;
+    for (let i = 0; i < position.count; i++) {
+      if (position.getX(i) === xyz[3 * i]) continue;
+      assert.ok(uv.getX(i) && position.getY(i) < 1.54 && Math.abs(position.getX(i)) < Math.abs(xyz[3 * i]));
+      changed++;
+    }
+    assert.ok(changed > 0);
+    sizeMiner(mesh, { ...outfit, jaw: 115 });
+    sizeMiner(mesh, outfit);
+    assert.deepEqual(position.array, xyz);
+    assert.deepEqual(normal.array, normals);
+    disposeTree(mesh);
+  }
+});
 
 test('body changes leave the face round and the lamp attached on both rigs', async () => {
   const model = await minerModel();

@@ -769,6 +769,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
         </div>
       </section>
       {me && shaft13Open && locker && <MinerLocker key={me.id} id={me.id} locker={valley.locker}
+        onUpdate={updated => onUnlock({ ...office, valley: { ...valley, locker: updated } })}
         entering={locker === 'enter'} onCancel={() => setLocker(null)} onDone={(updated) => {
           setLocker(null);
           if (updated) onUnlock({ ...office, valley: { ...valley, locker: updated } });
