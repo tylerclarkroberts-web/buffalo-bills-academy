@@ -5,11 +5,12 @@
 // sounds and HUD. Free play: nothing here touches money.
 import * as THREE from 'three';
 import { buildWorld, terrain, PICADO } from './world.js';
-import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
+import { loadCast, disposeCast } from './cast.js';
+import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -56,16 +57,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let govMax = Math.min(window.devicePixelRatio || 1, gfx0.dpr), gov = createScaleGovernor({ max: govMax, start: gfx0.scale });
   renderer.setPixelRatio(gov.scale);
   renderer.autoClear = false;
+  let cast = {}, disposed = false;
+  const costumes = loadCast().catch(() => null);
   const scene = new THREE.Scene();
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
   const CAM_NEAR = 0.15;
   const camera = new THREE.PerspectiveCamera(PAD ? 74 : 70, 1, CAM_NEAR, gfx0.far); camera.rotation.order = 'YXZ'; scene.add(camera);
-  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD });
+  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD, reduceMotion });
   world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
   // first-person guns in their own scene so they never clip into walls
   const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
-  vmScene.add(new THREE.HemisphereLight(0xffd8b0, 0x5a3020, 2.2)); const vl = new THREE.DirectionalLight(0xffb070, 1.6); vl.position.set(-1, 1, 0.5); vmScene.add(vl); const vr = new THREE.DirectionalLight(0x9fd8ff, 1.1); vr.position.set(1.2, 0.5, -1); vmScene.add(vr); // a cool rim from the far side: edges and barrels read
+  const fill = new THREE.HemisphereLight(0xe4efff, 0x89574a, 1.55);
+  const key = new THREE.DirectionalLight(), rim = new THREE.DirectionalLight(0x92ddff, 1.25);
+  rim.position.set(1.2, .5, -1);
+  vmScene.add(fill, key, rim);
   const vm = makeViewModels(); const vmRig = new THREE.Group(); vmScene.add(vmRig);
   for (const g of Object.values(vm.guns)) vmRig.add(g);
   vmRig.add(vm.flash);
@@ -80,11 +86,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   { const disk = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.14, 10), new THREE.MeshLambertMaterial({ color: 0x7a3a2a, flatShading: true })); disk.position.y = -0.07; pvSpin.add(disk);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: 0xffc23a })); rim.rotation.x = Math.PI / 2; pvSpin.add(rim); }
   pvCam.position.set(0, 1.55, 6.2); pvCam.lookAt(0, 1.3, 0);
-  let pvModel = null, pvLook = null, pvColor = 0;
+  let pvModel = null, pvLook = null, pvColor = 0, previewOutfit = L.DEFAULT_LOOK;
   function setPreview(look, color = pvColor) {
     const key = `${lookArr(look).join('')}:${color}`; if (pvModel && key === pvLook) return; pvLook = key; pvColor = color;
     if (pvModel) { pvSpin.remove(pvModel.root); disposeTree(pvModel.root); }
-    pvModel = makePlayerModel(color, null, lookArr(look)); pvModel.arms[1].rotation.x = -0.4; pvSpin.add(pvModel.root);
+    previewOutfit = lookArr(look);
+    pvModel = makePlayerModel(color, null, previewOutfit, cast); pvModel.arms[1].rotation.x = -0.4; pvSpin.add(pvModel.root);
   }
 
   // pooled effects: one Points cloud for confetti/dust/petals/sparks, tracers, beams, blast flashes
@@ -293,6 +300,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
 
   // ---- the shared world as the server last told us
+  let rechargeUntil = 0;
   let snap = null, me = null, myId = null, joined = false, joining = false, roaming = false, lastAg = null, prevSt = null, shieldWasLow = false;
   let pending = [], sendT = 0, status = 'connecting', infoKey = '';
   // the town's locals: street dogs (fewer on phones; the stuck pair always) and the elote man with his cart
@@ -327,7 +335,34 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const truck = makeTruck(); truck.root.visible = false; scene.add(truck.root);
   let truckObj = null, truckGun = null, truckGunIdx = -1;
   const jeep = makeJeep(); jeep.root.visible = false; scene.add(jeep.root);
-  let jeepObj = null;
+  let jeepObj = null, localDriver = null;
+
+  // Never hold the lobby or a live match for the art download. Keep actors
+  // already mid-action on their original rigs until the next spawn.
+  costumes.then(loaded => {
+    if (!loaded) return;
+    if (disposed) { disposeCast(loaded); return; }
+    cast = loaded;
+    pvLook = null;
+    setPreview(previewOutfit);
+    for (const d of dogs) {
+      const old = d.m;
+      d.m = makeDog(d.pair ? (d.pair === 'a' ? 4 : 5) : d.i, cast);
+      d.m.phase = old.phase;
+      scene.remove(old.root);
+      disposeTree(old.root);
+      scene.add(d.m.root);
+    }
+    if (cast.sol) fitSunCrest(vm, cast.sol);
+    if (cast.troca) fitTrim(truck, cast.troca);
+    if (cast.toro) fitTrim(jeep, cast.toro);
+    if (cast.elote) fitTrim(cart, cast.elote);
+    if (cast.nopal) {
+      world.nopales.geometry.dispose();
+      world.nopales.geometry = cast.nopal.near;
+      world.nopales.boundingSphere = null;
+    }
+  });
   // where things are between updates (smooth.js): drawn a tick and a half in the past, sliding between the positions the
   // server sent. `to` and `from` are the two newest of those.
   const LAG = 1.5 / L.MATCH.tickHz, COAST = 1 / L.MATCH.tickHz;
@@ -348,21 +383,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       let e = ents.en.get(id);
       const type = TYPES[ti], lift = L.ENEMIES[type]?.float || 0;
       if (!e) {
-        const m = ENEMY_MAKERS[type](R); m.root.position.set(x, y + lift, z); m.root.rotation.y = yw; scene.add(m.root);
+        const m = makeEnemy(type, R, cast); m.root.position.set(x, y + lift, z); m.root.rotation.y = yw; scene.add(m.root);
         e = { id, type, m, phase: R() * 6, seed: R() * 10, jt: 0, atkT: 0, shotT: 0, prevSt: 'walk' }; ents.en.set(id, e);
         if (mode !== 'loading') emit(x, y + 0.8, z, 20, L.FOLKLORE.includes(type) || type === 'chupacabra' ? SMOKE : MARIGOLD, { speed: 3, up: 3, life: 1.2, g: 4 });
       }
       lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
     }
     for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
-    // players (yourself is the camera, not a model)
+    // Remote players. The local chase-camera model rides on the cart.
     const seenP = new Set();
     for (const r of s.pl) {
       const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look] = r;
       if (id === myId || (flags & 8)) continue; seenP.add(id);
       let p = ents.pl.get(id);
-      if (p && p.look !== look) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
-      if (!p) { const m = makePlayerModel(color, name, lookArr(look)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
+      if (p && (p.look !== look || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
+      if (!p) { const m = makePlayerModel(color, name, lookArr(look), cast); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
       if (p.wIdx !== wIdx && p.m.gunMount) { p.m.gunMount.clear(); p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle')); p.wIdx = wIdx; }
       lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
     }
@@ -416,9 +451,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // you
     if (me.in) {
       const shCap = me.shMax || L.SHIELD.max;
-      if (me.st !== 'alive') shieldWasLow = false;
-      else if (me.sh < shCap - 5) shieldWasLow = true;
-      else if (shieldWasLow && me.sh >= shCap - 0.5) { shieldWasLow = false; sfx('recharge'); }
+      if (me.st !== 'alive' || me.sh < shCap - 5) {
+        shieldWasLow = me.st === 'alive';
+        rechargeUntil = 0;
+      } else if (shieldWasLow && me.sh >= shCap - .5) {
+        shieldWasLow = false;
+        rechargeUntil = t + .6;
+        sfx('recharge');
+      }
       P.shield = me.sh; P.health = me.hp;
       if (me.nd) { spent.frag = 0; spent.sticky = 0; }
       const syncedWa = syncWeapons();
@@ -456,6 +496,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (mode === 'lobby' && s.ph !== 'lobby') enterPlay();
       else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby' && !roaming && !me.ready) { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
     } else if (joined && !joining) { joined = false; roaming = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
+    // Attach to the predicted cart so the driver never lags behind it.
+    if (veh && me.in && cast.player && !localDriver) {
+      const color = s.pl.find(r => r[0] === myId)?.[14] ?? pvColor;
+      localDriver = makePlayerModel(color, null, lookArr(me.look), cast);
+      localDriver.gunMount.visible = false;
+      localDriver.root.position.set(-.42, .36, -.07);
+      localDriver.root.scale.setScalar(.79);
+      for (const leg of localDriver.legs) leg.rotation.x = -1.4;
+      for (const arm of localDriver.arms) arm.rotation.x = -1.17;
+      jeep.root.add(localDriver.root);
+    } else if (localDriver && (!veh || !me.in)) {
+      jeep.root.remove(localDriver.root);
+      disposeTree(localDriver.root);
+      localDriver = null;
+    }
     for (const e of s.ev) event(e);
     nightTarget = s.nt ? 1 : 0;
     if (mode === 'loading') setMode('title');
@@ -1016,9 +1071,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else land();
   }
   function land() {
-    const w = L.WEAPONS[P.current]; lunge = null;
+    const w = L.WEAPONS[P.current], alreadyRaised = !!lunge;
+    lunge = null;
     pending.push(['m', 'w']); sfx(w.slam ? 'slam' : 'slash');
-    if (w.slam) { shake = Math.max(shake, 0.5); swing = 0; atk.kind = 'slam'; atk.dur = L.ATTACKS.slam.dur; atk.t = Math.max(atk.t, atk.dur * 0.42); }
+    if (w.slam) {
+      shake = Math.max(shake, 0.5); swing = 0;
+      // A lunge holds the raised pose. Standing swings need the full visible arc.
+      atk.t = alreadyRaised ? atk.dur * L.ATTACKS.slam.raised : 0;
+    }
     else shake = Math.max(shake, 0.1);
   }
 
@@ -1206,6 +1266,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       },
       onFire(on) {
         padOn = false; input.fire = on; if (on) tick(10);
+        // A short tap can begin and end between two frames.
+        if (on && L.WEAPONS[P.current]?.kind === 'melee') input.edges.add('swing');
         flash('fire', on);
       },
       onAds(on, rec) { // tap to latch the scope, tap again to drop it; a long press or a drag is a peek
@@ -1645,7 +1707,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (charging !== null && t - charging >= cw.charge) { charging = null; if (L.tryFire(P, t, reloadK)) shoot(); }
         if (firing && cs.mag === 0 && t > emptyT) { if (!L.startReload(P, t, reloadK)) sfx('empty'); emptyT = t + 0.4; }
       } else if (cw.kind === 'melee') {
-        if (firing && !input.fireHeld && !lunge) { if (L.tryFire(P, t, reloadK)) weaponSwing(); else if (cs.mag === 0 && t > emptyT) { sfx('empty'); emptyT = t + 0.3; } input.fireHeld = true; }
+        if ((firing || input.edges.has('swing')) && !input.fireHeld && !lunge) { if (L.tryFire(P, t, reloadK)) weaponSwing(); else if (cs.mag === 0 && t > emptyT) { sfx('empty'); emptyT = t + 0.3; } input.fireHeld = true; }
       } else if (firing && (cw.auto || auto || !input.fireHeld) && swing < 0 && burstQ === 0) {
         if (L.tryFire(P, t, reloadK)) { shoot(); if (cw.burst) { burstQ = Math.min(cw.burst - 1, cs.mag); burstT = t + cw.burstGap; } }
         else if (cs.mag === 0 && cs.reserve === 0 && !cw.mounted && t > emptyT) { sfx('empty'); emptyT = t + 0.3; }
@@ -1714,16 +1776,30 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       e.phase += dt * Math.min(ty === 'chupacabra' ? 18 : 9, moved * 2.2 + 0.3);
       const sw = Math.sin(e.phase) * Math.min(ty === 'chupacabra' ? 1.1 : 0.8, moved * 0.25);
       const st = e.st;
+      m.lod?.(!near(c.x, c.z, (gfxTier === 'low' ? 12 : 22) * (zoom ? 2 : 1)));
+      if (m.cape && !reduceMotion) {
+        const lift = st === 'leap' || st === 'tackle' ? .68 : Math.min(.4, moved * .06);
+        m.cape.rotation.x = -lift * (1 + .16 * Math.sin(e.phase * 2));
+      }
       e.atkT = Math.max(0, (e.atkT || 0) - dt); e.shotT = Math.max(0, (e.shotT || 0) - dt);
       if (st === 'shoot' && e.prevSt !== 'shoot') e.shotT = 0.35;
       e.prevSt = st;
-      if (m.kind === 'nahual') { const wolf = !!(e.extra & 1); m.wolf.root.visible = wolf; m.man.root.visible = !wolf; m.legs = wolf ? m.wolf.legs : m.man.legs; m.arms = wolf ? m.wolf.arms : m.man.arms; m.quadNow = wolf; }
+      if (m.kind === 'nahual') {
+        const wolf = !!(e.extra & 1), form = wolf ? m.wolf : m.man;
+        m.wolf.root.visible = wolf; m.man.root.visible = !wolf;
+        m.legs = form.legs; m.arms = form.arms; m.quadNow = wolf;
+        if (form.eyes) m.eyes = form.eyes;
+      }
       const quad = m.kind === 'quad' || m.quadNow;
       m.legs[0].rotation.x = sw; m.legs[1].rotation.x = -sw;
       m.root.rotation.x = st === 'tackle' ? -0.45 : st === 'swoop' ? 0.5 : 0; m.root.rotation.z = 0;
       if (st !== 'windup' && st !== 'leap' && st !== 'slam' && st !== 'grab') { e.wind = 0; if (m.arms[0].rotation.z && m.kind !== 'fly') { m.arms[0].rotation.z = 0; m.arms[1].rotation.z = 0; } if (m.body) m.body.rotation.x = 0; }
       if (m.bar) { m.bar.quaternion.copy(m.root.quaternion).invert().multiply(camera.quaternion); m.barFg.scale.x = Math.max(0.01, (e.hp || 100) / 100); }
-      if (quad) { m.arms[0].rotation.x = -sw; m.arms[1].rotation.x = sw; }
+      if (quad) {
+        // The two diagonal pairs alternate, just like the dogs in the street.
+        m.legs[1].rotation.x = sw;
+        m.arms[0].rotation.x = m.arms[1].rotation.x = -sw;
+      }
       else if (m.kind === 'fly') { const f = Math.sin(tt * (st === 'swoop' ? 6 : 13) + e.seed); m.arms[0].rotation.z = f * 0.7; m.arms[1].rotation.z = -f * 0.7; m.root.position.y += Math.sin(tt * 3 + e.seed) * 0.15; }
       else if (m.kind === 'float') { m.root.position.y += Math.sin(tt * 1.6 + e.seed) * 0.12; const up = st === 'wail' ? -2.6 : -1.35 + Math.sin(tt * 2 + e.seed) * 0.1; m.arms[0].rotation.x = up; m.arms[1].rotation.x = up; m.mats[0].opacity = 0.6 + 0.3 * Math.abs(Math.sin(tt * 7.3 + e.seed)) * (Math.sin(tt * 1.3) > 0.7 ? 0.3 : 1); }
       else if (st === 'climb') { const a = Math.sin(tt * 10 + e.seed); m.arms[0].rotation.x = -2.6 + a * 0.4; m.arms[1].rotation.x = -2.6 - a * 0.4; m.legs[0].rotation.x = a * 0.5; m.legs[1].rotation.x = -a * 0.5; }
@@ -1782,6 +1858,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const c = cur(p, now), m = p.m, f = p.flags || 0, pw = powerOf(p.id);
       const faded = pw === 'invis';
       m.root.visible = !(f & 4);
+      m.lod?.(!near(c.x, c.z, zoom ? 44 : 22));
       m.root.position.set(c.x, c.y, c.z); m.root.rotation.y = c.yaw;
       const sc = pw === 'gigante' ? L.CHILE.giganteScale : 1;
       m.root.scale.setScalar(sc);
@@ -1863,7 +1940,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!truckObj.stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine'); engineT = t + 0.6; }
     }
     const j = jeepNow(now);
+    world.wake.w = 0;
     if (j) {
+      const old = jeep.root.position;
+      const travel = Math.hypot(j.x-old.x, j.z-old.z);
+      // Local prediction carries only the transform. Occupancy comes from the snapshot.
+      if (!reduceMotion && jeepObj?.driver && dt > 0 && travel < 2 && Math.abs(j.x-creekX(j.z)) < 3.5 && j.y < creekWaterY(j.z)+.12) {
+        const sign = (j.x-old.x)*Math.sin(j.yaw) + (j.z-old.z)*Math.cos(j.yaw);
+        world.wake.set(j.x, j.z, sign > 0 ? j.yaw+Math.PI : j.yaw, Math.min(1, travel/(dt*9)));
+      }
       jeep.root.position.set(j.x, j.y, j.z); jeep.root.rotation.y = j.yaw;
       const ty = me?.seat === 'g' ? yaw : jeepObj?.ty ?? j.yaw, tp = me?.seat === 'g' ? pitch : jeepObj?.tp ?? 0;
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
@@ -1888,6 +1973,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const d of dogs) {
       const s = all[d.i], m = d.m; if (!s) continue;
       m.root.position.set(s.x, terrain(s.x, s.z), s.z); m.root.rotation.y = s.yaw;
+      m.lod?.(!near(s.x, s.z, zoom ? 26 : 13));
       const sp = s.gait === 3 ? 22 : s.gait === 2 ? 14 : s.gait === 1 ? 8 : s.gait === 4 ? 11 : 0;
       m.phase += dt * sp; const a = s.gait === 0 ? 0 : Math.sin(m.phase) * (s.gait === 3 ? 0.9 : s.gait === 4 ? 0.7 : 0.5);
       m.legs[0].rotation.x = a; m.legs[1].rotation.x = a; m.legs[2].rotation.x = -a; m.legs[3].rotation.x = -a;
@@ -2005,6 +2091,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       spr.rise.x + ap.rx + rl.pitch - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
       0.06 + ap.ry + rl.yaw + spr.twist.x - spr.swx.x * 2,
       spr.roll.x + spr.lean.x + ap.rz + rl.roll + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
+    // Lift the hammer into view at rest. The hands follow the same arc.
+    if (vmLast === 'martillo') {
+      g.rotation.x += .69;
+      g.rotation.y += .41;
+    }
     const parts = vm.parts[vmLast];
     if (parts) {
       const recBack = gf.firedId === vmLast ? Math.max(0, 1 - gf.since / 0.075) : 0;
@@ -2106,7 +2197,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     placeCamera(dt);
     resize();
     renderer.clear(); renderer.render(scene, camera);
-    if (vmRig.visible && (mode === 'playing' || mode === 'paused')) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
+    if (vmRig.visible && (mode === 'playing' || mode === 'paused')) {
+      // The view scene stays fixed to the screen. Turn the sun into camera space
+      // so highlights travel around the gloves as you turn, even under moonlight.
+      key.position.copy(world.sunLight.position).transformDirection(camera.matrixWorldInverse);
+      key.color.copy(world.sunLight.color);
+      key.intensity = 2.1 - 1.2 * nightK;
+      fill.intensity = 1.55 - .86 * nightK;
+      fill.color.setRGB(.78 - .56 * nightK, .86 - .4 * nightK, 1);
+      if (!reduceMotion) vm.shield.value.set(shieldFlash * .55, t < rechargeUntil ? 1.12 - (rechargeUntil - t) * 1.7 : -1);
+      renderer.clearDepth(); renderer.render(vmScene, vmCam);
+    }
     renderPreview(now);
     if (joined && (mode === 'playing' || mode === 'paused')) hud();
     drawRadar(now, dt);
@@ -2132,7 +2233,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     vmCam.aspect = a; vmCam.fov = a >= 1 ? 55 : 2 * Math.atan(Math.tan(31 * deg) / a) / deg; vmCam.updateProjectionMatrix();
   }
   function pause() { if (mode !== 'playing') return; input.fire = false; input.act = false; input.keys.clear(); zoom = false; adsHeld = false; setMode('paused'); }
-  function disposeTree(o) { if (o.userData?.shared) return; o.traverse((c) => { for (let q = c; q && q !== o; q = q.parent) if (q.userData?.shared) return; if (c.geometry) c.geometry.dispose(); if (c.material?.map) c.material.map.dispose(); }); }
+  function disposeTree(o) { if (o.userData?.shared) return;
+    o.traverse(c => {
+      for (let q = c; q && q !== o; q = q.parent) if (q.userData?.shared) return;
+      if (c.isSkinnedMesh) {
+        // Buffer geometry is owned by the cast, shared by every live copy.
+        c.skeleton.dispose();
+        c.material.dispose();
+      } else c.geometry?.dispose();
+      c.material?.map?.dispose();
+    });
+  }
 
   const net = connect({ onSnap, onStatus: (s) => { status = s; info(); if (s === 'replaced') { joined = false; setMode('title', { note: 'Opened in another tab.' }); } } });
   onMode('loading', {});
@@ -2204,6 +2315,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     state: () => ({ mode, joined, myId, st: me?.st, wave: snap?.wv || 0, phase: snap?.ph, left: snap?.left, pts: me?.pts, shield: Math.round(P.shield), health: Math.round(P.health),
       grenades: (P.nades.frag || 0) - spent.frag, sticky: (P.nades.sticky || 0) - spent.sticky, nadeKind,
       weapon: P.current, slots: me?.ws || [], mag: P.weapons[P.current]?.mag ?? 0, reserve: P.weapons[P.current]?.reserve ?? 0, pos: { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2) }, yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), onGround,
+      castReady: !!cast.luchador, detailedEnemies: [...ents.en.values()].filter(e => e.m.mesh).length,
       enemies: ents.en.size, enemyTypes: [...ents.en.values()].map((e) => e.type), others: [...ents.pl.values()].map((p) => p.name), othersAt: [...ents.pl.values()].map((p) => ({ name: p.name, ...cur(p, performance.now()), flags: p.flags, look: p.look })),
       prompt: me?.pr || null, fps: Math.round(fps), frames, status, audio: audio ? audio.ctx.state : 'none', music: !!audio?.musicPlaying,
       truck: truckObj ? { ...cur(truckObj, performance.now()), weapon: WIDS[truckGunIdx] } : null, jeep: jeepObj ? { ...jeepNow(performance.now()), driver: jeepObj.driver, gunner: jeepObj.gunner } : null, seat: me?.seat || null,
@@ -2262,6 +2374,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     setPadMode(v) { const next = !!v; if (next === PAD) { if (next) layoutPad(); return; } PAD = next; if (PAD) attachPad(); else detachPad(); },
     layoutPad,
     dispose() {
+      disposed = true;
       cancelAnimationFrame(raf);
       if (joined) leave().catch(() => {});
       net.close();
@@ -2272,7 +2385,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (document.pointerLockElement === canvas) document.exitPointerLock?.();
       if (audio) { try { audio.mazoStop(); } catch {} audio.close(); }
       if (truckGun) truck.show.remove(truckGun);
-      for (const sc of [scene, vmScene, pvScene, ...shapes.values()]) sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.map?.dispose(); x.dispose(); }); });
+      for (const sc of [scene, vmScene, pvScene, ...shapes.values()]) sc.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
+        if (o.isSkinnedMesh) o.skeleton.dispose();
+        else if (o.geometry && o.geometry !== cast.nopal?.near) o.geometry.dispose();
+        const m = o.material;
+        if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.dispose(); });
+      });
+      disposeCast(cast);
       renderer.dispose();
     },
   };

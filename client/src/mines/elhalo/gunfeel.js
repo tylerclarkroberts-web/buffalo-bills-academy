@@ -217,12 +217,12 @@ export const ATTACKS = {
   bash: { dur: 0.38 },
   slashR: { dur: 0.44 },
   slashL: { dur: 0.44 },
-  slam: { dur: 0.62 },
+  slam: { dur: 0.36, raised: 0.2 },
 };
 export function attackPose(kind = 'bash', p = 0, { lunge = 0 } = {}) {
   const zero = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, camP: 0, camY: 0, camR: 0, trail: 0, trailRoll: 0, crush: 0 };
-  if (lunge) {
-    if (kind === 'slam') return { ...zero, x: -0.06, y: 0.24, z: 0.08, rx: 0.85, ry: 0.06, rz: -0.12, camP: 0.035 };
+  if (lunge && kind === 'slam') p = ATTACKS.slam.raised;
+  else if (lunge) {
     if (kind === 'slashL') return { ...zero, x: -0.26, y: -0.12, z: 0.06, rx: 0.45, ry: 0.55, rz: 1.05, camY: 0.025 };
     return { ...zero, x: 0.16, y: 0.16, z: 0.06, rx: 0.72, ry: -0.45, rz: -0.78, camY: -0.025 };
   }
@@ -231,30 +231,31 @@ export function attackPose(kind = 'bash', p = 0, { lunge = 0 } = {}) {
   const seg = (t, a, b) => ease((t - a) / (b - a));
 
   if (kind === 'slam') {
-    if (p < 0.26) {
-      const k = seg(p, 0, 0.26);
-      return { ...zero, x: -0.06 * k, y: 0.24 * k, z: 0.08 * k, rx: 0.85 * k, ry: 0.06 * k, rz: -0.12 * k, camP: 0.04 * k };
+    const { raised } = ATTACKS.slam;
+    if (p < raised) {
+      const k = seg(p, 0, raised);
+      return { ...zero, x: -0.045 * k, y: 0.065 * k, z: 0.02 * k, rx: 0.45 * k, rz: -0.08 * k, camP: 0.035 * k };
     }
     if (p < 0.45) {
-      const k = seg(p, 0.26, 0.45);
+      const k = seg(p, raised, 0.45);
       return {
         ...zero,
-        x: lerp(-0.06, -0.02, k), y: lerp(0.24, -0.18, k), z: lerp(0.08, -0.26, k),
-        rx: lerp(0.85, -1.55, k), ry: lerp(0.06, 0.02, k), rz: lerp(-0.12, 0.08, k),
-        camP: lerp(0.04, -0.08, k), crush: k,
+        x: lerp(-0.045, -0.16, k), y: lerp(0.065, -0.04, k), z: lerp(0.02, -0.22, k),
+        rx: lerp(0.45, -0.88, k), ry: -0.08 * k, rz: lerp(-0.08, 0.08, k),
+        camP: lerp(0.035, -0.08, k), crush: k,
       };
     }
     if (p < 0.62) {
       const k = seg(p, 0.45, 0.62);
       return {
         ...zero,
-        x: lerp(-0.02, -0.03, k), y: lerp(-0.18, -0.13, k), z: lerp(-0.26, -0.18, k),
-        rx: lerp(-1.55, -1.25, k), ry: 0.02 * (1 - k), rz: 0.08 * (1 - k),
+        x: lerp(-0.16, -0.13, k), y: -0.04, z: lerp(-0.22, -0.18, k),
+        rx: lerp(-0.88, -0.67, k), ry: -0.08 * (1 - k), rz: 0.08 * (1 - k),
         camP: lerp(-0.08, -0.03, k), crush: 1 - k * 0.5, trail: Math.sin(k * Math.PI) * 0.6, trailRoll: 1.57,
       };
     }
     const k = 1 - seg(p, 0.62, 1.0);
-    return { ...zero, x: -0.03 * k, y: -0.13 * k, z: -0.18 * k, rx: -1.25 * k, camP: -0.03 * k };
+    return { ...zero, x: -0.13 * k, y: -0.04 * k, z: -0.18 * k, rx: -0.67 * k, camP: -0.03 * k, crush: 0.5 * k };
   }
 
   if (kind === 'slashR' || kind === 'slashL') {

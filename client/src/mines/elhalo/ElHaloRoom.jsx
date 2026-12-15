@@ -375,7 +375,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           <div className="elh-down" data-h="down" data-test="elhalo-down" />
         </div>
         {touch && (
-          <div className="elh-pad" data-test="elhalo-pad" hidden={m !== 'playing' || over}>
+          <div className="elh-pad" data-test="elhalo-pad" hidden={m !== 'playing' || over}
+            onPointerDownCapture={help === 'auto' ? () => setHelp(null) : undefined}>
             <div className="elh-look" data-pad="look" />
             <div className="elh-stick" data-pad="stick" data-test="elhalo-stick"><div className="elh-base" data-pad="base"><div className="elh-knob" data-pad="knob" /></div></div>
             <button type="button" data-pad-btn="act" className="act" data-h="actbtn" data-test="pad-act" data-en="ACTION">{english ? 'ACTION' : 'ACCIÓN'}</button>

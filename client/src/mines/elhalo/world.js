@@ -9,6 +9,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, SPAWN_ALCOVES, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
+import { portal, sandstone } from './scenery.js';
 import { GROUNDED } from './models.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
@@ -45,7 +46,7 @@ const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // Shadows by tier: 'live' (desktop: a sun shadow map drawn every frame, so the horde casts too), 'still' (weaker
 // laptops and tablets: the same map drawn once for the town and cliffs), 'baked' (phones: no shadow map at run time,
 // the ground carries a shade texture painted once at load). Everyone gets a soft blob under each character.
-export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false } = {}) {
+export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false, reduceMotion = false } = {}) {
   const shadows = tier === 'low' ? 'baked' : tier === 'high' && !touch ? 'live' : 'still';
   const R = rng(1987);
   const parts = [];
@@ -103,6 +104,17 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const lip = 0.012; // the frame stands a finger into its opening: a face lying in the wall's own plane would flicker
     along(-hw, hw, o.y1 - lip, o.y1 + 0.14); along(-hw, -hw + 0.12 + lip, o.y0, o.y1); along(hw - 0.12 - lip, hw, o.y0, o.y1);
     if (!o.door) along(-hw, hw, o.y0 - 0.1, o.y0 + lip);
+    // Painted diamonds on the lintels, flush with the outer face of the frame.
+    // Bake them into the town batch, keeping every opening clear.
+    const glaze = o.b === 'michoacana' ? MWHITE : o.b === 'mansion' ? [.025, .37, .4] : [1, .62, .16];
+    const count = Math.floor((hw - .09) / .21);
+    for (let i = -count; i <= count; i++) {
+      const u = i * .21, size = (i & 1) ? .048 : .085;
+      const tile = new THREE.PlaneGeometry(size, size);
+      tile.rotateZ(Math.PI / 4).rotateY(Math.atan2(o.nx, o.nz));
+      tile.translate(o.x + (horiz ? u : o.nx * .337), o.y1 + .064, o.z + (horiz ? o.nz * .337 : u));
+      parts.push(paint(tile, glaze));
+    }
     // shutters folded back against the wall beside each window: weathered wood on the mission, turquoise on the mansion
     const sh = o.door ? null : o.b === 'mision' ? [0.3, 0.19, 0.11] : o.b === 'mansion' ? [0.1, 0.5, 0.52] : null;
     if (sh) for (const sd of [-1, 1]) {
@@ -126,13 +138,66 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     // tiled floor inside
     box(b.x0 + 0.4, b.x1 - 0.4, y - 0.02, y + 0.03, b.z0 + 0.4, b.z1 - 0.4, indoors(b.id === 'mansion' ? [0.92, 0.9, 0.86] : b.id === 'michoacana' ? MWHITE : C.tile));
     if (b.id === 'mision') {
+      // A glazed cupola, ochre cornices and a hanging bell. The stair and all
+      // four belfry openings retain the map's clearances.
+      const clay = [.68,.23,.094], lapis = [.035,.22,.42], sun = [1,.62,.105], lime = [1,.87,.61];
       const cx = (TOWER.x0 + TOWER.x1) / 2, cz = (TOWER.z0 + TOWER.z1) / 2;
-      cyl(cx, cz, 2.2, 0.25, y + 9.05, y + 10.65, WALL.mision, 4);                                  // belfry pyramid spire
-      box(cx - 0.08, cx + 0.08, y + 10.65, y + 11.85, cz - 0.08, cz + 0.08, C.dark);                 // iron cross
-      box(cx - 0.45, cx + 0.45, y + 11.2, y + 11.36, cz - 0.08, cz + 0.08, C.dark);
-      box(cx - 1.2, cx + 1.2, y + 8.38, y + 8.54, cz - 0.12, cz + 0.12, C.wood);                     // timber bell yoke
-      cyl(cx, cz, 0.62, 0.34, y + 7.55, y + 8.42, [0.8, 0.58, 0.2], 10);                             // big bronze bell overhead
-      cyl(-10.2, -24, 0.5, 0.5, y + 5.4, y + 5.5, [0.35, 0.6, 0.85], 12);
+      for (const [h, w, c] of [[5.48, 2.28, clay], [5.62, 2.34, lime], [8.66, 2.47, clay], [8.82, 2.52, lime]]) {
+        box(cx-w, cx+w, y+h, y+h+.13, cz-w, cz+w, c);
+      }
+      for (const x of [cx-1.93, cx+1.93]) for (const z of [cz-1.93, cz+1.93]) {
+        for (const h of [6.6, 8.35]) box(x-.34, x+.34, y+h, y+h+.19, z-.34, z+.34, clay);
+        cyl(x, z, .24, .14, y+9.05, y+9.55, lime, 8);
+        cyl(x, z, .16, .02, y+9.55, y+9.92, sun, 8);
+      }
+      cyl(cx, cz, 2.03, 2.03, y+9.05, y+9.32, lapis, 16);
+      cyl(cx, cz, 2.08, 2.02, y+9.32, y+9.46, sun, 16);
+      for (let i = 0; i < 16; i++) {
+        const dome = new THREE.SphereGeometry(1, 3, 6, i*Math.PI/8, Math.PI/8, 0, Math.PI/2);
+        dome.scale(2, 1.79, 2).translate(cx, y+9.46, cz);
+        parts.push(paint(dome, i%2 ? [.015,.455,.49] : lapis));
+      }
+      cyl(cx, cz, .42, .24, y+11.16, y+11.48, sun);
+      box(cx-.085, cx+.085, y+11.48, y+12.65, cz-.085, cz+.085, C.dark);
+      box(cx-.43, cx+.43, y+12.02, y+12.18, cz-.085, cz+.085, C.dark);
+      const bellX = cx + .48;
+      box(bellX-.12, bellX+.12, y+8.35, y+8.6, cz-1.73, cz+1.73, C.wood);
+      cyl(bellX, cz, .59, .4, y+7.52, y+8.39, [.85,.39,.055], 12);
+      cyl(bellX, cz, .81, .59, y+7.31, y+7.53, sun, 12);
+      cyl(bellX, cz, .49, .47, y+8, y+8.08, sun, 12);
+      cyl(bellX, cz, .13, .15, y+7.1, y+7.33, C.dark);
+      // Rose window and stepped coping on the existing gable.
+      for (const q of MAP.boxes.filter(q => q.b === b.id && q.k === 'gable')) {
+        box(q.x0-.03, q.x1+.09, q.y1-.1, q.y1+.035, q.z0-.065, q.z1+.065, clay);
+      }
+      const door = OPENINGS.find(o => o.b === b.id && o.door);
+      const face = (g, x, h, col) => parts.push(paint(g.rotateY(Math.PI/2).translate(b.x1+x, h, door.z), col));
+      face(new THREE.CircleGeometry(.62, 16), .205, y+5.83, lapis);
+      face(new THREE.RingGeometry(.58,.68,16), .211, y+5.83, lime);
+      face(new THREE.CircleGeometry(.188, 12), .215, y+5.83, sun);
+      for (let i = 0; i < 8; i++) {
+        const petal = new THREE.CircleGeometry(1, 8).scale(.167,.074,1).translate(.37,0,0);
+        face(petal.rotateZ(i*Math.PI/4), .218, y+5.83, i%2 ? sun : [.14,.86,.81]);
+      }
+      // Painted fanlight, radial stonework and fluted jambs above the walkable door.
+      const spring = door.y1+.15;
+      face(new THREE.CircleGeometry(1.08, 20, 0, Math.PI), .075, spring, lapis);
+      for (let i = 0; i < 13; i++) {
+        const a = i*Math.PI/13;
+        face(new THREE.RingGeometry(1.04, i===6 ? 1.46 : 1.32, 2, 1, a, Math.PI/13-.01), .16, spring, i%2 ? lime : clay);
+        face(new THREE.RingGeometry(.21, 1.06, 1, 1, a, .025), .13, spring, sun);
+      }
+      face(new THREE.CircleGeometry(.29, 12, 0, Math.PI), .14, spring, sun);
+      for (const s of [-1, 1]) {
+        for (const u of [1.19, 6.62]) {
+          const z = door.z + s*u;
+          box(b.x1-.04, b.x1+.14, y, u<2 ? spring : y+b.h, z-.17, z+.17, clay);
+          box(b.x1+.13, b.x1+.18, y+.43, u<2 ? spring : y+b.h, z-.108, z+.108, lime);
+          for (const h of [y+.12, u<2 ? spring-.14 : y+b.h-.35]) {
+            box(b.x1, b.x1+.235, h, h+.14, z-.23, z+.23, lime);
+          }
+        }
+      }
       for (let z = -29; z <= -20; z += 1.6) { box(-17.5, -16.1, y, y + 0.45, z, z + 0.5, C.wood); box(-13.9, -12.5, y, y + 0.45, z, z + 0.5, C.wood); }
       box(-19.3, -18.3, y, y + 1.0, -25.5, -22.5, [0.95, 0.9, 0.8]); box(-19.3, -18.3, y + 1.0, y + 1.05, -25.5, -22.5, [0.85, 0.2, 0.3]);
       for (let i = 0; i < 5; i++) cyl(-18.8, -25.2 + i * 0.6, 0.04, 0.04, y + 1.05, y + 1.3, [1, 0.95, 0.85], 4);
@@ -140,9 +205,40 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     if (b.id === 'michoacana') {
       // pink-and-white checker floor
       for (let x = b.x0 + 0.5, i = 0; x < b.x1 - 0.5; x += 1, i++) for (let z = b.z0 + 0.5, j = 0; z < b.z1 - 0.5; z += 1, j++) if ((i + j) % 2) box(x, x + 1, y + 0.03, y + 0.04, z, z + 1, indoors([1, 0.72, 0.84]));
-      // striped awning over the storefront, sloping out toward the creek
-      for (let z = b.z0 + 0.2, k = 0; z < b.z1 - 0.2; z += 0.62, k++) { const g = new THREE.BoxGeometry(1.25, 0.06, 0.62); g.rotateZ(-0.32); g.translate(b.x0 - 0.55, y + 2.3, z + 0.31); parts.push(paint(g, k % 2 ? MWHITE : [0.93, 0.22, 0.52])); }
-      for (let z = b.z0 + 0.2, k = 0; z < b.z1 - 0.2; z += 0.62, k++) cyl(b.x0 - 1.12, z + 0.31, 0.16, 0.16, y + 1.94, y + 2.06, k % 2 ? MWHITE : [0.93, 0.22, 0.52], 6); // scallops
+      // Lower the loose edge toward the street. A half-disc finishes each
+      // stripe in the same batch, leaving the actual door at full height.
+      const berry = [.91,.044,.27], mint = [.04,.62,.56], wafer = [.98,.52,.18];
+      const mid = (b.z0+b.z1)/2, stripe = (b.z1-b.z0)/17;
+      for (let k = 0; k < 17; k++) {
+        const z = b.z0+(k+.5)*stripe, col = k%2 ? MWHITE : berry;
+        const cloth = new THREE.BoxGeometry(1.26,.055,stripe).rotateZ(.29);
+        parts.push(paint(cloth.translate(b.x0-.55,y+2.44,z), col));
+        const edge = new THREE.CircleGeometry(stripe/2, 10, Math.PI, Math.PI).rotateY(-Math.PI/2);
+        parts.push(paint(edge.translate(b.x0-1.15,y+2.27,z), col));
+      }
+      for (const s of [-1,1]) {
+        const z = mid + s*4.78;
+        box(b.x0-.1, b.x0+.05, y, y+4.25, z-.15, z+.15, berry);
+        box(b.x0-.14, b.x0-.09, y+.2, y+4.22, z-.063, z+.063, MWHITE);
+        for (let i = 0; i < 4; i++) {
+          const spot = new THREE.CircleGeometry(.104,8).rotateY(-Math.PI/2);
+          parts.push(paint(spot.translate(b.x0-.052, y+2.86+i*.33, mid+s*4.15), i%2 ? mint : berry));
+        }
+      }
+      box(b.x0-.34, b.x0+.34, y+4.45, y+4.59, b.z0-.32, b.z1+.32, berry);
+      // Three scoops over the sign. The cherry gets its own stem.
+      const coneX = b.x0+.09, base = y+4.56;
+      cyl(coneX, mid, .22, .71, base, base+1.25, wafer, 12);
+      for (let i = 0; i < 4; i++) {
+        const r = .35 + .11*i, h = base+.29+i*.28;
+        cyl(coneX, mid, r, r+.023, h, h+.07, [.68,.235,.057], 12);
+      }
+      for (const [u,h,r,col] of [[-.39,1.48,.605,mint],[.39,1.56,.65,MPINK],[0,2.26,.63,MWHITE],[.09,2.92,.195,berry]]) {
+        const scoop = new THREE.SphereGeometry(r, 12, 7);
+        parts.push(paint(scoop.translate(coneX,base+h,mid+u), col));
+      }
+      const stem = new THREE.CylinderGeometry(.026,.042,.44,5).rotateX(.46);
+      parts.push(paint(stem.translate(coneX,base+3.19,mid+.21), C.wood));
       // a counter with a register by the door, and café tables out front with little umbrellas
       box(b.x0 + 2.2, b.x0 + 4.4, y, y + 1.0, b.z0 + 0.5, b.z0 + 1.0, MWHITE); box(b.x0 + 2.2, b.x0 + 4.4, y + 1.0, y + 1.06, b.z0 + 0.45, b.z0 + 1.05, [0.93, 0.22, 0.52]);
       box(b.x0 + 3.0, b.x0 + 3.5, y + 1.06, y + 1.36, b.z0 + 0.55, b.z0 + 0.9, [0.3, 0.3, 0.32]);
@@ -170,7 +266,42 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     if (b.id === 'mansion') {
       const F = y + b.floor;
-      for (const z of [23, 25.6, 30.4, 33]) cyl(-7.4, z, 0.22, 0.2, y, F - 0.18, [1, 1, 1], 8);      // porch columns holding up the balcony
+      const teal = [.025,.31,.34], ochre = [.93,.49,.13];
+      const porch = b.x1+.6;
+      for (const z of [23, 25.6, 30.4, 33]) {
+        cyl(porch, z, .2, .158, y, F-.18, MWHITE, 10);
+        for (const h of [y+.12, F-.58]) {
+          cyl(porch, z, .256, .256, h, h+.08, teal);
+          cyl(porch, z, .24, .24, h+.08, h+.14, ochre);
+        }
+        box(porch-.31, porch+.31, F-.44, F-.18, z-.31, z+.31, MWHITE);
+      }
+      // The balcony keeps its clear deck. Jacaranda window boxes hang
+      // outside the rail and the carved trim stays above the windows.
+      const rail = MAP.boxes.find(q => q.b === b.id && q.k === 'rail' && q.z1-q.z0 > 6);
+      if (rail) {
+        box(rail.x1, rail.x1+.055, rail.y0-.14, rail.y0+.02, rail.z0, rail.z1, teal);
+        for (const z of [24.4,31]) {
+          const x = rail.x1+.17, h = rail.y0+.42;
+          box(x-.19, x+.19, h-.34, h, z-.91, z+.91, C.tile);
+          box(x-.21, x+.21, h-.09, h+.04, z-.95, z+.95, ochre);
+          for (let i = -3; i <= 3; i++) {
+            const crown = new THREE.IcosahedronGeometry(.236,0);
+            parts.push(paint(crown.translate(x, h+.09, z+i*.245), [.052,.34,.124]));
+            const flower = new THREE.IcosahedronGeometry(.132,0);
+            parts.push(paint(flower.translate(x+.12, h+.24, z+i*.245), i%2 ? [.55,.085,.73] : [.98,.062,.26]));
+          }
+        }
+      }
+      for (const z of [b.z0+.2,b.z1-.2]) {
+        box(b.x1-.03,b.x1+.11,y,y+b.h,z-.18,z+.18,MWHITE);
+        for (let i=0; i<10; i++) box(b.x1+.105,b.x1+.14,y+.1+i*.58,y+.52+i*.58,z-.12,z+.12,teal);
+      }
+      box(b.x1,b.x1+.13,y+b.h-.22,y+b.h-.05,b.z0,b.z1,teal);
+      for (let i = 0; i < 23; i++) {
+        const z = b.z0+.5+.5*i;
+        box(b.x1+.042,b.x1+.24,y+b.h-.145,y+b.h,z-.064,z+.064,MWHITE);
+      }
       // a white band round the house where the upper floor is (the balcony carries it across the front)
       box(-21.1, -7.95, F - 0.17, F - 0.01, 21.9, 22.05, [1, 1, 1]); box(-21.1, -7.95, F - 0.17, F - 0.01, 33.95, 34.1, [1, 1, 1]); box(-21.1, -20.95, F - 0.17, F - 0.01, 22.05, 33.95, [1, 1, 1]);
       cyl(-14.5, 28, 0.7, 0.45, F - 0.62, F - 0.47, [1, 0.85, 0.3], 8); cyl(-14.5, 28, 0.03, 0.03, F - 0.47, F - 0.18, C.dark, 4); // chandelier, under the upper floor
@@ -183,6 +314,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (const sx of LOCKER.slots) box(sx - 0.05, sx + 0.05, y + 1.62, y + 1.7, az + 0.16, az + 0.3, [0.85, 0.65, 0.25]);
     }
   }
+  const masonry = (g, col) => parts.push(paint(g, col));
   // fort dressing: a flagpole plus stone river culvert arches and recessed channel curbs
   for (const f of fortRects) {
     const fx = (f.x0 + f.x1) / 2, fz = (f.z0 + f.z1) / 2;
@@ -192,6 +324,16 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const archTrim = tint(WALL.norte, 0.62), curbTop = f.y + 0.04;
     for (const a of (f.arches || [])) {
       const z0 = a.z - 0.36, z1 = a.z + 0.36;
+      const facing = a.side === 'n' ? -1 : 1, front = a.z+facing*.33;
+      // Matching flag colours carry round both faces of each fort.
+      box(f.x0-.04,f.x1+.04,f.y+3.06,f.y+3.28,front-.11,front+.11,archTrim);
+      box(f.x0,f.x1,f.y+3.28,f.y+3.35,front-.08,front+.08,flag);
+      for (const s of [-1,1]) {
+        const x = a.x+s*2.48, banner = front+facing*.094;
+        box(x-.346,x+.346,f.y+1.36,f.y+3,front-.079,front+.079,flag);
+        masonry(new THREE.BoxGeometry(.305,.305,.049).rotateZ(Math.PI/4).translate(x,f.y+2.28,banner),[1,.85,.48]);
+        for (const h of [1.49,2.85]) box(x-.34,x+.34,f.y+h,f.y+h+.051,banner-.021,banner+.021,MWHITE);
+      }
       box(a.x - a.w / 2 - 0.32, a.x - a.w / 2 + 0.06, f.y - 0.6, f.y + 2.45, z0, z1, archTrim);
       box(a.x + a.w / 2 - 0.06, a.x + a.w / 2 + 0.32, f.y - 0.6, f.y + 2.45, z0, z1, archTrim);
       box(a.x - a.w / 2 - 0.35, a.x + a.w / 2 + 0.35, f.y + 2.25, f.y + 2.62, z0 - 0.04, z1 + 0.04, archTrim);
@@ -205,6 +347,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   for (const a of SPAWN_ALCOVES) {
     const y = terrain(a.x, a.z), yaw = Math.atan2(a.nx, a.nz);
     const local = (u0, u1, y0, y1, d0, d1, col) => { const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, d1 - d0); g.translate((u0 + u1) / 2, (y0 + y1) / 2, (d0 + d1) / 2); g.rotateY(yaw); g.translate(a.x, 0, a.z); parts.push(paint(g, col)); };
+    portal(masonry, a.x-.4*a.nx, y, a.z-.4*a.nz, yaw+Math.PI, 1.6, 3.2);
     local(-1.6, 1.6, y - 0.5, y + 3.2, -0.08, 1.4, [0.08, 0.04, 0.05]);
     local(-2.2, 2.2, y + 3.2, y + 3.7, -0.35, 0.9, C.rock3);
     for (const s of [-1, 1]) local(s < 0 ? -2.2 : 1.6, s < 0 ? -1.6 : 2.2, y - 0.5, y + 3.2, -0.35, 0.9, C.rock3);
@@ -212,6 +355,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   // supply truck tunnels in the north & south canyon walls: separated portal arch + rear bore liner (no coplanar overlap, zero flicker)
   for (const tn of TRUCK_TUNNELS) {
     const y = terrain(tn.x, tn.z), hw = tn.width / 2, H = tn.height, s = tn.nz;
+    portal(masonry, tn.x, y, tn.z-s*.73, s<0 ? 0 : Math.PI, hw, H, tn.depth);
     const zf0 = s < 0 ? tn.z - 0.36 : tn.z - 0.65, zf1 = s < 0 ? tn.z + 0.65 : tn.z + 0.36;
     const zb0 = s < 0 ? tn.z - tn.depth : tn.z + 0.40, zb1 = s < 0 ? tn.z - 0.40 : tn.z + tn.depth;
     box(tn.x - hw - 0.75, tn.x - hw, y - 0.5, y + H + 0.6, zf0, zf1, C.rock3);
@@ -227,6 +371,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   // La Boca del Río: South River Cavern outlet arch + recessed drainage bore & iron grate bars at (0, BOUNDS.z1)
   {
     const cz = BOUNDS.z1, wy = creekWaterY(cz), rw = 2.8, rH = 3.2;
+    portal(masonry, 0, wy, cz-.76, Math.PI, rw, rH, 8);
     box(-rw - 0.85, -rw - 0.05, wy - 1.2, wy + rH + 0.4, cz - 0.65, cz + 0.36, C.rock3);
     box(rw + 0.05, rw + 0.85, wy - 1.2, wy + rH + 0.4, cz - 0.65, cz + 0.36, C.rock3);
     box(-rw - 0.95, rw + 0.95, wy + rH, wy + rH + 0.75, cz - 0.72, cz + 0.42, C.rock2);
@@ -236,12 +381,29 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(-rw - 0.35, rw + 0.35, wy - 1.0, wy + rH + 0.55, cz + 8.0, cz + 8.6, [0.015, 0.01, 0.02]);
     for (let bx = -2.0; bx <= 2.01; bx += 0.8) cyl(bx, cz + 2.4, 0.07, 0.07, wy - 0.8, wy + rH, C.dark, 6);
   }
-  // timber & stone entrance arches framing both mouths of La Cueva del Eco
-  for (const m of [CAVE.northMouth, CAVE.southMouth]) {
-    const my = terrain(m.x, m.z);
-    box(m.x - 3.6, m.x - 2.9, my - 0.4, my + CAVE.roof.clearH + 0.2, m.z - 0.35, m.z + 0.35, C.wood);
-    box(m.x + 2.9, m.x + 3.6, my - 0.4, my + CAVE.roof.clearH + 0.2, m.z - 0.35, m.z + 0.35, C.wood);
-    box(m.x - 3.8, m.x + 3.8, my + CAVE.roof.clearH - 0.2, my + CAVE.roof.clearH + 0.45, m.z - 0.4, m.z + 0.4, C.wood);
+  // Both entrances face west. Span the gaps between the outer cliff
+  // and the pillar so no decorative post stands across a walkable path.
+  for (const [z0,z1] of [[-20,-9.2],[12.2,24]]) {
+    const x = CAVE.pillar.x0, z = (z0+z1)/2, floor = terrain(x,z);
+    const ceiling = terrain(CAVE.mid.x,CAVE.mid.z) + CAVE.roof.clearH;
+    portal(masonry, x-.48, floor-.25, z, -Math.PI/2, (z1-z0)/2, ceiling-floor+.25);
+    box(x-.63,x+.46,ceiling,ceiling+.48,z0-.5,z1+.5,C.wood);
+  }
+  // Seams of aquamarine along the gallery's dark ceiling edges. Keep the
+  // centre open, and leave the pickup silhouettes on the floor alone.
+  const vault = terrain(CAVE.mid.x,CAVE.mid.z) + CAVE.roof.clearH;
+  for (let i = 0; i < 9; i++) {
+    const x = i%2 ? 36.6 : CAVE.pillar.x1+.38;
+    const z = CAVE.northMouth.z+2+i*3.6;
+    for (let k = -1; k <= 1; k++) {
+      const h = 1.14 + .28*Math.sin(i*7) - .33*Math.abs(k);
+      const crystal = new THREE.CylinderGeometry(.19,.124,h,5,1,true);
+      crystal.rotateZ(k*.38).translate(x+k*.29,vault+.31-h*.5,z+k*.19);
+      masonry(crystal, k ? [.073,.43,.56] : [.091,.677,.653]);
+      const tip = new THREE.ConeGeometry(.125,.36,5);
+      tip.rotateZ(Math.PI+k*.38).translate(x+k*(.36+h*.19),vault+.15-h,z+k*.19);
+      masonry(tip,[.44,.98,.84]);
+    }
   }
   // plaza trouble bell out front of La Michoacana: ring it during free-roam to kick off wave 1
   {
@@ -254,15 +416,44 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(START_BELL.x - 0.38, START_BELL.x + 0.38, by + 2.58, by + 2.95, START_BELL.z - 0.04, START_BELL.z + 0.04, [0.95, 0.62, 0.15]);
   }
   // cacti and dry shrubs, where the map put them (map.js scatters them, so the server stops you at the same ones)
+  // All prickly pears use one draw, including while the fruit is downloading.
+  const cactusPads = [];
+  for (let k = 0; k < 4; k++) {
+    const g = new THREE.SphereGeometry(.42, 5, 3);
+    g.scale(1, 1.3, .3).rotateY(k * .8).translate(k % 2 ? .12 : -.12, .4 + k * .42, 0);
+    cactusPads.push(paint(g, C.cactus));
+  }
+  const nopales = new THREE.InstancedMesh(mergeGeometries(cactusPads), new THREE.MeshLambertMaterial({ vertexColors: true }),
+    MAP.plants.filter(p => p.k === 'nopal').length);
+  let plant = 0;
   for (const p of MAP.plants) {
     const { x, z, y } = p;
     if (p.k === 'saguaro') {
       cyl(x, z, 0.24, 0.2, y - 0.2, y + p.h, C.cactus, 7);
+      cyl(x, z, .202, .133, y+p.h, y+p.h+.12, [.28,.46,.21], 7);
+      cyl(x, z, .065, .114, y+p.h+.12, y+p.h+.24, [.96,.029,.237], 6);
+      for (let k=0; k < 7; k++) {
+        const angle = k*Math.PI*2/7;
+        cyl(x+.214*Math.sin(angle), z+.214*Math.cos(angle), .033,.018,y-.05,y+p.h,[.15,.354,.16],4);
+      }
       for (const { s, at, len } of p.arms) { box(x + (s > 0 ? 0.2 : -0.7), x + (s > 0 ? 0.7 : -0.2), y + at, y + at + 0.3, z - 0.13, z + 0.13, C.cactus); cyl(x + s * 0.6, z, 0.13, 0.12, y + at, y + at + len, C.cactus, 6); }
     } else if (p.k === 'nopal') {
-      for (let k = 0; k < 4; k++) { const g = new THREE.SphereGeometry(0.42, 5, 3); g.scale(1, 1.3, 0.3); g.rotateY(R() * 3); g.translate(x + (R() - 0.5) * 0.5, y + 0.4 + k * 0.42, z + (R() - 0.5) * 0.4); parts.push(paint(g, C.cactus)); }
+      nopales.setMatrixAt(plant++, new THREE.Matrix4().makeRotationY(R() * Math.PI).setPosition(x, y, z));
     } else { // dry shrub
       const g = new THREE.IcosahedronGeometry(0.5 + R() * 0.4, 0); g.scale(1, 0.6, 1); g.translate(x, y + 0.2, z); parts.push(paint(g, [0.55, 0.5, 0.28]));
+    }
+  }
+
+  // A cut-stone spillway in the cliff above the spring.
+  {
+    const lip = creekWaterY(BOUNDS.z0)+6.8, z = BOUNDS.z0;
+    box(-1.32,1.32,lip+.08,lip+.49,z-3,z+.02,C.stoneA);
+    box(-1.48,1.48,lip+.49,lip+.67,z-3,z+.14,C.stoneD);
+    box(-.65,.65,lip-.42,lip+.09,z-3,z-.56,C.dark);
+    for (const s of [-1,1]) {
+      const x = s*.91;
+      box(x-.29,x+.29,lip-.62,lip+.08,z-3,z-.05,C.stoneB);
+      box(x-.34,x+.34,lip-.78,lip-.62,z-3,z+.02,C.stoneC);
     }
   }
 
@@ -275,7 +466,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const tex = buildTextures(lowEnd ? 256 : 512);
   const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, shadowSide: THREE.FrontSide }), tex);
   const town = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(town);
-  const solid = [town]; // what throws and takes the sun's shadow
+  scene.add(nopales);
+  const solid = [town, nopales]; // what throws and takes the sun's shadow
   if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true, shadowSide: THREE.FrontSide })); scene.add(roofs); solid.push(roofs); }
 
   // ---- ground: baked desert earth, sand along the creek, a little dry scrub where the water reaches. One smooth
@@ -440,7 +632,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       const at = (x, y) => { // a point on the face, a hand out from it
         const k = north.findIndex((c) => c.bx > x), b = north[Math.max(1, k) - 1], a = north[Math.max(1, k)] || b, t = a === b ? 0 : (x - b.bx) / (a.bx - b.bx);
         const o = back(b, y) + (back(a, y) - back(b, y)) * t - 0.18;
-        return [x, y, BOUNDS.z0 - o];
+        // Let the stream clear protruding ledges on its way down.
+        const fall = Math.max(0, (nwy + 6.8 - y) / 7.1);
+        return [x, y, BOUNDS.z0 + Math.max(-o, 1.5*Math.sqrt(fall)-.53)];
       };
       const XS = 8, YS = 16, top = nwy + 6.8, p = [], ix = [];
       for (let j = 0; j <= YS; j++) for (let i = 0; i <= XS; i++) p.push(...at((-1.2 + 2.4 * i / XS) * (1 - 0.6 * j / YS), nwy - 0.3 + (top - nwy + 0.3) * j / YS)); // out of a crack, spreading as it falls
@@ -449,32 +643,24 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
   }
 
-  // ---- loose rock: the boulders you can hide behind, and talus piled along the foot of the walls. Rounded and lumpy.
-  const rockParts = [], rv = new THREE.Vector3(), cut = new THREE.Vector3();
-  const boulder = (x, y, z, r, squash, col, detail) => {
-    let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g);
-    const p = g.attributes.position, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2);
-    const sx = r * (0.96 + R() * 0.14), sz = r * (0.96 + R() * 0.14), sy = r * squash, seed = R() * 50;
-    // a ball with a few flat faces broken off it, then weathered: reads as rock, not as a bean
-    const cuts = Array.from({ length: 6 }, () => ({ n: new THREE.Vector3(R() - 0.5, R() - 0.35, R() - 0.5).normalize(), d: 0.6 + R() * 0.3 }));
-    for (let i = 0; i < p.count; i++) {
-      rv.fromBufferAttribute(p, i).normalize();
-      let k = 1; for (const q of cuts) { const along = rv.dot(q.n); if (along > 1e-3) k = Math.min(k, q.d / along); }
-      const n1 = fbm2(rv.x * 1.3 + seed, (rv.y + rv.z * 0.7) * 1.3 + seed, 3);
-      k *= 0.9 + 0.22 * n1;
-      const lit = (0.68 + 0.32 * smooth((rv.y + 0.7) / 1.2)) * (0.82 + 0.36 * n1);
-      p.setXYZ(i, rv.x * sx * k, rv.y * sy * k, rv.z * sz * k);
-      c.set([col[0] * lit, col[1] * lit, col[2] * lit], i * 3);
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.rotateY(R() * 6); g.translate(x, y, z);
-    for (let i = 0; i < p.count; i++) uv.set([(p.getX(i) + p.getZ(i) * 0.6) / 3.5, p.getY(i) / 3.5], i * 2);
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g.toNonIndexed()); // the cave's rock slabs are unindexed: one merge needs them all alike
-  };
+  // Hard cover reaches the server's top plane. Loose fragments stay small.
+  const rockParts = [];
   for (const c of MAP.circles) {
-    if (c.k === 'cave_rock') continue;
-    boulder(c.x, c.y0 + 0.5 + c.r * 0.4, c.z, c.r, 0.78, tint(C.rock2, 1.1 + R() * 0.25), lowEnd ? 1 : 2);
+    if (c.k !== 'rock') continue;
+    const y = c.y0 + .5;
+    rockParts.push(sandstone(c.x, y, c.z, c.r, c.y1-y, tint(C.rock2, 1.05 + R()*.24), R, !lowEnd));
   }
-  for (const q of MAP.talus) if (!lowEnd || q.r >= 0.35) boulder(q.x, q.y + q.r * 0.25, q.z, q.r, q.sq, tint(R() < 0.5 ? C.scree : C.stoneA, 1.05 + R() * 0.2), 1);
+  for (const q of MAP.talus) {
+    if (lowEnd && q.r < .35) continue;
+    rockParts.push(sandstone(q.x, q.y, q.z, q.r, q.r*(.25+q.sq), R()<.5 ? C.scree : C.stoneA, R, false));
+  }
+  // The spring spills out of a cleft and divides around the wet stones.
+  const spring = rng(381), wy = creekWaterY(BOUNDS.z0);
+  for (const s of [-1,1]) {
+    for (const [x,z,r,h] of [[1.68,.4,1.14,1.97],[2.15,1.58,.82,1.07],[1.03,1.86,.54,.66]]) {
+      rockParts.push(sandstone(s*x,wy-.31,BOUNDS.z0+z,r,h,tint(C.rock,.75),spring,!lowEnd));
+    }
+  }
   // Sculpted sandstone formation for La Cueva del Eco: central rock headland pillar, vaulted cave roof, overhang & waterfall ledges
   {
     const caveFloorY = terrain(CAVE.mid.x, CAVE.mid.z);
@@ -521,14 +707,48 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     // Vaulted Cave Roof & stepped mesa ridge blending up to the east canyon rim
     addRockBox(CAVE.roof.x0 - 0.3, 39.5, ceilY, ceilY + 5.5, CAVE.roof.z0, CAVE.roof.z1, C.stoneC); // a hand proud of the pillar's face: one plane shared by both flickered
     addRockBox(27.2, 40.5, ceilY + 5.5, ceilY + 10.5, CAVE.roof.z0 + 1.5, CAVE.roof.z1 - 1.5, C.stoneA);
-    for (let i = 0; i < 8; i++) boulder(31.5 + (i % 3) * 2.2, ceilY + 0.05, -13 + i * 3.8, 0.8 + R() * 0.5, 1.3, C.stoneC, 1); // ceiling ribs/stalactites
+    // Bundles of tapering calcite hang from the vault instead of floating
+    // rocks. Stop well above the player and the lamp line.
+    for (let i = 0; i < 11; i++) {
+      const x = 31.1 + R()*4, z = -14 + i*3.16;
+      for (let k = 0; k < (lowEnd ? 2 : 4); k++) {
+        const h = 1.02 + R()*.55 - k*.14;
+        const tooth = new THREE.CylinderGeometry(.34+.15*R(), .027, h, 6, 1, true);
+        tooth.translate(x+.42*Math.sin(k*2), ceilY+.48-h/2, z+.42*Math.cos(k*2));
+        const g = tooth.toNonIndexed(), p = g.attributes.position, c = [];
+        for (let j = 0; j < p.count; j++) c.push(...tint(C.stoneD, p.getY(j)<ceilY ? 1.18 : .45));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(c,3));
+        rockParts.push(g);
+      }
+    }
   }
   const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
 
+  const current = { value: 0 };
   // ---- El Manantial: North Waterfall splash cascade feeding the downhill creek at (0, BOUNDS.z0)
   {
     const nwy = creekWaterY(BOUNDS.z0);
     const wf = new THREE.Mesh(wfGeo, new THREE.MeshLambertMaterial({ color: 0x62dce8, emissive: 0x165564, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+    // Vertical ribbons split into white threads and spray at the bottom.
+    wf.material.onBeforeCompile = shader => {
+      shader.uniforms.flow = current;
+      const varying = 'varying vec2 fall;\n';
+      shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        fall = vec2(position.x, position.y - ${nwy.toFixed(4)});
+      `);
+      shader.fragmentShader = 'uniform float flow;\n' + varying + shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        float x = fall.x/(1. - .084*fall.y);
+        float drift = fall.y*2.8 + flow*6.5;
+        float strand = sin(x*31. + 2.*sin(x*8. + drift*.4)) + .54*sin(x*74. + drift);
+        strand += .45*sin(x*12. + drift*.81) + .21*sin(x*43.-drift);
+        float spray = 1. - smoothstep(.1,1.6,fall.y + .2*strand);
+        float white = smoothstep(-.12,1.38,strand + .35*sin(drift));
+        diffuseColor.rgb = mix(vec3(.036,.4,.57), vec3(.82,1.,1.), .16+.64*white+.2*spray);
+        diffuseColor.a = (.59 + .34*white + .07*spray) * (1.-smoothstep(.96,1.19,abs(x)));
+      `);
+    };
     scene.add(wf);
     const foam = new THREE.Mesh(new THREE.CircleGeometry(2.6, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd8f8ff, transparent: true, opacity: 0.55, depthWrite: false }));
     foam.position.set(0, nwy + 0.04, BOUNDS.z0 + 0.4);
@@ -536,7 +756,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
 
   // ---- the creek: faceted water that ripples, runs south and catches the sky
-  const creek = buildCreek(scene, { lowEnd });
+  const creek = buildCreek(scene, { lowEnd, current });
   const water = creek.mesh;
 
   // ---- La Bufadora: a rocky blowhole near the south mouth of the creek
@@ -610,9 +830,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     before.call(scene, renderer, sc, camera, target);
     if (target) return; // the one-off shade bake draws into a texture: nothing to animate
     const t = performance.now() / 1000;
-    sky.tick(t, camera); creek.tick(t); blobs.tick(night.k);
+    sky.tick(t, camera); creek.tick(reduceMotion ? 0 : t); blobs.tick(night.k);
   };
-  return { water, picado, stations, night, shop, bufadora, shade, bellRing };
+  return { water, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
@@ -790,7 +1010,56 @@ function buildBufadora(scene) {
   };
 }
 
-/// ---- the sky: a dome that warms toward the sun, a paper-cut sun with rays, flat-bottomed clouds drifting, and two
+// A gas giant over the west rim. A single sky quad carries the marbled
+// cloud belts, atmosphere and both halves of the tilted rings. No sky texture
+// download, light source or full-screen pass.
+function ringedPlanet() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { dusk: { value: 0 } }, transparent: true, depthWrite: false,
+    vertexShader: `
+      varying vec2 p;
+      void main() {
+        p = position.xy / 64.;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      uniform float dusk;
+      void main() {
+        vec2 q = mat2(.96, -.28, .28, .96) * p;
+        float r = length(q);
+        float rings = length(q * vec2(1., 4.8));
+        float disk = 1. - smoothstep(.994, 1., r);
+        float rim = max(0., 1. - abs(r-1.) * 7.);
+        float z = sqrt(max(0., 1. - r*r));
+        float latitude = q.y + .19*z + .021*sin(q.x*10.+q.y*6.) + .006*cos(q.x*23.-q.y*9.);
+        float belt = .48 + .22*sin(23.*latitude) + .12*sin(54.*latitude) + .066*cos(123.*latitude);
+        float sun = smoothstep(-.3, .85, dot(vec3(q,z), vec3(-.89,.45,-.12)));
+        vec3 sea = mix(vec3(.026,.096,.25), vec3(.081,.51,.62), belt);
+        vec3 color = mix(vec3(.017,.022,.09), sea, sun);
+        color += vec3(.43,.78,.99) * (rim*rim*.65 + sun*.31);
+        float alpha = max(disk * (.72+.28*dusk), .52*rim*rim);
+        // The near half of the rings passes in front of the atmosphere.
+        if (rings > 1.21 && rings < 2.09 && (q.y < 0. || r > 1.)) {
+          float gap = smoothstep(.01,.037,abs(rings-1.72));
+          float band = smoothstep(1.21,1.53,rings)*(1.-smoothstep(1.82,2.09,rings));
+          float dust = (.56+.18*sin(73.*rings)+.1*cos(121.*rings))*gap*band;
+          dust += .45*(1.-smoothstep(.0,.018,abs(rings-1.96)));
+          color = mix(color, vec3(1.,.8,.54), dust);
+          alpha = max(alpha, dust);
+        }
+        gl_FragColor = vec4(color * (1. - dusk*.55), alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const planet = new THREE.Mesh(new THREE.PlaneGeometry(272, 152), mat);
+  planet.position.set(-.85,.55,-.18).setLength(258);
+  planet.lookAt(0, 0, 0);
+  planet.renderOrder = .5;
+  return planet;
+}
+
+// ---- the sky: a dome that warms toward the sun, a paper-cut sun with rays, flat-bottomed clouds drifting, and two
 // rings of mountains and mesas shaded by hand (unlit, so the fog never eats them; their feet fade into the haze).
 function buildSky(scene, R, { lowEnd }) {
   const RAD = 280, flat = Math.hypot(SUN_DIR.x, SUN_DIR.z);
@@ -798,7 +1067,7 @@ function buildSky(scene, R, { lowEnd }) {
   const at = (deg) => new THREE.Vector3(SUN_DIR.x / flat * Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), SUN_DIR.z / flat * Math.cos(deg * Math.PI / 180));
   const DISC = at(25);
   const g = new THREE.SphereGeometry(RAD, lowEnd ? 24 : 32, lowEnd ? 12 : 16), p = g.attributes.position, c = new Float32Array(p.count * 3), d = new THREE.Vector3();
-  const stops = [[-1, HAZE], [0, HAZE], [0.05, [1, 0.552, 0.254]], [0.15, [0.913, 0.275, 0.168]], [0.32, [0.624, 0.144, 0.323]], [0.58, [0.254, 0.091, 0.392]], [1, [0.047, 0.028, 0.212]]];
+  const stops = [[-1, HAZE], [0, HAZE], [0.05, [1, 0.552, 0.254]], [0.15, [.97, .35, .215]], [0.32, [.426, .265, .412]], [0.58, [.063, .206, .417]], [1, [.008, .046, .163]]];
   for (let i = 0; i < p.count; i++) {
     d.fromBufferAttribute(p, i).normalize();
     let a = stops[0], b = stops[stops.length - 1];
@@ -827,6 +1096,7 @@ function buildSky(scene, R, { lowEnd }) {
 
   // sun, moon and stars ride in one group that stays centred on the camera
   const orbs = new THREE.Group(); scene.add(orbs);
+  const planet = ringedPlanet(); orbs.add(planet);
   const sun = new THREE.Group(); orbs.add(sun);
   // (disc and rays are marked see-through only so they are drawn after the glow behind them, which would otherwise wash them out)
   const gold = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1, 0.84, 0.42), fog: false, depthWrite: false, transparent: true });
@@ -877,12 +1147,12 @@ function buildSky(scene, R, { lowEnd }) {
   const farMesh = new THREE.Mesh(mergeGeometries(far), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); farMesh.renderOrder = -1; scene.add(farMesh);
 
   // clouds: a few squashed lumps each, peach on top and mauve underneath, wheeling slowly round the canyon
-  const lumps = [], top = [0.5, 0.2, 0.42], under = [1, 0.56, 0.36];
+  const lumps = [], top = [.27, .2, .42], under = [1, .55, .34];
   for (let i = 0, n = lowEnd ? 5 : 9; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + R() * 0.5, e = 0.26 + R() * 0.62, r = 235, w = 30 + R() * 34;
     const cx = Math.cos(a) * Math.cos(e) * r, cy = Math.sin(e) * r, cz = Math.sin(a) * Math.cos(e) * r, tx = -Math.sin(a), tz = Math.cos(a);
     for (let k = 0, m = 3 + Math.floor(R() * 3); k < m; k++) {
-      const geo = new THREE.IcosahedronGeometry(1, 0), o = (k - (m - 1) / 2) * w * 0.42;
+      const geo = new THREE.IcosahedronGeometry(1, lowEnd ? 0 : 1), o = (k - (m - 1) / 2) * w * 0.42;
       geo.scale(w * (0.36 + R() * 0.26), w * (0.09 + R() * 0.07), w * (0.24 + R() * 0.16)); geo.rotateY(-a + Math.PI / 2 + (R() - 0.5) * 0.5);
       geo.translate(cx + tx * o, cy + (R() - 0.5) * w * 0.06, cz + tz * o);
       for (const key of Object.keys(geo.attributes)) if (key !== 'position') geo.deleteAttribute(key);
@@ -898,7 +1168,7 @@ function buildSky(scene, R, { lowEnd }) {
   const clouds = new THREE.Mesh(mergeGeometries(lumps), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); clouds.renderOrder = -1; scene.add(clouds);
 
   return {
-    skyMesh, nightMesh, farMesh, clouds, orbs, sun, sunGlow, at, place, haloGeo,
+    skyMesh, nightMesh, farMesh, clouds, orbs, sun, planet, sunGlow, at, place, haloGeo,
     tick(t, camera) {
       skyMesh.position.copy(camera.position); skyMesh.updateMatrixWorld(); nightMesh.position.copy(camera.position); nightMesh.updateMatrixWorld();
       rays.rotation.z = t * 0.04; clouds.rotation.y = t * 0.003; clouds.updateMatrixWorld();
@@ -947,10 +1217,10 @@ function buildBeyond(tex, lowEnd) {
   return new THREE.Mesh(g, groundMaterial(tex));
 }
 
-// ---- the creek. Faceted water: the surface ripples (flat shading turns that into shifting facets), the current runs
+// ---- the creek. The surface ripples beneath the reflected sky, the current runs
 // south in pale streaks, foam hugs the banks, and seen at a low angle it mirrors the sky. The game still sets
 // material.emissive every frame; here that glow is turned well down so the creek can sit in shade like everything else.
-function buildCreek(scene, { lowEnd }) {
+function buildCreek(scene, { lowEnd, current }) {
   const dz = lowEnd ? 2.5 : 1.25, cols = [-1, -0.6, 0, 0.6, 1], pos = [], col = [], edge = [], idx = [];
   const deep = [0.02, 0.34, 0.46], shallow = [0.1, 0.62, 0.6];
   let rows = 0;
@@ -964,40 +1234,76 @@ function buildCreek(scene, { lowEnd }) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1)); g.setIndex(idx); g.computeVertexNormals();
-  const U = { uTime: { value: 0 }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44 });
+  const wake = new THREE.Vector4(0, 0, 0, 0);
+  const U = { uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nattribute float aEdge;\nvarying float vEdge;\nvarying vec3 vWater;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed.y += min(1.0, aEdge * 2.5) * (sin(position.z * 1.9 - uTime * 2.3) * 0.07 + sin(position.x * 2.6 + position.z * 1.1 + uTime * 1.7) * 0.06);
         vEdge = aEdge; vWater = transformed;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float foam = smoothstep(0.2, 0.1, vEdge + sin(vWater.z * 3.0 + uTime * 1.7) * 0.035);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.97, 0.95), foam * 0.75);
+        // Break up the grid with fine cross-currents. Fade the fine detail
+        // where individual ripples would be smaller than a pixel.
+        float detail = 1. - smoothstep(6., 26., length(vViewPosition));
+        float run = vWater.z * 4.6 - uTime * 2.2;
+        run += 1.24*sin(vWater.x*3.4 + vWater.z*1.7 + uTime*.61);
+        vec2 ripple = sin(vec2(run + vWater.x*7., run*1.72 - vWater.x*5.) + sin(vWater.xz*3.3));
+        // The two front corners of El Toro peel a V of white water back
+        // from the tyres. It vanishes when the cart stops or leaves the creek.
+        float spray = 0.;
+        if (uWake.w > 0.) {
+          vec2 delta = vWater.xz - uWake.xy;
+          vec2 back = vec2(sin(uWake.z), cos(uWake.z));
+          float trail = dot(delta, back) + 1.25;
+          float side = abs(dot(delta, vec2(back.y,-back.x)));
+          float path = side - (.92 + .25*trail) + ripple.x*.065;
+          spray = (1.-smoothstep(.02,.34,abs(path))) * smoothstep(0.,.45,trail)
+                * (1.-smoothstep(1.,5.6,trail)) * uWake.w;
+        }
+        float shore = vEdge + sin(vWater.z * 3. + uTime * 1.7) * .035 + ripple.x*.042*detail;
+        float foam = 1. - smoothstep(.06, .18, shore);
+        foam += (1.-smoothstep(.0,.03,abs(shore-.23))) * detail * (.3 + .24*ripple.y);
+        foam = max(spray, foam);
+        float drift = sin(vWater.x*14. + sin(run*.57) + 2.5*ripple.x);
+        float lace = smoothstep(.72,1.,drift)*smoothstep(.22,.97,ripple.y)*detail;
+        float pool = length(vWater.xz - vec2(0., ${(BOUNDS.z0+1).toFixed(1)}));
+        float froth = sin(pool*11.-uTime*3.8 + 1.5*ripple.x);
+        foam = max(foam, (1.-smoothstep(.45,2.88,pool))*(.73+.26*froth));
+        diffuseColor.rgb *= .91 + .09*ripple.y*detail + lace*.48;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.97,.95), foam * .75);
         #ifdef USE_SHADE
           diffuseColor.rgb *= texture2D(uShade, vec2(vWater.x / 120.0 + 0.5, 0.5 - vWater.z / 196.0)).rgb;
         #endif`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= uGlow;')
       .replace('#include <opaque_fragment>', `vec3 toEye = normalize(vViewPosition);
         #if NUM_DIR_LIGHTS > 0
-          // each facet tips toward or away from the sun as the ripples pass: show that off
+          // Each ripple tilts the normal toward or away from the sun.
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          vec3 wave = mat3(viewMatrix) * vec3(ripple.x, 0., ripple.y);
+          normal = normalize(normal + wave * (.074 + spray*.12) * detail);
           float tip = dot(normal, directionalLights[0].direction) - dot(upV, directionalLights[0].direction);
           outgoingLight *= 1.0 + clamp(tip * 4.0, -0.3, 0.45);
         #endif
         float fres = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 5.0);
-        outgoingLight = mix(outgoingLight, uSky, fres * 0.4);
+        // A cheap reflected sky gradient. No second camera or reflection map.
+        vec3 ray = inverseTransformDirection(reflect(-toEye, normal), viewMatrix);
+        float altitude = smoothstep(.04,.67,ray.y-.18*abs(ray.x));
+        vec3 reflection = mix(uSky, vec3(.035,.23,.42)*uGlow*3., altitude);
+        outgoingLight = mix(outgoingLight, reflection, (.08+fres*.38)*(1.-foam));
+        outgoingLight += uGlow * vec3(.32,.79,.84) * (lace*.18 + spray*.54);
         #if NUM_DIR_LIGHTS > 0
-          outgoingLight += directionalLights[0].color * pow(max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.0), 60.0) * 0.1; // a glint, not more: a facet is a metre across, and at full strength the creek flashed white
+          float shine = max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.);
+          outgoingLight += directionalLights[0].color * pow(shine, 84.) * .19;
         #endif
         diffuseColor.a = mix(diffuseColor.a, 1.0, fres * 0.5);
         #include <opaque_fragment>`);
   };
   const mesh = new THREE.Mesh(g, m); scene.add(mesh);
   return {
-    mesh, sky: U.uSky.value, glow: U.uGlow,
+    mesh, wake, sky: U.uSky.value, glow: U.uGlow,
     tick(t) { U.uTime.value = t % 3600; },
     setShade(tex) { U.uShade.value = tex; m.defines = { USE_SHADE: '' }; m.needsUpdate = true; },
   };
@@ -1008,7 +1314,7 @@ function buildCreek(scene, { lowEnd }) {
 // only faded, so turning night on costs no shader recompiles mid-fight. This also owns the hour's light levels by day.
 function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }) {
   const C3 = (r, g, b) => new THREE.Color().setRGB(r, g, b);
-  const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(0.56, 0.47, 0.86), hemiGround: C3(0.8, 0.45, 0.34), hemiI: 1.8, sun: C3(1, 0.62, 0.3), sunI: 3.15, water: C3(0.9, 0.42, 0.36) };
+  const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(.41, .61, .96), hemiGround: C3(.68, .38, .27), hemiI: 1.68, sun: C3(1, .72, .42), sunI: 3.15, water: C3(0.9, 0.42, 0.36) };
   const NIGHT = { fog: C3(...MIST), near: 10, far: 62, hemiSky: C3(0.07, 0.11, 0.36), hemiGround: C3(0.02, 0.02, 0.05), hemiI: 0.85, sun: C3(0.35, 0.47, 1), sunI: 1.15, water: C3(0.05, 0.09, 0.22) };
   const MOON = MOON_DIR.clone(), flat = Math.hypot(MOON.x, MOON.z);
   const moonAt = (deg) => new THREE.Vector3(MOON.x / flat * Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), MOON.z / flat * Math.cos(deg * Math.PI / 180));
@@ -1060,6 +1366,7 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }
     bounce.color.setRGB(1, 0.5, 0.36); bounce.intensity = 0.8 * (1 - k);
     sunLight.position.copy(dir.copy(SUN_DIR).lerp(MOON_DIR, k).normalize()).multiplyScalar(140); shade.refit();
     sky.skyMesh.material.color.setRGB(lerp(1, 0.12, k), lerp(1, 0.14, k), lerp(1, 0.3, k)); sky.skyMesh.visible = k < 0.999;
+    sky.planet.material.uniforms.dusk.value = k;
     sky.nightMesh.material.opacity = k; sky.nightMesh.visible = k > 0.001;
     sky.farMesh.material.color.setRGB(lerp(1, 0.01, k), lerp(1, 0.035, k), lerp(1, 0.22, k)); // blue silhouettes
     sky.clouds.material.color.setRGB(lerp(1, 0.05, k), lerp(1, 0.08, k), lerp(1, 0.2, k));
