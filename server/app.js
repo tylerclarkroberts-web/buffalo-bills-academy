@@ -230,7 +230,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   bichos.onChange = (t, actorId) => { slack.bichosChanged(t, actorId); alerts.observe('bichos', t, actorId); };
   party.onChange = (t, actorId) => alerts.observe('party', t, actorId); // email/push only: Hoedown never posts to Slack
   // Lobby "Whose turn" panel + send-your-bug Slack nudges (same Slack switch and opt-out as turn alerts).
-  const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}), coloniaTables: () => Object.values(colonia.doc?.tables || {}) });
+  const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}), coloniaTables: () => Object.values(colonia.doc?.tables || {}), partyTables: () => Object.values(party.doc?.tables || {}), partyOk });
   service.turnNudges = turnNudges;
   const wanted = new WantedShame({ service, slack, env });
   slack.wanted = wanted;

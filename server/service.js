@@ -227,12 +227,13 @@ export class PokerService {
           code: t.code, name: tourneyInfo(t)?.name || t.name, status: t.status, visibility: t.visibility === 'public' ? 'public' : 'private', players: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
           seated: seat >= 0, myTurn: holdemMyTurn(t, player.id, seat), deadline: t.hand && t.hand.toAct === seat && seat >= 0 ? t.hand.deadline : null,
           turn: G.turnSummary(t, player.id),
+          rebuy: seat >= 0 && t.seats[seat].stack === 0 && G.canRebuyNow(t, seat) ? t.settings.buyIn : null, // busted here, Rebuy works
           handNumber: t.handNumber, isHost: t.hostId === player.id, createdAt: t.createdAt, bots: !!t.bots,
           ready: t.seats.filter((_, i) => G.eligibleForHand(t, i)).length, // players who could be dealt in (2+ to start)
           afkMoved: seat < 0 && t.status !== 'closed' ? t.afkMoved?.[player.id] || null : null, // moved out after missed turns
         };
       })
-      .sort((a, b) => (b.myTurn - a.myTurn) || (a.status === 'closed') - (b.status === 'closed') || b.createdAt - a.createdAt);
+      .sort((a, b) => (b.myTurn - a.myTurn) || (!!b.rebuy - !!a.rebuy) || (a.status === 'closed') - (b.status === 'closed') || b.createdAt - a.createdAt);
   }
 
   publicTables(player) {

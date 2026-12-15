@@ -366,7 +366,7 @@ test('haptic tick: quiet where the browser has no vibration', () => {
 });
 
 test('the pad stays simple: FIRE and three buttons, a scope only on a scoped gun, ACCIÓN only at a prompt', () => {
-  assert.deepEqual(PAD_BUTTONS, ['fire', 'jump', 'swap', 'grenade', 'ads', 'act']);
+  assert.deepEqual(PAD_BUTTONS, ['fire', 'jump', 'swap', 'grenade', 'ads', 'equip', 'act']);
   const room = fs.readFileSync(new URL('../client/src/mines/elhalo/ElHaloRoom.jsx', import.meta.url), 'utf8');
   const drawn = [...room.matchAll(/data-pad-btn="([a-z]+)"/g)].map((m) => m[1]).sort();
   assert.deepEqual(drawn, [...PAD_BUTTONS].sort(), 'every button drawn has a place, and nothing else is drawn');

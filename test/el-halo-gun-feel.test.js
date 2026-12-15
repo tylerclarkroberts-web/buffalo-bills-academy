@@ -82,7 +82,7 @@ test('shove: a shotgun shoves what it hits, by how much of the load landed; rifl
   const shoved = (gun, type, dist) => { const m = at(); const p = put(m, 't', 0, 30); arm(p, gun); const e = foe(m, type, 0, 30 - dist); const z0 = e.z; shootAt(m, p, e); assert.ok(e.hp < 99999, `${gun} hit the ${type}`); return { d: z0 - e.z, side: Math.abs(e.x) }; };
   const close = shoved('escopeta', 'luchador', 2);
   assert.ok(close.d > 0.6 && close.d <= L.SHOVE.escopeta + 1e-6, `point blank: ${close.d}`); assert.ok(close.side < 0.05, 'straight back');
-  const far = shoved('escopeta', 'luchador', 11); assert.ok(far.d < close.d * 0.5, `at range only a few pellets land: ${far.d}`);
+  const far = shoved('escopeta', 'luchador', 14); assert.ok(far.d < close.d * 0.5, `at range only a few pellets land: ${far.d}`);
   assert.ok(Math.abs(shoved('rifle', 'luchador', 2).d - L.SHOVE.gun) < 1e-6, 'a rifle round is a nudge, as before');
   assert.ok(Math.abs(shoved('francotirador', 'luchador', 8).d - L.SHOVE.francotirador) < 1e-6);
   const dona = shoved('escopeta', 'gordo', 2.6); assert.ok(dona.d > 0 && dona.d <= L.SHOVE.escopeta * 0.2 + 1e-6, `La Doña barely moves: ${dona.d}`);

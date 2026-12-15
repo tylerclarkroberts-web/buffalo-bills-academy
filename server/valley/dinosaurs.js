@@ -1,6 +1,6 @@
-import { blocked, clearLine, distance, height, inCamp, region, remoteness, surface, waterDepth } from './land.js';
+import { blocked, clearLine, distance, inCamp, region, remoteness, surface, waterDepth } from './land.js';
 import { lavaDistance } from './lava.js';
-import { dinosaurs, isPredator, lampReaches, nearbyHide, predator, crossings } from './dinosaurField.js';
+import { dinosaurs, isPredator, lampReaches, nearbyHide, predator, crossings, sightLine } from './dinosaurField.js';
 import { dinosaurTrails, riverTrails } from './dinosaurTrails.js';
 
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
@@ -47,18 +47,6 @@ const towards = (point, yaw, length) => ({ x: point.x + sin(yaw) * length, z: po
 export function sees(a, p, sea) {
   if (hidden(p) || (p.swimming && a.species !== spino) || p.dive > 0.85) return false;
   return sightLine(a, p, sea);
-}
-function sightLine(a, p, sea) {
-  const amphibious = a.species === spino;
-  if (!clearLine(a, p, sea, amphibious)) return false;
-  const eye = surface(a.x, a.z, sea) + (a.species === raptor ? 1.56 : a.swimming ? 1.2 : 3.8),
-    body = surface(p.x, p.z, sea) + (p.swimming ? 0.4 : p.sneaking ? 0.82 : 1.5);
-  const n = Math.ceil(distance(a, p) / 1.5);
-  for (let i = 1; i < n; i++) {
-    const f = i / n;
-    if (height(a.x + (p.x - a.x) * f, a.z + (p.z - a.z) * f) > eye + (body - eye) * f) return false;
-  }
-  return true;
 }
 
 function turnTo(a, bearing, dt) {

@@ -206,7 +206,7 @@ test('private time slips need their real host, have a cooldown and yield to comb
   event.step(p, 350, { sea: 0 }, [], [], () => 0);
   assert.equal(event.view(p, 350), undefined, 'an interruption cannot reroll a slip');
 });
-test('an empty patch stays quiet, a moving animal makes a directional sound, low health gives two pulses', () => {
+test('field ambience leaves branch sounds to real footfalls and low health gives two pulses', () => {
   const notes = [],
     sounds = fieldSounds(
       (...s) => notes.push(s),
@@ -217,11 +217,9 @@ test('an empty patch stays quiet, a moving animal makes a directional sound, low
   const frame = { wilds: [], dinosaurs: [] };
   sounds.ambient(frame, p, 1, {}, false);
   assert.equal(notes.length, 0);
-  const d = { x: p.x + 4, z: p.z, fade: 1, id: 'pack' };
-  sounds.ambient({ ...frame, dinosaurs: [d] }, p, 2, { animals: [{ ...d, x: d.x - 0.2 }] }, false);
-  assert.equal(notes.length, 1);
-  assert.ok(notes[0][5] > 0);
-  notes.length = 0;
+  const d = { x: p.x + 4, z: p.z, fade: 1, id: 'pack', species: 'velociraptor' };
+  sounds.ambient({ ...frame, dinosaurs: [d] }, p, 2, { animals: [{ ...d, x: d.x - 0.5 }] }, false);
+  assert.equal(notes.length, 0, 'no independent swish or impact between steps');
   sounds.effects(frame, p, 3, {});
   assert.equal(notes.length, 2);
   sounds.effects(frame, p, 3.1, {});

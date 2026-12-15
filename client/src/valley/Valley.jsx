@@ -829,7 +829,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           }
           if (state.current?.home.acid && !next.home.acid && next.home.lastShipment) audio.cue('shipment');
           i.inspectorVisit = approach(i.inspectorVisit, next, p, i.film || i.panel);
-          if (i.film?.shot !== 'tunnel') audio.update(next, p, waterDepth, i.inspectorVisit);
+          const hideVisitors = !!(i.film || i.discovery || i.preview || next.lesson);
+          if (i.film?.shot !== 'tunnel')
+            audio.update(next, { ...p, yaw: i.yaw }, waterDepth, i.inspectorVisit, hideVisitors);
           previous = true;
           state.current = next;
           set(next);

@@ -548,6 +548,7 @@ export class Party {
     const avatarOf = (s) => { if (s.bot) return s.avatar; try { return this.avatars?.info?.(this.store.players[s.id]) || null; } catch { return null; } };
     const seats = t.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot, left: !!s.left, away: !!s.away, online: !!s.bot || now - (s.seen || 0) < ONLINE_MS, avatar: avatarOf(s), bug: s.bug || this.strayBug(s.id) }));
     const out = { code: t.code, name: t.name, status: t.status, hostId: t.hostId, isHost: t.hostId === pid, me, settings: t.settings, seats, now, deadline: t.deadline, turnAt: t.turnAt, board: BOARD.id,
+      boss: this.bossLook(),
       pot: this.money.balance(t, 'pot'), bankroll: this.store.players[pid]?.bankroll ?? null, betSizes: BET_SIZES, shares: SHARES[Math.min(4, Math.max(1, seats.filter((s) => !s.bot && !s.left).length))] };
     if (g) {
       const mg = g.mg ? { n: g.mg.n, id: g.mg.id, mode: g.mg.mode, teams: g.mg.teams, played: Object.keys(g.mg.scores).map(Number), started: Object.keys(t.plays?.[g.mg.n] || {}).map(Number), bday: g.mg.bday, breiden: g.mg.breiden, connor: g.mg.connor, bossCpu: g.mg.bossCpu, vroles: g.mg.vroles, noBets: !!MG[g.mg.id].noBets } : null;

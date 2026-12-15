@@ -1,4 +1,4 @@
-import { blocked, clearLine, distance, pond } from './land.js';
+import { blocked, clearLine, distance, height, pond, surface } from './land.js';
 import { lavaDistance } from './lava.js';
 import { dinosaurTrails } from './dinosaurTrails.js';
 
@@ -44,6 +44,21 @@ export const lampReaches = (p, a) =>
   p.lamp && distance(p, a) <= 35 && Math.cos(p.yaw - Math.atan2(a.x - p.x, p.z - a.z)) >= Math.cos(Math.PI / 6);
 export const predator = 'tyrannosaurus';
 export const isPredator = (species) => !!dinosaurs[species]?.predator;
+
+// Shared by observation, pursuit and footfalls. Facing is deliberately
+// separate so a miner can turn towards a sound and see its source.
+export function sightLine(a, p, sea) {
+  const amphibious = a.species === 'spinosaurus';
+  if (!clearLine(a, p, sea, amphibious)) return false;
+  const eye = surface(a.x, a.z, sea) + (a.species === 'velociraptor' ? 1.56 : a.swimming ? 1.2 : 3.8),
+    body = surface(p.x, p.z, sea) + (p.swimming ? 0.4 : p.sneaking ? 0.82 : 1.5);
+  const n = Math.ceil(distance(a, p) / 1.5);
+  for (let i = 1; i < n; i++) {
+    const f = i / n;
+    if (height(a.x + (p.x - a.x) * f, a.z + (p.z - a.z) * f) > eye + (body - eye) * f) return false;
+  }
+  return true;
+}
 
 // Only one pack member can commit to a pounce at a time. The HUD, Look
 // button and sound mix should all track that particular animal.

@@ -10,6 +10,7 @@ import { isHeesheeHeld } from './barn.js';
 import { tableHasBots, isBotPlayerId, scumTurns } from './slack.js';
 import { bichosTurns } from './bichos/index.js';
 import { coloniaTurns, coloniaHasFriends } from './colonia/index.js';
+import { partyTurns } from './party/index.js';
 
 export const NUDGE_COOLDOWN_MS = 3600e3;   // the same target at the same table: at most one an hour, even across turns
 export const NUDGE_SENDER_MAX = 10;        // and nobody sends more than this many in an hour
@@ -50,7 +51,7 @@ const listOf = (names) => (names.length <= 2 ? names.join(' and ') : names.lengt
  */
 export function pokeMessage({ from, bug, table, url, game = 'holdem', tables, count, heldMs = null }) {
   const list = (tables && tables.length ? tables : [{ name: table, url, game }]).filter((t) => t && t.url);
-  const label = (t, md) => `${t.game === 'scum' ? 'SCUM ' : t.game === 'bichos' ? 'Bichos ' : t.game === 'colonia' ? 'Colonia ' : ''}${md ? `*${esc(t.name)}*` : t.name}`;
+  const label = (t, md) => `${t.game === 'scum' ? 'SCUM ' : t.game === 'bichos' ? 'Bichos ' : t.game === 'colonia' ? 'Colonia ' : t.game === 'party' ? 'GFR Party ' : ''}${md ? `*${esc(t.name)}*` : t.name}`;
   const where = listOf(list.map((t) => label(t, true))), plainWhere = listOf(list.map((t) => label(t, false)));
   const who = bug && bug.species && bug.species !== bug.name ? `${bug.name} the ${bug.species}` : bug?.name;
   let head, plain, tail = '';
@@ -82,8 +83,9 @@ export function pokeMessage({ from, bug, table, url, game = 'holdem', tables, co
 }
 
 export class TurnNudges {
-  constructor({ service, slack, barn, scumTables = () => [], bichosTables = () => [], coloniaTables = () => [], avatars = null, publicUrl }) {
+  constructor({ service, slack, barn, scumTables = () => [], bichosTables = () => [], coloniaTables = () => [], partyTables = () => [], partyOk = null, avatars = null, publicUrl }) {
     this.service = service; this.slack = slack; this.barn = barn; this.scumTables = scumTables; this.bichosTables = bichosTables; this.coloniaTables = coloniaTables; this.avatars = avatars;
+    this.partyTables = partyTables; this.partyOk = partyOk;
     this.publicUrl = String(publicUrl || slack?.publicUrl || 'https://buffalobillsacademy.com').replace(/\/+$/, '');
     this.doc = service.store.loadDoc('turn-nudges', { pokes: {} });
     this.doc.pokes ||= {};
@@ -126,6 +128,15 @@ export class TurnNudges {
       if (!f) continue;
       out.push({ game: 'colonia', code: t.code, name: t.name, path: `/colonia/${t.code}`, actorId: f.playerId, actorName: t.seats[f.seat]?.name || 'Someone',
         since: f.turnStart ?? null, deadline: f.deadline ?? null, key: f.key, bots: !coloniaHasFriends(t) });
+    }
+    // GFR Party: the same rows as the other games, for anyone the party gate lets in. A table with CPUs never nudges.
+    for (const t of (this.partyOk && !this.partyOk.can(viewer)) ? [] : (this.partyTables() || [])) {
+      if (t.status !== 'playing' || !(t.seats || []).some((s) => s && !s.bot && !s.left && s.id === viewer.id)) continue;
+      const waiting = partyTurns(t, now);
+      if (!waiting.length) continue;
+      const f = waiting.find((x) => x.playerId === viewer.id) || waiting[0];
+      out.push({ game: 'party', code: t.code, name: t.name, path: '/party/' + t.code, actorId: f.playerId, actorName: t.seats[f.seat]?.name || 'Someone',
+        since: f.turnStart ?? null, deadline: f.deadline ?? null, key: f.key, bots: t.seats.some((s) => s?.bot) });
     }
     return out.sort((a, b) => (b.actorId === viewer.id) - (a.actorId === viewer.id) || (a.since ?? Infinity) - (b.since ?? Infinity));
   }

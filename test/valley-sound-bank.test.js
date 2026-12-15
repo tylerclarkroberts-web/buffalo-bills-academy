@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { soundBank, cuts, sessionBank, sessionCuts, fieldBank, fieldCuts } from '../client/src/valley/soundBank.js';
 import { lyriaBank, LYRIA_TRACKS } from '../client/src/valley/lyriaBank.js';
-import { sfxBank, VALLEY_SFX } from '../client/src/valley/sfxBank.js';
+import { sfxBank, VALLEY_SFX, VALLEY_CC0_SFX } from '../client/src/valley/sfxBank.js';
 import { soundscape } from '../client/src/valley/audio.js';
 import { underscore } from '../client/src/valley/score.js';
-import { fieldSounds, forestSound } from '../client/src/valley/fieldSounds.js';
+import { biomeAmbience, fieldSounds, forestSound } from '../client/src/valley/fieldSounds.js';
 import { dinosaurSound } from '../client/src/valley/dinosaurAudio.js';
+import { conditions } from '../server/valley/catalog.js';
 
 // Record each connection and start, without relying on a browser or a speaker.
 function recorder() {
@@ -116,11 +117,32 @@ test('a filtered call and an overlapping score cue keep independent gains, pan, 
     music = b.source.next;
   assert.deepEqual([call.gain.value, call.pan, call.channel], [0.35, 0.7, 'ambient']);
   assert.deepEqual([music.gain.value, music.pan, music.channel], [0.09, -0.6, 'music']);
-  let end = 0;
-  for (const [start, length] of Object.values(cuts)) {
-    assert.ok(start >= end && length > 0, 'cue overlaps the previous recording');
-    end = start + length + 0.124;
-  }
+    let end = 0;
+    for (const [start, length] of Object.values(cuts)) {
+      assert.ok(start >= end && length > 0, 'cue overlaps the previous recording');
+      end = start + length + 0.124;
+    }
+});
+
+test('footfalls fade to silence before the long crash, without trimming the same cut for a bite', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('sample'));
+  const { ctx, bank, play, voices } = recorder();
+  const envelope = [];
+  const gain = ctx.createGain;
+  ctx.createGain = () => ({
+    ...gain(),
+    gain: {
+      setValueAtTime: (...args) => envelope.push(args),
+      linearRampToValueAtTime: (...args) => envelope.push(args),
+      exponentialRampToValueAtTime: (...args) => envelope.push(args),
+    },
+  });
+  await bank.load(ctx);
+  play('ambient')('step2', 2, 0.25, -0.3, 0.75, 920, { offset: 0.5, decay: 0.5 });
+  play('effects')('step2', 3, 0.25, 0.3, 1.74);
+  assert.deepEqual(voices[0].args, [2, cuts.step2[0] + 0.5, 0.375]);
+  assert.deepEqual(envelope, [[0, 2], [0.25, 2.025], [0.0025, 2.475], [0, 2.5]]);
+  assert.deepEqual(voices[1].args, [3, ...cuts.step2]);
 });
 
 test('the score keeps rests and alternating accents, with a synthesized beat when samples are unavailable', (t) => {
@@ -502,6 +524,25 @@ test('sfxBank trims encoder silence via onset, rejects HTML/404s, remains retrya
   assert.equal(voices[0].source.playbackRate.value, 0.95);
   assert.equal(voices[0].source.next.frequency.value, 1600);
   assert.deepEqual([voices[0].source.next.next.gain.value, voices[0].source.next.next.pan], [0.36, -0.2]);
+
+  // Ambient beds keep onset = 0 so their 2s equal-power fade-in is preserved, and expose duration().
+  const bedSamples = new Float32Array(44100 * 14);
+  bedSamples.fill(0.5, 44100);
+  const bedCtx = {
+    ...ctx,
+    decodeAudioData: async () => ({
+      sampleRate: 44100,
+      duration: 14,
+      getChannelData: () => bedSamples,
+    }),
+  };
+  t.mock.method(globalThis, 'fetch', async () => new Response('bed-bytes', { status: 200 }));
+  const bedBank = sfxBank('/valley/sfx/', { ambJungle: VALLEY_CC0_SFX.ambJungle });
+  assert.equal(await bedBank.load(bedCtx), true);
+  assert.equal(bedBank.duration('ambJungle'), 14);
+  voices.length = 0;
+  assert.equal(bedBank.play(bedCtx, 'ambient', route, 'ambJungle', 6, 0.16), true);
+  assert.deepEqual(voices[0].args, [6, 0]);
 });
 
 test('fieldSounds routes bug classes, non-spider pounces, and dino breaths/meals while keeping fallbacks', () => {
@@ -556,7 +597,7 @@ test('fieldSounds routes bug classes, non-spider pounces, and dino breaths/meals
   assert.equal(noises.length, 2);
 });
 
-test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivore dino calls', async (t) => {
+function mixerContext(t) {
   const prevDocument = globalThis.document;
   globalThis.document = { hidden: false };
   t.after(() => {
@@ -565,6 +606,8 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
   });
 
   const started = [];
+  const oscStarts = [];
+  const noiseStarts = [];
   const makeGain = () => ({
     gain: {
       value: 1,
@@ -592,12 +635,12 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
       type: '',
       connect(n) { return n; },
     }),
-    createStereoPanner: () => ({ pan: {}, connect(n) { return n; } }),
+    createStereoPanner: () => ({ pan: { value: 0, setTargetAtTime() {} }, connect(n) { return n; } }),
     createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
     createOscillator: () => ({
       type: 'sine',
       frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-      start() {},
+      start: (at) => oscStarts.push(at),
       stop() {},
       connect(n) { return n; },
     }),
@@ -605,6 +648,7 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
       playbackRate: {},
       start(...args) {
         started.push(args);
+        if (args.length <= 2 && !this.buffer?.duration) noiseStarts.push(args);
       },
       stop() {},
       connect(n) { return n; },
@@ -616,8 +660,126 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
     return new Response(null, { status: 404 });
   });
 
-  // Fallback path: sfx unavailable, parasaurolophus crest falls back to bank's bellow cut.
   const noLyria = { load: async () => false, has: () => false, play: () => null };
+  return { ctx, started, oscStarts, noiseStarts, noLyria };
+}
+
+test('the camp mixer plays a short contact only while the walker can be seen', async (t) => {
+  const { ctx, started, noLyria } = mixerContext(t);
+  const mix = soundscape(noLyria);
+  await mix.enable(ctx);
+  const frame = (time, x, hidden) => {
+    ctx.currentTime = time;
+    const d = { id: 'giant', species: 'brontosaurus', x, z: 0, speed: 1.42, fade: 1 };
+    mix.update(
+      { time, weather: 'clear', safe: true, dinosaurs: [d], wilds: [], haul: [], items: {} },
+      { x: 66, z: 0, yaw: 0, hp: 100, partner: { hp: 50 } },
+      undefined,
+      undefined,
+      hidden
+    );
+  };
+  const steps = () => started.filter((args) => args.length === 3 && args[1] < cuts.roar[0]);
+  for (let i = 0; i < 60; i++) frame(10 + i / 10, 75 + i * 0.142, i < 30);
+  assert.equal(steps().length, 1);
+  const [[at, offset, length]] = steps();
+  assert.ok(at > 15 && offset > 0.4 && length < 0.45);
+});
+
+test('camp weather follows fresh flashes, varies cracks vs distant rolls without synth overlays, and keeps volcano rumbles at the vents', async (t) => {
+  const { ctx, noiseStarts, noLyria } = mixerContext(t);
+  const clips = [];
+  const mix = soundscape(noLyria, {
+    load: async () => true,
+    has: () => false,
+    play(_ctx, _channel, _route, name, at, gain, pan, rate, cutoff) {
+      clips.push({ name, at, gain, pan, rate, cutoff });
+      return true;
+    },
+  });
+  await mix.enable(ctx);
+  const frame = (time, camp = true) => {
+    ctx.currentTime = time;
+    mix.update(
+      { time, ...conditions(time), safe: camp, dinosaurs: [], wilds: [], haul: [], items: {} },
+      { x: camp ? 0 : 575, z: camp ? 8 : -568, yaw: 0, hp: 100, partner: { hp: 50 } }
+    );
+  };
+  frame(1206);
+  frame(1215);
+  assert.equal(clips.length, 0);
+  for (const strike of [1232, 1241, 1250, 1267]) {
+    frame(strike - 0.1);
+    const beforeStrikeNoise = noiseStarts.length;
+    frame(strike);
+    assert.equal(noiseStarts.length, beforeStrikeNoise, 'no synthetic noise layered over thunder clip at ' + strike);
+    frame(strike + 0.1);
+  }
+  const thunderClips = clips.filter((c) => c.name.startsWith('thunder'));
+  assert.equal(thunderClips.length, 4, 'every fresh flash triggers a close crack or distant roll');
+  assert.ok(thunderClips.some((c) => c.name.startsWith('thunderRoll')), 'includes distant rolling thunder');
+  for (let i = 0; i < 600; i++) frame(1840 + i / 10);
+  assert.equal(clips.filter((c) => c.name.startsWith('volcanoRumble')).length, 0, 'no volcanic rumbles at camp');
+  for (let i = 0; i < 600; i++) frame(1900 + i / 10, false);
+  const rumbles = clips.filter((c) => c.name.startsWith('volcanoRumble'));
+  assert.ok(rumbles.length >= 3);
+  assert.ok(new Set(rumbles.map((r) => r.name)).size >= 2, 'rotates multiple volcano rumble recordings');
+  for (let i = 1; i < rumbles.length; i++) assert.ok(rumbles[i].at - rumbles[i - 1].at > 5);
+});
+
+test('biomeAmbience switches beds by region, hushing jungle and marsh during stalking while keeping wind and river', () => {
+  const gains = new Map();
+  const plays = [];
+  const makeGain = () => {
+    const g = {
+      value: 0,
+      setTargetAtTime(v) {
+        this.value = v;
+      },
+    };
+    return { gain: g, connect(n) { return n; } };
+  };
+  const ac = {
+    currentTime: 10,
+    createGain() {
+      const node = makeGain();
+      return node;
+    },
+    createStereoPanner: () => ({ pan: { value: 0, setTargetAtTime(v) { this.value = v; } }, connect(n) { return n; } }),
+  };
+  const sfx = {
+    has: () => true,
+    duration: () => 14,
+    play(_ac, dest, _route, name, at) {
+      plays.push({ name, at, dest });
+      gains.set(name, dest.gain.value);
+      return true;
+    },
+  };
+  const biomes = biomeAmbience(sfx);
+  // Amberwood (jungle) by day
+  let status = biomes.update(ac, {}, { weather: 'clear', night: false, safe: false, sea: 0 }, { x: 180, z: 180, yaw: 0, depth: 0, dive: 0 }, () => 0, false, false);
+  assert.ok(plays.some((p) => p.name === 'ambJungle') && gains.get('ambJungle') > 0.1);
+  assert.equal(status.hasWind, false);
+  // Stalking quiet silences jungle bed
+  biomes.update(ac, {}, { weather: 'clear', night: false, safe: false, sea: 0 }, { x: 180, z: 180, yaw: 0, depth: 0, dive: 0 }, () => 0, false, true);
+  assert.equal(plays.find((p) => p.name === 'ambJungle').dest.gain.value, 0);
+  // Cinder Ridge storm activates wind bed; Dead Sea activates coast bed; Boot Marsh activates marsh; river proximity activates river
+  ac.currentTime = 25;
+  status = biomes.update(ac, {}, { weather: 'storm', night: false, safe: false, sea: 0 }, { x: 520, z: -520, yaw: 0, depth: 0, dive: 0 }, () => 0, false, true);
+  assert.equal(status.hasWind, true);
+  assert.ok(plays.some((p) => p.name === 'ambWind'));
+  status = biomes.update(ac, {}, { weather: 'clear', night: false, safe: false, sea: 0 }, { x: -180, z: -180, yaw: 0, depth: 0, dive: 0 }, () => 0, false, false);
+  assert.equal(status.hasCoast, true);
+  assert.ok(plays.some((p) => p.name === 'ambCoast'));
+  status = biomes.update(ac, {}, { weather: 'clear', night: false, safe: false, sea: 0 }, { x: -120, z: 120, yaw: 0, depth: 0, dive: 0 }, () => 0.4, false, false);
+  assert.equal(status.hasRiver, true);
+  assert.ok(plays.some((p) => p.name === 'ambMarsh'));
+  assert.ok(plays.some((p) => p.name === 'ambRiver'));
+});
+
+test('soundscape routes VALLEY_SFX clips, CC0 foley without synth noise overlays, and falls back to bank cuts for herbivore dino calls', async (t) => {
+  const { ctx, started, oscStarts, noLyria } = mixerContext(t);
   const noSfx = { load: async () => false, has: () => false, play: () => false };
   const fallbackMix = soundscape(noLyria, noSfx);
   await fallbackMix.enable(ctx);
@@ -660,9 +822,19 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
   assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 4);
   sfxMix.cue('gate');
   sfxMix.cue('punch');
+  sfxMix.cue('dodge');
+  sfxMix.cue('drip');
+  sfxMix.cue('landing');
+  sfxMix.cue('step');
+  sfxMix.cue('wade');
+  sfxMix.cue('shipment');
+  const oscBeforePlay = oscStarts.length;
+  sfxMix.cue('gate');
+  sfxMix.cue('dodge');
+  assert.equal(oscStarts.length, oscBeforePlay, 'no synth oscillators fired over loaded CC0 gate/dodge clips');
   sfxMix.update(
     { time: 1, wilds: [], weather: 'clear', night: false, safe: false, haul: [], items: {}, dinosaurs: [] },
-    { id: 'me', x: 0, z: 0, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
+    { id: 'me', x: 180, z: 180, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
   );
   sfxMix.update(
     {
@@ -686,9 +858,15 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
   sfxMix.update(state, miner, null, { done: true });
   sfxMix.disable();
   sfxMix.sceneCue('wheels');
-  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 4);
+  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 5);
   assert.ok(sfxCalls.includes('mineGate'));
   assert.ok(sfxCalls.includes('punchClock'));
   assert.ok(sfxCalls.includes('faunBleat'));
   assert.ok(sfxCalls.includes('crest'));
+  assert.ok(sfxCalls.includes('clothDash0') || sfxCalls.includes('clothDash1'));
+  assert.ok(sfxCalls.includes('waterDrip0') || sfxCalls.includes('waterDrip1'));
+  assert.ok(sfxCalls.includes('bootStep0') || sfxCalls.includes('bootStep1'));
+  assert.ok(sfxCalls.includes('wadeStep0') || sfxCalls.includes('wadeStep1'));
+  assert.ok(sfxCalls.includes('cardStamp'));
+  assert.ok(sfxCalls.includes('ambJungle'));
 });

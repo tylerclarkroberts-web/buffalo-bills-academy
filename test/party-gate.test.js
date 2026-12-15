@@ -34,12 +34,12 @@ async function boot(t, allow) {
 const PAGES = ['/party', '/party/', '/party/how', '/party/practice', '/party/practice/lasso']; // an invite link (/party/CODE) is open: see party-invite-access.test.js
 const API = [['GET', '/api/party'], ['POST', '/api/party/tables'], ['GET', '/api/party/other'], ['POST', '/api/party/tables/ABCDE/join/extra']]; // table routes are an invite's business: see party-invite-access.test.js
 
-test('the gate: default is Tyler only; PARTY_ALLOWLIST overrides with ids, * or nobody', () => {
+test('the gate: default is every signed-in player; PARTY_ALLOWLIST overrides with ids, * or nobody', () => {
   assert.deepEqual(PARTY_TESTERS, ['e46409fa-9698-4546-a5e9-987eb90defcf']);
   const def = partyGate({});
   assert.equal(def.can('e46409fa-9698-4546-a5e9-987eb90defcf'), true);
   assert.equal(def.can({ id: 'e46409fa-9698-4546-a5e9-987eb90defcf' }), true);
-  assert.equal(def.can('someone-else'), false);
+  assert.equal(def.can('someone-else'), true);
   assert.equal(def.can(null), false);
   assert.equal(def.can(undefined), false);
   const two = partyGate({ PARTY_ALLOWLIST: ' a , b ' });

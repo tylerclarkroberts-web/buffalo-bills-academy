@@ -346,7 +346,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           <div className="elh-top">
             <div className="elh-score"><b data-h="score" data-test="elhalo-pts">0</b><small data-en="WAVE">{english ? 'WAVE' : 'OLEADA'} <span data-h="wave">1</span></small><small className="elh-left" data-h="left" /></div>
             <div className="elh-bars" data-h="bars" data-test="elhalo-shield">
-              <div className="elh-shield"><i data-h="shield" /></div>
+              <div className="elh-shield"><i data-h="shield" /><i className="os" data-h="overshield" /></div>
               <div className="elh-health"><i data-h="health" /></div>
               <small className="elh-shield-warn" data-h="shieldwarn" data-en="SHIELDS DOWN!">{english ? 'SHIELDS DOWN!' : '¡SIN ESCUDO!'}</small>
               <small className="elh-count" data-h="count" />
@@ -398,6 +398,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <button type="button" data-pad-btn="swap" data-test="pad-swap" aria-label="Swap guns"><PadIcon name="swap" /></button>
             <button type="button" data-pad-btn="grenade" className="nade" data-test="pad-grenade" aria-label="Throw a grenade" data-en="✶ PIÑATA / ◆ STICKY"><span className="frag">✶</span><span className="stk">◆</span><b /></button>
             <button type="button" data-pad-btn="ads" className="ads" data-h="zoombtn" data-test="pad-ads" aria-label="Scope"><PadIcon name="ads" /></button>
+            <button type="button" data-pad-btn="equip" className="equip" data-h="equipbtn" data-test="pad-equip" aria-label="Use equipment"><span>⬡</span></button>
           </div>
         )}
         {padLive && help && <PadHelp onClose={help === 'open' ? () => setHelp(null) : null} english={english} />}
