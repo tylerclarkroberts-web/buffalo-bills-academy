@@ -15,6 +15,7 @@ import { ROSTER, levelFor } from './engine/creatures.js';
 import { combatStats } from './engine/bug-combat.js';
 import { cents } from './accounts.js';
 import { typeOf, rarityOf, weakTo } from './engine/bug-types.js';
+import { daySeed } from './engine/daily-maze.js';
 import { isShinySeed } from './engine/shiny.js';
 import { isSteeze } from './engine/steeze.js';
 
@@ -247,7 +248,7 @@ export const AREAS = [{
       next: 'He started it. No, you started it.', sub: 'Go on, Honk Twice.',
       won: 'Fine. We\'ll watch the movie. Happy?', lost: 'Roll the window back up.' },
     { id: 'wild7', kind: 'wild', who: 'Something in the Speaker Post', bugs: [{ species: 'macrodontia', name: 'Sabertooth Longhorn', level: 15 }],
-      intro: ['Post 31 has not worked since 1987. Something is chewing inside it.', 'It is rare. Knock it out and you get five throws of a jar.'] },
+      intro: ['Post 31 has not worked since 1987. Something is chewing inside it.', 'Knock it out and you get five throws of a jar.'] },
     { id: 'center7', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['I set up in the snack bar. Please do not eat the bandages ♡'] },
     { id: 'ray', kind: 'leader', who: 'Reel Ray', title: 'Ribbon 7', rule: 'rewind', tell: 'Ray\'s hand is on the rewind.',
       bugs: [{ species: 'phanaeus', name: 'Coming Attraction', level: 15 }, { species: 'photuris', name: 'Feature Presentation', level: 15 }, { species: 'trachelophorus', name: 'The Late Show', level: 16 }],
@@ -271,7 +272,7 @@ export const AREAS = [{
       next: 'That one was a free sample.', sub: 'Exposure, you\'re up.',
       won: 'Can you tell him I did well? He asks.', lost: 'Code OFFTRACK. At checkout. There\'s no checkout.' },
     { id: 'wild8', kind: 'wild', who: 'A Light on the Tracks', bugs: [{ species: 'phrixothrix', name: 'Railroad Worm', level: 16 }],
-      intro: ['There is a train coming down the spur. It is an inch and a half long.', 'It is rare. Knock it out and you get five throws of a jar.'] },
+      intro: ['There is a train coming down the spur. It is an inch and a half long.', 'Knock it out and you get five throws of a jar.'] },
     { id: 'center8', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['He asked me to say this Bug Center is sponsored. It is not ♡'] },
     { id: 'jack', kind: 'leader', who: 'Off Track Jack', friend: true, title: 'Ribbon 8', rule: 'retake', tell: 'Jack checks the footage.',
       bugs: [{ species: 'heteropteryx', name: 'Run Over (Steeze\'s)', level: 16 }, { species: 'bertholdia', name: 'The Best Bug', level: 17 }, { species: 'lethocerus', name: 'The Brand', level: 18 }],
@@ -315,6 +316,17 @@ export const AREAS = [{
   ],
 }];
 const STOPS = new Map(AREAS.flatMap((area) => area.stops.map((stop, i) => [stop.id, { area, stop, i }])));
+export const RARE_WILD_IDS = ['wild1', 'wild2', 'wild3', 'wild4', 'wild5', 'wild6'];
+export const ALT_WILDS = {
+  wild1: { bugs: [{ species: 'pachyrhynchus', name: 'Easter Egg Weevil', level: 5 }], intro: ['The tractor has not moved since 2019. Something under it has.', 'Knock it out and you get five throws of a jar.'] },
+  wild2: { bugs: [{ species: 'micronecta', name: 'Lesser Water Boatman', level: 7 }], intro: ['Something tiny is rowing across the culvert like it is late for work.', 'Knock it out and you get five throws of a jar.'] },
+  wild3: { bugs: [{ species: 'photuris', name: 'Photuris Firefly', level: 9 }], intro: ['That is not the porch light.', 'Knock it out and you get five throws of a jar.'] },
+  wild4: { bugs: [{ species: 'brachinus', name: 'Crackling Bombardier Beetle', level: 9 }], intro: ['Every so often there is a pop back here. It is not the fryer.', 'Knock it out and you get five throws of a jar.'] },
+  wild5: { bugs: [{ species: 'pseudocreobotra', name: 'Spiny Flower Mantis', level: 9 }], intro: ['Painted eyespots on the wing mirror, perfectly still. It has been watching the van.', 'Knock it out and you get five throws of a jar.'] },
+  wild6: { bugs: [{ species: 'gryllotalpa', name: 'Mole Cricket', level: 9 }], intro: ['You cannot see it. You can absolutely hear it.', 'Knock it out and you get five throws of a jar.'] },
+};
+/** Which of the six Circuit wild stops holds this player's one Rare bug (deterministic by player id). */
+export const circuitRareStop = (pid) => RARE_WILD_IDS[daySeed(`circuit-rare:${pid}`) % RARE_WILD_IDS.length];
 const canSend = (barn, pen) => pen.stage === 'creature' && !pen.faintedAt && !pen.sick && !pen.taken && !isHeesheeHeld(pen) && barn.now() < barn.deathAt(pen);
 
 export class Circuit {
@@ -336,13 +348,22 @@ export class Circuit {
     if (!areaOpen(me, area)) return false;
     return stop.kind === 'center' || area.stops.slice(0, i).every((s) => OPTIONAL.includes(s.kind) || me.done[s.id]);
   }
+  /** Which wild stop holds this player's one Rare bug (already-completed stop wins, else deterministic roll). */
+  rareWildOf(pid, me = this.me(pid)) {
+    if (me?.rareWild && RARE_WILD_IDS.includes(me.rareWild)) return me.rareWild;
+    const doneRare = RARE_WILD_IDS.find((id) => me?.done?.[id]);
+    return doneRare || circuitRareStop(pid);
+  }
+  wildBugsOf(pid, me, stop) { return ALT_WILDS[stop.id] && this.rareWildOf(pid, me) !== stop.id ? ALT_WILDS[stop.id].bugs : stop.bugs; }
+  wildIntroOf(pid, me, stop) { return ALT_WILDS[stop.id] && this.rareWildOf(pid, me) !== stop.id ? ALT_WILDS[stop.id].intro : stop.intro; }
   /** The bugs a stop fields against this player. The rival's is whatever beats their partner, fixed the first time they look. */
   bugsOf(pid, me, stop) {
     const { area } = STOPS.get(stop.id), held = Object.keys(me.ribbons).length;
     if (me.run?.stop === stop.id && me.run.lineup) return me.run.lineup;
-    if (area.scale) return scaled(stop.bugs, held);
+    const base = stop.kind === 'wild' ? this.wildBugsOf(pid, me, stop) : stop.bugs;
+    if (area.scale) return scaled(base, held);
     if (stop.kind === 'champion') return [this.champion().bug];
-    if (stop.kind !== 'rival') return stop.bugs;
+    if (stop.kind !== 'rival') return base;
     const chosen = (me.rival ||= {})[stop.id] ||= rivalSpecies(this.barn.doc.pens[pid]?.species);
     return [{ species: chosen, name: stop.bugName, level: stop.level }];
   }
@@ -375,7 +396,7 @@ export class Circuit {
       ribbons: Array.from({ length: RIBBONS }, (_, k) => ({ n: k + 1, at: me.ribbons[k + 1] || null })),
       conceived: me.conceived || null,
       areas: AREAS.map((area) => ({ id: area.id, name: area.name, short: area.short, ribbon: area.ribbon, blurb: area.blurb, anyOrder: !!area.scale, open: areaOpen(me, area),
-        stops: area.stops.map((stop) => ({ ...stop, ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop).map((b) => ({ ...b, maxHp: Math.round(combatStats(b.level, b.species).maxHp * (1 + (stop.kind === 'wild' ? 0 : (stop.trained ?? TRAINED)))) })) } : {}), purse: me.done[stop.id] ? 0 : purseOf(stop, area, Object.keys(me.ribbons).length),
+        stops: area.stops.map((stop) => ({ ...stop, ...(stop.kind === 'wild' ? { intro: this.wildIntroOf(pid, me, stop) } : {}), ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop).map((b) => ({ ...b, maxHp: Math.round(combatStats(b.level, b.species).maxHp * (1 + (stop.kind === 'wild' ? 0 : (stop.trained ?? TRAINED)))) })) } : {}), purse: me.done[stop.id] ? 0 : purseOf(stop, area, Object.keys(me.ribbons).length),
           // the rosette is only ever held: `done` is holding it now, and its purse is paid the first time
           ...(stop.kind === 'champion' ? { done: this.champion().pid === pid ? this.champion().at : null, heldBy: this.champion().owner, since: this.champion().at || null, purse: me.done[stop.id] ? 0 : purseOf(stop, area) } : { done: me.done[stop.id] || null }), open: this.open(me, stop) })) })),
       trained: TRAINED, tolls: me.tolls || {},
@@ -412,6 +433,7 @@ export class Circuit {
     let run = me.run?.stop === stop.id && !!me.run.exhibition === rematch ? me.run : null;
     const lineup = run?.lineup || this.bugsOf(pid, me, stop);
     const wild = stop.kind === 'wild';
+    if (wild && RARE_WILD_IDS.includes(stop.id)) me.rareWild ||= this.rareWildOf(pid, me);
     let selected = body.bug;
     if (run && body.bugs !== undefined) throw new GameError('Your lineup is locked. Pick one bug to send in.', 409);
     if (run && !run.roster) {

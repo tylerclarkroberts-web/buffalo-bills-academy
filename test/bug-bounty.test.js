@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, BOUNTY, bountyType, idOf } from '../server/barn.js';
+import { Barn, BOUNTY, RARE_BOUNTY, bountyType, idOf } from '../server/barn.js';
 import { ROSTER } from '../server/engine/creatures.js';
 import { BOUNTY_TYPES, ANCIENT_TYPES, LEGENDARY, rarityOf, typeOf } from '../server/engine/bug-types.js';
 import { jarChance, WILD } from '../server/pvp.js';
@@ -85,4 +85,53 @@ test('an unhatched fossil egg is never listed as wanted for the bounty', (t) => 
   assert.equal(barn.bounty('a').type, want);
   assert.equal(barn.bounty('a').bugs.length, 0);
   assert.ok(egg.id);
+});
+
+test('Foreman stands ready with an always-open $5,000 buyout for spare modern Rares, any type and any number a day', (t) => {
+  const { barn, keep, of, cash, clock, store } = setup(t);
+  assert.equal(RARE_BOUNTY, 5000);
+  barn.doc.stalls.a = 2; barn.save(); // 5 active stalls so rareEvolved & rareFainted stay in stalls and rareFarmed lands on GFR Farms
+  keep(of(1)); // common partner (never for sale)
+  const rareTodayType = keep('pheropsophus'); // Rare (fire) -> stall 2
+  const rareOtherType = keep('halobates'); // Rare (water) -> stall 3
+  const rareEvolved = keep('phloeodes'); // stall 4
+  const rareFainted = keep('arachnocampa'); // stall 5
+  const rareFarmed = keep('brevisana'); // Rare (sonic) -> GFR Farms
+  const relicRare = keep('arthropleura'); // Valley/Shaft 13 species: excluded
+  const legendary = keep('dryococelus'); // Legendary: excluded
+  barn.commitPen('a', { ...barn.penOf('a', idOf(rareEvolved)), evo: 1 });
+  barn.commitPen('a', { ...barn.penOf('a', idOf(rareFainted)), faintedAt: clock.now });
+
+  // Advance clock until bountyType matches pheropsophus ('fire') to verify it lands in $5,000 rareBugs, not $550 bugs.
+  while (bountyType(clock.now) !== 'fire') clock.now += DAY;
+  const view = barn.bounty('a');
+  assert.equal(view.rarePay, RARE_BOUNTY);
+  assert.equal(view.bugs.length, 0, 'Rares are bought via rareBugs, not the daily Common/Uncommon slot');
+  assert.deepEqual(
+    view.rareBugs.map((b) => [b.id, b.pay]).sort((x, y) => x[0] - y[0]),
+    [[idOf(rareTodayType), 5000], [idOf(rareOtherType), 5000], [idOf(rareFarmed), 5000]].sort((x, y) => x[0] - y[0]),
+  );
+  assert.ok(!view.rareBugs.some((b) => [idOf(rareEvolved), idOf(rareFainted), idOf(relicRare), idOf(legendary)].includes(b.id)));
+
+  // Use daily Common bounty first, then sell multiple Rares on the very same day.
+  const dailyCommon = keep('brachinus'); // Common fire
+  barn.sellBounty('a', idOf(dailyCommon));
+  assert.equal(cash(), 1000 + BOUNTY[1]);
+  assert.ok(barn.bounty('a').sold, 'daily bounty is done for today');
+
+  barn.sellBounty('a', idOf(rareTodayType));
+  barn.sellBounty('a', idOf(rareFarmed));
+  assert.equal(cash(), 1000 + BOUNTY[1] + 10000);
+  assert.equal(barn.whereIs('a', rareTodayType), null);
+  assert.equal(barn.whereIs('a', rareFarmed), null);
+  assert.deepEqual(classify(store.players.a.txns.at(-1).type), { source: 'barn', sub: 'Foreman bounty' });
+  assert.equal(barn.bounty('a').rareBugs.map((b) => b.id).join(), String(idOf(rareOtherType)));
+
+  // Disk write failure leaves rare bug and bankroll untouched.
+  const save = barn.store.saveDoc;
+  barn.store.saveDoc = () => { throw new Error('disk full'); };
+  assert.throws(() => barn.sellBounty('a', idOf(rareOtherType)), /disk full/);
+  barn.store.saveDoc = save;
+  assert.equal(cash(), 1000 + BOUNTY[1] + 10000);
+  assert.equal(barn.whereIs('a', idOf(rareOtherType)), 'stall');
 });

@@ -62,6 +62,7 @@ export function bugLostToHeeshee(barn, playerId, mines = barn?.mines) {
 // turn, and buys one a player a day. A little over the jars a catch costs (about $250 at a flat 60% a throw), more for
 // a rarer bug since it is harder to find, so a spare bug is worth something but nobody can live off it. No price, no sale: that keeps legendaries out.
 export const BOUNTY = { 1: 300, 2: 400, 3: 550 };
+export const RARE_BOUNTY = 5000;
 export const bountyType = (now) => BOUNTY_TYPES[(Date.parse(mineDay(now)) / (24 * 3600e3)) % BOUNTY_TYPES.length];
 const STRAYS_KEPT = 50;                         // released bugs loose in the mines at once; the oldest wander off for good
 /** What names one bug among its owner's: when its egg was picked up (rows from before stalls: when it hatched). */
@@ -637,23 +638,34 @@ export class Barn {
     if (this.store.players?.[playerId]?.barnBouts?.open?.petBornAt === pen.bornAt) return `${pen.name} has an open bout posted. Cancel it first.`;
     return 'It cannot go right now.';
   }
-  /** What the Foreman wants today, which of this player's bugs he would take and for how much, and what he already bought. */
+  /** What the Foreman wants today (plus his always-open Rare buyout), which of this player's bugs he would take and for how much, and what he already bought. */
   bounty(playerId) {
     const now = this.now(), type = bountyType(now), row = this.doc.bounty[playerId];
-    const wanted = (pen) => pen.stage === 'creature' && !isValleySpecies(pen.species) && typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
+    const spare = [...(this.doc.bench[playerId] || []).filter((pen) => this.canTravel(playerId, pen)), ...this.farmBugs(playerId)];
+    const card = (pen, pay) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, pay });
+    const wanted = (pen) => pen.stage === 'creature' && !isValleySpecies(pen.species) && typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && rarityOf(pen.species) < 3 && BOUNTY[rarityOf(pen.species)];
+    const wantedRare = (pen) => pen.stage === 'creature' && !isValleySpecies(pen.species) && !pen.evo && !isSteeze(pen.species) && rarityOf(pen.species) === 3;
     return { type, next: bountyType(now + DAY), pays: BOUNTY, sold: row?.day === mineDay(now) ? { name: row.name, paid: row.paid } : null,
-      bugs: [...(this.doc.bench[playerId] || []).filter((pen) => this.canTravel(playerId, pen)), ...this.farmBugs(playerId)].filter(wanted)
-        .map((pen) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, pay: BOUNTY[rarityOf(pen.species)] }))
-        .sort((a, b) => a.level - b.level) };
+      bugs: spare.filter(wanted).map((pen) => card(pen, BOUNTY[rarityOf(pen.species)])).sort((a, b) => a.level - b.level),
+      rarePay: RARE_BOUNTY,
+      rareBugs: spare.filter(wantedRare).map((pen) => card(pen, RARE_BOUNTY)).sort((a, b) => a.level - b.level) };
   }
   /** Sell him one. It does not come back. The bug and the day are written before the money, so a crash can never pay twice. */
   sellBounty(playerId, bug) {
     this.refresh(playerId);
-    const { sold, bugs } = this.bounty(playerId), it = bugs.find((x) => x.id === Number(bug));
+    const { sold, bugs, rareBugs = [] } = this.bounty(playerId), id = Number(bug);
+    const rest = (list, dropId) => (list || []).filter((pen) => idOf(pen) !== dropId), player = this.accounts.ensure(this.store.players[playerId]);
+    const rare = rareBugs.find((x) => x.id === id);
+    if (rare) {
+      this.commitDoc({ bench: { ...this.doc.bench, [playerId]: rest(this.doc.bench[playerId], rare.id) }, farm: { ...this.doc.farm, [playerId]: rest(this.farmBugs(playerId), rare.id) } });
+      this.accounts.change(player, rare.pay, 'barn-bounty', `Foreman's rare buyout: ${rare.name}`);
+      this.expireBouts();
+      return;
+    }
+    const it = bugs.find((x) => x.id === id);
     if (sold) throw new GameError('The Foreman has had his bug for today.', 409);
     if (!it) throw new GameError('That is not what the Foreman asked for.', 409);
-    const rest = (list) => (list || []).filter((pen) => idOf(pen) !== it.id), player = this.accounts.ensure(this.store.players[playerId]);
-    this.commitDoc({ bench: { ...this.doc.bench, [playerId]: rest(this.doc.bench[playerId]) }, farm: { ...this.doc.farm, [playerId]: rest(this.farmBugs(playerId)) },
+    this.commitDoc({ bench: { ...this.doc.bench, [playerId]: rest(this.doc.bench[playerId], it.id) }, farm: { ...this.doc.farm, [playerId]: rest(this.farmBugs(playerId), it.id) },
       bounty: { ...this.doc.bounty, [playerId]: { day: mineDay(this.now()), name: it.name, paid: it.pay } } });
     this.accounts.change(player, it.pay, 'barn-bounty', `Foreman's bounty: ${it.name}`);
     this.expireBouts(); // a challenge naming it can never start now

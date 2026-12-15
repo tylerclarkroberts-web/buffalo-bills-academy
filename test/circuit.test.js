@@ -6,12 +6,12 @@ import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, idOf } from '../server/barn.js';
-import { Circuit, RIBBON_XP, PURSE, TRAINED, BOARD, rivalSpecies, scaled, AREAS, BOSSES, PRIZES, prizesOf, HOUSE } from '../server/circuit.js';
+import { Circuit, RIBBON_XP, PURSE, TRAINED, BOARD, RARE_WILD_IDS, circuitRareStop, rivalSpecies, scaled, AREAS, BOSSES, PRIZES, prizesOf, HOUSE } from '../server/circuit.js';
 import { BattleLog } from '../server/battles.js';
 import { readBarnUrl, barnUrl } from '../client/src/barn/circuitNav.js';
 import { Shop } from '../server/shop.js';
 import { WILD } from '../server/pvp.js';
-import { typeOf, edge } from '../server/engine/bug-types.js';
+import { typeOf, edge, rarityOf } from '../server/engine/bug-types.js';
 import { RULES } from '../server/engine/bout.js';
 import { simulateBout } from '../server/engine/bout.js';
 import { xpFor, STAGE_CAPS } from '../server/engine/creatures.js';
@@ -359,6 +359,7 @@ test('boss powers: the web dulls your hits, the choir heals, a conscience heals 
 test('a rare wild stop waits on nobody; knocked out, it takes three throws of a jar, and a catch is for good', (t) => {
   const { barn, circuit, pid, hatch, store } = setup(t);
   const a = hatch(10), me = circuit.me(pid);
+  me.rareWild = 'wild1';
   const shop = circuit.shop = new Shop({ store, accounts: circuit.accounts, barn, now: () => 1_800_000_000_000 });
   let roll = 999; circuit.randInt = () => roll;
   for (const id of ['foff', 'salad', 'landon', 'notacop']) me.done[id] = 1;
@@ -386,6 +387,7 @@ test('a rare wild stop waits on nobody; knocked out, it takes three throws of a 
 test('three misses and the rare comes to: the stop is still there to try again', (t) => {
   const { barn, circuit, pid, hatch, store } = setup(t);
   hatch(10); const me = circuit.me(pid);
+  me.rareWild = 'wild1';
   const shop = circuit.shop = new Shop({ store, accounts: circuit.accounts, barn, now: () => 1_800_000_000_000 });
   circuit.randInt = () => 999;
   for (const id of ['foff', 'salad', 'landon', 'notacop']) me.done[id] = 1;
@@ -650,4 +652,48 @@ test('circuit URL helpers preserve room, area, and stop without clobbering defau
   assert.match(barnJsx, /reloadQueued\.current/);
   assert.match(barnJsx, /if \(!r\?\.stable\) throw new Error/);
   assert.match(centerJsx, /partsEntry\.from === 'circuit'/);
+});
+
+test('each player gets one random Rare across wild1..wild6 and Common/Uncommon species at the other wild stops', (t) => {
+  const seen = new Set();
+  for (let i = 0; i < 60; i++) {
+    const pid = `player-${i}`;
+    seen.add(circuitRareStop(pid));
+    assert.equal(circuitRareStop(pid), circuitRareStop(pid), 'deterministic per player');
+  }
+  assert.deepEqual([...seen].sort(), [...RARE_WILD_IDS].sort(), 'all 6 stops appear as the Rare slot across players');
+
+  const { barn, circuit, pid, hatch } = setup(t);
+  hatch(10);
+  const view = circuit.view(pid);
+  const wilds = view.areas.flatMap((a) => a.stops).filter((s) => s.kind === 'wild');
+  const firstSix = wilds.filter((s) => RARE_WILD_IDS.includes(s.id));
+  assert.equal(firstSix.filter((s) => rarityOf(s.bugs[0].species) === 3).length, 1, 'exactly 1 of wild1..wild6 is Rare');
+  assert.ok(firstSix.filter((s) => rarityOf(s.bugs[0].species) <= 2).length === 5, 'the other 5 are Common or Uncommon');
+  assert.ok(wilds.filter((s) => ['wild7', 'wild8'].includes(s.id)).every((s) => rarityOf(s.bugs[0].species) <= 2), 'wild7 and wild8 are Uncommon');
+  const chosen = firstSix.find((s) => rarityOf(s.bugs[0].species) === 3).id;
+  for (const s of firstSix) {
+    if (s.id !== chosen) assert.doesNotMatch(s.intro.join(' '), /It is rare/i);
+  }
+
+  // Starting a fight on a wild stop stamps me.rareWild; q-light still works via wild3 photuris.
+  const altWild = firstSix.find((s) => s.id !== chosen);
+  const me = circuit.me(pid);
+  for (const s of circuit.view(pid).areas.flatMap((a) => a.stops)) me.open = true;
+  me.ribbons[1] = me.ribbons[2] = 1;
+  for (const id of ['foff', 'salad', 'landon', 'notacop', 'pugh', 'nephew1', 'net', 'toll1', 'bent', 'gil', 'ladder', 'tcut', 'inspector', 'bmehl', 'oils', 'article', 'newguy', 'kashely']) me.done[id] = 1;
+  circuit.fight(pid, 'Tester', { stop: altWild.id });
+  assert.equal(me.rareWild, chosen);
+
+  // Existing save that already cleared wild4 before this rule keeps wild4 as its 1 Rare.
+  const pid2 = 'legacy-p';
+  t.after(() => {});
+  const { circuit: c2, store: st2, hatch: h2 } = setup(t);
+  h2(10);
+  const me2 = c2.me(pid2);
+  me2.done.wild4 = 1;
+  const legacyFirstSix = c2.view(pid2).areas.flatMap((a) => a.stops).filter((s) => RARE_WILD_IDS.includes(s.id));
+  assert.deepEqual(legacyFirstSix.filter((s) => rarityOf(s.bugs[0].species) === 3).map((s) => s.id), ['wild4']);
+  assert.equal(legacyFirstSix.filter((s) => !me2.done[s.id] && rarityOf(s.bugs[0].species) === 3).length, 0);
+  assert.ok(st2);
 });
