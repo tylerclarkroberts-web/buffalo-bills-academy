@@ -106,6 +106,26 @@ body.in-mines { background: #020402; }
   text-shadow: 0 0 8px rgba(255, 90, 75, .45);
 }
 .m-shaft-tab.is-13.on::after { background: #2a0909; }
+/* Two catches of the old punch clock, 840 ms apart. Confine the glow to the sealed tab. */
+.m-shaft-lamp {
+  position: absolute; top: 13px; right: 14px; width: 10px; height: 10px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ba5249, #66150e 45%, #300805);
+  box-shadow: 0 0 0 2px #100502, 0 0 0 3px #73332a;
+}
+.m-shaft-tab.is-13.is-punching { color: #ffb1a5; border-color: #e45b4c; }
+.m-shaft-tab.is-punching .m-shaft-sub { color: #ffddc4; text-shadow: 0 0 6px #ff3929a1; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .m-shaft-tab.is-13.is-punching { animation: m-punch-rim .84s ease-out 2; }
+  .m-shaft-tab.is-punching .m-shaft-lamp { animation: m-punch-lamp .84s ease-out 2; }
+}
+@keyframes m-punch-rim {
+  5%, 23% { background-color: #47100d; box-shadow: inset 0 0 24px #ff382b42, 0 0 14px #fb271c66; border-color: #ff8272; }
+  75%, 100% { box-shadow: none; }
+}
+@keyframes m-punch-lamp {
+  5%, 23% { background: #ffb19e; box-shadow: 0 0 0 2px #8c0f08, 0 0 9px 5px #ff2919, 0 0 22px 10px #ff39296b; }
+  75%, 100% { box-shadow: 0 0 0 2px #100502, 0 0 0 3px #73332a; }
+}
 .m-shaft-tab.is-13.is-open {
   color: #d9b56a; background: rgba(26, 18, 6, .78); border-color: rgba(215, 165, 75, .5);
 }
@@ -159,7 +179,19 @@ body.in-mines { background: #020402; }
 .m-shaft-panel.is-13.is-open .m-s13-status { color: #e8cb8e; }
 .m-mystery-lead { margin: 0; font-size: 17px; line-height: 1.2; color: #ffd9d2; }
 .m-shaft-panel.is-13.is-open .m-mystery-lead { color: #fff1cf; }
+.m-timecard {
+  display: flex; flex-wrap: wrap; gap: 2px 18px; align-items: baseline;
+  margin-top: 3px; padding-top: 5px; border-top: 1px dashed #97443a;
+  color: #ff9c90; font-size: 17px; letter-spacing: .05em;
+}
+.m-timecard b { font-weight: 400; color: #ffe0cf; }
+.m-timecard span + span { white-space: nowrap; }
+@media (max-width: 600px), (max-height: 520px) {
+  .m-timecard { font-size: 15px; gap: 1px 12px; }
+  .m-shaft-lamp { top: 11px; right: 10px; width: 8px; height: 8px; }
+}
 
+@media (max-width: 370px) { .m-timecard span:first-child { flex-basis: 100%; } }
 .m-btn-13 { background: #ff6a5f; color: #160403; box-shadow: 0 0 18px rgba(255, 90, 75, .45), inset 0 -4px 0 rgba(0, 0, 0, .25); }
 .m-btn-13:hover, .m-btn-13:focus-visible { background: #ff9c90; color: #160403; }
 .m-btn-sealed { background: rgba(180, 40, 30, .25); color: #ff9c90; box-shadow: inset 0 0 0 2px rgba(255, 106, 95, .5); }
