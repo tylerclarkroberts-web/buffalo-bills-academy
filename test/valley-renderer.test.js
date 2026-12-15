@@ -214,14 +214,13 @@ test('pollen beetles lift the hard wing covers before unfolding the beating hind
   disposeTree(mesh);
 });
 
-test('the boot, shiny palette, evolution and botched Stage II bases survive the trip', () => {
+test('the shiny palette, evolution and botched Stage II bases survive the trip', () => {
   const id = 'hallucinochrysa',
     variety = varietyFor('test', id);
   const signatures = new Set(),
     tints = new Set();
   for (const state of [
     {},
-    { boot: true },
     { shiny: true },
     { evo: 2, style: { botched: 'haywire' } },
     ...['rotor', 'wheels', 'tracks', 'slug'].map((base) => ({ evo: 1, style: { botched: true, variety: { ...variety, base } } })),
@@ -231,8 +230,8 @@ test('the boot, shiny palette, evolution and botched Stage II bases survive the 
     tints.add(hash(figure.mesh.geometry.attributes.color));
     check(figure, id);
   }
-  assert.equal(signatures.size, 7);
-  assert.equal(tints.size, 8);
+  assert.equal(signatures.size, 6);
+  assert.equal(tints.size, 7);
 });
 
 test('camp kit and nearby scenery stay finite across biomes and release discarded ground', () => {
@@ -292,7 +291,7 @@ test('trail clues and bait have eight reusable shapes and point along the game b
   ].map((node, i) => ({ ...node, id: i, x: me.x + i, z: me.z, yaw: i * 0.57 }));
   const draw = (nodes) => {
     camp.update({ nodes, plots: [] }, me, null, 2);
-    return scene.children.filter((obj) => obj.isMesh);
+    return scene.children.filter((obj) => obj.isMesh && obj.name !== 'Inspector');
   };
   const objects = draw(nodes);
   assert.equal(objects.length, nodes.length);

@@ -28,6 +28,12 @@ export const anchors = [
   [520, -520],
 ];
 
+export function surveySite(area) {
+  const [x, z] = anchors[area];
+  const scale = area < 4 ? 1.75 : 1.2;
+  return { x: x * scale, z: z * scale };
+}
+
 // The outer habitats wrap around the old valley on two sides. Choose a
 // continuous strip at random, rather than stacking all new life in the corners.
 export function spots(area, rng, min = 78) {
@@ -87,7 +93,7 @@ function routeSign(h, id) {
 export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
   const closest = (list) => list.reduce((best, n) => (!best || distance(n, p) < distance(best, p) ? n : best), null);
   // First crossings use the same routes the miner can pick in the Log.
-  // Prioritize the boot in the starting valley, then guide one job at a time.
+  // Guide one job at a time.
   const first = learning(h) && !h.pin && h.route == null;
   const area = first ? starterRegion(h) : h.route;
   if (area != null) {
@@ -99,16 +105,15 @@ export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
       const candidates = local.filter(
         (w) => !species[w.species].rank || (area === 3 && (species[w.species].rank < 3 || h.tuned))
       );
-      const boot = !h.tagged.length && candidates.find((w) => w.boot);
       // One more strike cannot add a new kind of behavior. Point an
       // observer at a real meal or nap nearby, otherwise a baitable animal.
       const observing =
         watch &&
         closest(candidates.filter((w) => (w.behavior === 'feed' || w.behavior === 'sleep') && distance(w, p) <= 25));
       const w =
-        boot || observing || closest(candidates.filter((v) => h.tagged.includes(v.species))) || closest(candidates);
+        observing || closest(candidates.filter((v) => h.tagged.includes(v.species))) || closest(candidates);
       if (!w) return null;
-      return wildGuide(w, boot ? 'Boot' : needsTag ? 'Tag a local' : watch ? 'Watch quietly' : 'Study behavior', sea);
+      return wildGuide(w, needsTag ? 'Tag a local' : watch ? 'Watch quietly' : 'Study behavior', sea);
     };
     if ((first || (area === 0 && learning(h) && !h.tagged.length)) && needsTag && local.length) {
       const target = localGuide();

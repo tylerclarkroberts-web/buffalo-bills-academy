@@ -12,7 +12,7 @@ const notes = {
   deinocroton: ['stalker', 'sap', 'Follow shed feathers. Watch quietly while it drinks, or set sap.'],
   meganeuropsis: ['stalker', 'pollen', 'Bring it down with pollen. Its shadow moves faster than you do.'],
   pambdelurion: ['territorial', 'brine', 'Lay brine beside the buried ring. Keep your boots off the plates.'],
-  hallucinochrysa: ['shy', 'pollen', 'Pollen draws the shy ones. The boot sticks to its route.'],
+  hallucinochrysa: ['shy', 'pollen', 'Pollen draws the shy ones. Look for a moving heap of leaves.'],
   darwinylus: ['shy', 'pollen', 'Walk up with pollen. Running scatters the beetles.'],
   arthropleura: ['territorial', 'sap', 'Leave sap outside the nest to draw the plates away.'],
   pulmonoscorpius: ['stalker', 'sap', 'Lose the tail behind a trunk, then set out sap.'],
@@ -158,7 +158,7 @@ export function instinct(w, nearby, t, walk, sky = {}, eating = false) {
   w.aggro = null;
   if (distance(w, home) > leash) return null;
 
-  // The walking boot stays on its short patrol for everyone's first hunt.
+  // The rail-side lacewing stays on its short patrol.
   if (w.boot) return nearby.find((p) => !p.safe && distance(w, p) < 6 && visible(w, p, sea)) ?? null;
 
   let bait,
@@ -195,7 +195,7 @@ export function instinct(w, nearby, t, walk, sky = {}, eating = false) {
       const current = watches.get(p);
       if (p.hunt || p.duel || p.swimming || (current?.until > t && current.w !== w)) continue;
     }
-    // A downpour masks footsteps. Existing aggro and the boot are unaffected.
+    // A downpour masks footsteps. Existing aggro and the rail-side lacewing are unaffected.
     const sprint = p.acid || p.haul?.length ? 2.15 : 1.6;
     const noise = (p.running ? sprint : p.sneaking ? 0.42 : 1) * (1 - (sky.gale || 0) * 0.32);
     const lit = nightHunter && lampReaches(p, w) && !(p.sneaking && nearbyHide(p));

@@ -572,7 +572,7 @@ export class Pvp {
     if (battle?.wild?.force) throw new GameError('This one is only here for you to see. It cannot be jarred.', 409);
     if (battle?.wild && battle.a === player.id && battle.over?.rage) throw new GameError(`There is nothing left to jar. Your bug saw red and crushed the ${battle.wild.name}.`, 409);
     if (!battle?.wild || battle.a !== player.id || !battle.over?.jars) throw new GameError(battle?.wild && battle.a === player.id && !battle.over ? 'Knock it out first. It is far too lively for a jar.' : 'It is gone.', 409);
-    const existing = this.barn.replaceCandidate?.(player.id, battle.wild.species) || null;
+    const existing = this.barn.replaceCandidate?.(player.id, battle.wild.species, null, { farmCapOnly: true }) || null;
     if (existing?.blocked) throw new GameError(existing.blocked, 409);
     if (body.jar != null && !JAR_TIERS[String(body.jar)]) throw new GameError('No such jar.', 400);
     const chosenJar = body.jar != null ? String(body.jar) : (this.shop.pickDefaultJar?.(player.id) || 'jar');
@@ -590,12 +590,14 @@ export class Pvp {
     const wildId = battle.wild.id, battleId = battle.id;
     if (!this.shop.takeJar(player.id, held ? { wildId, battleId } : null, chosenJar)) throw new GameError('You are out of jars. The General Store sells them.', 409);
     if (held) {
-      const caught = this.barn.adopt(player.id, { wildId, battleId, species: battle.wild.species, level: keeps, name: battle.wild.stray?.name, shiny: !!battle.wild.shiny, replace: true });
+      const caught = this.barn.adopt(player.id, { wildId, battleId, species: battle.wild.species, level: keeps, name: battle.wild.stray?.name, shiny: !!battle.wild.shiny, routeDuplicates: true });
       const bumped = this.barn.lastPlacement?.bumped;
       const replaced = this.barn.lastPlacement?.replaced;
+      const duplicate = !!this.barn.lastPlacement?.duplicate;
       const caughtId = caught.eggAt || caught.bornAt;
       Object.assign(battle.over, { jars: 0, reason: 'jarred', caught: caught.name, caughtId, caughtJar: chosenJar, shiny: !!caught.shiny,
         ...(this.barn.whereIs(player.id, caught) === 'farm' ? { farm: true } : {}),
+        ...(duplicate ? { duplicate: true } : {}),
         ...(bumped ? { bumped: bumped.name } : {}),
         ...(replaced ? { replaced: replaced.name } : {}) });
       if (this.isStick(battle.wild)) this.legend(player.id, 'catch', { wildId, battleId });
@@ -634,13 +636,15 @@ export class Pvp {
     const xpBefore = battle.bugs?.[side]?.xp;
     let wildJar = null;
     if (battle.wild && battle.over?.jars) {
-      const rep = this.barn.replaceCandidate?.(pid, battle.wild.species) || null;
-      const farm = this.barn.catchGoesToFarm(pid, battle.wild.species, { replace: true });
-      const bumped = !farm && !this.barn.room(pid) && !(rep && !rep.blocked && rep.where !== 'farm') ? this.barn.steezeTarget(pid)?.pen?.name : null;
+      const rep = this.barn.replaceCandidate?.(pid, battle.wild.species, null, { farmCapOnly: true }) || null;
+      const activeDup = !rep && !!this.barn.activeSpeciesPen?.(pid, battle.wild.species);
+      const farm = this.barn.catchGoesToFarm(pid, battle.wild.species, { routeDuplicates: true });
+      const bumped = !farm && !this.barn.room(pid) ? this.barn.steezeTarget(pid)?.pen?.name : null;
       wildJar = {
         have: this.shop.jars(pid),
         room: true,
         farm,
+        ...(activeDup && this.barn.room(pid) ? { duplicate: true } : {}),
         ...(bumped ? { bumped } : {}),
         ...(rep && !rep.blocked ? { replaces: { name: rep.name, level: rep.level, ...(rep.evo ? { evo: rep.evo } : {}), ...(rep.farm ? { farm: true } : {}) } } : {}),
         ...(rep?.blocked ? { replaceBlocked: rep.blocked } : {}),
@@ -653,7 +657,7 @@ export class Pvp {
       // against a wild bug; once it is knocked out: how many jars you carry, whether a stall is free, the throws left, the chance one holds and the level it would arrive at,
       // and `yours`: the one of this species already in their barn (null when it would be new)
       ...(battle.wild ? { wild: true, wildId: battle.wild.id, rarity: rarityOf(battle.wild.species), jarsHave: this.shop.jars(pid), ...(wildJar ? { jar: wildJar, jarOptions: this.jarOptions(battle, pid), yours: this.barn.keeps(pid, battle.wild.species) } : {}) } : {}),
-      over: battle.over ? { won: battle.over.winner === side, reason: battle.over.reason, ...(battle.over.caught ? { caught: battle.over.caught } : {}), ...(battle.over.caughtId ? { caughtId: battle.over.caughtId } : {}), ...(battle.over.caughtJar ? { caughtJar: battle.over.caughtJar } : {}), ...(battle.over.shiny ? { shiny: true } : {}), ...(battle.over.farm ? { farm: true } : {}), ...(battle.over.bumped ? { bumped: battle.over.bumped } : {}), ...(battle.over.replaced ? { replaced: battle.over.replaced } : {}), ...(battle.over.awake ? { awake: true } : {}), ...(battle.over.rage ? { rage: battle.over.rage } : {}), raid: rec ? this.publicRaid(rec, pid) : null,
+      over: battle.over ? { won: battle.over.winner === side, reason: battle.over.reason, ...(battle.over.caught ? { caught: battle.over.caught } : {}), ...(battle.over.caughtId ? { caughtId: battle.over.caughtId } : {}), ...(battle.over.caughtJar ? { caughtJar: battle.over.caughtJar } : {}), ...(battle.over.shiny ? { shiny: true } : {}), ...(battle.over.farm ? { farm: true } : {}), ...(battle.over.duplicate ? { duplicate: true } : {}), ...(battle.over.bumped ? { bumped: battle.over.bumped } : {}), ...(battle.over.replaced ? { replaced: battle.over.replaced } : {}), ...(battle.over.awake ? { awake: true } : {}), ...(battle.over.rage ? { rage: battle.over.rage } : {}), raid: rec ? this.publicRaid(rec, pid) : null,
         // what happened to your own bug: XP (with the win bonus), level change, and whether it fainted
         bug: mine && !mine.skipped ? { xp: mine.xp || 0, bonus: mine.bonus || 0, fainted: !!mine.fainted, levelBefore: mine.levelBefore, levelAfter: mine.levelAfter, xpBar: this.xpBar((xpBefore || 0) + (mine.xp || 0), battle.bugs?.[side]?.cap) } : null,
         foeFainted: battle.over.winner === side && !!rec?.barn?.loser?.fainted } : null };

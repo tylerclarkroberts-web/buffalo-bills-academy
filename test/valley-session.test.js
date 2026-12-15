@@ -691,7 +691,7 @@ test('playtest admission is per miner, survives restart, and is rechecked at the
   assert.equal(a.barn.bugs(first.id).length, 1);
 });
 
-test('playtesting leaves old fossils, refunds and the shortcut clock alone until public launch', async t => {
+test('a private first trip unlocks the return cart independently of public launch and refunds', async t => {
   const env = { SHAFT_13_CODEWORD: randomUUID() }, a = await setup(t, env);
   const miner = await a.login('Pick'), { id } = miner;
   a.service.shop.inv(id).own['mine-permit13'] = 1;
@@ -708,6 +708,7 @@ test('playtesting leaves old fossils, refunds and the shortcut clock alone until
   a.clock.now += 60000;
   await a.restart();
   assert.equal(a.world.doc.opened, null);
+  assert.equal((await miner.office()).visited, true);
   assert.equal(a.barn.bugs(id)[1].stage, 'egg');
   assert.equal(a.service.store.players[id].mining?.shaft13Refund, undefined);
   env.SHAFT_13_OPEN = 'public';
@@ -717,10 +718,9 @@ test('playtesting leaves old fossils, refunds and the shortcut clock alone until
   assert.equal(a.barn.bugs(id)[1].stage, 'creature');
   assert.equal(a.service.store.players[id].mining.shaft13Refund.amount, 3000);
   assert.equal((await (await a.login('Max')).office()).open, true);
-  a.clock.now += 7 * 86400000 - 1;
-  assert.equal((await miner.office()).shortcut, false);
-  a.clock.now++;
-  assert.equal((await miner.office()).shortcut, true);
+  a.clock.now += 7 * 86400000;
+  assert.equal((await miner.office()).shortcut, undefined);
+  assert.equal((await miner.office()).visited, true);
 });
 
 test('a restart keeps field notes and the original bait expiry without replaying a partial study', async t => {
@@ -909,4 +909,49 @@ test('camp banks supplies without healing and Hikari bills once for both patient
   treat();
   assert.equal(wallet.bankroll, 10);
   await socket.disconnect();
+});
+
+test('county jar survives a field restart and a replay between Barn and valley saves, preserving a veteran’s original', async t => {
+  const a = await setup(t), miner = await a.login('Rosa'), { id } = miner;
+  a.barn.depositValley(id, 'previous', [{ species: 'arthropleura', level: 7, shiny: true }]);
+  const original = a.barn.bugs(id)[1].bornAt;
+  const socket = await miner.join();
+  await socket.read();
+  const p = a.world.players[id];
+  a.world.profile(p).book.push('arthropleura');
+  Object.assign(p, { x: -2, z: -75, safe: false });
+  Object.assign(p.partner, { x: -4.5, z: -78 });
+  socket.send({ act: 'use', id: 'inspector' });
+  const lead = await socket.read(s => s.home.notebook);
+  const g = p.guardian;
+  assert.equal(lead.guide.id, g.id);
+  await a.restart();
+  const live = await miner.join();
+  const resume = await live.read();
+  assert.equal(resume.guide.id, g.id);
+  const player = a.world.players[id], bug = player.guardian;
+  Object.assign(bug, { hp: 2, exposed: a.world.t + 10 });
+  live.send({ act: 'attack', id: bug.id });
+  await finishSwing(a.clock, live, player, bug);
+  await live.read(s => s.hunt === bug.id && s.wilds.some(w => w.id === bug.id && w.ready));
+  bug.ready = bug.window - 0.8;
+  live.send({ act: 'capture', id: bug.id });
+  const caught = await live.read(s => s.haul.length === 1);
+  assert.equal(caught.jars, 0);
+  assert.equal(caught.home.lastJar, undefined);
+  assert.equal(caught.haul[0].specimen.code, g.specimen.code);
+  Object.assign(player, { x: 0, z: 8 });
+  const checkpoint = structuredClone(a.world.doc);
+  await live.read(s => s.safe && s.home.countyCatch === 'extra');
+  await a.restart(checkpoint);
+  await a.restart();
+  const kept = a.barn.bugs(id).filter(b => b.species === 'arthropleura');
+  assert.equal(kept.length, 2);
+  assert.ok(kept.some(b => b.bornAt === original && b.shiny));
+  assert.ok(kept.some(b => b.specimen?.code === g.specimen.code));
+  const back = await miner.join();
+  const frame = await back.read();
+  assert.equal(frame.home.countyCatch, 'extra');
+  assert.equal(a.world.players[id].guardian, undefined);
+  assert.equal(requirement(frame.home, frame, 'arthropleura'), '');
 });

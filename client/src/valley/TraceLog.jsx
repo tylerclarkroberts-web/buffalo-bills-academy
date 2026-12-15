@@ -78,7 +78,7 @@ export function TraceLog({ s, send, cue, onClose }) {
           <p>“I’ve got the report in front of me now. It’s my own name. Thank you for keeping the lift running.”</p>
           {fieldReward(h) ? (
             <>
-              <p>“And Dale? I’ve done the maths. You owe that bug six hundred and thirteen left boots.”</p>
+              <p>“And Dale? I’ve done the maths. You’ve listed me as my own next of kin six hundred and thirteen times.”</p>
               <strong>Ghost canvas unlocked · Find it in Camp.</strong>
             </>
           ) : (

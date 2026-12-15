@@ -8,7 +8,7 @@ export function collectionRarity(id) {
 
 // Distance between boot contacts for the animation and its footsteps.
 export const stepLength = ({ depth, running, sneaking }) =>
-  sneaking ? 0.83 : depth > 0.05 ? 1.06 : running ? 2.21 : 1.36;
+  sneaking ? 0.83 : running ? 2.21 - 0.69 * Math.min(1, (depth || 0) / 0.85) : depth > 0.05 ? 1.06 : 1.36;
 export const species = {};
 function add(id, name, area, rank, tell, pattern, condition = '') {
   species[id] = { id, name, area, rank, tell, pattern, condition, need: rank + 1 };
@@ -115,9 +115,9 @@ export const furniture = {
   beacon: [4, 1, 3],
 };
 export const cards = [
-  'AUG 3, 1994 · County inspection. One left boot reported missing. Right boot declines to comment.',
+  'AUG 3, 1994 · County inspection. Found my badge on a dead man. Still wearing mine.',
   'AUG 2, 1994 · The elevator clock is running backwards. Dale has unplugged the clock.',
-  'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He wants his boot.',
+  'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He asks what year it is. Twice.',
   'MONDAY · Stone seat above Red Gorge. Reserved for whoever fills the book.',
   '11:04 AM · Fern Hollow. Sample bag full of ferns. Ferns full of sample bags.',
   '11:05 AM · Glasswood. Met my reflection. He owes me eleven dollars.',

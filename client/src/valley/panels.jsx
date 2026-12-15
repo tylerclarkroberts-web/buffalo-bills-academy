@@ -9,6 +9,8 @@ import { DiveLog } from './DiveLog.jsx';
 import NaturalHistory from './NaturalHistory.jsx';
 import { TraceLog } from './TraceLog.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
+import { inspector } from '../../../server/valley/mystery.js';
+import { surveySite } from '../../../server/valley/fieldwork.js';
 import { Casebook } from './Casebook.jsx';
 import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
 import { Training, Dressing } from './Training.jsx';
@@ -132,6 +134,35 @@ function FieldWeather({ s, forecast }) {
   );
 }
 
+const route = [0, 1, 2].map(surveySite);
+
+function Notebook({ h }) {
+  return (
+    <details className="ev-notebook">
+      <summary>Inspector’s notebook · 1994</summary>
+      <svg viewBox="0 0 124 92" width="112" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M91 17 Q95 1 112 4 M99 22 Q112 10 122 18 M10 84 L89 81" />
+        {Array.from({ length: 13 }, (_, i) => (
+          <g key={i} transform={'translate(' + (94 - i*6.2) + ' ' + (23 + i*4 - Math.sin(i*.6)*8) + ') rotate(' + (43 + 34*Math.cos(i*.6)) + ')'}>
+            <path d="M-7 0 l-8 1 -3 5 M7 0 l8 -2 3 4" />
+            <ellipse rx={11 - i*.32} ry="5" fill="#ead6a1" />
+          </g>
+        ))}
+      </svg>
+      <p>Dale, if I answer the radio, don’t tell me where you found me.</p>
+      {!h.countyCatch && <p>Jar’s in my coat. Get its guard down. Shut the lid on green. Bring it to camp.</p>}
+      <p>I numbered the timecards on your map. Back to camp after each survey.</p>
+      <ol>
+        <li>Boot Marsh · {h.countyCatch ? 'That millipede counts as your local bug.' : 'Tag one live bug.'} {h.cards.includes(0) && 'Guard a blow. That counts as a behavior.'}</li>
+        <li>Amberwood · Watch them eat. {h.cards.includes(1) && 'Sneak close and stand still. Try a sleeper for the second entry.'}</li>
+        <li>Dead Sea · Take a sample. {h.cards.includes(2) && 'Stay on the bank. The fin circles once.'}</li>
+      </ol>
+      {h.reports.length >= 3 && <p>Three accepted. Now check the violet crystal in the marsh. That’s my voice on there.</p>}
+      {h.cards.includes(3) && <p>There’s a chair in Red Gorge. Somebody had my name put on it tomorrow.</p>}
+    </details>
+  );
+}
+
 export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
   const radius = big ? LIMIT + 24 : 116;
   const x = big ? 0 : me.x,
@@ -175,6 +206,18 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         <rect x={-CORE_LIMIT} y={-CORE_LIMIT} width={CORE_LIMIT * 2} height={CORE_LIMIT * 2} />
       </g>
       <circle cx="0" cy="0" r="68" fill="#142b23" stroke="#f2cc78" strokeWidth={unit * 2} />
+      {big && s.home.notebook && (
+        <g fill="#ffdf94" stroke="#ffdf94">
+          {route.map(({ x, z }, i) => (
+            <g key={i}>
+              <path d={'M0 0 L' + x + ' ' + z} strokeWidth="8" strokeDasharray="13 12" />
+              <circle cx={x} cy={z} r="36" fill={s.home.reports.includes(i) ? '#236249' : '#412c22'} strokeWidth="6" />
+              <text x={x} y={z + 18} textAnchor="middle" fontSize="54" fontWeight="bold">{i + 1}</text>
+            </g>
+          ))}
+        </g>
+      )}
+      {big && !s.home.notebook && <path d={'M' + inspector.x + ' ' + inspector.z + ' l-24 -42 h48 z'} fill="#ffdf94" />}
       {s.plots.map((p) => (
         <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
       ))}
@@ -244,7 +287,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
           <text
             key={name}
             x={(i % 2 ? 1 : -1) * (i < 4 ? CORE_LIMIT : LIMIT) * 0.5}
-            y={(i % 4 < 2 ? 1 : -1) * (i < 4 ? CORE_LIMIT : CORE_LIMIT + LIMIT) * 0.5}
+            y={(i % 4 < 2 ? 1 : -1) * (i < 4 ? CORE_LIMIT * (s.home.notebook ? 0.74 : 0.5) : (CORE_LIMIT + LIMIT) * 0.5)}
             dominantBaseline="middle"
             fill="white"
             fontSize={unit * 7.2}
@@ -443,9 +486,11 @@ function Jar({ s, send }) {
           <small>{jarAdvice[s.nextJar] || 'Select the bag or buy jars at the General Store.'}</small>
         </div>
       ) : (
-        <small>No spare jars. Buy one at the General Store. You can still tag and study.</small>
+        <small>No spare jars. {s.home.countyCatch
+          ? 'Buy one at the General Store. You can still tag and study.'
+          : 'The inspector’s jar covers the millipede by the rails.'}</small>
       )}
-      {!!s.nextJar && <small>One jar per attempt, even on a miss. All seals share it.</small>}
+      {!!s.nextJar && <small>Ordinary catches cost one jar per attempt, even on a miss.</small>}
     </div>
   );
 }
@@ -468,8 +513,12 @@ function surveyHint(guide, area, guided, steps) {
   if (guide?.kind === 'sign')
     return guide.label + ' · Follow the gold arrow. Within 5 m, use Study (E) to log this sign.';
   switch (guide?.label) {
-    case 'Boot':
-      return 'Follow the rails to the walking boot. Weaken the bug and tag on green (G).';
+    case 'Inspector':
+      return 'Follow the rails north. Take the notebook (E) beside the county lamp.';
+    case 'Arthropleura':
+      return 'Engage the millipede (E). Use the county jar on green (C).';
+    case 'Bank specimen':
+      return 'Walk into the camp ring to keep the millipede.';
     case 'Tag a local':
       return 'Break its defense, get within 7 m and tag on green (G). Tagging is free.';
     case 'Timecard':
@@ -514,12 +563,13 @@ function Journal({ s, send, inspect, onClose, cue }) {
           {original}/{originalBook.length} original · {newFinds}/{undergrowth.length} new
         </small>
       </div>
+      {h.notebook && <Notebook h={h} />}
       {first ? (
         <div className="ev-first-crossing">
           <b>
             First crossing · {h.reports.length}/{firstSurveys} surveys
           </b>
-          <p>“File three surveys at camp before your first catch. The paperwork must predate the bug.” — Inspector</p>
+          <p>“One millipede on the county. File three surveys at camp before you keep anything else.”</p>
         </div>
       ) : (
         !h.book.length && (
@@ -593,7 +643,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
         </p>
         <p>
           Use Track to follow one species. Break its defense and get within 7 m. Tag (G) releases it for free.
-          Catch (C) uses your selected jar. For more seals, dodge the counter and wear it down again.
+          Catch (C) uses your selected jar. The inspector’s millipede gets a free jar on every try.
         </p>
         <p>
           Death costs you every sample, supply, catch and canister still in your pack. Tags, notes, signs, timecards
@@ -686,7 +736,6 @@ function Journal({ s, send, inspect, onClose, cue }) {
                           species: id,
                           specimen: h.records?.[id],
                           shiny: h.records?.[id]?.shiny,
-                          boot: id === 'hallucinochrysa' && h.foundBoot,
                         })
                       }
                     >
@@ -1026,6 +1075,7 @@ export function Details({
                   Orange · Lava
                 </p>
                 {h.cards.includes(3) && <p>A stone seat overlooks Red Gorge about 230 m northeast of camp.</p>}
+                <p>{h.notebook ? 'County route · 1 Boot Marsh · 2 Amberwood · 3 Dead Sea' : '▲ County lamp · Just past the north rails'}</p>
                 <small>Pick a region in the journal to follow its survey markers.</small>
               </div>
             </div>
@@ -1036,7 +1086,7 @@ export function Details({
               {h.inspector && (
                 <section>
                   <h3>County inspection · 1994</h3>
-                  <p>Your name on the timecard. Your signature on the claim for one left boot.</p>
+                  <p>Your name on the timecard. Your handwriting in the dead man’s notebook.</p>
                   <p>OVERTIME DENIED. You were already here when you got here.</p>
                 </section>
               )}
@@ -1108,7 +1158,7 @@ export function Details({
                 Guard on impact or leave pollen to bring them down.
               </p>
               <p>
-                Walk with WASD or the stick. Hold Shift or tap Run to go faster. Wade in pale blue water. Drag or use Z
+                Walk with WASD or the stick. Hold Shift or tap Run to go faster. Run through pale blue shallows. Drag or use Z
                 and V to turn, Page Up and Page Down to tilt. Scan with X, then face the nearest track with T or its
                 button. Tap a bug or cycle with Tab. Within 18 m, press I or tap Bug card. Inspecting adds its notes to
                 your journal. Leave the camp ring and engage within 21 m. Use T or tap the gold arrow to face a trail.
@@ -1127,8 +1177,8 @@ export function Details({
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on
                 green. In shallow water, dodge late. For tougher bugs, track signs in the Log and land several seals. A
-                miss breaks the seals. Tag (G) releases for free. Catch (C) spends one General Store jar, even on a
-                miss. Choose your next jar in the Log. Cross the camp ring to keep your haul.
+                miss breaks the seals. Tag (G) releases for free. Catch (C) spends one jar per attempt, except for
+                the inspector’s millipede. Choose jars in the Log. Cross the camp ring to keep your haul.
               </p>
               <p>
                 Rivals can contest one claim. Protect your partner for 45 seconds or knock theirs out. Only wildlife

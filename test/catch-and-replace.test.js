@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, BATTLE_XP, WIN_BONUS_XP, FARM_NAME, jarCatchLine, idOf } from '../server/barn.js';
+import { Barn, BATTLE_XP, WIN_BONUS_XP, FARM_NAME, FARM_SPECIES_CAP, jarCatchLine, idOf } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
 import { Mines } from '../server/mines.js';
 import { Pvp } from '../server/pvp.js';
@@ -20,7 +20,7 @@ import { fieldJars } from './support/field-jars.js';
 const V = { rulesVersion: 2 };
 
 function mineFixture(t, { jarRoll = 0 } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-replace-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-modelb-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const clock = { now: Date.parse('2026-11-16T19:00:00Z') }, now = () => clock.now;
   const f = { clock, jarRoll };
@@ -52,10 +52,9 @@ function mineFixture(t, { jarRoll = 0 } = {}) {
     return f.barn.doc.pens.ann;
   };
   let seedN = 0;
-  f.seed = (species, level = 3, name = null) => {
+  f.seed = (species, level = 3, name = null, opts = {}) => {
     seedN++;
-    const caught = f.barn.adopt('ann', { wildId: `seed-w-${seedN}`, battleId: `seed-b-${seedN}`, species, level, name });
-    return caught;
+    return f.barn.adopt('ann', { wildId: `seed-w-${seedN}`, battleId: `seed-b-${seedN}`, species, level, name, ...opts });
   };
   f.walkUp = (wildIndex = 0) => {
     const s = f.mines.start(f.ann, V);
@@ -67,12 +66,14 @@ function mineFixture(t, { jarRoll = 0 } = {}) {
   return f;
 }
 
-test('battling a wild bug of an already-kept species pays XP, and walking away or missing leaves the kept copy intact', (t) => {
-  const f = mineFixture(t, { jarRoll: 999 });
-  const partner = f.partner(8);
+test('battling an owned wild species pays battle XP, and jarring routes the duplicate straight to GFR Farms', (t) => {
+  const f = mineFixture(t, { jarRoll: 0 });
+  const partner = f.partner(10, 'bocydium');
   const { s, wild } = f.walkUp(0);
-  // Seed an existing copy of the exact wild species in a bench stall
-  const existing = f.seed(wild.species, 2, 'OldCopy');
+  // 1-per-species in active Barn even with a free 3rd stall open
+  const existing = f.seed(wild.species, 2, 'ActiveCopy');
+  assert.equal(f.barn.bugs('ann').length, 2);
+  assert.equal(f.barn.room('ann'), true, 'still a free stall in Barn');
   f.shop.buy(f.ann, 'jar');
 
   const met = f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: wild.id });
@@ -81,144 +82,67 @@ test('battling a wild bug of an already-kept species pays XP, and walking away o
   battle.fight.S.hp[1] = 0;
   f.pvp.fights.finish(battle.fight, 0);
 
-  const expectedXp = fightXp({ won: true, base: BATTLE_XP, bonus: WIN_BONUS_XP, odds: met.battle.line, level: 8, foeLevel: battle.wild.level });
+  const expectedXp = fightXp({ won: true, base: BATTLE_XP, bonus: WIN_BONUS_XP, odds: met.battle.line, level: 10, foeLevel: battle.wild.level });
   assert.equal(f.barn.doc.pens.ann.xp, xpBefore + expectedXp, 'full battle XP awarded against owned species');
 
   const view = f.pvp.battleView(battle, 'ann');
-  assert.deepEqual(view.jar.replaces, { name: 'OldCopy', level: 2 });
-  assert.equal(view.jar.farm, false);
+  assert.equal(view.jar.farm, true);
+  assert.equal(view.jar.duplicate, true);
+  assert.equal(view.jar.replaces, undefined);
+  assert.deepEqual(view.yours, { name: 'ActiveCopy', level: 2, evo: 0 });
 
-  // Missing a throw leaves the old copy completely untouched
-  const miss = f.pvp.jar(f.ann, { battleId: battle.id });
-  assert.equal(miss.held, false);
-  assert.ok(f.barn.penOf('ann', idOf(existing)), 'old copy remains after missed jar');
-  assert.equal(f.barn.strays().length, 0);
+  const res = f.pvp.jar(f.ann, { battleId: battle.id });
+  assert.equal(res.held, true);
+  assert.equal(res.battle.over.farm, true);
+  assert.equal(res.battle.over.duplicate, true);
+  assert.equal(res.battle.over.replaced, undefined);
+  assert.equal(f.barn.bugs('ann').filter((b) => b.species === wild.species).length, 1, 'active Barn still holds one copy');
+  assert.ok(f.barn.penOf('ann', idOf(existing)), 'active copy untouched');
+  const farmCopy = f.barn.farmBugs('ann').find((b) => b.id !== idOf(existing) && b.species === wild.species);
+  assert.ok(farmCopy, 'duplicate routed to GFR Farms');
+  assert.equal(farmCopy.caughtXp, xpFor(view.jar.keeps));
+  assert.equal(f.barn.strays().length, 0, 'no stray released while under GFR Farms spare cap');
+  assert.match(jarCatchLine(res.battle.over.caught, { farm: true, duplicate: true }), new RegExp(`already keep one in the barn, so ${res.battle.over.caught} is off to ${FARM_NAME}`));
 });
 
-test('Shaft 7 catch-and-replace swaps out partner, bench stall (with full stalls), or GFR Farms copy cleanly', (t) => {
-  // 1. Replace a bench stall copy when all stalls are full -> freed stall accepts new catch (jar.farm === false)
-  {
-    const f = mineFixture(t, { jarRoll: 0 });
-    f.partner(10, 'bocydium');
-    const { s, wild } = f.walkUp(0);
-    const stallOld = f.seed(wild.species, 2, 'StallOld');
-    const other = f.seed('halobates', 3, 'OtherBug');
-    assert.equal(f.barn.bugs('ann').length, 3, 'all 3 stalls occupied');
-    assert.ok(other);
+test('GFR Farms holds up to FARM_SPECIES_CAP (3) spares per species; catching a 4th spare replaces the lowest GFR copy', (t) => {
+  const f = mineFixture(t, { jarRoll: 0 });
+  f.partner(10, 'bocydium');
+  const { s, wild } = f.walkUp(0);
+  f.seed(wild.species, 5, 'ActiveOne', { routeDuplicates: true });
+  const spareLow = f.seed(wild.species, 2, 'FarmLow', { routeDuplicates: true });
+  const spareMid = f.seed(wild.species, 4, 'FarmMid', { routeDuplicates: true });
+  const spareHigh = f.seed(wild.species, 6, 'FarmHigh', { routeDuplicates: true });
+  assert.equal(f.barn.farmSpeciesPens('ann', wild.species).length, FARM_SPECIES_CAP);
+  f.shop.buy(f.ann, 'jar');
 
-    f.shop.buy(f.ann, 'jar');
-    const met = f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: wild.id });
-    const battle = f.pvp.battles.get(met.battle.id);
-    battle.fight.S.hp[1] = 0;
-    f.pvp.fights.finish(battle.fight, 0);
+  const met = f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: wild.id });
+  const battle = f.pvp.battles.get(met.battle.id);
+  battle.fight.S.hp[1] = 0;
+  f.pvp.fights.finish(battle.fight, 0);
 
-    const v = f.pvp.battleView(battle, 'ann');
-    assert.equal(v.jar.farm, false, 'vacating a stall keeps the new catch in the barn');
-    assert.deepEqual(v.jar.replaces, { name: 'StallOld', level: 2 });
+  const v = f.pvp.battleView(battle, 'ann');
+  assert.equal(v.jar.farm, true);
+  assert.deepEqual(v.jar.replaces, { name: 'FarmLow', level: 2, farm: true });
 
-    const res = f.pvp.jar(f.ann, { battleId: battle.id });
-    assert.equal(res.held, true);
-    assert.equal(res.battle.over.replaced, 'StallOld');
-    assert.equal(res.battle.over.farm, undefined);
-    assert.equal(f.barn.bugs('ann').filter((b) => b.species === wild.species).length, 1);
-    assert.equal(f.barn.farmBugs('ann').length, 0);
-    assert.equal(f.barn.penOf('ann', idOf(stallOld)), null);
-    assert.ok(f.barn.strays().some((st) => st.id === `stray:ann:${stallOld.bornAt}` && st.name === 'StallOld'));
-    assert.match(jarCatchLine(res.battle.over.caught, { farm: false, replaced: 'StallOld' }), /takes a stall, and StallOld was let go/);
-  }
-
-  // 2. Replace a GFR Farms copy when all stalls are full -> new catch goes to GFR Farms (jar.farm === true)
-  {
-    const f = mineFixture(t, { jarRoll: 0 });
-    f.partner(10, 'bocydium');
-    const { s, wild } = f.walkUp(0);
-    f.seed('halobates', 3, 'Stall2');
-    f.seed('pyrops', 3, 'Stall3');
-    const farmOld = f.seed(wild.species, 4, 'FarmOld');
-    assert.equal(f.barn.whereIs('ann', farmOld), 'farm');
-
-    f.shop.buy(f.ann, 'jar');
-    const met = f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: wild.id });
-    const battle = f.pvp.battles.get(met.battle.id);
-    battle.fight.S.hp[1] = 0;
-    f.pvp.fights.finish(battle.fight, 0);
-
-    const v = f.pvp.battleView(battle, 'ann');
-    assert.equal(v.jar.farm, true);
-    assert.deepEqual(v.jar.replaces, { name: 'FarmOld', level: 4, farm: true });
-
-    const res = f.pvp.jar(f.ann, { battleId: battle.id });
-    assert.equal(res.held, true);
-    assert.equal(res.battle.over.replaced, 'FarmOld');
-    assert.equal(res.battle.over.farm, true);
-    const farmMatching = f.barn.farmBugs('ann').filter((b) => b.species === wild.species);
-    assert.equal(farmMatching.length, 1);
-    assert.notEqual(idOf(farmMatching[0]), idOf(farmOld));
-    assert.ok(f.barn.strays().some((st) => st.id === `stray:ann:${farmOld.bornAt}`));
-    assert.match(jarCatchLine(res.battle.over.caught, { farm: true, replaced: 'FarmOld' }), new RegExp(`${FARM_NAME}, and FarmOld was let go`));
-  }
-
-  // 3. Replace the active partner when fighting with a stall bug
-  {
-    const f = mineFixture(t, { jarRoll: 0 });
-    const { s, wild } = f.walkUp(0);
-    const partnerOld = f.partner(10, wild.species);
-    partnerOld.name = 'PartnerOld';
-    f.barn.save();
-    const fighter = f.seed('halobates', 9, 'Fighter');
-
-    f.shop.buy(f.ann, 'jar');
-    const met = f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: wild.id, bug: idOf(fighter) });
-    const battle = f.pvp.battles.get(met.battle.id);
-    battle.fight.S.hp[1] = 0;
-    f.pvp.fights.finish(battle.fight, 0);
-
-    const res = f.pvp.jar(f.ann, { battleId: battle.id });
-    assert.equal(res.held, true);
-    assert.equal(res.battle.over.replaced, 'PartnerOld');
-    assert.equal(f.barn.doc.pens.ann.species, wild.species, 'new catch fills the vacated partner slot');
-    assert.notEqual(idOf(f.barn.doc.pens.ann), idOf(partnerOld));
-    assert.equal(f.barn.bugs('ann').filter((b) => b.species === wild.species).length, 1);
-  }
+  const res = f.pvp.jar(f.ann, { battleId: battle.id });
+  assert.equal(res.held, true);
+  assert.equal(res.battle.over.replaced, 'FarmLow');
+  assert.equal(res.battle.over.farm, true);
+  assert.equal(f.barn.farmSpeciesPens('ann', wild.species).length, FARM_SPECIES_CAP, 'spares capped at 3 per species');
+  assert.ok(!f.barn.farmBugs('ann').some((b) => idOf(b) === idOf(spareLow)), 'lowest-level Farm spare removed');
+  assert.ok(f.barn.farmBugs('ann').some((b) => idOf(b) === idOf(spareMid)));
+  assert.ok(f.barn.farmBugs('ann').some((b) => idOf(b) === idOf(spareHigh)));
+  assert.ok(f.barn.strays().some((st) => st.id === `stray:ann:${spareLow.bornAt}` && st.name === 'FarmLow'));
 });
 
-test('blocked replacement (heesheeHeld, taken, sick, open bout) exposes replaceBlocked and refuses 409 before taking a jar', (t) => {
-  for (const flag of ['heesheeHeld', 'taken', 'sick', 'openBout']) {
-    const f = mineFixture(t, { jarRoll: 0 });
-    f.partner(10, 'bocydium');
-    const { s, wild } = f.walkUp(0);
-    const blockedBug = f.seed(wild.species, 3, 'LockedBug');
-    if (flag === 'openBout') f.store.players.ann.barnBouts = { open: { petBornAt: blockedBug.bornAt } };
-    else if (flag !== 'heesheeHeld') blockedBug[flag] = true;
-    f.barn.save();
-    f.shop.buy(f.ann, 'jar');
-
-    const met = f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: wild.id });
-    const battle = f.pvp.battles.get(met.battle.id);
-    battle.fight.S.hp[1] = 0;
-    f.pvp.fights.finish(battle.fight, 0);
-    if (flag === 'heesheeHeld') {
-      blockedBug.heesheeHeld = true;
-      f.barn.save();
-    }
-
-    const v = f.pvp.battleView(battle, 'ann');
-    assert.ok(v.jar.replaceBlocked, `expected replaceBlocked for ${flag}`);
-    assert.equal(v.jar.replaces, undefined);
-
-    assert.throws(() => f.pvp.jar(f.ann, { battleId: battle.id }), (err) => err.status === 409);
-    assert.equal(f.shop.jars('ann'), 1, `jar must not be spent when blocked by ${flag}`);
-    assert.ok(f.barn.penOf('ann', idOf(blockedBug)), `blocked bug must remain for ${flag}`);
-  }
-});
-
-test('Bug Circuit wild stop exposes yours + jar.replaces, pays battle XP, and replaces on jar', (t) => {
+test('Bug Circuit wild stop routes duplicates to GFR Farms, and Barn.fromFarm swaps same-species bench or partner', (t) => {
   const f = mineFixture(t);
   f.partner(10, 'bocydium');
   const me = f.circuit.me('ann');
   for (const id of ['foff', 'salad', 'landon', 'notacop']) me.done[id] = 1;
   const wild1Species = f.circuit.bugsOf('ann', me, f.circuit.stopOf('wild1'))[0].species;
-  const oldWild1 = f.seed(wild1Species, 3, 'CircuitOld');
+  const oldStall = f.seed(wild1Species, 3, 'CircuitOld');
   f.shop.buy(f.ann, 'jar');
 
   const started = f.circuit.fight('ann', 'ANN', { stop: 'wild1' });
@@ -227,19 +151,37 @@ test('Bug Circuit wild stop exposes yours + jar.replaces, pays battle XP, and re
   f.barn.fights.finish(fight, 0);
 
   assert.deepEqual(fight.extra.yours, { name: 'CircuitOld', level: 3, evo: 0 });
-  assert.deepEqual(fight.extra.jar.replaces, { name: 'CircuitOld', level: 3 });
+  assert.equal(fight.extra.jar.farm, true);
+  assert.equal(fight.extra.jar.duplicate, true);
 
   const jarred = f.circuit.jar('ann', { fight: fight.id });
   assert.equal(jarred.held, true);
-  assert.equal(jarred.fight.over.replaced, 'CircuitOld');
-  assert.match(jarred.fight.verdict, /takes a stall, and CircuitOld was let go/);
+  assert.equal(jarred.fight.over.farm, true);
+  assert.equal(jarred.fight.over.duplicate, true);
+  assert.match(jarred.fight.verdict, /already keep one in the barn/);
+
+  const farmCopy = f.barn.farmSpeciesPens('ann', wild1Species)[0];
+  assert.ok(farmCopy);
+  // Cannot swap against a different stall bug while active species already occupies Barn
+  const other = f.seed('halobates', 2, 'Other');
+  assert.throws(() => f.barn.fromFarm('ann', idOf(farmCopy), idOf(other)), /already in your barn/);
+
+  // Swapping in same-species bench bug succeeds and keeps 1 per species in active Barn
+  f.barn.fromFarm('ann', idOf(farmCopy));
+  assert.equal(f.barn.whereIs('ann', farmCopy), 'stall');
+  assert.equal(f.barn.whereIs('ann', oldStall), 'farm');
   assert.equal(f.barn.bugs('ann').filter((b) => b.species === wild1Species).length, 1);
-  assert.equal(f.barn.penOf('ann', idOf(oldWild1)), null);
-  assert.ok(f.barn.strays().some((st) => st.id === `stray:ann:${oldWild1.bornAt}`));
+
+  // Also test same-species partner swap (e.g. swapping a Shiny farm duplicate in as partner)
+  const shinyBoc = f.seed('bocydium', 6, 'ShinyBoc', { shiny: true, routeDuplicates: true });
+  assert.equal(f.barn.whereIs('ann', shinyBoc), 'farm');
+  const oldPartner = f.barn.doc.pens.ann;
+  f.barn.fromFarm('ann', idOf(shinyBoc), idOf(oldPartner));
+  assert.equal(idOf(f.barn.doc.pens.ann), idOf(shinyBoc));
+  assert.equal(f.barn.whereIs('ann', oldPartner), 'farm');
 });
 
-test('Shaft 13 Valley blocks replacing active expedition partner, deduplicates pack haul, and replaces on camp deposit without creating strays', (t) => {
-  // 1. Active partner of same species blocks capture and directs swapping partners
+test('Shaft 13 Valley packs duplicates into haul up to capacity and depositValley routes spares to GFR Farms capped at 3', (t) => {
   let time = 1020000;
   const w = new World(newWorld(time), () => time, () => 'Banked');
   const p = w.connect('miner', 'Scout', { species: 'hallucinochrysa', level: 8, bornAt: 1 });
@@ -247,44 +189,27 @@ test('Shaft 13 Valley blocks replacing active expedition partner, deduplicates p
   h.tier = 4;
   h.reports.push(0, 1, 2, 3);
   h.book.push('hallucinochrysa', 'isotelus');
-  fieldJars(w, p, 2, 'jar-velvet');
+  fieldJars(w, p, 3, 'jar-velvet');
   const sameBug = w.wilds.find((b) => b.species === 'hallucinochrysa');
   w.spawn(sameBug);
   Object.assign(p, { x: sameBug.x, z: sameBug.z, safe: false, hunt: sameBug.id, jarChoice: 'jar-velvet' });
   Object.assign(sameBug, { owner: p.id, ready: 4, window: 4.8 });
-  assert.equal(requirement(h, p, 'hallucinochrysa'), 'Swap partners at the Barn to replace');
+  assert.equal(requirement(h, p, 'hallucinochrysa'), '');
   w.action(p, { act: 'capture', id: sameBug.id });
-  assert.equal(p.haul.length, 0);
+  assert.equal(p.haul.length, 1, 'can catch partner species spare into haul');
 
-  // 2. Pack at full capacity (tier 1 -> capacity 2) still lets you catch-and-replace a species already in haul
-  h.tier = 1;
-  const isoA = w.wilds.find((b) => b.species === 'isotelus');
-  const isoB = { ...structuredClone(isoA), id: 'isotelus-extra' };
-  w.wilds.push(isoB);
-  p.haul = [
-    { species: 'isotelus', level: 3, id: 'old-iso', specimen: { discoverer: 'Scout' } },
-    { species: 'opabinia', level: 4, id: 'old-opa', specimen: { discoverer: 'Scout' } },
-  ];
-  w.spawn(isoB);
-  Object.assign(p, { x: isoB.x, z: isoB.z, safe: false, hunt: isoB.id, jarChoice: 'jar-velvet' });
-  Object.assign(isoB, { owner: p.id, ready: 4, window: 4.8 });
-  w.action(p, { act: 'capture', id: isoB.id });
-  assert.equal(p.haul.length, 2, 'pack size stays at capacity');
-  assert.equal(p.haul.filter((c) => c.species === 'isotelus').length, 1);
-  assert.notEqual(p.haul.find((c) => c.species === 'isotelus').id, 'old-iso');
-
-  // 3. Barn.depositValley replaces existing Barn/GFR Farms copies of Valley species without creating strays
+  // Barn.depositValley keeps 1 active + up to 3 GFR Farms spares, replacing 4th without creating Shaft 7 strays
   const f = mineFixture(t);
   f.partner(10, 'bocydium');
-  const oldIso = f.seed('isotelus', 2, 'OldIso');
   const receipt = f.barn.depositValley('ann', 'trip-1', [
     { species: 'isotelus', level: 6 },
+    { species: 'isotelus', level: 3 },
+    { species: 'isotelus', level: 5 },
+    { species: 'isotelus', level: 4 },
     { species: 'isotelus', level: 7, shiny: true },
   ]);
-  assert.match(receipt, /1 replaced/);
-  const keptIsos = f.barn.bugs('ann').filter((b) => b.species === 'isotelus');
-  assert.equal(keptIsos.length, 1);
-  assert.notEqual(idOf(keptIsos[0]), idOf(oldIso));
-  assert.equal(keptIsos[0].shiny, true);
+  assert.match(receipt, /1 to Barn · 4 to GFR Farms · 1 replaced/);
+  assert.equal(f.barn.bugs('ann').filter((b) => b.species === 'isotelus').length, 1);
+  assert.equal(f.barn.farmSpeciesPens('ann', 'isotelus').length, FARM_SPECIES_CAP);
   assert.equal(f.barn.strays().some((st) => st.species === 'isotelus'), false, 'Valley species never become Shaft 7 strays');
 });

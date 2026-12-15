@@ -73,12 +73,18 @@ function move(a, b, pace, dt, sea, stop = 0) {
   if (space <= 0.01) return;
   turnTo(a, bearing, dt);
   if (cos(a.yaw - bearing) < 0.65) return;
+  const walking = a.mode === 'walk';
+  if (walking) {
+    const acceleration = a.species === raptor ? 6 : 2.8;
+    pace = min(pace, (a.previousSpeed || 0) + acceleration * dt, Math.sqrt(2 * acceleration * space));
+    pace *= cos(a.yaw - bearing);
+  }
   const step = min(pace * dt, space);
   const swim = a.species === spino;
   const width = a.species === raptor ? 0.34 : 0.8;
   const y = surface(a.x, a.z, sea);
   for (const shift of [0, 0.42, -0.42, 0.84, -0.84]) {
-    const dir = bearing + shift,
+    const dir = (walking ? a.yaw : bearing) + shift,
       dx = sin(dir),
       dz = -cos(dir);
     const x = a.x + dx * step,
@@ -394,7 +400,7 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     // never follows a change of direction, even during the actual leap.
     let point = p;
     if ((a.wings || (a.swimming && p.swimming)) && p.speed > 0.3 && !p.dodge && Number.isFinite(p.heading)) {
-      const lead = towards(p, p.heading, min(p.speed, a.wings ? 10.5 : 3.1) * tactic.wind);
+      const lead = towards(p, p.heading, min(p.speed, a.wings ? 10.5 : 3.6) * tactic.wind);
       if (!blocked(lead.x, lead.z, a.swimming, sea) && clearLine(hunter, lead, sea, a.swimming)) point = lead;
     }
     a.aim = { x: point.x, z: point.z, r: tactic.radius };
@@ -602,7 +608,10 @@ export class DinosaurVisits {
         continue;
       }
       const animals = group(a);
-      for (const animal of animals) animal.speed = 0;
+      for (const animal of animals) {
+        animal.previousSpeed = animal.speed;
+        animal.speed = 0;
+      }
       if (a.mode === 'leave') {
         move(a, a.exit, a.repelled ? 7.5 : 2.6, dt, sea);
       } else if (!isPredator(a.species) || t <= a.start + 4) {

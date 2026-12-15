@@ -359,7 +359,12 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       case 'wade':
         step(kind);
         break;
+      case 'charge':
+        tone(at, 71, 354, .88, .07, 'triangle');
+        for (let i = 0; i < 12; i++) noise(at + i*.071, 5200, 1060, .034, .09, i%2 ? -.45 : .45);
+        break;
       case 'punch':
+        cue('charge');
         play('punchClock', at, 0.42);
         play('steel', at, 0.33, -0.13, 1.41);
         play('dust', at, 0.23, 0.18, 1.67);

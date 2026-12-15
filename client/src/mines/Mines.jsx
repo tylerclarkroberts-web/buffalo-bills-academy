@@ -402,7 +402,7 @@ export default function Mines() {
     setPhase('valley');
   }, []);
   function travel() {
-    prepareExpedition(); // direct travel and reconnect
+    prepareExpedition(); // Resume at the saved position.
     leaveTunnel();
   }
   async function evacuate() {
@@ -421,7 +421,7 @@ export default function Mines() {
   }
   function descend() {
     prepareExpedition();
-    if (office.valley.visited) { setPhase('descent'); return; }
+    if (office.valley.visited) { leaveTunnel('cart'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
       'I bricked up Thirteen myself in ’94.',
       'Every Friday somebody slips a timecard through a crack in the mortar.',
@@ -741,9 +741,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   </>
                 ) : shaft13Open ? (
                   <>
-                    <button ref={lift} type="button" className="m-btn" disabled={starting} data-test="mine-shaft-13" onClick={onDescend}>[ CLOCK IN · THE EARLY SHIFT ]</button>
-                    {valley.shortcut && valley.eligible && <button className="m-link" disabled={starting} data-test="mine-valley-shortcut" onClick={onTravel}>DIRECT TO CAMP ►</button>}
-                    {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>No jars · Buy at General Store ►</button>}
+                    <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13" onClick={onDescend}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
+                    {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : valley?.locked ? (
@@ -811,7 +810,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
               <h2>&gt; WHAT'S DOWN THERE</h2>
               <ul className="m-finds">
                 <li><b>THE '94 PROJECT.</b> The crew built something heavy at the bottom of the shaft in '94. Two weeks later, the company bricked the whole level shut.</li>
-                <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. Only his boot came back up. He still hasn't punched out.</li>
+                <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. His signed report arrived three days before he left. He still hasn't punched out.</li>
                 <li><b>STRANGE BUGS.</b> Old-timers swear the things past the bend aren't in the regular Bugdex — and shouldn't still be walking around.</li>
                 <li><b>???</b> Clocks lose hours past the first bend. Payroll insists nothing is scratching behind the masonry.</li>
               </ul>
@@ -1134,7 +1133,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (m.over) Object.assign(m, { xpEarned: m.over.bug?.xp, levelBefore: m.over.bug?.levelBefore, levelAfter: m.over.bug?.levelAfter,
       ...(m.over.reason === 'abandoned' || m.over.reason === 'draw' ? { result: 'draw', verdict: m.wild ? 'Time. It wanders off unbeaten.' : 'No contest. Nobody gets robbed.' } : {}),
       ...(m.over.reason === 'decision' ? { verdict: `${m.over.won ? m.you.name : m.them.name} wins on points.` }
-        : m.wild && m.over.reason === 'jarred' ? { verdict: m.over.replaced ? (m.over.farm ? `In the jar. ${m.over.caught} is off to GFR Farms, and ${m.over.replaced} was let go.` : `In the jar. ${m.over.caught} takes a stall, and ${m.over.replaced} was let go.`) : m.over.farm ? `In the jar. Every stall is taken, so ${m.over.caught} is off to GFR Farms.` : m.over.bumped ? `In the jar. ${m.over.caught} has a stall waiting. ${m.over.bumped} is off to GFR Farms.` : `In the jar. ${m.over.caught} has a stall waiting.` }
+        : m.wild && m.over.reason === 'jarred' ? { verdict: m.over.replaced ? (m.over.farm ? `In the jar. ${m.over.caught} is off to GFR Farms, and ${m.over.replaced} was let go.` : `In the jar. ${m.over.caught} takes a stall, and ${m.over.replaced} was let go.`) : m.over.farm && m.over.duplicate ? `In the jar. You already keep one in the barn, so ${m.over.caught} is off to GFR Farms.` : m.over.farm ? `In the jar. Every stall is taken, so ${m.over.caught} is off to GFR Farms.` : m.over.bumped ? `In the jar. ${m.over.caught} has a stall waiting. ${m.over.bumped} is off to GFR Farms.` : `In the jar. ${m.over.caught} has a stall waiting.` }
         : m.wild && m.over.rage ? { rage: m.over.rage, verdict: `ROID RAGE. ${m.you.name} saw red and crushed the ${m.over.rage.killed} before you could get a jar on it. Nothing left to catch.` }
         : m.wild && m.over.reason === 'fainted' && m.over.won ? { verdict: m.jar ? `${m.them.name} is out cold. Jar it before it comes to.` : m.over.awake ? `${m.them.name} comes to and slinks off into the dark.` : `The wild ${m.them.name} slinks off into the dark.` }
         : m.wild && m.over.reason !== 'fainted' && m.over.reason !== 'draw' && m.over.reason !== 'abandoned' ? { verdict: 'You ran. It keeps the tunnel.' } : {}),

@@ -578,27 +578,10 @@ function fossilBody(id, f, root, leg, parts, palette) {
   return head;
 }
 
-// A curled, dead frond. From camp it looks uncannily like a work boot.
-function curledFern(f, y) {
-  f.oval(0, y + 0.16, 0.11, 0.46, 0.32, 0.88, 0xc37121, 8, 5);
-  f.rod([0, y + 0.13, -0.34], [0, y + 1.18, -0.44], 0.42, 0.48, 0xb94f16, 8);
-  f.oval(0, y + 1.17, -0.44, 0.49, 0.16, 0.49, 0xe99d2b);
-  f.oval(0, y + 1.23, -0.44, 0.36, 0.13, 0.35, 0x603d22);
-  for (const s of sides) {
-    for (let i = 0; i < 4; i++) {
-      const z = 0.73 - 0.27 * i;
-      f.rod([0, y + 0.41, z], [s * (0.37 + i * 0.067), y + 0.35, z - 0.26], 0.109, 0, 0xfec446);
-    }
-    for (let i = 0; i < 3; i++) {
-      const h = y + 0.68 + 0.22 * i;
-      f.rod([s * 0.21, h, -0.12], [s * (0.72 - i * 0.1), h + 0.39, -0.48], 0.14, 0, i ? 0xb4bd32 : 0x658836);
-    }
-  }
-}
-
 // In rig space the substrate is y=0. The scene already tilts the whole rig to
 // match hills, so the feet can track this plane independently of torso motion.
 // Reuse the work vectors across every leg and actor in a frame.
+const up = new T.Vector3(0, 1, 0);
 const leftGrip = new T.Vector3(),
   rightGrip = new T.Vector3();
 const foot = new T.Vector3(),
@@ -614,6 +597,12 @@ function plantLeg(root, leg, advance, lift, spread) {
   foot.x += spread * s;
   foot.y += lift;
   foot.z += advance;
+  if (upper.parent !== root) {
+    const ring = upper.parent;
+    // Plant in the curved trunk's footprint, even when the tail doubles back.
+    foot.sub(ring.userData.pivot).applyAxisAngle(up, ring.rotation.y).add(ring.position);
+    foot.y += root.userData.pivot.y;
+  }
   foot.sub(root.position).applyQuaternion(bodyInverse);
   if (upper.parent !== root) {
     foot.sub(upper.parent.position).applyQuaternion(inverse.copy(upper.parent.quaternion).invert());
@@ -650,7 +639,7 @@ export function makeBug(data, wild = false, models = null) {
   if (!wild && evo === 1 && !style.botched && !data.botched && Object.hasOwn(STAGE_TWO, id))
     return makeStageTwo(data, models);
   const shiny = data.shiny || style.shiny;
-  const base = look.pal || ['#152b36', '#224952', '#318c85', '#7feeca', '#ffb435'];
+  const base = data.county ? ['#0d1017', '#211827', '#3b1d25', '#da481d', '#ffc864'] : look.pal || ['#152b36', '#224952', '#318c85', '#7feeca', '#ffb435'];
   const variety = evo === 1 ? style.variety : null;
   const palette = shiftPal(base, variety);
   const [ink, dusk, main, light, accent] = style.bugskin?.pal || (shiny ? shinyPal(palette, id) : palette);
@@ -809,7 +798,14 @@ export function makeBug(data, wild = false, models = null) {
         } else {
           if (id === 'hallucigenia') f.rod([s * w * 0.5, y, z], [s * 0.36, y + 0.86, z - 0.21], 0.085, 0, ivory);
           if (id === 'arthropleura') f.oval(s * w, y, z, 0.17, 0.13, 0.2, dusk, 5, 3);
-          leg(s, i, z, w + (armored ? 0.07 : 0.24), -0.15, y);
+          if (data.county) {
+            // Overlapping black flanges with a thin copper edge on each plate.
+            const ridge = [s * w, y + .13, z + .095];
+            const thorn = [s * (w + .21), y + .23, z - .18];
+            f.rod(ridge, thorn, .112, .007, ink, 5);
+            f.rod([s * .04, y + .204, z + .06], ridge, .026, .038, accent, 5);
+          }
+          leg(s, i, z, w + (armored ? 0.07 : 0.24), -0.15, y, false, id === 'arthropleura' ? bone : root);
         }
       }
     }
@@ -907,7 +903,7 @@ export function makeBug(data, wild = false, models = null) {
     head = f.joint(0, headY, nose, root);
     if (f.models) {
       f.part(
-        clawed || spider || ant || swimmer ? 'Predator' : 'Head',
+        data.county || clawed || spider || ant || swimmer ? 'Predator' : 'Head',
         [0, headY, nose],
         [face, face * 0.82, face],
         [ink, color, light]
@@ -928,10 +924,19 @@ export function makeBug(data, wild = false, models = null) {
         nose + (raised ? 0.08 : face * 0.63),
       ];
       eyes.push(f.joint(...eye, head));
-      f.oval(...eye, r * 1.14, r * 1.17, r, light, 7, 4);
-      if (f.models) {
+      if (data.county) {
+        // A row of ocelli tucked under each brow.
+        f.oval(...eye, .15, .09, .12, ink, 8, 4);
+        for (let i = 0; i < 3; i++) {
+          f.oval(eye[0] + s * (.073 * i - .05), eye[1] + .021 * i, eye[2] + .116 - .012 * i,
+            .031, .032, .028, i ? 0xf35819 : 0xffdd96, 6, 4);
+        }
+        f.rod([s * .066, headY + .13, nose + .29], [s * .4, headY + .27, nose + .16], .064, .014, ink);
+      } else if (f.models) {
+        f.oval(...eye, r * 1.14, r * 1.17, r, light, 7, 4);
         f.part('Eye', [eye[0], eye[1], eye[2] + r * 0.39], [r, r, r], [ink, main, light]);
       } else {
+        f.oval(...eye, r * 1.14, r * 1.17, r, light, 7, 4);
         f.oval(eye[0], eye[1], eye[2] + 0.047, r, r, r, 0x0c1324, 8, 5);
         f.oval(eye[0] - r * 0.24, eye[1] + r * 0.41, eye[2] + r * 0.88, r * 0.32, r * 0.32, r * 0.33, glint, 5, 3);
       }
@@ -978,9 +983,15 @@ export function makeBug(data, wild = false, models = null) {
         f.rod([s * 0.12, headY - 0.1, nose], [s * 0.13, headY - 0.11, nose + 0.6], 0.11, 0.091, dusk);
         f.rod([s * 0.13, headY - 0.11, nose + 0.6], [s * 0.09, headY + 0.36, nose + 0.4], 0.092, 0, ivory);
       } else if (id !== 'opabinia') {
-        const big = id === 'anomalocaris' || look.jaws || is('stag');
+        const big = data.county || id === 'anomalocaris' || look.jaws || is('stag');
         const jaw = f.joint(s * 0.11, headY - 0.1, nose + 0.1, head);
         jaws.push({ bone: jaw, s });
+        if (data.county) {
+          for (let i = 0; i < 4; i++) {
+            const z = nose + .32 + .087 * i;
+            f.rod([s * .256, headY - .1, z], [s * .094, headY - .02, z + .045], .054, .003, ivory, 5);
+          }
+        }
         if (f.models) {
           f.part(
             'Jaw',
@@ -1020,7 +1031,6 @@ export function makeBug(data, wild = false, models = null) {
       if (look.globes) f.oval(s * 0.19, y + 0.9, -0.04, 0.16, 0.16, 0.16, color);
     }
   }
-  let luggage;
   if (id === 'hallucinochrysa' || look.cloak) {
     for (let i = 0; i < 13; i++) {
       const x = 0.5 * sin(i * 2.4),
@@ -1037,11 +1047,6 @@ export function makeBug(data, wild = false, models = null) {
         f.rod([x * 0.55, y + 0.13, z], [x, y + 0.65, z], 0.044, 0.012, dusk);
         f.oval(x, y + 0.6, z, 0.23, 0.12, 0.26, [0x8aa439, 0x794121, 0xba9639][i % 3], 6, 3, 0.11);
       }
-    }
-    if (data.boot) {
-      luggage = f.joint(0, y + 0.68, -0.16, root);
-      curledFern(f, y + 0.68);
-      f.bind(root);
     }
   }
   if (scorpion || spider || sea) {
@@ -1342,7 +1347,7 @@ export function makeBug(data, wild = false, models = null) {
       }
       return out;
     },
-    pose(t, dt, speed, state, reduced, altitude = state.altitude) {
+    pose(t, dt, speed, state, reduced, altitude = state.altitude, steering = 0, curl = 0) {
       t += offset;
       const flying = flyer && !variety?.base && Number.isFinite(altitude);
       const settled = !flying || altitude < 0.1;
@@ -1393,11 +1398,6 @@ export function makeBug(data, wild = false, models = null) {
           ? 0
           : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
       const weave = still ? 0 : beat * move * (eight ? 0.064 : many ? 0.018 : 0.035);
-      if (luggage) {
-        // The frond lags the lacewing's stride and tips forward when it stops to feed.
-        luggage.rotation.z = still ? 0 : move * 0.14 * sin(phase - 0.84) + 0.041 * turn;
-        luggage.rotation.x = dip * 0.28 - lunge * 0.68 + (still ? 0 : move * 0.074 * cos(phase * 2));
-      }
       for (const { bone, s } of pupils) {
         // The Second Hand runs backwards. The Union Tick stops for lunch.
         const ticks = parasite && feeding ? 0 : Math.floor(t * 2) % 12;
@@ -1415,8 +1415,9 @@ export function makeBug(data, wild = false, models = null) {
         (many ? 0.36 : 1) * (strike * 0.14 - wind * 0.17 + dip * 0.18) +
         (flyer ? move * (flying ? airborne : open) * 0.16 + pitch : fleeing ? 0.07 : 0);
       root.rotation.y = weave * (eight ? -1.24 : 0.69);
+      const bend = still ? 0 : steering;
       root.rotation.z =
-        state.hp === 0 ? 1.32 : hit * 0.18 + weave + bank + (flyer && !still ? 0.08 * open * sin(t * 2.12) : 0);
+        state.hp === 0 ? 1.32 : hit * 0.18 + weave + bank - bend * (flyer ? 0.21 : 0.08) + (flyer && !still ? 0.08 * open * sin(t * 2.12) : 0);
       head.rotation.x = dip + (asleep ? 0.4 : braced ? 0.23 : strike * 0.17 - wind * 0.1);
       if (alert) head.rotation.x -= 0.19;
       if (!still && state.behavior === 'joy') {
@@ -1425,7 +1426,7 @@ export function makeBug(data, wild = false, models = null) {
         head.rotation.x -= 0.27;
       }
       if (lured) head.rotation.x += 0.21 + (still ? 0 : 0.087 * sin(t * 5.4));
-      head.rotation.y = turn * (mantis ? 0.51 : lured ? 0.11 : 0.27) - root.rotation.y;
+      head.rotation.y = bend * 0.32 + turn * (mantis ? 0.51 : lured ? 0.11 : 0.27) - root.rotation.y;
       head.rotation.z = turn * 0.11 - bank * 0.57;
       const blink = still ? 1 : 1 - 0.91 * max(0, 1 - Math.abs((t % 4.7) - 1.4) * 8);
       for (const eye of eyes) eye.scale.y = asleep ? 0.096 : blink;
@@ -1460,7 +1461,8 @@ export function makeBug(data, wild = false, models = null) {
         }
       }
       for (const { bone, s } of jaws) {
-        const chew = still ? 0 : grazing ? 0.21 * sin(t * 12) : 0.046 * sin(t * 3 + s);
+        const rattle = data.county && alert && !still ? .21 * max(0, sin(t * 2.3)) * max(0, cos(t * 19)) : 0;
+        const chew = still ? 0 : grazing ? 0.21 * sin(t * 12) : 0.046 * sin(t * 3 + s) + rattle;
         bone.rotation.y = s * (wind * 0.5 - strike * 0.37 + chew - (braced ? 0.23 : 0) + (defending ? 0.29 : 0));
         bone.rotation.x = clawed ? -wind * 0.42 + strike * 0.27 - (braced ? 0.58 : 0) : 0.58 * chew;
       }
@@ -1470,6 +1472,16 @@ export function makeBug(data, wild = false, models = null) {
         seg.bone.position.x = wave * seg.t * (swimmer ? 0.21 : 0.09) * (0.32 + move);
         seg.bone.rotation.z = wave * (swimmer ? 0.43 : 0.08);
         seg.bone.rotation.y = wave * (spider || sea ? 0.33 : 0.08);
+        if (id === 'arthropleura') {
+          // Bend along an arc of constant length, trailing the head on turns.
+          const arc = seg.t * (curl * 2.95 - bend * 1.4);
+          const length = 2.93 * seg.t;
+          if (Math.abs(arc) > 0.001) {
+            seg.bone.position.x -= length * (1 - cos(arc)) / arc;
+            seg.bone.position.z = 0.64 - length * sin(arc) / arc;
+          } else seg.bone.position.z = seg.bone.userData.pivot.z;
+          seg.bone.rotation.y += arc;
+        }
         seg.bone.rotation.x = scorpion
           ? strike * 0.95 - wind * 0.36 + wave * 0.085
           : id === 'euphoberia'

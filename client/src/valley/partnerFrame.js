@@ -486,8 +486,11 @@ export function makePartnerFrame(data, models) {
           f.box(wrist, 0.196, 0.237, 0.118, 0.035, 0.037, lantern ? lamp : bone);
         }
         if (region === 'shaft94') {
-          f.box(wrist, 0.344, 0.261, 0.152, 0.219, 0.122, leather);
-          f.box(wrist - s * 0.045, 0.26, 0.274, 0.245, 0.081, 0.147, rubber);
+          // Match the county field book in the Barn portrait.
+          f.box(wrist, 0.344, 0.261, 0.19, 0.251, 0.094, red);
+          f.box(wrist - s * 0.077, 0.344, 0.261, 0.038, 0.255, 0.101, leather);
+          f.box(wrist, 0.37, 0.31, 0.091, 0.038, 0.013, lamp);
+          f.box(wrist, 0.222, 0.261, 0.152, 0.02, 0.07, bone);
         }
       }
     }
