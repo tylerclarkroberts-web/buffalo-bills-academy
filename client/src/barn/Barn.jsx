@@ -168,22 +168,49 @@ function BugThumb({ bug }) {
   return <canvas ref={ref} className="barn-thumb" aria-hidden="true" />;
 }
 
-/** Your stalls: every bug you keep, the partner starred. Picking one shows it below; the last slot builds another. */
-function Stalls({ stable, sel, onPick }) {
-  return <div className="barn-stalls" role="group" aria-label="Your stalls" data-test="barn-stalls">
+/** The stall bug a farm bug must swap with: one per species in the stalls. */
+const sameActiveOf = (stable, b) => (b && b.stage !== 'egg' ? stable.bugs.find((x) => x.stage === 'creature' && x.species === b.species) || null : null);
+const backLine = (incoming, outgoing) => (outgoing?.partner
+  ? `${incoming.name} is your new partner. ${outgoing.name} rides out to GFR Farms.`
+  : outgoing ? `${incoming.name} is back in the barn. ${outgoing.name} rides out to GFR Farms.`
+  : `${incoming.name} is back in the barn, exactly as it left.`);
+
+/**
+ * Your stalls: every bug you keep, the partner starred. Picking one shows it below; the last slot builds another.
+ * Drag a GFR Farms bug onto a stall to swap it in, or a stall bug onto the farm to send it out (`drag`, `onDrop`).
+ */
+function Stalls({ stable, sel, onPick, drag, setDrag, onDrop }) {
+  const [over, setOver] = useState(null);
+  const same = drag?.from === 'farm' ? sameActiveOf(stable, drag.bug) : null;
+  // a farm bug lands on its same-species stall bug if there is one, else any stall bug that can travel or an empty stall; a stall bug lands on the farm
+  const takes = (target) => !!drag && (drag.from === 'farm'
+    ? (target === 'farm' ? false : target === 'empty' ? !same && !!stable.room : same ? target.id === same.id : target.farmable)
+    : target === 'farm');
+  const dropProps = (target, key) => (takes(target) ? {
+    onDragOver: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; },
+    onDragEnter: () => setOver(key),
+    onDragLeave: () => setOver((k) => (k === key ? null : k)),
+    onDrop: (e) => { e.preventDefault(); setOver(null); onDrop(target === 'empty' ? null : target); },
+  } : {});
+  const dropClass = (target, key) => (drag ? (takes(target) ? ` drop-ok${over === key ? ' drop-over' : ''}` : ' drop-no') : '');
+  return <div className={`barn-stalls${drag ? ' dragging' : ''}`} role="group" aria-label="Your stalls" data-test="barn-stalls">
     {stable.bugs.map((bug) => {
       const pct = Math.max(0, Math.min(100, bug.health ?? 100));
-      return <button key={bug.id} className={`barn-stall-pick${bug.id === sel ? ' on' : ''}${bug.fainted ? ' out' : ''}`} aria-pressed={bug.id === sel} onClick={() => onPick(bug.id)} data-test="stall">
+      const trained = (bug.gym?.readyIn || 0) > 0;
+      return <button key={bug.id} className={`barn-stall-pick${bug.id === sel ? ' on' : ''}${bug.fainted ? ' out' : ''}${dropClass(bug, bug.id)}`} aria-pressed={bug.id === sel} onClick={() => onPick(bug.id)} data-test="stall"
+        draggable={!!bug.farmable} onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', bug.name); setDrag({ from: 'stall', bug }); }} onDragEnd={() => { setDrag(null); setOver(null); }}
+        {...dropProps(bug, bug.id)}>
         {bug.stage === 'creature' ? <BugThumb bug={bug} /> : <span className="barn-stall-glyph" aria-hidden="true">{bug.stage === 'egg' ? (bug.fossil === 'amber' ? '🔶' : bug.fossil ? '🪨' : '🥚') : '🪦'}</span>}
         <span className="stall-meta">
           <span className="small">{bug.partner ? <b aria-label="Partner">★ </b> : (stable.partyPicks || []).includes(bug.id) && <b className="stall-party" aria-label="Comes to the mine" data-test="stall-party">⛏ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}{bug.stage === 'egg' ? (bug.fossil === 'amber' ? 'Amber' : bug.fossil ? 'Fossil' : 'Egg') : evolutionName(bug.name, bug)}</span>
+          {bug.stage === 'creature' && <span className="stall-sub"><small className="num">Lv {bug.level}</small><TypeChip type={typeOf(bug.species)} small />{bug.gym && <small className={`stall-gym${trained ? ' done' : ''}`} data-test="stall-gym">{trained ? '✓ Gym' : '○ Gym'}</small>}</span>}
           {bug.stage === 'creature' && bug.maxHp > 0 && <span className="stall-hp-wrap"><span className={`stall-hp-bar${bug.fainted || pct <= 25 ? ' low' : pct <= 50 ? ' mid' : ''}`} aria-hidden="true"><i style={{ width: `${bug.fainted ? 0 : pct}%` }} /></span><small className="num stall-hp" data-test="stall-hp">{bug.fainted ? 'Fainted' : `${bug.hp}/${bug.maxHp} HP`}</small></span>}
         </span>
       </button>;
     })}
-    {Array.from({ length: Math.max(0, stable.stalls - stable.bugs.length) }, (_, i) => <span key={i} className="barn-stall-pick empty small muted" data-test="stall-empty">Empty</span>)}
-    {stable.nextStall != null && <button className={`barn-stall-pick add${sel === 'build' ? ' on' : ''}`} aria-pressed={sel === 'build'} onClick={() => onPick('build')} data-test="stall-add"><span className="small">＋ Stall</span></button>}
-    <button className={`barn-stall-pick farm${sel === 'farm' ? ' on' : ''}`} aria-pressed={sel === 'farm'} onClick={() => onPick('farm')} data-test="stall-farm"><span className="barn-stall-glyph" aria-hidden="true">🌾</span><span className="small">GFR Farms · {stable.farm?.length || 0}</span></button>
+    {Array.from({ length: Math.max(0, stable.stalls - stable.bugs.length) }, (_, i) => <span key={i} className={`barn-stall-pick empty small muted${dropClass('empty', `empty${i}`)}`} data-test="stall-empty" {...dropProps('empty', `empty${i}`)}>Empty</span>)}
+    {stable.nextStall != null && <button className={`barn-stall-pick add${sel === 'build' ? ' on' : ''}${drag ? ' drop-no' : ''}`} aria-pressed={sel === 'build'} onClick={() => onPick('build')} data-test="stall-add"><span className="small">＋ Stall</span></button>}
+    <button className={`barn-stall-pick farm${sel === 'farm' ? ' on' : ''}${dropClass('farm', 'farm')}`} aria-pressed={sel === 'farm'} onClick={() => onPick('farm')} data-test="stall-farm" {...dropProps('farm', 'farm')}><span className="barn-stall-glyph" aria-hidden="true">🌾</span><span className="small">GFR Farms · {stable.farm?.length || 0}</span></button>
   </div>;
 }
 
@@ -200,12 +227,12 @@ function RelicLabel({ species }) {
 }
 
 /** GFR Farms: every bug you keep beyond your stalls, frozen in time. Bring one back to a free stall, or swap it for a stall (or same-species) bug. */
-function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade }) {
+function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade, setDrag }) {
   const [preview, setPreview] = useState(null);
   const dialog = useRef(null), cancel = useRef(null), heading = useRef(null);
   const farm = stable.farm || [], full = !stable.room, out = stable.bugs.filter((bug) => bug.farmable);
   const canSwapPartner = (b) => b && b.partner && !b.fainted && !b.sick && !b.taken && !b.heesheeHeld && !b.inValley;
-  const sameActiveFor = (b) => (b && b.stage !== 'egg' ? stable.bugs.find((x) => x.stage === 'creature' && x.species === b.species) || null : null);
+  const sameActiveFor = (b) => sameActiveOf(stable, b);
   const showing = preview !== null, incoming = farm.find((bug) => bug.id === preview?.id);
   const lockedOut = sameActiveFor(incoming);
   const moving = preview?.moving, swapping = moving && (!!lockedOut || full || preview.swapId != null);
@@ -225,10 +252,7 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade 
     const submittedDialog = dialog.current;
     const returned = await act(async () => {
       take(await api('POST', '/barn/farm/back', { bug: incoming.id, ...(outgoing ? { swap: outgoing.id } : {}) }));
-      setMsg(outgoing?.partner
-        ? `${incoming.name} is your new partner. ${outgoing.name} rides out to GFR Farms.`
-        : outgoing ? `${incoming.name} is back in the barn. ${outgoing.name} rides out to GFR Farms.`
-        : `${incoming.name} is back in the barn, exactly as it left.`);
+      setMsg(backLine(incoming, outgoing));
     });
     if (returned && submittedDialog?.open && submittedDialog === dialog.current) {
       submittedDialog.close();
@@ -240,7 +264,7 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade 
   const line = FARM_LINES[farm.length % FARM_LINES.length];
   return <div className="farm-panel" data-test="farm">
     <p ref={heading} tabIndex={-1} className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span></p>
-    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. Active stalls keep one per species.{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}{hasSpares && <> The specialist behind the curtain at the <button type="button" className="linklike" onClick={() => navigate('/barn/center?tonic=1')} data-test="farm-tonic-link">Bug Center</button> reduces spares into XP.</>}</p>
+    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. Active stalls keep one per species.<span className="drag-hint"> Drag a bug onto a stall to swap it in.</span>{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}{hasSpares && <> The specialist behind the curtain at the <button type="button" className="linklike" onClick={() => navigate('/barn/center?tonic=1')} data-test="farm-tonic-link">Bug Center</button> reduces spares into XP.</>}</p>
     {full && farm.length > 0 && !out.length && !farm.some((b) => canSwapPartner(sameActiveFor(b))) && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
     {farm.length ? <ul className="farm-list">
       {farm.map((bug) => {
@@ -248,7 +272,9 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade 
         const rowSwap = !!same || full;
         const moveLabel = rowSwap ? 'Swap in' : 'Bring back';
         const rowDisabled = busy || (same ? !(same.partner ? canSwapPartner(same) : same.farmable) : (full && !out.length));
-        return <li key={bug.id} className="farm-row" data-test="farm-bug">
+        return <li key={bug.id} className="farm-row" data-test="farm-bug" draggable={!rowDisabled}
+          onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', bug.name); setDrag({ from: 'farm', bug }); }}
+          onDragEnd={() => setDrag(null)}>
           <button type="button" className="farm-inspect" onClick={() => open(bug)} aria-haspopup="dialog" data-test="farm-inspect">
             <BugThumb bug={bug} />
             <span className="farm-name">
@@ -662,7 +688,7 @@ function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, eq
     <div className="bs-top">
       <h2 className="barn-name" data-test="creature-name">{evolutionName(pen.name, pen)}</h2>
       {BY_ID[pen.species] && !BY_ID[pen.species].fixedName && <button type="button" className="btn small ghost" onClick={() => onRename(pen)} data-test="bug-rename">Rename</button>}
-      <span className="bs-kind">{pen.speciesName}{youngForm(BY_ID[pen.species], pen.level) ? ' (larva)' : ''} · <b>Lv {pen.level}</b> <TypeChip type={type} small /></span>
+      <span className="bs-kind">{pen.speciesName}{youngForm(BY_ID[pen.species], pen.level) ? ' (larva)' : ''} · <b>Lv {pen.level}</b> <TypeChip type={type} small />{pen.gym && <small className={`stall-gym${pen.gym.readyIn > 0 ? ' done' : ''}`} data-test="bs-gym">{pen.gym.readyIn > 0 ? '✓ Gym today' : '○ Gym ready'}</small>}</span>
       <span className="bs-rec num" data-test="bout-record" title="Ring record">{pen.record.w}W {pen.record.l}L{pen.record.d ? ` ${pen.record.d}D` : ''}</span>
       {pen.title && <span className="small barn-title">{pen.title}</span>}
       {pen.style?.evo === 1 && pen.style?.variety && <VarietyNote variety={pen.style.variety} short bare={!pen.botched && pen.species !== 'steeze'} />}
@@ -998,6 +1024,7 @@ function BarnHome({ me }) {
   };
   // heal & shop supplies carried from the General Store
   const [shop, setShop] = useState(null);
+  const [drag, setDrag] = useState(null); // { from: 'farm' | 'stall', bug } while a bug is dragged over the stall row
   const [mealResult, setMealResult] = useState('');
   const [hintDismissed, setHintDismissed] = useState(() => { try { return !!localStorage.getItem('barn.foodHint'); } catch { return false; } });
   const loadShop = () => api('GET', '/shop').then(setShop).catch(() => {});
@@ -1053,7 +1080,16 @@ function BarnHome({ me }) {
     setBattleDraft(null); setMsg('Combat setup saved.');
   });
   const release = () => act(async () => { const name = pen.name; take(await api('POST', '/barn/release', { bug: pen.id })); setSel(null); setMsg(`${name} scuttles off toward the mines. Somebody might jar it someday.`); });
-  const toFarm = () => act(async () => { const name = pen.name; take(await api('POST', '/barn/farm', { bug: pen.id })); setSel('farm'); setMsg(`${name} rides out to GFR Farms. Gus waves from the gate.`); });
+  const sendToFarm = (bug) => act(async () => { take(await api('POST', '/barn/farm', { bug: bug.id })); setSel('farm'); setMsg(`${bug.name} rides out to GFR Farms. Gus waves from the gate.`); });
+  const toFarm = () => sendToFarm(pen);
+  // a drop on the stall row: a farm bug onto a stall bug (or an empty stall), or a stall bug onto the farm
+  const dropStall = (target) => {
+    const d = drag; setDrag(null);
+    if (!d) return;
+    if (d.from === 'stall') return sendToFarm(d.bug);
+    const outgoing = sameActiveOf(stable, d.bug) || target;
+    act(async () => { take(await api('POST', '/barn/farm/back', { bug: d.bug.id, ...(outgoing ? { swap: outgoing.id } : {}) })); setMsg(backLine(d.bug, outgoing)); });
+  };
   const setParty = (bugs) => act(async () => { take(await api('POST', '/barn/party', { bugs })); setMsg(bugs.includes(pen.id) ? `${pen.name} comes to the mine from now on.` : `${pen.name} stays home.`); });
   const setHoldForm = (hold) => act(async () => { take(await api('POST', '/barn/hold-form', { bug: pen.id, hold })); setMsg(hold ? `${pen.name} will keep its distance down the mine.` : `${pen.name} is off the leash.`); });
   const makePartner = () => act(async () => { take(await api('POST', '/barn/partner', { bug: pen.id })); setMsg(`${pen.name} is coming with you now.`); });
@@ -1109,8 +1145,8 @@ function BarnHome({ me }) {
         {view === 'gym' && <Gym b={b} sel={pen?.id} busy={busy} act={act} take={take} now={now} />}
         {view === 'dex' && <Bugdex seen={b.dex || []} kept={[...(stable?.bugs || []), ...(stable?.farm || [])].filter((bug) => bug.stage === 'creature' || bug.stage === undefined).map((bug) => bug.species)} pin={[...new Set([...(pin ? [pin] : []), ...newFormsOf(stable?.bugs, b.serverNow)])]} />}
         {view === 'trade' && <Trades meId={me.id} Thumb={BugThumb} onChange={load} />}
-        {stalls && (stable?.bugs.length > 0 || stable?.farm?.length > 0) && <Stalls stable={stable} sel={sel === 'build' || sel === 'farm' ? sel : pen?.id} onPick={pick} />}
-        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} err={err} setErr={setErr} onRename={setRenameBug} onTrade={() => openRoom('trade')} />}
+        {stalls && (stable?.bugs.length > 0 || stable?.farm?.length > 0) && <Stalls stable={stable} sel={sel === 'build' || sel === 'farm' ? sel : pen?.id} onPick={pick} drag={busy ? null : drag} setDrag={setDrag} onDrop={dropStall} />}
+        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} err={err} setErr={setErr} onRename={setRenameBug} onTrade={() => openRoom('trade')} setDrag={setDrag} />}
         {stalls && sel === 'build' && stable?.nextStall != null && (
           <div className="barn-none" data-test="barn-build">
             <div className="barn-stall" aria-hidden="true"><span>STALL {stable.stalls + 1}</span></div>
