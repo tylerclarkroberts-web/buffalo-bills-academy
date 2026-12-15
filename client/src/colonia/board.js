@@ -775,7 +775,9 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
         });
         grp.userData = { unitId: u.id, tx: u.x, ty: u.y };
         unitGroup.add(grp);
-        entry = { sig, group: grp, fadeMat: null };
+        const geo = grp.children[0]?.geometry;
+        if (geo && !geo.boundingBox) geo.computeBoundingBox();
+        entry = { sig, group: grp, fadeMat: null, top: geo?.boundingBox?.max.y ?? 0.45 };
         unitMap.set(u.id, entry);
       }
     }
@@ -891,7 +893,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       entry.group.userData.ty = Math.round(uy);
       setGroupAlpha(entry, mv?.alpha ?? (u.cloaked && u.owner === me ? 0.68 : 1));
 
-      const pt = projectToScreen(wx, oy + hop + (u.type === 'giant' ? 0.92 : 0.68), wz);
+      const pt = projectToScreen(wx, oy + hop + entry.top + 0.03, wz);
       if (pt.inView) {
         const mHp = maxHp(u);
         const hot = hits.some((h) => h.x === u.x && h.y === u.y);

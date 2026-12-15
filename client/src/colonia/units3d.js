@@ -510,7 +510,7 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
   const parts = [];
   const baseS = type === 'giant' ? 1.28 : 1.0;
   const s = raft ? baseS * 0.8 : baseS;
-  let baseY = 0.022;
+  let baseY = 0.004;
 
   if (raft) {
     if (warship && type !== 'cloak') {
@@ -536,9 +536,6 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
     }
     baseY = 0.095;
   } else {
-    // Crisp dark-trimmed team plinth (radius <= 0.175 standard, <= 0.224 giant)
-    addCyl(parts, 0.175 * baseS, 0.018, 0, 0.009, 0, 0x0f172a, 8);
-    addCyl(parts, 0.152 * baseS, 0.024, 0, 0.012, 0, teamHex, 8);
     if (tribe === 'steeze') {
       // Signature lavender #b9a0e8 golf ball on a white tee
       addCyl(parts, 0.008 * baseS, 0.022 * baseS, -0.105 * baseS, 0.032 * baseS, 0.095 * baseS, 0xf8fafc, 6);
@@ -551,12 +548,7 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
   addRoleKit(parts, { type, spId, tribe, box, look, teamHex, baseY, s, hero, shiny });
 
   if (vet) {
-    if (raft) {
-      addBox(parts, 0.09, 0.032, 0.05, 0, 0.135, 0.24, 0xfacc15);
-    } else {
-      addCyl(parts, 0.184 * baseS, 0.014, 0, 0.007, 0, 0xfacc15, 8);
-      addBox(parts, 0.08 * baseS, 0.026, 0.036 * baseS, 0, 0.014, 0.155 * baseS, 0xfacc15);
-    }
+    if (raft) addBox(parts, 0.09, 0.032, 0.05, 0, 0.135, 0.24, 0xfacc15);
   }
 
   const geo = paint(parts);

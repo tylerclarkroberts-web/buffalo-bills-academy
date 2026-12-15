@@ -694,15 +694,15 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
           className={`co-u-tag ${u.hot ? 'hot' : ''} ${u.aimed ? 'aim' : ''}`}
           style={{ transform: `translate3d(${u.x}px, ${u.y}px, 0) translate(-50%, -100%)` }}
         >
-          <span className={`co-u-crest ${u.ready ? 'ready' : ''}`} data-test={u.ready ? 'colonia-ready-mark' : undefined}>
-            <Crest tribe={u.tribe} color={u.color || COLORS[u.owner % COLORS.length]} ready={u.ready} />
-          </span>
           {u.vet && <span className="co-u-vet">★</span>}
           <span
             className={`co-u-hp ${u.hurt || u.hot || u.aimed ? 'pill' : 'flat'} ${u.hp <= u.maxHp / 2 ? 'low' : ''}`}
             style={u.hurt || u.hot || u.aimed ? { borderColor: u.color || COLORS[u.owner % COLORS.length] } : undefined}
           >
             {u.hp}
+          </span>
+          <span className={`co-u-crest ${u.ready ? 'ready' : ''}`} data-test={u.ready ? 'colonia-ready-mark' : undefined}>
+            <Crest tribe={u.tribe} color={u.color || COLORS[u.owner % COLORS.length]} ready={u.ready} />
           </span>
         </div>
       ))}

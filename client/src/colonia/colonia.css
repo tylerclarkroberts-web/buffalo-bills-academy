@@ -669,15 +669,11 @@
 }
 
 .co-u-crest {
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
   line-height: 0;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
 }
 .co-u-crest.ready { animation: co-ready-bob 1.1s ease-in-out infinite alternate; }
-@keyframes co-ready-bob { to { transform: translate(-50%, -4px); } }
+@keyframes co-ready-bob { to { transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .co-u-crest.ready { animation: none; } }
 
 .co-u-vet {
