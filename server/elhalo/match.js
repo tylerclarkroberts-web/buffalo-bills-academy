@@ -810,7 +810,7 @@ export class Match {
   rackLoose() {
     const loose = this.pickups.filter((k) => k.kind === 'weapon' && k.dropped && !k.rack);
     for (const k of loose) this.rackGun(k);
-    if (loose.length) this.ev('rk', loose.length);
+    if (loose.length) this.ev('rkl', loose.length);
   }
   // Pick up a weapon from the ground into an open slot, swap with the held gun, or scavenge ammo if already carried.
   takeWeapon(p, id, ammo = null) {

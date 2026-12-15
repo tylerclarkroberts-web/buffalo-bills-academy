@@ -1,13 +1,15 @@
-// EL HALO sound. The background music is Tyler's own track (client/public/elhalo/musica.mp3, re-encoded to 96 kbps),
-// looped through WebAudio so its volume works on phones too and it only starts after a tap. The guns are real
-// recordings (short mono clips in client/public/elhalo/sfx/, CC0: see client/public/credits/El-Halo-Sounds-LICENSE.txt)
-// over a synthesised thump, thrown back by the canyon. Everything else is synthesised here: piñatas, the shield, the
-// truck horn and the night things.
+// EL HALO sound. The background music is Tyler's own track (re-encoded to 96 kbps and looped through WebAudio so its
+// volume works on phones too and starts after a tap). Real gunshots live under client/public/elhalo/sfx/, ElevenLabs
+// Foley + character voices under client/public/elhalo/foley/, and Google Lyria cues under client/public/elhalo/lyria/
+// (see client/public/credits/El-Halo-Sounds-LICENSE.txt). Until clips arrive (or if offline), procedural synths carry on.
+import { FOLEY_URL, FOLEY_CLIPS } from './foleyBank.js';
+import { ELHALO_LYRIA_URL, ELHALO_LYRIA, LYRIA_CLIPS } from './lyriaBank.js';
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 export const MUSIC_URL = '/elhalo/musica.mp3';
 export const MUSIC_LEVELS = [['ALTA', 0.5], ['BAJA', 0.18], ['OFF', 0]];
 export const SFX_URL = '/elhalo/sfx/';
+export { FOLEY_URL, FOLEY_CLIPS, ELHALO_LYRIA_URL, LYRIA_CLIPS };
 // what each gun's round sounds like on tape: [clip, volume, pitch, cut after (s), how much the canyon throws back]
 export const SHOTS = {
   pistol: ['pistola', 0.95, 1, 0.55, 0.32],
@@ -17,7 +19,7 @@ export const SHOTS = {
   escopeta: ['escopeta', 1, 1, 0.9, 0.42],
   escopetita: ['escopetita', 0.95, 1.06, 0.7, 0.36],
   francotirador: ['franco', 1, 1, 1.3, 0.55],
-  cohetes: ['cohete', 0.9, 0.72, 0.9, 0.4],
+  cohetes: ['cohete', 0.55, 0.72, 0.9, 0.4],
   laser: ['laser', 0.75, 0.8, 0.8, 0.4],
   chispas: ['chispas', 0.55, 1, 0.3, 0.18],
   agujas: ['agujas', 0.4, 1.25, 0.2, 0.1],
@@ -49,35 +51,57 @@ export function createAudio() {
     if (far > 0) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6000 - 5200 * Math.min(1, far); g.connect(lp).connect(sfx); } else g.connect(sfx);
     return g;
   };
-  // The recordings arrive a moment after the canyon opens. Until one has (or if it never does) that gun plays its
-  // synthesised round on its own, so nothing waits on the download.
-  const clips = {};
+  // The recordings arrive after the canyon opens. Until one has (or if it never does) procedural synths carry on.
+  const clips = {}, foley = {}, lyria = {};
   const onset = (buf) => { // an mp3 starts with a few ms of encoder silence: skip it, or every shot lands late
+    if (typeof buf?.getChannelData !== 'function') return 0;
     const d = buf.getChannelData(0); let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
-    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > peak * 0.06) return Math.max(0, i - 16) / buf.sampleRate;
+    if (!peak) return 0;
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > peak * 0.06) return Math.max(0, i - 16) / (buf.sampleRate || 44100);
     return 0;
   };
-  const loadClips = () => {
-    if (typeof fetch !== 'function') return;
-    for (const name of CLIPS) {
-      // (a missing file comes back as the app's own page, hence the type check; old Safari only takes callbacks, and
-      // newer browsers also return a promise that must not be left to reject on its own)
-      fetch(`${SFX_URL}${name}.mp3`).then((r) => (r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
-        .then((b) => new Promise((ok, no) => { const p = ctx.decodeAudioData(b, ok, no); if (p && p.catch) p.catch(no); }))
-        .then((buf) => { clips[name] = { buf, at: onset(buf) }; }).catch(() => { /* the synth gun carries on */ });
-    }
+  const decodeUrl = (url) => {
+    if (typeof fetch !== 'function') return Promise.reject(new Error('no fetch'));
+    return fetch(url)
+      .then((r) => (r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .then((b) => new Promise((ok, no) => { const p = ctx.decodeAudioData(b, ok, no); if (p && p.catch) p.catch(no); }));
   };
+  const loadBank = (names, urlOf, store, withOnset = true) => {
+    if (typeof fetch !== 'function') return Promise.resolve(false);
+    return Promise.all(names.map((name) => {
+      if (store[name]) return true;
+      return decodeUrl(urlOf(name))
+        .then((buf) => { store[name] = { buf, at: withOnset ? onset(buf) : 0 }; return true; })
+        .catch(() => false);
+    })).then((r) => r.some(Boolean));
+  };
+  const loadClips = () => loadBank(CLIPS, (name) => `${SFX_URL}${name}.mp3`, clips, true);
+  const loadFoley = () => loadBank(FOLEY_CLIPS, (name) => `${FOLEY_URL}${name}.mp3`, foley, true);
+  const loadLyria = () => loadBank(LYRIA_CLIPS, (name) => `${ELHALO_LYRIA_URL}${name}.mp3`, lyria, false);
   const clipTimer = setTimeout(loadClips, 1500); // after the canyon itself has loaded
-  // play a recording at t into dest; false if it has not arrived
-  const clip = (dest, name, t, v = 1, rate = 1, cut = 0) => {
-    const c = clips[name]; if (!c) return false;
-    const s = ctx.createBufferSource(); s.buffer = c.buf; s.playbackRate.value = rate;
+  const foleyTimer = setTimeout(loadFoley, 1800);
+  const lyriaTimer = setTimeout(loadLyria, 2400);
+
+  const playEntry = (dest, entry, t, v = 1, rate = 1, cut = 0) => {
+    if (!entry) return false;
+    const s = ctx.createBufferSource(); s.buffer = entry.buf; s.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = v;
-    const len = (c.buf.duration - c.at) / rate;
-    if (cut && cut < len) { g.gain.setValueAtTime(v, t + cut * 0.55); g.gain.linearRampToValueAtTime(0.0001, t + cut); s.connect(g).connect(dest); s.start(t, c.at); s.stop(t + cut + 0.02); }
-    else { s.connect(g).connect(dest); s.start(t, c.at); }
+    const len = ((entry.buf.duration || 1) - entry.at) / rate;
+    if (cut && cut < len) {
+      g.gain.setValueAtTime(v, t + cut * 0.55);
+      g.gain.linearRampToValueAtTime(0.0001, t + cut);
+      s.connect(g).connect(dest);
+      s.start(t, entry.at);
+      s.stop(t + cut + 0.02);
+    } else {
+      s.connect(g).connect(dest);
+      s.start(t, entry.at);
+    }
     return true;
   };
+  const clip = (dest, name, t, v = 1, rate = 1, cut = 0) => playEntry(dest, clips[name], t, v, rate, cut);
+  const fclip = (dest, name, t, v = 1, rate = 1, cut = 0) => playEntry(dest, foley[name], t, v, rate, cut);
+
   // The canyon: one wall throws a round back after about a fifth of a second, the far one after twice that, and the
   // rest rolls away down the gorge. Built the first time somebody fires.
   let canyon = null;
@@ -97,6 +121,11 @@ export function createAudio() {
     const g = ctx.createGain(); g.gain.value = 1.7;
     cv.connect(lp).connect(g).connect(sfx);
     canyon = cv; return cv;
+  };
+  const canyonSend = (wet = 0.28) => {
+    const out = ctx.createGain(); out.connect(sfx);
+    if (wet > 0) { const s = ctx.createGain(); s.gain.value = wet; out.connect(s).connect(canyonIn()); }
+    return out;
   };
   // Stereo panning helper for directional incoming hits.
   const panBus = (pan = 0) => {
@@ -119,6 +148,23 @@ export function createAudio() {
     }
     vib.start(t); vib.stop(t + dur + 0.1); lp.connect(out).connect(music);
   };
+  const playStinger = (name, gain = 0.5) => {
+    const entry = lyria[name], spec = ELHALO_LYRIA[name];
+    if (!entry || !spec) return false;
+    const t = ctx.currentTime, span = Math.min(spec.maxDuration || 8.5, Math.max(0.5, entry.buf.duration || 8.5));
+    const s = ctx.createBufferSource(); s.buffer = entry.buf;
+    const g = ctx.createGain();
+    const fadeIn = Math.min(spec.fadeIn ?? 0.12, span * 0.25);
+    const holdEnd = Math.max(fadeIn, span - (spec.fadeOut ?? 2.0));
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + fadeIn);
+    g.gain.setValueAtTime(gain, t + holdEnd);
+    g.gain.linearRampToValueAtTime(0.0001, t + span);
+    s.connect(g).connect(sfx);
+    s.start(t);
+    s.stop?.(t + span + 0.04);
+    return true;
+  };
 
   // The tension layer: a low pulse under the music that swells when the fight is hot. It is generated here,
   // like everything else, and it rides the music bus so the volume slider and MUTE take it with them.
@@ -139,6 +185,8 @@ export function createAudio() {
   }
 
   let muted = false, playing = false, level = 0, el = null;
+  let mazoSrc = null, mazoGain = null, creekSrc = null, creekGain = null, creekPan = null;
+  let lastEloteVoice = -99, lastSplashAt = -99, lastMedalAt = -99;
   function ensureEl() {
     if (el || typeof Audio === 'undefined') return el;
     el = new Audio(MUSIC_URL); el.loop = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
@@ -146,12 +194,15 @@ export function createAudio() {
     return el;
   }
   function applyMusic() {
-    music.gain.value = MUSIC_LEVELS[level][1];
+    music.gain.value = MUSIC_LEVELS[level][1] * (api._mazoOn && mazoSrc ? 0.35 : 1);
     const want = playing && !muted && MUSIC_LEVELS[level][1] > 0;
     if (want) { ensureEl(); el.play().catch(() => {}); } else if (el) el.pause();
   }
   const api = {
     ctx,
+    hasFoley(name) { return !!foley[name]; },
+    hasLyria(name) { return !!lyria[name]; },
+    loadExtra() { return Promise.all([loadFoley(), loadLyria()]).then((r) => r.some(Boolean)); },
     resume() { if (ctx.state === 'suspended' && !muted) ctx.resume().catch(() => {}); },
     setMuted(m) { muted = m; if (m) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {}); applyMusic(); },
     music(on) { if (on === playing) return; playing = on; applyMusic(); },  // call from a tap: browsers block autoplay
@@ -170,17 +221,64 @@ export function createAudio() {
       return v;
     },
     get tension() { return tension; },
+    setCreek(vol = 0, pan = 0) {
+      const v = muted ? 0 : Math.max(0, Math.min(0.28, Number(vol) || 0));
+      const t = ctx.currentTime;
+      if (!creekSrc) {
+        if (v <= 0.005 || !foley.waterfallLoop) return;
+        creekSrc = ctx.createBufferSource();
+        creekSrc.buffer = foley.waterfallLoop.buf;
+        creekSrc.loop = true;
+        creekGain = ctx.createGain();
+        creekGain.gain.value = 0;
+        if (ctx.createStereoPanner) {
+          creekPan = ctx.createStereoPanner();
+          creekPan.pan.value = Math.max(-0.85, Math.min(0.85, Number(pan) || 0));
+          creekSrc.connect(creekGain).connect(creekPan).connect(sfx);
+        } else {
+          creekSrc.connect(creekGain).connect(sfx);
+        }
+        creekSrc.start(t);
+      }
+      creekGain.gain.setTargetAtTime?.(v, t, 0.35) ?? (creekGain.gain.value = v);
+      if (creekPan) creekPan.pan.setTargetAtTime?.(Math.max(-0.85, Math.min(0.85, Number(pan) || 0)), t, 0.25);
+    },
     // the hammer falls on nothing: a dry metal click with a little knock behind it
     empty() { const t = ctx.currentTime; nz(sfx, t, 0.025, { f: 3400, q: 5, v: 0.4 }); tone(sfx, t, 0.03, 1150, { f2: 800, type: 'triangle', v: 0.1 }); tone(sfx, t, 0.05, 210, { f2: 120, v: 0.22 }); },
     swap() { nz(sfx, ctx.currentTime, 0.08, { f: 2500, q: 3, v: 0.25 }); },
     throw() { nz(sfx, ctx.currentTime, 0.2, { f: 600, f2: 2000, q: 1, v: 0.25 }); },
-    boom() { const t = ctx.currentTime; tone(sfx, t, 0.6, 90, { f2: 30, v: 1 }); nz(sfx, t, 0.7, { type: 'lowpass', f: 2500, f2: 200, v: 0.9 }); for (let k = 0; k < 6; k++) tone(sfx, t + 0.05 + k * 0.04, 0.12, 900 + k * 260, { type: 'triangle', v: 0.08 }); },
+    boom() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.32), 'boom', t, 0.95, 0.96 + Math.random() * 0.08)) return tone(sfx, t, 0.35, 80, { f2: 28, v: 0.65 });
+      tone(sfx, t, 0.6, 90, { f2: 30, v: 1 }); nz(sfx, t, 0.7, { type: 'lowpass', f: 2500, f2: 200, v: 0.9 }); for (let k = 0; k < 6; k++) tone(sfx, t + 0.05 + k * 0.04, 0.12, 900 + k * 260, { type: 'triangle', v: 0.08 });
+    },
     smack() { const t = ctx.currentTime; nz(sfx, t, 0.12, { f: 400, q: 1, v: 0.8 }); tone(sfx, t, 0.1, 200, { f2: 80, v: 0.5 }); },
     whoosh() { nz(sfx, ctx.currentTime, 0.18, { f: 500, f2: 1800, q: 2, v: 0.2 }); },
     hitBeast() { tone(sfx, ctx.currentTime, 0.08, 700 + Math.random() * 300, { f2: 400, type: 'triangle', v: 0.18 }); },
     hitBot() { const t = ctx.currentTime; tone(sfx, t, 0.12, 1300 + Math.random() * 400, { type: 'square', v: 0.07 }); tone(sfx, t, 0.15, 2100, { type: 'triangle', v: 0.06 }); },
-    die(kind) { const t = ctx.currentTime; if (kind === 'luchabot') { for (let k = 0; k < 4; k++) tone(sfx, t + k * 0.05, 0.15, 1600 - k * 300, { type: 'square', v: 0.08 }); nz(sfx, t, 0.3, { f: 3000, q: 2, v: 0.25 }); } else { tone(sfx, t, 0.3, 900, { f2: 1500, type: 'triangle', v: 0.25 }); nz(sfx, t + 0.05, 0.3, { type: 'highpass', f: 4000, v: 0.2 }); } },
+    die(kind) {
+      const t = ctx.currentTime;
+      if (kind === 'folklore') {
+        tone(sfx, t, 0.45, 760, { f2: 240, type: 'sine', v: 0.22 });
+        return nz(sfx, t + 0.04, 0.4, { type: 'bandpass', f: 1600, f2: 420, q: 3, v: 0.24 });
+      }
+      if (kind === 'beast') {
+        tone(sfx, t, 0.26, 540, { f2: 180, type: 'sawtooth', v: 0.16 });
+        return nz(sfx, t, 0.24, { type: 'bandpass', f: 1800, q: 1.8, v: 0.24 });
+      }
+      if (kind === 'heavy') {
+        tone(sfx, t, 0.48, 180, { f2: 46, type: 'triangle', v: 0.35 });
+        return nz(sfx, t, 0.36, { type: 'lowpass', f: 700, f2: 120, v: 0.35 });
+      }
+      tone(sfx, t, 0.3, 900, { f2: 1500, type: 'triangle', v: 0.25 }); nz(sfx, t + 0.05, 0.3, { type: 'highpass', f: 4000, v: 0.2 });
+    },
     bolt() { tone(sfx, ctx.currentTime, 0.18, 600, { f2: 1400, type: 'sawtooth', v: 0.06 }); },
+    mariachiNote() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'mariachiNote', t, 0.68, 0.94 + Math.random() * 0.14)) return;
+      tone(sfx, t, 0.18, midi(76), { type: 'sawtooth', v: 0.12 });
+      tone(sfx, t + 0.05, 0.18, midi(81), { type: 'triangle', v: 0.12 });
+    },
     shieldHit(pan = 0, k = 0.6) {
       const t = ctx.currentTime, out = panBus(pan), amp = 0.65 + 0.35 * Math.max(0, Math.min(1, k));
       tone(out, t, 0.14, 2100, { f2: 820, type: 'sawtooth', v: 0.16 * amp });
@@ -197,21 +295,59 @@ export function createAudio() {
     },
     shieldDown() {
       const t = ctx.currentTime;
+      if (fclip(sfx, 'shieldDown', t, 0.85)) return;
       for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.14, 0.09, 880, { type: 'square', v: 0.16 });
       nz(sfx, t, 0.32, { type: 'bandpass', f: 2400, f2: 320, q: 1.4, v: 0.38 });
       tone(sfx, t, 0.3, 620, { f2: 140, type: 'sawtooth', v: 0.18 });
     },
+    blockHit() {
+      const t = ctx.currentTime;
+      tone(sfx, t, 0.09, 2400, { f2: 3400, type: 'sine', v: 0.12 });
+      tone(sfx, t + 0.015, 0.07, 1750, { f2: 2600, type: 'triangle', v: 0.09 });
+    },
     alarm() { tone(sfx, ctx.currentTime, 0.08, 1100, { type: 'square', v: 0.07 }); },
-    recharge() { tone(sfx, ctx.currentTime, 1.1, 300, { f2: 1600, type: 'sine', v: 0.18, a: 0.08 }); },
+    recharge() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'shieldRecharge', t, 0.75)) return;
+      tone(sfx, t, 1.1, 300, { f2: 1600, type: 'sine', v: 0.18, a: 0.08 });
+    },
     pickup() { const t = ctx.currentTime; tone(sfx, t, 0.08, 1320, { type: 'triangle', v: 0.2 }); tone(sfx, t + 0.07, 0.12, 1760, { type: 'triangle', v: 0.2 }); },
     wave() { const t = ctx.currentTime; [74, 78, 81, 86].forEach((n, k) => horn(t + k * 0.12, n, 0.14 + (k === 3 ? 0.4 : 0), 0.22)); },
-    death() { const t = ctx.currentTime; [74, 73, 72, 71].forEach((n, k) => horn(t + k * 0.28, n - 12, 0.3 + (k === 3 ? 0.6 : 0), 0.22)); },
+    death() {
+      if (playStinger('gameover', 0.52)) return;
+      const t = ctx.currentTime; [74, 73, 72, 71].forEach((n, k) => horn(t + k * 0.28, n - 12, 0.3 + (k === 3 ? 0.6 : 0), 0.22));
+    },
+    bell() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.35), 'plazaBell', t, 0.88)) return;
+      [69, 76, 81].forEach((n, k) => tone(sfx, t, 1.2 - k * 0.2, midi(n), { type: 'sine', v: 0.18 / (k + 1) }));
+    },
+    chileSpawn() {
+      const t = ctx.currentTime;
+      fclip(sfx, 'plazaBell', t, 0.55, 1.45, 0.55);
+      [76, 80, 83, 88].forEach((n, k) => tone(sfx, t + k * 0.06, 0.42, midi(n), { type: 'triangle', v: 0.11 }));
+    },
     // v3: the volador's shout, the big landings, La Doña's huff and ¡TORTA! shout, a street dog, the elote man's little horn
-    aguila() { const t = ctx.currentTime; horn(t, 79, 0.14, 0.2); horn(t + 0.14, 86, 0.5, 0.24); nz(sfx, t, 0.5, { f: 400, f2: 2200, q: 1.2, v: 0.25 }); },
-    thud(big) { const t = ctx.currentTime; tone(sfx, t, big ? 0.9 : 0.6, big ? 48 : 70, { f2: 20, v: 1 }); nz(sfx, t, big ? 0.8 : 0.5, { type: 'lowpass', f: big ? 700 : 1100, f2: 80, v: 1 }); },
-    huff() { const t = ctx.currentTime; tone(sfx, t, 0.5, 130, { f2: 85, type: 'sawtooth', v: 0.22, a: 0.05 }); nz(sfx, t, 0.4, { type: 'lowpass', f: 400, v: 0.4 }); },
-    // a synthesized two-syllable shout: TOR — then a punching TA. Low, proud, chesty — not comical.
-    torta() { const t = ctx.currentTime;
+    aguila() {
+      const t = ctx.currentTime;
+      const cry = fclip(canyonSend(0.24), 'aguilaCry', t, 0.85, 0.96 + Math.random() * 0.08);
+      const shout = fclip(canyonSend(0.22), 'voiceAguila', t + 0.03, 0.85);
+      if (cry || shout) return;
+      horn(t, 79, 0.14, 0.2); horn(t + 0.14, 86, 0.5, 0.24); nz(sfx, t, 0.5, { f: 400, f2: 2200, q: 1.2, v: 0.25 });
+    },
+    thud(big) {
+      const t = ctx.currentTime;
+      if (big && fclip(canyonSend(0.25), 'donaThud', t, 0.95)) return tone(sfx, t, 0.55, 48, { f2: 20, v: 0.8 });
+      tone(sfx, t, big ? 0.9 : 0.6, big ? 48 : 70, { f2: 20, v: 1 }); nz(sfx, t, big ? 0.8 : 0.5, { type: 'lowpass', f: big ? 700 : 1100, f2: 80, v: 1 });
+    },
+    huff(sayAhiVoy = false) {
+      const t = ctx.currentTime;
+      if (sayAhiVoy) fclip(canyonSend(0.18), 'voiceAhiVoy', t, 0.88, 0.93);
+      tone(sfx, t, 0.5, 130, { f2: 85, type: 'sawtooth', v: 0.22, a: 0.05 }); nz(sfx, t, 0.4, { type: 'lowpass', f: 400, v: 0.4 });
+    },
+    torta() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.26), 'voiceTorta', t, 1.0, 0.92)) return tone(sfx, t, 0.25, 110, { f2: 45, type: 'triangle', v: 0.4 });
       tone(sfx, t, 0.28, 220, { f2: 170, type: 'sawtooth', v: 0.24, a: 0.04 });
       tone(sfx, t, 0.28, 330, { f2: 250, type: 'square', v: 0.08, a: 0.04 });
       nz(sfx, t, 0.26, { type: 'lowpass', f: 800, v: 0.35 });
@@ -220,15 +356,40 @@ export function createAudio() {
       horn(t + 0.26, 62, 0.3, 0.2);
       nz(sfx, t + 0.26, 0.3, { type: 'lowpass', f: 900, v: 0.32 });
     },
-    bark() { const t = ctx.currentTime; for (const k of [0, 0.16]) { tone(sfx, t + k, 0.09, 520, { f2: 300, type: 'square', v: 0.08 }); nz(sfx, t + k, 0.08, { f: 900, q: 2, v: 0.2 }); } },
-    elote() { const t = ctx.currentTime; tone(sfx, t, 0.25, 1568, { type: 'triangle', v: 0.12 }); tone(sfx, t + 0.12, 0.35, 2093, { type: 'triangle', v: 0.1 }); },
-    bless() { const t = ctx.currentTime; [76, 81, 85].forEach((n, k) => tone(sfx, t + k * 0.06, 0.5, midi(n), { type: 'sine', v: 0.08, a: 0.05 })); },
+    bark() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'streetDogBark', t, 0.58, 0.92 + Math.random() * 0.16)) return;
+      for (const k of [0, 0.16]) { tone(sfx, t + k, 0.09, 520, { f2: 300, type: 'square', v: 0.08 }); nz(sfx, t + k, 0.08, { f: 900, q: 2, v: 0.2 }); }
+    },
+    elote(lineIdx = -1) {
+      const t = ctx.currentTime;
+      if (!fclip(sfx, 'eloteHorn', t, 0.5)) {
+        tone(sfx, t, 0.25, 1568, { type: 'triangle', v: 0.12 }); tone(sfx, t + 0.12, 0.35, 2093, { type: 'triangle', v: 0.1 });
+      }
+      if (lineIdx >= 0 && t - lastEloteVoice > 11) {
+        const clipName = ['voiceElote1', 'voiceElote2', 'voiceElote3'][lineIdx % 3];
+        if (fclip(sfx, clipName, t + 0.18, 0.55)) lastEloteVoice = t;
+      }
+    },
+    bless() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'padreBless', t, 0.62)) return;
+      [76, 81, 85].forEach((n, k) => tone(sfx, t + k * 0.06, 0.5, midi(n), { type: 'sine', v: 0.08, a: 0.05 }));
+    },
     hitmark() { tone(sfx, ctx.currentTime, 0.04, 2600, { type: 'triangle', v: 0.06 }); },
+    medal(runN = 2) {
+      const t = ctx.currentTime;
+      if (t - lastMedalAt < 0.3) return false;
+      const name = runN === 2 ? 'voiceDoble' : runN === 3 ? 'voiceTriple' : runN > 3 ? 'voiceTanda' : null;
+      if (name && fclip(sfx, name, t, 0.82)) { lastMedalAt = t; return true; }
+      return false;
+    },
     // ---- the guns. vol: 0..1 (how near), far: 0..1 (how muffled by the distance), low: 0..1 as the magazine runs dry.
     // Each round is the recording (SHOTS) over a synthesised thump, pitched a little differently every time, and sent
     // into the canyon; a far one is mostly canyon. Before the recordings arrive the synth plays the whole round.
     gun(id, vol = 1, far = 0, low = 0) {
-      if (id === 'machete' || id === 'martillo') return api.whoosh();
+      if (id === 'machete') return api.slash(vol, far);
+      if (id === 'martillo') return api.slam(vol, far);
       const t = ctx.currentTime, d = bus(vol, far), j = 0.95 + Math.random() * 0.1, mine = vol >= 0.99 && far <= 0;
       if (low > 0 && mine) tone(d, t, 0.03, 2100 + low * 900, { type: 'square', v: 0.045 });
       const rec = SHOTS[id], shot = ctx.createGain(); shot.connect(d);
@@ -252,7 +413,11 @@ export function createAudio() {
         case 'francotirador': nz(shot, t, 0.05, { type: 'highpass', f: 3000, v: 0.6 * n }); nz(shot, t, 0.42, { f: 700 * j, q: 0.5, v: 1 * n }); tone(shot, t, 0.34, 145 * j, { f2: 32, v: 1 }); return nz(shot, t + 0.05, 0.8, { type: 'highpass', f: 2500, v: 0.13 * n });
         case 'chispas': tone(shot, t, 0.16, 900 * j, { f2: 250, type: 'sawtooth', v: 0.15 * n }); tone(shot, t, 0.05, 1900 * j, { f2: 700, type: 'square', v: 0.05 * n }); nz(shot, t, 0.04, { f: 4200, q: 3, v: 0.14 * n }); return tone(shot, t, 0.1, 160 * j, { f2: 60, v: 0.35 });
         case 'agujas': tone(shot, t, 0.06, 2600 * j, { f2: 1700, type: 'triangle', v: 0.1 * n }); tone(shot, t, 0.05, 3400, { type: 'sine', v: 0.06 * n }); nz(shot, t, 0.02, { f: 5200, q: 4, v: 0.08 * n }); return tone(shot, t, 0.05, 220 * j, { f2: 90, v: 0.18 });
-        case 'cohetes': nz(shot, t, 0.08, { type: 'lowpass', f: 600, v: 0.8 }); nz(shot, t, 0.6, { f: 380, f2: 1500, q: 0.7, v: 0.72 }); return tone(shot, t, 0.26, 74, { f2: 38, v: 0.7 });
+        case 'cohetes': {
+          const launched = fclip(shot, 'rocketLaunch', t, 0.95, 0.96 + Math.random() * 0.08, 1.05);
+          if (!launched) { nz(shot, t, 0.08, { type: 'lowpass', f: 600, v: 0.8 }); nz(shot, t, 0.6, { f: 380, f2: 1500, q: 0.7, v: 0.72 }); }
+          return tone(shot, t, 0.26, 74, { f2: 38, v: 0.7 });
+        }
         case 'laser': tone(shot, t, 0.5, 220, { f2: 1800, type: 'sawtooth', v: 0.2 * n }); nz(shot, t, 0.5, { f: 3000, q: 2, v: 0.3 * n }); return tone(shot, t, 0.4, 62, { f2: 30, v: 0.75 });
         default: // the rifle
           nz(shot, t, 0.02, { type: 'highpass', f: 4500, v: 0.22 * n }); nz(shot, t, 0.08, { f: 1550 * j, q: 0.7, v: 0.55 * n }); tone(shot, t, 0.09, (taped ? 110 : 165) * j, { f2: 50, v: 0.5, type: taped ? 'sine' : 'square' });
@@ -266,10 +431,16 @@ export function createAudio() {
         case 'grab': return nz(sfx, t, 0.04, { f: 1700, q: 2, v: 0.1 });
         case 'magout': nz(sfx, t, 0.05, { f: 2600, q: 4, v: 0.3 }); return tone(sfx, t, 0.08, 260, { f2: 120, v: 0.22 });
         case 'magin': nz(sfx, t, 0.06, { f: 2000, q: 4, v: 0.36 }); nz(sfx, t + 0.012, 0.03, { f: 4200, q: 6, v: 0.2 }); return tone(sfx, t, 0.09, 190, { f2: 85, v: 0.38 });
-        case 'rack': nz(sfx, t, 0.04, { f: 3400, q: 5, v: 0.3 }); tone(sfx, t, 0.05, 240, { f2: 130, v: 0.18 }); nz(sfx, t + 0.07, 0.05, { f: 2800, q: 5, v: 0.36 }); return tone(sfx, t + 0.07, 0.08, 170, { f2: 75, v: 0.34 });
+        case 'rack':
+          if (fclip(sfx, 'gunRack', t, 0.55, 1.04)) return;
+          nz(sfx, t, 0.04, { f: 3400, q: 5, v: 0.3 }); tone(sfx, t, 0.05, 240, { f2: 130, v: 0.18 }); nz(sfx, t + 0.07, 0.05, { f: 2800, q: 5, v: 0.36 }); return tone(sfx, t + 0.07, 0.08, 170, { f2: 75, v: 0.34 });
         case 'shell': nz(sfx, t, 0.05, { f: 1500, q: 3, v: 0.28 }); tone(sfx, t, 0.04, 420, { type: 'triangle', v: 0.1 }); return tone(sfx, t + 0.01, 0.06, 150, { f2: 90, v: 0.2 });
-        case 'pump': nz(sfx, t, 0.06, { f: 2200, q: 4, v: 0.32 }); tone(sfx, t, 0.08, 150, { f2: 80, v: 0.3 }); nz(sfx, t + 0.14, 0.07, { f: 2600, q: 4, v: 0.38 }); return tone(sfx, t + 0.14, 0.1, 130, { f2: 62, v: 0.42 });
-        case 'bolt': nz(sfx, t, 0.05, { f: 3000, q: 5, v: 0.28 }); tone(sfx, t, 0.05, 230, { f2: 140, v: 0.14 }); nz(sfx, t + 0.17, 0.05, { f: 2400, q: 5, v: 0.3 }); nz(sfx, t + 0.3, 0.04, { f: 3300, q: 5, v: 0.26 }); return tone(sfx, t + 0.3, 0.08, 180, { f2: 85, v: 0.3 });
+        case 'pump':
+          if (fclip(sfx, 'shotgunPump', t, 0.6)) return;
+          nz(sfx, t, 0.06, { f: 2200, q: 4, v: 0.32 }); tone(sfx, t, 0.08, 150, { f2: 80, v: 0.3 }); nz(sfx, t + 0.14, 0.07, { f: 2600, q: 4, v: 0.38 }); return tone(sfx, t + 0.14, 0.1, 130, { f2: 62, v: 0.42 });
+        case 'bolt':
+          if (fclip(sfx, 'gunRack', t, 0.55, 0.92)) return;
+          nz(sfx, t, 0.05, { f: 3000, q: 5, v: 0.28 }); tone(sfx, t, 0.05, 230, { f2: 140, v: 0.14 }); nz(sfx, t + 0.17, 0.05, { f: 2400, q: 5, v: 0.3 }); nz(sfx, t + 0.3, 0.04, { f: 3300, q: 5, v: 0.26 }); return tone(sfx, t + 0.3, 0.08, 180, { f2: 85, v: 0.3 });
         case 'cell': nz(sfx, t, 0.04, { f: 2600, q: 4, v: 0.22 }); return tone(sfx, t, 0.14, 500, { f2: 1400, type: 'square', v: 0.06 });
         case 'vent': return nz(sfx, t, 0.5, { type: 'highpass', f: 3200, f2: 1500, v: 0.13 });
         case 'hum': return tone(sfx, t, 0.26, 220, { f2: 660, type: 'sawtooth', v: 0.05, a: 0.05 });
@@ -287,28 +458,100 @@ export function createAudio() {
     kill() { const t = ctx.currentTime; tone(sfx, t, 0.06, 620, { type: 'triangle', v: 0.13 }); tone(sfx, t + 0.055, 0.12, 930, { type: 'triangle', v: 0.12 }); },
     charge() { tone(sfx, ctx.currentTime, 0.8, 200, { f2: 1600, type: 'square', v: 0.05, a: 0.05 }); },
     lunge() { nz(sfx, ctx.currentTime, 0.25, { f: 400, f2: 2600, q: 1.5, v: 0.4 }); },
-    slash() { const t = ctx.currentTime; tone(sfx, t, 0.2, 1400, { f2: 300, type: 'sawtooth', v: 0.15 }); nz(sfx, t, 0.15, { f: 2600, q: 2, v: 0.4 }); },
-    slam() { const t = ctx.currentTime; tone(sfx, t, 0.7, 70, { f2: 25, v: 1 }); nz(sfx, t, 0.6, { type: 'lowpass', f: 900, f2: 100, v: 1 }); tone(sfx, t, 0.5, 500, { f2: 120, type: 'triangle', v: 0.2 }); },
-    stick() { const t = ctx.currentTime; tone(sfx, t, 0.08, 500, { type: 'square', v: 0.1 }); tone(sfx, t + 0.09, 0.08, 500, { type: 'square', v: 0.1 }); },
+    slash(vol = 1, far = 0) {
+      const t = ctx.currentTime, d = bus(vol, far);
+      if (fclip(d, 'energySlash', t, 0.85, 0.95 + Math.random() * 0.1)) return;
+      tone(d, t, 0.2, 1400, { f2: 300, type: 'sawtooth', v: 0.15 }); nz(d, t, 0.15, { f: 2600, q: 2, v: 0.4 });
+    },
+    slam(vol = 1, far = 0) {
+      const t = ctx.currentTime, d = bus(vol, far);
+      if (fclip(d, 'gravitySlam', t, 0.95, 0.95 + Math.random() * 0.08)) return tone(d, t, 0.45, 70, { f2: 26, v: 0.7 });
+      tone(d, t, 0.7, 70, { f2: 25, v: 1 }); nz(d, t, 0.6, { type: 'lowpass', f: 900, f2: 100, v: 1 }); tone(d, t, 0.5, 500, { f2: 120, type: 'triangle', v: 0.2 });
+    },
+    mazoHit(big = false) {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'mazoHit', t, big ? 0.85 : 0.52, (big ? 0.92 : 1.08) + (Math.random() - 0.5) * 0.08)) return;
+      tone(sfx, t, 0.18, big ? 320 : 420, { f2: big ? 680 : 760, type: 'triangle', v: 0.3 });
+      api.smack();
+    },
+    stick() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'stickyLatch', t, 0.7)) return;
+      tone(sfx, t, 0.08, 500, { type: 'square', v: 0.1 }); tone(sfx, t + 0.09, 0.08, 500, { type: 'square', v: 0.1 });
+    },
     bounce(v = 0.6) { // the piñata off the ground: paper, and the candy inside
-      const t = ctx.currentTime; tone(sfx, t, 0.06, 260, { f2: 170, type: 'triangle', v: 0.16 * v + 0.04 }); nz(sfx, t, 0.05, { f: 700, q: 1, v: 0.2 * v + 0.05 });
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'pinataBounce', t, 0.4 + 0.45 * v, 0.94 + Math.random() * 0.12)) return;
+      tone(sfx, t, 0.06, 260, { f2: 170, type: 'triangle', v: 0.16 * v + 0.04 }); nz(sfx, t, 0.05, { f: 700, q: 1, v: 0.2 * v + 0.05 });
       for (let k = 0; k < 3; k++) nz(sfx, t + 0.02 + k * 0.03, 0.02, { f: 4800 + Math.random() * 1500, q: 6, v: 0.07 * v });
     },
-    combine() { const t = ctx.currentTime; for (let k = 0; k < 5; k++) tone(sfx, t + k * 0.03, 0.1, 3000 - k * 300, { type: 'triangle', v: 0.1 }); api.boom(); },
+    combine() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.25), 'combine', t, 0.95)) return tone(sfx, t, 0.3, 85, { f2: 32, v: 0.6 });
+      for (let k = 0; k < 5; k++) tone(sfx, t + k * 0.03, 0.1, 3000 - k * 300, { type: 'triangle', v: 0.1 }); api.boom();
+    },
     headshot() { const t = ctx.currentTime; tone(sfx, t, 0.07, 2900, { type: 'square', v: 0.09 }); tone(sfx, t + 0.05, 0.16, 4200, { type: 'sine', v: 0.14 }); },
     // the night things
-    shriek() { const t = ctx.currentTime; tone(sfx, t, 0.45, 1900, { f2: 3400, type: 'sawtooth', v: 0.09 }); tone(sfx, t, 0.45, 2300, { f2: 1500, type: 'square', v: 0.05 }); nz(sfx, t, 0.4, { f: 3500, q: 3, v: 0.25 }); },
-    wail() { const t = ctx.currentTime; tone(sfx, t, 2.2, 520, { f2: 360, type: 'sine', v: 0.16, a: 0.4 }); tone(sfx, t + 0.05, 2.2, 780, { f2: 540, type: 'triangle', v: 0.06, a: 0.5 }); nz(sfx, t, 2.0, { f: 900, q: 6, v: 0.08 }); },
-    screech() { const t = ctx.currentTime; tone(sfx, t, 0.6, 2400, { f2: 1200, type: 'sawtooth', v: 0.08 }); nz(sfx, t, 0.6, { f: 2800, q: 4, v: 0.3 }); },
-    growl() { const t = ctx.currentTime; tone(sfx, t, 0.9, 70, { f2: 55, type: 'sawtooth', v: 0.25 }); nz(sfx, t, 0.8, { type: 'lowpass', f: 300, v: 0.6 }); },
-    howl() { tone(sfx, ctx.currentTime, 1.4, 420, { f2: 760, type: 'triangle', v: 0.15, a: 0.3 }); },
-    honk() { const t = ctx.currentTime; for (const k of [0, 0.25]) { tone(sfx, t + k, 0.2, 392, { type: 'square', v: 0.1 }); tone(sfx, t + k, 0.2, 494, { type: 'square', v: 0.08 }); } },
-    engine() { tone(sfx, ctx.currentTime, 0.5, 55, { f2: 80, type: 'sawtooth', v: 0.08 }); },
+    shriek() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'chupaShriek', t, 0.72, 0.94 + Math.random() * 0.12)) return;
+      tone(sfx, t, 0.45, 1900, { f2: 3400, type: 'sawtooth', v: 0.09 }); tone(sfx, t, 0.45, 2300, { f2: 1500, type: 'square', v: 0.05 }); nz(sfx, t, 0.4, { f: 3500, q: 3, v: 0.25 });
+    },
+    wail() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.35), 'lloronaWail', t, 0.85, 0.96 + Math.random() * 0.08)) return;
+      tone(sfx, t, 2.2, 520, { f2: 360, type: 'sine', v: 0.16, a: 0.4 }); tone(sfx, t + 0.05, 2.2, 780, { f2: 540, type: 'triangle', v: 0.06, a: 0.5 }); nz(sfx, t, 2.0, { f: 900, q: 6, v: 0.08 });
+    },
+    screech() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'lechuzaScreech', t, 0.78, 0.94 + Math.random() * 0.12)) return;
+      tone(sfx, t, 0.6, 2400, { f2: 1200, type: 'sawtooth', v: 0.08 }); nz(sfx, t, 0.6, { f: 2800, q: 4, v: 0.3 });
+    },
+    growl() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'nahualGrowl', t, 0.78, 0.94 + Math.random() * 0.12)) return;
+      tone(sfx, t, 0.9, 70, { f2: 55, type: 'sawtooth', v: 0.25 }); nz(sfx, t, 0.8, { type: 'lowpass', f: 300, v: 0.6 });
+    },
+    howl() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.28), 'nahualHowl', t, 0.8, 0.95 + Math.random() * 0.1)) return;
+      tone(sfx, t, 1.4, 420, { f2: 760, type: 'triangle', v: 0.15, a: 0.3 });
+    },
+    honk() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.22), 'truckHorn', t, 0.78)) return;
+      for (const k of [0, 0.25]) { tone(sfx, t + k, 0.2, 392, { type: 'square', v: 0.1 }); tone(sfx, t + k, 0.2, 494, { type: 'square', v: 0.08 }); }
+    },
+    engine() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'engineRev', t, 0.34, 0.92 + Math.random() * 0.14)) return;
+      tone(sfx, t, 0.5, 55, { f2: 80, type: 'sawtooth', v: 0.08 });
+    },
+    roadkill() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'roadkill', t, 0.85, 0.95 + Math.random() * 0.1)) return;
+      tone(sfx, t, 0.18, 120, { f2: 45, type: 'triangle', v: 0.5 }); nz(sfx, t, 0.14, { type: 'lowpass', f: 750, v: 0.45 });
+    },
     beep(hi) { tone(sfx, ctx.currentTime, 0.12, hi ? 1320 : 880, { type: 'square', v: 0.08 }); },
-    night() { const t = ctx.currentTime; [62, 61, 57, 56].forEach((n, k) => tone(sfx, t + k * 0.35, 0.8, midi(n - 12), { type: 'triangle', v: 0.18, a: 0.1 })); },
-    rumble() { const t = ctx.currentTime; nz(sfx, t, 1.1, { type: 'lowpass', f: 180, f2: 70, v: 0.7 }); tone(sfx, t, 1.0, 48, { f2: 32, type: 'sine', v: 0.28, a: 0.15 }); },
-    gurgle() { const t = ctx.currentTime; for (let k = 0; k < 5; k++) { nz(sfx, t + k * 0.14, 0.16, { f: 400 + k * 80, q: 4, v: 0.22 }); tone(sfx, t + k * 0.14, 0.12, 180 + k * 40, { f2: 90, type: 'sine', v: 0.08 }); } },
-    blow() { const t = ctx.currentTime; nz(sfx, t, 1.6, { type: 'lowpass', f: 1400, f2: 280, v: 0.95 }); tone(sfx, t, 0.9, 70, { f2: 28, v: 0.7 }); nz(sfx, t, 0.7, { f: 900, f2: 2200, q: 1.2, v: 0.45 }); api.whoosh(); },
+    night() {
+      if (playStinger('nightfall', 0.52)) return;
+      const t = ctx.currentTime; [62, 61, 57, 56].forEach((n, k) => tone(sfx, t + k * 0.35, 0.8, midi(n - 12), { type: 'triangle', v: 0.18, a: 0.1 }));
+    },
+    rumble() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'bufadoraGurgle', t, 0.72, 0.78)) return tone(sfx, t, 0.9, 48, { f2: 32, type: 'sine', v: 0.28, a: 0.15 });
+      nz(sfx, t, 1.1, { type: 'lowpass', f: 180, f2: 70, v: 0.7 }); tone(sfx, t, 1.0, 48, { f2: 32, type: 'sine', v: 0.28, a: 0.15 });
+    },
+    gurgle() {
+      const t = ctx.currentTime;
+      if (fclip(sfx, 'bufadoraGurgle', t, 0.78, 1.05)) return;
+      for (let k = 0; k < 5; k++) { nz(sfx, t + k * 0.14, 0.16, { f: 400 + k * 80, q: 4, v: 0.22 }); tone(sfx, t + k * 0.14, 0.12, 180 + k * 40, { f2: 90, type: 'sine', v: 0.08 }); }
+    },
+    blow() {
+      const t = ctx.currentTime;
+      if (fclip(canyonSend(0.35), 'bufadoraBlow', t, 0.95)) return tone(sfx, t, 0.8, 66, { f2: 28, v: 0.6 });
+      nz(sfx, t, 1.6, { type: 'lowpass', f: 1400, f2: 280, v: 0.95 }); tone(sfx, t, 0.9, 70, { f2: 28, v: 0.7 }); nz(sfx, t, 0.7, { f: 900, f2: 2200, q: 1.2, v: 0.45 }); api.whoosh();
+    },
     spicy() {
       const t = ctx.currentTime;
       nz(sfx, t, 0.35, { type: 'highpass', f: 1800, f2: 4000, v: 0.35 });
@@ -322,20 +565,41 @@ export function createAudio() {
       [67, 71, 74, 79, 74, 83, 86].forEach((n, k) => tone(sfx, t + k * 0.09, 0.18, midi(n), { type: 'square', v: 0.16 }));
       tone(sfx, t + 0.7, 0.4, midi(79), { type: 'triangle', v: 0.12, a: 0.04 });
       nz(sfx, t, 0.3, { f: 1400, q: 2, v: 0.15 });
+      fclip(sfx, 'voiceSchnuttin', t + 0.08, 0.95, 1.0);
     },
     caballos() {
       const t = ctx.currentTime;
+      if (fclip(canyonSend(0.3), 'caballosStampede', t, 0.92)) return;
       nz(sfx, t, 2.4, { type: 'lowpass', f: 500, f2: 140, v: 0.95 });
       tone(sfx, t, 1.6, 60, { f2: 28, v: 0.7, a: 0.08 });
       nz(sfx, t + 0.4, 2.0, { f: 700, f2: 1800, q: 0.8, v: 0.45 });
       for (let k = 0; k < 8; k++) tone(sfx, t + 0.15 + k * 0.18, 0.3, 180 + (k % 3) * 40, { f2: 70, type: 'sine', v: 0.1 });
       horn(t + 0.2, 62, 0.8, 0.18); horn(t + 0.7, 67, 1.1, 0.2);
     },
-    // Frantic original chiptune for EL MAZO DE LA FERIA. A short looping riff in
-    // stacked fifths — not the well-known carnival item theme from other games.
+    waterSplash() {
+      const t = ctx.currentTime;
+      if (t - lastSplashAt < 0.18) return;
+      lastSplashAt = t;
+      if (fclip(sfx, 'waterSplash', t, 0.65, 0.92 + Math.random() * 0.16)) return;
+      nz(sfx, t, 0.4, { type: 'bandpass', f: 1400, f2: 500, q: 1.1, v: 0.35 });
+    },
+    // Lyria fairground hammer loop when decoded; frantic square-wave chiptune fallback otherwise.
     mazoStart() {
       if (api._mazoOn) return;
       api._mazoOn = true;
+      if (lyria.mazo) {
+        const t = ctx.currentTime;
+        mazoSrc = ctx.createBufferSource();
+        mazoSrc.buffer = lyria.mazo.buf;
+        mazoSrc.loop = true;
+        mazoGain = ctx.createGain();
+        mazoGain.gain.setValueAtTime(0.0001, t);
+        mazoGain.gain.linearRampToValueAtTime(0.38, t + 0.12);
+        mazoSrc.connect(mazoGain).connect(sfx);
+        mazoSrc.start(t);
+        applyMusic();
+        return;
+      }
       const bar = 0.86;
       const play = () => {
         if (!api._mazoOn) return;
@@ -350,24 +614,40 @@ export function createAudio() {
     mazoStop() {
       api._mazoOn = false;
       if (api._mazoTimer) { clearTimeout(api._mazoTimer); api._mazoTimer = null; }
+      if (mazoSrc) {
+        const src = mazoSrc, g = mazoGain, t = ctx.currentTime;
+        mazoSrc = null; mazoGain = null;
+        if (g?.gain?.setTargetAtTime) g.gain.setTargetAtTime(0.0001, t, 0.08);
+        try { src.stop(t + 0.25); } catch {}
+        applyMusic();
+      }
     },
     barrelKick() {
       const t = ctx.currentTime;
+      if (fclip(sfx, 'barrelKick', t, 0.8)) return;
       tone(sfx, t, 0.16, 130, { f2: 65, type: 'triangle', v: 0.5 });
       nz(sfx, t, 0.22, { f: 500, f2: 240, q: 1.4, v: 0.38 });
     },
     barrelBoom() {
       const t = ctx.currentTime;
+      if (fclip(canyonSend(0.28), 'barrelBoom', t, 0.92)) return tone(sfx, t, 0.3, 100, { f2: 34, v: 0.5 });
       tone(sfx, t, 0.4, 110, { f2: 36, type: 'triangle', v: 0.8 });
       nz(sfx, t, 0.45, { type: 'bandpass', f: 950, f2: 220, q: 0.9, v: 0.75 });
       for (let k = 0; k < 4; k++) tone(sfx, t + 0.04 + k * 0.04, 0.09, 680 + k * 190, { type: 'triangle', v: 0.09 });
     },
     salsaPour() {
       const t = ctx.currentTime;
+      if (fclip(sfx, 'salsaPour', t, 0.78)) return;
       nz(sfx, t, 0.35, { type: 'highpass', f: 1900, f2: 3600, v: 0.25 });
       for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.06, 0.09, 260 + k * 55, { f2: 180, type: 'sine', v: 0.16 });
     },
-    close() { clearTimeout(clipTimer); api.mazoStop(); if (el) { el.pause(); el.src = ''; } ctx.close().catch(() => {}); },
+    close() {
+      clearTimeout(clipTimer); clearTimeout(foleyTimer); clearTimeout(lyriaTimer);
+      api.mazoStop();
+      if (creekSrc) { try { creekSrc.stop(); } catch {} creekSrc = null; creekGain = null; creekPan = null; }
+      if (el) { el.pause(); el.src = ''; }
+      ctx.close().catch(() => {});
+    },
   };
   return api;
 }
