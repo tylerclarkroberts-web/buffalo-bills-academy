@@ -25,4 +25,24 @@ public-domain packs: one shot each, mono, trimmed, high-passed at 40 Hz, resampl
    agujas.mp3      laserRetro_000.ogg
 
 Both packs are dedicated to the public domain. Credit is not required; it is given gladly.
-The reloads, empty clicks, the canyon's echo and everything else El Halo says are still synthesised in audio.js.
+
+3. El Halo Foley & character voice clips (client/public/elhalo/foley/, optional via `npm run elhalo:sfx`):
+   Generated with ElevenLabs Sound Effects & Text-to-Speech (mp3_44100_64). Procedural synths in audio.js
+   remain the instant fallback while clips load or when offline.
+
+   rocketLaunch.mp3, boom.mp3, combine.mp3, energySlash.mp3, gravitySlam.mp3, mazoHit.mp3,
+   pinataBounce.mp3, stickyLatch.mp3, barrelKick.mp3, barrelBoom.mp3, salsaPour.mp3,
+   shieldDown.mp3, shieldRecharge.mp3, gunRack.mp3, shotgunPump.mp3, lloronaWail.mp3,
+   chupaShriek.mp3, nahualHowl.mp3, nahualGrowl.mp3, lechuzaScreech.mp3, mariachiNote.mp3,
+   padreBless.mp3, aguilaCry.mp3, donaThud.mp3, plazaBell.mp3, bufadoraGurgle.mp3,
+   bufadoraBlow.mp3, caballosStampede.mp3, waterSplash.mp3, truckHorn.mp3, engineRev.mp3,
+   roadkill.mp3, streetDogBark.mp3, eloteHorn.mp3, waterfallLoop.mp3, voiceTorta.mp3,
+   voiceAhiVoy.mp3, voiceAguila.mp3, voiceSchnuttin.mp3, voiceDoble.mp3, voiceTriple.mp3,
+   voiceTanda.mp3, voiceElote1.mp3, voiceElote2.mp3, voiceElote3.mp3
+
+4. El Halo dynamic music cues (client/public/elhalo/lyria/, optional via `npm run elhalo:lyria`):
+   Generated with Google Lyria 3 (`lyria-3-clip-preview`) via the Gemini Interactions API.
+
+   mazo.mp3, nightfall.mp3, gameover.mp3
+
+Remaining short UI ticks, hitmarkers and shield alarm pulses are synthesised live in audio.js.

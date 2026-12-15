@@ -313,9 +313,14 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
     const s = fs.readFileSync(path.join(dir, f), 'utf8');
     for (const u of s.match(/\/api\/[a-z/]*/g) || []) assert.match(u, /^\/api\/elhalo/, `${f} only talks to /api/elhalo (${u})`);
     assert.doesNotMatch(s, /bankroll|canBet|wager|\bbet\b|ledger|balance/i, `${f} has no money in it`);
-    // the recordings are Tyler's own background track and the CC0 gunshots in /elhalo/sfx/ (checked below), both
-    // served from client/public; everything else is generated
-    assert.doesNotMatch(s.replaceAll('/elhalo/musica.mp3', '').replaceAll('`${SFX_URL}${name}.mp3`', ''), /\.(mp3|ogg|wav|m4a|glb|gltf|fbx)\b/i, `${f} loads no other outside media; the rest is generated`);
+    // the recordings are Tyler's own background track, CC0 gunshots in /elhalo/sfx/, ElevenLabs clips in
+    // /elhalo/foley/, and Google Lyria cues in /elhalo/lyria/, all served from client/public
+    const mediaStripped = s
+      .replaceAll('/elhalo/musica.mp3', '')
+      .replaceAll('`${SFX_URL}${name}.mp3`', '')
+      .replaceAll('`${FOLEY_URL}${name}.mp3`', '')
+      .replaceAll('`${ELHALO_LYRIA_URL}${name}.mp3`', '');
+    assert.doesNotMatch(mediaStripped, /\.(mp3|ogg|wav|m4a|glb|gltf|fbx)\b/i, `${f} loads no other outside media; the rest is generated`);
   }
   assert.doesNotMatch(src('server/mines.js'), /elhalo|el halo/i);
   assert.match(src('server/app.js'), /elhalo\.mount\(api, needPlayer\)/, 'signed-in players only');

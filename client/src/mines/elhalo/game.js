@@ -282,7 +282,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // the announcer's medals, in our own words: a second and a third kill in a hurry, then it is just a tanda
   let runN = 0, runAt = -9;
   const medalSay = (text, dur, en) => { medal = { text, en: en ?? TR(text), until: t + dur }; };
-  const medalFor = () => { runN = t - runAt < 3.2 ? runN + 1 : 1; runAt = t; if (runN === 2) medalSay('¡DOBLE!', 1.6); else if (runN === 3) medalSay('¡TRIPLE!', 1.6); else if (runN > 3) medalSay('¡TANDA!', 1.6); };
+  const medalFor = () => { runN = t - runAt < 3.2 ? runN + 1 : 1; runAt = t; if (runN >= 2) sfx('medal', runN); if (runN === 2) medalSay('¡DOBLE!', 1.6); else if (runN === 3) medalSay('¡TRIPLE!', 1.6); else if (runN > 3) medalSay('¡TANDA!', 1.6); };
   // Right mouse held: the sniper looks down its scope; every other gun comes up toward the eye for a closer, steadier look.
   const zoomOf = (id) => { const w = L.WEAPONS[id]; return w?.zoom || (w && w.kind !== 'melee' ? 1.35 : 0); }, scoped = () => zoom && !!L.WEAPONS[P.current]?.zoom;
   let aimK = 0; // 0..1: how far the gun has come up
@@ -293,7 +293,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
 
   // ---- the shared world as the server last told us
-  let snap = null, me = null, myId = null, joined = false, joining = false, roaming = false, lastAg = null, prevSt = null;
+  let snap = null, me = null, myId = null, joined = false, joining = false, roaming = false, lastAg = null, prevSt = null, shieldWasLow = false;
   let pending = [], sendT = 0, status = 'connecting', infoKey = '';
   // the town's locals: street dogs (fewer on phones; the stuck pair always) and the elote man with his cart
   const nFree = Math.min(DOG_PLANS.length, touch ? DOG_COUNT.phone : DOG_COUNT.free);
@@ -398,7 +398,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     syncChile(s);
     // the match clock (dogs and the elote man run off it, so everyone sees the same thing)
     serverT = s.t; serverAt = now;
-    if (s.el !== undefined && s.el !== eloteSay) { eloteSay = s.el; syncEloteBubbles(); if (s.el >= 0 && near(ELOTE.x, ELOTE.z, 22)) sfx('elote'); }
+    if (s.el !== undefined && s.el !== eloteSay) { eloteSay = s.el; syncEloteBubbles(); if (s.el >= 0 && near(ELOTE.x, ELOTE.z, 22)) sfx('elote', s.el); }
     // the supply truck
     if (s.tk) {
       const [x, z, yw, wi] = s.tk;
@@ -415,6 +415,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else if (jeepObj) { jeepObj = null; jeep.root.visible = false; }
     // you
     if (me.in) {
+      const shCap = me.shMax || L.SHIELD.max;
+      if (me.st !== 'alive') shieldWasLow = false;
+      else if (me.sh < shCap - 5) shieldWasLow = true;
+      else if (shieldWasLow && me.sh >= shCap - 0.5) { shieldWasLow = false; sfx('recharge'); }
       P.shield = me.sh; P.health = me.hp;
       if (me.nd) { spent.frag = 0; spent.sticky = 0; }
       const syncedWa = syncWeapons();
@@ -505,7 +509,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // A hidden tab has no frame loop, but the stream keeps coming: anything only drawn or heard would pile up for the
   // paused loop and play back all at once on return. These kinds are looks and sounds only ('lp' keeps its leap path).
   const tabHidden = () => typeof document !== 'undefined' && document.hidden;
-  const SHOW_ONLY = new Set(['s', 'sg', 'x', 'lx', 'ag']);
+  const SHOW_ONLY = new Set(['s', 'sg', 'x', 'lx', 'ag', 'rk', 'nd', 'swing', 'wash', 'bfe', 'blk', 'ffb']);
   function event(e) {
     const k = e[0];
     if (SHOW_ONLY.has(k) && tabHidden()) return;
@@ -541,7 +545,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const type = TYPES[e[2]];
       emit(e[3], e[4] + 1, e[5], 55, DEATH[type] || (type === 'padre' ? [...GOLD, ...MARIGOLD] : [...PICADO, ...MARIGOLD]), { speed: 5, up: 4, life: 1.6, g: DEATH[type] ? 2 : 7 });
       if (near(e[3], e[5], 40) && gibs.length < 90) spawnGibs(type, e[3], e[4] + 0.7, e[5]); // it comes apart in pieces
-      if (near(e[3], e[5], 40)) sfx('die', type === 'luchador' ? 'beast' : 'x');
+      if (near(e[3], e[5], 40)) {
+        const dieKind = L.FOLKLORE.includes(type) ? 'folklore' : type === 'chupacabra' ? 'beast' : type === 'gordo' ? 'heavy' : 'party';
+        sfx('die', dieKind);
+        if (e[7] === 'jeep') sfx('roadkill');
+      }
       if (e[6] === myId) { sfx('kill'); hitMark = Math.max(hitMark, 0.28); medalFor(); } // yours: the reticle holds its flash a beat longer
       const how = e[7] === 'melee' ? ' (¡ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (¡TEPACHE!)' : e[7] === 'salsa' ? ' (¡ENCHILADO!)' : e[7] === 'head' ? ' (¡CABEZA!)' : e[7] === 'jeep' ? ' (¡ATROPELLADO!)' : '';
       const howEn = e[7] === 'melee' ? ' (ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (TEPACHE!)' : e[7] === 'salsa' ? ' (ENCHILADO!)' : e[7] === 'head' ? ' (HEAD!)' : e[7] === 'jeep' ? ' (RUN OVER!)' : '';
@@ -571,7 +579,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'l') feed(`${nameOf(e[1])} SALIÓ`, false, '', `${nameOf(e[1])} LEFT`);
     else if (k === 'ag') { // the tell: a volador crouches and shouts, La Doña winds up a belly flop
       const en = ents.en.get(e[1]); if (en) { const gordo = en.type === 'gordo', b = makeBubble(gordo ? (englishOn ? 'HERE I COME!' : '¡AHÍ VOY!') : (englishOn ? 'EAGLE!' : '¡ÁGUILA!'), { color: gordo ? '#5a1010' : '#8a0c47', bg: gordo ? '#ffe36a' : '#fff8f0', w: gordo ? 2.4 : 2.2 }); b.position.set(0, gordo ? 3.2 : 2.7, 0); en.m.root.add(b); shouts.push({ b, en, life: 1.5 });
-        if (near(en.to.x, en.to.z, 45)) sfx(gordo ? 'huff' : 'aguila'); if (!gordo && near(en.to.x, en.to.z, 22)) feed('¡UN VOLADOR! ¡MUÉVETE!'); }
+        if (near(en.to.x, en.to.z, 45)) { if (gordo) sfx('huff', true); else sfx('aguila'); } if (!gordo && near(en.to.x, en.to.z, 22)) feed('¡UN VOLADOR! ¡MUÉVETE!'); }
     }
     else if (k === 'lp') { const en = ents.en.get(e[1]); if (en) en.arc = { from: { x: e[8], y: e[9] + (L.ENEMIES[en.type]?.float || 0), z: e[10] }, to: { x: e[2], y: e[3], z: e[4] }, t0: performance.now(), dur: e[5] * 1000, apex: e[7] || 0 };
       if (tabHidden()) return;
@@ -614,7 +622,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (P.current === id) beginSwap();
       } else if (e[3] === 'sticky' || e[3] === 'frag') say(e[3] === 'sticky' ? '+1 PEGAJOSA' : '+1 PIÑATA', t + 1);
     }
-    else if (k === 'rk') { const n = e[1]; say(`EL MAYORDOMO COLGÓ ${n} ${n === 1 ? 'ARMA' : 'ARMAS'} EN LA MANSIÓN`, t + 2.4, `THE BUTLER HUNG ${n} ${n === 1 ? 'GUN' : 'GUNS'} IN THE MANSION`); }
+    else if (k === 'rkl' || (k === 'rk' && typeof e[1] === 'number')) { const n = e[1]; say(`EL MAYORDOMO COLGÓ ${n} ${n === 1 ? 'ARMA' : 'ARMAS'} EN LA MANSIÓN`, t + 2.4, `THE BUTLER HUNG ${n} ${n === 1 ? 'GUN' : 'GUNS'} IN THE MANSION`); if (near(-17.8, 22.8, 22)) sfx('swap'); }
     else if (k === 'dr') {
       if (e[1] === myId) { say(`SOLTASTE ${wname(e[2])}`, t + 1.3, `DROPPED ${L.WEAPONS[e[2]]?.en || wname(e[2])}`); }
       else { const pl = ents.pl.get(e[1]); if (pl && near(pl.to.x, pl.to.z, 18)) sfx('swap'); }
@@ -624,7 +632,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'over') { say('', 0); sfx('death'); }
     else if (k === 'new') { big('OTRA RONDA', 2); }
     else if (k === 'go') { big('¡VÁMONOS!', 2); sfx('beep', true); }
-    else if (k === 'bel') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} TOCÓ LA CAMPANA`, e[1] === myId, '', `${whoEn(e[1])} RANG THE BELL`); sfx('wave'); }
+    else if (k === 'bel') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} TOCÓ LA CAMPANA`, e[1] === myId, '', `${whoEn(e[1])} RANG THE BELL`); sfx('bell'); }
     else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfx('honk'); }
     else if (k === 'tg') {
       if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
@@ -640,12 +648,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'bk') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 1, c.z, 30, WISP, { speed: 2, up: 2, life: 1, g: -2 }); if (near(c.x, c.z, 20)) sfx('wail'); } }
     else if (k === 'nh') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 0.8, c.z, 40, SMOKE, { speed: 3, up: 2, life: 1.2, g: -1 }); if (near(c.x, c.z, 35)) sfx(e[2] ? 'howl' : 'growl'); } }
     else if (k === 'cl') { const en = ents.en.get(e[1]); if (en) { en.atkT = 0.42; if (near(en.to.x, en.to.z, 20)) sfx('smack'); } }
-    else if (k === 'rk' || k === 'nd') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.recoil = 1; if (near(p.to.x, p.to.z, 35)) sfx('gun', k === 'rk' ? 'cohetes' : 'agujas'); } } }
+    else if (k === 'rk' || k === 'nd') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.recoil = 1; heard(k === 'rk' ? 'cohetes' : 'agujas', p.to.x, p.to.z); } } }
     else if (k === 'cb') { if (e[1] === myId) { say('¡SUPERCOMBINADO!', t + 1.2); sfx('combine'); } }
     else if (k === 'st') { const g = ents.gr.get(e[1]); if (g && near(g.to.x, g.to.z, 30)) sfx('stick'); }
-    else if (k === 'sw') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.42; p.swingKind = e[2] === 'martillo' ? 'slam' : 'slashR'; if (near(p.to.x, p.to.z, 15)) sfx('slash'); } } }
+    else if (k === 'sw') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.42; p.swingKind = e[2] === 'martillo' ? 'slam' : 'slashR'; if (near(p.to.x, p.to.z, 15)) sfx(p.swingKind === 'slam' || WIDS[p.wIdx] === 'martillo' ? 'slam' : 'slash'); } } }
     else if (k === 'bl') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.38; const c = cur(en, performance.now()); emit(c.x, c.y + 2.2, c.z, 30, GOLD, { speed: 3, up: 1, life: 1.2, g: -1, drag: 2 }); if (near(c.x, c.z, 25)) sfx('bless'); } }
-    else if (k === 'nt') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.35; if (near(en.to.x, en.to.z, 30)) sfx('bolt'); } }
+    else if (k === 'nt') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.35; if (near(en.to.x, en.to.z, 30)) sfx(en.type === 'mariachi' ? 'mariachiNote' : en.type === 'granjero' ? 'throw' : en.type === 'padre' ? 'bless' : 'bolt'); } }
+    else if (k === 'blk' || k === 'ffb') { if (e[1] === myId) sfx('blockHit'); else { const p = ents.pl.get(e[1]); if (p && near(p.to.x, p.to.z, 18)) sfx('blockHit'); } }
     else if (k === 'tk') { const en = ents.en.get(e[1]); if (en) { en.atkT = 0.4; if (near(en.to.x, en.to.z, 20)) sfx('whoosh'); } }
     else if (k === 'ml') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.36; p.swingKind = 'bash'; if (near(p.to.x, p.to.z, 15)) sfx('whoosh'); } } }
     else if (k === 'g') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) p.throwT = 0.34; sfx('throw'); } }
@@ -661,8 +670,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       emit(BUFADORA.x, world.bufadora.y + 1, BUFADORA.z, touch ? 40 : 90, [...BLUE, ...STEAM], { speed: 6, up: 14, life: 1.6, g: 8, drag: 1.1 });
     }
     else if (k === 'bfl') { if (e[1] === myId) { vy = e[2] || 28; onGround = false; shake = Math.max(shake, 0.85); } }
-    else if (k === 'bfe') { const en = ents.en.get(e[1]); if (en) emit(en.to.x, en.to.y + 0.4, en.to.z, 18, BLUE, { speed: 3, up: 8, life: 1.1, g: 6 }); }
-    else if (k === 'chile') { /* pepper appears in La Michoacana; mesh comes from the snapshot */ }
+    else if (k === 'bfe') { const en = ents.en.get(e[1]); if (en) { if (near(en.to.x, en.to.z, 40)) sfx('waterSplash'); emit(en.to.x, en.to.y + 0.4, en.to.z, 18, BLUE, { speed: 3, up: 8, life: 1.1, g: 6 }); } }
+    else if (k === 'chile') { if (near(e[2] ?? 15.2, e[4] ?? 2.8, 55)) sfx('chileSpawn'); }
     else if (k === 'poof') {
       // popped out of a building (or off a rock) so GIGANTISMO can land in the open
       const [, id, x0, y0, z0, x1, y1, z1] = e;
@@ -693,9 +702,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (k === 'schnuttin') { if (e[1] === myId) saySchnuttin(); }
     else if (k === 'caballos') { startCaballos(); if (e[1] === myId || near(0, 0, 80)) { sfx('caballos'); shake = Math.max(shake, 0.85); } }
-    else if (k === 'wash') { const en = ents.en.get(e[1]); if (en) emit(e[2] ?? en.to.x, e[3] ?? en.to.y, e[4] ?? en.to.z, 28, BLUE, { speed: 5, up: 3, life: 1.2, g: 2 }); }
-    else if (k === 'fling') { /* server carries the body; a little spray marks the hit */ const en = ents.en.get(e[1]); if (en) emit(en.to.x, en.to.y + 0.8, en.to.z, 10, GOLD, { speed: 4, up: 4, life: 0.7, g: 4 }); }
-    else if (k === 'swing') { if (e[1] !== myId && near(e[2], e[4], 20)) sfx('whoosh'); }
+    else if (k === 'wash') { const en = ents.en.get(e[1]); if (en) { if (near(e[2] ?? en.to.x, e[4] ?? en.to.z, 40)) sfx('waterSplash'); emit(e[2] ?? en.to.x, e[3] ?? en.to.y, e[4] ?? en.to.z, 28, BLUE, { speed: 5, up: 3, life: 1.2, g: 2 }); } }
+    else if (k === 'fling') { /* server carries the body; a little spray marks the hit */ const en = ents.en.get(e[1]); if (e[5] === myId || (en && near(en.to.x, en.to.z, 32))) sfx('mazoHit', true); if (en) emit(en.to.x, en.to.y + 0.8, en.to.z, 10, GOLD, { speed: 4, up: 4, life: 0.7, g: 4 }); }
+    else if (k === 'swing') { if (e[1] === myId || near(e[2], e[4], 22)) sfx('mazoHit', false); }
     else if (k === 'pw0') { if (e[1] === myId) { if (e[2] === 'mazo') setMazo(false); if (e[2] === 'schnuttin') schnuttinUntil = 0; } }
     else if (k === 'brk') { if (near(e[3], e[5], 45)) sfx('barrelKick'); if (e[1] === myId) say('¡AGUA VA!', t + 1.2); emit(e[3], e[4] + 0.5, e[5], 16, MARIGOLD, { speed: 4, up: 3, life: 0.7, g: 8 }); }
     else if (k === 'brx') { if (near(e[1], e[3], 55)) { sfx('barrelBoom'); shake = Math.max(shake, 0.35); } emit(e[1], e[2] + 0.5, e[3], 38, [...MARIGOLD, ...GOLD], { speed: 6, up: 4, life: 1.1, g: 8 }); }
@@ -1299,6 +1308,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const want = Math.min(1, (close / 5) * 0.65 + Math.min(1, alive / 18) * 0.35);
     tension += (want - tension) * Math.min(1, dt * 2.2);
     if (audio && audio.setTension) audio.setTension(tension);
+    if (audio && audio.setCreek) {
+      if (mode === 'playing' && joined) {
+        const cx = creekX(Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, pos.z)));
+        const dCreek = Math.abs(pos.x - cx), dFall = Math.hypot(pos.x, pos.z + 76);
+        const creekV = Math.max(0, 1 - dCreek / 14) * 0.08 + Math.max(0, 1 - dFall / 24) * 0.14;
+        const targetX = dFall < 24 ? 0 : cx, targetZ = dFall < 24 ? -76 : pos.z;
+        const pan = L.hitRelative(pos.x, pos.z, yaw, targetX, targetZ).pan;
+        audio.setCreek(creekV, pan);
+      } else audio.setCreek(0, 0);
+    }
   }
 
   function syncChile(s) {
@@ -1318,6 +1337,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function saySchnuttin() {
     sfx('schnuttin');
     schnuttinUntil = t + 3.6;
+    if (audio?.hasFoley?.('voiceSchnuttin')) return;
     try {
       if (typeof speechSynthesis !== 'undefined') {
         speechSynthesis.cancel();
