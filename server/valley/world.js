@@ -368,7 +368,7 @@ export function newWorld(now) {
 
 // The specimen's original roll stays on w.level. A hunt can outgrow it,
 // but the extra levels never turn into free Barn XP.
-const catchLevel = (w, partner) => Math.min(w.level, partner.level + 2);
+const catchLevel = (w, partner) => Math.min(w.level, partner.level);
 const fieldLevel = (w, partner) => Math.max(w.level, partner.level + species[w.species].rank);
 
 const habitatLevel = (s, roll) =>

@@ -11,17 +11,17 @@ import { validCells } from './engine/maze.js';
 import { shiftMaze } from './engine/mine-tiers.js';
 import { trainingTripOf } from './engine/training-shaft.js';
 import { mineDay } from './engine/daily-maze.js';
-import { MAX_SHIFT_MS } from './mines.js';
+import { MAX_SHIFT_MS, wildLevelFor } from './mines.js';
 import { RUN_SPEED } from './engine/mine-movement.js';
 import { sees, touching, behind, onTunnel, lineOfSight } from './engine/pvp-geometry.js';
 import { wildAt } from './engine/wild-roam.js';
 import { BY_ID, levelFor, xpFor, LEGACY_LEVEL_CAP } from './engine/creatures.js';
-import { rarityOf } from './engine/bug-types.js';
+import { rarityOf, isRarePlus } from './engine/bug-types.js';
 import { isSteeze, STEEZE_JAR_CHANCE, STEEZE_JAR_SIDES } from './engine/steeze.js';
 import { isTurkeyLouse, turkeyLouseLive, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_JAR_CHANCE, TURKEY_LOUSE_JAR_SIDES } from './engine/turkey-louse.js';
 import { ITEM } from './catalog/index.js';
 import { JAR_IDS, JAR_TIERS, jarChanceFor, missShakes } from './engine/jars.js';
-import { healthOf, idOf, isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE, SQUAD_MAX } from './barn.js';
+import { healthOf, idOf, isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE, SQUAD_MAX, PARTY_RARE_MAX } from './barn.js';
 import { danceId } from './engine/dances.js';
 import { cents } from './accounts.js';
 import { cleanVariety } from './engine/variety.js';
@@ -55,12 +55,12 @@ export const WILD = {
   holdMs: 30e3, // it stands its ground while a miner decides: the fight can start from where it was up to this long ago
   throws: 5,    // jars you can throw at a knocked-out bug before it comes to and is gone
   jarBase: 0.6, // flat 60% per throw for ordinary wild bugs, rarities and level gaps once you earn the knockout
-  keepAbove: 2, // and it arrives at most this many levels above the bug that beat it
+  keepAbove: 0, // clamped on arrival: never higher than the bug that beat it
 };
 /** The chance one throw holds: flat WILD.jarBase (knocking out a tougher or rarer bug is already the hard part). */
 export const jarChance = (_rarity = 1, _above = 0) => WILD.jarBase;
-/** The level a caught bug arrives at: its own, but no more than WILD.keepAbove over the bug that caught it. */
-export const caughtLevel = (wildLevel, catcherLevel) => Math.min(wildLevel, catcherLevel + WILD.keepAbove);
+/** The level a caught bug arrives at: its own, clamped to at most the bug that beat it (+ WILD.keepAbove). */
+export const caughtLevel = (wildLevel, catcherLevel) => Math.max(1, Math.min(wildLevel, catcherLevel + WILD.keepAbove));
 // The Lord Howe Island stick insect: a Stage III level-30 raid boss in the tunnels, with 30% jar odds once downed. Own stream (jarInt), never randInt.
 export const STICK_ID = 'dryococelus', STICK_JAR_CHANCE = 0.3, STICK_JAR_SIDES = 10000;
 export const STICK_BOSS = { evo: 2, mood: 100, gear: 0.06, defense: 0.06, trained: 0.5, lunch: { name: 'Melaleuca Leaf', heal: 15 }, battle: { stance: 'guarded' } };
@@ -357,7 +357,9 @@ export class Pvp {
     if (size !== null && ids.length !== size) throw new GameError('Pick the same number of bugs as the challenger.', 409);
     const party = new Map(this.challengeParty(pid).map(pen => [pen ? idOf(pen) : 'loaner', pen]));
     if (ids.some(id => !party.has(id))) throw new GameError('One of those bugs is no longer in the mine party.', 409);
-    return ids.map(id => party.get(id));
+    const pens = ids.map(id => party.get(id));
+    if (pens.filter(pen => pen && isRarePlus(pen.species)).length > PARTY_RARE_MAX) throw new GameError('Only one rare bug per party.', 409);
+    return pens;
   }
 
   challenge(player, body = {}) {
@@ -472,7 +474,7 @@ export class Pvp {
     const wilds = shift?.id === body.shiftId ? this.wildsFor(shift, player.id) : [];
     const now = this.now(), met = Math.min(now, Math.max(now - WILD.holdMs, Number(body.at) || now));
     const distance = (bug) => { const at = wildAt(bug, met); return pr ? Math.hypot(pr.x - at.x, pr.y - at.y) : Infinity; }; // where it had roamed to when they met
-    const ambush = String(body.wildId || '').startsWith('ambush:') ? this.mines.ambushWild?.(shift, String(body.wildId)) : null;
+    const ambush = String(body.wildId || '').startsWith('ambush:') ? this.mines.ambushWild?.(shift, String(body.wildId), player.id) : null;
     const wild = ambush || (body.wildId == null ? wilds.toSorted((a, b) => distance(a) - distance(b))[0] : wilds.find(bug => bug.id === body.wildId));
     if (!wild) throw new GameError('There is nothing wild here.', 409);
     const maxReach = wild.ambush ? 2.8 : WILD.reach;
@@ -495,7 +497,10 @@ export class Pvp {
     if (this.bugLost(a)) return null;
     const mine = this.bugOf(a, true, bug);
     if (mine.loaner || this.fights.fightOf(a)) return null;
-    const now = this.now(), id = crypto.randomBytes(9).toString('base64url'), { species, level } = wild;
+    const now = this.now(), id = crypto.randomBytes(9).toString('base64url'), { species } = wild;
+    // Guard against bringing a low-level party to spawn a weak Rare and swapping/picking a stronger non-party stall bug.
+    const refLevel = Math.max(this.barn?.mineLevel?.(a) || 1, mine.level || 1);
+    const level = wild.stray ? wild.level : (wildLevelFor({ id: wild.id, species, refLevel }) ?? wild.level);
     if (isTurkeyLouse(species) && !wild.force && !turkeyLouseLive(now)) return null;
     // a stray (a released bug) fights under its own name and says whose it was
     const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.shiny ? { shiny: true } : {}), ...(wild.ambush ? { ambush: true } : {}), ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
@@ -535,7 +540,8 @@ export class Pvp {
     return chance > 0 && this.rageInt(10000) < Math.round(chance * 10000);
   }
   jarOdds(battle, jarId = 'jar', shaft = '7') {
-    const mine = battle.fight.fighters[0].level;
+    const entered = battle.fight.S?.party?.[0]?.filter((p) => p.entered) || [];
+    const mine = entered.length ? Math.max(...entered.map((p) => p.state?.lvl || battle.fight.fighters[0].level)) : battle.fight.fighters[0].level;
     const keeps = isTurkeyLouse(battle.wild.species) ? TURKEY_LOUSE_LEVEL : caughtLevel(battle.wild.level, mine);
     const base = this.isStick(battle.wild) ? STICK_JAR_CHANCE
       : isSteeze(battle.wild.species) ? STEEZE_JAR_CHANCE
@@ -699,7 +705,7 @@ export class Pvp {
     for (const battle of this.battles.values()) {
       if (!battle.wild || battle.over) continue;
       const shift = this.shiftOf(battle.a);
-      const present = battle.wild.ambush ? !!this.mines.ambushWild?.(shift, battle.wild.id) : this.wildsFor(shift, battle.a).some(bug => bug.id === battle.wild.id);
+      const present = battle.wild.ambush ? !!this.mines.ambushWild?.(shift, battle.wild.id, battle.a) : this.wildsFor(shift, battle.a).some(bug => bug.id === battle.wild.id);
       if (shift?.id !== battle.shiftId || !present) this.finish(battle, 'b', 'forfeit');
       else if (now - battle.lastSeen[battle.a] > PVP.disconnectMs) this.finish(battle, 'b', 'disconnect');
     }

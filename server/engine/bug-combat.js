@@ -298,10 +298,14 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const anims = [basicAnim, techAnim, covAnim, capAnim];
   const stageTwo = evo >= 1 && level >= 15;
   const stageThree = evo >= 2 && level >= 23;
+  const pureOne = evo === 0 && !bug?.lateBloomer && level >= 15;
+  const apexOne = evo === 0 && !bug?.lateBloomer && level >= 23;
   const kit = MOVE_IDS.slice(0, 4).map((id, tier) => {
     const effect = effects[tier], base = EFFECTS[effect], moveType = moveTypes[tier], anim = anims[tier];
     const stabBonus = moveType === speciesType ? 3 : 0;
-    const masteryPower = (stageTwo && (tier === 1 || tier === 2) ? 3 : 0) + (stageThree && id === 'capstone' ? 5 : 0);
+    const masteryPower = (stageTwo && (tier === 1 || tier === 2) ? 3 : 0)
+      + (stageThree && id === 'capstone' ? 5 : 0)
+      + (tier === 0 ? (pureOne ? 3 : 0) + (apexOne ? 3 : 0) : 0);
     let guard = base.guard, weaken = base.weaken, venom = base.venom, bounce = base.bounce, description = base.description;
     if (stageThree && id === 'capstone') {
       if (effect === 'bounce') {
@@ -321,11 +325,13 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     const power = base.power ? base.power + tierExtra + stabBonus + rarityBonus + masteryPower : 0;
     const heal = base.heal ? base.heal + tierExtra + rarityBonus + masteryPower : undefined;
     const egg = base.egg ? base.egg + Math.floor(rarityBonus / 2) + (stageThree && id === 'capstone' ? 4 : 0) : undefined;
+    const criticalChance = tier === 0 && pureOne && base.criticalChance ? +(base.criticalChance + 0.06).toFixed(2) : base.criticalChance;
     return {
       id, name: names[tier], level: ABILITY_LEVELS[tier],
       unlocked: level >= ABILITY_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
       tier, effect, moveType, anim, ...base, description,
-      ...(id === 'coverage' && !base.uses ? { uses: COVERAGE_USES + (stageTwo ? 1 : 0) } : id === 'capstone' ? { uses: CAPSTONE_USES + (stageTwo ? 1 : 0) } : base.uses ? { uses: base.uses + (stageTwo ? 1 : 0) } : {}),
+      ...(criticalChance !== undefined ? { criticalChance } : {}),
+      ...(id === 'coverage' && !base.uses ? { uses: COVERAGE_USES + (stageTwo ? 1 : 0) } : id === 'capstone' ? { uses: CAPSTONE_USES + (stageTwo || apexOne ? 1 : 0) } : base.uses ? { uses: base.uses + (stageTwo ? 1 : 0) } : {}),
       ...(guard !== undefined ? { guard } : {}),
       ...(weaken !== undefined ? { weaken } : {}),
       ...(venom !== undefined ? { venom } : {}),
@@ -336,17 +342,23 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     };
   });
   const [family, sigName] = SIGNATURES[species] || ['haymaker', 'Big Swing'], sig = EFFECTS[family];
+  const sigCrit = pureOne && sig.criticalChance ? +(sig.criticalChance + 0.06).toFixed(2) : sig.criticalChance;
+  const sigUses = apexOne && sig.uses ? sig.uses + 1 : sig.uses;
   kit.push({
     id: 'signature', name: sigName, level: SIGNATURE_LEVEL, unlocked: level >= SIGNATURE_LEVEL,
     tier: 2, effect: family, moveType: speciesType, anim: SIGNATURE_ANIM[family], signature: true, ...sig,
-    power: sig.power ? sig.power + 3 + rarityBonus : 0,
+    ...(sigCrit !== undefined ? { criticalChance: sigCrit } : {}),
+    ...(sigUses !== undefined ? { uses: sigUses } : {}),
+    power: sig.power ? sig.power + 3 + rarityBonus + (pureOne ? 3 : 0) + (apexOne ? 3 : 0) : 0,
   });
   const [normKey, normLevel] = NORMALS[species] || ['tackle', 1];
   const normCat = NORMAL_CATALOG[normKey], normBase = EFFECTS[normCat.effect];
+  const normCrit = pureOne && normBase.criticalChance ? +(normBase.criticalChance + 0.06).toFixed(2) : normBase.criticalChance;
   kit.push({
     id: 'normal', name: normCat.name, level: normLevel, unlocked: level >= normLevel,
     tier: 1, effect: normCat.effect, moveType: 'normal', anim: normCat.anim, ...normBase,
-    power: normBase.power + rarityBonus + (stageTwo ? 3 : 0),
+    ...(normCrit !== undefined ? { criticalChance: normCrit } : {}),
+    power: normBase.power + rarityBonus + (stageTwo || pureOne ? 3 : 0),
   });
   return kit;
 }
@@ -515,6 +527,9 @@ export function effectiveStats(species, evo = 0) {
   const bug = BY_ID[species];
   const base = bug?.stats || { hp: 3, atk: 3, def: 3, spd: 3 };
   const raw = { hp: base.hp ?? 3, atk: base.atk ?? 3, def: base.def ?? 3, spd: base.spd ?? 3 };
+  if (!bug?.lateBloomer && evo >= 2) {
+    return { hp: raw.hp, atk: raw.atk, def: clampStat(raw.def + 1), spd: clampStat(raw.spd - 1) };
+  }
   if (!bug?.lateBloomer || evo < 1) return raw;
   const b = LATE_BLOOM_BONUS[evo >= 2 ? 2 : 1];
   return { hp: clampStat(raw.hp + b.hp), atk: clampStat(raw.atk + b.atk), def: clampStat(raw.def + b.def), spd: clampStat(raw.spd + b.spd) };

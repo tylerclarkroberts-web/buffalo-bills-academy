@@ -475,7 +475,9 @@ export class Circuit {
     if (stop.kind === 'wild') { // knocked out, it lies there for the jar; anything else and it is back in the grass until next time
       if (won && S.hp[1] === 0) {
         const shiny = !!fight.fighters[1]?.style?.shiny;
-        me.catch = { stop: stop.id, fight: fight.id, species: foe.species, name: foe.name, level: foe.level, by: fight.fighters[0].level, jars: JAR.throws, ...(shiny ? { shiny: true } : {}) };
+        const entered = S.party?.[0]?.filter((p) => p.entered) || [];
+        const by = entered.length ? Math.max(...entered.map((p) => p.state?.lvl || fight.fighters[0].level)) : fight.fighters[0].level;
+        me.catch = { stop: stop.id, fight: fight.id, species: foe.species, name: foe.name, level: foe.level, by, jars: JAR.throws, ...(shiny ? { shiny: true } : {}) };
         extra.jar = this.jarOf(pid, me.catch); extra.jarOptions = this.jarOptionsOf(pid, me.catch); extra.verdict = `${foe.name} is out cold. Jar it before it comes to.`;
       } else extra.verdict = won ? `${foe.name} is beaten on points and slips away. It will be back.` : `${foe.name} keeps its spot.`;
     } else if (!run) {

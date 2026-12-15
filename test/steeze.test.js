@@ -409,7 +409,7 @@ test('purpleChance is zero for STEEZE, and no mine shift starts a first or secon
   assert.equal(pen.cap, LEVEL_CAP);
   assert.equal(pen.evo || 0, 0);
   assert.equal(pen.xpNext, null);
-  assert.ok(pen.level > STAGE_CAPS[0]);
+  assert.equal(pen.level, STAGE_CAPS[0]);
   assert.equal(f.barn.due('ann'), null);
   assert.equal(f.barn.due('ann', 1), null);
   assert.equal(f.barn.rollPurple('ann'), false);

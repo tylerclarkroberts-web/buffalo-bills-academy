@@ -3,19 +3,26 @@ import React, { useState } from 'react';
 import { money } from '../util.js';
 import { StakePad } from './Ring.jsx';
 import { TAUNTS } from '../../../server/engine/taunts.js';
-import { stakeChips, openingStake, cleanStake, stakeCap, rivals, canSquad, squadBlocker, squadTerms, SQUAD_MAX } from './ringModel.js';
+import { isRarePlus } from '../../../server/engine/bug-types.js';
+import { stakeChips, openingStake, cleanStake, stakeCap, rivals, canSquad, capSquadRares, squadBlocker, squadTerms, SQUAD_MAX } from './ringModel.js';
 
 const left = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`; };
 
 /** Your bugs as buttons; a tap adds one to the end of the order, another tap takes it out. */
 function OrderPicker({ fighters, order, setOrder, max, Thumb }) {
-  const toggle = (id) => setOrder(order.includes(id) ? order.filter((x) => x !== id) : order.length < max ? [...order, id] : order);
+  const hasRare = order.some((id) => isRarePlus(fighters.find((x) => x.id === id)?.species));
+  const toggle = (id) => {
+    if (order.includes(id)) return setOrder(order.filter((x) => x !== id));
+    const bug = fighters.find((x) => x.id === id);
+    if (order.length >= max || (hasRare && isRarePlus(bug?.species))) return;
+    setOrder([...order, id]);
+  };
   return <div className="rs-swap pc-order" role="group" aria-label="Your bugs, in walking order">
-    {fighters.map((bug) => { const at = order.indexOf(bug.id), ok = canSquad(bug);
-      return <button key={bug.id} type="button" className={`rs-swap-pick${at >= 0 ? ' on' : ''}`} aria-pressed={at >= 0} disabled={!ok || (at < 0 && order.length >= max)} onClick={() => toggle(bug.id)} data-test="squad-pick"
+    {fighters.map((bug) => { const at = order.indexOf(bug.id), ok = canSquad(bug), rareBlocked = at < 0 && hasRare && isRarePlus(bug.species);
+      return <button key={bug.id} type="button" className={`rs-swap-pick${at >= 0 ? ' on' : ''}`} aria-pressed={at >= 0} disabled={!ok || (at < 0 && order.length >= max) || rareBlocked} onClick={() => toggle(bug.id)} data-test="squad-pick"
         aria-label={`${bug.name}, level ${bug.level}${at >= 0 ? `, walks in ${['first', 'second', 'third'][at]}` : ''}`}>
         {at >= 0 && <i className="pc-num num" aria-hidden="true">{at + 1}</i>}
-        <Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'fainted' : !ok ? 'sits out' : `Lv ${bug.level} · ${bug.hp}/${bug.maxHp}`}</small>
+        <Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'fainted' : !ok ? 'sits out' : rareBlocked ? '1 rare max' : `Lv ${bug.level} · ${bug.hp}/${bug.maxHp}`}</small>
       </button>; })}
   </div>;
 }
@@ -24,8 +31,10 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
   const accepting = !!challenge, foes = rivals(b, meId);
   const max = challenge?.bugs.length ?? SQUAD_MAX;
   const [to, setTo] = useState(presetTo), [order, setOrder] = useState(() => {
-    const standing = fighters.filter(canSquad).map((bug) => bug.id);
-    return [...new Set([lead, ...standing])].filter((id) => standing.includes(id)).slice(0, accepting ? max : 1);
+    const standing = fighters.filter(canSquad);
+    const leadBug = standing.find((bug) => bug.id === lead);
+    const ordered = leadBug ? [leadBug, ...standing.filter((bug) => bug.id !== lead)] : standing;
+    return capSquadRares(ordered, accepting ? max : 1).map((bug) => bug.id);
   });
   const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
   // One taunt picked to start with (a different one for each friend); Another goes round the list and then to none.

@@ -2,7 +2,7 @@
 // would cost each side, and why a button is off. The server still decides every stake, line and result; this only
 // arranges what GET /api/barn already sent.
 import { riskFor } from '../../../server/engine/bug-combat.js';
-import { edge, typeOf } from '../../../server/engine/bug-types.js';
+import { edge, typeOf, isRarePlus } from '../../../server/engine/bug-types.js';
 import { money } from '../util.js';
 
 /** Stakes offered as one-tap chips before "Other". Every one is a multiple of the $10 stake step. */
@@ -113,12 +113,33 @@ export const SQUAD_MAX = 3;
 /** Can this bug of yours walk into a player challenge right now? */
 export const canSquad = (bug) => !!bug && bug.stage === 'creature' && !bug.fainted && !!bug.arena && !bug.heesheeHeld && !bug.sick && !bug.taken && bug.species !== 'steeze';
 
-/** Everyone else with a bug old enough to fight, most bugs first. `bugs` is how many they could bring, three at most. */
+/** Pick up to `max` bugs from `bugs`, keeping at most one Rare/Legendary bug. */
+export function capSquadRares(bugs, max = SQUAD_MAX) {
+  const out = [], seen = new Set();
+  let rares = 0;
+  for (const bug of bugs) {
+    if (!bug || seen.has(bug.id)) continue;
+    if (isRarePlus(bug.species)) {
+      if (rares >= 1) continue;
+      rares++;
+    }
+    seen.add(bug.id);
+    out.push(bug);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** Everyone else with a bug old enough to fight, most bugs first. `bugs` is how many they could bring, three at most (at most 1 Rare). */
 export function rivals(b, meId) {
-  const by = new Map();
+  const by = new Map(), rareSeen = new Set();
   for (const bug of b?.roster || []) {
     if (bug.ownerId === meId || !bug.fights) continue;
     const row = by.get(bug.ownerId) || { id: bug.ownerId, name: bug.owner, bugs: 0 };
+    if (isRarePlus(bug.species)) {
+      if (rareSeen.has(bug.ownerId)) { by.set(bug.ownerId, row); continue; }
+      rareSeen.add(bug.ownerId);
+    }
     row.bugs = Math.min(SQUAD_MAX, row.bugs + 1); by.set(bug.ownerId, row);
   }
   return [...by.values()].sort((x, y) => y.bugs - x.bugs || x.name.localeCompare(y.name));
@@ -213,7 +234,15 @@ export function squadBlocker({ b, unsaved = false, accepting = false, challenge 
   if (accepting && b?.openBout) return 'Cancel your open bout to accept.';
   if (!accepting && !target) return 'Pick who you are calling out.';
   if (!fightersOf(b).some(canSquad)) return 'None of your bugs can fight right now.';
+  const byId = new Map(fightersOf(b).map((bug) => [bug.id, bug]));
+  if (picked.filter((id) => isRarePlus(byId.get(id)?.species)).length > 1) return 'Only one rare bug per squad.';
   const count = challenge?.bugs?.length;
+  if (accepting && count > 1) {
+    const standing = fightersOf(b).filter(canSquad);
+    if (standing.length >= count && capSquadRares(standing, SQUAD_MAX).length < count) {
+      return 'Only one rare bug per squad — you need a common or uncommon bug standing too.';
+    }
+  }
   if (accepting && picked.length !== count) return `Pick exactly ${count} ${count === 1 ? 'bug' : 'bugs'} for this challenge.`;
   if (!picked.length) return 'Pick at least one bug.';
   if (stake > (b?.bankroll ?? 0)) return `You need ${money(stake)} for this one.`;

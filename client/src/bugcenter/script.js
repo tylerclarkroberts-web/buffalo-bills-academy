@@ -35,8 +35,9 @@ export function greeting(pen) {
 }
 export const WAIT = L('少々お待ちください♪', 'Just a moment, please ♪');
 
-/** The ordinary heal button vs the specialist's last-panel confirm. Used by BugCenter so a stale tab cannot evolve. */
-export function healRequest(pen, { pay = false, specialist = false, donor, quote } = {}) {
+/** The ordinary heal button vs the specialist's last-panel confirm/decline. Used by BugCenter so a stale tab cannot evolve. */
+export function healRequest(pen, { pay = false, specialist = false, decline = false, donor, quote } = {}) {
+  if (decline) return { bug: pen?.id, declineEvolve: true };
   if (specialist) return { bug: pen?.id, confirmEvolve: true, ...(donor ? { donor } : {}), ...(typeof quote === 'number' ? { quote } : {}) };
   return { bug: pen?.id, mode: 'heal', ...(pay ? { pay: true } : {}) };
 }
@@ -211,10 +212,13 @@ export function greetingAll(plan) {
     : `あと${mins(Math.max(...paid.map((b) => b.recoverMs)))}分休めば、全員無料になります。`,
   free.length ? `${names(free)} ${free.length === 1 ? 'has' : 'have'} rested: free. ${names(paid)} would be free within ${mins(Math.max(...paid.map((b) => b.recoverMs)))} min.`
     : `Within ${mins(Math.max(...paid.map((b) => b.recoverMs)))} min of rest they would all be free.`);
-  const each = paid[0].healCost;
+  const each = paid[0].healCost, uniform = paid.every((b) => b.healCost === each);
   if (afford.length === paid.length) {
     // The bill rides on the question itself, so it is on screen with the buttons.
-    return [...hello, who, wait, L(`今すぐなら、${paid.length}匹 × $${each} で、合計 $${total} です。どうしますか？`, `Right now it is ${paid.length} × $${each}, $${total} in all. What would you like?`, { ...both, choices: [
+    const askJa = uniform ? `今すぐなら、${paid.length}匹 × $${each} で、合計 $${total} です。どうしますか？` : `今すぐなら、${paid.length}匹で合計 $${total} です。どうしますか？`;
+    const askEn = uniform ? `Right now it is ${paid.length} × $${each}, $${total} in all. What would you like?`
+      : `Right now it is $${total} in all (${paid.map((b) => `${b.name} $${b.healCost}`).join(', ')}). What would you like?`;
+    return [...hello, who, wait, L(askJa, askEn, { ...both, choices: [
       { kind: 'all', ja: `全員 · $${total}`, en: `Heal all ${n} · $${total}`, main: true },
       ...(free.length ? [{ kind: 'free', ja: '無料の子だけ', en: `Free ones only (${free.length})` }] : []), NOPE] })];
   }

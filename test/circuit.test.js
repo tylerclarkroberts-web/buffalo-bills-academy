@@ -167,7 +167,7 @@ test('a beaten trainer pays its purse once, and a ribbon pays more but no longer
   const pen = barn.view(pid).pen;
   assert.equal(pen.cap, STAGE_CAPS[0]);
   barn.doc.pens[pid].xp = xpFor(15);
-  assert.equal(barn.view(pid).pen.level, STAGE_CAPS[0], 'XP past the cap is kept for evolution');
+  assert.equal(barn.view(pid).pen.level, 15, 'XP climbs without needing evolution or ribbons');
   assert.equal(barn.doc.pens[pid].xp, xpFor(15));
 });
 

@@ -4,7 +4,7 @@ import { GameError } from './engine/game.js';
 import { bucketChain, rng, farthest, RUBBLE, eggSpot, fossilSpot } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { TRAINING_TRIPS, TRAINING_CELLS, TRAINING_POOL_ROLL, trainingMaze, trainingTripOf } from './engine/training-shaft.js';
-import { ROSTER } from './engine/creatures.js';
+import { ROSTER, LEVEL_CAP } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM, SHAFT_13_SEALED_TAG } from './catalog/mine.js';
 import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
@@ -761,7 +761,10 @@ export class Mines {
         const rarity = open.find((x) => (roll -= odds[x]) < 0) ?? open[0];
         const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id));
         const sp = poolSp[pick(poolSp.length)].id;
-        ambushBug = { id: `ambush:${next.id}:${pool.id}`, x: pool.x, y: pool.y, species: sp, level: wildLevel(Math.max(1, tier - 1), pick), ...(pick(32) === 0 ? { shiny: true } : {}), ambush: true, sprung: true, done: false };
+        const refLevel = this.barn?.mineLevel?.(player.id) ?? null;
+        const baseLvl = wildLevel(Math.max(1, tier - 1), pick);
+        const level = refLevel != null ? (wildLevelFor({ id: `ambush:${next.id}:${pool.id}`, species: sp, refLevel }) ?? baseLvl) : baseLvl;
+        ambushBug = { id: `ambush:${next.id}:${pool.id}`, x: pool.x, y: pool.y, species: sp, level, ...(pick(32) === 0 ? { shiny: true } : {}), ambush: true, sprung: true, done: false };
         next.caveAmbushes = [...(next.caveAmbushes || []), ambushBug];
       }
       this.advance(next); this.commit(player.id, next);
@@ -846,6 +849,10 @@ export class Mines {
         list = [...list, placeTurkeyLouse({ ...shift, day }, id)];
       }
     }
+    const refLevel = playerId ? (this.barn?.mineLevel?.(playerId) ?? null) : null;
+    if (refLevel != null) {
+      list = list.map((w) => (w.stray ? w : { ...w, level: wildLevelFor({ id: w.id, species: w.species, refLevel }) ?? w.level }));
+    }
     return list;
   }
   /** Dev/admin screenshot hook: only this miner sees STEEZE. Unlike the stick, he can still be jarred. */
@@ -877,11 +884,16 @@ export class Mines {
     if (!hit) return null;
     const next = { ...cur, caveAmbushes: cur.caveAmbushes.map((a) => (a.id === hit.id ? { ...a, sprung: true } : a)) };
     this.commit(playerId, next);
-    return { id: hit.id, species: hit.species, level: hit.level, ...(hit.shiny ? { shiny: true } : {}), x: hit.x, y: hit.y, ambush: true };
+    const refLevel = this.barn?.mineLevel?.(playerId) ?? null;
+    const level = refLevel != null ? (wildLevelFor({ id: hit.id, species: hit.species, refLevel }) ?? hit.level) : hit.level;
+    return { id: hit.id, species: hit.species, level, ...(hit.shiny ? { shiny: true } : {}), x: hit.x, y: hit.y, ambush: true };
   }
-  ambushWild(shift, wildId) {
+  ambushWild(shift, wildId, playerId = null) {
     const found = (shift?.caveAmbushes || []).find((a) => a.id === wildId && !a.done && !this.barn?.wildCaught?.(a.id));
-    return found ? { ...found, ambush: true } : null;
+    if (!found) return null;
+    const refLevel = playerId ? (this.barn?.mineLevel?.(playerId) ?? null) : null;
+    const level = refLevel != null ? (wildLevelFor({ id: found.id, species: found.species, refLevel }) ?? found.level) : found.level;
+    return { ...found, level, ambush: true };
   }
   /** Furious wild bug breaks out of a jar and nicks the miner's knuckles (never fatal so catches stay fair). */
   jarSmack(playerId, shiftId, wildName, escaped = false) {
@@ -1231,8 +1243,28 @@ export class Mines {
 export const WILD_STRONG = 8; // one wild bug in this many is a strong one
 /** A wild bug's level on a day of tier `at` (deeper shafts count as rougher days). Most are low: 1 to 3 on a calm day, 3 to 5 on the
  *  roughest. A strong one is `at` + 3 to 5, so a level past 5 is a lucky find, not the usual. */
-const WILD_LEVEL_CAP = 9;
+export const WILD_LEVEL_CAP = 9;
 export const wildLevel = (at, pick) => Math.min(WILD_LEVEL_CAP, pick(WILD_STRONG) === 0 ? at + 3 + pick(3) : 1 + Math.floor((at - 1) / 2) + pick(3));
+/**
+ * Rarity-based wild encounter level relative to the miner's active squad (`refLevel`):
+ * - Common (1): at your level or lower (-3..0)
+ * - Uncommon (2): slightly below to slightly above (-1..+2)
+ * - Rare (3): rarely at your level (1-in-6), usually above (+1..+4)
+ * - Legendary (4): Stick Insect stays Lv 30; roaming legendaries scale at +4 (min LEGEND_LEVEL)
+ */
+export function wildLevelFor({ id, species, refLevel }) {
+  if (!Number.isFinite(refLevel) || refLevel < 1) return null;
+  const lvl = Math.max(1, Math.min(LEVEL_CAP, Math.floor(refLevel)));
+  if (species === STICK_ID) return STICK_LEVEL;
+  if (isSteeze(species)) return STEEZE_LEVEL;
+  if (isTurkeyLouse(species)) return TURKEY_LOUSE_LEVEL;
+  const rarity = rarityOf(species);
+  if (rarity === LEGENDARY) return Math.max(LEGEND_LEVEL, Math.min(LEVEL_CAP, lvl + 4));
+  const roll = rng(daySeed(`wlevel:${id}:${species}`)), pick = (n) => Math.floor(roll() * n);
+  if (rarity === 1) return Math.max(1, Math.min(LEVEL_CAP, lvl - pick(4)));
+  if (rarity === 2) return Math.max(1, Math.min(LEVEL_CAP, lvl - 1 + pick(4)));
+  return Math.max(1, Math.min(LEVEL_CAP, lvl + (pick(6) === 0 ? 0 : 1 + pick(4))));
+}
 export const WILDS_A_DAY = [3, 5]; // fewest and most ordinary wilds in a window, all of them out at once
 // One window in five (WILD_EMPTY) has no ordinary wilds, including the extra a deeper permit shaft would usually add.
 // Specials (strays, legendaries, the stick insect, STEEZE, the Turkey Louse) still appear on their own rolls.

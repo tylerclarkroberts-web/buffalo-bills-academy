@@ -192,15 +192,20 @@ test('universal 1.5x critical hits deal 1.5x damage and can finish a low-HP foe'
   assert.ok(critKnockouts >= 0);
 });
 
-test('Stage II (Lv 15+) and Stage III (Lv 23+) evolutions grant move mastery without changing Stage I or STEEZE', () => {
+test('Stage I (Lv 15+/23+), Stage II (Lv 15+) and Stage III (Lv 23+) give distinct move mastery without changing STEEZE', () => {
+  const s1_14 = movesFor('ceroplophana', 14, 0, 0);
   const s1 = movesFor('ceroplophana', 15, 0, 0);
   const s2Early = movesFor('ceroplophana', 14, 0, 1);
   const s2 = movesFor('ceroplophana', 15, 0, 1);
-  assert.deepEqual(s2Early, movesFor('ceroplophana', 14, 0, 0), 'Stage II mastery waits until Lv 15');
+  assert.deepEqual(s2Early, s1_14, 'Stage I and II masteries wait until Lv 15');
+  assert.equal(s1.find((m) => m.id === 'basic').power, s1_14.find((m) => m.id === 'basic').power + 3);
+  assert.equal(s1.find((m) => m.id === 'signature').power, s1_14.find((m) => m.id === 'signature').power + 3);
+  assert.equal(s1.find((m) => m.id === 'normal').power, s1_14.find((m) => m.id === 'normal').power + 3);
   assert.equal(s2.find((m) => m.id === 'technique').power, s1.find((m) => m.id === 'technique').power + 3);
   assert.equal(s2.find((m) => m.id === 'coverage').power, s1.find((m) => m.id === 'coverage').power + 3);
-  assert.equal(s2.find((m) => m.id === 'normal').power, s1.find((m) => m.id === 'normal').power + 3);
+  assert.equal(s2.find((m) => m.id === 'normal').power, s1.find((m) => m.id === 'normal').power);
   assert.equal(s2.find((m) => m.id === 'capstone').uses, s1.find((m) => m.id === 'capstone').uses + 1);
+  assert.equal(movesFor('ceroplophana', 23, 0, 0).find((m) => m.id === 'capstone').uses, s2.find((m) => m.id === 'capstone').uses);
   assert.deepEqual(movesFor('steeze', 25, 0, 2), movesFor('steeze', 25, 0, 0), 'STEEZE only flourishes');
 
   // Stage III boosts capstone power/heal by +5 and strengthens guard/weaken/venom secondary effects

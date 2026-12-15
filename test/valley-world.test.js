@@ -66,7 +66,7 @@ test('the same wild previews a personal hunt, keeping regional floors and Barn a
   for (const a of w.wilds) {
     const v = high.get(a.id), r = low.get(a.id);
     assert.equal(r.level, a.level, a.id);
-    assert.equal(r.catchLevel, Math.min(a.level, 3));
+    assert.equal(r.catchLevel, Math.min(a.level, 1));
     assert.equal(v.level, 16 + species[a.species].rank, a.id);
     assert.equal(v.catchLevel, a.level);
     assert.ok(v.maxHp > r.maxHp && v.hp === v.maxHp, a.id);
