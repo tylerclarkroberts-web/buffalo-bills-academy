@@ -766,6 +766,17 @@ button.barn-heal { font-size: 10px; }
 .stall-hp-bar.low i { background: #e04830; }
 .stall-hp { font-size: 10px; color: var(--paper-2); opacity: .9; }
 .barn-stall-pick.out { opacity: .72; }
+.stall-sub { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.stall-sub > small { font-size: 10px; color: var(--paper-2); }
+.stall-gym { opacity: .55; }
+.stall-gym.done { opacity: 1; color: #8fdc6a !important; }
+/* dragging a bug between GFR Farms and the stalls */
+.farm-row[draggable="true"] { cursor: grab; }
+.barn-stalls.dragging .barn-stall-pick > * { pointer-events: none; }
+.barn-stall-pick.drop-ok { border: 1px dashed #b8d06a; }
+.barn-stall-pick.drop-over { border-style: solid; background: rgba(150,190,70,.25); box-shadow: 0 0 0 2px rgba(184,208,106,.5); }
+.barn-stall-pick.drop-no { opacity: .4; }
+@media (pointer: coarse) { .drag-hint { display: none; } }
 @media (max-height: 500px) { .stall-hp-bar { display: none; } }
 
 /* Coach Deb Pugh's Sparring Ring (/barn?room=spar) */
