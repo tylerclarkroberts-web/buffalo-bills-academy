@@ -345,7 +345,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     fading.gain.setTargetAtTime(0, ac.currentTime, .016);
     setTimeout(() => fading.disconnect(), 140);
   }
-  function sceneCue(kind) {
+  function sceneCue(kind, power = 1) {
     if (!connect()) return;
     if (!sceneBus) {
       sceneBus = ac.createGain();
@@ -353,33 +353,38 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     }
     const at = ac.currentTime;
     const prior = channel;
+    const scaled = arguments.length > 1;
     channel = 'scene';
     if (kind === 'inspector') {
       if (!play('inspector', at, .54)) cue('radio');
     } else if (kind === 'joint') {
       // A pair of wheel flanges, then the loose chain takes up the slack.
-      for (const delay of [0, .047]) {
-        noise(at + delay, 860, 140, .096, .09);
-        tone(at + delay, vary(180, 240), 71, .12, .047, 'triangle');
+      const gain = scaled ? 0.45 + 0.55 * power : 1;
+      const gap = scaled ? Math.max(0.028, 0.064 - 0.026 * power) : 0.047;
+      for (const delay of [0, gap]) {
+        noise(at + delay, 860, 140, .096, .09 * gain);
+        tone(at + delay, vary(180, 240), 71, .12, .047 * gain, 'triangle');
       }
       if (Math.random() < .33) {
-        tone(at + .063, 1130, 982, .11, .013, 'triangle', .58);
-        tone(at + .102, 840, 772, .085, .013, 'triangle', .55);
+        tone(at + .063, 1130, 982, .11, .013 * gain, 'triangle', .58);
+        tone(at + .102, 840, 772, .085, .013 * gain, 'triangle', .55);
       }
     } else if (kind === 'wheels' || kind === 'wheelsFast') {
       const fast = kind === 'wheelsFast';
-      if (!play('mineCart', at, .35, 0, fast ? 1.11 : .96))
-        noise(at, 135, 420, 1.74, .18, 0, .47);
+      const rate = scaled ? (fast ? 1.02 + 0.16 * power : 0.86 + 0.16 * power) : fast ? 1.11 : .96;
+      const gain = scaled ? 0.22 + 0.16 * power : .35;
+      if (!play('mineCart', at, gain, 0, rate))
+        noise(at, 135, 420, 1.74, scaled ? 0.11 + 0.1 * power : .18, 0, .47);
       if (fast && Math.random() < .28) {
         // Nobody on the manifest is sitting under the floorboards.
         play('throat', at + .14, .15, -.25, .69, 550);
         tone(at + .16, 91, 48, .56, .057, 'triangle');
       }
     } else if (kind === 'brake') {
-      play('scrape', at, .25, -.24, .77);
-      noise(at, 2700, 440, .85, .125, .1, .18);
-      tone(at, 970, 477, .74, .032, 'triangle', -.3, .19);
-      tone(at + .062, 1480, 720, .69, .015, 'triangle', .38, .15);
+      play('scrape', at, .25 * power, -.24, .77);
+      noise(at, 2700, 440, .85, .125 * power, .1, .18);
+      tone(at, 970, 477, .74, .032 * power, 'triangle', -.3, .19);
+      tone(at + .062, 1480, 720, .69, .015 * power, 'triangle', .38, .15);
     }
     channel = prior;
   }

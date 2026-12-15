@@ -22,6 +22,121 @@ const rail = height(0, 13) + 0.08;
 
 export const crossing = 3.65;
 export const rideDuration = 5.35;
+export const CART_COMMIT = 102;
+export const CART_PORTAL = 115;
+export const CART_MAX_SPEED = 32;
+export const CART_MAX_REVERSE = 13;
+const CART_INITIAL_SPEED = 4.2;
+const CART_ACCEL = 23;
+const CART_REVERSE_ACCEL = 14;
+const CART_BRAKE = 30;
+
+export function createCartRide() {
+  return {
+    ride: true,
+    distance: 0,
+    speed: CART_INITIAL_SPEED,
+    accel: 0,
+    throttle: 0,
+    committed: false,
+    crossed: false,
+    t: 0,
+    liftTime: 0,
+    blend: 0,
+    title: 0,
+    shot: 'tunnel',
+    shade: 1,
+    bars: 0,
+    done: false,
+  };
+}
+
+export function stepCartRide(prev, rawThrottle, rawDt) {
+  const dt = Math.min(0.1, Math.max(0, rawDt || 0));
+  const t = prev.t + dt;
+  if (prev.crossed) {
+    const exitDuration = rideDuration - crossing;
+    const liftTime = prev.liftTime + dt;
+    const blend = ease((liftTime - 1.13) / 0.57);
+    const done = liftTime >= exitDuration;
+    const shot = blend < 1 ? 'lift' : 'camp';
+    const shade = Math.max(1 - ease(liftTime / 0.24), ease((blend - 0.5) * 2));
+    const bars = 1 - blend;
+    return { ...prev, throttle: 0, speed: 0, accel: 0, t, liftTime, blend, shot, shade, bars, done };
+  }
+  const throttle = prev.committed ? 1 : Math.sign(rawThrottle || 0);
+  let nextSpeed;
+  if (prev.committed) {
+    const base = Math.max(prev.speed, 8);
+    const pull = base < 25 ? 28 : 0;
+    nextSpeed = Math.min(34, base + pull * dt);
+  } else if (throttle > 0) {
+    if (prev.speed < 0) {
+      const decel = CART_BRAKE + 0.25 * -prev.speed;
+      const tStop = -prev.speed / decel;
+      nextSpeed = tStop >= dt ? prev.speed + decel * dt : CART_ACCEL * (dt - tStop);
+    } else {
+      nextSpeed = prev.speed + CART_ACCEL * Math.max(0, 1 - prev.speed / CART_MAX_SPEED) * dt;
+    }
+  } else if (throttle < 0) {
+    if (prev.speed > 0) {
+      const decel = CART_BRAKE + 0.25 * prev.speed;
+      const tStop = prev.speed / decel;
+      nextSpeed = tStop >= dt ? prev.speed - decel * dt : -CART_REVERSE_ACCEL * (dt - tStop);
+    } else {
+      nextSpeed = prev.speed - CART_REVERSE_ACCEL * Math.max(0, 1 - Math.abs(prev.speed) / CART_MAX_REVERSE) * dt;
+    }
+  } else {
+    const loss = (1.8 + 0.18 * Math.abs(prev.speed)) * dt;
+    nextSpeed = Math.abs(prev.speed) <= loss ? 0 : prev.speed - Math.sign(prev.speed) * loss;
+  }
+  let distance = prev.distance + (prev.speed + nextSpeed) * 0.5 * dt;
+  if (distance <= 0) {
+    distance = 0;
+    if (nextSpeed < 0) nextSpeed = 0;
+  }
+  const accel = dt > 0 ? (nextSpeed - prev.speed) / dt : 0;
+  const committed = prev.committed || distance >= CART_COMMIT;
+  if (distance >= CART_PORTAL) {
+    return {
+      ...prev,
+      distance: CART_PORTAL,
+      speed: nextSpeed,
+      accel: 0,
+      throttle: 0,
+      committed: true,
+      crossed: true,
+      t,
+      liftTime: 0,
+      blend: 0,
+      shot: 'lift',
+      shade: 1,
+      bars: 1,
+      done: false,
+    };
+  }
+  const fadeIn = 1 - ease(t / 0.24);
+  const portalGlow = committed ? ease((distance - (CART_PORTAL - 5.5)) / 5.5) : 0;
+  const shade = Math.max(fadeIn, portalGlow);
+  const bars = committed ? ease((distance - CART_COMMIT) / (CART_PORTAL - CART_COMMIT)) : 0;
+  return {
+    ...prev,
+    distance,
+    speed: nextSpeed,
+    accel,
+    throttle,
+    committed,
+    crossed: false,
+    t,
+    liftTime: 0,
+    blend: 0,
+    shot: 'tunnel',
+    shade,
+    bars,
+    done: false,
+  };
+}
+
 export function arrivalFrame(t, still, ride = false) {
   if (ride) {
     const u = clamp(t / crossing);
@@ -140,7 +255,7 @@ export function makeArrival(scene, me, models = {}, fieldPortrait) {
     if (frame.ride && opening.visible) {
       carriage ??= tram(opening);
       const { cart, body, roll } = carriage;
-      const u = clamp((t - crossing) / 1.28);
+      const u = clamp((frame.liftTime ?? (t - crossing)) / 1.28);
       const travel = 9 * (1 - (1-u)**3);
       cart.position.set(0, rail, 18 - travel);
       roll(frame.distance + travel, 1 - u);

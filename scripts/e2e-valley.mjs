@@ -143,9 +143,14 @@ async function play(width, height) {
       await page.waitForSelector('[data-test=valley-arrival]');
       if (county && !phone) {
         await page.waitForSelector('[data-shot=tunnel]');
+        await page.keyboard.down('s');
+        await sleep(300);
+        await page.keyboard.up('s');
+        await page.keyboard.down('w');
         await sleep(2000);
         await shot('trolley');
         await page.waitForSelector('[data-shot=lift]');
+        await page.keyboard.up('w');
         await sleep(700);
         await shot('cart');
         assert.ok(await page.evaluate(() => window.valleyFX.includes('mineCart.mp3')), 'accelerating cart audio');

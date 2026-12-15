@@ -4,7 +4,7 @@ import { lampSeconds } from '../../../server/valley/nightShift.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
-import { arrivalFrame, duration, impact, vista, crossing, rideDuration } from './arrival.js';
+import { arrivalFrame, duration, impact, vista, createCartRide, stepCartRide, CART_PORTAL } from './arrival.js';
 import { Rescue } from './Rescue.jsx';
 import { createScene } from './scene.js';
 import { regions, region, distance, waterDepth } from '../../../server/valley/land.js';
@@ -275,6 +275,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const curtain = useRef();
   const [death, setDeath] = useState(null);
   const [playing, setPlaying] = useState(false);
+  const [cartDir, setCartDir] = useState(0);
+  const [cartCommitted, setCartCommitted] = useState(false);
+  const [cartMoved, setCartMoved] = useState(false);
   const [stranded, setStranded] = useState(false);
   const [s, set] = useState(),
     [selection, select] = useState(null),
@@ -342,43 +345,104 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     cam.joy = [0, 0];
     cam.drag = null;
     cam.elapsed = 0;
-    cam.film = arrivalFrame(0, cam.reduced, ride === true);
+    cam.cartThrottle = 0;
+    cam.lastThrottle = 0;
+    cam.cartMovedFlag = false;
+    cam.cartAudio = { nextWheels: 0.18, nextBrake: 0, chamberGate: false };
+    cam.film = ride ? createCartRide() : arrivalFrame(0, cam.reduced, false);
+    setCartDir(0);
+    setCartCommitted(false);
+    setCartMoved(false);
     show('');
     setPlaying(true);
+    if (ride) audio.stopSong();
     audio.cue(cam.film.ride ? 'gate' : 'rift');
   }
   function finishArrival() {
     if (cam.film?.ride) audio.stopScene();
-    if (cam.film && cam.elapsed < (cam.film.ride ? rideDuration : duration)) audio.stopSong();
+    if (cam.film && (cam.film.ride ? !cam.film.done : cam.elapsed < duration)) audio.stopSong();
+    cam.cartThrottle = 0;
+    cam.keys.clear();
     cam.film = null;
+    setCartDir(0);
     setPlaying(false);
   }
   // Advance on rendered frames only. Shader compilation, admission and hidden
   // tabs shouldn't consume the landing before the player sees the portal.
   function advanceFilm(dt) {
     if (document.hidden) return;
+    if (cam.film.ride) {
+      const prev = cam.film;
+      const throttle = cam.cartThrottle || Number(cam.keys.has('cartUp')) - Number(cam.keys.has('cartDown'));
+      if (throttle !== cam.lastThrottle) {
+        cam.lastThrottle = throttle;
+        setCartDir(throttle);
+      }
+      const film = stepCartRide(prev, throttle, dt);
+      if (film.done) return finishArrival();
+      if (film.committed && !prev.committed) {
+        setCartCommitted(true);
+        audio.cue('charge');
+      }
+      if (!cam.cartMovedFlag && film.distance > 12) {
+        cam.cartMovedFlag = true;
+        setCartMoved(true);
+      }
+      const ca = cam.cartAudio;
+      if (film.shot === 'tunnel') {
+        audio.tunnel(film.distance, film.committed ? 1 : 0);
+        if (Math.floor(film.distance / 4.5) !== Math.floor(prev.distance / 4.5)) {
+          audio.sceneCue('joint', clamp(Math.abs(film.speed) / 18, 0.35, 1.2));
+        }
+        if (!ca.chamberGate && film.distance >= 77) {
+          ca.chamberGate = true;
+          audio.cue('gate');
+        }
+        const absSpeed = Math.abs(film.speed);
+        const sr = clamp(absSpeed / 32, 0, 1);
+        const fastShift = Math.abs(prev.speed) < 15 && absSpeed >= 15;
+        if (absSpeed < 0.8) {
+          ca.nextWheels = Math.min(ca.nextWheels, film.t + 0.12);
+        } else if (fastShift || (absSpeed > 2.4 && film.t >= ca.nextWheels)) {
+          const fast = absSpeed >= 15;
+          audio.sceneCue(fast ? 'wheelsFast' : 'wheels', sr);
+          ca.nextWheels = film.t + (fast ? 1.45 : 1.7);
+        }
+        if (!film.committed && throttle < 0 && prev.speed > 9 && film.t >= ca.nextBrake) {
+          audio.sceneCue('brake', clamp(prev.speed / 26, 0.38, 0.85));
+          ca.nextBrake = film.t + 0.85;
+        }
+      } else {
+        if (prev.shot === 'tunnel') audio.cue('rift');
+        if (prev.liftTime < 0.25 && film.liftTime >= 0.25) audio.sceneCue('brake');
+        if (prev.liftTime < 0.92 && film.liftTime >= 0.92) audio.cue('gate');
+      }
+      cam.film = film;
+      const el = curtain.current;
+      if (el) {
+        el.dataset.shot = film.shot;
+        el.classList.toggle(
+          'ev-crossing',
+          (film.shot === 'tunnel' && film.committed && film.distance >= CART_PORTAL - 6) ||
+            (film.shot === 'lift' && film.liftTime < 0.28)
+        );
+        el.style.setProperty('--title', 0);
+        el.style.setProperty('--shade', film.shade);
+        el.style.setProperty('--bars', film.bars);
+      }
+      return;
+    }
     const t = cam.elapsed;
     cam.elapsed += dt;
-    const ride = cam.film.ride;
-    if (cam.elapsed >= (ride ? rideDuration : duration)) return finishArrival();
-    const film = arrivalFrame(cam.elapsed, cam.reduced, ride);
-    if (ride) {
-      if (t < .24 && cam.elapsed >= .24) audio.sceneCue('wheels');
-      if (t < 1.95 && cam.elapsed >= 1.95) audio.sceneCue('wheelsFast');
-      if (Math.floor(film.distance / 5) !== Math.floor(cam.film.distance / 5)) audio.sceneCue('joint');
-      if (t < crossing + .25 && cam.elapsed >= crossing + .25) audio.sceneCue('brake');
-      if (t < crossing - .92 && cam.elapsed >= crossing - .92) audio.cue('charge');
-      if (t < crossing && cam.elapsed >= crossing) audio.cue('rift');
-      if (t < crossing + .92 && cam.elapsed >= crossing + .92) audio.cue('gate');
-    } else {
-      if (t < impact && cam.elapsed >= impact) audio.cue('landing');
-      if (t < vista && cam.elapsed >= vista) audio.cue('vista');
-    }
+    if (cam.elapsed >= duration) return finishArrival();
+    const film = arrivalFrame(cam.elapsed, cam.reduced, false);
+    if (t < impact && cam.elapsed >= impact) audio.cue('landing');
+    if (t < vista && cam.elapsed >= vista) audio.cue('vista');
     cam.film = film;
     const el = curtain.current;
     if (el) {
       el.dataset.shot = film.shot;
-      el.classList.toggle('ev-crossing', !!ride && Math.abs(cam.elapsed - crossing) < .28);
+      el.classList.remove('ev-crossing');
       el.style.setProperty('--title', film.title);
       el.style.setProperty('--shade', film.shade);
       el.style.setProperty('--bars', 1 - film.blend);
@@ -573,10 +637,18 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     const unlock = () => {
       if (!i.death) audio.resume();
     };
+    const cartDriveTag = (e) => {
+      const k = e.key?.toLowerCase();
+      if (e.code === 'KeyW' || e.code === 'ArrowUp' || k === 'w') return 'cartUp';
+      if (e.code === 'KeyS' || e.code === 'ArrowDown' || k === 's') return 'cartDown';
+      return null;
+    };
     const stop = () => {
       i.keys.clear();
       i.joy = [0, 0];
       i.drag = null;
+      i.cartThrottle = 0;
+      setCartDir(0);
     };
     const key = (e) => {
       if (!state.current || i.death || i.panel === 'locker') return;
@@ -584,6 +656,17 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         if (e.code === 'Escape' && !e.repeat) {
           e.preventDefault();
           finishArrival();
+          return;
+        }
+        if (i.film.ride && !i.film.committed && !e.altKey && !e.metaKey && !e.ctrlKey) {
+          const tag = cartDriveTag(e);
+          if (tag) {
+            e.preventDefault();
+            if (!e.repeat) {
+              unlock();
+              i.keys.add(tag);
+            }
+          }
         }
         return;
       }
@@ -610,7 +693,11 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       i.keys.add(e.code);
       if (keyMap[e.code]) act.current(keyMap[e.code]);
     };
-    const up = (e) => i.keys.delete(e.code);
+    const up = (e) => {
+      i.keys.delete(e.code);
+      const tag = cartDriveTag(e);
+      if (tag) i.keys.delete(tag);
+    };
     const wheel = (e) => {
       e.preventDefault();
       if (i.film || i.death) return;
@@ -742,7 +829,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           }
           if (state.current?.home.acid && !next.home.acid && next.home.lastShipment) audio.cue('shipment');
           i.inspectorVisit = approach(i.inspectorVisit, next, p, i.film || i.panel);
-          audio.update(next, p, waterDepth, i.inspectorVisit);
+          if (i.film?.shot !== 'tunnel') audio.update(next, p, waterDepth, i.inspectorVisit);
           previous = true;
           state.current = next;
           set(next);
@@ -792,6 +879,37 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     };
   }, [attempt]);
 
+  function cartControl(dir) {
+    const release = () => {
+      if (cam.cartThrottle === dir) {
+        cam.cartThrottle = 0;
+        setCartDir(0);
+      }
+    };
+    return {
+      className: dir > 0 ? `ev-cart-go${cartDir === 1 ? ' is-active' : ''}` : cartDir === -1 ? 'is-active' : '',
+      onPointerDown(e) {
+        audio.resume();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        cam.cartThrottle = dir;
+        setCartDir(dir);
+      },
+      onLostPointerCapture: release,
+      onPointerCancel: release,
+      onKeyDown(e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          audio.resume();
+          cam.cartThrottle = dir;
+          setCartDir(dir);
+        }
+      },
+      onKeyUp(e) {
+        if (e.key === 'Enter' || e.key === ' ') release();
+      },
+      onBlur: release,
+    };
+  }
   function button(a, text, hot, primary = false, disabled = false) {
     const wait = Math.max(0, Math.ceil((s.timers[a] || 0) - s.time));
     return (
@@ -1029,18 +1147,39 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         ) : s.drill ? (
           <DrillHud s={s} pet={pet} act={(a) => act.current(a)} />
         ) : playing ? (
-          <div className="ev-arrival" ref={curtain} data-test="valley-arrival">
-            <div className="ev-arrival-title" role="status">
-              <span>300 million years earlier</span>
-              <strong>The Lost Valley</strong>
-              <span>Base camp · Your tent is at site {s.slot + 1}</span>
-            </div>
+          <div
+            className="ev-arrival"
+            ref={curtain}
+            data-test="valley-arrival"
+            data-shot={cam.film?.shot}
+            data-ride={cam.film?.ride ? '1' : undefined}
+          >
+            {!cam.film?.ride && (
+              <div className="ev-arrival-title" role="status">
+                <span>300 million years earlier</span>
+                <strong>The Lost Valley</strong>
+                <span>Base camp · Your tent is at site {s.slot + 1}</span>
+              </div>
+            )}
             <div className="ev-film-tools">
               <SoundButton sound={sound} toggleSound={toggleSound} />
               <button data-test="arrival-skip" onClick={finishArrival}>
                 <kbd>Esc</kbd> Skip
               </button>
             </div>
+            {cam.film?.ride && !cartCommitted && (
+              <div className="ev-cart-controls" data-test="cart-controls">
+                {!cartMoved && <span className="ev-cart-help">W / ↑ faster · S / ↓ brake &amp; back</span>}
+                <div className="ev-cart-steps">
+                  <button type="button" {...cartControl(-1)} data-test="cart-brake" aria-label="Hold to brake or reverse">
+                    ▼ Brake
+                  </button>
+                  <button type="button" {...cartControl(1)} data-test="cart-go" aria-label="Hold to go faster">
+                    ▲ Faster
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <>
