@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { createApp } from '../server/app.js';
+import { earnShaft } from '../test/support/shaft.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT, TOUCH } = process.env;
 const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
@@ -34,6 +35,7 @@ try {
   assert.ok(login.ok());
   const { id } = await login.json();
   service.barn.adopt(id, { species: 'lamprima', level: 6, wildId: 'walk', battleId: 'walk-1' });
+  earnShaft(service.barn, id);
   const avatar = await ctx.request.post('/api/me/avatar', { data: { kind: 'gen', seed: 'Scout', skinTone: '#94603e' } });
   assert.ok(avatar.ok());
   const page = await ctx.newPage(), errors = [], requests = [];

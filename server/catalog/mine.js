@@ -9,7 +9,7 @@ export const MINE_ITEMS = [
   { id: 'mine-shopvac', name: 'Shop-Vac', price: 5000, emoji: '🌪️', rate: 10, desc: 'Fills the bucket ten times as fast. Dale says it is cheating. Dale also owns one.' },
   { id: 'mine-headlamp', name: 'Headlamp Helmet', price: 3500, emoji: '⛑️', lamp: true, desc: 'A helmet with a real flashlight taped to it. You can see down the tunnel. The tunnel can see you.' },
   { id: 'mine-nephew', name: 'The Foreman\'s Nephew', price: 2500, emoji: '🧒', pix: 'nephew', nephew: true, desc: 'Works one shift a day for you, on his own. He is twelve. He is not good at it. The Foreman keeps the hiring fee.' },
-  { id: 'mine-permit13', name: 'Shaft 13 Permit', retired: true, price: 3000, emoji: '🎟️', desc: 'Retired. Shaft 13 is free. Payroll refunds the permit. You keep the laminate.' },
+  { id: 'mine-permit13', name: 'Shaft 13 Permit', retired: true, price: 3000, emoji: '🎟️', desc: 'Retired. The lift is free. The pyramid has its own policy. Payroll refunds the permit. You keep the laminate.' },
 ].map(item);
 
 // Mech parts. Sold by the specialist at the Bug Center, not on the store's shelves, and fitted to a bug he has already

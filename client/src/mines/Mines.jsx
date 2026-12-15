@@ -65,6 +65,7 @@ import { GET_UP, HITS_TO_DROP, HIT_FORGET_MS } from '../../../server/engine/npc-
 import { MazodeChase } from './MazodeChase.jsx';
 import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
 
+const Ritual = React.lazy(() => import('./Ritual.jsx'));
 const Shaft13 = React.lazy(() => import('./Shaft13.jsx'));
 const Valley = React.lazy(() => import('../valley/Valley.jsx'));
 
@@ -370,19 +371,20 @@ export default function Mines() {
   function startSound(expedition = false) {
     try {
       if (!audio.current.start()) return false;
-      if (phase === 'valley') audio.current.stop(); // leave the mine hum underground
+      if (phase === 'valley' || phase === 'ritual') audio.current.stop(); // leave the mine hum underground
       if (expedition) score.current.enable(audio.current.ctx);
       setSound(true);
       return true;
     } catch { return false; }
   }
-  function prepareExpedition() {
+  function prepareExpedition(ritual = false) {
     officeSound.current = sound;
     if (explicitMute.current == null) {
       try { explicitMute.current = localStorage.getItem('shaft13-muted') === '1'; }
       catch { explicitMute.current = false; }
     }
-    if (!explicitMute.current) startSound(true);
+    if (!explicitMute.current) startSound(!ritual);
+    if (ritual) audio.current.stop();
   }
   function toggleSound() {
     if (sound) {
@@ -465,6 +467,11 @@ export default function Mines() {
     }
   }
 
+  if (phase === 'ritual') return (
+    <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE PYRAMID…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
+      <Ritual sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
+    </React.Suspense>
+  );
   if (phase === 'descent' || phase === 'valley') return (
     <React.Suspense fallback={<div className="mines m-result"><p role="status">{phase === 'valley' ? 'CHECKING THE DATE…' : 'LOWERING THE LIFT…'}</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
       {phase === 'descent'
@@ -486,7 +493,7 @@ export default function Mines() {
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
         {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onOffice={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
+        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onOffice={showOffice} onRitual={() => { prepareExpedition(true); setPhase('ritual'); }} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
@@ -527,7 +534,7 @@ const PART_BLURB = {
   drill: '🛠️ DRILL ARM (+10% ACID PAY)',
 };
 
-function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onDescend, onTravel, onEvacuate }) {
+function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onRitual, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
@@ -539,6 +546,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
   const valley = office?.valley;
   const is13 = shaft === '13';
   const shaft13Open = !!valley?.open;
+  const owes = shaft13Open && !valley.paid;
   const closed = valley?.open === false;
   const sealed = closed && !valley.resume;
   const showPayroll = sealed && !loading && !covered && !starting;
@@ -568,7 +576,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
   );
   const shaft7Sub = valley?.resume ? 'PAUSED · EXPEDITION ACTIVE' : 'ACID SHIFT · FREE';
   const shaft13Sub = closed ? shaft13?.status || SHAFT_13_SEALED_TAG
-    : valley?.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK';
+    : owes ? 'THE PYRAMID · OFFERING DUE' : valley?.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK';
   return (
     <main className={`m-intro${office?.today && !is13 && !training ? ' has-today' : ''}${is13 ? ' is-13' : ''}`} data-test="mine-intro">
       <div className="hazard-bar" />
@@ -650,11 +658,11 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <>
               <div className="m-mystery" data-test="mine-shaft-13-hints">
                 <div className="m-s13-head">
-                  <span className="m-s13-tag">{closed ? 'SEALED \'94' : valley?.resume ? 'EXPEDITION ACTIVE' : 'THE EARLY SHIFT'}</span>
-                  <span className="m-s13-status">{closed ? shaft13Sub : 'FREE · OFF THE CLOCK · NO BUCKET'}</span>
+                  <span className="m-s13-tag">{closed ? 'SEALED \'94' : owes ? 'THE PYRAMID' : valley?.resume ? 'EXPEDITION ACTIVE' : 'THE EARLY SHIFT'}</span>
+                  <span className="m-s13-status">{closed ? shaft13Sub : owes ? 'ONE-TIME SACRIFICE · LV 10+' : 'OFF THE CLOCK · NO BUCKET'}</span>
                 </div>
                 <p className="m-mystery-lead">
-                  {!closed
+                  {owes ? 'Payroll wants half your level 10+ bugs, rounded down. At least one. Your partner and your last Rare stay.' : !closed
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
@@ -676,6 +684,11 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                     <button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button>
                     <span className="m-dim">Sign in so payroll knows where to send your money.</span>
                   </div>
+                ) : owes ? (
+                  <>
+                    <button type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ ENTER THE PYRAMID ]</button>
+                    <span className="m-early-reason">{valley.reason || 'You can still say no.'}</span>
+                  </>
                 ) : shaft13Open && valley.resume ? (
                   <>
                     <button className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
@@ -745,6 +758,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
               <h2>&gt; SHAFT 13 NOTES</h2>
               <ol data-test="mine-harm">
+                {owes && <li><b>One permanent offering.</b> Barn and GFR Farms count. Surplus Rares first, then your highest-level spares. Legends, STEEZE and Valley bugs are exempt.</li>}
                 <li><b>Off the clock.</b> No shift timer, no bucket, and no payroll quota.</li>
                 <li><b>Bring a healthy partner bug.</b> Whatever is past the bend, you do not go alone.</li>
                 <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll still gets the county inspector's timecard.</li>

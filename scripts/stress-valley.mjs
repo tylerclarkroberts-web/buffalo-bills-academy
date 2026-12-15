@@ -10,6 +10,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
+import { earnShaft } from '../test/support/shaft.js';
 import { Store } from '../server/store.js';
 import { acidCart } from '../server/valley/catalog.js';
 import { individual } from '../server/valley/expedition.js';
@@ -57,6 +58,7 @@ async function account(i) {
   const cookie = res.headers.get('set-cookie').split(';')[0];
   const { id } = await res.json();
   api.service.barn.adopt(id, { wildId: name, battleId: name, species: i % 2 ? 'lamprima' : 'pyrops', level: 7 });
+  earnShaft(api.service.barn, id);
   return { id, cookie };
 }
 async function connect({ id, cookie }) {

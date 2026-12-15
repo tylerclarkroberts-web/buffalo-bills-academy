@@ -1,0 +1,199 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Store } from '../server/store.js';
+import { Accounts } from '../server/accounts.js';
+import { Barn, idOf } from '../server/barn.js';
+import { Trades } from '../server/trades.js';
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-shaft-offering-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let time = Date.parse('2032-05-01T18:00:00Z');
+  const now = () => time;
+  const open = () => {
+    const store = new Store(dir), accounts = new Accounts({ store, now });
+    return new Barn({ store, accounts, now });
+  };
+  const barn = open(), { store, accounts } = barn, trades = new Trades({ barn, store, accounts, now });
+  for (const id of ['ann', 'bob']) {
+    const p = store.players[id] = { id, name: id, kind: 'password', login: { username: id }, createdAt: time - 30 * 86400e3 };
+    accounts.ensure(p);
+    p.bankroll = 1000;
+  }
+  store.savePlayers();
+  function add(species, level = 10, extra = {}) {
+    time += 50;
+    return barn.adopt('ann', { wildId: 'w' + time, battleId: 'b' + time, species, level, ...extra });
+  }
+  const quote = () => barn.shaftOffering('ann');
+  const offer = (q, ...bugs) => barn.offerShaft('ann', { token: q.token, bugs });
+  return { barn, store, trades, open, add, quote, offer };
+}
+
+test('the pyramid counts modern level 10+ bugs at home and on the farm, including the protected partner', (t) => {
+  const { add, quote, offer, barn } = fixture(t);
+  assert.match(quote().reason, /partner/);
+  const partner = add('lamprima', 30);
+  assert.match(quote().reason, /spare/);
+  add('sagra', 9);
+  const late = add('bocydium', 13);
+  late.stage = 'dead';
+  add('megachile', 20);
+  add('isotelus', 20);
+  add('steeze', 20);
+  const farm = add('brachinus', 10, { shiny: true, name: 'Friday' });
+  const q = quote();
+  assert.equal(q.reason, '');
+  assert.deepEqual([q.eligible, q.count, q.rareCount], [2, 1, 0]);
+  assert.deepEqual(q.bugs.map((b) => b.where), ['partner', 'farm']);
+  assert.ok(q.bugs[0].blocked);
+  assert.equal(q.bugs[1].required, true);
+  assert.equal(q.bugs[1].name, 'Friday');
+  assert.equal(q.bugs[1].shiny, true);
+  assert.ok(q.bugs[1].style.variety);
+  assert.throws(() => offer(q, idOf(partner)), /cannot be offered/);
+  assert.equal(barn.shaftPaid('ann'), false);
+  offer(q, idOf(farm));
+  assert.equal(barn.penOf('ann'), partner);
+  assert.equal(barn.farmBugs('ann').length, 3);
+});
+
+test('a lone Rare never fills the minimum, even if the partner is under level 10', (t) => {
+  const { add, quote, offer, barn } = fixture(t);
+  add('lamprima', 9);
+  const rare = add('halobates', 16);
+  add('phloeodes', 9);
+  const q = quote();
+  assert.deepEqual([q.eligible, q.count, q.rareCount], [1, 1, 0]);
+  assert.match(q.reason, /last .*Rare.*spare/);
+  assert.throws(() => offer(q, idOf(rare)), /last .*Rare/);
+  const ordinary = add('sagra');
+  offer(quote(), idOf(ordinary));
+  assert.equal(barn.penOf('ann', idOf(rare)), rare);
+});
+
+test('half rounds down, surplus Rares go first, and players pick which Rares to keep', (t) => {
+  const { add, quote, offer, barn } = fixture(t);
+  add('lamprima');
+  const a = add('phloeodes', 11), b = add('halobates', 12);
+  assert.equal(quote().count, 1);
+  const high = add('sagra', 30);
+  assert.equal(quote().count, 2);
+  const c = add('brevisana', 10);
+  const q = quote();
+  assert.deepEqual([q.eligible, q.count, q.rareCount], [5, 2, 2]);
+  assert.throws(() => offer(q, idOf(a), idOf(high)), /cannot be offered/);
+  assert.throws(() => offer(q, idOf(a), idOf(a)), /exactly/);
+  assert.throws(() => offer(q, idOf(b)), /exactly/);
+  assert.throws(() => offer(q, idOf(b), String(idOf(c))), /exactly/);
+  assert.throws(() => offer(q, idOf(b), -1), /cannot be offered/);
+  const receipt = offer(q, idOf(c), idOf(a));
+  assert.deepEqual(receipt.bugs.map((bug) => bug.id), [idOf(c), idOf(a)]);
+  assert.equal(barn.penOf('ann', idOf(b)), b);
+});
+
+test('eight qualifying bugs cost four, including every surplus Rare before the highest other spares', (t) => {
+  const { add, quote, offer, barn } = fixture(t);
+  const partner = add('lamprima', 20);
+  const first = add('phloeodes', 10), second = add('halobates', 12);
+  const kept = add('brevisana', 14);
+  const high = add('sagra', 18), next = add('bocydium', 16);
+  add('brachinus', 10);
+  add('pyrops', 11);
+  const q = quote();
+  assert.deepEqual([q.eligible, q.count, q.rareCount], [8, 4, 2]);
+  assert.deepEqual(q.bugs.filter(b => b.required).map(b => b.id), [idOf(high), idOf(next)]);
+  offer(q, ...[first, second, high, next].map(idOf));
+  const left = [...barn.bugs('ann'), ...barn.farmBugs('ann')];
+  assert.equal(left.length, 4);
+  assert.ok(left.includes(partner) && left.includes(kept));
+});
+
+test('the Rare partner counts, lower levels are protected and ties at the cutoff are a choice', (t) => {
+  const { add, quote, offer } = fixture(t);
+  add('phloeodes');
+  const rare = add('halobates'), high = add('sagra', 25);
+  const tie1 = add('bocydium', 15), tie2 = add('brachinus', 15), low = add('lamprima', 14);
+  const q = quote();
+  assert.deepEqual([q.eligible, q.count, q.rareCount], [6, 3, 1]);
+  assert.deepEqual(q.bugs.filter((b) => b.required).map((b) => b.id), [idOf(rare), idOf(high)]);
+  assert.throws(() => offer(q, idOf(rare), idOf(tie1), idOf(tie2)), /highest-level/);
+  assert.throws(() => offer(q, idOf(high), idOf(tie1), idOf(tie2)), /Rares/);
+  assert.throws(() => offer(q, idOf(high), idOf(rare), idOf(low)), /cannot be offered/);
+  offer(q, idOf(high), idOf(rare), idOf(tie2));
+});
+
+test('an old or forged quote, a fight, an unhealthy partner, or a trade posting never charges a substitute', (t) => {
+  const { add, quote, offer, barn, store, trades } = fixture(t);
+  const partner = add('lamprima', 24), spare = add('sagra', 20), low = add('brachinus');
+  const q = quote();
+  assert.throws(() => offer({ token: 'tampered' }, idOf(spare)), /changed/);
+  partner.faintedAt = partner.bornAt;
+  assert.throws(() => offer(q, idOf(spare)), /healthy/);
+  delete partner.faintedAt;
+  const fightOf = barn.fights.fightOf;
+  barn.fights.fightOf = () => ({ id: 'ongoing' });
+  assert.throws(() => offer(q, idOf(spare)), /bout/);
+  barn.fights.fightOf = fightOf;
+  store.players.ann.barnBouts = { open: { petBornAt: spare.bornAt } };
+  assert.throws(() => offer(q, idOf(spare)), /posting/);
+  delete store.players.ann.barnBouts;
+  spare.sick = true;
+  assert.throws(() => offer(quote(), idOf(low)), /Bug Center/);
+  delete spare.sick;
+  trades.propose('ann', { to: 'bob', give: [idOf(spare)], want: [] });
+  assert.throws(() => offer(q, idOf(low)), /trade/);
+  trades.cancel('ann', trades.list()[0].id);
+  barn.setPartner('ann', idOf(low));
+  assert.throws(() => offer(q, idOf(spare)), /changed/);
+  const changed = quote();
+  add('phloeodes');
+  assert.throws(() => offer(changed, idOf(partner)), /changed/);
+  assert.equal(barn.shaftPaid('ann'), false);
+  assert.equal(quote().eligible, 4);
+});
+
+test('one durable transaction removes every selected bug, clears references, refunds incoming bids and survives a retry', (t) => {
+  const { add, quote, offer, barn, store, trades, open } = fixture(t);
+  const partner = add('lamprima'), stall = add('sagra', 15), spare = add('bocydium'), farm = add('brachinus', 16);
+  trades.propose('bob', { to: 'ann', give: [], want: [idOf(stall)], money: 100 });
+  assert.equal(store.players.bob.bankroll, 900);
+  barn.commitDoc({
+    parties: { ann: [idOf(stall), idOf(spare)] },
+    challenges: [{ from: 'bob', to: 'ann', toBug: idOf(stall) }],
+    playerChallenges: [{ from: 'ann', bugs: [idOf(stall), idOf(spare)] }],
+  });
+  const q = quote(), pay = () => offer(q, idOf(stall), idOf(farm));
+  const save = store.saveDoc.bind(store);
+  store.saveDoc = (key, doc) => {
+    if (key === 'barn' && doc.shaftOfferings?.ann) throw new Error('disk full');
+    save(key, doc);
+  };
+  assert.throws(pay, /disk full/);
+  assert.equal(quote().token, q.token);
+  assert.equal(open().shaftOffering('ann').eligible, 4);
+  assert.equal(trades.list()[0].status, 'open');
+  assert.equal(store.players.bob.bankroll, 900);
+  store.saveDoc = save;
+  const receipt = pay();
+  assert.deepEqual(pay(), receipt);
+  assert.equal(store.players.bob.bankroll, 1000);
+  assert.equal(trades.list()[0].status, 'void');
+  const restarted = open();
+  assert.equal(restarted.shaftPaid('ann'), true);
+  assert.equal(restarted.shaftPaid('bob'), false);
+  assert.deepEqual(restarted.shaftOffering('ann').receipt, receipt);
+  assert.deepEqual(restarted.offerShaft('ann', { token: q.token, bugs: [idOf(spare)] }), receipt);
+  assert.deepEqual(restarted.bugs('ann').map(idOf), [idOf(partner), idOf(spare)]);
+  assert.equal(restarted.farmBugs('ann').length, 0);
+  assert.deepEqual(restarted.doc.parties.ann, [idOf(spare)]);
+  assert.deepEqual(restarted.doc.challenges, []);
+  assert.deepEqual(restarted.doc.playerChallenges, []);
+  assert.equal(restarted.doc.graves.ann.filter((grave) => grave.shaft13).length, 2);
+  assert.equal(restarted.doc.strays?.length || 0, 0);
+  restarted.forget('ann');
+  assert.equal(open().shaftPaid('ann'), false);
+});

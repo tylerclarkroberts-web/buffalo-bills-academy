@@ -14,7 +14,7 @@ import { Fights, FIGHT } from './fights.js';
 import { movesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
-import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isValleySpecies, fossilKindOf, EXTINCT_IDS, isRarePlus } from './engine/bug-types.js';
+import { rarityOf, typeOf, LEGENDARY, RARE_RARITY, LIVE_TYPES, BOUNTY_TYPES, isValleySpecies, fossilKindOf, EXTINCT_IDS, isRarePlus } from './engine/bug-types.js';
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
@@ -26,6 +26,7 @@ import { PRE_NICKNAME_NAMES, isCuratedNickname } from './engine/bug-scientific-n
 import { TAUNTS } from './engine/taunts.js';
 import { chimeraTint, chimeraPublic } from './engine/chimera.js';
 import { TONIC_DAILY_MAX, cannotTonicDonor, cannotTonicTarget, tonicPreview } from './engine/tonic.js';
+import { shaftQuote, checkOffering } from './valley/offering.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -983,6 +984,69 @@ export class Barn {
     if (placed.where === 'farm' && this.saw(playerId, formsOf(kept))) this.save(); // the Bugdex: met it, though it never sees a stall
     return kept;
   }
+  shaftPaid(playerId) { return this.doc.shaftOfferings?.[playerId]?.version === 1; }
+
+  shaftOffering(playerId) {
+    if (this.shaftPaid(playerId)) {
+      return { paid: true, count: 0, eligible: 0, rareCount: 0, bugs: [], reason: '', token: '', receipt: this.doc.shaftOfferings[playerId] };
+    }
+    const partner = this.refresh(playerId);
+    for (const pen of this.doc.bench[playerId] || []) this.refresh(playerId, idOf(pen));
+
+    let reason = '';
+    if (!this.standing(partner)) reason = 'Choose a healthy, battle-ready Barn partner.';
+    else if (this.fights.fightOf(playerId) || this.store.players[playerId]?.barnBouts?.open) reason = 'Finish your bout or cancel the posting first.';
+    else if (this.onExpedition?.(playerId)) reason = 'Return from Shaft 13 first.';
+
+    const offered = new Set();
+    for (const trade of this.doc.trades || []) {
+      if (trade.from === playerId && trade.status === 'open' && trade.expiresAt > this.now()) {
+        for (const bug of trade.give) offered.add(bug.id);
+      }
+    }
+    // Farm pens are frozen. Only refresh the active Barn, but count both
+    // locations, including the partner and any temporarily unavailable bugs.
+    const bugs = [], seen = new Set();
+    const add = (pen, where) => {
+      const id = idOf(pen);
+      if (!Number.isSafeInteger(id) || seen.has(id)) reason ||= 'Two Barn records overlap. The pyramid will wait.';
+      seen.add(id);
+      const { species } = pen;
+      if (pen.stage !== 'creature' || isValleySpecies(species) || isSteeze(species) || rarityOf(species) === LEGENDARY) return;
+      const level = levelFor(pen.xp, pen.cap);
+      if (level < 10) return;
+      const name = givenName(species, pen.name), style = this.looksOf(playerId, pen) || null;
+      let blocked = this.cannotReplaceWhy(playerId, pen) || '';
+      if (where === 'partner') blocked = 'Your active partner stays.';
+      else if (pen.faintedAt) blocked ||= `Revive ${name} at the Bug Center first.`;
+      else if (offered.has(id)) blocked ||= `Withdraw the trade posting for ${name} first.`;
+      bugs.push({ id, species, name, level, where, blocked, required: false, rare: rarityOf(species) === RARE_RARITY,
+        shiny: !!pen.shiny, evo: pen.evo || 0, style, variety: style?.variety || null, botched: pen.botched || null, specimen: pen.specimen || null });
+    };
+    for (const pen of this.bugs(playerId)) add(pen, pen === partner ? 'partner' : 'stall');
+    for (const pen of this.farmBugs(playerId)) add(pen, 'farm');
+    return shaftQuote(playerId, partner && idOf(partner), bugs, reason);
+  }
+
+  offerShaft(playerId, body) {
+    const quote = this.shaftOffering(playerId);
+    if (quote.paid) return quote.receipt;
+    const chosen = checkOffering(quote, body), now = this.now();
+    const receipt = { version: 1, at: now, bugs: chosen.map(({ id, name, species, level, rare }) => ({ id, name, species, level, rare })) };
+    const changes = { shaftOfferings: { ...this.doc.shaftOfferings, [playerId]: receipt } };
+    const graves = [...(this.doc.graves[playerId] || [])];
+    let voidedTrade = false;
+    for (const bug of chosen) {
+      const pen = bug.where === 'farm' ? this.farmBugs(playerId).find((p) => idOf(p) === bug.id) : this.penOf(playerId, bug.id);
+      if (this.removeOwnedBug(playerId, { ...bug, pen }, changes, { makeStray: false, now })) voidedTrade = true;
+      graves.push({ name: bug.name, species: bug.species, bornAt: pen.bornAt, diedAt: now, level: bug.level, shaft13: true });
+    }
+    changes.graves = { ...this.doc.graves, [playerId]: graves.slice(-10) };
+    this.commitDoc(changes); // the receipt and every removal survive together
+    if (voidedTrade) { try { this.trades?.reconcile(); } catch { /* next settle returns held cash */ } }
+    return receipt;
+  }
+
   /** One receipt for the whole pack. A restart between the Barn and valley saves replays this safely. */
   depositValley(playerId, run, haul) {
     const last = this.doc.valleyReceipts?.[playerId];
@@ -991,10 +1055,18 @@ export class Barn {
     let at = now, farm = 0, replaced = 0, voidedTrade = false;
     const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
     let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
+    let issued = false;
     for (const { species, shiny, level, specimen, county } of haul) {
       if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
       // The one-time county specimen has its own signed-off place in the collection.
       const isCounty = Boolean(county && species === 'arthropleura');
+      // The inspector's lesson starts over with the pyramid. The numbered
+      // specimen can already live in another miner's Barn after a trade.
+      if (isCounty && specimen?.code && Object.keys(this.store.players).some(id =>
+        [...this.bugs(id), ...this.farmBugs(id)].some(b => b.species === species && b.specimen?.code === specimen.code))) {
+        issued = true;
+        continue;
+      }
       const old = isCounty ? null : this.replaceCandidate(playerId, species, changes, { farmCapOnly: true });
       if (old && !old.blocked) {
         voidedTrade = this.removeReplacedBug(playerId, old, changes, now) || voidedTrade;
@@ -1012,7 +1084,8 @@ export class Barn {
       dex[species] ||= now;
       at++;
     }
-    const text = (haul.length - farm) + ' to Barn · ' + farm + ' to GFR Farms' + (replaced ? ' · ' + replaced + ' replaced' : '') + ' · supplies banked';
+    const text = issued && haul.length === 1 ? 'County specimen already issued.' :
+      (haul.length - farm - Number(issued)) + ' to Barn · ' + farm + ' to GFR Farms' + (replaced ? ' · ' + replaced + ' replaced' : '') + ' · supplies banked';
     this.commitDoc({ ...changes, dex: { ...this.doc.dex, [playerId]: dex },
       valleyReceipts: { ...this.doc.valleyReceipts, [playerId]: { run, text } } });
     if (voidedTrade) { try { this.trades?.reconcile(); } catch { /* next settle returns held cash */ } }
@@ -2788,7 +2861,7 @@ export class Barn {
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
     // A former miner can still have a camp receipt or fossil cooldown after emptying the Barn.
     const changes = {};
-    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts']) {
+    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts', 'shaftOfferings']) {
       if (!Object.hasOwn(this.doc[key] || {}, playerId)) continue;
       changes[key] = { ...this.doc[key] };
       delete changes[key][playerId];

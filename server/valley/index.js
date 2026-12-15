@@ -32,8 +32,9 @@ function validSave(doc) {
   const cargo = (a) => record(a) && a.value === acidCart.value;
   const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
     list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
+  const stock = bag => record(bag) && Object.values(bag).every(n => Number.isFinite(n) && n >= 0);
   const journal = (h) =>
-    record(h) &&
+    record(h) && (doc.version < 6 || stock(h.stock)) &&
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
     validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
@@ -48,16 +49,20 @@ function validSave(doc) {
   return (
     record(doc) &&
     [1, 2, 3, 4, 5, 6].includes(doc.version) &&
+    (doc.pyramid === undefined || doc.pyramid === 1) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
     (!doc.admissions || record(doc.admissions)) &&
     Array.isArray(doc.wilds) &&
     Array.isArray(doc.nodes) &&
     Object.values(doc.profiles).every(journal) &&
-    doc.wilds.every((w) => record(w) && typeof w.id === 'string' && known(w.species)) &&
+    doc.wilds.every((w) => record(w) && typeof w.id === 'string' && known(w.species) &&
+      (!(w.owner || w.contest || w.aggro) || Number.isFinite(w.level))) &&
     doc.nodes.every(record) &&
     Object.entries(doc.runs).every(([id, p]) =>
       record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) && validBait(p.lure) &&
+      (doc.version < 6 || (stock(p.items) && typeof p.run === 'string' && typeof p.partner.species === 'string' &&
+        [p.x, p.z, p.partner.x, p.partner.z, p.partner.level, p.partner.hp].every(Number.isFinite))) &&
       (p.samples == null || areas(p.samples)) &&
       (p.dressing == null || typeof p.dressing === 'boolean') &&
       (p.acid == null || (cargo(p.acid) && !p.safe && !doc.profiles[id].acid)) &&
@@ -74,7 +79,7 @@ function validSave(doc) {
 export class Expedition {
   constructor(service, env) {
     this.service = service;
-    // Existing playtest installations open too. Keep 0 and unrecognized settings sealed.
+    // The pyramid replaces the playtest invitation. An explicit closure still takes precedence.
     this.open = [undefined, 'public', '1', 'playtest'].includes(env.SHAFT_13_OPEN);
     this.tickets = new Map();
     this.clients = new Map();
@@ -126,7 +131,14 @@ export class Expedition {
     );
     if (!this.open) return;
     doc.opened ??= now();
-    delete doc.admissions; // Retire saved playtest invitations without disturbing trips.
+    // The Shop has already reconciled outstanding jar receipts. Clear the
+    // playtest before the normal resume path can bank a discarded pack.
+    // Save the marker with the reset, never against an unreadable or sealed file.
+    if (doc.pyramid === undefined) {
+      for (const w of doc.wilds) if (w.owner || w.contest || w.aggro) this.world.reset(w);
+      Object.assign(doc, { profiles: {}, runs: {}, pairs: {}, rescues: {}, pyramid: 1 });
+      delete doc.admissions;
+    }
     this.migrateOnLaunch();
     // A crash after the wallet commit may leave a paid cart in the checkpoint,
     // even if its owner quit camp. Reconcile the receipt without minting money.
@@ -185,7 +197,7 @@ export class Expedition {
     this.service.store.saveDoc('valley', this.world.doc);
     this.world.dirty = false;
   }
-  reason(player) {
+  travelBlock(player) {
     const { mines, barn } = this.service,
       id = player.id;
     if (this.world.doc.rescues[id]) return 'The Foreman wants a word.';
@@ -201,6 +213,24 @@ export class Expedition {
     if (run && run.bornAt !== pen.bornAt) return 'Your partner is no longer available. Evacuate the expedition.';
     return '';
   }
+  reason(player) {
+    return this.travelBlock(player) || (this.service.barn.shaftPaid(player.id) ? '' : 'The pyramid requires an offering.');
+  }
+  offering(player) {
+    this.requireOpen();
+    const quote = this.service.barn.shaftOffering(player.id);
+    if (!quote.paid) quote.reason = this.travelBlock(player) || quote.reason;
+    return quote;
+  }
+  offer(player, body) {
+    this.requireOpen();
+    const barn = this.service.barn;
+    if (!barn.shaftPaid(player.id)) {
+      const reason = this.travelBlock(player);
+      if (reason) throw new GameError(reason, 409);
+    }
+    return barn.offerShaft(player.id, body);
+  }
   locker(player) {
     return lockerFor(player.id, this.service.avatars?.info(player), player.mining?.locker);
   }
@@ -215,16 +245,18 @@ export class Expedition {
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
       };
-    const reason = this.reason(player);
+    const paid = this.service.barn.shaftPaid(id);
+    const reason = this.travelBlock(player);
     return {
-      open: this.open,
+      open: true,
+      paid,
       locker: this.locker(player),
       visited,
       countyJar: !d.profiles[id]?.countyCatch,
       surveyJar: d.profiles[id]?.clearance?.jar || earnsClearance(d.profiles[id], d.runs[id]),
       resume: !!d.runs[id],
       rescue: d.rescues[id] || null,
-      eligible: !reason,
+      eligible: paid && !reason,
       reason,
     };
   }
@@ -280,7 +312,7 @@ export class Expedition {
     });
   }
   valid(a) {
-    return this.open && (!a.sid || this.service.sessions.lookup(a.sid)?.playerId === a.id);
+    return this.open && this.service.barn.shaftPaid(a.id) && (!a.sid || this.service.sessions.lookup(a.sid)?.playerId === a.id);
   }
   join(ws) {
     ws.on('error', () => ws.terminate());

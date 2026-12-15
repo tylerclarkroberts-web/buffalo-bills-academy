@@ -1331,6 +1331,7 @@ export function makeBug(data, wild = false, models = null) {
 
   return {
     mesh,
+    portraitRig: { head, eyes, legs },
     height,
     radius,
     shiny,

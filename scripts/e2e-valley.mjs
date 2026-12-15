@@ -6,6 +6,7 @@ import os from 'node:os';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
+import { earnShaft } from '../test/support/shaft.js';
 import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { individual } from '../server/valley/expedition.js';
@@ -125,6 +126,7 @@ async function play(width, height) {
   const barn = app.service.barn;
   const level = phone ? 9 : 16;
   const pen = barn.adopt(id, { wildId: name, battleId: name, species: 'lamprima', level });
+  earnShaft(barn, id);
   if (!phone) Object.assign(pen, { evo: 1, cap: STAGE_CAPS[1] });
   // Exercise both evolved partner rigs on the trip from the mine to the journal.
   if (phone && process.env.VALLEY_UNDERGROWTH === '1') Object.assign(pen, { evo: 2, cap: STAGE_CAPS[2] });
@@ -1665,6 +1667,7 @@ async function playRivals() {
       await ctx.request.post(base + '/auth/dev', { data: { name, email: name + '@example.test' } })
     ).json();
     app.service.barn.adopt(id, { wildId: name, battleId: name, species: touch ? 'darwinylus' : 'lamprima', level: 8 });
+    earnShaft(app.service.barn, id);
     world.doc.profiles[id] = home();
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(e.message));

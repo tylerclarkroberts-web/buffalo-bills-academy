@@ -9,7 +9,7 @@ import { createApp } from '../server/app.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
 const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
-const browser = await chromium.launch({ ...(CHROME_PATH ? { executablePath: CHROME_PATH } : { channel: 'chrome' }) });
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'], ...(CHROME_PATH ? { executablePath: CHROME_PATH } : { channel: 'chrome' }) });
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
 
 async function check(width, height, closed) {
@@ -32,7 +32,7 @@ async function check(width, height, closed) {
       if (OUT) await page.screenshot({ path: path.join(OUT, 'office-' + width + '-' + label + '.png') });
     };
     const sealed = page.locator('[data-test=mine-shaft-13-sealed]');
-    const door = page.locator('[data-test=mine-shaft-13]');
+    const door = page.locator('[data-test=mine-pyramid]');
     const select13 = () => touch ? page.tap('[data-test=mine-shaft-13-tab]') : page.locator('[data-test=mine-shaft-13-tab]').press('Enter');
     const tab = page.locator('[data-test=mine-shaft-13-tab]');
     const payroll = page.locator('[data-test=mine-shaft-13-payroll]');
@@ -56,22 +56,31 @@ async function check(width, height, closed) {
         await retry.press('Enter');
       }
       await door.waitFor();
-      assert.match(await tab.innerText(), /THE EARLY SHIFT/);
+      assert.match(await tab.innerText(), /THE PYRAMID/);
       assert.equal(await sealed.count() + await payroll.count(), 0);
       assert.doesNotMatch(await page.locator('body').innerText(), /CODEWORD|CLOSED FOR/);
       await page.getByText(/Choose a healthy, battle-ready Barn partner/).waitFor();
       await shot('open');
-      if (touch) await door.tap();
-      else await door.press('Enter');
-      const locker = page.locator('[data-test=miner-locker]');
-      await locker.waitFor();
-      if (touch) await locker.getByRole('button', { name: 'Cancel' }).tap();
+      const use = el => touch ? el.tap() : el.press('Enter');
+      if (!touch) await page.route('**/api/valley/offering', route =>
+        route.fulfill({ status: 503, json: { error: 'Payroll asleep' } }), { times: 1 });
+      await use(door);
+      if (!touch) {
+        await page.getByText('Payroll asleep').waitFor();
+        await use(page.getByRole('button', { name: 'Try again' }));
+      }
+      const next = page.locator('[data-test=ritual-next]');
+      for (let i = 0; i < 5; i++) await use(next);
+      await page.getByText(/Choose a healthy, battle-ready Barn partner/).waitFor();
+      assert.equal(await page.locator('[data-test=ritual-review]').count(), 0);
+      await shot('empty');
+      if (touch) await use(page.locator('[data-test=ritual-leave]'));
       else await page.keyboard.press('Escape');
-      await locker.waitFor({ state: 'detached' });
+      await door.waitFor();
       await page.reload();
       await select13();
       await door.waitFor();
-      assert.ok(!requests.some(url => url.startsWith('/api/valley/') || url === '/api/mines/start'));
+      assert.ok(!requests.some(url => (url.startsWith('/api/valley/') && url !== '/api/valley/offering') || url === '/api/mines/start'));
       assert.deepEqual(errors, []);
       return;
     }
@@ -121,5 +130,5 @@ try {
     await check(w, h, false);
     await check(w, h, true);
   }
-  console.log('Direct entry to the locker and emergency closure passed on desktop and touch.');
+  console.log('The pyramid and emergency closure passed on desktop and touch.');
 } finally { await browser.close(); }

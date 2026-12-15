@@ -1,0 +1,171 @@
+// Run after npm run build. Set PLAYWRIGHT_DIR if playwright-core lives elsewhere.
+// OUT optionally saves stills of the two paths through the pyramid.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../server/app.js';
+import { idOf } from '../server/barn.js';
+
+const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
+const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
+if (OUT) fs.mkdirSync(OUT, { recursive: true });
+const browser = await chromium.launch({
+  ...(CHROME_PATH ? { executablePath: CHROME_PATH } : { channel: 'chrome' }),
+  args: ['--enable-unsafe-swiftshader'],
+});
+
+async function check(width, height) {
+  const touch = width < 900;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-ritual-'));
+  const { app, service, shutdown } = createApp({
+    dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {},
+    env: { EVENT_THEME: 'off' },
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const baseURL = 'http://127.0.0.1:' + server.address().port;
+  const ctx = await browser.newContext({
+    baseURL, viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: touch ? 'reduce' : 'no-preference',
+  });
+  const page = await ctx.newPage();
+  const shot = async (label) => {
+    if (OUT) await page.screenshot({ path: path.join(OUT, 'ritual-' + width + '-' + label + '.png') });
+  };
+  try {
+    const login = await ctx.request.post('/auth/dev', { data: { name: 'Lin', email: 'lin@shaft.test' } });
+    assert.ok(login.ok());
+    const { id } = await login.json(), { barn } = service;
+    const add = (species, level, name) => idOf(barn.adopt(id, { species, level, name, wildId: name, battleId: name }));
+    const partner = add('lamprima', 20, 'Blue');
+    const firstRare = add('phloeodes', 15, 'Thimble');
+    const low = add('brachinus', 10, 'Pepper');
+    const highest = add('sagra', 19, 'Pip');
+    const lastRare = add('halobates', 12, 'Juniper');
+    const owned = () => [...barn.bugs(id), ...barn.farmBugs(id)].map(idOf);
+    const before = owned();
+    const quote = barn.shaftOffering(id);
+    assert.deepEqual([quote.eligible, quote.count, quote.rareCount], [5, 2, 1]);
+    assert.deepEqual(quote.bugs.filter((b) => b.required).map((b) => b.id), [highest]);
+
+    const errors = [], posts = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && /THREE\.WebGL|Shader Error|INVALID_OPERATION/.test(msg.text())) errors.push(msg.text());
+    });
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/valley/offering') posts.push(r);
+    });
+    const button = (name) => page.locator('[data-test=' + name + ']');
+    const press = (name) => touch ? button(name).tap() : button(name).click();
+    const phase = (name) => page.locator('[data-test=ritual][data-phase=' + name + ']').waitFor();
+    const exited = () => button('ritual').waitFor({ state: 'detached' });
+    const unchanged = () => {
+      assert.equal(posts.length, 0, 'the offering must wait for the final click');
+      assert.equal(barn.shaftPaid(id), false);
+      assert.deepEqual(owned(), before);
+    };
+    async function reachFinal(rescue) {
+      await press('mine-pyramid');
+      await phase('arrival');
+      if (rescue && OUT) await shot('arrival');
+      await press('ritual-next');
+      await phase('demand');
+      if (rescue && OUT) await shot('auditor');
+      for (let line = 0; line < 4; line++) await press('ritual-next');
+      await phase('choose');
+      if (rescue) await shot('choose');
+      const pick = page.locator('[data-test=ritual-pick]:enabled').first();
+      if (touch) await pick.tap();
+      else await pick.click();
+      await press('ritual-review');
+      await phase('review');
+      if (rescue) await shot('review');
+      await press('ritual-begin');
+      for (let i = 0; i < 2; i++) {
+        await phase('farewell');
+        if (rescue && i === 0 && OUT) {
+          if (!touch) await page.waitForTimeout(2300);
+          await shot('farewell');
+        }
+        if (rescue && !touch && i === 0) {
+          await page.mouse.move(width / 2, height * .4);
+          await page.mouse.down();
+          await page.mouse.move(width / 2, height * .18);
+          await page.mouse.up();
+        } else await press('ritual-throw');
+        const stomps = i === 0 ? 3 : 2;
+        for (let n = 0; n < stomps; n++) {
+          await phase('ledge');
+          if (rescue && i === 0 && n === 0) await shot('ledge');
+          if (rescue && n === 0) {
+            const claw = page.locator('.rite-claw');
+            const box = await claw.boundingBox();
+            const x = box.x + box.width / 2, y = box.y + box.height / 2;
+            if (touch) await page.touchscreen.tap(x, y);
+            else await page.mouse.click(x, y);
+          } else await press('ritual-stomp');
+          await phase('stomp');
+        }
+        unchanged();
+      }
+      await phase('confirm');
+      unchanged();
+    }
+
+    await page.goto('/mines');
+    await press('mine-shaft-13-tab');
+    await reachFinal(true);
+    await shot('confirm');
+    await press('ritual-leave');
+    await exited();
+    unchanged();
+    await reachFinal(false);
+    if (touch) {
+      // Lose the reply after the server commits. Recovery must read the
+      // receipt, never fire another payment request.
+      await page.route('**/api/valley/offering', async route => {
+        assert.equal(route.request().method(), 'POST');
+        assert.ok((await route.fetch()).ok());
+        await route.abort();
+      }, { times: 1 });
+    }
+    await press('ritual-final');
+    await phase('fall');
+    if (OUT && !touch) { await page.waitForTimeout(1780); await shot('fall'); }
+    await phase('open');
+    await shot('open');
+    assert.equal(posts.length, 1);
+    assert.deepEqual(owned(), [partner, low, lastRare]);
+    const paid = barn.shaftOffering(id);
+    assert.equal(paid.paid, true);
+    assert.deepEqual(new Set(paid.receipt.bugs.map((b) => b.id)), new Set([firstRare, highest]));
+    await press('ritual-leave');
+    await exited();
+    await page.reload();
+    await press('mine-shaft-13-tab');
+    await press('mine-shaft-13');
+    await button('miner-locker').waitFor();
+    assert.equal(await button('mine-pyramid').count(), 0);
+    assert.equal(posts.length, 1);
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    await shot('error').catch(() => {});
+    throw error;
+  } finally {
+    await ctx.close();
+    shutdown();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+}
+
+try {
+  await check(1200, 720);
+  await check(390, 780);
+  await check(740, 360);
+  console.log('Shaft 13 rescue, offering, and locker return passed on desktop and touch.');
+} finally { await browser.close(); }

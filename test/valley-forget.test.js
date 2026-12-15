@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
+import { earnShaft } from './support/shaft.js';
 import { Barn } from '../server/barn.js';
 import { World, newWorld } from '../server/valley/world.js';
 
@@ -118,6 +119,7 @@ test('self-delete disconnects a live miner and removes the saved trip, pending t
   const { id } = await login.json();
   cookie = login.headers.get('set-cookie').split(';')[0];
   service.barn.adopt(id, { species: 'lamprima', level: 8, wildId: 'starter', battleId: 'first' });
+  earnShaft(service.barn, id);
   service.barn.depositValley(id, 'banked', [{ species: 'isotelus', level: 2 }]);
   service.barn.siftTailings(id);
   const ticket = async () => {
@@ -141,5 +143,5 @@ test('self-delete disconnects a live miner and removes the saved trip, pending t
   const stored = service.store.loadDoc('valley');
   assert.ok(!stored.profiles[id] && !stored.runs[id] && !stored.admissions?.[id]);
   const barn = service.store.loadDoc('barn');
-  for (const key of ['pens', 'bench', 'dex', 'tailings', 'valleyReceipts']) assert.ok(!barn[key][id], key);
+  for (const key of ['pens', 'bench', 'dex', 'tailings', 'valleyReceipts', 'shaftOfferings']) assert.ok(!barn[key][id], key);
 });

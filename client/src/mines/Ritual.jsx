@@ -1,0 +1,285 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { reducedMotion } from '../themes/store.js';
+import { preferences } from '../valley/preferences.js';
+import { makeRitualScene } from './ritualScene.js';
+import { ritualAudio } from './ritualAudio.js';
+import './ritual.css';
+
+const duration = { throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
+const place = { partner: 'Partner', stall: 'Barn', farm: 'GFR Farms' };
+const detail = b => (b.rare ? 'Rare · ' : '') + 'Lv ' + b.level + ' · ' + place[b.where];
+const price = n => n === 1 ? 'one bug' : n + ' bugs';
+
+function Names({ bugs }) {
+  return <ul className="rite-names" aria-label="Permanent losses" tabIndex={0}>
+    {bugs.map(b => <li key={b.id}><b>{b.name}</b> <small>{detail(b)}</small></li>)}
+  </ul>;
+}
+
+// One continuous clock for camera movement, impact sounds and the hit target.
+// Pausing a tab must never skip a shot or advance a choice for the player.
+function Stage({ shot, still, onReady, onError, finish, claw, score }) {
+  const canvas = useRef(), state = useRef(), clock = useRef(0);
+  useLayoutEffect(() => {
+    state.current = { ...shot, elapsed: 0, finish };
+    score.current?.cue(shot);
+  }, [shot.phase, shot.stomps, shot.bug?.id, shot.speaker]);
+  useLayoutEffect(() => { state.current.finish = finish; });
+  useEffect(() => {
+    let scene, frame, last, dead = false;
+    function paint(now) {
+      if (dead) return;
+      const s = state.current;
+      if (!document.hidden) {
+        const dt = Math.min(.12, (now - (last ?? now)) / 1000);
+        clock.current += dt;
+        s.elapsed += dt;
+        try {
+          const hit = scene.draw({ ...s, time: clock.current })?.claw;
+          if (claw.current && hit) {
+            claw.current.style.left = hit.x * 100 + '%';
+            claw.current.style.top = hit.y * 100 + '%';
+          }
+          score.current?.tick(s);
+        } catch { onError(); return; }
+        if (!s.done && duration[s.phase] && s.elapsed >= (still ? .55 : duration[s.phase])) {
+          s.done = true;
+          s.finish();
+        }
+      }
+      last = now;
+      frame = requestAnimationFrame(paint);
+    }
+    try {
+      scene = makeRitualScene(canvas.current, { still, onError, onReady() {
+        if (dead) return;
+        frame = requestAnimationFrame(paint);
+        onReady();
+      } });
+    } catch { onError(); }
+    return () => { dead = true; cancelAnimationFrame(frame); scene?.dispose(); };
+  }, []);
+  return <canvas ref={canvas} aria-hidden="true" />;
+}
+
+export default function Ritual({ sound, toggleSound, ctx, onExit }) {
+  const [still] = useState(() => reducedMotion() || preferences().still);
+  const [ready, setReady] = useState(false), [sceneError, setSceneError] = useState(false);
+  const [phase, setPhase] = useState('arrival'), [line, setLine] = useState(0);
+  const [quote, setQuote] = useState(null), [error, setError] = useState('');
+  const [index, setIndex] = useState(0), [picked, setPicked] = useState([]);
+  const [turn, setTurn] = useState(0), [stomps, setStomps] = useState(0);
+  const [armed, setArmed] = useState(false);
+  const flick = useRef(), claw = useRef(), score = useRef(), committed = useRef(false), panel = useRef();
+  const bugs = quote?.bugs || [], count = quote?.count || 0;
+  const chosen = bugs.filter(b => picked.includes(b.id));
+  const bug = phase === 'choose' ? bugs[index] : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
+  const last = turn === count - 1;
+  const script = [
+    ['auditor', 'July ’94. One inspector. Two timecards. Both punched IN.'],
+    ['witness', 'The Foreman wound it back 613 times. We’re still in that last minute.'],
+    ['auditor', 'To put you on the lift, I have to take ' + price(count) + ' off the books. Permanently.'],
+    ['witness', 'I got as far as the last stomp. Little fella climbed right back up my sleeve.'],
+  ];
+  const [speaker, text] = phase === 'demand' ? script[line] : [];
+  const shot = { phase: phase === 'error' ? 'arrival' : phase, stomps, speaker, bug };
+
+  async function read() {
+    setError('');
+    setQuote(null);
+    try {
+      const q = await api('GET', '/valley/offering');
+      setPicked(q.bugs.filter(b => b.required).map(b => b.id));
+      const choice = q.bugs.find(b => !b.blocked && !b.required) || q.bugs.find(b => b.required);
+      setIndex(Math.max(0, q.bugs.indexOf(choice)));
+      setQuote(q);
+    } catch (e) { setError(e.message); }
+  }
+  useEffect(() => { read(); }, []);
+  useEffect(() => {
+    if (!sound || !ctx || !ready) return;
+    try {
+      const track = ritualAudio(ctx, preferences(), still);
+      score.current = track;
+      track.cue(shot);
+      return () => { track.dispose(); score.current = null; };
+    } catch { /* The ceremony still works without audio. */ }
+  }, [ctx, sound, ready]);
+
+  function leave() {
+    if (sceneError || phase === 'error' || phase === 'open' || phase === 'rescue') return onExit();
+    if (committed.current) return;
+    if (['ledge', 'confirm', 'stomp', 'throw'].includes(phase)) setPhase('rescue');
+    else if (turn > 0 && phase === 'farewell') {
+      setTurn(turn - 1); setStomps(3); setPhase('rescue');
+    } else onExit();
+  }
+
+  const browse = step => setIndex((index + step + bugs.length) % bugs.length);
+  useEffect(() => {
+    function key(e) {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') { e.preventDefault(); leave(); }
+      if (phase === 'choose' && bugs.length > 1) {
+        if (e.key === 'ArrowRight') browse(1);
+        if (e.key === 'ArrowLeft') browse(-1);
+      }
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  useEffect(() => {
+    panel.current?.scrollTo(0, 0);
+    if (phase !== 'confirm') return;
+    // Do not let a double tap on the ledge accept a permanent loss.
+    const delay = setTimeout(() => setArmed(true), 1200);
+    return () => clearTimeout(delay);
+  }, [phase]);
+
+  function finish() {
+    if (phase === 'throw') setPhase('ledge');
+    if (phase === 'rescue') onExit();
+    if (phase === 'stomp') {
+      if (stomps < 3) setPhase(last && stomps === 2 ? 'confirm' : 'ledge');
+      else if (last) setPhase('saving');
+      else { setTurn(turn + 1); setStomps(0); setPhase('farewell'); }
+    }
+    if (phase === 'fall') {
+      if (turn === 0) setPhase('open');
+      else setTurn(turn - 1);
+    }
+  }
+
+  function startThrow(e) {
+    if (!e.isPrimary || e.button !== 0) return;
+    flick.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function releaseThrow(e) {
+    if (!e.isPrimary || flick.current == null) return;
+    if (flick.current - e.clientY > Math.min(innerHeight * .12, 84)) setPhase('throw');
+    flick.current = null;
+  }
+
+  function stomp() {
+    setStomps(stomps + 1);
+    setPhase('stomp');
+  }
+
+  // The only write in the sequence. Finish the boot animation while waiting
+  // for the receipt. Never retry a write on a lost response.
+  const [result, setResult] = useState(null);
+  async function commit() {
+    if (!armed || committed.current || phase !== 'confirm') return;
+    committed.current = true;
+    stomp();
+    const body = { token: quote.token, bugs: chosen.map(b => b.id) };
+    let receipt;
+    try {
+      receipt = await api('POST', '/valley/offering', body);
+    } catch (e) {
+      try {
+        receipt = (await api('GET', '/valley/offering')).receipt;
+        if (!receipt) return setResult({ error: e.message + ' Check your Barn before trying again.' });
+      } catch { return setResult({ error: 'Payroll lost the connection. Check the office for your receipt.' }); }
+    }
+    if (receipt?.bugs?.length !== count || !receipt.bugs.every(b => body.bugs.includes(b.id))) {
+      setResult({ error: 'A different offering is on file. Check the office.' });
+    } else setResult({ ok: true });
+  }
+  useEffect(() => {
+    if (phase !== 'saving' || !result) return;
+    if (result.ok) setPhase('fall');
+    else { setPhase('error'); setError(result.error); }
+  }, [phase, result]);
+
+  const selected = bug && picked.includes(bug.id);
+  const quota = bug?.rare ? quote.rareCount : count - (quote?.rareCount || 0);
+  const full = !selected && chosen.filter(b => b.rare === bug?.rare).length >= quota;
+  const status = bug?.blocked || (bug?.required ? 'Required' : full ? 'Unselect another ' + (bug?.rare ? 'Rare' : 'non-Rare') + ' first.' : '');
+  const taking = !committed.current && ['throw', 'ledge', 'stomp', 'confirm', 'farewell'].includes(phase);
+  const done = sceneError || error || quote?.paid || phase === 'open';
+  const loading = !ready || !quote;
+  const next = () => {
+    if (phase === 'arrival') setPhase('demand');
+    else if (line < script.length - 1) setLine(line + 1);
+    else setPhase('choose');
+  };
+
+  return <main className="rite" data-test="ritual" data-phase={loading && !done ? 'loading' : phase}
+    aria-label="Shaft 13 · The pyramid" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
+    {!sceneError && <Stage {...{ shot, still, finish, claw, score }} onReady={() => setReady(true)} onError={() => setSceneError(true)} />}
+    <header>
+      <span>SHAFT 13</span>
+      <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
+      {(done || !committed.current) && <button className="rite-exit" onClick={leave} data-test="ritual-leave">
+        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : 'Say no & leave'}
+      </button>}
+    </header>
+    {phase === 'farewell' && !sceneError && <div className="rite-flick" aria-hidden="true"
+      onPointerDown={startThrow} onPointerUp={releaseThrow} onPointerCancel={() => { flick.current = null; }} />}
+    {phase === 'ledge' && !sceneError && <button ref={claw} tabIndex={-1} aria-hidden="true" className="rite-claw" onClick={stomp} />}
+    <section ref={panel} className="rite-script" aria-live="polite" aria-atomic="true">
+      {sceneError ? <p>{committed.current ? 'The picture went out. Check the office for your receipt.' : 'The pyramid could not load. Your bugs are safe.'}</p>
+        : error ? <><p role="alert">{error}</p>{!committed.current && <button onClick={read}>Try again</button>}</>
+        : quote?.paid ? <p>Paid in full. The lift is yours.</p>
+        : loading ? <p role="status">Lighting the pyramid…</p>
+        : phase === 'arrival' ? <>
+          <small>Department of unpaid time · July 1994</small>
+          <h1>The Last Minute</h1>
+          <button data-test="ritual-next" onClick={next}>Approach the clock</button>
+        </> : phase === 'demand' ? <>
+          <small>The {speaker}</small>
+          <p>“{text}”</p>
+          <button data-test="ritual-next" onClick={next}>{line === 3 ? 'See the names' : 'Continue'}</button>
+        </> : phase === 'choose' ? <>
+          <small>{quote.eligible} at Lv 10+ · {count} owed{quote.rareCount ? ' · ' + quote.rareCount + ' Rare' : ''}</small>
+          {quote.reason ? <><p>{quote.reason}</p><button onClick={onExit}>Back to office</button></> : <>
+            <div className="rite-select">
+              {bugs.length > 1 && <button aria-label="Previous bug" onClick={() => browse(-1)}>‹</button>}
+              <div><strong>{bug.name}</strong><span>{detail(bug)} · {index + 1}/{bugs.length}</span></div>
+              {bugs.length > 1 && <button data-test="ritual-forward" aria-label="Next bug" onClick={() => browse(1)}>›</button>}
+            </div>
+            <div className="rite-actions">
+              {status ? <span>{status}</span> :
+                <button data-test="ritual-pick" onClick={() => setPicked(selected ? picked.filter(id => id !== bug.id) : [...picked, bug.id])}>
+                  {selected ? 'Unselect' : 'Select'}
+                </button>}
+              <button data-test="ritual-review" disabled={picked.length !== count} onClick={() => setPhase('review')}>Review {picked.length}/{count}</button>
+            </div>
+          </>}
+        </> : phase === 'review' ? <>
+          <small>One-time sacrifice · permanent</small>
+          <Names bugs={chosen} />
+          <span>Nothing is lost until you confirm the last stomp.</span>
+          <div className="rite-actions"><button onClick={() => setPhase('choose')}>Go back</button>
+            <button data-test="ritual-begin" onClick={() => setPhase('farewell')}>Carry to the edge</button></div>
+        </> : phase === 'farewell' ? <>
+          <small>{bug.name} · {turn + 1} of {count}</small>
+          <p>{turn === 0 ? bug.name + ' knows this part. You put out your hand and the two of you go home.' :
+            'The clock hasn’t moved. ' + bug.name + ' climbs into your hand without being asked.'}</p>
+          <button data-test="ritual-throw" onClick={() => setPhase('throw')}>Throw into the fire · flick up or press</button>
+        </> : phase === 'ledge' ? <>
+          <small>{bug.name} · {turn + 1} of {count}</small>
+          <p>{['One little claw catches the edge.', 'It still knows your step.', 'Time will hold here. You can still save everyone.'][stomps]}</p>
+          <button data-test="ritual-stomp" onClick={stomp}>Stomp on the claw · {stomps + 1}/3</button>
+        </> : phase === 'confirm' ? <>
+          <small>Last chance · permanent loss</small>
+          <Names bugs={chosen} />
+          <div className="rite-actions">
+            <button onClick={leave}>{count > 1 ? 'Pull everyone up' : 'Pull back up'}</button>
+            <button className="rite-final" disabled={!armed} data-test="ritual-final" onClick={commit}>Final stomp · lose {price(count)} forever</button>
+          </div>
+        </> : phase === 'saving' ? <p role="status">Waiting for the clock…</p>
+        : phase === 'rescue' ? <p>{count > 1 ? 'You take them all home.' : 'There. That’s how you usually do it.'}</p>
+        : phase === 'fall' ? <small>{bug.name}</small>
+        : phase === 'open' ? <>
+          <small>Payroll · paid in full</small>
+          <p>The minute hand moves.</p>
+          <button onClick={onExit}>Return to Shaft 13</button>
+        </> : null}
+    </section>
+  </main>;
+}
