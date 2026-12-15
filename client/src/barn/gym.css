@@ -9,14 +9,8 @@
 
 .gym-pick { display: flex; flex-wrap: wrap; gap: 5px; }
 .gym-pick::-webkit-scrollbar { display: none; }
-.gym-chip { flex: none; font: 600 12px var(--sans, inherit); color: var(--paper-2); background: rgba(0,0,0,.3); border: 1px solid #7a4a2a; border-radius: 999px; padding: 5px 10px; min-height: 30px; cursor: pointer; white-space: nowrap; }
-.gym-chip small { opacity: .7; font-weight: 500; }
-.gym-chip-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #ff4a3a; box-shadow: 0 0 6px rgba(255, 60, 40, .8); vertical-align: 1px; }
-/* trained today: a small ring pinned to the chip's corner (takes no width, so the chip row never wraps) */
-.gym-chip { position: relative; }
-.gym-pick:has(.gym-chip-rest) { padding-top: 3px; }
-.gym-chip-rest { position: absolute; top: -3px; right: -2px; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--paper-2); background: #2a1810; pointer-events: none; }
-.gym-chip.on .gym-chip-rest { border-color: var(--gold); }
+.gym-chip { flex: none; display: grid; justify-items: start; gap: 1px; max-width: 11rem; font: 600 12px var(--sans, inherit); color: var(--paper-2); background: rgba(0,0,0,.3); border: 1px solid #7a4a2a; border-radius: 12px; padding: 5px 10px; min-height: 30px; cursor: pointer; text-align: left; }
+.gym-chip-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4a3a; box-shadow: 0 0 6px rgba(255, 60, 40, .8); vertical-align: 1px; }
 .gym-chip.on { border-color: var(--gold); color: var(--gold); background: rgba(242, 198, 90, .12); }
 .gym-chip.juiced { border-color: #b8262a; }
 

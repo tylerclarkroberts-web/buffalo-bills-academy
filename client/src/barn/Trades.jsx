@@ -6,11 +6,12 @@ import { api, refreshSession } from '../api.js';
 import { money } from '../util.js';
 import { TRADE_LORE, loreLine } from '../../../server/engine/lore.js';
 import { TYPES, RARITY } from '../../../server/engine/bug-types.js';
+import { BugName, RealName, BugFacts } from './BugChip.jsx';
 import './trades.css';
 
 const left = (ms) => { const h = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h ? `${h}h` : `${Math.max(1, m)}m`; };
 const names = (bugs) => bugs.map((b) => b.name).join(', ');
-const cardTags = (b) => [b.hurt && b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.botched || null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
+const cardTags = (b, { hp = true } = {}) => [hp && b.hurt && b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.botched || null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
 const cardTitle = (b) => [b.name, `Lv ${b.level}`, b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.evo === 2 ? 'Stage III' : b.evo === 1 ? 'Stage II' : null, b.botched ? `botched (${b.botched})` : null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
 
 /** One side of an offer: a row of little bugs, then the cash if any. */
@@ -42,8 +43,8 @@ function Offer({ t, meId, Thumb, busy, act, now }) {
 /** Tap bugs in or out. Bugs that can't go right now are greyed with the reason as their title. */
 function Picker({ bugs, picked, toggle, Thumb, label }) {
   return <div className="tr-pick" role="group" aria-label={label}>
-    {bugs.map((b) => { const on = picked.includes(b.id), meta = cardTags(b); return <button key={b.id} type="button" className={`tr-chip${on ? ' on' : ''}`} disabled={!!b.why} title={b.why || cardTitle(b)} aria-pressed={on} onClick={() => toggle(b.id)} data-test="trade-chip">
-      <Thumb bug={b} /><small>{b.name}</small><span className="num">Lv {b.level}{b.maxHp ? ` · ${b.hp}/${b.maxHp} HP` : ''}</span>{meta && <small className="muted">{meta}</small>}
+    {bugs.map((b) => { const on = picked.includes(b.id), meta = cardTags(b, { hp: false }); return <button key={b.id} type="button" className={`tr-chip${on ? ' on' : ''}`} disabled={!!b.why} title={b.why || cardTitle(b)} aria-pressed={on} onClick={() => toggle(b.id)} data-test="trade-chip">
+      <Thumb bug={b} /><BugName bug={b} /><RealName bug={b} /><BugFacts bug={b} />{meta && <small className="muted">{meta}</small>}
     </button>; })}
     {!bugs.length && <p className="small muted">No hatched bugs.</p>}
   </div>;
@@ -92,13 +93,13 @@ function Bounty({ b, Thumb, busy, act }) {
         <p className="small"><b className="western">Today’s ask: one {kind} bug</b> “Do not ask what for.” <span className="muted">The Foreman</span></p>
         {dailyPays && <p className="small muted num">{dailyPays}</p>}
         {b.bugs.length ? <div className="tr-pick" role="group" aria-label={`Your ${kind} bugs`}>
-          {b.bugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="bounty-bug"><Thumb bug={x} /><small>{x.name}</small><span className="num">Lv {x.level}</span><b className="num">{money(x.pay)}</b></button>)}
+          {b.bugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="bounty-bug"><Thumb bug={x} /><BugName bug={x} /><RealName bug={x} /><BugFacts bug={x} /><b className="num">{money(x.pay)}</b></button>)}
         </div> : <p className="small muted">No spare {kind} bug for today’s ask.</p>}
       </>}
       <p className="small" data-test="rare-bounty"><b className="western">Standing offer</b> “Always open. Cash on the barrel. Still do not ask.”</p>
       <p className="small muted num">{standingPays}</p>
       {standingBugs.length ? <div className="tr-pick" role="group" aria-label="Spare bugs for the Foreman">
-        {standingBugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="rare-bounty-bug"><Thumb bug={x} /><small>{x.name}</small><span className="num">Lv {x.level}</span><b className="num">{money(x.pay)}</b></button>)}
+        {standingBugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="rare-bounty-bug"><Thumb bug={x} /><BugName bug={x} /><RealName bug={x} /><BugFacts bug={x} /><b className="num">{money(x.pay)}</b></button>)}
       </div> : <p className="small muted">{b.bugs.length && !b.sold ? 'All of your spares match today’s ask above.' : 'No spare bugs in your stalls or GFR Farms. He won’t take your partner, relics, or anything rebuilt.'}</p>}
     </>}
   </section>;

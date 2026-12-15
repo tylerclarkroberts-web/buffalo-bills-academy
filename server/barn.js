@@ -713,7 +713,7 @@ export class Barn {
     const now = this.now(), type = bountyType(now), row = this.doc.bounty[playerId];
     const sold = row?.day === mineDay(now) ? { name: row.name, paid: row.paid } : null;
     const spare = [...(this.doc.bench[playerId] || []).filter((pen) => this.canTravel(playerId, pen)), ...this.farmBugs(playerId)];
-    const card = (pen, pay) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, pay });
+    const card = (pen, pay) => { const level = levelFor(pen.xp, pen.cap); return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level, style: this.looksOf(playerId, pen) || null, pay, ...this.hpOf(pen, level), gym: this.gymStatus(pen, now) }; };
     const eligible = (pen) => pen.stage === 'creature' && !isValleySpecies(pen.species) && !pen.evo && !isSteeze(pen.species) && STANDING_BOUNTY[rarityOf(pen.species)];
     const daily = (pen) => !sold && typeOf(pen.species) === type && rarityOf(pen.species) < 3 && BOUNTY[rarityOf(pen.species)];
     const pool = spare.filter(eligible);
@@ -1243,12 +1243,13 @@ export class Barn {
   /** The stalls: how many, what the next one costs, and every bug in them as its owner sees it, partner first. */
   stable(playerId) {
     this.refresh(playerId);
+    const now = this.now();
     return { stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
       party: this.party(playerId).map(idOf), partyPicks: this.validPartyPicks(playerId), // who walks into the mine, as it stands now, and the two saved
       bugs: this.bugs(playerId).map((pen) => idOf(pen)).map((id) => ({ ...this.petView(playerId, id).pen, farmable: this.canTravel(playerId, this.penOf(playerId, id)) })),
       farm: this.farmBugs(playerId).map((pen) => {
         if (pen.stage === 'egg') {
-          const at = pen.farmedAt || this.now();
+          const at = pen.farmedAt || now;
           return {
             id: idOf(pen), stage: 'egg', fossil: pen.fossil || null,
             name: pen.fossil === 'amber' ? 'Shaft 13 Amber' : pen.fossil ? 'Shaft 13 Fossil' : 'Mine Egg',
@@ -1260,7 +1261,8 @@ export class Barn {
         return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
           xp: pen.xp || 0, ...(pen.caughtXp != null ? { caughtXp: pen.caughtXp } : {}), ...(pen.caughtAt ? { caughtAt: pen.caughtAt } : {}), ...(pen.valley ? { valley: true } : {}),
           ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}),
-          evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) };
+          evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl),
+          gym: this.gymStatus(pen, now) }; // its daily lock stands as it was when it rode out
       }) };
   }
 
@@ -1363,12 +1365,17 @@ export class Barn {
             wellFed: needs.hunger >= STALL_HEAL_FED_MIN, paused: needs.hunger <= 0 } }
         : {}),
       mineRecord: pen.mineRecord || { w: 0, l: 0 },
-      gym: { ...gymView(pen.gym, now), readyAt: gymReadyAt(pen.gymLastAt, pen.gymShort), readyIn: Math.max(0, gymReadyAt(pen.gymLastAt, pen.gymShort) - now),
+      gym: { ...gymView(pen.gym, now), ...this.gymStatus(pen, now),
         creatine: !!pen.gymCreatine, short: !!pen.gymShort && gymReadyAt(pen.gymLastAt, true) > now },
       gymReadyAt: gymReadyAt(pen.gymLastAt, pen.gymShort),
       lastBout: pen.lastBout || null }, serverNow: now };
   }
 
+  /** Where a bug stands with the gym's one-workout-a-day lock, for a chip: `readyIn` ms until it may train again (0 = it may). */
+  gymStatus(pen, now = this.now()) {
+    const readyAt = gymReadyAt(pen.gymLastAt, pen.gymShort);
+    return { readyAt, readyIn: Math.max(0, readyAt - now) };
+  }
   /** HP for display: percent, points out of the level's max, and whether a nurse visit would help. */
   hpOf(pen, level = levelFor(pen.xp, pen.cap)) {
     const health = healthOf(pen), maxHp = combatStats(level, pen?.species, pen?.evo || 0).maxHp;
