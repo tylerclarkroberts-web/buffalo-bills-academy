@@ -64,7 +64,6 @@ export function inlay(g, painted) {
   // Racing enamel, a tiny gold border and chevrons that follow the paint.
   for (const [parts, x, y, front, color, trim] of [
     [g.rafaga,.049,.038,-.299,ruby,pearl],
-    [g.escopeta,.059,.023,-.153,slate,mint],
     [g.laser,.066,.04,-.353,ruby,brass],
     [g.francotirador,.046,.002,-.241,jade,brass],
   ]) {
@@ -82,19 +81,13 @@ export function inlay(g, painted) {
     band(parts,jade,0,y,z+.046,r*.68,r*.68,.006);
     gem(parts,mint,-r*.19,y+r*.2,z+.051,r*.23,r*.17,.004);
   }
-  tile(g.escopeta,coal,0,.017,.012,.116,.075,.327);
-  tile(g.escopeta,slate,0,.052,.127,.109,.024,.096);
   for (let i=0; i<3; i++) {
-    border(g.escopeta,0,.015,-.124+i*.081,.067,.062,.046,jade);
-    border(g.escopetita,0,.002,-.186+i*.12,.057,.034,.039,blue);
     tile(g.laser,coal,0,.09,-.36+i*.114,.081,.014,.094);
     tile(g.laser,ruby,0,.098,-.36+i*.114,.053,.005,.078);
     tile(g.laser,brass,0,.101,-.36+i*.114,.015,.003,.078);
   }
   for (const s of [-1,1]) {
     const x = .03+s*.098;
-    // Two rows of gold teardrops along the painted wood.
-    for (let i=0; i<6; i++) gem(g.escopetita,brass,s*.039,-.005,-.133+i*.029,.007,.012,.014);
     for (const z of [-.43,-.225,.051]) border(g.cohetes,x,.03,z,.092,.092,.056,slate);
     tile(g.cohetes,coal,x,.112,-.111,.054,.01,.248);
     for (let i=0; i<6; i++) tile(g.cohetes,i<4 ? mint : brass,x,.119,-.205+i*.036,.032,.006,.016);

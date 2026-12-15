@@ -47,7 +47,7 @@ export const WEAPONS = {
   agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.45, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
   rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.065, damage: 15, spread: 0.0015, reload: 1.45, auto: false, range: 115, zoom: 2, scope: 'optic', head: 2, tier: 3 },
   escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 8, reserve: 48, rate: 1.35, pellets: 10, damage: 21, spread: 0.065, reload: 1.7, auto: false, range: 18, head: 1.5, kind: 'pellets', tier: 4 },
-  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE LITTLE SHOTGUN', mag: 6, reserve: 36, rate: 2.4, pellets: 8, damage: 22, spread: 0.08, reload: 1.25, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 5 },
+  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE DOUBLE-BARREL', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, spread: 0.085, reload: 1.65, auto: false, range: 15, head: 1.5, kind: 'pellets', tier: 5 },
   francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
   machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
   laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
@@ -70,7 +70,7 @@ export function truckWeapon(waveCleared, rnd = Math.random) {
 // How far a hit shoves an enemy back, in metres, by gun or by blast (anything not listed uses `gun`). La Doña takes
 // a fifth of it, La Llorona none, and nothing gets shoved in mid-leap. A shotgun shoves by the share of its pellets
 // that landed; a blast shoves hardest at its middle and 40% as hard at its edge (the hammer throws everyone the same).
-export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 0.7, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2, combine: 1.2, slam: 3 };
+export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 1.35, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2, combine: 1.2, slam: 3 };
 // The piñata off the ground and the walls: `up` of its drop comes back as a bounce and `keep` of its pace survives one
 // (a drop slower than `min` m/s just rolls, losing pace at `roll` per second); off a wall it keeps `wall` of the speed
 // into it and `slide` of the speed along it.
@@ -138,6 +138,17 @@ export const BUFADORA_RULES = { period: 60, warn: 4, blast: 2.4, launchVy: 28, e
 
 // Cave invisibility power-up: lasts 30 s, respawns every 180 s (3 min), reveals briefly on firing.
 export const CAVE_CAMO = { duration: 30, respawn: 180, reveal: 1.75, radius: 1.35 };
+
+// West-side High Pass Overshield power-up: +100 shield capacity that decays smoothly over time.
+export const OVERSHIELD = { bonus: 100, decay: 2.2, chargeSecs: 1.2, respawn: 180, radius: 1.35 };
+
+// One-shot tactical equipment drops (carried singly, consumed on use).
+export const EQUIP = {
+  burbuja: { id: 'burbuja', name: 'CARPA ESCUDO', en: 'BUBBLE SHIELD', radius: 3.4, duration: 14 },
+  regenerador: { id: 'regenerador', name: 'REGENERADOR', en: 'REGENERATOR', radius: 3.6, duration: 12, heal: 28, shield: 55 },
+  drenaje: { id: 'drenaje', name: 'CHISPA EMP', en: 'POWER DRAIN', radius: 4.5, duration: 7, dps: 26, blast: 110, speed: 13 },
+};
+export const EQUIP_IDS = Object.keys(EQUIP);
 
 export const MATCH = {
   tickHz: 10, maxAlive: 30, maxPlayers: 8, breakSecs: 4, firstBreakSecs: 5, overSecs: 40,

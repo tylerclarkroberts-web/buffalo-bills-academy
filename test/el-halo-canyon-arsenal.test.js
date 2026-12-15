@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import * as THREE from 'three';
+import { Match } from '../server/elhalo/match.js';
+import {
+  BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  OVERSHIELD_SPOT, fortRects, groundAt, insideSolid, inCanyon,
+} from '../server/elhalo/map.js';
+import { WEAPONS, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
+import { dogsAt } from '../server/elhalo/critters.js';
+import { picadoSpans, buildWorld } from '../client/src/mines/elhalo/world.js';
+import { makeViewModels, makePickup, makeEquipField } from '../client/src/mines/elhalo/models.js';
+import { reloadCues, reloadPose, RELOADS } from '../client/src/mines/elhalo/gunfeel.js';
+import { inlay } from '../client/src/mines/elhalo/finishes.js';
+
+let clock = 1000;
+function setup(ids = ['a']) {
+  const m = new Match({ emptyWave: true, calm: true });
+  for (const id of ids) m.join(id, { name: id.toUpperCase(), nowMs: 0 });
+  m.begin(ids[0]);
+  m.phase = 'wave';
+  m.wave = 3;
+  m.phaseUntil = m.t + 60;
+  return m;
+}
+function put(m, id, x, z, yaw = 0, pitch = 0) {
+  const p = m.players.get(id);
+  const y = groundAt(x, z, 50);
+  p.x = x; p.y = y; p.z = z; p.groundY = y; p.yaw = yaw; p.pitch = pitch;
+  p.P.shield = p.shMax || 100; p.P.health = 100; p.P.dead = false; p.state = 'alive';
+  return p;
+}
+function aimAt(from, tx, ty, tz) {
+  const ox = from.x, oy = from.y + 1.62, oz = from.z;
+  const dx = tx - ox, dy = ty - oy, dz = tz - oz, l = Math.hypot(dx, dy, dz) || 1;
+  return ['s', ox, oy, oz, dx / l, dy / l, dz / l];
+}
+
+test('papel picado spans anchor cleanly to canyon buildings, bell finial, and forts', () => {
+  const spans = picadoSpans();
+  assert.ok(spans.length >= 9, 'each structure keeps its anchored bunting spans');
+  const boxes = new Map();
+  for (const b of BUILDINGS) boxes.set(b.id, { x0: b.x0 - 1.2, x1: b.x1 + 1.2, z0: b.z0 - 1.2, z1: b.z1 + 1.2 });
+  for (const f of fortRects) boxes.set(f.id, { x0: f.x0 - 1.5, x1: f.x1 + 1.5, z0: f.z0 - 1.5, z1: f.z1 + 1.5 });
+  const nearBell = (pt) => Math.hypot(pt[0] - START_BELL.x, pt[2] - START_BELL.z) < 0.6;
+  const inBox = (pt, r) => pt[0] >= r.x0 && pt[0] <= r.x1 && pt[2] >= r.z0 && pt[2] <= r.z1;
+
+  for (const sp of spans) {
+    assert.ok(sp.a.length === 3 && sp.end.length === 3);
+    assert.ok(sp.a[1] > 2.2 && sp.end[1] > 2.2, `${sp.b} bunting sits overhead`);
+    const b = boxes.get(sp.b);
+    assert.ok(b, `span references real structure ${sp.b}`);
+    assert.ok(inBox(sp.a, b) || nearBell(sp.a), `${sp.b} start point attaches to structure or bell mast`);
+    assert.ok(inBox(sp.end, b) || nearBell(sp.end), `${sp.b} end point attaches to structure or bell mast`);
+  }
+
+  const worldSrc = fs.readFileSync(new URL('../client/src/mines/elhalo/world.js', import.meta.url), 'utf8');
+  const skySrc = worldSrc.slice(worldSrc.indexOf('function buildSky'));
+  assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
+  const prevDoc = globalThis.document;
+  const ctxProxy = () => new Proxy({}, {
+    get: (_, k) => {
+      if (k === 'createImageData') return (w, h) => ({ data: new Uint8ClampedArray((w || 64) * (h || 64) * 4) });
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+      if (k === 'measureText') return (s) => ({ width: (s?.length || 1) * 8 });
+      return () => {};
+    },
+  });
+  globalThis.document = { createElement: () => ({ width: 64, height: 64, getContext: ctxProxy }) };
+  try {
+    assert.doesNotThrow(() => buildWorld(new THREE.Scene()), 'world geometry builds cleanly headlessly');
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
+test('enemies always spawn from cliff or road tunnels, never in open mid-canyon', () => {
+  assert.ok(ENEMY_TUNNELS.length >= 8 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);
+  const m = setup(['a', 'b']);
+  put(m, 'a', 0, 0);
+  put(m, 'b', 18, -34);
+  for (let i = 0; i < 60; i++) {
+    const type = i % 3 === 0 ? 'mariachi' : i % 3 === 1 ? 'chupacabra' : 'luchador';
+    const e = m.spawn(type);
+    assert.ok(inCanyon(e.x, e.z, -0.5), 'spawned inside canyon bounds');
+    assert.ok(!insideSolid({ x: e.x, y: e.y + 0.8, z: e.z }), 'spawn not stuck inside rock/wall');
+    const nearest = Math.min(...ENEMY_TUNNELS.map((tn) => Math.hypot(e.x - (tn.x - tn.nx * 2), e.z - (tn.z - tn.nz * 2))));
+    assert.ok(nearest < 4.5, `enemy (${e.x.toFixed(1)}, ${e.z.toFixed(1)}) spawned from a tunnel mouth (dist ${nearest.toFixed(2)})`);
+  }
+});
+
+test('la escopetita: 2-round rapid break-action double barrel with heavy punch and simplified shotgun models', () => {
+  const db = WEAPONS.escopetita;
+  assert.equal(db.mag, 2, 'double barrel holds 2 rounds');
+  assert.ok(db.rate >= 5, 'both barrels fire rapidly right after one another');
+  assert.ok(db.pellets * db.damage >= 350, 'double barrel hits hard per blast');
+
+  const m = setup(['a']);
+  const p = put(m, 'a', 0, 0);
+  m.takeWeapon(p, 'escopetita');
+  assert.equal(p.w, 'escopetita');
+  assert.equal(p.P.weapons.escopetita.mag, 2);
+
+  const e = m.spawn('luchador');
+  e.x = 0; e.z = -3.2; e.y = groundAt(e.x, e.z, 50); e.hp = 380; e.maxHp = 380; e.hist = [];
+  m.input('a', { ev: [aimAt(p, e.x, e.y + 1, e.z), aimAt(p, e.x, e.y + 1, e.z)] }, (clock += 200));
+  assert.equal(p.P.weapons.escopetita.mag, 0, 'two immediate shots empty both barrels');
+  assert.ok(e.dead, 'point-blank double-barrel blast finishes a tough target');
+
+  const g = new Proxy({}, { get: (o, k) => (o[k] ||= []) });
+  inlay(g, (geo) => geo);
+  assert.deepEqual(g.escopeta || [], [], 'pump shotgun keeps a clean model without filigree overlays');
+  assert.deepEqual(g.escopetita || [], [], 'double barrel keeps a clean model without filigree overlays');
+
+  const vm = makeViewModels();
+  assert.ok(vm.parts.escopetita.barrels, 'double barrel has hinged barrels group');
+  assert.ok(vm.parts.escopetita.shell && vm.parts.escopetita.shell.parent === vm.parts.escopetita.barrels, 'twin shells ride in the hinged barrel breech');
+  assert.deepEqual(reloadCues('shells', 0, 1, 'escopetita'), RELOADS.break.map((c) => c[1]));
+  const mid = reloadPose('shells', 0.45, 'escopetita');
+  assert.ok(mid.ventOpen > 0.7 && mid.shellIn > 0.5, 'break-action tilts open and feeds twin shells');
+});
+
+test('overshield spawns on West High Pass, adds +100 fading shield, shields horde hits briefly while charging, and respawns', () => {
+  const m = setup(['a']);
+  const p = put(m, 'a', 0, 0);
+  const s0 = m.snapshot();
+  assert.ok(Array.isArray(s0.os), 'overshield starts ready on West High Pass');
+  assert.equal(Math.hypot(s0.os[0] - OVERSHIELD_SPOT.x, s0.os[2] - OVERSHIELD_SPOT.z) < 0.1, true);
+
+  p.x = OVERSHIELD_SPOT.x; p.z = OVERSHIELD_SPOT.z; p.y = groundAt(p.x, p.z, 50);
+  m.tick(0.1);
+  assert.equal(Math.round(p.P.shield), 100 + OVERSHIELD.bonus, 'player gains +100 overshield');
+  assert.equal(m.snapshot().os, 0, 'pedestal empties once claimed');
+  assert.ok(m.snapshot().pl.find((r) => r[0] === 'a')[7] & 1024, 'snapshot broadcasts active overshield bit');
+
+  // While charging, horde hits bounce without stripping shield/HP
+  m.calm = false;
+  m.hurtPlayer(p, 50, { x: p.x, z: p.z - 2 }, null, 'melee');
+  assert.equal(Math.round(p.P.shield), 100 + OVERSHIELD.bonus, 'charge window blocks horde hit');
+  m.calm = true;
+
+  // Past charge window, overshield decays steadily back down to normal shMax (100)
+  for (let i = 0; i < 60; i++) m.tick(1);
+  assert.equal(p.P.shield, 100, 'overshield decays down to base shield cap, never below');
+
+  // Respawns after full respawn timer
+  for (let i = 0; i < Math.ceil(OVERSHIELD.respawn); i++) m.tick(1);
+  assert.ok(Array.isArray(m.snapshot().os), 'overshield respawns on pedestal');
+});
+
+test('El Toro third seat lets a shotgun rider keep, swap, and fire carried weapons and throw grenades', () => {
+  const m = setup(['a', 'b', 'c']);
+  m.jeep = { x: 0, y: groundAt(0, 0, 50), z: 0, yaw: 0, spd: 0, driver: null, gunner: null, passenger: null, ty: 0, tp: 0, corr: null };
+  put(m, 'a', 1.5, 0);
+  put(m, 'b', -1.5, 0);
+  const c = put(m, 'c', 0, 1.5);
+  m.takeWeapon(c, 'escopetita');
+
+  for (const id of ['a', 'b', 'c']) {
+    m.input(id, { act: true }, (clock += 100));
+    m.tick(0.05);
+    m.input(id, { act: false }, (clock += 100));
+  }
+  assert.equal(c.seat, 'p', 'third player rides in El Toro shotgun seat');
+  assert.equal(c.w, 'escopetita', 'shotgun passenger keeps their own weapon');
+
+  const foe = m.spawn('luchador');
+  foe.x = c.x; foe.z = c.z - 4.5; foe.y = groundAt(foe.x, foe.z, 50); foe.hp = 100; foe.hist = [];
+  m.input('c', { yaw: 0, ev: [aimAt(c, foe.x, foe.y + 1, foe.z), ['g', c.x, c.y + 1.5, c.z, 'frag']] }, (clock += 200));
+  assert.ok(foe.hp < 100, 'shotgun passenger shoots carried weapons from El Toro');
+  assert.equal(m.nades.length, 1, 'shotgun passenger can throw grenades');
+});
+
+test('one-shot equipment: bubble shield blocks shots, regenerator heals, power drain stuns and blasts, consumed on use', () => {
+  const m = setup(['a', 'b']);
+  m.ff = true;
+  const a = put(m, 'a', 0, 0);
+  const b = put(m, 'b', 0, -10);
+
+  // Bubble Shield blocks shots & projectiles across the dome
+  a.equip = 'burbuja';
+  m.input('a', { ev: [['eq', 0, 0, -1]] }, (clock += 100));
+  assert.equal(a.equip, null, 'equipment consumed on deployment');
+  assert.equal(m.equips.length, 1);
+  assert.equal(m.snapshot().eq[0][1], 'burbuja');
+
+  const bSh0 = b.P.shield;
+  b.tokens = 5;
+  m.input('a', { ev: [aimAt(a, b.x, b.y + 1.2, b.z)] }, (clock += 100));
+  assert.equal(b.P.shield, bSh0, 'bubble shield stops outgoing hitscan rounds');
+  m.input('b', { ev: [aimAt(b, a.x, a.y + 1.2, a.z)] }, (clock += 100));
+  assert.equal(a.P.shield, 100, 'bubble shield stops incoming hitscan rounds');
+
+  // Enemy note stops at bubble shield
+  m.notes.push({ id: 901, kind: 0, x: 0, y: a.y + 1.2, z: EQUIP.burbuja.radius + 1.5, vx: 0, vy: 0, vz: -20, fx: 0, fz: 10, dmg: 30, life: 2 });
+  for (let i = 0; i < 6; i++) m.tick(0.05);
+  assert.equal(m.notes.length, 0, 'enemy projectile absorbed by bubble shield');
+  assert.equal(a.P.shield, 100);
+  for (let i = 0; i < 16; i++) m.tick(1);
+  assert.equal(m.equips.length, 0, 'bubble shield expires cleanly');
+
+  // Regenerator heals both HP and shield inside radius
+  a.P.health = 40; a.P.shield = 20;
+  a.equip = 'regenerador';
+  m.input('a', { ev: [['eq', 0, 0, -1]] }, (clock += 100));
+  for (let i = 0; i < 4; i++) m.tick(0.3);
+  assert.ok(a.P.health > 45 && a.P.shield > 30, 'regenerator restores health and shield inside field');
+
+  // Power Drain stuns & zaps nearby enemies, then blasts on expiry
+  const foe = m.spawn('luchador');
+  foe.x = 0; foe.z = -4; foe.y = groundAt(foe.x, foe.z, 50); foe.hp = 500; foe.hist = [];
+  b.x = 20; b.z = 20; b.y = groundAt(20, 20, 50);
+  m.equips = [];
+  a.equip = 'drenaje';
+  m.input('a', { ev: [['eq', 0, 0, -1]] }, (clock += 100));
+  for (let i = 0; i < 15; i++) m.tick(0.5);
+  assert.ok(foe.hp < 500, 'power drain damages nearby enemies and blasts when spent');
+  assert.doesNotThrow(() => {
+    for (const id of EQUIP_IDS) {
+      makePickup('equip', id);
+      makeEquipField(id, EQUIP[id].radius);
+    }
+  }, 'equipment pickups and field meshes build cleanly for every equipment kind');
+});
+
+test('street dogs occasionally bring health or ammo to needy nearby players while dogsAt stays deterministic', () => {
+  const s1 = dogsAt(12.5);
+  const s2 = dogsAt(12.5);
+  assert.deepEqual(s1, s2, 'dogsAt remains purely deterministic');
+
+  const m = setup(['a']);
+  const p = put(m, 'a', s1[0].x + 1.5, s1[0].z);
+  p.P.health = 50;
+  m.t = 12.5;
+  m.dogGiftT = 0;
+  m.events = [];
+  m.tickDogGifts(0.05);
+  const gift = m.pickups.find((k) => k.dog);
+  assert.ok(gift, 'nearby street dog leaves a gift pickup');
+  assert.equal(gift.kind, 'health', 'injured player gets health');
+  assert.ok(m.events.some((e) => e[0] === 'dgf' && e[2] === 'a' && e[3] === 'health'), 'dog gift emits dgf event');
+
+  // Healthy player low on ammo gets ammo instead
+  m.pickups = [];
+  p.P.health = 100;
+  p.P.weapons.rifle.reserve = 0;
+  m.dogGiftT = 0;
+  m.events = [];
+  m.tickDogGifts(0.05);
+  const ammoGift = m.pickups.find((k) => k.dog);
+  assert.ok(ammoGift && ammoGift.kind === 'ammo', 'healthy player low on reserve gets ammo');
+});

@@ -119,6 +119,7 @@ export const CAVE = {
   mid: { x: 34.4, z: 1.5 },
 };
 export const CAMO_SPOT = { x: CAVE.mid.x, z: CAVE.mid.z };
+export const OVERSHIELD_SPOT = { x: -32.2, z: 0.0 };
 export const RIDGE_PASS = { x0: -36, x1: -25.4, z0: -18, z1: 18, lift: 3.3 };
 
 function ridgeLift(x, z) {
@@ -228,28 +229,31 @@ export const BUFADORA = ((z = 45.5) => {
   return { x, z, r: 2.2, rockR: 3.15 };
 })();
 
-// Cliff-wall spawn alcoves: each sits on the rock face itself (the nearest point of CANYON_POLY), facing out along
-// that face's normal, so the stone portal is set into the cliff rather than standing in front of it.
-export const SPAWN_ALCOVES = [[-24.5, -41], [26.2, -38], [26.2, 36], [-26.2, 42], [-28.0, -56], [28.0, -56]].map(([x, z]) => {
-  const { w, cx, cz } = closestEdge(x, z);
-  return { x: cx, z: cz, nx: w.nx, nz: w.nz };
-});
-export const ENEMY_SPAWNS = [
-  ...SPAWN_ALCOVES.map((a) => [a.x - a.nx * 2, a.z - a.nz * 2]),
-  [-12, -73.5], [14, -73.5], [14, 73.5], [-14, 73.5],
-  [34.2, 1.5], [-33.0, 0],
-];
-export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [-4, 12], [6, 18], [-2, -20]];
-export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0]];
-export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0]];
-export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
-
 // ---- the supply truck's drive through the canyon: in from the north tunnel, two stops, out the south tunnel
 export const TRUCK_TUNNELS = [
   { id: 'norte', x: 12.5, z: BOUNDS.z0, nz: -1, width: 4.4, height: 4.6, depth: 9 },
   { id: 'sur', x: -14.5, z: BOUNDS.z1, nz: 1, width: 4.4, height: 4.6, depth: 9 },
 ];
 export const TRUCK_PATH = [[12.5, -82], [12.5, -62], [9.5, -36], [7.5, -18], [3, -4], [-1, 10], [-1, 22], [-4.5, 44], [-14.5, 62], [-14.5, 82]];
+
+// Cliff-wall spawn alcoves: each sits on the rock face itself (the nearest point of CANYON_POLY), facing out along
+// that face's normal, so the stone portal is set into the cliff rather than standing in front of it.
+export const SPAWN_ALCOVES = [
+  [-24.5, -41], [26.2, -38], [26.2, 36], [-26.2, 42],
+  [-28.0, -56], [28.0, -56], [-27.5, 56], [27.5, 56],
+].map(([x, z]) => {
+  const { w, cx, cz } = closestEdge(x, z);
+  return { x: cx, z: cz, nx: w.nx, nz: w.nz };
+});
+export const ENEMY_TUNNELS = [
+  ...SPAWN_ALCOVES.map((a) => ({ x: a.x, z: a.z, nx: a.nx, nz: a.nz, half: 1.3 })),
+  ...TRUCK_TUNNELS.map((t) => ({ x: t.x, z: t.z, nx: 0, nz: t.nz, half: 1.6 })),
+];
+export const ENEMY_SPAWNS = ENEMY_TUNNELS.map((t) => [t.x - t.nx * 2, t.z - t.nz * 2]);
+export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [-4, 12], [6, 18], [-2, -20]];
+export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0]];
+export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0]];
+export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
 export const truckGround = (x, z) => {
   const c = { x, z }; clampInCanyon(c, 0);
   return terrain(c.x, c.z);
@@ -416,7 +420,7 @@ function buildStatic() {
     ...openings.filter((o) => o.door).map((o) => o.out),
     ...doors.map((d) => d.out),
     { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -8.7, z: -28.8 },
-    CAVE.northMouth, CAVE.southMouth, CAMO_SPOT,
+    CAVE.northMouth, CAVE.southMouth, CAMO_SPOT, OVERSHIELD_SPOT,
   ];
   const nearPad = (x, z, m) => PADS.some((p) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m);
   const road = TRUCK_PATH.slice(1).map(([x, z], i) => [{ x: TRUCK_PATH[i][0], z: TRUCK_PATH[i][1] }, { x, z }]);
