@@ -8,7 +8,7 @@ import { SignIn } from './Home.jsx';
 import { Link } from './Shell.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { FitDialog } from './avatar/FitEditor.jsx';
-import { Paged, Tabs, useWide, useMedia } from './ui.jsx';
+import { Paged, Tabs, useWide } from './ui.jsx';
 import { money, pct, chips } from './util.js';
 import { bitEnabled, goreEnabled, setGoreEnabled, setBitEnabled } from './table/fx.js';
 import { replayEnabled, setReplayEnabled } from './table/replay.js';
@@ -165,8 +165,9 @@ export function Profile({ id }) {
   );
 }
 
-const EARNING_SOURCES = [['mining', 'Mines'], ['poker', 'Poker'], ['blackjack', 'Blackjack'], ['slots', 'Slots'], ['investing', 'Investing']];
-const BOARD_METRICS = [['wealth', 'Net worth'], ['earnings', 'Recorded earnings'], ...EARNING_SOURCES];
+const EARNING_SOURCES = [['mining', 'Mines'], ['poker', 'Poker'], ['blackjack', 'Blackjack'], ['slots', 'Slots'], ['investing', 'Investing'], ['bugs', 'Bugs'], ['games', 'Games'], ['gifts', 'Gifts']];
+const SOURCE_KEYS = new Set(EARNING_SOURCES.map(([key]) => key));
+const boardValue = (r, key) => (key === 'wealth' ? r.total : r.earnings[key === 'earnings' ? 'total' : key]);
 
 /** /leaderboard is money; /leaderboard/battles the bug fight board; /leaderboard/battles/<id> one player's fights. */
 export function Leaderboard({ path = window.location.pathname }) {
@@ -182,21 +183,27 @@ function MoneyBoard() {
   const handle = (n) => (family ? familyHandle(n) : n);
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
-  const [sort, setSort] = useState('wealth');
-  const [direction, setDirection] = useState('desc');
+  const [sort, setSort] = useState({ key: 'wealth', dir: 'desc' });
   const [sources, setSources] = useState(false);
   const [retry, setRetry] = useState(0);
   const wide = useWide();
-  const shortLand = useMedia('(orientation: landscape) and (max-height: 520px) and (min-width: 600px)');
   useEffect(() => {
     document.title = "Leaderboard · Buffalo Bill's Academy";
     let current = true;
     setD(null); setErr('');
-    api('GET', `/leaderboard?sort=${sort}&direction=${direction}`)
+    api('GET', '/leaderboard')
       .then((data) => { if (current) setD(data); })
       .catch((e) => { if (current) setErr(e.message); });
     return () => { current = false; };
-  }, [sort, direction, retry]);
+  }, [retry]);
+  const showSources = (on) => {
+    setSources(on);
+    if (!on && SOURCE_KEYS.has(sort.key)) setSort({ key: 'wealth', dir: 'desc' });
+  };
+  const sortBy = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
+  const cols = [['wealth', 'Net worth'], ['earnings', 'Earned'], ...(sources ? EARNING_SOURCES : [])];
+  const rows = d ? [...d.rows].sort((a, b) => (sort.dir === 'asc' ? 1 : -1) * (boardValue(a, sort.key) - boardValue(b, sort.key)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) : [];
+  const open = (r) => navigate(r.id === d.me ? '/profile' : `/players/${r.id}`);
   return (
     <div className="screen leaderboard">
       <div className="page-head">
@@ -204,44 +211,20 @@ function MoneyBoard() {
       </div>
       <BoardTabs value="money" />
       <div className="board-controls">
-        <label className="field"><span>Rank by</span><select value={sort} onChange={(e) => setSort(e.target.value)}>{BOARD_METRICS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <label className="field"><span>Order</span><select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">Highest first</option><option value="asc">Lowest first</option></select></label>
-        <label className="board-sources-toggle"><input type="checkbox" checked={sources} onChange={(e) => setSources(e.target.checked)} />Show sources</label>
+        <label className="board-sources-toggle"><input type="checkbox" checked={sources} onChange={(e) => showSources(e.target.checked)} data-test="board-sources" />Show sources</label>
         <details className="board-help">
           <summary>What counts?</summary>
           <div>
             <p>Net worth is cash, coins, poker chips and unsettled Risk and barn stakes.</p>
-            <p>Recorded earnings add these five sources. Bets and buy-ins are deducted; losses count too.</p>
-            <p>Mining earnings include completed shifts and Shaft 13 shipments. Poker: bankroll-backed table net, including chips still in play and fight stakes paid into pots. Blackjack: cashed-out sessions, including playing the house. Slots: payouts minus bets. Investing: profit or loss on sold coins.</p>
-            <p>Starting money, gifts, Foreman bonuses, direct Guntrad payments, other bets and shop spending are excluded. Active blackjack sessions count after cash-out.</p>
-            <p>The strongest bug trainer is whoever owns the living hatched bug with the highest level — the same level that sets a bug's combat strength. Ties go to more training, then more bout and mine-battle wins. Eggs and bugs that have died do not count.</p>
+            <p>Earned adds every source below. Bets, buy-ins and stakes are deducted; losses count too.</p>
+            <p>Mines: completed shifts and Shaft 13 shipments. Poker: bankroll-backed table net, including chips still in play, fight stakes paid into pots and Guntrad's fights. Blackjack: cashed-out sessions, including playing the house, and tips. Slots: payouts minus bets. Investing: profit or loss on sold coins.</p>
+            <p>Bugs: Barn bouts, mine bug battles, the Bug Circuit, the Foreman's bounties and bug trades. Games: El Halo, Colonia, Bichos, SCUM, GFR Party, Foff's party and Risk bets. Gifts: the faun's box and the install bonus.</p>
+            <p>Starting money, Foreman bonuses and spending at the store, the gym and the Bug Center are left out.</p>
           </div>
         </details>
       </div>
       {err ? <div className="row wrap"><p className="error" role="alert">{err}</p><button className="btn small" onClick={() => setRetry((n) => n + 1)}>Retry</button></div> : !d ? <p className="muted" role="status">Loading…</p> : (
         <>
-        <section className="bug-trainers" data-test="bug-trainers">
-          <h2 className="bug-trainers-kicker">Strongest bug trainer</h2>
-          {!(d.bugTrainers && d.bugTrainers.length) ? <p className="muted small" data-test="bug-trainers-empty">No hatched bugs yet.</p> : (
-            <ol>
-              {d.bugTrainers.map((t, i) => {
-                const rec = t.bug?.record;
-                const recLine = rec ? `${rec.w}–${rec.l}${rec.d ? `–${rec.d}` : ''}` : '';
-                return <li key={t.id}>
-                  <button type="button" className={`brow bug-trainer ${i === 0 ? 'champ' : ''} ${t.id === d.me ? 'me' : ''}`} data-test={`bug-trainer-${i}`} onClick={() => navigate(t.id === d.me ? '/profile' : `/players/${t.id}`)}>
-                    <span className="rank">{String(i + 1).padStart(2, '0')}</span>
-                    <Bust id={t.id} avatar={t.avatar} size={wide ? 44 : 32} still={!wide} />
-                    <span className="who-cell">
-                      <span className="nm">{handle(t.name)}</span>
-                      <span className="brk">{t.bug.name}{t.bug.speciesName && t.bug.speciesName !== t.bug.name ? ` · ${t.bug.speciesName}` : ''}</span>
-                    </span>
-                    <span className="bug-stat"><span className="bug-lvl">Lv {t.bug.level}</span>{recLine ? <span className="bug-rec">{recLine}</span> : null}</span>
-                  </button>
-                </li>;
-              })}
-            </ol>
-          )}
-        </section>
         {d.elHalo?.length ? (
           <section className="bug-trainers" data-test="elhalo-board">
             <h2 className="bug-trainers-kicker">El Halo · furthest wave</h2>
@@ -262,18 +245,39 @@ function MoneyBoard() {
             </ol>
           </section>
         ) : null}
-        <Paged items={d.rows} rowH={sources ? (wide || shortLand ? 108 : 150) : (wide || shortLand ? 62 : 74)} gap={4} className={`board-list ${sources ? 'with-sources' : ''}`} resetKey={`${sort}:${direction}:${sources}`}
-          empty={<p className="muted">Nobody has played yet.</p>}
-          render={(r, i) => {
-            const value = sort === 'wealth' ? r.total : r.earnings[sort === 'earnings' ? 'total' : sort];
-            return <button className={`brow ${r.id === d.me ? 'me' : ''}`} onClick={() => navigate(r.id === d.me ? '/profile' : `/players/${r.id}`)}>
-              <span className="rank">{String(i + 1).padStart(2, '0')}</span>
-              <Bust id={r.id} avatar={r.avatar} size={wide ? 44 : 32} still={!wide} />
-              <span className="who-cell"><span className="nm">{handle(r.name)}<CupBadge n={r.cups} /></span><span className="brk">{sort === 'wealth' ? `${money(r.bankroll)} cash · ${money(r.holdings)} coins${r.chips ? ` · ${money(r.chips)} chips` : ''}` : `${money(r.total)} net worth`}</span></span>
-              <span className={`worth ${sort === 'wealth' ? '' : cls(value)}`}>{money(value, { sign: sort !== 'wealth' })}</span>
-              {sources && <span className="board-sources">{EARNING_SOURCES.map(([key, label]) => <span key={key}><span>{label}</span><b className={cls(r.earnings[key])}>{money(r.earnings[key], { sign: true })}</b></span>)}</span>}
-            </button>;
-          }} />
+        {!rows.length ? <p className="muted">Nobody has played yet.</p> : (
+          <div className="money-table-wrap">
+            <table className={`money-table ${sources ? 'with-sources' : ''}`} data-test="money-table">
+              <thead>
+                <tr>
+                  <th scope="col" className="mt-who">Player</th>
+                  {cols.map(([key, label]) => (
+                    <th key={key} scope="col" aria-sort={sort.key === key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'} className={sort.key === key ? 'on' : ''}>
+                      <button type="button" onClick={() => sortBy(key)} data-test={`sort-${key}`}>{label}<span className="mt-arrow" aria-hidden="true">{sort.key === key ? (sort.dir === 'desc' ? '▾' : '▴') : ''}</span></button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={r.id} className={r.id === d.me ? 'me' : ''} onClick={() => open(r)}>
+                    <th scope="row" className="mt-who">
+                      <button type="button" className="mt-player" onClick={(e) => { e.stopPropagation(); open(r); }}>
+                        <span className="rank">{String(i + 1).padStart(2, '0')}</span>
+                        <Bust id={r.id} avatar={r.avatar} size={wide ? 36 : 28} still />
+                        <span className="nm">{handle(r.name)}<CupBadge n={r.cups} /></span>
+                      </button>
+                    </th>
+                    {cols.map(([key]) => {
+                      const v = boardValue(r, key);
+                      return <td key={key} className={`${sort.key === key ? 'on' : ''} ${key === 'wealth' ? '' : cls(v)}`}>{key === 'wealth' ? money(v) : v ? money(v, { sign: true }) : '—'}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         </>
       )}
     </div>

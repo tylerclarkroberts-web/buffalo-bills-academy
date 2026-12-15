@@ -129,7 +129,7 @@ test('every bankroll change lands in the ledger; older txns are backfilled once 
   const lines = s.telemetry.readLedger().filter((x) => x.p === 'p2');
   assert.equal(lines.length, 4);
   assert.deepEqual(lines.map((x) => !!x.r), [true, true, false, false]);
-  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dataDir, 'players.json'), 'utf8')).p2).sort(), Object.keys(seed.p2).concat(['stats', 'mining', 'holdings', 'invest']).sort(), 'no new fields on player records');
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(dataDir, 'players.json'), 'utf8')).p2).sort(), Object.keys(seed.p2).concat(['stats', 'mining', 'holdings', 'invest', 'moneyBy']).sort(), 'no new fields on player records beyond the lifetime money totals');
   const owner = agent(s.base);
   await owner.post('/auth/dev', { email: 'tyler@example.com' });
   const all = (await owner.get('/api/admin/ledger?player=p2')).body;

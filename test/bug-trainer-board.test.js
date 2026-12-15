@@ -88,7 +88,7 @@ async function boot(t, env = {}) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   const get = async (query = '', token) => {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/leaderboard${query}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/battles${query}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
     return { status: response.status, body: await response.json() };
   };
   const player = (name) => {
@@ -98,7 +98,7 @@ async function boot(t, env = {}) {
   return { service, get, player };
 }
 
-test('the leaderboard highlights the strongest trainer and hides XP, eggs and graves', async (t) => {
+test('the bug battles board highlights the strongest trainer and hides XP, eggs and graves', async (t) => {
   const empty = await boot(t);
   assert.deepEqual((await empty.get()).body.bugTrainers, []);
 
@@ -117,7 +117,7 @@ test('the leaderboard highlights the strongest trainer and hides XP, eggs and gr
   barn.doc.pens[late.id] = creature({ stage: 'dead', name: 'Late', species: 'manticora', xp: 8000, cap: 23, record: { w: 20, l: 0, d: 0 } });
   barn.save();
 
-  const { status, body } = await get('?sort=wealth', ada.token);
+  const { status, body } = await get('', ada.token);
   assert.equal(status, 200);
   assert.equal(body.bugTrainers.length, 3);
   assert.deepEqual(body.bugTrainers.map((r) => r.name), ['Ada', 'Bess', 'Cy']);
@@ -141,9 +141,7 @@ test('signed-in-only boards still hide guest trainers from the bug highlight', a
   service.barn.doc.pens[guest.id] = creature({ name: 'Onymacris', species: 'onymacris', xp: 4000, record: { w: 5, l: 0, d: 0 } });
   service.barn.doc.pens[member.id] = creature({ name: 'Phrictus', species: 'phrictus', xp: 200, record: { w: 0, l: 0, d: 0 } });
   service.barn.save();
-  const board = (await get('?sort=earnings')).body;
-  assert.equal(board.googleOnly, true);
-  assert.deepEqual(board.rows.map((r) => r.id), [member.id]);
+  const board = (await get()).body;
   assert.deepEqual(board.bugTrainers.map((r) => r.id), [member.id]);
   assert.equal(board.bugTrainers[0].bug.name, 'Phrictus');
 });
