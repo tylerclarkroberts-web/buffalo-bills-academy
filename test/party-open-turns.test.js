@@ -94,3 +94,51 @@ test('a GFR Party where it is your turn shows in your turn queue and in the Whos
     assert.equal(tab.code, code); assert.equal(tab.path, '/party/' + code);
   }
 });
+
+test('the turns list shows a GFR Party only while you are rolling dice, not while a minigame is waiting or being played', async (t) => {
+  const env = await setup(t);
+  const ann = await env.mk('Ann'), bob = await env.mk('Bob');
+  const made = await ann.api.post('/party/tables', { rounds: 6, buyIn: 0, cpu: 0 });
+  const code = made.body.code;
+  assert.equal((await bob.api.post('/party/tables/' + code + '/join')).status, 200);
+  assert.equal((await ann.api.post('/party/tables/' + code + '/start')).status, 200);
+  const listed = async (p) => (await p.api.get('/turns')).body.turns.filter((x) => x.game === 'party' && x.code === code).length;
+  const phases = new Set();
+  for (let guard = 0; guard < 400; guard++) {
+    const tb = env.app.party.table(code);
+    if (tb.status !== 'playing') break;
+    const g = tb.g;
+    if (g.phase === 'turn') {
+      const seat = g.order[g.turnIdx], who = tb.seats[seat].id === ann.id ? ann : bob, other = who === ann ? bob : ann;
+      const waitingOnRoll = !g.turn?.rolled && !g.pending;
+      assert.equal(await listed(who), waitingOnRoll ? 1 : 0, 'board turn: listed only while the roll is still to come');
+      assert.equal(await listed(other), 0);
+      const r = g.pending ? await who.api.post('/party/tables/' + code + '/decide', { choice: g.pending.kind === 'fork' ? g.pending.options[0] : g.pending.kind === 'buckle' }) : await who.api.post('/party/tables/' + code + '/roll');
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    } else if (g.phase === 'minigame' && g.mg) {
+      phases.add(tb.live?.n === g.mg.n && tb.live.state !== 'async' ? 'live:' + tb.live.state : 'async');
+      assert.equal(await listed(ann), 0, 'minigame: not listed'); assert.equal(await listed(bob), 0, 'minigame: not listed');
+      if (tb.live?.n === g.mg.n && tb.live.state !== 'async') {
+        for (const p of [ann, bob]) await p.api.post('/party/tables/' + code + '/here');
+        env.advance(3100);
+        await ann.api.post('/party/tables/' + code + '/here');
+        if (env.app.party.table(code).live?.state === 'running') {
+          phases.add('live:running');
+          assert.equal(await listed(ann), 0); assert.equal(await listed(bob), 0);
+          env.advance(60000);
+          for (const p of [ann, bob]) await p.api.post('/party/tables/' + code + '/score', { n: g.mg.n, score: 300 });
+        }
+      } else {
+        for (const p of [ann, bob]) {
+          const cur = env.app.party.table(code);
+          if (cur.g.phase !== 'minigame' || cur.g.mg?.n !== g.mg.n) break;
+          await p.api.post('/party/tables/' + code + '/play', { n: g.mg.n });
+          env.advance(60000);
+          await p.api.post('/party/tables/' + code + '/score', { n: g.mg.n, score: 300 });
+        }
+      }
+    } else break;
+  }
+  assert.ok(phases.size > 0, 'the game reached a minigame: ' + [...phases]);
+  console.log('minigame states seen', [...phases]);
+});
