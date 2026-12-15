@@ -79,6 +79,7 @@ async function setup(t, open = true) {
   return {
     request, login, connect, clock, dataDir,
     get service() { return api.service; },
+    get valley() { return api.valley; },
     get world() { return api.valley.world; },
     get barn() { return api.service.barn; },
     async restart(checkpoint) {
@@ -101,10 +102,61 @@ test('Shaft 13 keeps its release gate and requires a signed-in miner with a stan
   const a = await setup(t, false), user = await a.login('Hank');
   assert.equal((await user.office()).open, false);
   assert.equal((await user.post('/api/valley/enter')).status, 403);
+  assert.equal((await user.post('/api/valley/locker')).status, 403);
+  assert.equal((await a.request('/api/valley/locker', null, {})).status, 401);
   assert.equal((await a.request('/api/valley/enter', null, {})).status, 401);
   const b = await setup(t), empty = await b.login('Will', false);
   assert.equal((await empty.post('/api/valley/enter')).status, 409);
   assert.match((await empty.office()).reason, /partner/i);
+});
+
+test('the locker persists only checked cosmetics without punching in or changing the Academy avatar', async t => {
+  const a = await setup(t);
+  let user = await a.login('Hattie');
+  const save = data => user.post('/api/valley/locker', data);
+  assert.equal((await user.office()).locker.saved, null);
+  assert.equal((await save({ photo: true })).status, 409);
+  for (const bad of [[], { head: 136 }, { width: -1 }, { tilt: 1.5 }, { x: '10' }, { beard: [] },
+    { hair: 'url(a)' }, { skin: '#123123' }, { photo: 'true' }, { png: 'data:image' }, { speed: 2 }]) {
+    assert.equal((await save(bad)).status, 400);
+  }
+  const outfit = { skin: '#94603e', jacket: '#442244', style: 'bun', hair: '#bada55', beard: 'goatee',
+    whiskers: '#123123', head: 125, height: 90, weight: 130, helmet: '#bbaadd', glasses: 'round', x: 12 };
+  assert.deepEqual((await save(outfit)).body.saved, outfit);
+  assert.equal((await user.office()).visited, false);
+  assert.equal(a.world.players[user.id], undefined);
+  await a.restart();
+  user = await a.login('Hattie');
+  assert.deepEqual((await user.office()).locker.saved, outfit);
+  const player = a.service.store.players[user.id];
+  assert.equal(player.skinTone, undefined);
+  const ws = await user.join();
+  const miner = (await ws.read()).players.find(p => p.id === user.id);
+  const run = a.world.players[user.id];
+  const friend = await a.login('Alma');
+  const watching = await friend.join();
+  const visible = state => state.players.find(p => p.id === user.id);
+  assert.equal(visible(await watching.read()).outfit.head, 125);
+  const commit = a.service.store.commitPlayerDrafts;
+  a.service.store.commitPlayerDrafts = () => { throw Error('disk full'); };
+  try {
+    assert.throws(() => a.valley.saveOutfit(player, {}), /disk full/);
+  } finally { a.service.store.commitPlayerDrafts = commit; }
+  assert.deepEqual(player.mining.locker, outfit);
+  assert.equal(visible(await watching.read()).outfit.head, 125, 'a failed save never changes the field actor');
+  assert.deepEqual(miner.colors, { skin: outfit.skin, jacket: outfit.jacket });
+  assert.equal(miner.outfit.whiskers, outfit.whiskers);
+  assert.equal(miner.outfit.x, undefined);
+  assert.equal(miner.outfit.height, 90);
+  assert.equal((await save({ ...outfit, head: 105 })).status, 200);
+  const changed = frame => visible(frame)?.outfit.head === 105;
+  await Promise.all([ws.read(changed), watching.read(changed)]);
+  assert.equal(a.world.players[user.id], run, 'the same expedition continues');
+  assert.equal(a.world.minerLooks.get(a.world.players[friend.id]).outfit.head, undefined);
+  assert.doesNotMatch(JSON.stringify(a.world.doc), /bada55|whiskers|locker/);
+  await watching.disconnect();
+  await ws.disconnect();
+  assert.deepEqual((await save({})).body.saved, {}, 'accepting defaults counts as fitted');
 });
 
 test('a saved Shaft 13 run can take a Ring challenge, keep its haul and resume after a Barn knockout', async t => {

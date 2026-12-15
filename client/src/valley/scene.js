@@ -377,8 +377,8 @@ export function createScene(canvas) {
     const key = [
       p.colors?.skin,
       p.colors?.jacket,
-      p.face?.gen,
-      p.face?.photo,
+      p.face && JSON.stringify(p.face),
+      p.outfit && JSON.stringify(p.outfit),
       p.species,
       p.evo,
       p.shiny,
@@ -491,7 +491,7 @@ export function createScene(canvas) {
     const rate = min(18, hypot(dx, dz) / dt);
     a.velocity += (rate - a.velocity) * (1 - exp(-dt * 16));
     a.frame = frame;
-    a.mesh.scale.setScalar(a.size);
+    if (!miner) a.mesh.scale.setScalar(a.size);
     if (miner) a.pose(time, dt, a.velocity, p, reduced, slope, depth);
     else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined,
       turnRate(a, rotation, dt), p.county && !p.owner ? curl : 0);

@@ -37,6 +37,7 @@ import { MineScene, TILE } from './scene.js';
 import { MineAudio } from './audio.js';
 import { usePayrollSignal } from './shaftPayroll.js';
 import { Rescue } from '../valley/Rescue.jsx';
+import MinerLocker from '../valley/MinerLocker.jsx';
 import { soundscape } from '../valley/audio.js';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
@@ -590,6 +591,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
   const [brief, setBrief] = useState('orientation');
   const [sealedTap, setSealedTap] = useState(0);
   const [codePrompt, setCodePrompt] = useState(false);
+  const [locker, setLocker] = useState(null);
   const lift = useRef(null);
   const allShafts = office?.shafts || [];
   const shaft13 = allShafts.find((s) => s.id === '13');
@@ -741,7 +743,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   </>
                 ) : shaft13Open ? (
                   <>
-                    <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13" onClick={onDescend}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
+                    <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13"
+                      onClick={() => valley.locker.saved ? onDescend() : setLocker('enter')}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
                     {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.surveyJar ? 'Survey jar included' : valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
                   </>
@@ -758,11 +761,19 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                     {valley?.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
                   </>
                 )}
+                {me && shaft13Open && <button type="button" className="m-link" data-test="mine-locker"
+                  aria-haspopup="dialog" onClick={() => setLocker('edit')}>Miner locker ►</button>}
               </div>
             </>
           )}
         </div>
       </section>
+      {me && shaft13Open && locker && <MinerLocker key={me.id} id={me.id} locker={valley.locker}
+        entering={locker === 'enter'} onCancel={() => setLocker(null)} onDone={(updated) => {
+          setLocker(null);
+          if (updated) onUnlock({ ...office, valley: { ...valley, locker: updated } });
+          if (locker === 'enter') onDescend();
+        }} />}
       {me && valley?.locked && codePrompt && <ShaftCode key={me.id} onClose={() => setCodePrompt(false)}
         onUnlock={(next) => { onUnlock(next); requestAnimationFrame(() => lift.current?.focus()); }} />}
       <div className={`m-brief${is13 ? ' is-13' : ''}${is13 && shaft13Open ? ' is-open' : ''}`} data-test="mine-brief">

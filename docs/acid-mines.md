@@ -60,7 +60,9 @@ The free walk to the time machine has no shift clock, acid, pickups or encounter
 
 Use a single Academy server with the usual persistent data volume and forward WebSocket upgrades for `/api/valley/live`. The first frame is a single-use ticket issued to the signed-in player. An expedition keeps the same partner until exit, evacuation or rescue. You can still use it in Barn bouts and Circuit fights. The Barn and the expedition track health separately. A Barn knockout needs Bug Center treatment before another farm fight, but you can resume the trip with your partner's field HP intact. A disconnect leaves the miner exposed for 20 seconds, then retains the trip at its last position. Normal exit is at camp. Death and emergency evacuation discard unbanked samples, supplies, acid and creatures. Journal discoveries and everything deposited in camp survive.
 
-On entry or reconnect, miners bring their Academy face, skin tone and shirt color under the standard hard hat. Shop eyewear and other face accessories stay behind. Nearby players receive the two colors and either a numeric starting value for the generated face or a cache key for the existing low-poly avatar PNG. The expedition save contains no appearance data.
+The **Miner locker** opens before the first new trip without a saved look. A resume goes straight back to the field. Reopen the locker from the Shaft 13 office, the Camp menu or your own tent. Saving in camp updates your miner for everyone nearby without interrupting the expedition. A generated face is the default. Choosing **Profile photo** uses the current low-poly Academy PNG. The locker sends no image and leaves the Academy profile and shop gear alone.
+
+`POST /api/valley/locker` saves cosmetic overrides in `players.json` under `mining.locker`. An empty object means the miner accepted the defaults. Nearby miners receive the visible choices and either a numeric face seed or the PNG cache key and fit. The expedition save contains no appearance data. Body proportions do not change movement or combat rules.
 
 The cave’s optional `keepsakes` list belongs to the discovering player’s journal. The encounter itself lasts only for the visit.
 

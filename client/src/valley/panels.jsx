@@ -1010,6 +1010,8 @@ export function Details({
               <h2>{upgrades[h.tier - 1].name}</h2>
               <button data-act="medic" className={me.hp < 100 || me.partner.hp < me.partner.maxHp ? 'ev-bright' : ''}
                 onClick={() => show('medic')}>Medic tent</button>
+              {!me.duel && !s.drill && <button data-act="locker" aria-haspopup="dialog"
+                onClick={() => show('locker')}>Miner locker</button>}
               <button className="ev-bright" onClick={() => face(plots[s.slot])}>
                 Face my tent
               </button>

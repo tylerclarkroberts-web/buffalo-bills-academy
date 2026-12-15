@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { hashSeed, looks } from '../avatar/genbust.js';
+import { fieldLook, lockerFor } from './locker.js';
 import { mineDay } from '../engine/daily-maze.js';
 import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
@@ -579,7 +579,10 @@ export class World {
   active(p) {
     return p && (this.online.has(p.id) || p.off > this.t);
   }
-  connect(id, name, fighter, avatar) {
+  dressMiner(p, locker) {
+    this.minerLooks.set(p, fieldLook(locker, locker.saved));
+  }
+  connect(id, name, fighter, avatar, choices) {
     const d = this.doc;
     const occupied = Object.values(this.players).filter((p) => p.id !== id && this.active(p));
     const preferred = this.players[id]?.slot ?? d.profiles[id]?.site;
@@ -587,14 +590,7 @@ export class World {
     const slot = plots[preferred] && free(null, preferred) ? preferred : plots.findIndex(free);
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
-    // Only carry the generator's starting state or a PNG cache key, never
-    // the seed text, wardrobe or image. The whole look lives outside the save.
-    const seed = avatar?.seed || id;
-    const { skin, shirt } = looks(seed, avatar?.skinTone);
-    this.minerLooks.set(p, {
-      colors: { skin, jacket: avatar?.wear?.skin?.c || shirt },
-      face: avatar?.kind === 'photo' ? { photo: hashSeed(avatar.v ?? 0) } : { gen: hashSeed(seed) },
-    });
+    this.dressMiner(p, lockerFor(id, avatar, choices));
     const h = (d.profiles[id] ??= home());
     // Restore the handoff for earlier journals that already filed three
     // reports but never brought an ordinary specimen across the ring.

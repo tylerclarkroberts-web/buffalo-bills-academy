@@ -1,15 +1,16 @@
 import * as T from 'three';
-import { hashSeed, headPartsFromHash } from '../avatar/genbust.js';
+import { hashSeed, headPartsFromHash, shade } from '../avatar/genbust.js';
 import { drawHead } from '../avatar/drawHead.js';
 
 // Make one portrait per field actor. A late model, the arrival and the
 // time-slip double can all borrow it while the same PNG is in flight.
-export function minerPortrait({ id, colors, face }) {
+export function minerPortrait({ id, colors, face, outfit = {} }, onPhoto) {
   const parts = headPartsFromHash(face?.gen ?? hashSeed(id), colors?.skin);
   const photo = face?.photo != null;
   const portrait = {
-    hair: photo ? '#382123' : parts.L.hair,
-    style: photo ? 'short' : parts.L.style,
+    hair: outfit.hair ?? parts.L.hair,
+    style: outfit.style ?? parts.L.style,
+    outfit, photo,
     map: null,
   };
   if (typeof document === 'undefined') return portrait;
@@ -20,14 +21,37 @@ export function minerPortrait({ id, colors, face }) {
   portrait.map = map;
   map.colorSpace = T.SRGBColorSpace;
 
+  let fit = face?.fit, source;
   function paint(image) {
-    // Both eye lines land at (128,128). The helmet hides the crown.
     if (image) {
       ctx.clearRect(0, 0, 256, 256);
-      ctx.drawImage(image, 13, 12, 230, 248);
+      const { x = 0, y = 0, zoom = 100, width = 100, tilt = 0, light = 100 } = fit ?? {};
+      // The profile editor adds a margin around the cutout. Fill the cheeks
+      // at 100% without changing the source aspect ratio.
+      const scale = 284 * zoom / (100 * image.naturalHeight);
+      ctx.save();
+      ctx.translate(128 + x * 2.56, 128 + y * 2.56);
+      ctx.rotate(tilt * Math.PI / 180);
+      ctx.scale(scale * width / 100, scale);
+      ctx.filter = 'brightness(' + light + '%)';
+      ctx.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight * 0.49);
+      // Feather the cutout itself as well as the edge of the skull, so
+      // moving or zooming out doesn't leave a sharp line on either cheek.
+      ctx.filter = 'none';
+      ctx.scale(image.naturalWidth, image.naturalHeight);
+      const fade = ctx.createRadialGradient(0, 0, 0.24, 0, 0, 0.45);
+      fade.addColorStop(0, '#fff');
+      fade.addColorStop(1, '#fff0');
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.fillStyle = fade;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
       // Old avatar uploads can be valid PNGs with no visible face.
       const pixels = ctx.getImageData(96, 96, 64, 64).data;
-      if (!pixels.some((value, i) => i % 4 === 3 && value > 0)) return paint();
+      if (!pixels.some((value, i) => i % 4 === 3 && value > 0)) {
+        paint();
+        return false;
+      }
       ctx.globalCompositeOperation = 'destination-over';
     }
     ctx.fillStyle = parts.L.skin;
@@ -36,14 +60,17 @@ export function minerPortrait({ id, colors, face }) {
     if (!image) {
       ctx.save();
       ctx.translate(128, 128);
-      ctx.scale(5.25, 4.65);
+      ctx.scale(5.6, 4.65);
       ctx.translate(-parts.cx, -parts.cy);
-      drawHead(ctx, parts, false);
+      // The 3D rig supplies the hair and ears. Omit the flat crown that
+      // otherwise cuts across the forehead just below the hard hat.
+      drawHead(ctx, { ...parts, L: { ...parts.L, hair: portrait.hair }, hair: [], beard: [] }, false);
+      drawBeard(ctx, outfit.beard ?? (parts.L.beard ? 'full' : 'none'), outfit.whiskers ?? parts.L.hair);
       ctx.restore();
     }
     // Fade into the ears and underside of the jaw. Keep the rest of the
     // texture opaque so an edited-out area can't punch through the skull.
-    const edge = ctx.createRadialGradient(128, 128, 83, 128, 128, 121);
+    const edge = ctx.createRadialGradient(128, 128, image ? 64 : 88, 128, 128, 122);
     edge.addColorStop(0, parts.L.skin + '00');
     edge.addColorStop(1, parts.L.skin);
     ctx.fillStyle = edge;
@@ -53,9 +80,15 @@ export function minerPortrait({ id, colors, face }) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 252, 4, 4);
     map.needsUpdate = true;
+    return true;
   }
   paint();
   if (photo) {
+    // Refitting an already decoded PNG only changes the texture.
+    if (onPhoto) portrait.refit = (next) => {
+      fit = next;
+      if (source) onPhoto(paint(source));
+    };
     const image = new Image();
     const release = () => {
       image.onload = image.onerror = null;
@@ -64,12 +97,27 @@ export function minerPortrait({ id, colors, face }) {
     map.addEventListener('dispose', release);
     image.onload = () => {
       release();
-      paint(image);
+      if (onPhoto) source = image;
+      const visible = paint(image);
+      onPhoto?.(visible);
     };
-    image.onerror = release; // Keep the generated stand-in.
+    image.onerror = () => { release(); onPhoto?.(false); };
     image.src = `/api/avatars/${encodeURIComponent(id)}.png?v=${face.photo}`;
   }
   return portrait;
+}
+
+function drawBeard(ctx, beard, color) {
+  if (beard === 'none') return;
+  ctx.fillStyle = color;
+  if (beard === 'full') {
+    ctx.fill(new Path2D('M10 36L16 40 20 48 25 52H35L40 48 44 40 50 36 48 51 38 59 30 61 22 59 12 51Z'));
+  } else if (beard === 'goatee') {
+    ctx.fill(new Path2D('M22 49L27 52H33L38 49 36 57 30 60 24 57Z'));
+  }
+  ctx.fill(new Path2D('M30 46L25 45 21 47 18 51 24 49 30 47 36 49 42 51 39 47 35 45Z'));
+  ctx.fillStyle = shade(color, -0.22);
+  ctx.fill(new Path2D('M30 46L18 51 25 49 30 47 35 49 42 51Z'));
 }
 
 // The face is the last shell on both rigs. Unwrap in bind space around
@@ -79,10 +127,23 @@ export function wrapPortrait(mesh, portrait, count) {
   const uv = new T.BufferAttribute(new Float32Array(position.count * 2), 2);
   for (let i = position.count - count; i < position.count; i++) {
     const angle = Math.atan2(position.getX(i), position.getZ(i) - 0.02);
-    const u = T.MathUtils.clamp(0.5 + angle / 3.1, 0.02, 0.98);
-    const v = Math.abs(angle) > 2 ? 0.97 : T.MathUtils.clamp(0.5 + (position.getY(i) - 1.58) / 0.4, 0.03, 0.97);
+    // 2.12 radians on the 22 cm skull matches the vertical span. The old
+    // 3.1-radian wrap flattened a square selfie across both cheeks.
+    const u = T.MathUtils.clamp(0.5 + angle / (portrait.photo ? 2.12 : 2.55), 0.02, 0.98);
+    const v = Math.abs(angle) > 2 ? 0.97 : T.MathUtils.clamp(0.5 + (position.getY(i) - 1.58) / (portrait.photo ? 0.47 : 0.4), 0.03, 0.97);
     uv.setXY(i, u, v);
   }
   mesh.geometry.setAttribute('uv', uv);
   mesh.material.map = portrait.map;
+  // A little bounced light under the brim. Other parts sample (0, 0).
+  const rigShader = mesh.material.onBeforeCompile;
+  mesh.material.onBeforeCompile = (shader) => {
+    rigShader(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      #ifdef USE_MAP
+        if (vMapUv.x > .01) outgoingLight = max(outgoingLight, diffuseColor.rgb * .42);
+      #endif
+      #include <opaque_fragment>
+    `);
+  };
 }

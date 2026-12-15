@@ -525,6 +525,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return mineOffice(req);
   }));
   api.post('/valley/enter', needPlayer, wrap(req => valley.ticket(req)));
+  api.post('/valley/locker', needPlayer, wrap(req => valley.saveOutfit(req.player, req.body)));
   api.post('/valley/rescue', needPlayer, wrap(req => valley.ack(req.player.id, req.body?.id)));
   api.post('/valley/evacuate', needPlayer, wrap(req => valley.evacuate(req.player.id)));
   api.use((req, res, next) => {

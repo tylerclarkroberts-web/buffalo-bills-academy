@@ -16,6 +16,7 @@ import { validDiveLog } from './diving.js';
 import { validCase } from './mystery.js';
 import { validCollection, validSpecimen } from './expedition.js';
 import { Gate } from './access.js';
+import { lockerFor, validOutfit } from './locker.js';
 import { World, newWorld } from './world.js';
 
 function validSave(doc) {
@@ -218,6 +219,9 @@ export class Expedition {
     if (run && run.bornAt !== pen.bornAt) return 'Your partner is no longer available. Evacuate the expedition.';
     return '';
   }
+  locker(player) {
+    return lockerFor(player.id, this.service.avatars?.info(player), player.mining?.locker);
+  }
   office(player) {
     const id = player.id,
       d = this.world.doc,
@@ -233,6 +237,7 @@ export class Expedition {
     const reason = this.reason(player);
     return {
       open: this.open,
+      locker: this.locker(player),
       visited,
       countyJar: !d.profiles[id]?.countyCatch,
       surveyJar: d.profiles[id]?.clearance?.jar || earnsClearance(d.profiles[id], d.runs[id]),
@@ -241,6 +246,21 @@ export class Expedition {
       eligible: !reason,
       reason,
     };
+  }
+  saveOutfit(player, choices) {
+    this.requireAccess(player.id);
+    if (!validOutfit(choices)) throw new GameError('Check your locker choices and try again.');
+    if (choices.photo && player.avatar?.kind !== 'photo')
+      throw new GameError('Your profile photo is missing. Choose a generated face.', 409);
+    this.service.accounts.ensure(player);
+    const mining = { ...player.mining, locker: choices };
+    this.service.store.commitPlayerDrafts([{ ...player, mining }]);
+    const locker = this.locker(player);
+    const miner = this.world.players[player.id];
+    // Publish only after commit. A second tab in the office must not
+    // replace a moving or duelling actor in the middle of a fight.
+    if (miner?.safe && !miner.duel && !miner.drill) this.world.dressMiner(miner, locker);
+    return locker;
   }
   ack(id, receipt) {
     this.requireAccess(id);
@@ -268,7 +288,7 @@ export class Expedition {
     for (const [k, a] of this.tickets) if (a.until < t || a.id === req.player.id) this.tickets.delete(k);
     const ticket = randomBytes(32).toString('hex');
     this.tickets.set(ticket, { id: req.player.id, sid: req.sessionId, until: t + 30000 });
-    return { ticket };
+    return { ticket, locker: this.locker(req.player) };
   }
   attach(http) {
     http.on('upgrade', (req, socket, head) => {
@@ -301,7 +321,7 @@ export class Expedition {
           world = this.world;
         world.clock();
         const fighter = { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen };
-        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player));
+        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player), player.mining?.locker);
         if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');
