@@ -679,14 +679,22 @@
 
 .co-u-crest {
   position: absolute;
-  left: 4px;
-  bottom: -8px;
+  left: 0;
+  top: 0;
   line-height: 0;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
 }
-.co-u-crest.ready { animation: co-ready-bob 1.1s ease-in-out infinite alternate; }
+.co-u-crest svg {
+  width: var(--bs, 34px);
+  height: var(--bs, 34px);
+}
+.co-u-crest.ready svg { animation: co-ready-bob 1.1s ease-in-out infinite alternate; }
 @keyframes co-ready-bob { to { transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .co-u-crest.ready { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .co-u-crest svg {
+  width: var(--bs, 34px);
+  height: var(--bs, 34px);
+}
+.co-u-crest.ready svg { animation: none; } }
 
 .co-u-vet {
   color: #facc15;

@@ -8,7 +8,7 @@ import {
   buildBasePedestal, buildChunkMeshes, buildCityGroup, buildTileFrameGeometry,
   chunkSignature, cityName, citySignature, hash2, markerTransform, playerColor, tileFrameY, unitStandTransform,
 } from './meshes3d.js';
-import { buildUnitGroup } from './units3d.js';
+import { buildUnitGroup, garrisonScale } from './units3d.js';
 
 export { COLORS, playerColor };
 
@@ -777,7 +777,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
         unitGroup.add(grp);
         const geo = grp.children[0]?.geometry;
         if (geo && !geo.boundingBox) geo.computeBoundingBox();
-        entry = { sig, group: grp, fadeMat: null, top: geo?.boundingBox?.max.y ?? 0.45 };
+        entry = { sig, group: grp, fadeMat: null, top: geo?.boundingBox?.max.y ?? 0.45, gs: geo ? garrisonScale(geo) : 1 };
         unitMap.set(u.id, entry);
       }
     }
@@ -887,14 +887,23 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const wx = ux - half + ox;
       const wz = uy - half + oz;
       entry.group.position.set(wx, oy + hop, wz);
+      const k = mound ? entry.gs : 1;
+      entry.group.scale.setScalar(k);
       if (mv?.yaw !== undefined) entry.group.rotation.y = mv.yaw;
       else if (u.dir) entry.group.rotation.y = u.dir > 0 ? 0.3 : -0.3;
       entry.group.userData.tx = Math.round(ux);
       entry.group.userData.ty = Math.round(uy);
       setGroupAlpha(entry, mv?.alpha ?? (u.cloaked && u.owner === me ? 0.68 : 1));
 
-      const pt = projectToScreen(wx, oy + hop + entry.top + 0.03, wz);
+      const pt = projectToScreen(wx, oy + hop + entry.top * k + 0.03, wz);
       if (pt.inView) {
+        // the badge sits just inside whichever corner of the bug's tile is furthest right on screen
+        const cy = oy + hop + entry.top * k * 0.75, tx = ux - half, tz = uy - half;
+        let corner = null;
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const c = projectToScreen(tx + sx * 0.36, cy, tz + sz * 0.36);
+          if (!corner || c.x > corner.x) corner = c;
+        }
         const mHp = maxHp(u);
         const hot = hits.some((h) => h.x === u.x && h.y === u.y);
         const aimed = !!(aim && aim.x === u.x && aim.y === u.y);
@@ -910,6 +919,9 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           vet: !!u.vet,
           x: pt.x,
           y: pt.y,
+          bx: corner.x - pt.x,
+          by: corner.y - pt.y,
+          bs: Math.round(Math.max(28, Math.min(56, (corner.x - pt.x) * 0.95))), // badge grows with zoom
           hot,
           aimed,
         });

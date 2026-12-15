@@ -558,6 +558,17 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
 
 function pOrParts(parts) { return parts; }
 
+/** How much a bug shrinks while it stands on a mound, so it fits between the buildings (0.27 tiles of room, walls included). */
+export function garrisonScale(geo) {
+  if (geo.userData.gs === undefined) {
+    const p = geo.getAttribute('position');
+    let r = 0;
+    for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i)));
+    geo.userData.gs = Math.min(1, 0.27 / (r || 1));
+  }
+  return geo.userData.gs;
+}
+
 export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, color = null, altColor = false, vet = false, raft = false, rammer = false, warship = false, hero = null, solidMat = MAT_SOLID } = {}) {
   const group = new THREE.Group();
   group.name = `unit-${type}-${owner ?? 'self'}`;

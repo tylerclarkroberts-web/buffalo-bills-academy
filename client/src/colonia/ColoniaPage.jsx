@@ -629,7 +629,14 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
         }
         for (const u of next.units) {
           const el = unitRefs.current.get(u.id);
-          if (el) el.style.transform = `translate3d(${u.x}px, ${u.y}px, 0) translate(-50%, -100%)`;
+          if (el) {
+            el.style.transform = `translate3d(${u.x}px, ${u.y}px, 0) translate(-50%, -100%)`;
+            const badge = el.lastElementChild;
+            if (badge) {
+              badge.style.transform = `translate(${u.bx}px, ${u.by}px) translate(-50%, -50%)`;
+              badge.style.setProperty('--bs', `${u.bs}px`);
+            }
+          }
         }
         next.marks.forEach((mk, idx) => {
           const el = markRefs.current.get(idx);
@@ -703,7 +710,11 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
             {u.hp}
           </span>
           </span>
-          <span className={`co-u-crest ${u.ready ? 'ready' : ''}`} data-test={u.ready ? 'colonia-ready-mark' : undefined}>
+          <span
+            className={`co-u-crest ${u.ready ? 'ready' : ''}`}
+            data-test={u.ready ? 'colonia-ready-mark' : undefined}
+            style={{ transform: `translate(${u.bx}px, ${u.by}px) translate(-50%, -50%)`, '--bs': `${u.bs}px` }}
+          >
             <Crest type={u.type} color={u.color || COLORS[u.owner % COLORS.length]} ready={u.ready} />
           </span>
         </div>

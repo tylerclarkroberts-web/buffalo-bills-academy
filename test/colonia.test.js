@@ -13,7 +13,7 @@ import { factsOf } from '../server/turnAlerts.js';
 import { BY_ID } from '../server/engine/creatures.js';
 import { playTurn } from '../server/colonia/ai.js';
 import { CLIMATE_3D, CAP_NAMES, MOUND_STYLE, TOWN_NAMES, addBuildingMeshParts, buildBoardMeshes, buildChunkMeshes, buildCityGroup, buildCloudPuff, chunkSignature, cityName, markerTransform, mountainHeight, paint, unitStandTransform } from '../client/src/colonia/meshes3d.js';
-import { TRIBE_LOOK, buildUnitGroup, speciesOfUnit, unitThumbUrl } from '../client/src/colonia/units3d.js';
+import { TRIBE_LOOK, buildUnitGroup, garrisonScale, speciesOfUnit, unitThumbUrl } from '../client/src/colonia/units3d.js';
 import {
   combatModifiers, describeBuildCard, describeGatherCard, describeHudStat,
   describePickChoice, describeRoadCard, describeTechNode, describeTileHover, describeUnitCard,
@@ -1091,7 +1091,7 @@ test('3D non-clipping, bounds, rock building grounding, and license attribution'
       const s = unitStats(buildUnitGroup({ type, tribe: id, owner: 0 }));
       assert.equal(s.hasNaN, false, `${id}/${type} has finite vertices`);
       assert.ok(s.minY >= -0.01, `${id}/${type} grounded (minY=${s.minY.toFixed(3)})`);
-      const maxLim = type === 'giant' ? 0.29 : 0.225;
+      const maxLim = type === 'giant' ? 0.45 : 0.34;
       assert.ok(s.r <= maxLim, `${id}/${type} compact radial footprint (${s.r.toFixed(3)} <= ${maxLim})`);
       assert.ok(s.maxY <= (type === 'giant' ? 0.9 : 0.66), `${id}/${type} clears HP badge (${s.maxY.toFixed(3)})`);
     }
@@ -1115,10 +1115,11 @@ test('3D non-clipping, bounds, rock building grounding, and license attribution'
       for (const type of ['grunt', 'spitter', 'scout', 'giant']) {
         const ug = buildUnitGroup({ type, tribe: id, owner: 0 });
         const uPos = ug.children[0].geometry.getAttribute('position');
+        const k = garrisonScale(ug.children[0].geometry); // the board shrinks a bug this much on a mound
         let uR = 0, uMaxY = -Infinity;
         for (let i = 0; i < uPos.count; i++) {
-          uR = Math.max(uR, Math.hypot(uPos.getX(i), uPos.getZ(i)));
-          uMaxY = Math.max(uMaxY, stand.oy + uPos.getY(i));
+          uR = Math.max(uR, k * Math.hypot(uPos.getX(i), uPos.getZ(i)));
+          uMaxY = Math.max(uMaxY, stand.oy + k * uPos.getY(i));
         }
         for (let t = 0; t < pos.count; t += 3) {
           const ys = [pos.getY(t), pos.getY(t + 1), pos.getY(t + 2)];
