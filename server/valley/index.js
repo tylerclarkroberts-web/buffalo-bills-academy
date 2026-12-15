@@ -202,10 +202,13 @@ export class Expedition {
     if (this.world.doc.rescues[id]) return 'The Foreman wants a word.';
     if (mines.doc.active[id]) return 'Finish your shift first.';
     if (mines.foreman?.pending(id)) return 'Settle up with the Foreman first.';
-    if (player.barnBouts?.open || barn.fights.fightOf(id)) return 'Finish your bout or cancel the posting first.';
-    const pen = barn.refresh(id);
-    if (!barn.standing(pen)) return 'Choose a healthy, battle-ready Barn partner.';
+    // A new trip takes a snapshot of a free, healthy partner. Reconnecting keeps the
+    // existing snapshot even if that bug has since entered a farm fight or lost one.
     const run = this.world.players[id];
+    if (!run && (player.barnBouts?.open || barn.fights.fightOf(id))) return 'Finish your bout or cancel the posting first.';
+    const pen = barn.refresh(id);
+    const farmKnockout = !!run && (pen?.faintedIn === 'ring' || pen?.faintedIn === 'circuit');
+    if (!barn.standing(pen, { allowFainted: farmKnockout })) return 'Choose a healthy, battle-ready Barn partner.';
     if (run && run.bornAt !== pen.bornAt) return 'Your partner is no longer available. Evacuate the expedition.';
     return '';
   }

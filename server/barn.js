@@ -1334,9 +1334,9 @@ export class Barn {
     const ordered = [leadPen, ...this.bugs(playerId).filter((pen) => pen && idOf(pen) !== idOf(leadPen) && this.standing(pen))].filter(Boolean).slice(0, maxCount);
     return this.squadOf(playerId, ordered, owner);
   }
-  /** Fit to walk into a squad fight right now. */
-  standing(pen) {
-    return !!pen && pen.stage === 'creature' && !pen.faintedAt && !pen.sick && !pen.taken && !isHeesheeHeld(pen) && levelFor(pen.xp, pen.cap) >= BOUT_LEVEL && this.now() < this.deathAt(pen) && !isSteeze(pen.species);
+  /** A saved expedition has its own HP. Fresh trips and Barn fights require a standing bug. */
+  standing(pen, { allowFainted = false } = {}) {
+    return !!pen && pen.stage === 'creature' && (allowFainted || !pen.faintedAt) && !pen.sick && !pen.taken && !isHeesheeHeld(pen) && levelFor(pen.xp, pen.cap) >= BOUT_LEVEL && this.now() < this.deathAt(pen) && !isSteeze(pen.species);
   }
   /** These pens, in this order, as one squad: the lead fighter carries the rest as its `party`. */
   squadOf(playerId, ordered, owner) {
@@ -1377,7 +1377,7 @@ export class Barn {
 
   /** Alive, standing and old enough to fight: the partner, or the bug named. One fight at a time per owner. */
   ready(playerId, bug) {
-    if (this.onExpedition?.(playerId)) throw new GameError('Return from Shaft 13 first.', 409);
+    // The expedition uses a separate snapshot, so even the traveling partner can fight here.
     if (bugLostToHeeshee(this, playerId)) throw new GameError(HEESHEE_NO_BATTLE, 409);
     const pen = this.refresh(playerId, bug);
     if (!pen) throw new GameError('Your barn is empty. Keep an eye out in the mines.', 404);
@@ -2095,6 +2095,8 @@ export class Barn {
     if (!pen) throw new GameError('Your barn is empty. The nurse has nobody to heal.', 404);
     if (pen.stage === 'egg') throw new GameError('Eggs do not faint. The nurse pats it anyway.', 409);
     if (pen.stage === 'dead') throw new GameError('The Bug Center cannot help with that one. Lay it to rest.', 409);
+    // Ordinary treatment only affects Barn HP. A rebuild can replace the traveling partner.
+    if ((pen.sick || pen.taken) && this.onExpedition?.(playerId)) throw new GameError('Return from Shaft 13 first.', 409);
     // The specialist's rebuild bills half the owner's cash, so it runs only on the owner's explicit yes: the Bug Center's
     // consent screen sends confirmEvolve with the `quote` it showed. Anything else (the ordinary heal button, a stale
     // tab, a bare /barn/heal) is refused before a cent moves.
