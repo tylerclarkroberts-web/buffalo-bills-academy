@@ -15,6 +15,7 @@ const poses = {
   quiet:        { tilt:  3, drop: 8, card: -8, hand: 156 },
   warning:      { tilt: -4, drop: 5, card: 32, hand: 87 },
   sad:          { tilt:  9, drop: 22, card: 67, hand: 0 },
+  grieving:     { tilt: 14, drop: 37, card: 0, hand: 2 },
   disappointed: { tilt:  6, drop: 24, card: 89, hand: 35 },
   afraid:       { tilt: -8, drop: 9, card: 54, hand: 65 },
   proud:        { tilt: -3, drop: -9, card: 60, hand: 177 },
@@ -67,6 +68,34 @@ function Timecard() {
   </g>;
 }
 
+// Chipped blue enamel, still full. Keep the rim level as he raises it.
+function Saucer() {
+  return <g data-test="guide-saucer" className="fs-saucer">
+    <path fill="#321c19" d="M4 664L49 575L88 548L105 500L132 488L226 507L259 496L271 507L270 532L244 562L189 582L130 676Z" />
+    <path fill="#995337" d="M34 640L58 577L96 550L111 504L141 496L226 513L259 501L265 513L255 537L232 558L174 586L130 641Z" />
+    <path fill="#5d2c25" d="M95 538L127 510L257 519L236 549L195 558L129 555Z" />
+    <path fill="#ac5431" stroke="#3e201e" strokeWidth="7" d="M-5 667L6 602L60 562L145 628L138 681Z" />
+    <path fill="#dd844b" d="M6 608L60 566L141 629L56 584Z" />
+    <g strokeLinejoin="round">
+      <path fill="#573631" stroke="#231b1e" strokeWidth="7" d="M72 489L100 518Q190 567 283 519L308 489Z" />
+      <path fill="#bf9c70" d="M71 488Q179 536 307 487L286 512Q202 558 106 520Z" />
+      <path fill="#f6dcb0" d="M72 489L122 495L163 518L212 534Q150 537 104 516Z" />
+      <ellipse cx="190" cy="485" rx="119" ry="33" fill="#ffebc6" stroke="#242126" strokeWidth="6" />
+      <ellipse cx="190" cy="484" rx="113" ry="28" fill="#e2c69a" stroke="#2f5672" strokeWidth="6" />
+      <path fill="#735344" d="M99 484Q131 455 247 469L278 482L221 502H154Z" />
+      <ellipse cx="190" cy="487" rx="89" ry="18" fill="#548291" />
+      <path fill="#a2c9c6" d="M117 492L156 482L191 489L204 486L227 499L161 503Z" />
+      <path fill="#fff2cc" d="M115 483L156 475L173 477L139 481ZM184 497L211 493L222 494L205 498Z" />
+      <path fill="#412f27" d="M256 511L263 504L270 506L274 503L279 508L265 513L262 518Z" />
+    </g>
+    <path fill="#d78b61" stroke="#482421" strokeWidth="5" d="M78 556L79 516L101 501L138 508L152 522L144 537L126 540L106 535L95 559" />
+    <path fill="#f9bb88" d="M84 518L102 504L137 511L123 516L94 518Z" />
+    <path fill="#e5a583" d="M121 512L137 513L147 522L140 531L122 526Z" />
+    <path fill="#cb7b52" stroke="#61372a" strokeWidth="4" d="M166 558L194 541L226 533L235 540L230 553L192 570" />
+    <path fill="#f4b386" d="M197 543L226 536L232 542L219 545Z" />
+  </g>;
+}
+
 function PocketHand() {
   return <>
     <path fill="#371c19" d="M633 648H489L411 604L340 589L317 573L319 559L300 551L305 534L296 527L302 504L332 497L324 478L338 469L403 494L434 506L498 526L538 564L629 585Z" />
@@ -81,7 +110,7 @@ function PocketHand() {
   </>;
 }
 
-export default function ForemanPortrait({ mood }) {
+export default function ForemanPortrait({ mood, saucer }) {
   const pose = poses[mood] || poses.quiet;
   return <svg className="fs-portrait" data-test="foreman-portrait" viewBox="0 0 620 660" aria-hidden="true">
     <defs>
@@ -133,7 +162,7 @@ export default function ForemanPortrait({ mood }) {
       </g>
       <HardHat />
     </g>
-    <g className="fs-pose" transform={'translate(0 ' + pose.card + ')'}><Timecard /></g>
+    {saucer ? <Saucer /> : <g className="fs-pose" transform={'translate(0 ' + pose.card + ')'}><Timecard /></g>}
     <g className="fs-pose" transform={'translate(0 ' + pose.hand + ')'}><PocketHand /></g>
     <path fill="url(#fs-shade)" opacity=".48" d="M0 0H620V660H0Z" />
   </svg>;

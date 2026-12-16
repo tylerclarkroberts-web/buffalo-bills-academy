@@ -60,6 +60,14 @@ test('the Foreman never gives the crew’s testimony or the price at the lift', 
   assert.match(foremanAccount.at(-1).text, /strong bug.*trust.*level ten.*five full buckets/i);
 });
 
+test('the Foreman remembers the guide at the tracks and distinguishes the two ways of losing him', () => {
+  const reply = (opened, betrayed) => homecoming('Pip', opened, betrayed).map(l => l.text).join(' ');
+  assert.match(reply(true, false), /Where’s Pip.*saucer.*pit.*came back for you.*same for him.*door open/);
+  assert.match(reply(true, true), /Where’s Pip.*both got out.*saucer.*went back/);
+  assert.match(reply(false), /Pip.*saucer.*proud/);
+  assert.match(foremanTracks[0].text, /tracks.*put his saucer away/);
+});
+
 test('each pyramid line has its speaker’s own recording and no numbered fallback', () => {
   const clips = new Map();
   for (const count of [1, 2]) for (const spared of [true, false]) {
@@ -72,6 +80,8 @@ test('each pyramid line has its speaker’s own recording and no numbered fallba
     const question = lines.findIndex(l => l.cue === 'remember');
     assert.ok(question >= 0);
     assert.equal(lines[question + 1].cue, 'reveal');
+    const who = count === 1 ? 'your guide' : 'your guide and the others';
+    assert.equal(lines[question + 1].text, 'Give ' + who + ' to the fire. That is the price to be paid. And the door will open.');
     assert.match(lines.at(-1).text, /You can say no.*I saw him do it/);
     assert.equal(lines[question].voice, undefined);
     for (const { speaker, voice, text } of lines.filter(l => l.speaker)) {

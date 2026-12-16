@@ -84,11 +84,13 @@ try {
   await press('locker-save');
   await button('foreman-story').waitFor();
   const warning = await button('foreman-story').locator('#fs-line').innerText();
-  assert.match(warning, /tracks/i);
+  assert.match(warning, /tracks.*put his saucer away/i);
+  await button('guide-saucer').waitFor();
   assert.doesNotMatch(warning, /inspector|nursery|dozer|egg/i);
   assert.doesNotMatch(warning, spoiler);
   assert.equal(await button('story-accept').innerText(), 'Follow the tracks');
   assert.equal(await button('story-decline').innerText(), 'Go back');
+  if (OUT && !mobile) await page.waitForTimeout(2000);
   await shot('foreman');
   await press('story-accept');
   await button('shaft-walk').waitFor();

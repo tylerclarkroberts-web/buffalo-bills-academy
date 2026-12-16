@@ -31,7 +31,20 @@
 .foreman-story[data-mood=sad] .fs-portrait { filter: saturate(.7) sepia(.17) brightness(.9); }
 .foreman-story[data-mood=afraid] .fs-portrait { filter: saturate(.47) hue-rotate(-22deg) brightness(.86); }
 .foreman-story[data-mood=disappointed] .fs-portrait { filter: sepia(.15) saturate(.57) brightness(.8); }
+.foreman-story[data-mood=grieving] .fs-portrait { filter: saturate(.68) brightness(.88); }
+.fs-saucer { transform: translateY(82px); }
+.foreman-story[data-mood=grieving] .fs-saucer { transform: translateY(-5px); }
+.foreman-story[data-mood=disappointed] .fs-saucer { transform: translateY(28px); }
+@keyframes fs-lift-saucer {
+  from { transform: translateY(82px); }
+  to { transform: translateY(-5px); }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .fs-scene[data-still=false] .fs-saucer { transition: transform 1.2s ease; }
+  .foreman-story[data-mood=grieving] .fs-scene[data-still=false][data-farewell=false] .fs-saucer {
+    animation: fs-lift-saucer 1.5s .35s ease-in-out both;
+  }
+  .foreman-story[data-mood=grieving] .fs-scene[data-still=false] .fs-pose { transition-duration: 1.45s; }
   .fs-scene[data-still=false] .fs-pose { transition: transform .55s ease; }
   .fs-scene[data-still=false] .fs-portrait { transition: filter .5s ease; }
 }

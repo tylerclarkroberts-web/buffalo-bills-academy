@@ -66,7 +66,7 @@ function lighting(scene) {
   };
 }
 
-export function makePyramidWalk(chamberScene) {
+export function makePyramidWalk(chamberScene,press) {
   const scene=new T.Scene();
   scene.background=new T.Color(0x180e24);
   scene.fog=new T.FogExp2(0x362344,.022);
@@ -74,7 +74,7 @@ export function makePyramidWalk(chamberScene) {
   const fire=pyramidFire(scene,lights);
   const dust=motes(scene);
   const light=lighting(scene);
-  const {back:wall,leaves}=chamberBack(chamberScene);
+  const {back:wall,leaves,closeBehind}=chamberBack(chamberScene);
   const lantern=new T.PointLight(0xffce92,8,6);
   wall.add(lantern);
   const move=makePyramidRoute();
@@ -87,6 +87,7 @@ export function makePyramidWalk(chamberScene) {
     const t=still ? 0 : time;
     wall.visible=chamber;
     if (chamber) {
+      if (press && press.parent!==wall) closeBehind(gate,press);
       leaves[0].position.x=-1.51*r.gap;
       leaves[1].position.x=1.51*r.gap;
       lantern.position.set(x,y+.3,z);

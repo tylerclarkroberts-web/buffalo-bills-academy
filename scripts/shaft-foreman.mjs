@@ -40,21 +40,23 @@ export async function talk(page, { full = false, decline = false, touch = false,
 
 export async function home(page, { opened = false, betrayed = false, scout, touch = false, shot }) {
   const story = page.locator('[data-test=foreman-story]');
-  const moods = opened ? ['quiet','disappointed',betrayed ? 'disappointed' : 'afraid','afraid'] : ['quiet','proud','proud'];
+  const moods = betrayed ? ['quiet','disappointed','grieving','disappointed','afraid']
+    : opened ? ['quiet','grieving','disappointed','afraid','afraid'] : ['quiet','proud','proud'];
   const lines = [];
   for (const [i, mood] of moods.entries()) {
     assert.equal(await story.getAttribute('data-mood'), mood);
     lines.push(await story.locator('#fs-line').innerText());
     assert.equal(await story.locator('[data-test=story-decline]').count(), 0);
-    if (shot && (i === moods.length - 1 || (opened && i === 1))) {
-      await page.waitForTimeout(830);
+    if (mood === 'grieving') await story.locator('[data-test=guide-saucer]').waitFor();
+    if (shot && (i === moods.length - 1 || mood === 'grieving' || mood === 'disappointed')) {
+      await page.waitForTimeout(mood === 'grieving' ? 2000 : 830);
       await shot(mood);
     }
     const button = story.locator(i === moods.length - 1 ? '[data-test=story-accept]:enabled' : '[data-test=story-next]');
     if (touch) await button.tap(); else await button.press('Enter');
   }
   assert.ok(lines.join(' ').includes(scout));
-  assert.match(lines.join(' '), betrayed ? /both got out.*went back.*office/i : opened ? /saucer.*door open.*gone home/i : /saucer.*proud.*breakfast.*Lifetime Partner.*20%.*1 in 5/is);
+  assert.match(lines.join(' '), betrayed ? /both got out.*saucer.*went back.*office/i : opened ? /saucer.*came back for you.*same for him.*door open.*gone home/i : /saucer.*proud.*breakfast.*Lifetime Partner.*20%.*1 in 5/is);
   assert.doesNotMatch(lines.join(' '), hiddenUntilChamber);
   await story.waitFor({ state: 'detached' });
 }

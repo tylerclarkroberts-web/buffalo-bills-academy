@@ -49,8 +49,8 @@ export default function ForemanStory({ pages, note, sound, toggleSound, ctx, acc
   return createPortal(<dialog ref={dialog} className="foreman-story" data-test="foreman-story" data-mood={mood}
     aria-labelledby="fs-speaker" aria-describedby="fs-line" onKeyDown={key}
     onCancel={e => { e.preventDefault(); dismiss?.(); }}>
-    <div className="fs-scene" data-still={still}>
-      <ForemanPortrait mood={mood} />
+    <div className="fs-scene" data-still={still} data-farewell={farewell}>
+      <ForemanPortrait mood={mood} saucer={farewell || mood === 'grieving'} />
     </div>
     <div className="fs-bar">
       <button type="button" aria-pressed={sound} onClick={toggleSound}>♪ Sound {sound ? 'on' : 'off'}</button>

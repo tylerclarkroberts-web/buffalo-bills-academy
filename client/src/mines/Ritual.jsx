@@ -131,7 +131,8 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   // Leave a breath between the price and Osama. Declining stays available
   // even during the line, and nothing advances without a deliberate press.
   const [listened, setListened] = useState(null);
-  const pause = cue === 'reveal' ? 5700 : cue === 'remember' ? 1650 : voice === 'osamaNo' ? 3550 : 0;
+  const pause = cue === 'reveal' ? (count > 1 ? 9500 : 8600)
+    : cue === 'remember' ? 1650 : voice === 'osamaNo' ? 3550 : 0;
   useEffect(() => {
     if (!pause) return;
     const id = setTimeout(() => setListened(line), pause);

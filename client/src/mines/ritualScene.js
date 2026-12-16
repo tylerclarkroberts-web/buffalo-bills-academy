@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { makePyramidWalk } from './pyramidWalk.js';
+import { marks } from './pyramidRoute.js';
 import { loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
 import { makePressScene } from './pressScene.js';
@@ -118,11 +119,11 @@ function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced, savedMe) {
   return jolt;
 }
 
-// Eye positions in the ritual chamber, in the same coordinates as the cast.
+// Eye offsets from each actor’s mark, followed by the angle of the close-up.
 const miners = {
-  osama:[-2.02,1.94,-1.7,.36],
-  jafar:[0,1.89,-.98,-.78], heeshee:[1.93,1.99,-1.4,-.46],
-  follower:[0,2.67,-2.69,0],
+  osama:[.10,1.94,.28,.36],
+  jafar:[-.13,1.89,.25,-.62], heeshee:[-.19,1.99,.58,-.46],
+  follower:[0,2.67,0,0],
 };
 
 function cameraRig(camera) {
@@ -154,9 +155,12 @@ function cameraRig(camera) {
     } else if (cue === 'bound' && (e >= 2.37 || !t)) {
       shot(0,1.86,-2.41,0,.04,5.3,7.1,.056);
     } else if (phase === 'demand' && speaker) {
-      const [x,y,z,angle] = miners[speaker];
+      const [dx,y,dz,angle] = miners[speaker];
+      const [mx,mz] = marks[speaker];
+      const x = mx + dx, z = mz + dz;
       const close = smoothstep(e,0,3);
-      if (speaker === 'follower') shot(x,y-.14,z,0,-.04,2.78-.34*close,2.37,.09);
+      // Push past the workers as he names the price.
+      if (speaker === 'follower') shot(x,y-.09,z,0,-.04,2.13-.37*close,2.28-.38*close,.075);
       else shot(x,y-.14,z,angle+.023*drift,.04,2.1-.18*close,1.63,.09);
     } else if (!hero || phase === 'demand') {
       shot(0,1.8,-1.64,.061*drift,.064,5.63,6.28);
@@ -305,10 +309,11 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
       currentId = id;
     }
     if (walking) {
-      walk ??= makePyramidWalk(scene);
+      walk ??= makePyramidWalk(scene,hall.press);
       const route=walk.draw(camera,{phase,time:t,dt:frameDelta,still,input});
       if (phase!=='explore') {
-        scene.fog.density=.046-.023*smoothstep(route.z,10,20);
+        // Looking back, keep the fallen press in view through the doorway.
+        scene.fog.density=.046-.023*max(smoothstep(route.z,10,20),smoothstep(-cos(route.yaw),.8,1));
         hand.mesh.visible=boot.visible=false;
         stage.tick(t,{phase,reduced:still,elapsed:e,gaze:camera.position});
         lights.tick(t,0,-10);

@@ -8,10 +8,13 @@ export const stairs = { start: 8, end: -1, rise: 5.4, count: 30 };
 export const pressDoor = -21.65;
 export const furnaceDoor = 11.36;
 export const corridorStart = furnaceDoor + 21.4;
-export const crew = [
-  ['osama', -2.12, -1.98], ['jafar', 0, -1.23],
-  ['heeshee', 2.12, -1.98], ['follower', 0, -2.69],
-];
+// Share the floor marks with the actors and their dialogue cameras.
+// The Follower alone stands on the centre line of the stairs.
+export const marks = {
+  osama: [-2.12,-1.98], jafar: [1.31,-1.64],
+  heeshee: [2.59,-1.89], follower: [0,-2.69],
+};
+export const crew = Object.entries(marks).map(([id,[x,z]]) => [id,x,z]);
 
 function elevation(x, z) {
   if (abs(x) > 3 && z > 5) return 0;
@@ -66,7 +69,7 @@ function chamberGoal(x, z) {
   // Aim along the rim rather than across the open furnace.
   const angle = atan2(abs(x),z-3.6);
   if (abs(x) > 5.44 && angle < 1.88) return [s*4.83,max(z-1.49,2.62)];
-  if (angle > 2.25) return [2.12*s,-1.98];
+  if (angle > 2.25) return s < 0 ? marks.osama : marks.heeshee;
   const next = min(2.72,angle+.69);
   const radius = angle > 1.69 ? 4.34 : 5.19;
   return [s*radius*sin(next),3.6+radius*cos(next)];

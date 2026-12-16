@@ -68,7 +68,7 @@ export function foremanStoryAudio(shared, levels) {
   visibility();
   return {
     speak(mood,voice) {
-      track.music(mood === 'proud' ? 'exhale' : ['disappointed','afraid'].includes(mood) ? 'falling' : 'fifth');
+      track.music(mood === 'proud' ? 'exhale' : ['grieving','disappointed','afraid'].includes(mood) ? 'falling' : 'fifth');
       track.speech(voice);
     },
     dispose() {

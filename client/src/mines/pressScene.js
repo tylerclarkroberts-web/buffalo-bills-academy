@@ -159,7 +159,7 @@ export function makePressScene({root,joints:{Press,Door}},minerModels) {
     fire(t,camera,lift);
   }
   return {
-    scene,camera,draw,
+    scene,camera,draw,press:Press,
     dispose() {
       miner.dispose();
       key.shadow.dispose();

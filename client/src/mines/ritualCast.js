@@ -2,6 +2,7 @@ import * as T from 'three';
 import { buildVisitor } from './visitorMesh.js';
 import { buildHeeshee, poseHeeshee } from './heesheeMesh.js';
 import { batchJoints } from './batchJoints.js';
+import { marks } from './pyramidRoute.js';
 
 const { sin, cos, PI } = Math;
 const { smoothstep } = T.MathUtils;
@@ -44,7 +45,7 @@ export function wardBeast(root) {
   const fills = [];
   beast.group.traverse(node => { if (node.isLight) fills.push(node); });
   for (const l of fills) l.removeFromParent();
-  beast.group.position.set(2.12, .08, -1.98);
+  beast.group.position.y = .08;
   beast.group.scale.setScalar(1.04);
   beast.group.visible = true;
   root.add(beast.group);
@@ -66,13 +67,15 @@ export function ritualCast(root, joints) {
   const actors = ['Osama','Jafar','Heeshee'].map((name, i) => {
     const other = i === 2;
     const body = other ? beast.group : joints[name];
+    const id = name.toLowerCase();
+    const [x,z] = marks[id];
     const side = i - 1;
     const start = new T.Vector3(), end = new T.Vector3();
     const anchor = new T.Vector3(0, 1.353, .354);
     if (other) anchor.set(0, .575, .362);
     return {
-      id: name.toLowerCase(), body, head: joints[name+'Head'], arm: joints[name+'Arm'],
-      base: body.position.clone(), turn: -side * (Math.abs(body.position.x) > 2 ? .36 : .17),
+      id, body, head: joints[name+'Head'], arm: joints[name+'Arm'],
+      base: new T.Vector3(x, body.position.y, z), turn: side ? -side*.36 : -.26,
       source: visitor.hands[side < 0 ? 0 : 1], anchor, target: other ? beast.torso : body,
       side, start, end, talk: 0, look: 0,
     };
@@ -136,7 +139,7 @@ export function ritualCast(root, joints) {
         // Match the oblique dialogue shots. The threads pull Jafar
         // straight again when the Follower takes his weight.
         a.look = 0;
-        if (a.id === speaker && i === 1) a.look = -.76*(1-jerk);
+        if (a.id === speaker && i === 1) a.look = -.36*(1-jerk);
         if (a.id === speaker && i === 2) a.look = -.17;
       }
       body.visible = !closeUp;
@@ -153,7 +156,7 @@ export function ritualCast(root, joints) {
         arm.rotation.z = side * (-.08 + .261*jerk - .066*a.talk*pulse);
       }
       body.rotation.set(-.089*jerk, a.turn + .66*a.look + .16*side*shift, side*.084*jerk);
-      body.position.set(base.x+(side ? side*.525 : 1.38)*shift,base.y+raise,base.z+.113*a.talk);
+      body.position.set(base.x+(side ? side*.525 : .21)*shift,base.y+raise,base.z+.113*a.talk);
       if (Follower.visible) {
         a.source.localToWorld(a.start.set(0,-.211,.035));
         a.target.localToWorld(a.end.copy(a.anchor));

@@ -51,25 +51,28 @@ export function lastWarning(spared) {
 }
 
 export const foremanTracks = [
-  { voice: 'officeTracks', mood: 'afraid', text: 'The tracks’ll take you there.' },
+  { voice: 'officeTracks', mood: 'grieving', text: 'The tracks’ll take you there… I still can’t bring myself to put his saucer away.' },
 ];
 
 // Only fixed lines have recordings. Player-chosen names stay in captions.
 export function homecoming(name, opened, betrayed = false) {
+  const missing = { mood: 'quiet', text: 'Where’s ' + name + '?' };
   if (opened && betrayed) return [
-    { mood: 'quiet', text: 'Where’s ' + name + '?' },
+    missing,
     { voice: 'betrayed1', mood: 'disappointed', text: 'You both got out. You were standing right here.' },
+    { voice: 'officeTogether', mood: 'grieving', text: 'He drank out of that little saucer. I can still see him.' },
     { voice: 'betrayed2', mood: 'disappointed', text: 'And you went back?' },
     { voice: 'betrayed4', mood: 'afraid', text: 'Get the fuck out of my office.' },
   ];
   if (opened) return [
-    { mood: 'quiet', text: 'Where’s ' + name + '?' },
-    { mood: 'disappointed', text: 'I put a saucer of water out for ' + name + '.' },
+    missing,
+    { voice: 'officeSaucer', mood: 'grieving', text: 'I put a saucer of water out for him. Poor little guy… He must’ve been so scared.' },
+    { voice: 'officePitReturn', mood: 'disappointed', text: 'When you fell in that pit, he came back for you. I thought you’d do the same for him.' },
     { voice: 'officePlea', mood: 'afraid', text: 'Leave the door open… Would you… Please.' },
     { voice: 'afraid4', mood: 'afraid', text: 'The lift’s yours. From now on, wait till I’ve gone home to use it.' },
   ];
   return [
-    { mood: 'quiet', text: 'Well, hello there, ' + name + '. There’s a saucer of water for you under my desk.' },
+    { mood: 'quiet', text: 'Well, hello there, ' + name + '. Here you go. Your very own saucer of water.' },
     { voice: 'proud3', mood: 'proud', text: 'You brought each other home. I’m proud of you, kid. Both of you.' },
     { voice: 'proud4', mood: 'proud', partner: name, text: 'Come on. I’m taking you two to breakfast.' },
   ];
@@ -114,8 +117,8 @@ export function testimony(count, spared = false) {
     ] : []),
     { cue: 'remember' },
     count > 1
-      ? { speaker: 'follower', voice: 'followerMany', cue: 'reveal', text: 'Give them to the fire. The door will open.' }
-      : { speaker: 'follower', voice: 'followerGuide', cue: 'reveal', text: 'Give your guide to the fire. The door will open.' },
+      ? { speaker: 'follower', voice: 'followerMany', cue: 'reveal', text: 'Give your guide and the others to the fire. That is the price to be paid. And the door will open.' }
+      : { speaker: 'follower', voice: 'followerGuide', cue: 'reveal', text: 'Give your guide to the fire. That is the price to be paid. And the door will open.' },
     { speaker: 'osama', voice: 'osamaNo', text: 'You can say no… I saw him do it.' },
   ];
 }

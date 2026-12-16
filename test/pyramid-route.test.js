@@ -91,9 +91,11 @@ test('the player cannot cut across the furnace and can approach every speaker fr
     assert.equal(look(-.28),s>0?'heeshee':'osama');
     assert.equal(look(Math.PI),null);
     go(1.9,.09);
-    assert.equal(look(-.97),'jafar');
-    go(.97,-1.6);
-    assert.equal(look(-.72),'follower');
+    const aisle = go(0,-1);
+    assert.ok(Math.abs(aisle.x)<.02 && Math.abs(aisle.z+1)<.02, 'the centre aisle stays clear');
+    assert.equal(look(0),'follower');
+    assert.equal(face(move,'chamber',1.11).near,'jafar', 'Jafar is on the right of the staircase');
+    assert.equal(face(move,'chamber',-1.14).near,'osama');
     assert.equal(move('explore').zone,'cavern');
   }
 });

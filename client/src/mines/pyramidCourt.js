@@ -423,7 +423,7 @@ function flagstones(f, lit, rand) {
       lit.box(1.77*side,3.268,z,.309,.037,2.375,0xffdfaa);
     }
   }
-  for(let j=0;j<18;j++) {
+  for(let j=0;j<22;j++) {
     for(let i=-2;i<=2;i++) {
       const z=11.95+j*1.28;
       f.box(i*1.021,.021,z,1.009,.03,1.258,rock[Math.floor(rand()*rock.length)]);
@@ -453,23 +453,21 @@ export function chamberBack(scene) {
   // The corridor extends behind the chamber. A real opening between the
   // two jambs lets the player turn around and look back down its length.
   f.box(0,6.227,11.54,10.2,4.11,.41,soot);
-  const end=corridorStart+1.26, mid=(end+furnaceDoor)/2, length=end-furnaceDoor;
+  const end=corridorStart+6.6, mid=(end+furnaceDoor)/2, length=end-furnaceDoor;
   f.box(0,1.91,end,6.1,4.46,.44,iron);
   f.box(0,4.236,mid,5.62,.44,length,soot);
   f.box(0,-.092,mid,5.62,.25,length+3.19,slate);
   for(const s of [-1,1]) {
     f.box(s*3.193,2.02,11.54,3.42,4.35,.41,soot);
     f.box(s*2.705,2,mid,.291,4.46,length,black);
-    for(let i=0;i<7;i++) {
+    for(let i=0;i<8;i++) {
       const z=furnaceDoor+.74+3.42*i;
       f.box(s*2.46,2,z,.398,4.19,.346,bronze);
-      if(i<6) {
-        for(let j=0;j<5;j++) f.box(s*2.59,.37+j*.78,z+1.71,.273,.768,3.31,j%2 ? soot : 0x382739);
-        f.box(s*2.414,.4,z+1.71,.149,.163,3.33,iron);
-        for(const h of [.55,3.44]) f.box(s*2.386,h,z+1.71,.132,.049,3.33,brass);
-        f.box(s*2.483,1.93,z+1.71,.087,1.84,.716,bronze);
-        f.box(s*2.461,1.93,z+1.71,.117,1.71,.62,iron);
-      }
+      for(let j=0;j<5;j++) f.box(s*2.59,.37+j*.78,z+1.71,.273,.768,3.31,j%2 ? soot : 0x382739);
+      f.box(s*2.414,.4,z+1.71,.149,.163,3.33,iron);
+      for(const h of [.55,3.44]) f.box(s*2.386,h,z+1.71,.132,.049,3.33,brass);
+      f.box(s*2.483,1.93,z+1.71,.087,1.84,.716,bronze);
+      f.box(s*2.461,1.93,z+1.71,.117,1.71,.62,iron);
       for(const h of [.32,.62,3.52,3.81]) f.box(s*2.41,h,z,.522,.098,.501,brass);
       f.box(s*2.39,1.96,z,.357,2.59,.185,jade);
       f.box(1.29*s,3.786,z,2.59,.241,.324,iron);
@@ -479,6 +477,27 @@ export function chamberBack(scene) {
     f.box(1.287*s,.047,mid,.043,.019,length,brass);
   }
   flagstones(f,lit,rand);
+  // The entrance has dropped shut again. Frame its jade and brass slats
+  // behind the die and leave a hot seam around the struck pressure plate.
+  const stamp = end-2.18;
+  post(f,0,3.553,stamp,.322,.413,brass);
+  post(f,0,3.639,stamp,.376,.262,iron);
+  post(f,0,3.904,stamp,.481,.122,bronze);
+  f.box(0,.043,stamp,1.78,.049,1.78,bronze);
+  f.box(0,.069,stamp,1.68,.021,1.68,soot);
+  for (const s of [-1,1]) {
+    lit.box(s*.85,.081,stamp,.046,.023,1.74,0xff6828);
+    lit.box(0,.081,stamp+s*.85,1.74,.023,.046,0xff6828);
+    f.box(s*2.19,2,end-.58,.538,4.02,.743,jade);
+    for (const y of [.24,.58,3.37,3.79]) f.box(s*2.19,y,end-.58,.635,.16,.85,brass);
+    lit.box(s*1.948,2.01,end-.976,.071,3.86,.065,mint);
+    for (let i=0;i<5;i++) lit.box(s*2.199,.934+.526*i,end-.956,.142,.142,.063,gold,PI/4);
+  }
+  f.box(0,3.873,end-.85,4.89,.295,.411,bronze);
+  lit.box(0,3.732,end-1.073,3.961,.061,.08,gold);
+  const lamp = new T.PointLight(0xffad68,14,6);
+  lamp.position.set(1.14,2.16,stamp-1.78);
+  back.add(lamp);
   for(const s of [-1,1]) {
     for(const h of [.173,.477,4.052,4.633]) f.box(1.931*s,h,11.189,.889,.249,.889,brass);
     post(f,1.93*s,.19,11.22,.368,4.471,bronze);
@@ -515,5 +534,14 @@ export function chamberBack(scene) {
   bake(back,lit,true);
   back.visible=false;
   scene.add(back);
-  return {back,leaves};
+  // Once across, reuse the actual entrance and the Blender ram, including
+  // its suspension. The gate was baked at the top of the outer stairs.
+  function closeBehind(gate,press) {
+    gate.rotation.y=PI;
+    gate.position.set(0,-stairs.rise,end-1.59);
+    press.rotation.y=PI;
+    press.position.set(0,.08,stamp);
+    back.add(gate,press);
+  }
+  return {back,leaves,closeBehind};
 }
