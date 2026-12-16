@@ -84,7 +84,7 @@ try {
   await press('locker-save');
   await button('fm-done').waitFor();
   const warning = await page.locator('.fm-line').innerText();
-  assert.match(warning, /timecard/i);
+  assert.match(warning, /tracks.*nursery.*Inspector/i);
   assert.doesNotMatch(warning, spoiler);
   await shot('foreman');
   await press('fm-done');
@@ -100,7 +100,7 @@ try {
   await page.waitForTimeout(2600);
   await shot('chamber');
   await page.locator('.sh13-story strong').getByText('THE NURSERY').waitFor();
-  assert.match(await page.locator('.sh13-story span').textContent(), /Not one hatched/);
+  assert.match(await page.locator('.sh13-story span').textContent(), /[Dd]ozer tracks|crushed eggs/);
   if (OUT) {
     await page.waitForTimeout(670);
     await shot('nursery');

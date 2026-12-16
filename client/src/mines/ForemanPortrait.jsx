@@ -51,7 +51,7 @@ function Timecard() {
     <path fill="url(#fs-paper)" d="M67 556V410L80 390H201L215 408V590L202 593L195 590L179 596H67Z" />
     <path fill="#7f3326" d="M77 410H206V445H77Z" />
     <g textAnchor="middle" fontFamily="monospace" fontWeight="bold">
-      <text x="142" y="436" fontSize="27" fill="#f9d99b">JUL ’94</text>
+      <text x="142" y="436" fontSize="27" fill="#f9d99b">AUG ’94</text>
       <text x="103" y="463" fontSize="14" fill="#704334">IN</text>
       <text x="172" y="463" fontSize="14" fill="#704334">OUT</text>
     </g>

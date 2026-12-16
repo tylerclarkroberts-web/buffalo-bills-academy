@@ -89,13 +89,13 @@ export function ruinedNursery(group, { piece, bar, block, lit, board, texture })
       rear ? back : front);
   }
 
-  // Banks of failed clutches, stepping away into the dark on either
-  // side. Everything lives outside the cart's axle and the gangway.
+  // The outer shelves mark the original height of the racks. The blade
+  // took both inside rows on the left all the way down to the deck.
   for (const s of [-1, 1]) {
     for (let bay = 0; bay < 3; bay++) {
       const d = 96.3 + bay * 4.55;
       block(0x454751, d, s * 3.7, -.18, 3.4, .42, 4.53);
-      for (let tier = 0; tier < 3; tier++) {
+      for (let tier = s < 0 ? 2 : 0; tier < 3; tier++) {
         const x = s * (2.52 + tier * 1.11);
         const y = 1.24 + tier * .36;
         for (const end of [-1, 1]) {
@@ -107,7 +107,7 @@ export function ruinedNursery(group, { piece, bar, block, lit, board, texture })
         bar(0x39241b, d, x, y, .93, .046, 4.39);
         for (let slot = 0; slot < 6; slot++) {
           const at = d - 1.83 + slot * .726 + random() * .08;
-          const near = !tier && (s < 0 || d > 100);
+          const near = !tier && d > 100;
           clutch(at, x + random() * .17 - .085, y + .03, .3, s, random() < .19, tier > 0);
           if (near) {
             for (let i = 0; i < 4; i++) {
@@ -127,22 +127,51 @@ export function ruinedNursery(group, { piece, bar, block, lit, board, texture })
     }
   }
 
-  // Somebody carried one nest as far as the clock.
-  bar(iron, 111.6, 1.62, .65, .64, .12, .69);
-  bar(oxide, 111.6, 1.62, .34, .4, .56, .46);
-  clutch(111.59, 1.57, .72, .23, 1, false);
-
-  // Cut copper feed with a dry black bore and a closed red handwheel.
-  const pipe = new T.CylinderGeometry(1, 1, 1, 10).rotateX(Math.PI / 2);
-  const tube = (color, d, length, r) => piece(metal, color, d, -3.14, 2.21, r, r, length, 0, 0, 0, pipe);
-  tube(oxide, 97, 5.9, .126);
-  tube(oxide, 104.2, 6.78, .126);
-  for (const d of [95, 97.4, 99.88, 100.85, 103.4, 106.6]) tube(brass, d, .11, .185);
-  tube(0x11121a, 100.788, .018, .108);
-  piece(metal, 0xb32318, 99.3, -2.98, 2.21, .32, .14, .32, Math.PI / 2, 0, 0, twine);
-  for (let turn = 0; turn < 3; turn++) bar(0xc82f22, 99.3, -2.97, 2.21, .073, .57, .049, 0, turn * Math.PI / 3);
-  bar(brass, 99.3, -3.075, 2.21, .4, .084, .084);
-  for (const d of [95, 97.4, 102.4, 106.6]) bar(iron, d, -3.14, 1.66, .105, 1.23, .122);
+  function crush(d, x, y, size) {
+    piece(eggshell, 0xffedcd, d, x, y + size * .19, size, size * .24, size * .87,
+      .08, .17, random() * 6, half);
+    for (let i = 0; i < 7; i++) {
+      const a = i * .9, r = size * (.48 + random() * .96);
+      bar(i % 3 ? 0xffefc9 : 0xc9ab75, d + Math.cos(a) * r, x + Math.sin(a) * r,
+        y + .043, size * (.23 + random() * .44), .024, size * .31,
+        (random() - .5) * .61, .22, a);
+    }
+  }
+  // Broad parallel impressions, crossing snapped supports and broken clutches.
+  // Two raised lips of clay catch the light around each dark steel tooth mark.
+  block(0xc59865, 102.88, -3.2, .066, 2.46, .067, 17.68);
+  for (const x of [-2.55, -3.84]) {
+    bar(0x6a4935, 102.88, x, .1, .7, .024, 17.68);
+    for (let n = 0; n < 48; n++) {
+      const d = 94.18 + n * .369;
+      bar(0x332720, d, x, .11, .61, .012, .18);
+      bar(0xc99455, d - .11, x, .12, .71, .042, .068);
+      for (const side of [-1, 1]) {
+        block(0xb38351, d, x + side * .355, .127, .096, .052 + random() * .072, .28, side * .32);
+      }
+    }
+  }
+  for (let i = 0; i < 15; i++) {
+    const d = 94.5 + i * 1.11;
+    const side = i % 2 ? -1 : 1;
+    crush(d, -3.2 + side * random() * .13, .12, .25 + .13 * random());
+    crush(d + .38, -3.2 + side * (.74 + random() * .4), .144, .26);
+    if (i % 3 === 0) {
+      // Failed struts folded into the heaped dirt.
+      bar(oxide, d + .4, -3.12, .16, .134, .09, 1.29, 0, .14, .49 * side);
+      bar(brass, d - .2, -3.4, .39, .16, .098, .73, 0, -.52, .25 * side);
+      clutch(d - .21, -4.36, .13, .31, -1, true);
+    }
+  }
+  for (const d of [94.4, 111.55]) {
+    bar(iron, d, -3.25, -.23, 2.56, .39, .27);
+    bar(iron, d, -4.34, -.74, .22, 1.48, .24);
+  }
+  // A twisted bit of the nursery caught in the foot of the punch clock.
+  bar(iron, 111.58, 1.78, .47, .65, .12, .71, -.13);
+  bar(oxide, 111.61, 1.82, .27, .41, .39, .53);
+  crush(111.51, 1.69, .544, .313);
+  clutch(111.65, 2.03, .45, .217, 1, true);
 
   const plate = texture(512, 176, (ctx, w, h) => {
     ctx.fillStyle = '#233339'; ctx.fillRect(0, 0, w, h);
@@ -150,7 +179,7 @@ export function ruinedNursery(group, { piece, bar, block, lit, board, texture })
     ctx.fillStyle = '#f4e6bf'; ctx.textAlign = 'center'; ctx.font = 'bold 65px monospace';
     ctx.fillText('BUG NURSERY', w / 2, 74, 466);
     ctx.fillStyle = '#ff9761'; ctx.font = 'bold 38px monospace';
-    ctx.fillText('HEAT LINE DRAINED', w / 2, 123, 476);
+    ctx.fillText('QUIET, PLEASE', w / 2, 123, 476);
     ctx.fillStyle = '#e7bf71'; ctx.font = 'bold 25px monospace';
     ctx.fillText('JUL 1994   /   SHAFT 13', w / 2, 157);
     for (let i = 0; i < 3400; i++) {
@@ -158,8 +187,8 @@ export function ruinedNursery(group, { piece, bar, block, lit, board, texture })
       ctx.fillRect(random() * w, random() * h, 1 + random() * 4, 1 + random() * 8);
     }
   });
-  board(plate, 101.1, -3.24, 2.86, 2.5, .86, 1.12, group);
-  for (const d of [100.38, 101.83]) bar(iron, d, -3.37 + (d - 101.1) * .48, 2.51, .081, 1.5, .09);
-  bar(iron, 101.1, -3.24, 3.39, 2.66, .11, .49, 0, 0, 1.12);
-  lit(0xffcd82, 101.1, -3.12, 3.323, 2.41, .04, .15, 0, 0, 1.12);
+  board(plate, 101.45, -3.87, 1.46, 2.91, 1, 1.04, group);
+  for (const end of [-1, 1]) bar(iron, 101.45 + end, -3.93 + end * .58, .71, .085, 1.44, .091);
+  bar(iron, 101.45, -3.87, 2.07, 3.14, .14, .48, 0, 0, 1.04);
+  lit(0xffcd82, 101.45, -3.77, 1.994, 2.83, .044, .15, 0, 0, 1.04);
 }

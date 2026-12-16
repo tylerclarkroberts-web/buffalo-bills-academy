@@ -37,29 +37,41 @@ export const foremanWarning = [
 ];
 
 export const foremanAccount = [
+  { voice: 'office10', mood: 'stern', text: 'You’ve been staring at that door all week. Whatever you’re thinking, the answer’s no.', reply: 'I want to go down there.' },
   { voice: 'office0', mood: 'stern', text: 'Thirteen? Shut the door a minute. The boys still think it was a wiring problem.' },
-  { voice: 'intake1', mood: 'quiet', text: 'July of ’94. First Acid came trickling through a crack under the pyramid. We filled one can. Worth a month’s pay.' },
+  { voice: 'office11', mood: 'quiet', text: 'July of ’94. We broke through the front of a pyramid under Seven. Inside, my meter pegged so hard the needle bent.' },
+  { voice: 'office12', mood: 'quiet', text: 'We followed that reading. Cut Shaft Thirteen straight into the cavern under it.' },
+  { voice: 'intake1', mood: 'quiet', text: 'First Acid came trickling through a crack in the rock. We filled one can. Worth a month’s pay.' },
   { voice: 'intake2', mood: 'quiet', text: 'That acid came from someplace else, kid. I put my eye to that crack and saw blue sky. Then it closed.' },
-  { voice: 'intake3', mood: 'sad', text: 'We built a machine down there to open it again. Keep the acid coming. To get it started, I had the boys drain the nursery’s heat line.' },
-  { voice: 'intake4', mood: 'sad', text: 'By morning, thousands of bug eggs had gone cold. I held one up to my lamp. Usually you can see ’em moving.' },
+  { voice: 'intake3', mood: 'quiet', text: 'We built a machine to hold it open. Keep the acid coming. Right where the footings had to go, we found a nursery.' },
+  { voice: 'intake4', mood: 'sad', text: 'Thousands of bug eggs. I asked for one afternoon to move ’em. Heeshee Mazode was Foreman back then. He gave the order to bulldoze.' },
+  { voice: 'office13', mood: 'sad', text: 'Jafar and Osama Kash saw those eggs. Climbed on the dozers anyway. You could hear ’em popping over the engines.' },
+  { voice: 'office14', mood: 'quiet', text: 'August third, the Inspector went through to see what we’d done. I was supposed to mind the switch till he got back.' },
   { voice: 'office3', mood: 'warning', text: 'Then the Follower stepped out of the rock. He looked right at me and said, “What you’ve done here is an abomination.”' },
-  { voice: 'office4', mood: 'stern', text: 'He cursed my three miners to roam these tunnels forever. Osama Kash, Jafar and Heeshee Mazode. Only two still look like men.' },
-  { voice: 'office5', mood: 'quiet', text: 'I gave the order. The Follower told me I could reopen Thirteen if I proved I could be trusted with that power. I refused.' },
+  { voice: 'office4', mood: 'stern', text: 'He cursed those three to work these tunnels forever. Jafar and Osama Kash still look like men. You’ve seen what’s left of Heeshee.' },
+  { voice: 'office5', mood: 'quiet', text: 'He sealed the way in. The Inspector was still on the other side. He told me what it’d cost to open that door again. I couldn’t do it.' },
   { voice: 'office6', mood: 'sad', text: 'My bug rode home in this pocket. Lived another eleven years. I still cup my hand over it when I bend down.' },
-  { voice: 'office7', mood: 'sad', text: 'I laid the last brick myself. Thirty-two years, and every now and then I hear those boys on the other side.' },
-  { voice: 'office8', mood: 'warning', text: 'The riches down there could buy this whole county. The power’s what scares me. To make it to Thirteen, you’ll need a good strong bug that’s bonded to you.' },
-  { voice: 'office9', mood: 'quiet', text: 'Pick a level ten bug or better. Go back to Shaft Seven. Clock in together, bring home three paid shifts, then come see me.' },
+  { voice: 'office7', mood: 'sad', text: 'Thirty-two years. That much acid would buy the whole county. Some mornings I still get down here early to check the lift.', reply: 'Let me try.' },
+  { voice: 'office8', mood: 'warning', text: 'Damn it, kid. All right. You won’t make it to Thirteen without a good strong bug that’s bonded to you.' },
+  { voice: 'office9', mood: 'quiet', text: 'Pick a level ten bug or better. Go back to Shaft Seven. Clock in together, bring home five paid shifts, then come see me.' },
 ];
 
-export function lastWarning(name, partner) {
+export function lastWarning(name, partner, spared = false) {
   return [
-    { mood: 'quiet', text: 'Three shifts. I heard about the pit. ' + name + ' had a clear run to the lift and came back for you.' },
+    { mood: 'quiet', text: spared ? 'You and ' + name + ' got out together. Why in God’s name would you want to go back?' : 'Five shifts. I heard about the pit. ' + name + ' had a clear run to the lift and came back for you.' },
     { mood: 'sad', text: 'I can take you down in the lift. Getting inside is another matter. I made it all the way to that door once.' },
     { mood: 'warning', text: (partner ? 'I’ll put ' + partner + ' back on the roster. ' : '') + name + ' rides down with you. You sure you want me to pull that lever?' },
   ];
 }
 
-export function homecoming(name, opened) {
+export function homecoming(name, opened, betrayed = false) {
+  if (opened && betrayed) return [
+    { mood: 'quiet', text: 'Where’s ' + name + '?' },
+    { mood: 'disappointed', text: 'You both got out. You were standing right here.' },
+    { mood: 'disappointed', text: 'And you went back?' },
+    { mood: 'afraid', text: 'I let you down there twice.' },
+    { mood: 'afraid', text: 'Get the fuck out of my office.' },
+  ];
   if (opened) return [
     { mood: 'quiet', text: 'I heard the lift. Where’s ' + name + '?' },
     { mood: 'disappointed', text: 'I put a saucer of water down here. Figured after that heat, first thing ' + name + ' would want was a drink.' },
@@ -72,11 +84,11 @@ export function homecoming(name, opened) {
     { mood: 'proud', text: 'Well, hello there, ' + name + '. There’s a saucer of water for you under my desk.' },
     { mood: 'proud', text: 'For thirty-two years I’ve wondered if anyone else would make the same choice I did.' },
     { mood: 'proud', text: 'You brought each other home. I’m proud of you, kid. Both of you.' },
-    { mood: 'proud', text: 'Come on. I’m taking you two to breakfast.' },
+    { mood: 'proud', partner: name, text: 'Come on. I’m taking you two to breakfast.' },
   ];
 }
 
-const storyKey = id => 'acidMine.thirteen.1994.' + id;
+const storyKey = id => 'acidMine.thirteen.1994.nursery.' + id;
 const heard = new Set();
 export function heardAccount(id) {
   if (heard.has(id)) return true;
@@ -91,18 +103,18 @@ export const voices = {
   osama: 'Osama Kash', jafar: 'Jafar', heeshee: 'Heeshee Mazode', follower: 'The Follower',
 };
 
-export function testimony(scout, count) {
+export function testimony(scout, count, spared = false) {
   return [
-    ['osama', 'We were the last crew down here in July of ’94. We’ve been trying to get out ever since.'],
+    ['osama', 'I used to get Sundays off. Haven’t had one since August of ’94.'],
     ['heeshee', 'I know that little one. Took the pick right out of my hands.'],
     ['jafar', 'He makes us chase you. Watch what happens when he pulls those strings.', 'bound'],
     ['heeshee', 'I tried to stop. I can’t.'],
-    ['follower', 'They drained the nursery for a few tanks of acid. Your Foreman gave the order.'],
-    ['follower', 'The source of First Acid lies behind this seal. I need to know what you’re willing to give up to reach it. I asked your Foreman the same question.'],
+    ['follower', 'An afternoon. That was all it would have taken to move my children. Heeshee would not spare them an afternoon.'],
+    ['follower', 'These three spent thousands of lives and gave up nothing. I sealed the way to the source. Your Foreman asked me to open it.'],
     ['jafar', 'I watched him button his shirt pocket over that little bug. Then he walked away.'],
-    ['follower', 'When the floor gave way, ' + scout + ' turned back for you. You felt two taps against your helmet.', 'remember'],
-    ['follower', 'Your Foreman was willing to spend a thousand lives for acid. I asked for one he loved.', 'question'],
-    ['follower', 'To break the seal, sacrifice ' + scout + ' in the fire.' + (count > 1 ? ' The rite takes ' + count + ' bugs in all, including ' + scout + '.' : '') + ' The dead do not return.', 'reveal'],
+    ['follower', spared ? 'Do you know why ' + scout + ' followed you back in here? Because last time, you took ' + scout + ' home.' : 'Two taps on your helmet. That was ' + scout + ', coming back for you. You still carry that little blue stone.', 'remember'],
+    ['follower', 'No one passes this door again without knowing the name of what it costs them.', 'question'],
+    ['follower', 'To break the seal, sacrifice ' + scout + ' in the fire.' + (count > 1 ? ' The rite takes ' + count + ' bugs in all, including ' + scout + '.' : '') + ' I will open the door. I will not forgive you. The dead do not return.', 'reveal'],
     ['osama', 'You can say no. I saw him do it.'],
   ];
 }

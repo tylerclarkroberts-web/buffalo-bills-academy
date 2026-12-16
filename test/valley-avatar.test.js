@@ -164,7 +164,7 @@ test('body changes leave the face round and the lamp attached on both rigs', asy
   }
 });
 
-test('the landing, replay and double share the field portrait through late model loads and skips', async () => {
+test('the landing and replay share the field portrait through late model loads and skips', async () => {
   const miner = await minerModel();
   assert.ok(miner);
   const me = { id: 'miner', partner: fighter, colors, face: { gen: hashSeed('Crew10') },
@@ -199,15 +199,19 @@ test('the landing, replay and double share the field portrait through late model
     clip.dispose();
     assert.equal(disposals, 0, 'a skip cannot dispose the field texture');
   }
-  const double = echoes(scene);
-  double({ time: 2, slip: { kind: 'double', x: 1, z: 1, yaw: 0, at: 0, until: 8 } }, me, 2, false, false, portrait);
-  assert.equal(scene.children[0].material.map, portrait.map);
-  const updated = minerPortrait({ ...me, outfit: { height: 85, weight: 80 } });
-  updated.map = new Texture();
-  double({ time: 3, slip: { kind: 'double', x: 1, z: 1, yaw: 0, at: 0, until: 8 } }, me, 3, false, false, updated);
-  assert.equal(scene.children.length, 1, 'a change at the tent replaces the old double');
-  assert.equal(scene.children[0].material.map, updated.map);
-  assert.equal(disposals, 0, 'the double never owns the field portrait');
+  const sighting = echoes(scene);
+  const frame = { time: 2, slip: { kind: 'glowbugs', x: 1, z: 1, yaw: 0, at: 0, until: 8 } };
+  sighting(frame, false, false);
+  const [swarm] = scene.children;
+  assert.ok(swarm.isPoints);
+  assert.equal(swarm.material.map, null, 'a field sighting never borrows the player’s face');
+  sighting(frame, true, false);
+  const still = swarm.geometry.attributes.position.array.slice();
+  sighting({ ...frame, time: 5 }, true, false);
+  assert.deepEqual(swarm.geometry.attributes.position.array, still);
+  sighting(frame, false, true);
+  assert.equal(swarm.visible, false);
+  assert.equal(disposals, 0);
   scene.add(makeMiner(me.id, miner, colors, portrait).mesh);
   disposeTree(scene);
   assert.equal(disposals, 1, 'the scene releases the shared texture once');

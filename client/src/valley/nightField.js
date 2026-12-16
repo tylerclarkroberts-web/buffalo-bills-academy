@@ -47,7 +47,7 @@ export function makeNightField(scene, camera, atlas) {
     update(s, me, time, quality, low, hidden, reduced, actors) {
       evidence.update(s, me, reduced ? 0 : time, low, hidden);
       frenzy.update(s, me, reduced ? 0 : time, low, hidden);
-      anomalies(s, me, time, reduced, hidden, actors?.get(me.id)?.portrait);
+      anomalies(s, reduced, hidden);
       haunts.update(s, me, reduced ? 0 : time, quality, low, hidden);
       scene.userData.valleyDamp = Math.max(s.gale || 0, s.weather === 'rain' ? 0.88 : 0);
       const on = me.lamp && !hidden;

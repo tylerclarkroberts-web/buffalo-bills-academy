@@ -6,6 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { spriteCanvas } from '../barn/sprite.js';
 import Dizzy from '../barn/Dizzy.jsx';
+import { HighFive } from './HighFive.jsx';
 import {
   MASSAGE_ANIM_MS, MASSAGE_RETRY_MS, canStartMassage, initialMassageDelay,
   nextMassageDelay, showTableBug,
@@ -75,14 +76,14 @@ export function useTableBugMassage({
   return !reduce && massaging;
 }
 
-export function TableBugSprite({ bug, massaging = false, reduced = false, size = 28 }) {
+export function TableBugSprite({ bug, massaging = false, highFive, reduced = false, size = 28 }) {
   const url = useBugSprite(bug);
   if (!showTableBug(bug)) return null;
   const label = bug.name || bug.speciesName || 'Bug';
   const shades = !bug.fainted && bug.style?.bugacc?.shape !== 'shades';
   return (
     <div
-      className={`tb-bug ${bug.fainted ? 'is-fainted' : massaging ? 'is-massage' : 'is-idle'} ${reduced ? 'still' : ''}`}
+      className={`tb-bug ${bug.fainted ? 'is-fainted' : highFive ? 'is-five' : massaging ? 'is-massage' : 'is-idle'} ${reduced ? 'still' : ''}`}
       data-test={bug.fainted ? 'table-bug-fainted' : massaging ? 'table-bug-massage' : 'table-bug'}
       style={{ '--tb-size': `${size}px` }}
       title={bug.fainted ? `${label} fainted. The Bug Center in the Barn heals it.` : `${label} is hanging out`}
@@ -100,17 +101,19 @@ export function TableBugSprite({ bug, massaging = false, reduced = false, size =
  * The massage class lands on this wrapper so the bust can tilt without changing face art.
  */
 export function SeatBuddy({
-  bug, playerId, size, reduced, myAction, busy, pose, children,
+  bug, playerId, size, reduced, myAction, busy, pose, highFive, children,
 }) {
   const reduce = reduced ?? prefersReducedMotion();
-  const massaging = useTableBugMassage({ bug, playerId, reduced: reduce, myAction, busy, pose: bug?.fainted ? 'idle' : pose }); // a fainted bug is in no state to massage anyone
+  const massage = useTableBugMassage({ bug, playerId, reduced: reduce, myAction, busy: busy || !!highFive, pose: bug?.fainted ? 'idle' : pose });
+  const massaging = massage && !highFive;
   const child = React.Children.only(children);
   const bust = React.cloneElement(child, { relaxed: !!(child.props.relaxed || massaging) });
   if (!showTableBug(bug)) return bust;
   return (
-    <div className={`seat-buddy ${massaging ? 'is-massage' : ''}`} data-test="seat-buddy">
+    <div className={`seat-buddy ${highFive ? 'has-five' : massaging ? 'is-massage' : ''}`} data-test="seat-buddy">
       {bust}
-      <TableBugSprite bug={bug} massaging={massaging} reduced={reduce} size={size} />
+      <TableBugSprite bug={bug} massaging={massaging} highFive={highFive} reduced={reduce} size={size} />
+      {highFive && <HighFive key={highFive} bug={bug} reduced={reduce} />}
     </div>
   );
 }

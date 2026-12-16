@@ -1,4 +1,40 @@
 // Pure helpers for the table-side hatched-bug companion (Hold'em + blackjack).
+// Observe the live result, never a replay frame. Hold'em includes returned
+// uncalled bets in winners, so require a share of an actual pot as well.
+export function partnerResult(view) {
+  const blackjack = view?.mySeat != null;
+  const seat = blackjack ? view.mySeat : view?.me?.seat;
+  const player = view?.seats?.[seat];
+  const id = blackjack ? player?.id : player?.playerId;
+  if (!id || !Number.isInteger(seat) || player.bot || !showTableBug(player.bug)) return null;
+  const number = (blackjack ? view.last?.no : view.lastHand?.number) ?? 0;
+  const won = blackjack
+    ? player.me && view.last?.results?.some(r => r.seat === seat && r.net > 0 && (r.out === 'win' || r.out === 'blackjack'))
+    : view.lastHand?.winners?.some(w => w.seat === seat && w.playerId === id && w.amount > 0)
+      && view.lastHand.pots?.some(p => !p.uncalled && p.winners?.includes(seat));
+  return {
+    owner: [view.code, seat, id].join('/'), number, blackjack,
+    celebrate: !!won && !player.bug.fainted && !view.gagsOff && !view.noGags,
+  };
+}
+
+// The first snapshot establishes a baseline, even on reload. A delayed
+// showdown or deal consumes the win only once its last card is visible.
+export function followPartnerWins() {
+  let owner, seen;
+  return (result, busy, allowed) => {
+    if (!result || result.owner !== owner) {
+      owner = result?.owner;
+      seen = result?.number;
+      return null;
+    }
+    if (result.number <= seen) return null;
+    if (result.celebrate && allowed !== false && (busy || allowed == null)) return null;
+    seen = result.number;
+    return result.celebrate && allowed ? owner + '/' + seen : null;
+  };
+}
+
 export const MASSAGE_MIN_MS = 20_000;
 export const MASSAGE_MAX_MS = 45_000;
 export const MASSAGE_ANIM_MS = 3_600;

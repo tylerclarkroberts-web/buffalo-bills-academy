@@ -9,6 +9,7 @@ import { Barn, idOf } from '../server/barn.js';
 import { GUIDE_TRIPS } from '../server/valley/offering.js';
 import { Trades } from '../server/trades.js';
 import { Mines } from '../server/mines.js';
+import { startBout, odds } from '../server/engine/bout.js';
 import { earnShaft } from './support/shaft.js';
 
 function fixture(t) {
@@ -256,6 +257,97 @@ test('memories stay out of trade cards and do not follow a bug to another miner,
   assert.equal(after.penOf('ann').species, bob.species);
   assert.equal(after.penOf('bob').species, ann.species);
   assert.ok(!after.penOf('ann').remembersShaft && !after.penOf('bob').remembersShaft);
+});
+
+test('a refusal is atomic, changes no price, and follows just that bug between farm, stall and partner', t => {
+  const { add, quote, barn, store, open } = fixture(t);
+  const home = idOf(add('lamprima')), other = idOf(add('sagra'));
+  add('bocydium', 3);
+  const scout = idOf(add('brachinus'));
+  store.savePlayers();
+  const q = quote(), body = { scout, token: q.token };
+  const refuse = () => barn.refuseShaft('ann', body);
+  const save = store.saveDoc.bind(store);
+  store.saveDoc = (key, doc) => {
+    if (key === 'barn' && doc.farm.ann.some(p => p.lifetimePartner)) throw new Error('disk full');
+    save(key, doc);
+  };
+  assert.throws(refuse, /disk full/);
+  assert.ok(!barn.farmBugs('ann')[0].lifetimePartner);
+  assert.ok(!open().farmBugs('ann')[0].lifetimePartner);
+  store.saveDoc = save;
+  const saved = refuse(), after = barn.doc;
+  assert.deepEqual(refuse(), saved);
+  assert.equal(barn.doc, after);
+  assert.deepEqual(quote(), { ...q, bugs: q.bugs.map(b => b.id === scout ? { ...b, spared: true } : b) });
+  const loaded = open(), farm = loaded.stable('ann').farm[0];
+  assert.equal(farm.id, scout);
+  assert.equal(farm.lifetimePartner, true);
+  assert.equal(farm.guideTrips, GUIDE_TRIPS);
+  assert.ok(!loaded.penOf('ann').lifetimePartner);
+  loaded.fromFarm('ann', scout, other);
+  assert.equal(loaded.petView('ann', scout).pen.lifetimePartner, true);
+  loaded.setPartner('ann', scout);
+  const pen = loaded.view('ann').pen;
+  assert.equal(pen.lifetimePartner, true);
+  assert.equal(pen.guideTrips, GUIDE_TRIPS);
+  assert.ok(!loaded.petView('ann', home).pen.lifetimePartner);
+  const next = loaded.shaftOffering('ann');
+  const paid = loaded.offerShaft('ann', { token: next.token, scout: other, bugs: [other] });
+  assert.ok(!paid.betrayed);
+  assert.equal(loaded.petView('ann').pen.lifetimePartner, true);
+});
+
+test('a spared guide gains damage in the ring but never buffs its teammates or a new owner', t => {
+  const { add, quote, barn, trades, open } = fixture(t);
+  const lead = add('lamprima'), scout = idOf(add('brachinus'));
+  const ordinary = barn.fighter('ann', barn.penOf('ann', scout));
+  barn.refuseShaft('ann', { scout, token: quote().token });
+  const fighter = barn.fighter('ann', barn.penOf('ann', scout));
+  const fight = startBout(fighter, ordinary, 'lifetime');
+  assert.equal(fight.maxHp[0], fight.maxHp[1]);
+  assert.ok(Math.abs(fight.side[0].boost / fight.side[1].boost - 1.2) < 1e-9);
+  assert.ok(odds(fight, 0).basic.dmg[0] > odds(fight, 1).basic.dmg[0]);
+  const squad = startBout(barn.squadFighters('ann', lead).lead, ordinary, 'squad');
+  assert.ok(!squad.side[0].c.lifetimePartner);
+  assert.equal(squad.party[0][1].state.boost, fight.side[0].boost);
+  trades.propose('ann', { to: 'bob', give: [scout], want: [] });
+  const trade = trades.list()[0];
+  assert.ok(!trade.give[0].lifetimePartner);
+  trades.accept('bob', trade.id);
+  const next = open(), incoming = next.petView('bob').pen;
+  assert.equal(incoming.id, scout);
+  assert.ok(!incoming.lifetimePartner && !incoming.guideTrips);
+  assert.ok(!next.fighter('bob', next.penOf('bob')).lifetimePartner);
+});
+
+test('only lost bugs that brought gifts appear in keepsakes, including unfinished trip sets', t => {
+  const { add, store, quote, offer, barn, open } = fixture(t);
+  add('lamprima');
+  const guide = add('sagra', 18), first = add('brachinus', 17), second = add('bocydium', 16);
+  add('pyrops', 13);
+  add('ceroplophana', 10);
+  const trips = store.players.ann.mining.guideTrips;
+  trips[idOf(first)] = 2;
+  delete trips[idOf(second)];
+  store.savePlayers();
+  assert.deepEqual(barn.stable('ann').keepsakes, []);
+  const receipt = offer(quote(), idOf(guide), idOf(first), idOf(second));
+  assert.deepEqual(open().stable('ann').keepsakes, [
+    { id: idOf(guide), name: receipt.bugs[0].name, guideTrips: GUIDE_TRIPS },
+    { id: idOf(first), name: receipt.bugs[1].name, guideTrips: 2 },
+  ]);
+});
+
+test('a second spared bug lost alongside the selected scout also counts as a betrayal', t => {
+  const { add, quote, offer, barn } = fixture(t);
+  add('lamprima');
+  const first = idOf(add('sagra', 15)), second = idOf(add('brachinus', 12)), low = idOf(add('bocydium', 10));
+  const q = quote();
+  assert.throws(() => barn.refuseShaft('ann', { scout: low, token: q.token }), /scout/);
+  barn.refuseShaft('ann', { scout: second, token: q.token });
+  const receipt = offer(quote(), first, second);
+  assert.ok(receipt.betrayed && !receipt.bugs[0].spared && receipt.bugs[1].spared);
 });
 
 test('the named scout must earn the trips and be in the offering, including when both Rares are interchangeable', t => {

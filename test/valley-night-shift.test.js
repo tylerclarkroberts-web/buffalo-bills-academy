@@ -182,7 +182,7 @@ test('predators pass over owned, rare, pinned, giant, shiny, watched and boot sp
   w.species = 'archaboilus';
   assert.equal(bite(), undefined);
 });
-test('private time slips need their real host, have a cooldown and yield to combat', () => {
+test('private field sightings need their real host, have a cooldown and yield to combat', () => {
   const event = new TimeSlips();
   const p = { ...crossings[0], yaw: 0, partner: { hp: 1 } };
   const hat = { ...p, species: 'brontosaurus', id: 'host' };

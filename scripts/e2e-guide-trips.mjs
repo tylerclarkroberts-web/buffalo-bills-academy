@@ -107,7 +107,7 @@ async function check(width, height) {
       assert.deepEqual(new Set([...barn.bugs(id), ...barn.farmBugs(id)].map(idOf)), new Set([blue, pip]));
       assert.equal(player().mining.guideTrips?.[pip] || 0, trips);
       assert.equal(player().mining.guideTrips?.[blue] || 0, 0);
-      assert.equal(player().bankroll, balance, 'only the three hauls may change the bankroll');
+      assert.equal(player().bankroll, balance, 'only the five hauls may change the bankroll');
       assert.equal(offerings, 0);
       assert.equal(barn.shaftPaid(id), false);
     }
@@ -116,7 +116,7 @@ async function check(width, height) {
       await ledger.waitFor();
       const text = await ledger.innerText();
       assert.match(text, /Pip/i);
-      assert.ok(text.replace(/\s/g, '').includes(trips + '/3'), text);
+      assert.ok(text.replace(/\s/g, '').includes(trips + '/5'), text);
       checkBarn(pip, trips);
     }
 
@@ -135,7 +135,7 @@ async function check(width, height) {
     const moment = control('guide-walk');
     const phase = name => page.locator('[data-test=guide-walk][data-phase=' + name + ']').waitFor();
     const mine = page.locator('.m-mine button');
-    // The first three training shifts face straight down the tunnel. Use
+    // The first five training shifts face straight down the tunnel. Use
     // actual controls until the encounter begins at its randomized distance.
     async function hold(action, until) {
       const walking = action === 'walk';
@@ -167,13 +167,13 @@ async function check(width, height) {
       else await page.mouse.click(x, y);
     }
     async function playMoment(trip) {
-      await phase(['block', 'snatch', 'collapse'][trip - 1]);
+      await phase(['block', 'snatch', 'ambush', 'cavein', 'collapse'][trip - 1]);
       assert.match(await moment.innerText(), /SHAFT 7/i);
       if (trip === 1) {
         assert.match(await moment.innerText(), /reach for your geiger/i);
         if (touch) await shot('block');
       }
-      await phase(['check', 'thief', 'reach'][trip - 1]);
+      await phase(['check', 'thief', 'hurt', 'pinned', 'reach'][trip - 1]);
       await moment.locator('.m-moment-script').waitFor();
       assert.doesNotMatch(await moment.innerText(), hiddenUntilChamber);
       if (trip === 1) {
@@ -187,6 +187,20 @@ async function check(width, height) {
         if (onFarm) return; // Reload with the pickaxe still missing.
         if (touch) await use(control('walk-signal'));
         else await sceneTarget();
+      } else if (trip === 3) {
+        await shot('hurt');
+        if (touch) await use(control('walk-wrap'));
+        else await sceneTarget();
+        await phase('bandage');
+      } else if (trip === 4) {
+        await shot('pinned');
+        for (let i=0; i<2; i++) {
+          await phase('pinned');
+          if (touch) await use(control('walk-lift-beam'));
+          else await sceneTarget();
+          await phase('lever');
+        }
+        await phase('loose');
       } else {
         await shot('reach');
         await sceneTarget();
@@ -203,12 +217,13 @@ async function check(width, height) {
           JSON.parse(localStorage.getItem('acidMine.returnLine.' + miner) || '[]').includes(guide), [id, pip]));
       }
       await control('walk-lift').waitFor();
+      if ([3,4].includes(trip)) await shot(trip === 3 ? 'wrapped' : 'free');
       if (trip < 3) await shot(trip === 1 ? 'trust' : 'pick-returned');
       assert.match(await control('walk-lift').innerText(), /keep mining/i);
       await use(control('walk-lift'));
     }
 
-    for (let trip = 1; trip <= 3; trip++) {
+    for (let trip = 1; trip <= 5; trip++) {
       const start = await shiftAction(control('mine-clock-in'), 'start');
       assert.equal(start.shaft, '7');
       assert.equal(start.training, trip);
@@ -288,10 +303,11 @@ async function check(width, height) {
       await receipt.waitFor();
       assert.match(await control('guide-gift').innerText(), /\+5 acid.*\+\$5/i);
       await receipt.locator('canvas').waitFor();
-      assert.match(await receipt.innerText(), new RegExp('Pip.*' + trip + '/3', 'i'));
+      assert.match(await control('guide-keepsake').innerText(), [/Quartz/, /washer/, /star/, /blue stone/, /geode/][trip-1]);
+      assert.match(await receipt.innerText(), new RegExp('Pip.*' + trip + '/5', 'i'));
       await page.waitForFunction(({ id, shiftId }) => localStorage.getItem('acidMine.seenResult:' + id) === shiftId,
         { id, shiftId: start.shiftId });
-      if (trip === 3 && OUT) {
+      if (trip === 5 && OUT) {
         await receipt.scrollIntoViewIfNeeded();
         await shot('paid');
       }
@@ -306,10 +322,10 @@ async function check(width, height) {
       // Saying no leaves the scout in active duty. A manual return can
       // still be followed by a separate, explicit visit to the Foreman.
       await talk(page, { warning:true, decline:true });
-      checkBarn(pip, 3);
+      checkBarn(pip, 5);
       await use(control('guide-return'));
       await control('mine-pyramid').waitFor();
-      checkBarn(blue, 3);
+      checkBarn(blue, 5);
       await use(control('mine-pyramid'));
       await page.locator('[data-test=ritual-cross]:enabled').waitFor();
       assert.match(await page.locator('.rite-script').innerText(), /Pip/);
@@ -318,10 +334,10 @@ async function check(width, height) {
     }
     await talk(page, { warning:true, full:true, touch, shot });
     await control('ritual').waitFor();
-    checkBarn(blue, 3);
+    checkBarn(blue, 5);
     assert.equal(await control('guide-walk').count(), 0);
     await crossPassage(page, {
-      touch, stopInChamber: !onlyRare, unchanged: () => checkBarn(blue, 3),
+      touch, stopInChamber: !onlyRare, unchanged: () => checkBarn(blue, 5),
       shot: OUT ? shot : undefined,
     });
     if (onlyRare) {
@@ -333,9 +349,13 @@ async function check(width, height) {
     }
     await use(control('ritual-leave'));
     await control('ritual').waitFor({ state: 'detached' });
-    await home(page, { touch, scout: 'Pip', shot });
+    if (onlyRare) await home(page, { touch, scout: 'Pip', shot });
+    else {
+      assert.equal(await control('foreman-story').count(), 0);
+      assert.ok(!barn.shaftOffering(id).bugs.some(b => b.spared), 'walking out early gives no reward');
+    }
     await control('mine-pyramid').waitFor();
-    checkBarn(blue, 3);
+    checkBarn(blue, 5);
     assert.deepEqual(errors, []);
   } catch (error) {
     await shot('error').catch(() => {});
@@ -353,5 +373,5 @@ try {
   await check(1200, 720);
   await check(390, 780);
   await check(740, 360);
-  console.log('Three paid Shaft 7 trips, pickaxe, pit, taps, partner return and automatic trap passed on desktop and touch.');
+  console.log('Five paid Shaft 7 trips, pickaxe, pit, taps, partner return and automatic trap passed on desktop and touch.');
 } finally { await browser.close(); }

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
 import { changeGuide } from '../server/valley/guideSwap.js';
-import { earnShaft } from '../test/support/shaft.js';
+import { earnShaft, guideTrips } from '../test/support/shaft.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
 const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
@@ -19,7 +19,7 @@ const browser = await chromium.launch({
   args: ['--enable-unsafe-swiftshader'],
 });
 
-async function check(width, height, noGags = false) {
+async function check(width, height, noGags = false, lifetime = false) {
   const touch = width < 900;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mine-friendship-'));
   const { app, service, shutdown } = createApp({
@@ -37,12 +37,31 @@ async function check(width, height, noGags = false) {
     assert.ok((await ctx.request.post('/api/me/avatar', { data:{ kind:'gen', seed:'Lin' } })).ok());
     const original = !touch && service.barn.adopt(id, { species: 'sagra', name: 'Pip', level: 10, wildId: 'home', battleId: 'home' });
     const bug = service.barn.adopt(id, { species: 'lamprima', name: 'Juniper', level: 10, wildId: 'test', battleId: 'test' });
+    if (lifetime) {
+      guideTrips(service.barn, id, idOf(bug));
+      service.barn.refuseShaft(id, { scout:idOf(bug), token:service.barn.shaftOffering(id).token });
+    }
     if (original) changeGuide(service.barn, id, { partner: idOf(original), bug: idOf(bug) });
     const unlocked = width === 740 || noGags;
     if (unlocked) earnShaft(service.barn, id);
     if (noGags) service.shop.inv(id).noGags = true;
     const page = await ctx.newPage(), errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    if (lifetime || unlocked) {
+      await page.goto('/barn');
+      const gifts = page.locator('[data-test=barn-gifts]');
+      const summary = gifts.locator('summary');
+      await summary.waitFor({ timeout: 12000 });
+      assert.match(await summary.innerText(), original ? /Lifetime Partner/ : /Gifts from/);
+      assert.equal(await summary.locator('svg').count(), 5);
+      if (touch) await summary.tap(); else await summary.press('Enter');
+      assert.match(await gifts.innerText(), /Little blue stone/);
+      if (original) assert.match(await gifts.innerText(), /20%.*1 in 5.*20%/);
+      if (OUT) {
+        await gifts.scrollIntoViewIfNeeded();
+        await page.screenshot({ path:path.join(OUT, 'barn-gifts-' + viewport.width + '.png') });
+      }
+    }
     if (unlocked) {
       await Promise.all([
         page.waitForResponse(r => r.url().endsWith('/api/shop') && r.ok()),
@@ -106,7 +125,10 @@ async function check(width, height, noGags = false) {
     }
     assert.equal(await note.locator('svg').isVisible(), !wary);
     assert.equal(/two taps|taps the rail twice/i.test(text), touch && !unlocked);
-    if (!touch) assert.match(text, /claw on your boot/);
+    if (lifetime) {
+      assert.equal(guide.lifetimePartner, true);
+      assert.deepEqual(Object.keys(guide.guards).sort(), ['heeshee','tamperer']);
+    } else if (!touch) assert.match(text, /claw on your boot/);
     assert.ok(await note.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const map = document.querySelector('[data-test=map-button]').getBoundingClientRect();
@@ -154,6 +176,7 @@ async function check(width, height, noGags = false) {
 
 try {
   await check(1200, 720);
+  await check(1200, 720, false, true);
   await check(390, 780);
   await check(740, 360);
   await check(390, 780, true);

@@ -132,22 +132,22 @@ export function carrion(t, sea) {
   }
 }
 
-// Private time slips have no rewards or map pins. An empty opportunity is
+// Private field sightings have no rewards or map pins. An empty opportunity is
 // skipped entirely rather than summoning a predator or faking a danger cue.
 export function timeSlip(kind, p, t, sea, animals, sites) {
   const event = { kind, at: t, until: t + 9, yaw: p.yaw };
   const ahead = (d) => ({ x: p.x + Math.sin(p.yaw) * d, z: p.z - Math.cos(p.yaw) * d });
   if (kind === 'report')
-    return { ...event, line: 'Incident report · Fatality confirmed in eleven minutes. Signed by you.' };
+    return { ...event, line: 'County report · The millipede has refused to give a statement.' };
   if (kind === 'payroll')
-    return { ...event, line: 'Your bug, in the Foreman’s voice · “I CAN STILL HEAR YOU IN THERE.”' };
+    return { ...event, line: 'The county radio crackles under your partner’s feet.' };
   if (kind === 'hat') {
     const beast = animals.find((d) => !isPredator(d.species) && distance(p, d) < 45);
-    return beast && { ...event, beast: beast.id, line: 'That’s your hat. The dent’s on the right side.' };
+    return beast && { ...event, beast: beast.id, line: 'County hard hat. The chin strap’s doing its best.' };
   }
   if (kind === 'timecard') {
     const bones = sites.find((s) => s.kind === 'grazer' && distance(p, s) < 12);
-    return bones && { ...event, x: bones.x, z: bones.z, line: 'Between the ribs, your timecard. Still warm.' };
+    return bones && { ...event, x: bones.x, z: bones.z, line: 'A county survey card wedged between the ribs. There are bite marks on both ends.' };
   }
   if (kind === 'ford') {
     if (!animals.some((d) => d.species === 'spinosaurus' && d.swimming)) return;
@@ -170,9 +170,9 @@ export function timeSlip(kind, p, t, sea, animals, sites) {
     }
     return;
   }
-  if (kind !== 'double') return;
+  if (kind !== 'glowbugs') return;
   for (let i = 8; i <= 21; i++) if (!safeGround(ahead(i), sea)) return;
-  return { ...event, ...ahead(8), line: 'You’re already up ahead.' };
+  return { ...event, ...ahead(8), line: 'Glowbugs are following the buried cable.' };
 }
 
 export class TimeSlips {
@@ -192,7 +192,7 @@ export class TimeSlips {
     v.event = undefined;
     v.next = t + 60;
     if (random() > (sky.weather === 'rift' ? 0.14 : 0.035)) return;
-    const options = ['report', 'payroll', 'double'];
+    const options = ['report', 'payroll', 'glowbugs'];
     if (animals.some((a) => !isPredator(a.species))) options.push('hat', 'hat');
     if (animals.some((a) => a.species === 'spinosaurus')) options.push('ford', 'ford');
     if (sites.some((s) => s.kind === 'grazer' && distance(p, s) < 12)) options.push('timecard', 'timecard');

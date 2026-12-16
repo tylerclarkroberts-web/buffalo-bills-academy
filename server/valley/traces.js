@@ -1,38 +1,16 @@
 import { clearLine, distance } from './land.js';
 
-// The finds are natural features. The voices are time echoes, never machinery
-// left in the valley. Only the note, not the site, disappears after a reading.
+// The first three field notes hold the combination for the Inspector’s
+// recorder. The pitch order is also the order shown in the journal.
 export const traces = [
-  [
-    -102,
-    52,
-    'Giant footprints',
-    'A bare foot in the mud. Forty feet long. In the heel, a county survey stake.',
-    'Low',
-  ],
-  [140, 88, 'Split carapace', 'Inside the empty shell, the Inspector hears a lunch whistle. He whistles back.', 'High'],
-  [
-    -212,
-    -182,
-    'Trilobite bed',
-    'Three hundred trilobites facing the same way. Dale says the last blast sent them home.',
-    'Low',
-  ],
-  [184, -304, 'Rib valley', 'A descending note under each rib. The big one sounds exactly like the freight lift.'],
-  [
-    -506,
-    134,
-    'Petrified grove',
-    'Each trunk has a black ring. Dale counts them. Six hundred and thirteen. Then another one grows.',
-  ],
-  [504, 442, 'Hatching ground', 'Something pecked its way out yesterday. The Inspector dated the shell in 1891.'],
-  [
-    -494,
-    -425,
-    'Salt cast',
-    'The Inspector’s signature in salt. The tide washes it away. The next wave puts it back.',
-  ],
-  [538, -340, 'Amber seam', 'A single bubble holds the original crew’s last breath. There are two voices in it.'],
+  [-102, 52, 'Giant footprints', '“Blew my whistle down the big toe. Note one. Dale, quit laughing.”', 'Low'],
+  [140, 88, 'Split carapace', '“For the second note, blow across the shell. Mind the tenant.”', 'High'],
+  [-212, -182, 'Trilobite bed', '“Third note’s mine. I’ve got the whistle back from the bird.”', 'Low'],
+  [184, -304, 'Rib valley', '“My lunch fits between two ribs. So do I. Moving on.”'],
+  [-506, 134, 'Petrified grove', '“Scratched the egg patterns into the trunks. Rain took the ink off my list.”'],
+  [504, 442, 'Hatching ground', '“Watched one split its shell. Took it an hour. I held the leaf still.”'],
+  [-494, -425, 'Salt cast', '“Made a cast of a tiny foot. Five toes. Dale, it’s about the size of a comma.”'],
+  [538, -340, 'Amber seam', '“A whole clutch in the amber. Every last one curled up the same way.”'],
 ].map(([x, z, name, line, pitch], area) => ({ kind: 'trace', id: 'trace-' + area, x, z, area, name, line, pitch }));
 
 export const canReply = (h) =>
@@ -56,11 +34,11 @@ export function traceAction(h, p, m, sky, note) {
       .map((n) => n.pitch[0])
       .join('');
     if (m.tones !== signal) {
-      note('The whistle echoes back. No answer.');
+      note('The recorder clicks shut. Try again.');
       return false;
     }
     h.reply = true;
-    note('County radio · Somebody answered. Read the original manifest in your journal.');
+    note('Recorder unlocked · Read the Inspector’s private tape in your journal.');
     return true;
   }
   if (m.act !== 'use' || typeof m.id !== 'string' || !m.id.startsWith('trace-')) return false;

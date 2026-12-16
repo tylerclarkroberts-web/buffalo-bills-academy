@@ -1,6 +1,7 @@
 // Brief, local choreography. All coordinates below are metres relative to
 // the miner's current corridor, looking down -Z. No route or shift state moves.
 import * as T from 'three';
+import { fendOff, liftBeam } from './guideIncidents.js';
 import { TILE } from './stalker.js';
 import { buildTamperer } from './tampererMesh.js';
 import { buildHeeshee, poseHeeshee } from './heesheeMesh.js';
@@ -473,7 +474,10 @@ export function guideMoment(mine, still) {
   function draw(phase,elapsed,stomps=0) {
     if (!event) {
       pit=['collapse','reach','pull','safe'].includes(phase);
-      const build=pit ? rescue : ['block','check','trust'].includes(phase) ? standGuard : chase;
+      const build = pit ? rescue
+        : ['ambush','hurt','bandage'].includes(phase) ? fendOff
+        : ['cavein','pinned','lever','loose'].includes(phase) ? liftBeam
+        : ['block','check','trust'].includes(phase) ? standGuard : chase;
       // The NPC simulation is paused. Avoid drawing a duplicate assailant
       // and keep ground decals from floating above the opening.
       const extras=[mine.heesheeMesh?.group,mine.tampererMesh?.group];

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { idOf } from '../barn.js';
 import { GUIDE_TRIPS } from './offering.js';
@@ -9,7 +9,7 @@ import { Gate } from './access.js';
 import { givenName, levelFor, STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
-import { acidCart, medic, species } from './catalog.js';
+import { medic, species, firstAcidValue } from './catalog.js';
 import { validKeepsakes } from './den.js';
 import { earnsClearance, firstSurveys, noteTypes, recipes } from './research.js';
 import { validNaturalHistory } from './naturalHistory.js';
@@ -22,6 +22,10 @@ import { validCollection, validSpecimen } from './expedition.js';
 import { lockerFor, validOutfit } from './locker.js';
 import { World, newWorld } from './world.js';
 
+// The office gets a fingerprint for switching partners only. Decisions
+// require the actual price quote, first requested at the Follower's reveal.
+const scoutToken = token => createHash('sha256').update('scouts:' + token).digest('base64url');
+
 function validSave(doc) {
   const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
   const known = (id) => typeof id === 'string' && Object.hasOwn(species, id);
@@ -33,7 +37,7 @@ function validSave(doc) {
   ));
   const validBait = (n) => n == null || (record(n) && n.kind === 'bait' && typeof n.id === 'string' &&
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
-  const cargo = (a) => record(a) && a.value === acidCart.value;
+  const cargo = (a) => record(a) && a.value === firstAcidValue(a);
   const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
     list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
   const stock = bag => record(bag) && Object.values(bag).every(n => Number.isFinite(n) && n >= 0);
@@ -120,7 +124,7 @@ export class Expedition {
         // Commit the loaded cart before touching the wallet. A failed payment
         // leaves the canister loaded, safe to send again after reconnecting.
         this.save();
-        return service.accounts.recordAcidShipment(store.players[id], cargo.id, acidCart.value);
+        return service.accounts.recordAcidShipment(store.players[id], cargo.id, firstAcidValue(cargo));
       },
       service.shop,
       (id) => {
@@ -249,6 +253,7 @@ export class Expedition {
     const home = [...barn.bugs(id), ...barn.farmBugs(id)].find(p => idOf(p) === duty.home);
     if (!home) return null;
     return { ...duty, homeName: givenName(home.species, home.name), where: barn.whereIs(id, home),
+      ...(barn.doc.pens[id].lifetimePartner ? { spared: true } : {}),
       trips: player.mining?.guideTrips?.[duty.guide] || 0, goal: GUIDE_TRIPS };
   }
   switchGuide(player, body) {
@@ -263,7 +268,7 @@ export class Expedition {
     } else {
       const quote = barn.shaftOffering(player.id);
       const pick = quote.bugs.find(b => b.id === body?.bug);
-      if (quote.reason || !pick || pick.blocked || quote.token !== body?.token || pick.where !== body?.where) {
+      if (quote.reason || !pick || pick.blocked || scoutToken(quote.token) !== body?.token || pick.where !== body?.where) {
         throw new GameError('Your Barn changed. Check the scout list again.', 409);
       }
     }
@@ -281,9 +286,9 @@ export class Expedition {
       : quote.reason);
     const bugs = reason ? [] : quote.bugs.filter(b => !b.blocked)
       .sort((a,b) => b.trips - a.trips || Number(b.required) - Number(a.required) || b.level - a.level)
-      .map(({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched }) =>
-        ({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched }));
-    return { partner, guideGoal, token, reason, bugs };
+      .map(({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched, spared }) =>
+        ({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched, ...(spared ? { spared: true } : {}) }));
+    return { partner, guideGoal, token: scoutToken(token), reason, bugs };
   }
   offering(player) {
     this.requireAccess(player.id);
@@ -295,7 +300,7 @@ export class Expedition {
     }
     return quote;
   }
-  offer(player, body) {
+  checkDecision(player) {
     this.requireAccess(player.id);
     const barn = this.service.barn;
     if (!barn.shaftPaid(player.id)) {
@@ -304,7 +309,14 @@ export class Expedition {
       const reason = this.travelBlock(player);
       if (reason) throw new GameError(reason, 409);
     }
-    return barn.offerShaft(player.id, body);
+  }
+  refuse(player, body) {
+    this.checkDecision(player);
+    return this.service.barn.refuseShaft(player.id, body);
+  }
+  offer(player, body) {
+    this.checkDecision(player);
+    return this.service.barn.offerShaft(player.id, body);
   }
   locker(player) {
     return lockerFor(player.id, this.service.avatars?.info(player), player.mining?.locker);

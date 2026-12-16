@@ -42,8 +42,8 @@ export function fitMinerPhoto({ width, height, across, down }, shape = {}) {
   };
 }
 
-// Make one portrait per field actor. A late model, the arrival and the
-// time-slip double can all borrow it while the same PNG is in flight.
+// Make one portrait per field actor. A late model and the arrival can
+// both borrow it while the same PNG is in flight.
 export function minerPortrait({ id, colors, face, outfit = {} }, onPhoto) {
   const parts = headPartsFromHash(face?.gen ?? hashSeed(id), colors?.skin);
   const photo = face?.photo != null;

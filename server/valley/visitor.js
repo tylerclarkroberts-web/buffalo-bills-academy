@@ -1,10 +1,10 @@
 import { blocked, clearLine, distance, height, inCamp, waterDepth } from './land.js';
 
 const lines = [
-  'I posted this on Thursday. I’ve overshot a bit.',
+  'Is this the county line? I’ve got a bag of letters for Dale.',
   'Do you happen to know when the post office gets built?',
   'I was told to leave it with a neighbour. They’re all eggs.',
-  'Please don’t sign for this yet. You haven’t ordered it.',
+  'He wrote “the big fern” as his entire address.',
   'The little one ate my bicycle.',
   'I have a parcel for Occupant. There’s a dreadful number of them.',
 ];
@@ -83,7 +83,7 @@ export class FaunVisit {
         v.hello = t;
         v.facing = atan2(audience.x - v.x, audience.z - v.z);
         v.line = audience.acid
-          ? 'I’d keep that end up. I lost a Tuesday to a leak.'
+          ? 'I’d keep that end up. I lost a shoe to a leak.'
           : audience.haul.length
             ? 'Has yours signed for itself? Mine did.'
             : ['drizzle', 'rain'].includes(skyAt(v).weather)

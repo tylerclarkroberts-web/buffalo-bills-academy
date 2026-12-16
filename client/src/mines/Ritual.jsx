@@ -92,7 +92,7 @@ export default function Ritual(props) {
   const { sound, toggleSound, ctx, onExit } = props;
   if (pages) return <ForemanStory key="homecoming" pages={pages} sound={sound} toggleSound={toggleSound}
     ctx={ctx} accept="Back to the office" decline={null} onAccept={onExit} />;
-  return <Pyramid {...props} onReturn={(name, opened) => setPages(homecoming(name, opened))} />;
+  return <Pyramid {...props} onReturn={(name, opened, betrayed) => setPages(homecoming(name, opened, betrayed))} />;
 }
 
 function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) {
@@ -100,6 +100,8 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   const [ready, setReady] = useState(false), [sceneError, setSceneError] = useState(false);
   const [phase, setPhase] = useState('approach'), [line, setLine] = useState(0);
   const [guides, setGuides] = useState(null), [warning, setWarning] = useState(false);
+  const refusing = useRef(false);
+  const [returning, setReturning] = useState(false);
   const [asking, setAsking] = useState(false);
   const [quote, setQuote] = useState(null), [error, setError] = useState('');
   const [index, setIndex] = useState(0), [picked, setPicked] = useState([]);
@@ -119,7 +121,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   // A scout and any required spares are always on the review list. Browsing
   // a different scout before crossing does not add both to the offering.
   const chosen = bugs.filter(b => b.required || b.id === scout?.id || picked.includes(b.id));
-  const script = testimony(scout?.name, count);
+  const script = testimony(scout?.name, count, scout?.spared);
   const [speaker, text, cue] = phase === 'demand' ? script[line] : [];
   const recognition = cue === 'remember';
   const bug = walking || trapped || phase === 'approach' || recognition ? scout
@@ -177,15 +179,33 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     }
   }
 
+  // Turning around on the way in is different from refusing the price.
+  // A lost response can safely retry this idempotent, non-destructive write.
+  async function savePartner() {
+    if (!quote || committed.current || refusing.current) return;
+    refusing.current = true;
+    setReturning(true);
+    setError('');
+    try {
+      const record = await api('POST', '/valley/refuse', { scout: scout.id, token: quote.token });
+      if (!record?.spared || record.scout !== scout.id) throw Error('No matching guide on file.');
+      onReturn(scout.name, false);
+    } catch (e) {
+      refusing.current = false;
+      setReturning(false);
+      setError('Couldn’t confirm the bond. ' + e.message);
+    }
+  }
+
   function leave() {
-    if (switching) return;
-    if (phase === 'open' || (sceneError && result?.ok)) return onReturn(scout.name, true);
-    if (sceneError || error || guides?.paid || phase === 'approach') return onExit();
+    if (switching || refusing.current) return;
+    if (phase === 'open' || (sceneError && result?.ok)) return onReturn(result.betrayedName || scout.name, true, result.betrayed);
+    if (sceneError || error || guides?.paid || !quote) return onExit();
     if (committed.current) return;
     if (['ledge', 'confirm', 'stomp', 'throw'].includes(phase)) setPhase('rescue');
     else if (turn > 0 && phase === 'farewell') {
       setTurn(turn - 1); setStomps(3); setPhase('rescue');
-    } else onReturn(scout.name, false);
+    } else savePartner();
   }
 
   const browse = step => {
@@ -217,7 +237,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   function finish() {
     if (trapped) setPhase('chamber');
     if (phase === 'throw') setPhase('ledge');
-    if (phase === 'rescue') onReturn(scout.name, false);
+    if (phase === 'rescue') savePartner();
     if (phase === 'stomp') {
       if (stomps < 3) setPhase(last && stomps === 2 ? 'confirm' : 'ledge');
       else if (last) setPhase('saving');
@@ -245,11 +265,11 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     setPhase('stomp');
   }
 
-  // The only write in the sequence. Finish the boot animation while waiting
+  // The only destructive write. Finish the boot animation while waiting
   // for the receipt. Never retry a write on a lost response.
   const [result, setResult] = useState(null);
   async function commit() {
-    if (!armed || committed.current || phase !== 'confirm') return;
+    if (!armed || refusing.current || committed.current || phase !== 'confirm') return;
     committed.current = true;
     stomp();
     const body = { token: quote.token, scout: scout.id, bugs: chosen.map(b => b.id) };
@@ -264,7 +284,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     }
     if (receipt?.bugs?.length !== count || !receipt.bugs.every(b => body.bugs.includes(b.id))) {
       setResult({ error: 'A different offering is on file. Check the office.' });
-    } else setResult({ ok: true });
+    } else setResult({ ok: true, betrayed: receipt.betrayed, betrayedName: receipt.bugs.find(b => b.spared)?.name });
   }
   useEffect(() => {
     if (phase !== 'saving' || !result) return;
@@ -299,7 +319,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
 
   return <main className="rite" data-test="ritual" data-beat={trapped ? beat : undefined} data-phase={loading && !done ? 'loading' : phase}
     aria-label="Shaft 13 · The pyramid" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
-    {warning && <ForemanStory pages={lastWarning(scout.name)} sound={sound} toggleSound={toggleSound} ctx={ctx}
+    {warning && <ForemanStory pages={lastWarning(scout.name, null, scout.spared)} sound={sound} toggleSound={toggleSound} ctx={ctx}
       accept={'Ride down with ' + scout.name} decline="Stay here" onDecline={() => setWarning(false)}
       onAccept={() => { setWarning(false); setPhase('explore'); }} />}
     {phase === 'approach' && scout && <div className="rite-portrait"><GuidePortrait bug={scout} /></div>}
@@ -310,8 +330,8 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     <header>
       <span>SHAFT 13</span>
       <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
-      {(done || !committed.current) && <button className="rite-exit" disabled={switching} onClick={leave} data-test="ritual-leave">
-        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : walking || trapped ? 'Leave pyramid' : 'Say no & leave'}
+      {(done || !committed.current) && <button className="rite-exit" disabled={switching || returning} onClick={leave} data-test="ritual-leave">
+        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : !quote ? 'Leave pyramid' : 'Say no & leave'}
       </button>}
     </header>
     {phase === 'farewell' && !sceneError && <div className="rite-flick" aria-hidden="true"
@@ -320,13 +340,14 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
       <button ref={claw} tabIndex={-1} aria-hidden="true" className="rite-claw" onClick={hitAction} />}
     <section hidden={walking && !loading && !done && !sceneError} ref={panel} className="rite-script" aria-live="polite" aria-atomic="true">
       {sceneError ? <p>{committed.current ? 'The picture went out. Check the office for your receipt.' : 'The pyramid could not load. Return to the office to try again.'}</p>
-        : error ? <><p role="alert">{error}</p>{!committed.current && <button onClick={phase === 'demand' ? reveal : read}>Try again</button>}</>
+        : returning ? <p role="status">Heading back up together…</p>
+        : error ? <><p role="alert">{error}</p>{!committed.current && <button onClick={quote ? savePartner : phase === 'demand' ? reveal : read}>Try again</button>}</>
         : guides?.paid ? <p>The seal is open. The lift is yours.</p>
         : loading ? <p role="status">Lighting the passage…</p>
         : walking ? null : phase === 'approach' ? <>
           <small>{trained ? 'Shaft 13 · The sealed passage' : 'Choose a guide for Shaft 7'}</small>
           {scout ? <>
-            <p>{trained ? scout.name + ' got you home from Seven. The Foreman wants a word.' : 'Pick a level 10+ bug. Clock in together for three paid shifts in Shaft 7.'}</p>
+            <p>{trained ? scout.name + ' got you home from Seven. The Foreman wants a word.' : 'Pick a level 10+ bug. Clock in together for five paid shifts in Shaft 7.'}</p>
             <Browse bugs={scouts} index={companion} browse={browse} disabled={switching} progress={trained ? scout.trips + '/' + guides.guideGoal + ' trips' : null} />
             {!trained ? <>
               <span>{scout.trips}/{guides.guideGoal} paid trips · {guides.partner.name} will wait {scout.where === 'farm' ? 'at GFR Farms' : 'in the Barn'}. Switch back between shifts.</span>
@@ -368,11 +389,11 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
         </> : phase === 'farewell' ? <>
           <small>{bug.name} · {turn + 1} of {count}</small>
           <p>{savedMe ? bug.name + ' puts the same claw that held the line in your palm.' : turn === 0 ? bug.name + ' knows this part. You put out your hand and the two of you go home.' :
-            'The clock hasn’t moved. ' + bug.name + ' climbs into your hand without being asked.'}</p>
+            '' + bug.name + ' climbs into your hand without being asked.'}</p>
           <button data-test="ritual-throw" onClick={() => setPhase('throw')}>Throw into the fire · flick up or press</button>
         </> : phase === 'ledge' ? <>
           <small>{bug.name} · {turn + 1} of {count}</small>
-          <p>{savedMe ? ['One little claw catches the edge. Two taps.', 'Two more. Just like on your helmet.', 'The claw is slipping. You can still pull everyone up.'][stomps] : ['One little claw catches the edge.', 'It still knows your step.', 'Time will hold here. You can still save everyone.'][stomps]}</p>
+          <p>{savedMe ? ['One little claw catches the edge. Two taps.', 'Two more. Just like on your helmet.', 'The claw is slipping. You can still pull everyone up.'][stomps] : ['One little claw catches the edge.', 'It still knows your step.', 'You still have time to pull everyone up.'][stomps]}</p>
           <button data-test="ritual-stomp" onClick={stomp}>Stomp on the claw · {stomps + 1}/3</button>
         </> : phase === 'confirm' ? <>
           <small>Last chance · permanent loss</small>
@@ -386,7 +407,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
         : phase === 'fall' ? <small>{bug.name}</small>
         : phase === 'open' ? <>
           <small>Shaft 13 · The seal is broken</small>
-          <p>The stone gives way. The cable pulls twice.</p>
+          <p>The stone gives way. The Follower turns his back on you.</p>
           <button onClick={leave}>Return to Shaft 13</button>
         </> : null}
     </section>

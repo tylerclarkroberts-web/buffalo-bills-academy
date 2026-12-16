@@ -248,6 +248,91 @@ test('earned trips unlock the scout at the pyramid, with no progress while close
   assert.equal(f.player.mining.shifts, GUIDE_TRIPS + 2);
 });
 
+function spareGuide(f) {
+  const { id, home } = f.assignGuide();
+  for (let i = 0; i < GUIDE_TRIPS; i++) f.dig(f.start(), true);
+  changeGuide(f.barn, 'lin', { bug: home, partner: id });
+  const { token } = f.barn.shaftOffering('lin');
+  f.barn.refuseShaft('lin', { scout: id, token });
+  f.barn.setPartner('lin', id);
+  return { id, home };
+}
+
+test('a Lifetime Partner adds 20% to earned acid once, including after payout recovery', t => {
+  const f = fixture(t), { id, home } = spareGuide(f);
+  const s = f.start(), opening = f.player.bankroll;
+  assert.equal(s.bug.lifetimePartner, true);
+  assert.equal(s.guideTripNumber, undefined);
+  assert.ok(['heeshee', 'tamperer'].every(k => typeof s.bug.guards[k] === 'boolean'));
+  f.restart();
+  assert.deepEqual(f.start().bug.guards, s.bug.guards);
+  f.active().hazard = 2;
+  f.active().twin = true;
+  f.store.commitPlayerDrafts = () => { throw new Error('wallet failure'); };
+  assert.throws(() => f.dig(s, true), /wallet failure/);
+  f.restart();
+  f.barn.setPartner('lin', home);
+  const { result } = f.quit(s);
+  assert.deepEqual(result.twin, { took: 80 });
+  assert.deepEqual(result.partnerBonus, { id, name: 'Mittens', amount: 32 });
+  assert.equal(result.guideTrip, undefined);
+  assert.equal(result.amount, 192);
+  assert.equal(f.player.bankroll, opening + 192);
+  f.restart();
+  assert.deepEqual(f.quit(s).result, result);
+  assert.equal(f.player.bankroll, opening + 192);
+  const plain = f.start();
+  assert.ok(!plain.bug.lifetimePartner && !plain.bug.guards);
+  f.barn.setPartner('lin', id);
+  assert.ok(!f.start().bug.guards);
+  assert.equal(f.dig(plain, true).result.amount, 120, 'a late swap never counts');
+});
+
+test('Lifetime Partner guards roll independently per shift and stop after a swap or knockout', t => {
+  const f = fixture(t, true), { id, home } = spareGuide(f);
+  const s = f.start(), shift = f.active();
+  const cases = new Set();
+  // Fixed inputs keep this a deterministic check, including restart behavior.
+  for (let i = 0; i < 200; i++) {
+    const row = { ...shift, id: 'guard-' + i };
+    const view = () => f.mines.publicShift(row, true, 'lin', s.bug).bug.guards;
+    const rolls = view();
+    assert.deepEqual(view(), rolls);
+    cases.add(rolls.heeshee + '/' + rolls.tamperer);
+  }
+  assert.equal(cases.size, 4);
+  f.barn.setPartner('lin', home);
+  f.barn.setPartner('lin', id);
+  f.restart();
+  assert.ok(!f.start().bug.guards);
+  assert.equal(f.dig(s, true).result.amount, 120);
+  const next = f.start();
+  assert.ok(next.bug.guards);
+  f.dig(next);
+  f.barn.penOf('lin').faintedAt = f.barn.now();
+  assert.equal(f.start().bug, undefined);
+  assert.equal(f.quit(next).result.partnerBonus, undefined);
+});
+
+test('Lifetime Partner pay applies to partial ordinary returns, never to empty exits, mud or fixed prizes', t => {
+  const f = fixture(t);
+  spareGuide(f);
+  assert.equal(f.quit(f.start()).result, undefined);
+  const shift = f.start();
+  f.dig(shift);
+  const partial = f.quit(shift).result;
+  const earned = Math.round(120 * partial.collected * 100 / partial.capacity) / 100;
+  assert.equal(partial.amount, Math.round(earned * 120) / 100);
+  assert.ok(partial.partnerBonus.amount > 0);
+  for (const [outcome, amount] of [['dud', 10], ['motherlode', 10000]]) {
+    const s = f.start();
+    f.active().outcome = { ...f.active().outcome, outcome, amount };
+    const { result } = f.dig(s, true);
+    assert.equal(result.amount, amount);
+    assert.equal(result.partnerBonus, undefined);
+  }
+});
+
 test('a pending receipt freezes the guide credit across failed wallet and shift writes', (t) => {
   const f = fixture(t), { id, home: second } = f.assignGuide();
   const before = f.player.bankroll;

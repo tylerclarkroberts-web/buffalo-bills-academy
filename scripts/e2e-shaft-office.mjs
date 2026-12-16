@@ -92,7 +92,7 @@ async function check(width, height, closed) {
         await select13();
       }
       // The two inserted beats must not shift the rest of the recordings.
-      const intake = ['intake1', 'intake2', 'intake3', 'intake4', 'office3'];
+      const intake = ['office11', 'office12', 'intake1', 'intake2', 'intake3', 'intake4', 'office13', 'office14', 'office3'];
       if (!touch) await use(story.getByRole('button', { name: /Sound off/ }));
       const voiced = !touch && Promise.all(intake.map(name =>
         page.waitForResponse(r => r.url().endsWith('/shaft13/' + name + '.mp3') && r.ok())));
@@ -156,7 +156,7 @@ async function check(width, height, closed) {
     await select13();
     await sealed.waitFor();
     assert.equal(await pulse.count(), 0);
-    assert.match(await payroll.innerText(), /COUNTY INSPECTOR.*JUL ’94.*OUT.*—/s);
+    assert.match(await payroll.innerText(), /COUNTY INSPECTOR.*AUG ’94.*OUT.*—/s);
     assert.ok(await payroll.evaluate(el => el.scrollWidth <= el.clientWidth));
     if (touch) await page.waitForTimeout(220); // let Chrome clear its native tap highlight
     await shot('timecard');

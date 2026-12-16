@@ -57,7 +57,7 @@ export class ForemanAudio {
 // Keep each recording paired with its line when the Foreman’s account changes.
 const lines = new Map(foremanAccount.map(({ text, voice }) => [text, voice]));
 for (const [prefix, pages] of Object.entries({
-  rookie:foremanWarning, warning:lastWarning('@'), proud:homecoming('@',false), afraid:homecoming('@',true),
+  rookie:foremanWarning, warning:lastWarning('@'), proud:homecoming('@',false), afraid:homecoming('@',true), betrayed:homecoming('@',true,true),
 })) {
   pages.forEach(({ text },i) => { if (!text.includes('@')) lines.set(text,prefix+i); });
 }

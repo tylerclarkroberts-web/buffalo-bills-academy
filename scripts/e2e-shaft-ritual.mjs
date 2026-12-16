@@ -174,6 +174,7 @@ async function check(width, height) {
     await press('ritual-leave');
     await exited();
     await home(page, { touch, scout: 'Pip', shot });
+    assert.deepEqual(barn.shaftOffering(id).bugs.filter(b => b.spared).map(b => b.name), ['Pip']);
     unchanged();
     await reachFinal(false);
     if (touch) {
@@ -191,7 +192,7 @@ async function check(width, height) {
     await phase('open');
     if (!touch) await page.waitForTimeout(4020);
     await shot('open');
-    assert.match(await page.locator('.rite-script').textContent(), /cable pulls twice/);
+    assert.match(await page.locator('.rite-script').textContent(), /Follower turns his back/);
     assert.equal(posts.length, 1);
     assert.deepEqual(owned(), [partner, low, lastRare]);
     const paid = barn.shaftOffering(id);
@@ -200,7 +201,8 @@ async function check(width, height) {
     if (touch) await press('ritual-leave');
     else await page.getByRole('button', { name: 'Return to Shaft 13' }).click();
     await exited();
-    await home(page, { touch, opened: true, scout: 'Thimble', shot });
+    assert.equal(paid.receipt.betrayed, true);
+    await home(page, { touch, opened: true, betrayed: true, scout: 'Pip', shot });
     await button('mine-shaft-13').waitFor();
     await page.reload();
     await press('mine-shaft-13-tab');

@@ -143,6 +143,7 @@ export function ritualAudio(ctx, options, still) {
       // Enabling audio halfway through the rescue must not replay the crash.
       if (phase !== 'trap' || elapsed - at < .2) play();
     }
+    if (['ambush','hurt','bandage','cavein','pinned','lever','loose'].includes(phase)) return;
     if (['trap', 'fall', 'saving', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
     const t = ctx.currentTime;
     if (['reach', 'collapse', 'pull', 'safe'].includes(phase)) {
@@ -211,6 +212,23 @@ export function ritualAudio(ctx, options, still) {
     if (phase === 'trust') {
       at(.41, () => { note(50,.064,3); note(57,.066,3,false,0,.25); });
       at(1.08, () => { clip('bugTrill', .21, .89); note(66,.065,3); });
+    }
+    if (phase === 'ambush') {
+      at(.2, () => clip('bugTrill', .39, 1.38));
+      at(.62, () => clip('clothDash0', .4, 1.23));
+      at(1.12, () => clip('fieldHit', .62, 1.11));
+      at(1.83, () => clip('chitinClick', .41, .67));
+    }
+    if (phase === 'cavein') {
+      at(.06, () => clip('railJoint1', .45, .72));
+      at(1.14, () => clip('titanSlam', .39, .86));
+      at(1.46, () => clip('fieldHit', .25, .65));
+    }
+    if (phase === 'lever') at(.16, () => clip('cartBrake', .3, .68 + .15 * shot.stomps));
+    if (phase === 'bandage' || phase === 'loose') {
+      at(.25, () => clip('clothDash1', .24, .76));
+      at(1.33, () => { note(57,.06,3); clip('bugTrill', .29, .9); });
+      if (phase === 'loose') at(1.65, () => taps());
     }
     if (phase === 'collapse') {
       at(0, () => clip('railJoint0', .32, .61));

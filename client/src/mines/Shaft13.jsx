@@ -23,7 +23,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
     audio.enter(1);
     const held = new Set();
     let drag = null, distance = 0, yaw = 0, pitch = 0, frame, last = performance.now();
-    let section = 0, moving = 0, ready = false, firstScratch = true, secondScratch = true;
+    let section = 0, moving = 0, ready = false;
     let stride = 0, nextDrip = performance.now() + 2400, gate = true;
     const down = (event) => {
       if (event.altKey || event.metaKey || event.ctrlKey) return;
@@ -73,8 +73,6 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
         if (gate && next >= CHAMBER - 3) { score.cue('gate'); gate = false; }
         distance = next;
         if (marker(next) !== section) { section = marker(next); setStation(section); }
-        if (next >= 27 && firstScratch) { audio.stickScratch(); firstScratch = false; }
-        if (next >= 64 && secondScratch) { audio.stickScratch(); secondScratch = false; }
         if ((next >= PLATFORM - 2) !== ready) { ready = !ready; setNear(ready); }
       }
       const progress = started.current == null ? 0 : clip((now - started.current) / punchMs, 0, 1);
@@ -120,12 +118,12 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
   }
 
   return <main className="shaft13" data-test="shaft-descent">
-    <canvas ref={canvas} aria-label="Abandoned mine railway leading to a punch clock" />
+    <canvas ref={canvas} aria-label="Railway past the crushed bug nursery to the First Acid punch clock" />
     {failed ? <div className="sh13-stop" role="alert">
       <p>The lift needs WebGL 2. Check your browser’s graphics settings and try again.</p>
       <button onClick={onExit}>Back to office</button>
     </div> : film ? <>
-      <div className="sh13-film"><span>COUNTY TIME RECORD</span><strong>IN · 1994</strong><strong>OUT · —</strong></div>
+      <div className="sh13-film"><span>FIRST ACID INTAKE · 13</span><strong>PASSAGE OPEN</strong></div>
       <button className="sh13-skip" ref={skip} onClick={() => onTravel(false)} data-test="shaft-skip">Skip</button>
     </> : <>
       <nav>

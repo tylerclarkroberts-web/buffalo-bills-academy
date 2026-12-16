@@ -5,15 +5,16 @@ import { guideMoment } from './guideMoment.js';
 import useScore from './useScore.js';
 import './guideEncounter.css';
 
-const duration = { block: 3.55, trust: 1.9, collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2 };
+const duration = { ambush: 3.1, bandage: 2.3, cavein: 2.72, lever: .93, loose: 2.14, block: 3.55, trust: 1.9, collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2 };
 const stillShot = {
+  ambush: 1.12, hurt: 1, bandage: 1.96, cavein: .87, pinned: 1, lever: .93, loose: 1.95,
   block: 1.56, check: 3.6, trust: 1.22, collapse: 2.1, reach: 1, pull: 1.3, safe: 2.5,
   snatch: 2.3, thief: 1, pursuit: 3.2, fetch: 2.2,
 };
 
 export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }) {
   const [still] = useState(() => mine.reduce || mine.lowFlash || preferences().still);
-  const [phase, setPhase] = useState(['', 'block', 'snatch', 'collapse'][trip.trips]);
+  const [phase, setPhase] = useState(['', 'block', 'snatch', 'ambush', 'cavein', 'collapse'][trip.trips]);
   const frame = useRef();
   const [pulls, setPulls] = useState(0);
   const [landed, setLanded] = useState(false), [answered, setAnswered] = useState(false);
@@ -66,7 +67,10 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
     if (phase === 'block') setPhase('check');
     if (phase === 'snatch') setPhase('thief');
     if (phase === 'pursuit') setPhase('fetch');
-    if (phase === 'fetch' || phase === 'safe' || phase === 'trust') setLanded(true);
+    if (phase === 'ambush') setPhase('hurt');
+    if (phase === 'cavein') setPhase('pinned');
+    if (phase === 'lever') setPhase(pulls === 1 ? 'pinned' : 'loose');
+    if (['fetch','safe','trust','bandage','loose'].includes(phase)) setLanded(true);
     if (phase === 'collapse') setPhase('reach');
     if (phase === 'pull') {
       if (pulls < 3) setPhase('reach');
@@ -76,15 +80,18 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
       }
     }
   }
-  const act = phase === 'check' ? () => setPhase('trust') : phase === 'thief' ? () => setPhase('pursuit') : phase === 'reach' ? () => {
-    setPulls(n => n + 1);
-    setPhase('pull');
-  } : null;
+  const act = {
+    hurt: () => setPhase('bandage'),
+    pinned: () => { setPulls(n => n + 1); setPhase('lever'); },
+    check: () => setPhase('trust'),
+    thief: () => setPhase('pursuit'),
+    reach: () => { setPulls(n => n + 1); setPhase('pull'); },
+  }[phase];
   const resume = <button data-test="walk-lift" onClick={onDone}>Keep mining</button>;
   return <section className="m-moment" data-test="guide-walk" data-phase={phase}
     aria-label="Shaft 7" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
     <div className="m-moment-top">
-      <span>SHAFT 7 · SHIFT {trip.trips}/3</span>
+      <span>SHAFT 7 · SHIFT {trip.trips}/5</span>
       <button className="m-link" data-test="walk-skip" onClick={onDone}>SKIP</button>
     </div>
     {act && <button ref={targetButton} tabIndex={-1} aria-hidden="true" className="m-moment-target" onClick={act} />}
@@ -93,6 +100,22 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
         <p>They reach for your geiger. {trip.name} gets there first.</p>
       </> : phase === 'snatch' ? <>
         <p>A giggle. Then your pick is gone.</p>
+      </> : phase === 'ambush' ? <>
+        <p>Something dives for your face. {trip.name} takes the hit.</p>
+      </> : phase === 'hurt' ? <>
+        <p>{trip.name} tries to stand. One leg buckles.</p>
+        <button data-test="walk-wrap" onClick={act}>Wrap the sore leg</button>
+      </> : phase === 'bandage' && landed ? <>
+        <p>{trip.name} leans against your hand a little longer than necessary.</p>
+        {resume}
+      </> : phase === 'cavein' ? <>
+        <p>A roof timber splits.</p>
+      </> : phase === 'pinned' ? <>
+        <p>{pulls ? 'Nearly there. Keep it up.' : trip.name + ' is caught under the beam.'}</p>
+        <button data-test="walk-lift-beam" onClick={act}>{pulls ? 'Lift it clear' : 'Get a hand under it'}</button>
+      </> : phase === 'loose' && landed ? <>
+        <p>Two taps on your boot. {trip.name} stays right there.</p>
+        {resume}
       </> : phase === 'collapse' ? <>
         <p>The boards give way under your boots.</p>
       </> : phase === 'check' ? <>

@@ -4,10 +4,10 @@ import { poseHeeshee } from './heesheeMesh.js';
 
 const { smoothstep, lerp } = MathUtils;
 
-// The server only numbers the selected guide's three shifts. A guide resting
+// The server only numbers the selected guide's five shifts. A guide resting
 // at the pool can still intervene. Losing it in a fight ends the protection.
 export function bondingGuide(shift) {
-  return shift.shaft === '7' && [1, 2, 3].includes(shift.guideTripNumber) &&
+  return shift.shaft === '7' && [1, 2, 3, 4, 5].includes(shift.guideTripNumber) &&
     !!shift.bug && !shift.bugStolen && !shift.bugFainted && !shift.mazode;
 }
 
@@ -25,7 +25,10 @@ export function defenseLine(name, kind) {
 // Its mesh stays just long enough for the actual guide to knock it back.
 // Use the same sprite, including custom guides, without changing its route.
 export class GuideDefense {
-  constructor(mine) {
+  constructor(mine, guards = null) {
+    // Bonding covers every encounter. Afterwards each theft has a fixed
+    // server roll for the active partner. A reload must keep that result.
+    this.guards = guards;
     this.mine = mine;
     this.queue = [];
   }
@@ -37,7 +40,7 @@ export class GuideDefense {
   }
 
   intercept(kind, foe, model) {
-    if (!this.ready) return false;
+    if (!this.ready || (this.guards && this.guards[kind] !== true)) return false;
     const { pos, yaw } = this.mine;
     const side = foe && (foe.x-pos.x)*Math.cos(yaw) - (foe.z-pos.y)*Math.sin(yaw) < 0 ? -1 : 1;
     this.queue.push({ kind, side, model, age: 0 });

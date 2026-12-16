@@ -167,7 +167,7 @@ export function encounterSound(play = () => false) {
           }
           break;
         case 'rewind':
-          play('clockRewind', now, 0.34, 0);
+          play('bugBuzz', now, 0.27, pan, 1.34);
           [74, 69, 62].forEach((key, i) => bell(now + i * 0.28, key, 0.08, (1 - i) * 0.7));
           break;
         case 'punch':

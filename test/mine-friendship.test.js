@@ -100,8 +100,8 @@ test('the first trip has a trust gesture suited to what the guide is doing', () 
   assert.match(saved.sample(3000, 'company', TILE), /two taps/);
 });
 
-test('the next two trips hint at the return walk once each', () => {
-  for (const [trip, hint] of [[2, /giggle.*pickaxe/], [3, /safety line.*another/]]) {
+test('the next four trips hint at guide encounters once each', () => {
+  for (const [trip, hint] of [[2, /giggle.*pickaxe/], [3, /blue stone/], [4, /brush against your boot/], [5, /safety line.*another/]]) {
     const story = new GuideStory('Pip', false, () => 0, trip);
     story.sample(0, 'walk', TILE);
     assert.match(story.sample(3000, 'walk', TILE), hint);

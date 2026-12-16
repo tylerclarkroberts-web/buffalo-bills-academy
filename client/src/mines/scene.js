@@ -141,7 +141,7 @@ function disposeMeshes(root, textures = true) {
 }
 
 export class MineScene {
-  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, tamperer, bonding = false, localStart, reduceMotion = false, lowFlash = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
+  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, tamperer, bonding = false, guards, localStart, reduceMotion = false, lowFlash = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
     this.flicker = flicker; this.lampPower = lampPower; this.lowFlash = lowFlash;
     this.maze = maze; this.onNear = onNear; this.onStep = onStep;
     this.stalker = stalker || null; this.bugGuide = bugGuide || null; this.faun = faun || null; this.heeshee = heeshee || null; this.tamperer = tamperer || null; this.tamperLook = 0; this.tamperRoll = 0; this.decoy = null; this.shake = 0; this.heesheeNear = 0; this.localStart = localStart ?? Date.now(); this.reduce = reduceMotion; this.onDread = onDread; this.onEvent = onEvent;
@@ -264,7 +264,9 @@ export class MineScene {
     if (this.heeshee) { this.heesheeMesh = buildHeeshee(); this.scene.add(this.heesheeMesh.group); }
     if (this.tamperer) { this.tampererMesh = buildTamperer(this.tamperer.who); this.scene.add(this.tampererMesh.group); }
     if (this.bugGuide?.armed) this.addBugGuide(this.bugGuide.bug);
-    if (bonding && this.bugMesh) this.defense = new GuideDefense(this);
+    if (this.bugMesh && (bonding || guards?.heeshee || guards?.tamperer)) {
+      this.defense = new GuideDefense(this, bonding ? null : guards);
+    }
     this.pos = new THREE.Vector2(maze.start.x * TILE, maze.start.y * TILE);
     this.yaw = -maze.facing - Math.PI / 2; this.pitch = 0;
     this.input = { f: 0, s: 0, t: 0, run: false };
@@ -1136,7 +1138,7 @@ export class MineScene {
     for (const d of this.deposits?.values() || []) { d.liquid.material.fog = false; d.liquid.material.needsUpdate = true; }
   }
   defendJump() {
-    if (!this.defense?.ready || !this.horror) return false;
+    if (!this.defense?.ready || this.defense.guards || !this.horror) return false;
     // The mining scare normally fills the screen. Give it a body here so
     // the guide can run it off without covering the controls.
     const meshes = this.horror.meshes;

@@ -81,7 +81,7 @@ export function Lesson({ page, carrying, send }) {
           </div>
           <div>
             <h2 id="ev-lesson-title">{card.heading}</h2>
-            {page === 'notebook' && <i>“Dale, the jar’s in my coat. Don’t check the other pocket.”</i>}
+            {page === 'notebook' && <i>“Dale, one jar in my coat. The millipede got the other one.”</i>}
             <p id="ev-lesson-text">{page === 'notebook' && carrying
               ? 'Bank your haul at camp first. Come back empty-handed to engage the millipede.'
               : card.line}</p>

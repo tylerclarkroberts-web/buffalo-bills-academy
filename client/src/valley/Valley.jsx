@@ -15,7 +15,7 @@ import { Lesson } from './FieldGuide.jsx';
 import { approach } from './inspector.js';
 import { inspector } from '../../../server/valley/mystery.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
-import { species, capacity } from '../../../server/valley/catalog.js';
+import { species, capacity, firstAcidValue } from '../../../server/valley/catalog.js';
 import {
   firstSurveys,
   learning,
@@ -163,7 +163,7 @@ function info(s, selection) {
 
 // Keep the first crossing to one instruction. The Log has the full checklist.
 function fieldHint(s, guide, jar, outOfJars) {
-  if (guide?.label === 'Inspector') return s.safe ? 'Follow the rails north · Search the inspector' : null;
+  if (guide?.label === 'Inspector') return null;
   if (guide?.label === 'Arthropleura') return 'Engage the millipede · Your partner will fight';
   if (guide?.label === 'Bank specimen') return 'Cross the camp ring to keep the millipede';
   if (guide?.label === 'Bank catch') return 'Cross the camp ring to keep your catch';
@@ -174,7 +174,7 @@ function fieldHint(s, guide, jar, outOfJars) {
     case 'Tag a local':
       return 'Engage a local bug · Tagging costs no jar';
     case 'Timecard':
-      return 'Read the missing miner’s timecard';
+      return 'Read the Inspector’s timecard';
     case 'Sample':
       return 'Gather a supply here · Get it back alive';
     case 'Study behavior':
@@ -1158,7 +1158,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           >
             {!cam.film?.ride && (
               <div className="ev-arrival-title" role="status">
-                <span>300 million years earlier</span>
+                <span>63 million years earlier</span>
                 <strong>The Lost Valley</strong>
                 <span>Base camp · Your tent is at site {s.slot + 1}</span>
               </div>
@@ -1356,13 +1356,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 )}
                 {seep && (
                   <small>
-                    {full ? 'Ship your canister at camp first' : 'Cart pays $' + target.value.toLocaleString('en-US')}
+                    {full ? 'Ship your canister at camp first' : 'Cart pays $' + firstAcidValue(me.partner).toLocaleString('en-US')}
                   </small>
                 )}
                 {cart && (
                   <small>
                     {s.home.acid?.loaded ? 'Loaded' : s.home.acid ? 'Safe at camp' : 'First Acid'} · $
-                    {(s.home.acid?.value ?? target.value).toLocaleString('en-US')}
+                    {(s.home.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')}
                   </small>
                 )}
                 {wild && (
@@ -1446,12 +1446,15 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (watcher && options.alerts && 'Stalked · ' + bearing(me, watcher) + ' · Sneak away or break sight') ||
                   (shelter && (me.sneaking ? 'Hidden in gold ferns' : 'Sneak here to hide')) ||
                   (cam.inspectorVisit?.radio != null && !discovery && (
-                    <span className="ev-transmission">Inspector · “Dale? Who’s going through my coat?”</span>
+                    <span className="ev-transmission">Inspector’s recording · “Dale? Who’s going through my coat?”</span>
                   )) ||
                   (s.clearing && !s.safe && !hunt && target?.kind === 'inspector' && remaining > 5 && 'Approach the county lamp') ||
                   (s.clearing && !s.safe ? (s.haul.length ? 'Cross the gold ring to keep your catch' :
                     s.notice?.startsWith('Missed') ? 'Missed · Try again for free' : null) :
                   s.notice ||
+                  (s.safe && guide?.label === 'Inspector' && (
+                      <>63 million years earlier. The portal leads back to Shaft 13.<br />Follow the rails north to the Inspector.</>
+                    )) ||
                   (instinctHint && instinctHint + ' · ' + bearing(me, sensed)) ||
                   (isPredator(visitor?.species) && visitor.mode !== 'leave' && 'Predator nearby · Stay quiet') ||
                   (me.running && (s.acid || s.haul.length > 0) && 'Your pack rattles · Walk to avoid predators') ||

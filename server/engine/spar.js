@@ -108,6 +108,7 @@ export function fighterFromPen(pen, overrides = {}) {
     defense,
     lunch,
     style: pen?.style || null,
+    ...(pen?.lifetimePartner ? { lifetimePartner: true } : {}),
     legacyAbilities,
     ...(evo ? { evo } : {}),
     ...(donorSpecies ? { donorSpecies } : {}),

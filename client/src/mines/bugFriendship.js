@@ -115,7 +115,9 @@ export class GuideStory {
       if (this.wary) this.line = wary[moment](this.name);
       else if (trip === 1) this.line = trust[moment](this.name);
       else if (trip === 2) this.line = this.name + ' hears a giggle. One eye stays on your pickaxe.';
-      else if (trip === 3) this.line = this.name + ' gives your safety line a little tug. Then another.';
+      else if (trip === 3) this.line = this.name + ' keeps a little blue stone tucked close. You can look.';
+      else if (trip === 4) this.line = this.name + ' walks close enough to brush against your boot.';
+      else if (trip === 5) this.line = this.name + ' gives your safety line a little tug. Then another.';
       else this.line = options[Math.floor(this.random() * options.length)](this.name);
       this.seen.add(kind);
       this.until = now + 4000;

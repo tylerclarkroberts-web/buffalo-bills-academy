@@ -108,3 +108,5 @@
   .foreman-story .fs-script p { font-size: clamp(16px, 2.65vw, 21px); line-height: 1.26; }
   .fs-label { font-size: 11px; }
 }
+
+.fs-bond { display: block; margin-top: .55em; font-size: .78em; line-height: 1.26; color: #ffdf87; }

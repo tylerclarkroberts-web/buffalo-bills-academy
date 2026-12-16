@@ -232,6 +232,12 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
   const hand = gauntlet();
   const boot = workBoot();
   scene.add(hand.mesh, boot);
+  // The tiny blue stone from the fourth shift fits in the crease of the glove.
+  const keepsake = new T.Mesh(new T.IcosahedronGeometry(.086,0),
+    new T.MeshStandardMaterial({ color:0x4fafff, emissive:0x123862, flatShading:true, roughness:.34 }));
+  keepsake.position.set(.075,.158,.32);
+  keepsake.scale.set(1,.72,1.1);
+  hand.mesh.add(keepsake);
   const lights = lighting(scene);
   const fire = ritualFire(scene);
   let stage, models, hall, walk, glove, lastTime=0, hero, currentId;
@@ -315,6 +321,7 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     const active = hero && (held.includes(phase) || hanging.includes(phase) || phase==='throw');
     if (hero) hero.group.visible = !!active;
     hand.mesh.visible = boot.visible = false;
+    keepsake.visible = phase === 'remember';
     const jolt = active ? perform(hero,hand,boot,phase,e,t,dt,stomps,still,savedMe) : 0;
     stage.tick(t,{speaker,phase,reduced:still,elapsed:e,closeUp:!!active});
     direct(phase,e,t,speaker,active ? hero : null,still ? 0 : jolt,cue);

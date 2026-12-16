@@ -4,7 +4,7 @@ import { GameError } from './engine/game.js';
 import { bucketChain, rng, farthest, RUBBLE, eggSpot, fossilSpot } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { TRAINING_TRIPS, TRAINING_CELLS, TRAINING_POOL_ROLL, trainingMaze, trainingTripOf } from './engine/training-shaft.js';
-import { ROSTER, LEVEL_CAP, levelFor, givenName } from './engine/creatures.js';
+import { ROSTER, LEVEL_CAP, levelFor, givenName, lifetimeRate } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM, SHAFT_13_SEALED_TAG } from './catalog/mine.js';
 import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
@@ -357,6 +357,7 @@ export class Mines {
         id: pen.id, name: pen.name, species: pen.species, speciesName: pen.speciesName, level: pen.level,
         hp: pen.hp, maxHp: pen.maxHp, health: pen.health, hurt: !!pen.hurt, fainted: !!pen.fainted,
         sick: !!pen.sick, taken: !!pen.taken, heesheeHeld: !!pen.heesheeHeld,
+        ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
         evo: pen.evo || 0, part: this.part(playerId), lunch: pen.lunch || null,
         rage: pen.gym?.rage || 0, mineSpeed: pen.gym?.mineSpeed ?? 1,
         jars: this.shop?.jars?.(playerId) ?? (own.jar || 0), heals: HEAL_ITEMS.reduce((n, [id]) => n + (own[`heal-${id}`] || 0), 0),
@@ -576,6 +577,7 @@ export class Mines {
   clockInGuide(playerId, shift, alone) {
     const guide = alone ? null : this.guideBug(playerId);
     if (this.livingGuide(playerId, guide)) {
+      if (guide.lifetimePartner && Number.isSafeInteger(guide.id)) shift.guideId = guide.id;
       const duty = this.tripGuide(playerId, shift, guide.id);
       if (duty) {
         shift.guideId = guide.id;
@@ -587,6 +589,14 @@ export class Mines {
       try { this.barn.tireGuide?.(playerId); } catch { /* the walk goes ahead either way */ }
     }
     return guide;
+  }
+  // Independent of office duty or whether the shaft was later opened.
+  // Swapping a partner back in just before payday never earns a bonus.
+  lifetimeGuide(playerId, shift) {
+    if (shift.guideId == null || shift.heesheeStolen || shift.settlement) return null;
+    const pen = this.barn?.doc?.pens?.[playerId];
+    if (!pen?.lifetimePartner || idOf(pen) !== shift.guideId || pen.guideSwappedOn === shift.id) return null;
+    return this.barn.standing(pen) ? pen : null;
   }
   tripGuide(playerId, shift, id) {
     if (shift.rulesVersion !== 2 || shift.shaft !== '7' || !Number.isSafeInteger(id) || this.barn?.shaftPaid?.(playerId)) return null;
@@ -635,7 +645,8 @@ export class Mines {
       const g = pen.gym, gym = g && (g.mineSpeed < 1 || g.balk > 0 || g.rage > 0) ? { mineSpeed: g.mineSpeed, balk: g.balk, rage: g.rage, roid: g.roid, energy: g.energy } : null;
       const hp = Number.isFinite(pen.hp) ? { health: pen.health, hp: pen.hp, maxHp: pen.maxHp } : {}; // what the HUD's heal button shows
       return { id: pen.id, species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style,
-        ...(pen.remembersShaft ? { remembersShaft: true } : {}), ...(gym ? { gym } : {}), ...hp };
+        ...(pen.remembersShaft ? { remembersShaft: true } : {}), ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
+        ...(gym ? { gym } : {}), ...hp };
     } catch { return null; }
   }
   /** The partner (the guide) is knocked out right now: at clock-in or since. It helps with nothing until it is healed. */
@@ -752,6 +763,11 @@ export class Mines {
     const bug = down || taken ? null : (guide ? { ...guide, ...(this.shakenUntil(playerId) ? { shaken: true } : {}) } : guide);
     const trip = bug && bug.id === s.guideId && this.nextGuideTrip(playerId, s);
     if (trip && s.guideLook?.id === bug.id) bug.style = structuredClone(s.guideLook.style);
+    if (s.shaft === '7' && bug?.lifetimePartner && bug.id === s.guideId && this.lifetimeGuide(playerId, s)) {
+      // Each visitor gets its own roll. Reconnecting cannot reroll either.
+      const guards = kind => daySeed(`guard:${s.id}:${bug.id}:${kind}`) % 5 === 0;
+      bug.guards = { heeshee: guards('heeshee'), tamperer: guards('tamperer') };
+    }
     const part = this.livePart(s, playerId);
 
     const wilds = this.wildsFor(s, playerId);
@@ -1047,6 +1063,8 @@ export class Mines {
         ...(cur.sucked > 0 ? { sucked: cur.sucked / 1000 } : {}),
         ...(r.outcome === 'dud' && cur.collected < full ? { text: 'Mostly mud. The foreman pays for what you brought and questions your judgment.' } : {}) } : null;
       if (result && trainingTripOf(cur)) result.training = { trip: trainingTripOf(cur), of: TRAINING_TRIPS };
+      // Check who returned before a lift event can take the guide away.
+      const partner = result?.outcome === 'normal' && this.lifetimeGuide(player.id, cur);
       // Paid Shaft 13 vapors steep any fossils already warming in Barn stalls before depositing a newly carried find.
       let steeped = 0;
       if (String(cur.shaft) === '13' && paidAcid) {
@@ -1096,6 +1114,14 @@ export class Mines {
       } else if (paidAcid && cur.twin) { // decided at clock-in, met only on the way out
         const took = Math.floor(result.amount * 100 * TWIN_CUT) / 100;
         result.amount = Math.round((result.amount - took) * 100) / 100; result.twin = { took };
+      }
+      // Apply to ordinary acid the miner brought home, after the twin's
+      // cut. Gifts, pity mud and fixed rare prizes retain their face value.
+      if (partner && !trip && result.amount > 0) {
+        const total = Math.round(result.amount * lifetimeRate(partner) * 100) / 100;
+        const amount = Math.round((total - result.amount) * 100) / 100;
+        if (amount) result.partnerBonus = { id: idOf(partner), name: givenName(partner.species, partner.name), amount };
+        result.amount = total;
       }
       // A shift started before portraits were saved may still have a guide ID.
       // Recover its look only from that same guide, never from a later receipt.

@@ -29,15 +29,15 @@ export async function talk(page, { full = false, decline = false, touch = false,
       }
       if (i + 1 < pages.length) await use('next');
     }
-    if (!warning) assert.match(lines.join(' '), /First Acid.*crack.*blue sky.*closed.*built a machine.*keep the acid coming.*heat line.*eggs.*cold/i);
-    assert.match(lines.join(' '), warning ? /pit.*sure/i : /First Acid.*abomination.*Osama.*Kash.*Jafar.*Heeshee.*eleven years.*Thirty-two years.*paid shifts/i);
+    if (!warning) assert.match(lines.join(' '), /First Acid.*crack.*blue sky.*closed.*built a machine.*keep the acid coming.*nursery.*eggs.*afternoon.*Heeshee.*bulldoze.*Inspector/i);
+    assert.match(lines.join(' '), warning ? /pit.*sure/i : /First Acid.*abomination.*Jafar.*Osama.*Kash.*Heeshee.*eleven years.*Thirty-two years.*five paid shifts/i);
   }
   if (shot) await shot(warning ? 'are-you-sure' : 'worth-it');
   await use(decline ? 'decline' : 'accept');
   await story.waitFor({ state: 'detached' });
 }
 
-export async function home(page, { opened = false, scout, touch = false, shot }) {
+export async function home(page, { opened = false, betrayed = false, scout, touch = false, shot }) {
   const story = page.locator('[data-test=foreman-story]');
   const moods = opened ? ['quiet','disappointed','disappointed','afraid','afraid'] : ['quiet','proud','proud','proud','proud'];
   const lines = [];
@@ -53,7 +53,7 @@ export async function home(page, { opened = false, scout, touch = false, shot })
     if (touch) await button.tap(); else await button.press('Enter');
   }
   assert.ok(lines.join(' ').includes(scout));
-  assert.match(lines.join(' '), opened ? /saucer.*door open.*gone home/i : /saucer.*proud.*breakfast/i);
+  assert.match(lines.join(' '), betrayed ? /both got out.*went back.*office/i : opened ? /saucer.*door open.*gone home/i : /saucer.*proud.*breakfast.*Lifetime Partner.*20%.*1 in 5/is);
   assert.doesNotMatch(lines.join(' '), hiddenUntilChamber);
   await story.waitFor({ state: 'detached' });
 }

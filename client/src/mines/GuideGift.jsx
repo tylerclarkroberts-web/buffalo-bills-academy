@@ -1,3 +1,4 @@
+import { ShiftGift } from '../barn/GuideKeepsakes.jsx';
 import React, { useEffect, useRef } from 'react';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { drawBug } from '../barn/sprite.js';
@@ -21,9 +22,8 @@ export function GuidePortrait({ bug: { species, style } }) {
 export default function GuideGift({ trip }) {
   const { name, trips, goal, gift, stoppedTwin } = trip;
   const moment = stoppedTwin ? 'The other faun went for your pay. ' + name + ' chased him back down the stairs.'
-    : trips === 1 ? name + ' found a little extra acid. It nudges the vial into your hand.'
-    : trips < goal ? 'You take the pick. ' + name + ' waits. There’s a vial tucked in the handle.'
-    : 'Two taps on your boot. ' + name + ' saved you one last vial.';
+    : trips === 2 ? 'There’s another vial tucked in the pick handle.'
+    : trips === goal ? 'After the pit, two more taps on your boot. ' + name + ' saved you one last vial.' : '';
   return <div className="m-guide-trip" data-test="guide-trip">
     {gift && <div aria-hidden="true" className="guide-delivery" data-still={reducedMotion() || preferences().still}>
       <GuidePortrait bug={trip} />
@@ -36,8 +36,9 @@ export default function GuideGift({ trip }) {
       </svg>
     </div>}
     <strong>{name} · {trips}/{goal} paid trips together</strong>
+    <ShiftGift trips={trips} />
     {gift && <>
-      <span>{moment}</span>
+      {moment && <span>{moment}</span>}
       <span data-test="guide-gift">+{gift.acid} acid from {name} · +${gift.amount} in your pay</span>
     </>}
   </div>;

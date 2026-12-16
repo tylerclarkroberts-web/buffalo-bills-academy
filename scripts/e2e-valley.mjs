@@ -897,7 +897,7 @@ async function play(width, height) {
     for (const w of world.wilds) if (Math.hypot(w.x - cart.x, w.z - cart.z) < 38) w.cooldown = world.t + 10;
     Object.assign(p(), { x: cart.x, z: cart.z + 2, dodge: 0 });
     await page.waitForSelector('[data-act=main]:has-text("Inspect")');
-    await page.waitForSelector('text=Time echo');
+    await page.waitForSelector('text=Field recording');
     await sleep(350);
     await shot('signal');
     await click('[data-act=main]');
@@ -912,7 +912,7 @@ async function play(width, height) {
     await click('[data-act=journal]');
     await click('[data-act=notebook]');
     await click('summary:has-text("Recovered transmissions")');
-    await page.getByText(/Send the other lift/).waitFor();
+    await page.getByText(/cancel the electrician/).waitFor();
     await click('[aria-label=Close]');
     Object.assign(p(), { x: -12, z: 13 });
     world.profile(p()).stock.resin = 1;
@@ -1221,19 +1221,19 @@ async function nightTrip({ p, page, click, phone, shot }) {
     const site = leaveSite(world.doc, { x: me.x, z: me.z - 4 }, 'miner', world.t, world.sky.sea);
     world.slips.visits.set(me, {
       event: {
-        kind: 'double',
+        kind: 'glowbugs',
         x: me.x,
         z: me.z - 7,
         yaw: 0,
         at: world.t - 1,
         until: world.t + 5,
-        line: 'You’re already up ahead.',
+        line: 'Glowbugs are following the buried cable.',
       },
       next: world.t + 10,
     });
     await until(() => world.snapshot(me).remains.some((r) => r.id === site.id), 'evidence in range');
-    await page.waitForSelector('.ev-toast:has-text("already up ahead")', { timeout: 4800 });
-    await shot('time-slip');
+    await page.waitForSelector('.ev-toast:has-text("buried cable")', { timeout: 4800 });
+    await shot('glowbugs');
     const now = world.t;
     world.slips.visits.set(me, {
       event: { kind: 'payroll', at: now, until: now + 6, line: 'PAYROLL' },

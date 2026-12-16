@@ -4,6 +4,7 @@ import { mineDay } from '../engine/daily-maze.js';
 import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
+import { lifetimeRate } from '../engine/creatures.js';
 import { JAR_IDS, JAR_TIERS } from '../engine/jars.js';
 import { isShinySeed } from '../engine/shiny.js';
 import {
@@ -14,6 +15,7 @@ import {
   powers,
   materials,
   acidCart,
+  firstAcidValue,
   medic,
   upgrades,
   missing,
@@ -163,7 +165,8 @@ export function enter(id, name, fighter, slot, time) {
     attack: 0,
     skill: 0,
     ability: ability(type),
-    damage: 8 + stats.atk + Math.sqrt(level) * 1.4 + evo * 1.25,
+    ...(fighter.lifetimePartner ? { lifetimePartner: true } : {}),
+    damage: (8 + stats.atk + Math.sqrt(level) * 1.4 + evo * 1.25) * lifetimeRate(fighter),
     speed: 8 + stats.spd * 0.45,
     armor: stats.def,
   };
@@ -636,7 +639,7 @@ export class World {
     if (p.safe && h.acid) {
       say(p, h.acid.loaded ? 'Your cart is loaded. Send it through the lift.' : 'First Acid secured. Load the cart by the lift.', this.t);
     } else if (p.safe && !h.waypoint && !h.followCase && countyGuide(h, p)) {
-      say(p, h.notebook ? 'The millipede is still guarding the survey stake.' : 'A county lamp is still burning past the end of the rails.', this.t);
+      say(p, h.notebook ? 'The millipede is still guarding the survey stake.' : '63 million years earlier. The portal goes both ways. Follow the rails to the county lamp.', this.t);
     } else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
     h.site = p.slot = slot;
     p.off = null;
@@ -682,13 +685,13 @@ export class World {
         cause,
         attacker,
         lines: [
-          'YOU WERE ON MY DESK ELEVEN MINUTES BEFORE YOU LEFT.',
+          'YOUR BUG DRAGGED YOU BACK THROUGH THE GATE. THANK IT.',
           {
-            shark: 'BOTH HALVES OF YOU PUNCHED IN. THAT AIN’T OVERTIME.',
-            lava: 'THEY FOUND YOUR BOOTS. I GAVE THEM TO THE NEW GUY.',
+            shark: 'THAT SHARK GOT YOUR BOOT. I TRUST YOU REMEMBER THE PRICE OF A BOOT.',
+            lava: 'I CAN STILL SMELL YOUR SOLES MELTING.',
             venom: 'I ASKED WHAT BIT YOU. YOU SAID A COLOR.',
-            bug: 'YOUR BUG BROUGHT BACK YOUR THUMB. WE USED IT TO CLOCK YOU OUT.',
-            rex: 'I SENT YOU FOR BUGS. WHY IS THERE A TOOTH IN THE LIFT?',
+            bug: 'YOUR BUG BIT ME WHEN I TRIED TO BANDAGE YOU. GOOD BUG.',
+            rex: 'NEXT TIME YOU GET SPAT OUT, KEEP THE TOOTH.',
             raptor: 'THREE OF THEM SIGNED FOR ONE LUNCH. I’M LOOKING INTO IT.',
             spino: 'THEY PUMPED YOUR LUNGS. THE FISH MADE IT.',
           }[cause] || "I've had to fill this form out twice already.",
@@ -1250,7 +1253,7 @@ export class World {
         if (n.until > t) return note('Somebody beat you to that seep.');
         if (h.acid) return note('Ship the canister at camp first.');
         if (p.acid) return note('One canister. Get it to camp.');
-        p.acid = { value: acidCart.value };
+        p.acid = { value: firstAcidValue(p.partner), ...(p.partner.lifetimePartner ? { lifetimePartner: true } : {}) };
         Object.assign(n, seep(n.area, this.doc.nodes), { until: t + 20 * 60 });
         note('First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Run and predators hear the canister.');
       } else if (n.kind === 'sign') {
@@ -1261,7 +1264,7 @@ export class World {
         if (!completed(h.book, originalBook))
           return note('Reserved for the inspector. Bring home the original 33 first.');
         h.inspector = true;
-        note('Your signature. You clocked in here in 1994. Overtime denied.');
+        note('Report filed · 33 witnesses. Read the Inspector’s report in the log.');
       } else if (n.kind === 'card') {
         if (h.cards.includes(n.area)) return;
         addUnique(h.cards, n.area);
@@ -1269,7 +1272,7 @@ export class World {
       } else if (n.kind === 'relic') {
         if (h.tier < 4) return note('Tune this crystal with a tier IV receiver.');
         h.tuned = true;
-        note('Receiver tuned. Watch Red Gorge for an eclipse or a fracture.');
+        note('Receiver tuned. Watch Red Gorge for an eclipse or a crystal flare.');
       } else if (materials.includes(n.kind) && !(n.until > t)) {
         n.until = t + 120;
         addUnique((p.samples ??= []), region(n.x, n.z));
@@ -1282,7 +1285,7 @@ export class World {
     if (!p.safe) return;
     if (m.act === 'load' || m.act === 'ship' || (m.act === 'use' && m.id === acidCart.id)) {
       if (p.duel || p.hunt || distance(p, acidCart) > 5 || !clearLine(p, acidCart)) return;
-      if (!h.acid) return note('“We ran out of the good stuff. Look for green seeps past camp.” — Foreman');
+      if (!h.acid) return note('“Green seeps past camp. Don’t put the can on my desk.” — Foreman');
       if (m.act === 'load' && !h.acid.loaded) {
         h.acid.loaded = true;
         this.dirty = true;

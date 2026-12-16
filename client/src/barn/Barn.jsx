@@ -1,6 +1,7 @@
 // The Barn: your stalls of eggs and bugs, one of them your partner. Everything shown here comes from the server (GET /api/barn);
 // the page only draws it and asks the server to feed, play or clean. Care scrolls on small screens.
 // v33: residents are real bugs drawn as pixel sprites, with a paged "Field notes" sheet; neglect warnings; a gravestone.
+import GuideKeepsakes from './GuideKeepsakes.jsx';
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, refreshSession, useSession } from '../api.js';
@@ -749,6 +750,8 @@ function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, eq
           <div className="barn-bar xp" role="progressbar" aria-label={`Level ${pen.level} progress`} aria-valuemin={0} aria-valuemax={pen.xpNext ? pen.xpNext - pen.xpThis : 1} aria-valuenow={pen.xpNext ? pen.xp - pen.xpThis : 1}><i style={{ width: `${pen.xpNext ? ((pen.xp - pen.xpThis) / (pen.xpNext - pen.xpThis)) * 100 : 100}%` }} /></div>
           {next && <span className="small muted">Learns {next.name} at level {next.level}</span>}
         </div>
+        <GuideKeepsakes key={pen.id} bug={pen} />
+        {pen.partner && stable.keepsakes?.map(bug => <GuideKeepsakes key={bug.id} bug={bug} memory />)}
         {(pen.stallHeal || pen.feederUntil > b.serverNow || pen.lunch || atkItem || defItem || toyItem || partItem || jarCount > 0 || pen.gym?.power > 0) && <p className="small barn-supplies">
           {pen.stallHeal && <span className="barn-feeder" data-test="barn-stall-heal">{pen.stallHeal.paused ? '🛏️ Rest paused · feed it to recover' : `🛏️ Resting · +${pen.stallHeal.rate}% HP/hr${pen.stallHeal.wellFed ? ' (well-fed)' : ''}`}</span>}
           {pen.feederUntil > b.serverNow && <span className="barn-feeder" data-test="barn-feeder">🥣 Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · keeps needs full + 9 XP/d</span>}

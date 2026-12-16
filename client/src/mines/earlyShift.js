@@ -16,16 +16,17 @@ export function track(d) {
 }
 
 export const story = [
-  [0, 'SHAFT 13', 'County inspection · July 1994'],
-  [10, 'THE INCIDENT', 'The crew hit hot pitch. The county inspector went down to check the wiring.'],
-  [20, 'WITNESS STATEMENT', '“I watched him get in the lift. Then he asked me who got in the lift.”'],
-  [29, 'SHAFTS 8–12', 'Bricked up by order of the county.'],
-  [44, 'SIDE CUT 13', 'Drilled under the seal. Abandoned the same afternoon.'],
-  [61, 'NIGHT CREW', 'They heard his pencil scratching on the other side of the brick.'],
-  [74, 'PAYROLL', 'Thirty-two years later, his timecard turned up.'],
-  [85, 'THE EARLY SHIFT', 'He still hasn’t punched out.'],
-  [97, 'THE NURSERY', 'Thousands of eggs went cold. Not one hatched.'],
-  [104, 'FIRST ACID INTAKE', 'One timecard left. Someone drew a patch of blue sky on the back.'],
+  [0, 'SHAFT 13', 'July 1994 · Foreman Heeshee Mazode, Jafar and Osama Kash.'],
+  [10, 'THE PYRAMID', 'When they broke in, the needle on the energy meter bent against the stop.'],
+  [21, 'THE SIGNAL', 'They drilled Shaft 13 straight toward the reading.'],
+  [31, 'THE CRACK', 'Blue sky through a crack in the rock. First Acid trickling out.'],
+  [43, 'RIGHT OF WAY', 'A bug nursery stood in the way. Moving the eggs would take all afternoon.'],
+  [55, 'WORK ORDER', 'Heeshee ordered the dozer through. Jafar and Osama Kash helped.'],
+  [66, 'THE CLOCK', 'They built it around the crack to hold the passage open for First Acid.'],
+  [76, 'COUNTY INSPECTION', 'August 3, 1994 · They told the inspector it was a wiring problem.'],
+  [85, 'THE EARLY SHIFT', 'The inspector went through. The Follower sealed the passage. The inspector died over there.'],
+  [97, 'THE NURSERY', 'Dozer tracks through thousands of crushed eggs. They saved one afternoon.'],
+  [104, 'FIRST ACID INTAKE', 'A picture of blue sky on the clock. That’s where the First Acid comes from.'],
 ];
 export function marker(d) {
   return story.findLastIndex(([at]) => d >= at);

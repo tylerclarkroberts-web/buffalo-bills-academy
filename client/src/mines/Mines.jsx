@@ -470,8 +470,8 @@ export default function Mines() {
     if (office.valley.visited) { leaveTunnel('cart'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
       'I left the key on the desk. You can let yourself in.',
-      'Every Friday that inspector slips his timecard through a crack in the mortar.',
-      'If you see him, tell him to slide it under the door. I’m through opening it for people.',
+      'There’s a set of tracks at the bottom. Follow ’em past the nursery.',
+      'If you find the Inspector’s badge, bring it up. I still owe his wife a visit.',
     ] });
   }
   function endLecture() {
@@ -517,7 +517,7 @@ export default function Mines() {
     accept="I’ll find a guide" decline="Leave it sealed"
     onAccept={() => { rememberAccount(me.id); setHeardBy(me.id); setRetell(false); }}
     onDecline={() => { setRetell(false); setShaft('7'); }} />;
-  if (sendOff) return <ForemanStory key="send-off" pages={lastWarning(office.partner.name, duty.homeName)}
+  if (sendOff) return <ForemanStory key="send-off" pages={lastWarning(office.partner.name, duty.homeName, duty.spared)}
     sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx}
     accept={'Ride down with ' + office.partner.name} decline="Stay here"
     onAccept={() => returnGuide(true)} onDecline={() => setPostponed(true)} />;
@@ -786,14 +786,14 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                 </div>
                 <p className="m-mystery-lead">
                   {owes ? duty ? (duty.trips >= duty.goal ? 'Your guide knows the way home. The Foreman wants a word.' : 'Bring a paid haul up Shaft 7 with your scout. Empty buckets don’t count.')
-                    : 'Find a strong guide. Bring home three paid hauls together in Shaft 7.' : !closed
+                    : 'Find a strong guide. Bring home five paid hauls together in Shaft 7.' : !closed
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
-                    : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
+                    : 'Bricked up in \'94. Payroll won\'t say what the last crew actually built down there.'}
                 </p>
                 {sealed && (
                   <div className="m-timecard" data-test="mine-shaft-13-payroll">
                     <span>PAYROLL · COUNTY INSPECTOR</span>
-                    <span>IN <b>JUL ’94</b></span>
+                    <span>IN <b>AUG ’94</b></span>
                     <span>OUT <b>—</b></span>
                   </div>
                 )}
@@ -892,21 +892,21 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
               <h2>&gt; SHAFT 13 NOTES</h2>
               <ol data-test="mine-harm">
-                {owes && <li><b>One guide.</b> Take the same level 10+ bug on three paid trips in Seven. Partial buckets count. <button className="m-link" data-test="story-replay" onClick={onRetell}>Ask the Foreman about ’94</button></li>}
+                {owes && <li><b>One guide.</b> Take the same level 10+ bug on five paid trips in Seven. Partial buckets count. <button className="m-link" data-test="story-replay" onClick={onRetell}>Ask the Foreman about ’94</button></li>}
                 <li><b>Off the clock.</b> No shift timer, no bucket, and no payroll quota.</li>
                 <li><b>Bring a healthy partner bug.</b> Whatever is past the bend, you do not go alone.</li>
-                <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll still gets the county inspector's timecard.</li>
+                <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll kept the county inspector’s last timecard.</li>
               </ol>
-              <p className="m-dim">If the clock punches twice, keep the second card. Payroll has the first.</p>
+              <p className="m-dim">The county still lists his lunch break as unpaid.</p>
             </section>
             <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
               <h2>&gt; WHAT'S DOWN THERE</h2>
               <ul className="m-finds">
-                {owes ? <li><b>THE NURSERY.</b> The old pump is still warm. The Foreman cut the power in ’94.</li> :
+                {owes ? <li><b>THE NURSERY.</b> The dozers are gone. The tracks are still there.</li> :
                   <li><b>THE '94 PROJECT.</b> The crew built something heavy at the bottom of the shaft in '94. Two weeks later, the company bricked the whole level shut.</li>}
-                <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. His signed report arrived three days before he left. He still hasn't punched out.</li>
+                <li><b>THE INSPECTOR.</b> Clocked in August 3, 1994. Never clocked out. The company blamed the wiring.</li>
                 <li><b>STRANGE BUGS.</b> Old-timers swear the things past the bend aren't in the regular Bugdex — and shouldn't still be walking around.</li>
-                <li><b>???</b> Clocks lose hours past the first bend. Payroll insists nothing is scratching behind the masonry.</li>
+                <li><b>???</b> The last requisition was for a pair of sunglasses. Underground.</li>
               </ul>
             </section>
           </div>
@@ -1504,7 +1504,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const b = geigerBars(path, 48, facing);
         if (b !== lastBars) { lastBars = b; setBars(b); }
       },
-      stalker, bugGuide, faun, heeshee, tamperer, bonding: bondingGuide(shift), localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
+      stalker, bugGuide, faun, heeshee, tamperer, bonding: bondingGuide(shift), guards: shift.bug?.guards, localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
       depth: dark, ...light, lampPower: tier ? Math.min(1.15, Math.max(0.7, tier.lamp)) : 1,
       onDread: (level) => { dreadEl.current?.style.setProperty('--dread', level.toFixed(2)); },
       onEvent: (e, id) => {
@@ -2447,6 +2447,7 @@ function Result({ r, onOffice, onAgain, onLeave, starting, fare }) {
       <h1 className="m-title">{r.title}</h1>
       <p className="m-story">{r.text}</p>
       {r.guideTrip && <GuideGift trip={r.guideTrip} />}
+      {!!r.partnerBonus?.amount && <p data-test="lifetime-pay">{r.partnerBonus.name} · Lifetime Partner · +20% acid pay (+${r.partnerBonus.amount})</p>}
       {r.training && <p className="m-dim m-training-done" data-test="training-result">{r.training.trip >= r.training.of ? 'TRAINING DONE. YOUR NEXT SHIFT IS THE REAL SHAFT 7.' : `TRAINING TRIP ${r.training.trip} OF ${r.training.of}`}</p>}
       {r.pvp ? <div className="m-pay lost" data-test="pvp-loss">−${r.pvp.cash.toLocaleString('en-US')}</div> : <div className="m-pay">+${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</div>}
       {r.pvp && <p className="m-twin" data-test="pvp-receipt">{r.pvp.by.toUpperCase()} TOOK {r.pvp.cash ? `$${r.pvp.cash}` : 'NO CASH (YOU HIT TODAY\'S LOSS CAP)'}{r.pvp.acid ? `, ${Math.floor(r.pvp.acid)} ACID` : ''}{r.pvp.tobacco?.length ? ` AND YOUR ${r.pvp.tobacco.map((t) => t.toUpperCase()).join(', ')}` : ''}. NO PAY FOR THIS SHIFT.</p>}

@@ -1,0 +1,61 @@
+/* Hold the contact for a beat. Keep the whole gesture in the space to
+   the left of the bust so the player's hand and buttons stay clear. */
+.tb-five {
+  position: absolute; width: 140%; height: auto; left: -100%; bottom: 0;
+  z-index: 2; pointer-events: none; overflow: visible;
+  filter: drop-shadow(0 1px 1px #0009);
+}
+.tb-bug.is-five { transform: translate(-132%, -22%) rotate(8deg) scale(1.6); }
+/* In the compact blackjack arena the dealer's cards sit directly above
+   the player's name. Lean out beside the nameplate for the high five. */
+@media (max-width: 560px), (max-height: 470px) {
+  .bj-rail.me .seat-buddy.has-five {
+    transform: translate(calc(-48px - 50%), 35%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bj-rail.me .seat-buddy { transition: transform 170ms ease-out; }
+}
+.tb-palm { transform-origin: 119px 122px; }
+.tb-claw { transform-origin: 42px 78px; }
+.tb-contact { transform-origin: 80px 55px; }
+.tb-heart { transform-origin: 82px 28px; transform: translateY(-10px); }
+@media (prefers-reduced-motion: no-preference) {
+  .tb-bug.is-five:not(.still) { animation: tb-leap 1.7s both; }
+  .tb-five:not(.still) .tb-palm { animation: tb-palm 1.7s both; }
+  .tb-five:not(.still) .tb-claw { animation: tb-claw 1.7s both; }
+  .tb-five:not(.still) .tb-contact { animation: tb-flash 1.7s both; }
+  .tb-five:not(.still) .tb-heart { animation: tb-heart 1.7s both; }
+}
+@keyframes tb-leap {
+  0%, 100% { transform: translate(0,0) rotate(-6deg); }
+  10% { transform: translate(-14%,20%) scale(1.12,.82); }
+  28% { transform: translate(-155%,-46%) rotate(-19deg) scale(1.52); }
+  39%, 48% { transform: translate(-132%,-22%) rotate(8deg) scale(1.6); }
+  60% { transform: translate(-155%,-29%) rotate(-12deg) scale(1.45); }
+  80% { transform: translate(-109%,0) rotate(5deg) scale(1.32); }
+  94% { transform: translate(-10%,9%) scale(1.12,.91); }
+}
+@keyframes tb-palm {
+  0%, 8%, 89%, 100% { opacity: 0; transform: rotate(-70deg) scale(.4); }
+  26% { opacity: 1; transform: rotate(23deg); }
+  39%, 48% { opacity: 1; transform: rotate(0deg); }
+  65% { opacity: 1; transform: rotate(15deg); }
+}
+@keyframes tb-claw {
+  0%, 22%, 75%, 100% { opacity: 0; transform: scale(0); }
+  30% { opacity: 1; transform: rotate(-37deg); }
+  39%, 48% { opacity: 1; transform: rotate(0); }
+  62% { opacity: 1; transform: rotate(-31deg); }
+}
+@keyframes tb-flash {
+  0%, 37% { opacity: 0; transform: scale(0); }
+  40% { opacity: 1; transform: scale(1.32); }
+  53%, 100% { opacity: 0; transform: scale(2); }
+}
+@keyframes tb-heart {
+  0%, 42% { opacity: 0; transform: translateY(22px) scale(0); }
+  54% { opacity: 1; transform: translateY(-8px) scale(1.18); }
+  72% { opacity: 1; transform: translateY(-21px); }
+  95%, 100% { opacity: 0; transform: translateY(-46px) scale(.73); }
+}

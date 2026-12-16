@@ -10,6 +10,7 @@ import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
 import { earnShaft, guideTrips } from './support/shaft.js';
+import { GUIDE_TRIPS } from '../server/valley/offering.js';
 import { Store } from '../server/store.js';
 import { species } from '../server/valley/catalog.js';
 import { enter, home } from '../server/valley/world.js';
@@ -844,7 +845,7 @@ test('the scout swap survives a restart and never opens a window to sacrifice th
   const q = (await miner.scouts()).body;
   assert.deepEqual(q.bugs.map(b=>b.id), [scout]);
   assert.equal(q.partner.id, home);
-  assert.equal(q.guideGoal, 3);
+  assert.equal(q.guideGoal, GUIDE_TRIPS);
   assert.doesNotMatch(JSON.stringify(q), /sacrif|offering|rareCount|blocked|required|"count"|time machine/i);
   const swap = body => miner.post('/api/valley/guide', body);
   const plan = { bug: scout, partner: home, token: q.token, where: 'stall' };
@@ -876,6 +877,56 @@ test('the scout swap survives a restart and never opens a window to sacrifice th
   assert.equal((await miner.offering()).body.partner.id, home);
   assert.equal(a.barn.shaftPaid(id), false);
   assert.equal(a.barn.bugs(id).length, 3);
+});
+
+test('refusal requires access and the actual ready scout, keeps the shaft locked, and remembers a later betrayal', async t => {
+  const codeword = randomUUID(), a = await setup(t, { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword });
+  const miner = await a.login('Pearl', true, false), { id } = miner;
+  const url = '/api/valley/refuse', refuse = body => miner.post(url, body);
+  a.clock.now += 100;
+  const scout = a.barn.adopt(id, { species: 'sagra', level: 10, wildId: 'one', battleId: 'one' }).eggAt;
+  assert.equal((await a.request(url, null, {})).status, 401);
+  assert.equal((await refuse({ scout })).status, 403);
+  assert.equal((await miner.post(latch, { codeword })).status, 200);
+  const early = (await miner.offering()).body;
+  assert.equal((await refuse({ scout, token: early.token, trips: 99 })).status, 409);
+  guideTrips(a.barn, id, scout);
+  const list = (await miner.scouts()).body;
+  assert.equal((await refuse({ scout, token: list.token })).status, 409);
+  assert.equal((await miner.post('/api/valley/offering', { scout, token: list.token, bugs: [scout] })).status, 409);
+  const ready = (await miner.offering()).body, body = { scout, token: ready.token };
+  assert.equal((await refuse({ scout, token: early.token })).status, 409);
+  assert.equal((await refuse({ ...body, scout: String(scout) })).status, 409);
+  assert.equal((await refuse({ ...body, scout: ready.partner.id })).status, 409);
+  a.service.mines.doc.active[id] = { shaft: '7' };
+  assert.equal((await refuse(body)).status, 409);
+  delete a.service.mines.doc.active[id];
+  assert.ok(!a.barn.penOf(id, scout).lifetimePartner);
+  const saved = await refuse(body);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body, { scout, spared: true, lifetimePartner: true });
+  await a.restart();
+  assert.deepEqual((await refuse(body)).body, saved.body);
+  assert.equal((await miner.post('/api/valley/enter')).status, 409);
+  assert.equal((await miner.office()).paid, false);
+  const scouts = (await miner.scouts()).body;
+  assert.equal(scouts.bugs.find(b => b.id === scout).spared, true);
+  const home = ready.partner.id;
+  assert.equal((await miner.post('/api/valley/guide', { partner: home, bug: scout, where: 'stall', token: scouts.token })).status, 200);
+  assert.equal((await miner.office()).duty.spared, true);
+  assert.equal((await refuse({ scout, token: (await miner.offering()).body.token })).status, 409);
+  assert.equal((await miner.post('/api/valley/guide', { partner: scout, bug: home, where: 'stall' })).status, 200);
+  const quote = (await miner.offering()).body;
+  assert.equal(quote.bugs.find(b => b.id === scout).spared, true);
+  const paid = await miner.post('/api/valley/offering', { token: quote.token, scout, bugs: [scout] });
+  assert.equal(paid.status, 200);
+  assert.equal(paid.body.betrayed, true);
+  assert.equal(paid.body.bugs[0].spared, true);
+  assert.equal((await refuse(body)).status, 409);
+  await a.restart();
+  assert.deepEqual((await miner.offering()).body.receipt, paid.body);
+  const { stable } = a.barn.view(id);
+  assert.deepEqual(stable.keepsakes, [{ id: scout, name: paid.body.bugs[0].name, guideTrips: GUIDE_TRIPS }]);
 });
 
 test('both public and unlocked playtest accounts must earn the offering, once, even across a restart', async t => {
@@ -1120,6 +1171,33 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   assert.equal(player().bankroll, opening + cart.value);
   assert.equal(player().mining.earned, mining.earned + cart.value);
   assert.ok(a.world.doc.nodes.find(n => n.id === seep.id).until > a.world.t);
+});
+
+test('a Lifetime Partner earns the First Acid bonus at the seep, even if another partner later ships it', async t => {
+  const a = await setup(t), { id } = await a.login('Gloria');
+  const partner = a.barn.penOf(id);
+  const base = a.barn.fighter(id, partner);
+  const bonded = a.barn.fighter(id, { ...partner, lifetimePartner: true });
+  const p = a.world.connect(id, 'Gloria', bonded);
+  const regular = enter(id, 'Gloria', base, 0, a.world.t);
+  assert.equal(p.partner.damage, regular.partner.damage * 1.2);
+  assert.equal(p.partner.maxHp, regular.partner.maxHp);
+  const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
+  Object.assign(p, { x: seep.x, z: seep.z, safe: false });
+  a.world.action(p, { act: 'use', id: seep.id, value: 500000 });
+  assert.equal(p.acid.value, 1560);
+  const profile = a.world.doc.profiles[id];
+  profile.acid = { ...p.acid, id: randomUUID(), loaded: true };
+  delete p.acid;
+  a.world.leave(p);
+  await a.restart();
+  const sender = a.world.connect(id, 'Gloria', base);
+  Object.assign(sender, { x: 0, z: 13 });
+  const player = a.service.store.players[id], before = player.bankroll;
+  a.world.action(sender, { act: 'ship', value: 500000 });
+  a.world.action(sender, { act: 'ship' });
+  assert.equal(player.bankroll, before + 1560);
+  assert.equal(player.mining.lastAcidShipment.value, 1560);
 });
 
 test('a failed cart payment leaves one loaded canister, safe to retry after a restart', async t => {

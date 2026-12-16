@@ -26,7 +26,7 @@ import { PRE_NICKNAME_NAMES, isCuratedNickname } from './engine/bug-scientific-n
 import { TAUNTS } from './engine/taunts.js';
 import { chimeraTint, chimeraPublic } from './engine/chimera.js';
 import { TONIC_DAILY_MAX, cannotTonicDonor, cannotTonicTarget, tonicPreview } from './engine/tonic.js';
-import { shaftQuote, checkOffering } from './valley/offering.js';
+import { shaftQuote, checkOffering, checkRefusal } from './valley/offering.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -601,7 +601,7 @@ export class Barn {
   placement(playerId, pen, base = {}, { routeDuplicates = false } = {}) {
     // Every acquisition, including a trade, starts fresh with this miner.
     // Moving between a player's own stalls and farm uses freeze/thaw instead.
-    const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, remembersShaft: _memory, ...bug } = pen;
+    const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, remembersShaft: _memory, lifetimePartner: _bond, ...bug } = pen;
     const stallMeta = bug.stage === 'egg' ? {} : Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
     // `base` is the in-progress barn write (trades accept both sides in one commit). Count room against it, not the last saved doc.
     const pens = base.pens ?? this.doc.pens, bench = base.bench ?? this.doc.bench, farm = base.farm ?? this.doc.farm ?? {};
@@ -1026,7 +1026,7 @@ export class Barn {
     }
     // Farm pens are frozen. Only refresh the active Barn, but count both
     // locations, including the partner and any temporarily unavailable bugs.
-    const bugs = [], seen = new Set();
+    const bugs = [], seen = new Set(), spared = new Set();
     const add = (pen, where) => {
       const id = idOf(pen);
       if (!Number.isSafeInteger(id) || seen.has(id)) reason ||= 'Two Barn records overlap. The pyramid will wait.';
@@ -1035,6 +1035,7 @@ export class Barn {
       if (pen.stage !== 'creature' || isValleySpecies(species) || isSteeze(species) || rarityOf(species) === LEGENDARY) return;
       const level = levelFor(pen.xp, pen.cap);
       if (level < 10) return;
+      if (pen.lifetimePartner) spared.add(id);
       const name = givenName(species, pen.name), style = this.looksOf(playerId, pen) || null;
       let blocked = this.cannotReplaceWhy(playerId, pen) || '';
       if (where === 'partner') blocked = 'Your active partner stays.';
@@ -1045,14 +1046,30 @@ export class Barn {
     };
     for (const pen of this.bugs(playerId)) add(pen, pen === partner ? 'partner' : 'stall');
     for (const pen of this.farmBugs(playerId)) add(pen, 'farm');
-    return shaftQuote(playerId, partner && idOf(partner), bugs, reason);
+    const quote = shaftQuote(playerId, partner && idOf(partner), bugs, reason);
+    // The bond never changes the price or eligibility. Keep it out of the
+    // roster fingerprint so retrying a lost refusal response is harmless.
+    for (const bug of bugs) if (spared.has(bug.id)) bug.spared = true;
+    return quote;
+  }
+
+  refuseShaft(playerId, body) {
+    const scout = checkRefusal(this.shaftOffering(playerId), body);
+    if (!scout.spared) {
+      const spare = pen => idOf(pen) === scout.id ? { ...pen, lifetimePartner: true } : pen;
+      const key = scout.where === 'farm' ? 'farm' : 'bench';
+      const rows = this.doc[key];
+      this.commitDoc({ [key]: { ...rows, [playerId]: rows[playerId].map(spare) } });
+    }
+    return { scout: scout.id, spared: true, lifetimePartner: true };
   }
 
   offerShaft(playerId, body) {
     const quote = this.shaftOffering(playerId);
     if (quote.paid) return quote.receipt;
     const chosen = checkOffering(quote, body), now = this.now();
-    const receipt = { version: 1, at: now, scout: body.scout, bugs: chosen.map(({ id, name, species, level, rare }) => ({ id, name, species, level, rare })) };
+    const receipt = { version: 1, at: now, scout: body.scout, ...(chosen.some(b => b.spared) ? { betrayed: true } : {}),
+      bugs: chosen.map(({ id, name, species, level, rare, spared }) => ({ id, name, species, level, rare, ...(spared ? { spared: true } : {}) })) };
     const changes = { shaftOfferings: { ...this.doc.shaftOfferings, [playerId]: receipt } };
     if (this.doc.guideDuty?.[playerId]) {
       changes.guideDuty = { ...this.doc.guideDuty };
@@ -1346,10 +1363,21 @@ export class Barn {
       ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}),
       ...(this.chimeraOf(playerId) ? { chimera: chimeraPublic(this.chimeraOf(playerId)) } : {}) };
   }
+  guideHistory(playerId, pen) {
+    const trips = this.store.players?.[playerId]?.mining?.guideTrips?.[idOf(pen)];
+    return { ...(trips ? { guideTrips: trips } : {}), ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
+      ...(pen.remembersShaft ? { remembersShaft: true } : {}) };
+  }
   /** The stalls: how many, what the next one costs, and every bug in them as its owner sees it, partner first. */
   stable(playerId) {
     this.refresh(playerId);
-    return { stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
+    // Their stalls may be empty now. Keep only the names and trip numbers
+    // needed to display their gifts, without exposing the payment record.
+    const trips = this.store.players?.[playerId]?.mining?.guideTrips;
+    const keepsakes = (this.doc.shaftOfferings?.[playerId]?.bugs || [])
+      .filter(({ id }) => trips?.[id] > 0)
+      .map(({ id, name }) => ({ id, name, guideTrips: trips[id] }));
+    return { keepsakes, stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
       party: this.party(playerId).map(idOf), partyPicks: this.validPartyPicks(playerId), // who walks into the mine, as it stands now, and the two saved
       bugs: this.bugs(playerId).map((pen) => idOf(pen)).map((id) => ({ ...this.petView(playerId, id).pen, farmable: this.canTravel(playerId, this.penOf(playerId, id)) })),
       farm: this.farmBugs(playerId).map((pen) => {
@@ -1364,7 +1392,7 @@ export class Barn {
         }
         const lvl = levelFor(pen.xp, pen.cap);
         return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
-          ...(pen.remembersShaft ? { remembersShaft: true } : {}),
+          ...this.guideHistory(playerId, pen),
           xp: pen.xp || 0, ...(pen.caughtXp != null ? { caughtXp: pen.caughtXp } : {}), ...(pen.caughtAt ? { caughtAt: pen.caughtAt } : {}), ...(pen.valley ? { valley: true } : {}),
           ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}),
           evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) };
@@ -1449,7 +1477,7 @@ export class Barn {
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
-      ...(pen.remembersShaft ? { remembersShaft: true } : {}),
+      ...this.guideHistory(playerId, pen),
       ...(pen.specimen ? { specimen: pen.specimen } : {}),
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,
@@ -1719,6 +1747,7 @@ export class Barn {
   fighter(playerId, pen) {
     const level = levelFor(pen.xp, pen.cap), evo = pen.evo || 0;
     return { species: pen.species, name: givenName(pen.species, pen.name), level, health: healthOf(pen),
+      ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
       mood: Math.round(Math.min(...Object.values(this.needs(pen, this.now())))),
       gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
       legacyAbilities: pen.legacyAbilities || 0, ...(evo ? { evo } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle, evo), ...(pen.botched ? { botched: pen.botched } : {}),

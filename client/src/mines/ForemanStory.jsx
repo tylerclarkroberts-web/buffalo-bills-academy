@@ -13,7 +13,7 @@ export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 
   const dialog = useRef(), audio = useRef(), line = useRef();
   const question = index === pages.length - 1;
   const farewell = decline == null; // A reply after leaving the pyramid, with no further decision.
-  const { text, mood = 'quiet' } = pages[index];
+  const { text, reply, partner, mood = 'quiet' } = pages[index];
   const dismiss = farewell ? onDecline ?? onAccept : onDecline;
 
   useLayoutEffect(() => {
@@ -60,12 +60,14 @@ export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 
       <div className="fs-label"><span id="fs-speaker">The Foreman</span>
         {pages.length > 1 && <span>{index + 1} / {pages.length}</span>}
       </div>
-      <p id="fs-line" ref={line} aria-live="polite" aria-atomic="true">{text}</p>
+      <p id="fs-line" ref={line} aria-live="polite" aria-atomic="true">{text}
+        {partner && <span className="fs-bond" data-test="lifetime-partner">{partner} · Lifetime Partner<br />+20% damage. Set as your Barn partner for +20% acid pay and a 1 in 5 chance to stop a theft.</span>}
+      </p>
       <div className="fs-actions">
         {question ? <>
           {!farewell && <button type="button" data-test="story-decline" onClick={onDecline}>{decline}</button>}
           <button type="button" data-test="story-accept" disabled={!armed} onClick={onAccept}>{accept}</button>
-        </> : <button type="button" data-test="story-next" onClick={() => setIndex(index + 1)}>Continue <span aria-hidden="true">›</span></button>}
+        </> : <button type="button" data-test="story-next" onClick={() => setIndex(index + 1)}>{reply || 'Continue'} <span aria-hidden="true">›</span></button>}
       </div>
     </section>
   </dialog>, document.body);

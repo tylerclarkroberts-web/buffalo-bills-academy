@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { GameError } from '../engine/game.js';
 
-export const GUIDE_TRIPS = 3;
+export const GUIDE_TRIPS = 5;
 
 // Rank spares before accounting for temporary holds. Posting the most valuable
 // one for trade must never let a cheaper bug take its place.
@@ -37,9 +37,25 @@ export function shaftQuote(playerId, partnerId, bugs, reason) {
   return { paid: false, count, eligible, rareCount, bugs, reason, token, guideGoal: GUIDE_TRIPS };
 }
 
-export function checkOffering(quote, body) {
+function checkQuote(quote, body) {
+  if (quote.paid) throw new GameError('The shaft is already open.', 409);
   if (quote.reason) throw new GameError(quote.reason, 409);
   if (body?.token !== quote.token) throw new GameError('Your Barn changed. Review the offering again.', 409);
+}
+
+// Saying no is a choice only when this miner could actually pay, with
+// this exact scout. As with payment, never trust trip counts from the UI.
+export function checkRefusal(quote, body) {
+  checkQuote(quote, body);
+  const scout = quote.bugs.find(b => b.id === body.scout);
+  if (!scout || scout.blocked || !Number.isSafeInteger(scout.trips) || scout.trips < GUIDE_TRIPS) {
+    throw new GameError('Return with the scout who completed the paid Shaft 7 trips.', 409);
+  }
+  return scout;
+}
+
+export function checkOffering(quote, body) {
+  checkQuote(quote, body);
   const ids = body.bugs;
   if (!Array.isArray(ids) || ids.length !== quote.count || ids.some((id) => !Number.isSafeInteger(id)) || new Set(ids).size !== quote.count) {
     throw new GameError('Choose exactly the bugs the pyramid asks for.');

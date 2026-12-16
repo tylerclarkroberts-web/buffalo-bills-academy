@@ -1,13 +1,10 @@
 import * as T from 'three';
-import { makeMiner } from './figures.js';
-import { minerPortrait } from './minerFace.js';
-import { disposeTree } from './facets.js';
 import { height } from '../../../server/valley/land.js';
 
 export function echoes(scene) {
-  let ghost, card, prior;
-  return (s, me, time, reduced, hidden, fieldPortrait) => {
-    if (ghost) ghost.mesh.visible = false;
+  let swarm, card;
+  return (s, reduced, hidden) => {
+    if (swarm) swarm.visible = false;
     if (card) card.visible = false;
     const e = s.slip;
     if (hidden || !e) return;
@@ -29,7 +26,7 @@ export function echoes(scene) {
         }
         c.fillStyle = '#880a07';
         c.font = 'bold 24px monospace';
-        c.fillText('DECEASED', 6, 121);
+        c.fillText('SURVEY', 20, 121);
         card = new T.Mesh(
           new T.PlaneGeometry(0.35, 0.58),
           new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), side: T.DoubleSide })
@@ -41,32 +38,28 @@ export function echoes(scene) {
       card.visible = true;
       card.scale.setScalar(life);
     }
-    if (e.kind !== 'double') return;
-    if (ghost && fieldPortrait && ghost.portrait !== fieldPortrait) {
-      // A camp change replaced the field actor, which owns the shared map.
-      ghost.mesh.material.map = null;
-      disposeTree(ghost.mesh);
-      ghost = null;
+    if (e.kind !== 'glowbugs') return;
+    if (!swarm) {
+      const geometry = new T.BufferGeometry();
+      geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(24 * 3), 3));
+      swarm = new T.Points(geometry, new T.PointsMaterial({
+        color: 0xffe378, size: .17, transparent: true, depthWrite: false,
+        blending: T.AdditiveBlending,
+      }));
+      swarm.frustumCulled = false;
+      scene.add(swarm);
     }
-    if (!ghost) {
-      ghost = makeMiner(me.id, null, me.colors, fieldPortrait ?? minerPortrait(me));
-      ghost.mesh.material.transparent = true;
-      ghost.mesh.material.depthWrite = false;
-      ghost.mesh.material.color.setHex(0x67abac);
-      scene.add(ghost.mesh);
+    const t = reduced ? 3 : s.time - e.at;
+    const points = swarm.geometry.attributes.position;
+    for (let i = 0; i < points.count; i++) {
+      const d = Math.min(12, t * 1.64) + .29 * Math.sin(i * 1.8 + t * 2.6);
+      const side = .37 * Math.sin(i * 4.1 + t);
+      const x = e.x + Math.sin(e.yaw) * d + Math.cos(e.yaw) * side;
+      const z = e.z - Math.cos(e.yaw) * d + Math.sin(e.yaw) * side;
+      points.setXYZ(i, x, height(x, z) + .69 + .43 * Math.sin(i * .95 + t * 3.2), z);
     }
-    const dt = Math.max(0, Math.min(0.08, time - (prior ?? time)));
-    prior = time;
-    const elapsed = s.time - e.at;
-    const d = reduced ? 4 : Math.min(12, elapsed * 1.8);
-    const x = e.x + Math.sin(e.yaw) * d,
-      z = e.z - Math.cos(e.yaw) * d;
-    const mesh = ghost.mesh;
-    mesh.position.set(x, height(x, z), z);
-    mesh.rotation.y = Math.PI - e.yaw - (reduced ? 0 : Math.PI * T.MathUtils.smoothstep(elapsed, 6.5, 7.4));
-    mesh.visible = true;
-    ghost.pose(time, dt, d < 12 && !reduced ? 1.8 : 0, {}, reduced);
-    mesh.material.opacity = life * 0.68;
-    mesh.material.emissive.setRGB(0.023, 0.21, 0.19);
+    points.needsUpdate = true;
+    swarm.visible = true;
+    swarm.material.opacity = life * .92;
   };
 }

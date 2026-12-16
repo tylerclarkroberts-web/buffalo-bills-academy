@@ -47,9 +47,9 @@ test('the training alcove leaves room to move before the scene and mine afterwar
   assert.equal(visit(mine, 2.14, .97), true);
 });
 
-test('only the three numbered Shaft 7 shifts with a live scout get a defense', () => {
-  for (const guideTripNumber of [1,2,3]) assert.equal(bondingGuide({ ...scout, guideTripNumber }), true);
-  for (const override of [{}, {guideTripNumber:0}, {guideTripNumber:4}, {guideTripNumber:'2'}])
+test('only the five numbered Shaft 7 shifts with a live scout get a defense', () => {
+  for (const guideTripNumber of [1,2,3,4,5]) assert.equal(bondingGuide({ ...scout, guideTripNumber }), true);
+  for (const override of [{}, {guideTripNumber:0}, {guideTripNumber:6}, {guideTripNumber:'2'}])
     assert.equal(bondingGuide({ ...scout,...override }), false);
   for (const override of [{shaft:'13'}, {bug:null}, {bugFainted:{}}, {bugStolen:{}}, {mazode:{}}])
     assert.equal(bondingGuide({ ...scout, guideTripNumber:1, ...override }), false);
@@ -151,4 +151,21 @@ test('a sick, fainted, stolen or carried bug cannot intervene; player chases do 
   s.updateHeeshee(0,.02);
   assert.equal(s.heeshee.carrying,true);
   assert.ok(s.events.some(([kind])=>kind==='heeshee-steal'));
+});
+
+test('a Lifetime Partner only stops the specific thefts rolled for this shift', () => {
+  const s = fixture();
+  s.bugGuide.acidFound();
+  for (const kind of ['heeshee','tamperer']) {
+    const guards = { heeshee:kind === 'heeshee', tamperer:kind === 'tamperer' };
+    for (const attempt of [1,2]) {
+      const defense = new GuideDefense(s, guards);
+      for (const foe of ['visitor','crew','heeshee','tamperer']) {
+        assert.equal(defense.intercept(foe, null, {}), foe === kind, foe + ' attempt ' + attempt);
+      }
+      assert.equal(defense.queue.length, 1);
+    }
+  }
+  s.chasing = true;
+  assert.equal(new GuideDefense(s,{heeshee:true}).intercept('heeshee'), false);
 });
