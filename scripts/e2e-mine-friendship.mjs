@@ -131,10 +131,33 @@ async function check(width, height, noGags = false, lifetime = false) {
     } else if (!touch) assert.match(text, /claw on your boot/);
     assert.ok(await note.evaluate((el) => {
       const r = el.getBoundingClientRect();
-      const map = document.querySelector('[data-test=map-button]').getBoundingClientRect();
-      const clear = r.right <= map.left || r.left >= map.right || r.bottom <= map.top || r.top >= map.bottom;
+      const controls = document.querySelectorAll('.m-tools button, .m-pad, .m-swing, .m-ticker');
+      const clear = [...controls].every(control => {
+        const box = control.getBoundingClientRect();
+        return !box.width || r.right <= box.left || r.left >= box.right || r.bottom <= box.top || r.top >= box.bottom;
+      });
       return clear && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(el).pointerEvents === 'none';
-    }));
+    }), 'the caption must leave controls and the ticker clear');
+    // Step out of range of the surface lift before turning around. Its
+    // action prompt should still take priority when facing it at spawn.
+    const fixed = await note.boundingBox();
+    const { heading, startX } = await page.evaluate(() => {
+      const s = window.__acidMine, startX = s.pos.x;
+      s.pos.x += 1.5; // training shaft runs due east
+      return { heading:s.yaw, startX };
+    });
+    for (const angle of [.25, Math.PI]) {
+      await page.evaluate(yaw => { window.__acidMine.yaw = yaw; }, heading + angle);
+      await page.waitForTimeout(350);
+      assert.deepEqual(await note.boundingBox(), fixed, 'turning must not move or dismiss the caption');
+      assert.equal(await note.innerText(), text);
+    }
+    await page.evaluate(({heading, startX}) => {
+      const s = window.__acidMine;
+      s.yaw = heading;
+      s.pos.x = startX;
+    }, {heading, startX});
+    await page.waitForTimeout(150);
     if (touch && !wary) assert.equal(await note.locator('svg').evaluate(el => getComputedStyle(el).animationName), 'none');
     if (OUT) await page.screenshot({ path: path.join(OUT, 'friendship-' + viewport.width + '.png') });
     if (unlocked) {
@@ -177,6 +200,7 @@ async function check(width, height, noGags = false, lifetime = false) {
 try {
   await check(1200, 720);
   await check(1200, 720, false, true);
+  await check(320, 568);
   await check(390, 780);
   await check(740, 360);
   await check(390, 780, true);

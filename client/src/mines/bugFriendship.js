@@ -46,11 +46,18 @@ const moments = {
   ],
 };
 
-export function guideInView(scene) {
+// A threat or a missing guide interrupts a thought. Turning away does not.
+export function quietGuide(scene) {
   const guide = scene?.bugGuide, sprite = scene?.bugMesh;
-  if (!guide?.present || !sprite?.mesh.visible || guide.down || guide.balking || scene.bugCarried || scene.covered) return null;
+  if (!guide?.present || !sprite?.mesh.visible || guide.down || guide.balking || scene.bugCarried || scene.covered) return false;
   if (scene.stalker?.present || scene.heesheeNear || scene.tamperer?.present || scene.dash || scene.heldWild ||
-      scene.nearestWild()?.tiles < 2.5 || guide.mode === 'someone') return null;
+      scene.nearestWild()?.tiles < 2.5 || guide.mode === 'someone') return false;
+  return true;
+}
+
+export function guideInView(scene) {
+  if (!quietGuide(scene)) return null;
+  const guide = scene.bugGuide, sprite = scene.bugMesh;
 
   const { x, z } = guide, distance = Math.hypot(scene.pos.x - x, scene.pos.y - z);
   if (distance < 1 || distance >= scene.scene.fog?.far || !lineOfSight(guide.grid, scene.pos.x, scene.pos.y, x, z)) return null;
@@ -120,7 +127,7 @@ export class GuideStory {
       else if (trip === 5) this.line = this.name + ' gives your safety line a little tug. Then another.';
       else this.line = options[Math.floor(this.random() * options.length)](this.name);
       this.seen.add(kind);
-      this.until = now + 4000;
+      this.until = now + Math.max(5000, 1500 + 60 * this.line.length);
       this.next = now + 45000;
       this.nextHeart = this.until + 1000;
       return this.line;
