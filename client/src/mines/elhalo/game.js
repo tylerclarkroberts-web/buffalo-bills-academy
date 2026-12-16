@@ -985,7 +985,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const key = JSON.stringify(i);
     if (key !== infoKey) { infoKey = key; onInfo(i); }
   }
-  const setMode = (m, extra = {}) => { mode = m; onMode(m, extra); };
+  const setMode = (m, extra = {}) => { if (m !== 'playing' && charging !== null) sfx('stopCharge'); mode = m; onMode(m, extra); };
   function enterPlay() {
     vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! TOCA LA CAMPANA' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
     setMode('playing'); info();
@@ -1965,6 +1965,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (burstQ > 0 && t >= burstT) { if (cs.mag > 0 && !L.reloading(P, t)) { cs.mag--; shoot(); burstQ--; burstT = t + cw.burstGap; if (cs.mag === 0) L.startReload(P, t, reloadK); } else burstQ = 0; }
     }
+    if (charging === null) audio?.stopCharge?.();
     gf.lastP = pitch; gf.lastY = yaw; // from here to the next frame, any change to the view is the player's
     { // a reload's clicks and clunks follow the reload, however long this gun takes, and stop if you swap away
       const rs = P.weapons[P.current];
