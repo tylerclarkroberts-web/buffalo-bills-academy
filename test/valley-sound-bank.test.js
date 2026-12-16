@@ -5,6 +5,8 @@ import { soundBank, cuts, sessionBank, sessionCuts, fieldBank, fieldCuts } from 
 import { lyriaBank, LYRIA_TRACKS } from '../client/src/valley/lyriaBank.js';
 import { sfxBank, VALLEY_SFX, VALLEY_CC0_SFX } from '../client/src/valley/sfxBank.js';
 import { soundscape } from '../client/src/valley/audio.js';
+import { ritualAudio } from '../client/src/mines/ritualAudio.js';
+import { foremanStoryAudio } from '../client/src/mines/foremanAudio.js';
 import { underscore } from '../client/src/valley/score.js';
 import { biomeAmbience, fieldSounds, forestSound } from '../client/src/valley/fieldSounds.js';
 import { dinosaurSound } from '../client/src/valley/dinosaurAudio.js';
@@ -690,6 +692,97 @@ function mixerContext(t, assets = ['valley-sounds.mp3']) {
   const noLyria = { load: async () => false, has: () => false, play: () => null };
   return { ctx, started, oscStarts, noiseStarts, noLyria };
 }
+
+test('the time machine follows the punch and a reversing cart, including each end stop', async t => {
+  const { ctx, noLyria, oscStarts } = mixerContext(t, []);
+  const clips = [];
+  const mix = soundscape(noLyria, {
+    load: async () => true,
+    play(_ctx, channel, route, name, time, gain, pan, rate) {
+      clips.push({ name, channel, rate });
+      return true;
+    },
+  });
+  await mix.enable(ctx);
+  const move = (distance, progress, ride = true) => {
+    ctx.currentTime += .25;
+    mix.tunnel(distance, progress, ride);
+  };
+  move(0, 0, false);
+  move(77, 0, false);
+  move(110, 0, false);
+  assert.equal(clips.length, 0, 'walking past the nursery does not open the machine');
+  for (const progress of [.1, .25, .63, .9, 1]) move(110, progress, false);
+  assert.deepEqual(clips.map(c => c.name), ['mineGate', 'railJoint1']);
+
+  mix.stopScene();
+  clips.length = 0;
+  for (const distance of [0, 74, 78, 88, 88, 81, 73, 72, 79, 97, 101]) move(distance, 0);
+  assert.deepEqual(clips.map(c => c.name), ['mineGate', 'mineGate', 'fieldHit', 'mineGate', 'railJoint1']);
+  assert.ok(clips[1].rate < clips[0].rate, 'closing has a lower pitch');
+  const before = oscStarts.length;
+  mix.sceneCue('charge');
+  mix.sceneCue('rift');
+  mix.sceneCue('shut');
+  assert.deepEqual(clips.slice(-2).map(c => c.name), ['timeRift', 'railJoint0']);
+  assert.equal(clips.at(-1).channel, clips.at(-2).channel, 'a skip cuts the portal and cage together');
+  assert.ok(oscStarts.length > before);
+  mix.disable();
+  mix.sceneCue('rift');
+  move(75, 0);
+  assert.equal(clips.at(-1).name, 'railJoint0');
+});
+
+test('bug warns at the plate, falls only after confirmation and chirps on a safe return', t => {
+  const { ctx } = mixerContext(t, []);
+  Object.assign(document, { addEventListener() {}, removeEventListener() {} });
+  // Record the pitch curves of the little reed, independently of music or
+  // optional recordings. A muted or missing score must not swallow the call.
+  const calls = [];
+  ctx.createPeriodicWave = () => ({});
+  const oscillator = ctx.createOscillator;
+  ctx.createOscillator = () => {
+    const pitches = [];
+    return {
+      ...oscillator(), detune: {},
+      setPeriodicWave() { calls.push(pitches); },
+      frequency: {
+        setValueAtTime(hz) { pitches.push(hz); },
+        exponentialRampToValueAtTime(hz) { pitches.push(hz); },
+      },
+    };
+  };
+  const levels = { music: 0, effects: 90, ambient: 0 };
+  for (const still of [false, true]) {
+    const score = ritualAudio(ctx, levels, still);
+    const tick = elapsed => score.tick({ elapsed });
+    score.cue({ phase: 'trap' });
+    tick(still ? .65 : 1.25);
+    tick(still ? .72 : 1.32);
+    assert.equal(calls.length, 2, 'a single double pip');
+    calls.length = 0;
+    score.cue({ phase: 'saving' });
+    tick(2);
+    assert.deepEqual(calls, []);
+    score.cue({ phase: 'fall' });
+    tick(still ? .04 : 1.35);
+    tick(still ? .4 : 2.45);
+    assert.equal(calls.length, still ? 1 : 2);
+    assert.ok(calls.at(-1).at(-1) < calls[0][0]);
+    calls.length = 0;
+    score.cue({ phase: 'fall' });
+    tick(still ? .46 : 3);
+    assert.deepEqual(calls, [], 'unmuting after impact does not replay the cry');
+    score.dispose();
+  }
+  const office = foremanStoryAudio(ctx, levels);
+  office.arrive(false);
+  assert.deepEqual(calls, []);
+  office.arrive(true);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.at(-1).at(-1) > calls[0][0]);
+  office.dispose();
+});
 
 test('the camp mixer plays a short contact only while the walker can be seen', async (t) => {
   const { ctx, started, noLyria } = mixerContext(t);

@@ -88,11 +88,12 @@ function Stage({ shot, still, onReady, onError, finish, claw, score, setBeat, co
 // Release the pyramid renderer and score before the lift meets the Foreman.
 // Leaving the guide picker or an unresolved receipt has no story outcome.
 export default function Ritual(props) {
-  const [pages, setPages] = useState(null);
+  const [ride, setRide] = useState(null);
   const { sound, toggleSound, ctx, onExit } = props;
-  if (pages) return <ForemanStory key="homecoming" pages={pages} sound={sound} toggleSound={toggleSound}
+  if (ride) return <ForemanStory key="homecoming" pages={ride.pages} together={ride.together} sound={sound} toggleSound={toggleSound}
     ctx={ctx} accept="Back to the office" decline={null} onAccept={onExit} />;
-  return <Pyramid {...props} onReturn={(name, opened, betrayed) => setPages(homecoming(name, opened, betrayed))} />;
+  return <Pyramid {...props} onReturn={(name, opened, betrayed) =>
+    setRide({ pages: homecoming(name, opened, betrayed), together: !opened })} />;
 }
 
 function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) {

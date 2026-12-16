@@ -361,7 +361,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     cam.cartThrottle = 0;
     cam.lastThrottle = 0;
     cam.cartMovedFlag = false;
-    cam.cartAudio = { nextWheels: 0.18, nextBrake: 0, chamberGate: false };
+    cam.cartAudio = { nextWheels: 0.18, nextBrake: 0 };
     cam.film = ride ? createCartRide() : arrivalFrame(0, cam.reduced, false);
     setCartDir(0);
     setCartCommitted(false);
@@ -369,10 +369,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     show('');
     setPlaying(true);
     if (ride) audio.stopSong();
-    audio.cue(cam.film.ride ? 'gate' : 'rift');
+    audio.sceneCue(cam.film.ride ? 'gate' : 'rift');
   }
   function finishArrival() {
-    if (cam.film?.ride) audio.stopScene();
+    if (cam.film) audio.stopScene();
     if (cam.film && (cam.film.ride ? !cam.film.done : cam.elapsed < duration)) audio.stopSong();
     cam.cartThrottle = 0;
     cam.keys.clear();
@@ -395,7 +395,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (film.done) return finishArrival();
       if (film.committed && !prev.committed) {
         setCartCommitted(true);
-        audio.cue('charge');
+        audio.sceneCue('charge');
       }
       if (!cam.cartMovedFlag && film.distance > 12) {
         cam.cartMovedFlag = true;
@@ -403,13 +403,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       }
       const ca = cam.cartAudio;
       if (film.shot === 'tunnel') {
-        audio.tunnel(film.distance, film.committed ? 1 : 0);
+        audio.tunnel(film.distance, film.committed ? 1 : 0, true);
         if (Math.floor(film.distance / 4.5) !== Math.floor(prev.distance / 4.5)) {
           audio.sceneCue('joint', clamp(Math.abs(film.speed) / 18, 0.35, 1.2));
-        }
-        if (!ca.chamberGate && film.distance >= 77) {
-          ca.chamberGate = true;
-          audio.cue('gate');
         }
         const absSpeed = Math.abs(film.speed);
         const sr = clamp(absSpeed / 32, 0, 1);
@@ -426,9 +422,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           ca.nextBrake = film.t + 0.85;
         }
       } else {
-        if (prev.shot === 'tunnel') audio.cue('rift');
+        if (prev.shot === 'tunnel') audio.sceneCue('rift');
         if (prev.liftTime < 0.25 && film.liftTime >= 0.25) audio.sceneCue('brake');
-        if (prev.liftTime < 0.92 && film.liftTime >= 0.92) audio.cue('gate');
+        if (prev.liftTime < 0.92 && film.liftTime >= 0.92) audio.sceneCue('shut');
       }
       cam.film = film;
       const el = curtain.current;
@@ -848,7 +844,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             send({ act: 'compact' });
             send({ act: 'lessons' });
             i.yaw = next.safe ? Math.atan2(inspector.x - p.x, p.z - inspector.z) : p.yaw;
-            if (arrival && !attempt && !i.reduced && next.safe && !next.invite && !p.duel) beginArrival(arrival === 'cart');
+            if (arrival && !attempt && next.safe && !next.invite && !p.duel) {
+              if (i.reduced) audio.cue('rift');
+              else beginArrival(arrival === 'cart');
+            }
           }
           if (i.film && (!next.safe || next.invite || p.duel)) finishArrival();
           if (i.panel === 'locker' && (!next.safe || p.duel || next.drill)) show('');
