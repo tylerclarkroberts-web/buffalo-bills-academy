@@ -1653,6 +1653,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     ctx.beginPath(); ctx.moveTo(cx, cy - 4.5); ctx.lineTo(cx + 3.2, cy + 3.5); ctx.lineTo(cx, cy + 1.4); ctx.lineTo(cx - 3.2, cy + 3.5); ctx.closePath(); ctx.fill();
   }
   // how hot the fight is: the horde on top of you, and the horde that is left. The music swells with it.
+  const pipeImpact = (x,z) => sfxAt('pipeDrop', x, z, 8);
   let tension = 0;
   function tensionStep(dt) {
     let close = 0, alive = 0;
@@ -1673,6 +1674,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (audio && audio.setAmbience) {
       if (mode === 'playing' && joined) {
         audio.setAmbience({
+          machinery: SECRET.bunker ? THREE.MathUtils.smoothstep(pos.x,38,49) : 0,
           night: nightK,
           combat: tension,
           indoors: ceilingAt(pos.x, pos.z, pos.y, 1.8) < pos.y + 8 ? 1 : 0,
@@ -1876,8 +1878,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('scope', '.on', sk === 'sniper'); set('optic', '.on', sk === 'optic'); set('zoombtn', '.show', !!w.zoom && (!me?.seat || me?.seat === 'p'));
     set('hs', '.on', headMark > 0);
     const pr = me?.pr, E = padOn ? 'X' : PAD ? 'ACCIÓN' : 'E', HOLD = padOn ? 'MANTÉN X' : PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
-    const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'start' || pr.k === 'barrel' || pr.k === 'salsa' ? `${E} · ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'swap' ? `${E} · CAMBIAR POR ${pr.label}` : pr.k === 'pickup' ? `${E} · AGARRAR ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : `${E} · ${pr.label} ${pr.cost} PTS`;
-    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
+    const ptxt = !pr ? '' :
+      pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` :
+      pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` :
+      pr.k === 'swap' ? `${E} · CAMBIAR POR ${pr.label}` :
+      pr.k === 'pickup' ? `${E} · AGARRAR ${pr.label}` :
+      pr.k === 'exit' ? `${E} · BAJAR` :
+      pr.k === 'buy' ? `${E} · ${pr.label} ${pr.cost} PTS` :
+      pr.ready === false ? pr.label : `${E} · ${pr.label}`;
+    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
     set('actbtn', '.ready', !!pr && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
@@ -2353,6 +2362,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (world.secrets) {
       const fSince = floodAt ? performance.now() / 1000 - floodAt : -1, sec = world.secrets;
       sec.set(fSince);
+      if (SECRET.bunker && mode === 'playing' && joined && pos.x > 40) sec.leaks(dt, reduceMotion, pipeImpact);
       if (fSince > FLOOD.delay) {
         const front = floodFront(fSince);
         if (!roared) { roared = true; sfx('floodRoar', 1); }

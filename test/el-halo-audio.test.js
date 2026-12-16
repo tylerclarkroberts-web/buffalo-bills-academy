@@ -56,7 +56,7 @@ function mockWebAudio() {
         frequency: param(440),
         detune: param(0),
         start(t) { oscStarted.push({ t, type: this.type, f: this.frequency.value, osc: this }); },
-        stop() {},
+        stop() { this.stopped = true; },
       });
       return o;
     }
@@ -280,6 +280,49 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
   } finally {
     mock.restore();
   }
+});
+
+test('bunker machinery fades with distance and combat, reuses motors and stops on exit', async () => {
+  const mock = mockWebAudio();
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    audio.setAmbience();
+    assert.equal(mock.oscStarted.length, 0);
+    audio.setAmbience({ machinery: 1 });
+    const motors = mock.oscStarted.map(({ osc }) => osc);
+    const gain = motors[0].next.gain, full = gain.value;
+    assert.ok(full > 0);
+    audio.setAmbience({ machinery: .5 });
+    assert.equal(gain.value, full / 2);
+    audio.setAmbience({ machinery: 1, combat: 1 });
+    assert.ok(gain.value < full);
+    audio.setAmbience({ active: false });
+    assert.equal(gain.value, 0);
+    audio.setAmbience({ machinery: 1 });
+    assert.equal(mock.oscStarted.length, motors.length);
+    audio.pipeDrop(-.5, .7);
+    assert.ok(mock.panners.some(p => p.pan.value < 0));
+    audio.close();
+    assert.ok(motors.every(m => m.stopped));
+  } finally { mock.restore(); }
+});
+
+test('bunker leaks strike separately and reduced motion preserves only the sound', async () => {
+  const { buildLeaks } = await import('../client/src/mines/elhalo/secrets.js');
+  const { Group } = await import('three');
+  const room = new Group(), tick = buildLeaks(room, () => 1), hits = [];
+  const hit = (x,z) => hits.push([x,z]);
+  tick(.1, false, hit);
+  const drops = room.children.filter(m => m.geometry.type === 'SphereGeometry');
+  assert.ok(drops.some(d => d.visible));
+  tick(.26, false, hit);
+  assert.equal(hits.length, 1);
+  tick(.9, true, hit);
+  assert.equal(hits.length, 2);
+  assert.notDeepEqual(hits[0], hits[1]);
+  assert.ok(drops.every(d => !d.visible));
+  assert.ok(room.children.filter(m => m.material.uniforms).every(m => m.material.uniforms.age.value > 1));
 });
 
 test('El Halo laser winds down on cancel and rocket and beam have a local punch without decoded audio', async () => {

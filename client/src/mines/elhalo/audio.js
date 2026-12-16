@@ -262,6 +262,8 @@ export function createAudio() {
     const want = playing && !muted && MUSIC_LEVELS[level][1] > 0;
     if (want) { ensureEl(); el.play().catch(() => {}); } else if (el) el.pause();
   }
+  let pumpGain = null, nextStroke = 0;
+  const motors = [];
   let chargeBus = null;
   const api = {
     ctx,
@@ -308,13 +310,42 @@ export function createAudio() {
       creekGain.gain.setTargetAtTime?.(v, t, 0.35) ?? (creekGain.gain.value = v);
       if (creekPan) creekPan.pan.setTargetAtTime?.(Math.max(-0.85, Math.min(0.85, Number(pan) || 0)), t, 0.25);
     },
-    setAmbience({ active = true, night = 0, combat = 0, indoors = 0 } = {}) {
+    pipeDrop(pan, vol) {
+      const t = ctx.currentTime, dest = bus(vol, 0, pan);
+      const pitch = 610 + Math.random()*220;
+      tone(dest,t,.085,pitch,{ f2: pitch*1.85, v:.095 });
+      nz(dest,t,.065,{ f:2900, q:1.4, v:.067 });
+      tone(dest,t+.105,.13,pitch,{ f2: pitch*1.6, v:.024 });
+    },
+    setAmbience({ active = true, night = 0, combat = 0, indoors = 0, machinery = 0 } = {}) {
       const n = Math.max(0, Math.min(1, Number(night) || 0));
       const c = Math.max(0, Math.min(1, Number(combat) || 0));
       const ind = Math.max(0, Math.min(1, Number(indoors) || 0));
       const t = ctx.currentTime;
       const windV = muted || !active ? 0 : 0.062 * (1 - 0.35 * n) * (1 - 0.55 * ind) * (1 - 0.45 * c);
       const nightV = muted || !active ? 0 : 0.085 * n * (1 - 0.45 * ind) * (1 - 0.5 * c);
+      // Two slightly out-of-step motors beating through the concrete, with
+      // an occasional pair of muffled piston strokes. Share the SFX mute.
+      const pump = active && !muted ? machinery * (1 - .65*c) : 0;
+      if (pump > .01 && !pumpGain) {
+        pumpGain = ctx.createGain();
+        pumpGain.gain.value = 0;
+        pumpGain.connect(sfx);
+        for (const hz of [59, 118.6, 177]) {
+          const motor = ctx.createOscillator();
+          motor.frequency.value = hz;
+          motor.connect(pumpGain);
+          motor.start(t);
+          motors.push(motor);
+        }
+        nextStroke = t + 1;
+      }
+      if (pumpGain) pumpGain.gain.setTargetAtTime(.033*pump,t,active ? .55 : .08);
+      if (pump > .12 && t >= nextStroke) {
+        nextStroke = t + 3.4 + Math.random()*2.6;
+        nz(pumpGain,t,.68,{ f:270, f2:105, q:2, v:5 });
+        tone(pumpGain,t+.29,.5,145,{ f2:72, v:1.75, a:.025 });
+      }
       if (!windSrc && windV > 0.004 && foley.canyonWindLoop) {
         windSrc = ctx.createBufferSource();
         windSrc.buffer = foley.canyonWindLoop.buf;
@@ -912,6 +943,8 @@ export function createAudio() {
     close() {
       clearTimeout(clipTimer); clearTimeout(foleyTimer); clearTimeout(lyriaTimer);
       api.mazoStop();
+      for (const motor of motors) motor.stop();
+      motors.length = 0;
       if (creekSrc) { try { creekSrc.stop(); } catch {} creekSrc = null; creekGain = null; creekPan = null; }
       if (windSrc) { try { windSrc.stop(); } catch {} windSrc = null; windGain = null; }
       if (nightSrc) { try { nightSrc.stop(); } catch {} nightSrc = null; nightGain = null; }

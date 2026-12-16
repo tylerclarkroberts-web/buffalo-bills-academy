@@ -142,7 +142,17 @@ export function buildTextures(size = 512) {
       return [206 * k, 104 * k, 66 * k];
     };
   });
-  return { earth, scrub, sand, rock, plaster, tiles };
+  // Pitted service concrete. Long thin rust runs break up the broad damp patches.
+  const concrete = make(S, 1962, (R) => {
+    const damp = tiling(R, 4, 4), pits = tiling(R, 23, 3), runs = tiling(R, 6, 4);
+    return (u, v, grain) => {
+      const wet = sstep(.47, .76, damp(u, v) + .09 * (grain - .5));
+      const rust = wet * sstep(.53, .75, runs(u * 5, v));
+      const k = .99 - .15 * wet - .12 * sstep(.65, .82, pits(u, v) + .09 * (grain - .5)) - .08 * grain;
+      return [255 * k, 255 * (k - .09 * rust), 255 * (k - .16 * rust)];
+    };
+  }, cracks(8, 'rgba(42,32,26,.32)', false));
+  return { earth, scrub, sand, rock, plaster, concrete, tiles };
 }
 
 // ---- the three ways world.js wears them. All are ordinary lit materials with a few lines added to their shaders, so
