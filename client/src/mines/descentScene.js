@@ -4,7 +4,7 @@ import * as T from 'three';
 import { buildMineHands, stepMineHands, drawMineHands, resizeMineHands } from './hands.js';
 import { rng } from '../../../server/engine/maze.js';
 import { watchViewport, bufferSize } from './viewport.js';
-import { track, CHAMBER, PLATFORM, clip } from './earlyShift.js';
+import { track, CHAMBER, PLATFORM, clip, doorOpening } from './earlyShift.js';
 
 const TAU = Math.PI * 2;
 const iron = 0x5e6269, rust = 0x985139, brass = 0xd08945, black = 0x252733;
@@ -463,7 +463,7 @@ export function makeDescent(canvas, still, shared) {
       camera.position.set(p.x + .044 * sway, p.y + 1.62 + bob + .06 * reveal, p.z);
       const autoPitch = -.102 + reveal * .22 - clip((d - 100) / 10, 0, 1) * .06;
       camera.rotation.set(autoPitch + pitch * (1 - film), p.yaw + yaw * (1 - film), .006 * sway, 'YXZ');
-      machine.update(still ? 0 : t, clip(film * 1.6, 0, 1), film);
+      machine.update(still ? 0 : t, doorOpening(film), film);
       if (ride) {
         const speed = cart?.speed ?? (dt > 0 ? (d - lastRideD) / dt : 0);
         const accel = cart?.accel ?? 0;

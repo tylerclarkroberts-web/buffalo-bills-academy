@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { reducedMotion } from '../themes/store.js';
-import { CHAMBER, clip, marker, PLATFORM, RUN, story, WALK } from './earlyShift.js';
+import { clip, marker, PLATFORM, RUN, story, WALK, doorOpening } from './earlyShift.js';
 import { makeDescent } from './descentScene.js';
 import './shaft13.css';
 
@@ -21,10 +21,11 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
     try { scene = makeDescent(el, still); }
     catch { setFailed(true); return; }
     audio.enter(1);
+    score.cue('gate');
     const held = new Set();
     let drag = null, distance = 0, yaw = 0, pitch = 0, frame, last = performance.now();
     let section = 0, moving = 0, ready = false;
-    let stride = 0, nextDrip = performance.now() + 2400, gate = true;
+    let stride = 0, nextDrip = performance.now() + 2400, charged = false;
     const down = (event) => {
       if (event.altKey || event.metaKey || event.ctrlKey) return;
       const key = event.key.toLowerCase();
@@ -70,13 +71,16 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
           score.cue('drip');
           nextDrip = now + 2600 + Math.random() * 2200;
         }
-        if (gate && next >= CHAMBER - 3) { score.cue('gate'); gate = false; }
         distance = next;
         if (marker(next) !== section) { section = marker(next); setStation(section); }
         if ((next >= PLATFORM - 2) !== ready) { ready = !ready; setNear(ready); }
       }
       const progress = started.current == null ? 0 : clip((now - started.current) / punchMs, 0, 1);
       score.tunnel(distance, progress);
+      if (!charged && doorOpening(progress) === 1) {
+        charged = true;
+        score.cue('charge');
+      }
       scene.draw(distance, yaw, pitch, now / 1000, progress, stride);
       frame = requestAnimationFrame(tick);
     };
@@ -97,9 +101,8 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
   }, [film, onTravel]);
   function enter() {
     if (started.current != null) return;
-    audio.chunk();
     score.cue('punch');
-    if (still) { onTravel(); return; }
+    if (still) { onTravel(true); return; }
     started.current = performance.now();
     setFilm(true);
   }

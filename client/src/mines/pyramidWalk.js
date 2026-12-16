@@ -97,7 +97,8 @@ export function makePyramidWalk(chamberScene) {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     if (!chamber) {
-      gate.position.y=4.324*(1-smoothstep(z, .65, 4.75));
+      r.opening=1-smoothstep(z, .65, 4.75);
+      gate.position.y=4.324*r.opening;
       dial.rotation.z=-Math.floor(t*1.33)*2*PI/13;
       light.tick(camera,t);
       fire(t,camera);

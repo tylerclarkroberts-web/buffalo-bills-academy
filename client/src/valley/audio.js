@@ -9,6 +9,8 @@ import { stormCell, thunderPan, hearsFracture } from './weatherCues.js';
 import { fieldBank, fieldCuts, sessionBank, sessionCuts, soundBank } from './soundBank.js';
 import { lyriaBank } from './lyriaBank.js';
 import { sfxBank, fieldClips } from './sfxBank.js';
+import { cartCharge, doorOpening } from '../mines/earlyShift.js';
+import { gateCatch, movingGate } from '../mines/shaftEffects.js';
 import { musicEnvelope, underscore } from './score.js';
 import { stepLength } from '../../../server/valley/catalog.js';
 import { region } from '../../../server/valley/land.js';
@@ -30,7 +32,7 @@ const dinoFallbacks = {
 };
 
 export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
-  let ac, bus, grains, echo, valleyConvolver, sceneBus;
+  let ac, bus, grains, echo, valleyConvolver, sceneBus, doors;
   const output = () => (channel === 'scene' ? sceneBus : channels[channel]);
   const bank = soundBank();
   const session = sessionBank();
@@ -116,6 +118,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       bus = null;
     }
     sceneBus = null;
+    doors = null;
     echo = null;
     valleyConvolver = null;
     song = null;
@@ -410,23 +413,33 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
   // Fade the ride or the transmission on interruption. Creature warnings,
   // footsteps and the music keep their own channels.
   function stopScene() {
+    doors = null;
     if (!sceneBus) return;
     const fading = sceneBus;
     sceneBus = null;
     fading.gain.setTargetAtTime(0, ac.currentTime, .016);
     setTimeout(() => fading.disconnect(), 140);
   }
-  function sceneCue(kind, power = 1) {
-    if (!connect()) return;
+  function sceneOutput() {
     if (!sceneBus) {
       sceneBus = ac.createGain();
       sceneBus.connect(channels.effects);
     }
+    return sceneBus;
+  }
+  function sceneCue(kind, power = 1) {
+    if (!connect()) return;
+    sceneOutput();
     const at = ac.currentTime;
     const prior = channel;
     const scaled = arguments.length > 1;
     channel = 'scene';
-    if (kind === 'inspector') {
+    if (kind === 'gate' || kind === 'rift' || kind === 'charge') {
+      cue(kind);
+    } else if (kind === 'shut') {
+      play('railJoint0', at, .32, 0, .71);
+      gateCatch(ac, sceneBus, true, .11);
+    } else if (kind === 'inspector') {
       if (!play('inspector', at, .54)) cue('radio');
     } else if (kind === 'joint') {
       // A pair of wheel flanges, then the loose chain takes up the slack.
@@ -491,6 +504,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
         break;
       case 'charge':
         tone(at, 71, 354, .88, .07, 'triangle');
+        noise(at, 160, 1700, .95, .17, 0, .72);
         for (let i = 0; i < 12; i++) noise(at + i*.071, 5200, 1060, .034, .09, i%2 ? -.45 : .45);
         break;
       case 'punch':
@@ -499,23 +513,25 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
           stamp(at + 1.45);
           break;
         }
-        cue('charge');
         play('steel', at, 0.33, -0.13, 1.41);
         play('dust', at, 0.23, 0.18, 1.67);
         noise(at, 100, 2100, 1.72, 0.18, 0, 0.74);
         stamp(at + 1.56);
         break;
-      case 'rift':
-        stopSong();
-        nextCamp = at + 23;
-        if (play('timeRift', at, 0.44, 0, 1, 0, undefined, 0.25)) {
-          play('steel', at, 0.22, 0.42, 0.82);
-          break;
+      case 'rift': {
+        // Only the arrival film needs space for its own score. The brief
+        // reduced-motion crossing goes straight to the normal camp mix.
+        if (channel === 'scene') {
+          stopSong();
+          nextCamp = at + 23;
         }
-        play('steel', at, 0.3, 0.42, 0.82);
-        noise(at, 2940, 110, 1.4, 0.34, 0, 0.43);
+        // The recording is all clock teeth. Let the air rush past them.
+        const gears = play('timeRift', at, .32);
+        play('steel', at, gears ? .18 : .3, .42, .82);
+        noise(at, 2940, 110, 1.4, gears ? .25 : .34, 0, .43);
         tone(at, hz(62), hz(38), 1.5, 0.118, 'triangle', 0, 0.31);
         break;
+      }
       case 'landing':
         if (play('bootStep0', at, 0.24, -0.12, 0.86)) {
           play('bootStep1', at + 0.065, 0.18, 0.06, 0.92);
@@ -555,7 +571,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
         }
         break;
       case 'gate':
-        if (!play('mineGate', at, 0.42, -0.1, 1, 0, undefined, 0.18)) {
+        if (!play('mineGate', at, 0.42, -0.1)) {
           play('steel', at, 0.24, -0.22, 0.72);
           play('scrape', at + 0.08, 0.16, 0.26, 0.64);
           tone(at, 96, 47, 1.25, 0.085, 'triangle', -0.15, 0.22);
@@ -780,8 +796,11 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     tone(out + 0.13, hz(62), hz(62), 0.38, 0.053, 'triangle');
   }
 
-  function tunnel(distance, progress) {
-    if (!connect() || progress) return;
+  function tunnel(distance, progress, ride = false) {
+    if (!connect()) return;
+    doors ??= movingGate(ac, sceneOutput(), sfx);
+    doors(doorOpening(ride ? cartCharge(distance) : progress));
+    if (progress) return;
     channel = 'music';
     rhythm('rail');
     channel = 'effects';
