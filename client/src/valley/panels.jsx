@@ -1085,7 +1085,7 @@ export function Details({
                   </p>
                 ) : (
                   <>
-                    <p>The company bought a time machine for First Acid. The Foreman filed it under plumbing.</p>
+                    <p>That’s the sky the Foreman saw through the crack. His crew built a time machine to haul First Acid home from 300 million years ago. He filed it under plumbing.</p>
                     <p>Bottle a green seep in the wild. Bring it to the cart by the lift and send it home.</p>
                   </>
                 )}

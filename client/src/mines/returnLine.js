@@ -37,16 +37,18 @@ export const foremanWarning = [
 ];
 
 export const foremanAccount = [
-  { mood: 'stern', text: 'Thirteen? Shut the door a minute. The boys still think it was a wiring problem.' },
-  { mood: 'quiet', text: 'July of ’94. We found a vein of First Acid under the pyramid. One can of that stuff was worth more than a month of my pay.' },
-  { mood: 'quiet', text: 'That vein kept thousands of bug eggs warm. I told the crew to pump it dry. By morning, every egg in the nursery was cold.' },
-  { mood: 'warning', text: 'Then the Follower stepped out of the rock. He looked right at me and said, “What you’ve done here is an abomination.”' },
-  { mood: 'stern', text: 'He cursed my three miners to roam these tunnels forever. Osama Kash, Jafar and Heeshee Mazode. Only two still look like men.' },
-  { mood: 'quiet', text: 'I gave the order. The Follower told me I could reopen Thirteen if I proved I could be trusted with that power. I refused.' },
-  { mood: 'sad', text: 'My bug rode home in this pocket. Lived another eleven years. I still cup my hand over it when I bend down.' },
-  { mood: 'sad', text: 'I laid the last brick myself. Thirty-two years, and every now and then I hear those boys on the other side.' },
-  { mood: 'warning', text: 'The riches down there could buy this whole county. The power’s what scares me. To make it to Thirteen, you’ll need a good strong bug that’s bonded to you.' },
-  { mood: 'quiet', text: 'Pick a level ten bug or better. Go back to Shaft Seven. Clock in together, bring home three paid shifts, then come see me.' },
+  { voice: 'office0', mood: 'stern', text: 'Thirteen? Shut the door a minute. The boys still think it was a wiring problem.' },
+  { voice: 'intake1', mood: 'quiet', text: 'July of ’94. First Acid came trickling through a crack under the pyramid. We filled one can. Worth a month’s pay.' },
+  { voice: 'intake2', mood: 'quiet', text: 'That acid came from someplace else, kid. I put my eye to that crack and saw blue sky. Then it closed.' },
+  { voice: 'intake3', mood: 'sad', text: 'We built a machine down there to open it again. Keep the acid coming. To get it started, I had the boys drain the nursery’s heat line.' },
+  { voice: 'intake4', mood: 'sad', text: 'By morning, thousands of bug eggs had gone cold. I held one up to my lamp. Usually you can see ’em moving.' },
+  { voice: 'office3', mood: 'warning', text: 'Then the Follower stepped out of the rock. He looked right at me and said, “What you’ve done here is an abomination.”' },
+  { voice: 'office4', mood: 'stern', text: 'He cursed my three miners to roam these tunnels forever. Osama Kash, Jafar and Heeshee Mazode. Only two still look like men.' },
+  { voice: 'office5', mood: 'quiet', text: 'I gave the order. The Follower told me I could reopen Thirteen if I proved I could be trusted with that power. I refused.' },
+  { voice: 'office6', mood: 'sad', text: 'My bug rode home in this pocket. Lived another eleven years. I still cup my hand over it when I bend down.' },
+  { voice: 'office7', mood: 'sad', text: 'I laid the last brick myself. Thirty-two years, and every now and then I hear those boys on the other side.' },
+  { voice: 'office8', mood: 'warning', text: 'The riches down there could buy this whole county. The power’s what scares me. To make it to Thirteen, you’ll need a good strong bug that’s bonded to you.' },
+  { voice: 'office9', mood: 'quiet', text: 'Pick a level ten bug or better. Go back to Shaft Seven. Clock in together, bring home three paid shifts, then come see me.' },
 ];
 
 export function lastWarning(name, partner) {

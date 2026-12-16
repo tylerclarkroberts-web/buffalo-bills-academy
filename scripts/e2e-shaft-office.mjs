@@ -91,7 +91,17 @@ async function check(width, height, closed) {
         assert.equal(await tab.getAttribute('aria-selected'), 'false');
         await select13();
       }
+      // The two inserted beats must not shift the rest of the recordings.
+      const intake = ['intake1', 'intake2', 'intake3', 'intake4', 'office3'];
+      if (!touch) await use(story.getByRole('button', { name: /Sound off/ }));
+      const voiced = !touch && Promise.all(intake.map(name =>
+        page.waitForResponse(r => r.url().endsWith('/shaft13/' + name + '.mp3') && r.ok())));
       await talk(page, { full: true, touch, shot });
+      if (voiced) {
+        await voiced;
+        assert.deepEqual(requests.filter(p => intake.some(name => p === '/shaft13/' + name + '.mp3')),
+          intake.map(name => '/shaft13/' + name + '.mp3'));
+      }
       await door.waitFor();
       assert.doesNotMatch(await page.locator('body').innerText(), hiddenUntilChamber);
       if (touch) {

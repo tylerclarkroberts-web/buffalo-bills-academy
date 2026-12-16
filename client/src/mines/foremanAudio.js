@@ -54,9 +54,10 @@ export class ForemanAudio {
 
 // Keep the captions authoritative. Lines that include a player's choice of
 // name are deliberately caption-only. No player data goes to a voice service.
-const lines = new Map();
+// Keep each recording paired with its line when the Foreman’s account changes.
+const lines = new Map(foremanAccount.map(({ text, voice }) => [text, voice]));
 for (const [prefix, pages] of Object.entries({
-  office:foremanAccount, rookie:foremanWarning, warning:lastWarning('@'), proud:homecoming('@',false), afraid:homecoming('@',true),
+  rookie:foremanWarning, warning:lastWarning('@'), proud:homecoming('@',false), afraid:homecoming('@',true),
 })) {
   pages.forEach(({ text },i) => { if (!text.includes('@')) lines.set(text,prefix+i); });
 }

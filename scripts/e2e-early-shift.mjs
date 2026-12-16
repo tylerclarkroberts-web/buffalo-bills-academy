@@ -108,6 +108,8 @@ try {
   await button('shaft-punch').waitFor();
   if (mobile) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.keyboard.up('w');
+  assert.match(await page.locator('.sh13-story strong').innerText(), /FIRST ACID INTAKE/);
+  assert.match(await page.locator('.sh13-story span').innerText(), /blue sky/);
   assert.doesNotMatch(await page.locator('.sh13-story').innerText(), spoiler);
   assert.doesNotMatch(await page.locator('.shaft13 canvas').getAttribute('aria-label'), spoiler);
   await shot('punch');

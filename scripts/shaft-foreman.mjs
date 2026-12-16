@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { foremanAccount, lastWarning } from '../client/src/mines/returnLine.js';
 
-export const hiddenUntilChamber = /sacrif|offering|permanent loss|stomp|time machine|lose .*forever|surplus rares/i;
+export const hiddenUntilChamber = /sacrif|offering|permanent loss|stomp|time machine|time travel|million years|lose .*forever|surplus rares/i;
 
 export async function talk(page, { full = false, decline = false, touch = false, shot, warning = false } = {}) {
   const story = page.locator('[data-test=foreman-story]');
@@ -13,16 +14,22 @@ export async function talk(page, { full = false, decline = false, touch = false,
   if (!full) await use('skip');
   else {
     const lines = [];
-    for (let i=0; i<(warning ? 3 : 10); i++) {
+    const pages = warning ? lastWarning('Pip') : foremanAccount;
+    for (let i=0; i<pages.length; i++) {
       const text = await story.locator('#fs-line').innerText();
       assert.doesNotMatch(text, hiddenUntilChamber);
       lines.push(text);
-      if (shot && (i === 0 || i === 6)) {
+      const still = i === 0 ? (warning ? 'return' : 'foreman')
+        : /my pocket|this pocket/i.test(text) ? 'pocket'
+        : /blue sky/i.test(text) ? 'sky'
+        : /built a machine/i.test(text) ? 'intake' : null;
+      if (shot && still) {
         await page.waitForTimeout(680);
-        await shot(i === 6 ? 'pocket' : warning ? 'return' : 'foreman');
+        await shot(still);
       }
-      if (i < (warning ? 2 : 9)) await use('next');
+      if (i + 1 < pages.length) await use('next');
     }
+    if (!warning) assert.match(lines.join(' '), /First Acid.*crack.*blue sky.*closed.*built a machine.*keep the acid coming.*heat line.*eggs.*cold/i);
     assert.match(lines.join(' '), warning ? /pit.*sure/i : /First Acid.*abomination.*Osama.*Kash.*Jafar.*Heeshee.*eleven years.*Thirty-two years.*paid shifts/i);
   }
   if (shot) await shot(warning ? 'are-you-sure' : 'worth-it');
