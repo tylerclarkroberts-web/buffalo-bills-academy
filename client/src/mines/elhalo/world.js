@@ -401,6 +401,16 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       L(s < 0 ? -hw - 0.75 : hw, s < 0 ? -hw : hw + 0.75, y - 0.5, y + H + 0.6, -0.65, 0.36, C.rock3); // jambs
       L(s < 0 ? -hw - 0.45 : hw + 0.05, s < 0 ? -hw - 0.05 : hw + 0.45, y - 0.4, y + H + 0.16, 0.4, D, [0.05, 0.03, 0.035]); // the bore's walls
     }
+    // Riveted steel sets recede into the bore. Keep the truck's full clearance.
+    for (let d = 1; d < D; d += 2.65) {
+      for (const side of [-1, 1]) {
+        const u = side * hw;
+        L(u - .085, u + .085, y, y + H, d, d + .18, C.dark);
+        L(u - .115, u + .115, y, y + .72, d - .04, d + .22, C.rock3);
+        for (const h of [.17, .44]) L(u - .12, u + .12, y + h, y + h + .12, d - .05, d + .23, [.85,.49,.08]);
+      }
+      L(-hw, hw, y + H - .12, y + H + .18, d, d + .18, C.dark);
+    }
     L(-hw - 0.85, hw + 0.85, y + H, y + H + 0.52, -0.71, 0.42, C.wood);
     L(-hw - 0.85, hw + 0.85, y + H + 0.52, y + H + 0.88, -0.69, 0.4, C.rock2);
     L(-hw - 0.45, hw + 0.45, y + H + 0.16, y + H + 0.58, 0.4, D, [0.04, 0.025, 0.03]);
@@ -928,7 +938,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         diffuseColor.rgb *= 1. - .17 * max(smoothstep(.5 - fw.x, .5, e.x), smoothstep(.5 - fw.y, .5, e.y));
         float c = floor(u / 1.3), h = fract(sin(c * 12.9898) * 43758.5453), len = 3. + 15. * fract(h * 7.13);
         float streak = step(.6, h) * smoothstep(${Yc.toFixed(1)} - len, ${(Yc - 1).toFixed(1)}, vDam.y) * (1. - smoothstep(.12, .45, abs(fract(u / 1.3) - .5)));
-        diffuseColor.rgb *= 1. - .15 * streak;`);
+        // Rust washes out of the joints. Damp concrete darkens near the splash line.
+        float grit = texture2D(tGrain, vec2(u * .73, vDam.y * .075)).g;
+        float runoff = smoothstep(.04, .27, 1. - grit);
+        float wet = 1. - smoothstep(.0, 4.5, vDam.y - runoff * 1.6);
+        diffuseColor.rgb *= 1. - vec3(.22,.36,.43) * streak * (.5 + runoff);
+        diffuseColor.rgb *= 1. - vec3(.43,.35,.32) * wet;
+        diffuseColor.rgb *= .96 + .08 * fract(sin(dot(floor(cell), vec2(13.3,78.1))) * 4123.);`);
     };
     const face = new THREE.Mesh(g, m); scene.add(face); solid.push(face);
     // the reservoir behind, only ever seen from up high
