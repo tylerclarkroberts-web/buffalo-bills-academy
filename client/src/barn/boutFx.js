@@ -60,7 +60,7 @@ const fill = (line, bout) => line.replaceAll('{a}', bout.you.name).replaceAll('{
 const pick = (list, seed) => list[hash(seed) % list.length];
 const INTROS = ['{a} squares up to {b}.', '{a} and {b} circle the bottle caps.', 'Someone in the rafters bangs a spoon on a jar.',
   '{b} has said something about {a}\'s antennae.', 'The barn goes quiet. A chicken leaves.', '{a} touches the twine for luck. The twine does nothing.'];
-const EXTINCT_INTROS = [...INTROS, 'Something 300 million years old steps into four bottle caps.',
+const EXTINCT_INTROS = [...INTROS, 'Something 63 million years old steps into four bottle caps.',
   'Payroll maintains {a} and {b} are both ordinary beetles.', 'The barn floorboards creak under the Carboniferous corner.'];
 const VERDICTS = {
   won: ['{a} wins! A ribbon for the stall.', '{a} wins and takes a slow lap of the bottle caps.', '{a} wins. {b} is suddenly very interested in the ceiling.'],

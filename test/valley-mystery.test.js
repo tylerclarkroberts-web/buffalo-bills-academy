@@ -90,7 +90,7 @@ test('one miner can solve the hidden return line without changing another minerâ
     move(site);
     const snapshot = world.snapshot(p);
     assert.equal(snapshot.guide.id, site.id);
-    assert.equal(snapshot.guide.label, 'Time echo');
+    assert.equal(snapshot.guide.label, 'Field recording');
     assert.deepEqual(
       snapshot.nodes.filter((n) => n.kind === 'case').map((n) => n.id),
       [site.id]

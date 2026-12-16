@@ -20,28 +20,28 @@ export function TraceLog({ s, send, cue, onClose }) {
           .map((n) => n.pitch[0])
           .join('')
       )
-        setHint('No answer. Try the three sites in journal order.');
+        setHint('Recorder locked. Try the first three sites in journal order.');
     }
   }
   return (
     <details className="ev-how ev-traces">
       <summary data-act="traces">
-        The first expedition · {h.traces?.length || 0}/{traces.length} traces
+        The Inspector’s field notes · {h.traces?.length || 0}/{traces.length} traces
       </summary>
       {!h.reply ? (
         <>
-          <p>“Somebody buried a reply in the rock. Three whistles. Marsh, wood, sea. In that order.” — Dale, 1994</p>
+          <p>“His recorder takes three whistles. Marsh, wood, sea. In that order.” — Dale, county dispatch</p>
           {!canReply(h) ? (
             <small>
-              Recover the Inspector’s emergency radio signal and read the first three traces. Return to camp to answer.
+              Recover the emergency radio recording in Boot Marsh. Read the first three traces, then whistle at camp.
             </small>
           ) : !s.safe ? (
-            <strong>The signal is clear. Answer it at camp.</strong>
+            <strong>Take the three notes back to camp.</strong>
           ) : s.players.find((p) => p.id === s.me)?.duel ? (
             <small>Finish the duel to answer.</small>
           ) : (
             <>
-              <p>Answer the radio with three notes.</p>
+              <p>Whistle the three notes to unlock his tape.</p>
               <div className="ev-tones">
                 <button data-tone="L" onClick={() => sound('L')}>
                   Low
@@ -70,19 +70,16 @@ export function TraceLog({ s, send, cue, onClose }) {
         </>
       ) : (
         <div data-test="first-manifest">
-          <h3>The original manifest · 1891</h3>
-          <p>
-            “Inspector here. I was the man in the water. The first time you fished me out, you asked me to find a
-            missing miner.”
-          </p>
-          <p>“I’ve got the report in front of me now. It’s my own name. Thank you for keeping the lift running.”</p>
+          <h3>Private tape · August 1994</h3>
+          <p>“Dale, it’s the third night. I keep whistling down the cable. I know the only thing listening is this recorder.”</p>
+          <p>“The gate’s sealed. I’ve got enough water for tonight. Promise me you’ll file that report even if I can’t sign out.”</p>
           {fieldReward(h) ? (
             <>
-              <p>“And Dale? I’ve done the maths. You’ve listed me as my own next of kin six hundred and thirteen times.”</p>
+              <p>“I put one shell in my other pocket. The little foot inside it had made a dent. That’s how I knew it had been trying to get out.”</p>
               <strong>Ghost canvas unlocked · Find it in Camp.</strong>
             </>
           ) : (
-            <small>Read all eight traces for the rest of the recording and a new tent color.</small>
+            <small>Read all eight traces for the end of the tape and a new tent color.</small>
           )}
         </div>
       )}

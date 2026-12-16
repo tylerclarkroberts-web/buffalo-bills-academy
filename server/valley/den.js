@@ -19,11 +19,11 @@ export const sections = [
 
 export const keepsakes = [
   { id: 'roll', name: 'Shift roll', x: 0, z: -9.6, yaw: 0, w: 3.45, d: 0.95,
-    text: 'Four wooden miners. Five hooks. Your payroll number is on the empty one.' },
+    text: 'Four wooden miners on strings. Three marked GUILTY. The cut string on hook five is tagged COUNTY.' },
   { id: 'coffin', name: 'Open coffin', x: -4.6, z: -5.3, yaw: 1.15, w: 2.3, d: 1,
-    text: 'A timecard under the pillow. Every shift since the mine opened. No clock-outs.' },
+    text: 'A rubbing of the Inspector’s timecard under the pillow. The space for OUT is blank.' },
   { id: 'supper', name: 'Table for two', x: 4.3, z: -4.5, yaw: -1.08, w: 2.12, d: 1.28,
-    text: 'Two cups. One bowl of teeth. The gold one still has a little bit of Foreman on it.' },
+    text: 'Two cups and a bowl of carved teeth. The gold one is engraved HEESHEE.' },
 ];
 
 const clamp = (a) => Math.max(0, Math.min(1, a));

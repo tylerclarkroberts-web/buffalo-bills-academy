@@ -31,6 +31,7 @@ import {
 } from '../../../server/valley/land.js';
 import {
   acidCart,
+  firstAcidValue,
   collectionRarity,
   medic,
   powers,
@@ -186,17 +187,17 @@ function Notebook({ h }) {
       <h2>Inspector’s notebook</h2>
       <Sketch page="notebook" />
       <small>3 August 1994 · Shaft 13</small>
-      <p>Dale, the jar’s in my coat. Don’t check the other pocket.</p>
-      <p>If I answer the radio, don’t tell me where you found me.</p>
+      <p>The Inspector died by the rails after the seal shut. His recorder was still clipped to his coat.</p>
+      <p>“Dale, one jar in my coat. The millipede got the other one.”</p>
       {!h.countyCatch && <p>Get its guard down. Shut the lid on green. Bring it to camp.</p>}
-      <p>I numbered the timecards on your map. Back to camp after each survey.</p>
+      <p>I marked the timecards on your map. File each survey at camp.</p>
       <ol>
         <li>Boot Marsh · {h.countyCatch ? 'That millipede counts as your local bug.' : 'Tag one live bug.'} {h.cards.includes(0) && 'Guard a blow. That counts as a behavior.'}</li>
         <li>Amberwood · Watch them eat. {h.cards.includes(1) && 'Sneak close and stand still. Try a sleeper for the second entry.'}</li>
         <li>Dead Sea · Take a sample. {h.cards.includes(2) && 'Stay on the bank. The fin circles once.'}</li>
       </ol>
-      {h.reports.length >= 3 && <p>Three accepted. Now check the violet crystal in the marsh. That’s my voice on there.</p>}
-      {h.cards.includes(3) && <p>There’s a chair in Red Gorge. Somebody had my name put on it tomorrow.</p>}
+      {h.reports.length >= 3 && <p>Start with the violet crystal in Boot Marsh. Those things record everything. Even the bit where I fell in.</p>}
+      {h.cards.includes(3) && <p>My report’s under the stone seat above Red Gorge. Get one of each of the original 33 back to camp first.</p>}
     </div>
   );
 }
@@ -582,7 +583,7 @@ function surveyHint(guide, area, guided, steps) {
     case 'File at camp':
       return 'Bring the sample inside the camp ring to file this survey.';
     case 'Mine cart':
-      return 'Walk the acid to camp first. The survey can wait.';
+      return 'Walk the acid to the cart first. The survey can wait.';
     case 'My marker':
       return 'Clear your map marker to see the survey route.';
     default:
@@ -694,7 +695,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
         <p className="ev-next-step">
           {newFinds === undergrowth.length
             ? 'Blackthorn canvas unlocked · Find it in Camp.'
-            : 'Bring all seven home for Blackthorn canvas. The Inspector still wants the original 33.'}
+            : 'Bring all seven home for Blackthorn canvas. The Inspector’s report needs the original 33.'}
         </p>
       )}
       {!supplement && !filed && (
@@ -722,7 +723,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
           Catch (C) uses your selected jar. The inspector’s millipede gets a free jar on every try.
         </p>
         <p>
-          Death costs you every sample, supply, catch and canister still in your pack. Tags, notes, signs, timecards
+          A rescue costs you every sample, supply, catch and canister still in your pack. Tags, notes, signs, timecards
           and everything delivered to camp stay yours.
         </p>
       </details>
@@ -1075,18 +1076,20 @@ export function Details({
                   </section>
                 )}
               </details>
-              <details className="ev-fold" open={!!h.acid || !!h.lastShipment}>
-                <summary>First Acid · ${(h.acid?.value ?? acidCart.value).toLocaleString('en-US')} per canister</summary>
+              <details className="ev-fold" open={!!s.acid || !!h.acid || !!h.lastShipment}>
+                <summary>First Acid · {!(h.acid || s.acid) && 'from '}${(h.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')} per canister</summary>
                 {h.acid ? (
                   <p>
                     {h.acid.loaded
-                      ? 'Cart loaded. Send it through the time machine.'
-                      : 'Safe at camp. Load the cart by the time machine.'}
+                      ? 'Cart loaded. Send it through the portal.'
+                      : 'Canister secured. Load the cart by the lift.'}
                   </p>
+                ) : s.acid ? (
+                  <p>Still in your pack. Reach the cart by the lift to secure it.</p>
                 ) : (
                   <>
-                    <p>The company bought a time machine for First Acid. The Foreman filed it under plumbing.</p>
-                    <p>Bottle a green seep in the wild. Bring it to the cart by the lift and send it home.</p>
+                    <p>A natural passage links this valley to Shaft 13, 63 million years apart. The clock keeps it open both ways. Heeshee built it to haul First Acid.</p>
+                    <p>Choose Find acid to send your bug ahead. Hold Mine at a green seep. Farther runs pay more. Reach the cart alive, then load it and send it home.</p>
                   </>
                 )}
                 {h.lastShipment && <small>Last shipment · +${h.lastShipment.value.toLocaleString('en-US')} paid</small>}
@@ -1158,7 +1161,7 @@ export function Details({
                 <details className="ev-haunts">
                   <summary>Map symbols</summary>
                   <p>
-                    Orange dots · Wildlife<br />Violet · Miners<br />Pink · Time echoes<br />
+                    Orange dots · Wildlife<br />Violet · Miners<br />Pink · Field recordings<br />
                     Green drop · First Acid<br />Yellow · Timecards in amber<br />
                     Mint · Natural traces<br />Orange lines · Lava
                   </p>
@@ -1180,9 +1183,11 @@ export function Details({
               <Casebook {...{ s, send, onClose }} />
               {h.inspector && (
                 <section>
-                  <h3>County inspection · 1994</h3>
-                  <p>Your name on the timecard. Your handwriting in the dead man’s notebook.</p>
-                  <p>OVERTIME DENIED. You were already here when you got here.</p>
+                  <h3>Final report · Shaft 13</h3>
+                  <p>Under the seat, the Inspector’s signed finding. All 33 shell patterns match the specimens in your book.</p>
+                  <p>“I find that Foreman Heeshee Mazode knowingly ordered an occupied nursery bulldozed for the First Acid machinery. Jafar and Osama Kash carried out the order.”</p>
+                  <p>Under <s>NO OCCUPANTS</s> he wrote <b>THOUSANDS</b>. The pencil tore through all three copies. The switchman’s objection is stapled to the back.</p>
+                  <p>Filed with the county · 33 witnesses<br />Inspector 013 · IN 3 AUG 1994 · OUT —</p>
                 </section>
               )}
               {!!h.cards.length && (
@@ -1206,7 +1211,7 @@ export function Details({
                 <Companion {...{ s, me, send, onClose }} />
                 {!s.safe && <Dressing {...{ s, me, send, onClose }} />}
                 <Jar s={s} send={send} />
-                {!s.safe && (
+                {(!s.safe || s.acid) && (
                   <>
                     <h3>Unsecured pack</h3>
                     <p>{supplies(s.items) || 'No loose supplies'}</p>
@@ -1220,7 +1225,7 @@ export function Details({
               <div className="ev-kit">
                 <small>SHAFT 13 · {s.safe ? 'SITE ' + (s.slot + 1) : 'IN THE FIELD'}</small>
                 <h2>{s.safe ? 'Base camp' : 'Field kit'}</h2>
-                {!s.safe && <p className="ev-warning">Time is running. Bring your pack back to camp to keep it.</p>}
+                {!s.safe && <p className="ev-warning">{s.acid ? 'Take First Acid to the cart by the lift.' : 'Time is running. Bring your pack back to camp to keep it.'}</p>}
                 {h.notebook && <NotebookLink show={show} h={h} />}
                 <div className="ev-kit-links">
                   <KitLink section="partner" show={show} title="Partner & pack" detail={me.partner.name} />
@@ -1228,7 +1233,9 @@ export function Details({
                   <KitLink section="settings" show={show} title="Sound & display" />
                 </div>
                 <div className="ev-kit-exit">
-                  {s.safe ? (
+                  {s.safe && s.acid ? (
+                    <button onClick={() => face(acidCart)}>Face cart to secure First Acid</button>
+                  ) : s.safe ? (
                     <>
                       <button onClick={() => send({ act: 'exit' })}>Return to office</button>
                       {!me.duel && !s.invite && (

@@ -805,7 +805,7 @@ test('the inspector chair needs all 33 banked bugs and remembers the ending', ()
   h.book.push('uniontick');
   act('use', chair.id);
   assert.equal(w.snapshot(p).home.inspector, true);
-  assert.match(p.notice, /Overtime denied/);
+  assert.match(p.notice, /Report filed · 33 witnesses/);
 });
 
 test('the tracker identifies real nearby creatures without revealing untuned anomalies', () => {

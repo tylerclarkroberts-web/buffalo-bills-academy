@@ -23,12 +23,12 @@ test('clean bugs and the old botched shape match the roster with the county fiel
   for (const b of ROSTER) for (const fine of [1, 2]) {
     // Verify the complete pre-Undergrowth roster before hashing the seven additions.
     if (b.id === 'archaea' && fine === 1)
-      assert.equal(h.copy().digest('hex'), '66ec85770656b97027519ddb1f9edbb15a579fa734fe9213690fe667396bf499');
+      assert.equal(h.copy().digest('hex'), 'd391d53cb65d6e48d9fbc6e7bda04653f5eb4e2e496b399d20f933fc3af9905f');
     for (const lvl of [1, 10]) h.update(JSON.stringify(spriteGrid(b, lvl, fine, 0)));
     for (const evo of [1, 2]) { const v = varietyFor(5, b.id); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, false, v))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, true, v))); }
   }
-  // Includes the red notebook carried by Shaft 13's Stage III miners.
-  assert.equal(h.digest('hex'), '477fd20beff681ff4506c2ee6fd7483bd4b430b39b7e60c98608c64f21d1ee09');
+  // Includes the shared eye highlights and Shaft 13 miners’ red notebooks.
+  assert.equal(h.digest('hex'), 'c3e81aac565307e4ac057e1b582de6b994b9f28e72e74de1ed50c14f0d399a21');
 });
 
 test('every species draws every quirk on every grid, on every beat, inside the frame', () => {

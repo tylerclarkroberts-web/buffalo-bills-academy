@@ -547,6 +547,7 @@ export function makePartnerFrame(data, models) {
 
   return {
     mesh,
+    portraitRig: { head, eyes, arms },
     height: top * scale,
     radius: 0.94 * scale,
     airborne: flyer,

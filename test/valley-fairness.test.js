@@ -128,5 +128,5 @@ test('a private lead survives a busy marsh and explicit surveys skip claimed bug
   assert.equal(w.snapshot(waiting).guide.label, 'Timecard', 'switch to a survey task when every target is busy');
   w.leave(owner, true);
   assert.equal(w.snapshot(waiting).guide.label, 'Tag a local');
-  assert.match(join('later').notice, /county lamp/i);
+  assert.match(join('later').notice, /63 million years earlier.*portal goes both ways.*county lamp/i);
 });

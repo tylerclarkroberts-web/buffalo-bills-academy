@@ -9,7 +9,7 @@ export const MINE_ITEMS = [
   { id: 'mine-shopvac', name: 'Shop-Vac', price: 5000, emoji: '🌪️', rate: 10, desc: 'Fills the bucket ten times as fast. Dale says it is cheating. Dale also owns one.' },
   { id: 'mine-headlamp', name: 'Headlamp Helmet', price: 3500, emoji: '⛑️', lamp: true, desc: 'A helmet with a real flashlight taped to it. You can see down the tunnel. The tunnel can see you.' },
   { id: 'mine-nephew', name: 'The Foreman\'s Nephew', price: 2500, emoji: '🧒', pix: 'nephew', nephew: true, desc: 'Works one shift a day for you, on his own. He is twelve. He is not good at it. The Foreman keeps the hiring fee.' },
-  { id: 'mine-permit13', name: 'Shaft 13 Permit', retired: true, price: 3000, emoji: '🎟️', desc: 'Retired. Payroll refunds this when Shaft 13 opens for free. You keep the laminate.' },
+  { id: 'mine-permit13', name: 'Shaft 13 Permit', retired: true, price: 3000, emoji: '🎟️', desc: 'Retired. The lift is free. The pyramid has its own policy. Payroll refunds the permit. You keep the laminate.' },
 ].map(item);
 
 // Mech parts. Sold by the specialist at the Bug Center, not on the store's shelves, and fitted to a bug he has already
@@ -22,7 +22,7 @@ export const PLUNGER = { under: 0.25, gives: 0.5 }, DRILL = 0.1;
 export const PART_ITEMS = [
   { id: 'part-lamp', part: 'lamp', name: 'Lamp Eye', price: 2500, emoji: '🔦', desc: 'A hard-hat lamp where an eye was. Your bug sees how much acid the next pool holds before you walk there. It does not blink any more.' },
   { id: 'part-plunger', part: 'plunger', name: 'Plunger Arm', price: 4500, emoji: '🪠', desc: 'Once a shift, when a pool comes up nearly dry, your bug plunges it and half a bucket comes up. Do not ask what it was blocked with.' },
-  { id: 'part-hoist', part: 'hoist', name: 'Hoist Claw', retired: true, price: 6000, emoji: '🏗️', desc: 'Retired. Payroll refunds this when Shaft 13 reopens. Your bug can still wear it to formal occasions.' },
+  { id: 'part-hoist', part: 'hoist', name: 'Hoist Claw', retired: true, price: 6000, emoji: '🏗️', desc: 'Retired from Shaft 13. Payroll refunds the claw. Your bug can still wear it to formal occasions.' },
   { id: 'part-drill', part: 'drill', name: 'Drill Arm', price: 10000, emoji: '🛠️', desc: 'Your bug drills alongside you. Every unit of acid you collect is worth a tenth more. It does not stop when you do.' },
 ].map((x) => ({ ...x, kind: 'bug', cat: 'parts', slot: 'part' }));
 
@@ -41,12 +41,10 @@ export const SHAFTS = [
   { id: '13', name: 'SHAFT 13', quality: 3, fare: 40, dark: 1, caveIn: 10, cells: 4, pools: 10, permit: 'mine-permit13' },
 ];
 
-// Feature gate: keep Shaft 13 sealed from players until we are ready to open it.
-// The old shaft definition above is for legacy shifts. The expedition handles admission.
-export const SHAFT_13_OPEN = false;
+// The expedition controls access. The old fare and permit above are for legacy shifts.
 export const SHAFT_13_SEALED_TAG = 'CLOSED FOR "SAFETY"';
 export const SHAFT_13_SEALED_LINES = [
   'PAYROLL TAPED OVER THE BUTTON. THE INSPECTOR IS STILL ON THE CLOCK.',
-  'CLOSED FOR "SAFETY." YOU CAN HEAR SOMETHING SCRATCHING BEHIND THE \'94 MASONRY.',
+  'CLOSED FOR "SAFETY." THIRTY-TWO YEARS AND THEY STILL CHARGE US TO LIGHT THE SIGN.',
   'SEALED BY ORDER OF THE FOREMAN. HE SAYS THERE IS NOTHING IN THE SHALE. HE SAYS IT TOO FAST.',
 ];

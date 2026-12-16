@@ -534,6 +534,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     valley.unlock(req);
     return mineOffice(req);
   }));
+  api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
+  api.get('/valley/scouts', needPlayer, wrap(req => valley.scouts(req.player)));
+  api.get('/valley/offering', needPlayer, wrap(req => valley.offering(req.player)));
+  api.post('/valley/refuse', needPlayer, wrap(req => valley.refuse(req.player, req.body)));
+  api.post('/valley/offering', needPlayer, wrap(req => valley.offer(req.player, req.body)));
   api.post('/valley/enter', needPlayer, wrap(req => valley.ticket(req)));
   api.post('/valley/locker', needPlayer, wrap(req => valley.saveOutfit(req.player, req.body)));
   api.post('/valley/rescue', needPlayer, wrap(req => valley.ack(req.player.id, req.body?.id)));

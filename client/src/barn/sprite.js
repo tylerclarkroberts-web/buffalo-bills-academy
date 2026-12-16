@@ -3,6 +3,7 @@
 // outline and simple top-left lighting, then scaled up with nearest-neighbour so the pixels stay crisp.
 // Pure functions: spriteGrid() returns the colour grid (used by the client canvas and the node tests alike).
 import { MAX_LEVEL } from '../../../server/engine/creatures.js';
+import { spriteEye } from './spriteEye.js';
 import { drawEvolution, stageTwoBody, stageTwoHand } from './evolutionArt.js';
 import { STAGE_TWO, STAGE_TWO_PAL, celShade, drawStageTwo, stageTwoHandOf, upscale } from './stageTwoArt.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
@@ -65,6 +66,7 @@ function ramps(pal, v = null) {
     D: [mix(o, d, 0.5), d, b],                      // dark parts: legs, joints
     A: [mix(a, o, 0.45), a, mix(a, '#ffffff', 0.35)], // accent
     L: [b, l, mix(l, '#ffffff', 0.5)],              // pale parts
+    iris: ['#273b4f', '#415872', '#698a9e'],       // reflected light below the pupil
     E: ['#000000', '#141414', '#ffffff'],           // eyes
     e: ['#aab4c8', '#f8f8ff', '#ffffff'],           // the whites of a Stage II bug's eyes (stageTwoArt.js)
     W: [mix(b, '#ffffff', 0.35), mix(l, '#ffffff', 0.55), '#ffffff'], // glassy wing
@@ -166,7 +168,10 @@ function grooves(c, cy, rx, ry) {
     for (let y = cy - ry * 0.72; y <= cy + ry * 0.86; y += 1) pts.push([31.5 - rx * t * Math.sqrt(Math.max(0, 1 - ((y - cy) / ry) ** 2)) - 0.5, y]);
     c.hair(pts, 'T'); }
 }
-function eyes(c, x, y, r = 2) { c.ell(x, y, r, r, 'E'); c.sym(x - Math.floor(r / 2), y - Math.floor(r / 2), 'G'); }
+function eyes(c, x, y, r = 2) {
+  spriteEye(c, x, y, r);
+  spriteEye(c, 63 - x, y, r);
+}
 
 const KINDS = {
   beetle(c, head, L, opt = {}) {
@@ -180,7 +185,8 @@ const KINDS = {
     for (let y = cy - ry + 3; y < cy + ry - 1; y++) c.put(31.5, y, 'S'); // the seam
     c.ell(32, cy - ry - 1, rx - 3, pron, 'B'); // pronotum
     head.ell(32, headY, 6, 5, 'B');
-    eyes(head, 28, headY - 1, 1.5);
+    if (PHOTO.has(L.id)) { head.ell(28, headY - 1, 1.5, 1.5, 'E'); head.sym(28, headY - 1, 'G'); }
+    else eyes(head, 28, headY - 1, 1.5);
     if (L.sheen) for (let y = cy - ry + 4; y < cy + 6; y++) c.put(32 - rx * 0.5 + (y - cy) * 0.12, y, 'H');
     if (L.stripe) for (let y = cy - ry + 2; y < cy + ry - 2; y++) { c.put(32 - rx * 0.55, y, 'A'); }
     if (L.grooves) for (let k = 0; k < 3; k++) for (let y = cy; y < cy + ry - 2; y += 1) if (y % 2) c.put(32 - 3 - k * 3, y, 'S');
@@ -195,7 +201,7 @@ const KINDS = {
 const lookOf = (bug, level) => ({ ...(bug.look || {}), id: bug.id, young: !!youngForm(bug, level), kind: youngForm(bug, level) || (bug.id === 'helicopsyche' ? 'caddisfly' : bug.look?.kind) });
 /** Where the bug's eyes are on the 64 grid: the row through them, their middle, and the right-hand eye's column. Null if it shows none. */
 function eyeSpot(grid) {
-  const at = []; grid.forEach((row, y) => row.forEach((m, x) => { if (m === 'E' || m === 'G') at.push([x, y]); }));
+  const at = []; grid.forEach((row, y) => row.forEach((m, x) => { if (m === 'E' || m === 'G' || m === 'iris') at.push([x, y]); }));
   if (!at.length) return null;
   const mid = (list, k) => (Math.min(...list.map((p) => p[k])) + Math.max(...list.map((p) => p[k]))) / 2, x = mid(at, 0);
   return { x: Math.round(x), y: Math.round(mid(at, 1)), right: Math.round(mid(at.filter((p) => p[0] >= x), 0)) };
@@ -279,7 +285,7 @@ function draw(target, L, only) {
   if (k === 'grub' || k === 'legless-grub') {
     if (k === 'grub') for (let i = 0; i < 3; i++) c.line(29 + i * 5, 28 + i * 2, 28 + i * 4, 35 + i * 2, 'D', 2, false);
     [[37, 48], [44, 42], [46, 33], [41, 25], [32, 23], [25, 28]].forEach(([x, y]) => c.ell(x, y, 7, 7, 'W', false));
-    head.ell(24, 35, 7, 6, 'D', false); head.ell(21, 34, 1.5, 1.5, 'E', false); head.put(20, 33, 'G');
+    head.ell(24, 35, 7, 6, 'D', false); spriteEye(head, 21, 34, 1.5);
     head.line(21, 40, 18, 44, 'D', 2, false); head.line(26, 40, 23, 44, 'D', 2, false);
   } else if (k === 'borer' || k === 'crawler' || k === 'jawed-larva') {
     const wideHead = k === 'jawed-larva' || (k === 'crawler' && L.jaws);
@@ -316,7 +322,7 @@ function draw(target, L, only) {
   } else if (k === 'weevil') {
     legs(c, { y: 40, long: 1.05 });
     c.ell(32, 42, 11, 13, 'B'); if (!L.neck) grooves(c, 42, 11, 13);
-    if (L.neck) { head.line(32, 30, 32, 10, 'D', 4, false); head.ell(32, 9, 4, 3, 'D'); eyes(head, 29, 8, 1); head.line(29, 8, 25, 4, 'D', 1); }
+    if (L.neck) { head.line(32, 30, 32, 10, 'D', 4, false); head.ell(32, 9, 4, 3, 'D'); head.line(29, 8, 25, 4, 'D', 1); eyes(head, 29, 8, 1); }
     else { c.ell(32, 27, 7, 5, 'B'); head.ell(32, 20, 4, 4, 'B'); head.line(32, 22, 32, 12, 'D', 3, false); eyes(head, 29, 20, 1.5); head.line(30, 15, 24, 11, 'D', 1); }
     if (L.bands) [36, 44, 50].forEach((y) => { for (let x = 22; x <= 32; x++) c.sym(x, y, 'A'); });
     if (L.dots) [[26, 36], [32, 41], [25, 46], [30, 51], [32, 32]].forEach(([x, y]) => c.ell(x, y, 2, 2, 'A'));
@@ -756,7 +762,7 @@ function draw(target, L, only) {
     head.ell(31.5, 20, 13, 9, 'B');
     head.line(21, 20, 13, 15, 'D', 3); head.ell(13, 15, 4, 4, 'L'); eyes(head, 13, 15, 2.2);
     head.ell(23, 12, 4, 4, 'L'); eyes(head, 23, 12, 2.1);
-    head.ell(31.5, 9, 4, 4, 'A'); head.ell(31.5, 9, 2.5, 2.5, 'E'); head.put(31, 8, 'G');
+    head.ell(31.5, 9, 4, 4, 'A'); spriteEye(head, 31.5, 9, 2.5);
     head.line(31, 22, 31, 30, 'L', 5, false); head.line(31, 30, 40, 36, 'L', 4, false);
     head.poly([[39, 34], [46, 32], [44, 36], [49, 38], [41, 39]], 'A', false);
   } else if (k === 'paddle-crab') {

@@ -78,29 +78,29 @@ export function countyGuide(h, p) {
     return { ...inspector, label: 'Inspector' };
 }
 
-// The coordinates mark dry ground where crystals replay moments from the mine. Only the next
-// interaction travels over the wire. The journal also keeps skipped dialogue.
+// The crystals hold recordings. Each one reconstructs a county exhibit
+// for the camera. The notebook keeps both lines if a hunt cuts one short.
 export const caseFiles = [
   {
     id: 'case-cart',
     name: 'Emergency radio',
     x: -81.68,
     z: 73.96,
-    lead: 'A violet crystal in Boot Marsh keeps replaying the same distress call from 1994.',
+    lead: 'A violet crystal in Boot Marsh holds the Inspector’s first call to county dispatch.',
     lines: [
-      'County Inspector, August 3, 1994. Mayday. Send the other lift.',
-      'Foreman here. You’re IN the other lift.',
+      '“Dale, Inspector here. August third, ’94. You can cancel the electrician.”',
+      '“I followed a cart through that hole. I’m looking at a dinosaur.”',
     ],
   },
   {
     id: 'case-clock',
-    name: 'Fossil clock',
+    name: 'Intake clock',
     x: 89.34,
     z: 265.73,
-    lead: 'A crystal in Amberwood ticks twice a minute. Dale says it owes him a shift.',
+    lead: 'The clock bell cuts across his call. Pick up the recording in Amberwood.',
     lines: [
-      'A Buffalo Bills Academy punch clock. The whole thing turned to stone mid-punch.',
-      'Two cards in the slot. Same inspector. Same minute. Both punched IN.',
+      '“This clock just holds the passage open. Two stops, Dale. Here and Shaft Thirteen.”',
+      '“They shipped First Acid by the tank. I’d like to see the building permit.”',
     ],
   },
   {
@@ -108,21 +108,21 @@ export const caseFiles = [
     name: 'County field office',
     x: 475.34,
     z: 48.31,
-    lead: 'The county seal on both cards matches a flicker in the Glasswood crystal.',
+    lead: 'The Glasswood crystal caught a page of the July demolition order.',
     lines: [
-      'Report 13. A second lift arrived today. Both are stamped No. 1.',
-      'One came down empty. The other was full of seawater and a man from 1891.',
+      '“Foreman Heeshee Mazode signed here. Jafar and Osama Kash ran the dozers.”',
+      '“They cleared the nursery for that machine. Under ‘occupants’ he wrote ‘none’.”',
     ],
   },
   {
     id: 'case-wreck',
-    name: 'Wrecked time machine',
+    name: 'Broken intake',
     x: 599.86,
     z: -116.62,
-    lead: 'The sound of a flooding lift echoes from a crystal high on Cinder Ridge.',
+    lead: 'A crystal on Cinder Ridge recorded the last seconds before the seal shut.',
     lines: [
-      'The gate is split clean through. Someone’s spliced a radio into the return cable.',
-      'Dale, listen for the lunch whistle. If he answers, we can still get him out.',
+      '“The switchman asked for one afternoon to move the eggs. Dale, file his objection.”',
+      '“Wait. The seal’s closing. I’m still on the Valley side. Dale?”',
     ],
   },
   {
@@ -130,10 +130,10 @@ export const caseFiles = [
     name: 'Buried return line',
     x: 134.7,
     z: -312.37,
-    lead: 'A crystal above Red Gorge whistles back.',
+    lead: 'The last field tape is in a crystal above Red Gorge.',
     lines: [
-      'Dale’s log, 11:08. The Foreman’s wound the clock back 613 times. I asked if we could go home.',
-      '“You can. I heard him answer, Dale. I was standing over his grave.”',
+      '“Taking the cable back to the rails. If I can’t get through, look by the lamp.”',
+      '“I counted thirty-three kinds of egg in the wreckage. Get me a witness for each.”',
     ],
   },
 ];
@@ -152,7 +152,7 @@ export function validCase(h) {
 export function caseMissing(h) {
   if (h.dossier !== caseFiles.length - 1) return null;
   if (!h.notebook && !h.foundBoot) return 'Find the Inspector’s notebook just north of camp.';
-  if (!h.cards.includes(7)) return 'Who answered the whistle? Find the Cinder Ridge timecard.';
+  if (!h.cards.includes(7)) return 'Find the Inspector’s Cinder Ridge timecard. He marked the last tape on it.';
   return null;
 }
 
@@ -160,7 +160,7 @@ export function caseSites(h) {
   const site = caseFiles[h.dossier ?? 0];
   if (!site || caseMissing(h)) return [];
   const { id, x, z } = site;
-  return [{ id, kind: 'case', name: 'Time echo', x, z }];
+  return [{ id, kind: 'case', name: 'Field recording', x, z }];
 }
 
 export function caseGuide(h) {

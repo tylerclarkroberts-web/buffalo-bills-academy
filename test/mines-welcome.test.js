@@ -37,3 +37,15 @@ test('the Early Shift track descends to the flat bridge, with a 45–60 second a
     assert.ok(d <= CHAMBER ? b.y < a.y : b.y === 0 && b.x === 0);
   }
 });
+
+test('the railway connects the crack to the intake and keeps the destination for arrival', () => {
+  const line = d => story[marker(d)][2];
+  assert.match(line(0), /July 1994.*Heeshee Mazode.*Jafar.*Osama Kash/);
+  assert.match(line(33), /sky.*crack.*First Acid/);
+  assert.match(line(56), /Heeshee ordered.*dozer/);
+  assert.match(line(78), /August 3, 1994.*wiring/);
+  assert.match(line(87), /Follower sealed.*inspector died/);
+  assert.match(line(99), /crushed eggs.*afternoon/);
+  assert.match(line(PLATFORM), /blue sky.*First Acid/);
+  assert.doesNotMatch(story.flat().join(' '), /heat line|rewind|another (?:me|him)|million years/i);
+});

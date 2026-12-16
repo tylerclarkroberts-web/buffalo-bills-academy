@@ -1,6 +1,6 @@
 import { travelFraction, turnRate } from './motion.js';
 import * as T from 'three';
-import { height, blocked, waterLevel, surface } from '../../../server/valley/land.js';
+import { height, blocked, clearLine, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
 import { riverLife } from './riverLife.js';
 import { exhibitPositions } from './displays.js';
@@ -193,12 +193,12 @@ function effects(scene, floor) {
   let cursor = 0,
     n = 0;
   return {
-    burst(p, count, tint, rise = 3.5, splash = false) {
+    burst(p, count, tint, rise = 3.5, splash = false, lift = 0.61) {
       for (let i = 0; i < count; i++) {
         const part = live[cursor++ % total],
           a = i * 2.4;
         part.pos.copy(p);
-        part.pos.y = splash ? floor(p.x, p.z) + 0.045 : part.pos.y + 0.61;
+        part.pos.y = splash ? floor(p.x, p.z) + 0.045 : part.pos.y + lift;
         part.vel.set(sin(a) * (1 + (i % 3)), rise + cos(i * 3), cos(a) * (1 + (i % 3)));
         part.splash = splash;
         part.left = splash ? 0.29 : 0.54;
@@ -242,7 +242,7 @@ function effects(scene, floor) {
   };
 }
 
-export function createScene(canvas) {
+export function createScene(canvas, { onPickStrike } = {}) {
   const small = matchMedia('(pointer:coarse)').matches || canvas.clientWidth < 820;
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -318,6 +318,8 @@ export function createScene(canvas) {
   const drawDinosaurs = makeVisitors(scene, shadow, minerPoint);
   let arrival, descent;
   let inspection = 0,
+    miningView = 0,
+    cutYaw = 0,
     combatView = 0,
     flightView = 0,
     eyeLevel = null,
@@ -375,6 +377,8 @@ export function createScene(canvas) {
 
   function actor(p, kind, dt, reduced, self, carrier = null) {
     const key = [
+      p.chimera?.fusedAt,
+      p.chimera?.tint?.vein,
       p.colors?.skin,
       p.colors?.jacket,
       p.face && JSON.stringify(p.face),
@@ -404,7 +408,7 @@ export function createScene(canvas) {
     if (detail) upgrades--;
     if (fresh || detail) {
       const figure = miner
-        ? makeMiner(p.id, detail, p.colors, fresh ? minerPortrait(p) : a.portrait)
+        ? makeMiner(p.id, detail, p.colors, fresh ? minerPortrait(p) : a.portrait, p)
         : makeBug(p, kind === 'wild', detail);
       if (!fresh) {
         refine(a, figure);
@@ -435,7 +439,9 @@ export function createScene(canvas) {
     const point = a.mesh.position;
     // Interpolate at render frequency instead of restarting a gait on every
     // 10 Hz packet. The local miner gets at most one tick of visual lead.
-    const heading = miner ? (p.heading ?? p.yaw) : p.yaw;
+    const cut = miner && p.mining && !p.mining.paused ? p.mining : null;
+    const gap = cut && distance(p, cut);
+    const heading = gap > 0.08 ? atan2(cut.x - p.x, p.z - cut.z) : miner ? (p.heading ?? p.yaw) : p.yaw;
     if (p !== a.sample) {
       a.sample = p;
       // Interpolate the actual world elevation with X/Z at packet cadence.
@@ -445,7 +451,16 @@ export function createScene(canvas) {
       a.y = aloft && !carrier && Number.isFinite(p.altitude) ? floor(p.x, p.z) + p.altitude : null;
       a.x = p.x;
       a.z = p.z;
-      if (self && p.speed > 0 && !p.dodge) {
+      if (cut) {
+        // The seep is walkable. Plant the boots at its lip for the swing,
+        // without changing the player's server position or stepping off a bank.
+        const stride = gap - max(1.93, min(2.42, gap));
+        const stance = { x: p.x + sin(heading) * stride, z: p.z - cos(heading) * stride };
+        if (stride && !blocked(stance.x, stance.z, false, sea) && clearLine(p, stance, sea)) {
+          a.x = stance.x;
+          a.z = stance.z;
+        }
+      } else if (self && p.speed > 0 && !p.dodge) {
         const lead = Math.min(0.52, p.speed * 0.05);
         const x = p.x + sin(heading) * lead,
           z = p.z - cos(heading) * lead;
@@ -459,8 +474,9 @@ export function createScene(canvas) {
       ? a.left > dt ? dt / a.left : 1
       : travelFraction(a, sampled, dt, distance(point, p) > 6);
     a.left -= dt;
-    const dx = (a.x - point.x) * amount,
-      dz = (a.z - point.z) * amount;
+    const move = cut && !reduced ? min(amount, 1 - exp(-dt * 10)) : amount;
+    const dx = (a.x - point.x) * move,
+      dz = (a.z - point.z) * move;
     point.x += dx;
     point.z += dz;
     const bed = height(point.x, point.z),
@@ -492,8 +508,18 @@ export function createScene(canvas) {
     a.velocity += (rate - a.velocity) * (1 - exp(-dt * 16));
     a.frame = frame;
     if (!miner) a.mesh.scale.setScalar(a.size);
-    if (miner) a.pose(time, dt, a.velocity, p, reduced, slope, depth);
-    else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined,
+    if (miner) {
+      const grade = cut ? max(-0.53, min(0.43, floor(cut.x, cut.z) - point.y - cut.progress * 0.14)) : 0;
+      const impact = a.pose(time, dt, a.velocity, p, reduced, slope, depth, sinceSample, grade);
+      if (impact) {
+        if (self) onPickStrike?.(p.chimera);
+        if (!reduced) {
+          camp.strike(cut.id, time);
+          fx.burst(impact, 7, 0xffb43e, 3.2, false, 0);
+          fx.burst(impact, 5, 0xc7ff36, 4.6, false, 0);
+        }
+      }
+    } else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined,
       turnRate(a, rotation, dt), p.county && !p.owner ? curl : 0);
     const wet = !carrier && !a.airborne && !p.dive && depth > 0.045;
     if (wet && !reduced && (!a.wet || (a.velocity > 1 && a.nextSplash < time))) {
@@ -638,7 +664,26 @@ export function createScene(canvas) {
       targets.delete(id);
     }
     const lead = s.guide;
-    if ((lead?.id === inspector.id || lead?.label === 'Arthropleura' || (lead?.firstHunt && !s.hunt)) && distance(me, lead) > 10) {
+    if (s.findingAcid && lead?.kind === 'acid' && me.partner.hp && !me.mining) {
+      // Follow the partner's actual route around water and cliffs. Keep the
+      // floating marker on the scout until they deliver us to the vein.
+      const scout = actors.get(me.partner.id), at = scout.mesh.position;
+      const near = distance(me, lead) < 8;
+      const x = near ? lead.x : at.x, z = near ? lead.z : at.z;
+      const y = near ? floor(x, z) + 2.36 : at.y + scout.height + 0.59;
+      guidePin.visible = true;
+      guidePin.material.color.setHex(0xcaff32);
+      guidePin.position.set(x, y + (reduced ? 0 : 0.105 * sin(4 * time)), z);
+      guidePin.rotation.y = reduced ? 0 : time * 1.5;
+      guidePin.scale.set(0.17, 0.32, 0.17);
+      marks.ring(x, z, near ? 1.54 : scout.radius * 1.36, 0.073, 0xcaff32);
+      if (!near && !reduced && scout.velocity > 0.8 && time >= (scout.trail ?? 0)) {
+        fx.burst(at, 2, 0xcaff32, 1.32);
+        scout.trail = time + 0.12;
+      }
+    } else if ((lead?.id === inspector.id || lead?.kind === 'cart' || lead?.label === 'Arthropleura' ||
+      (lead?.firstHunt && !s.hunt)) && distance(me, lead) > 10) {
+      guidePin.material.color.setHex(0xffd137);
       const r = max(0.32, distance(lead, me) * 0.011), top = 1.4 + r * 6.9;
       guidePin.visible = beam.visible = true;
       guidePin.position.set(lead.x, floor(lead.x, lead.z) + top + (reduced ? 0 : 0.14 * sin(time * 2)), lead.z);
@@ -754,11 +799,16 @@ export function createScene(canvas) {
       (inspector.x - body.x) * sin(yaw) - (inspector.z - body.z) * cos(yaw) > 0;
     const approach = viewing ? min(1, max(0, (10 - distance(body, inspector)) / 5)) : 0;
     inspection += (approach - inspection) * (1 - exp(-dt * 4));
-    const boomPitch = max(0.09, pitch) + inspection * 0.16;
-    const boomYaw = yaw - 0.38 * inspection;
+    // Ease toward the pick side so the glove, striking point and chips
+    // stay visible past the helmet. Manual orbit still works during a cut.
+    const digging = me.mining && !me.mining.paused && !reduced && !death && !film;
+    if (digging) cutYaw = atan2(me.mining.x - body.x, body.z - me.mining.z);
+    miningView += ((digging ? 1 : 0) - miningView) * (reduced ? 1 : 1 - exp(-dt * 4.5));
+    const boomPitch = max(0.09, pitch) + inspection * 0.16 + miningView * 0.13;
+    const boomYaw = yaw - 0.38 * inspection - 0.72 * miningView;
     axis.set(-sin(boomYaw) * cos(boomPitch), sin(boomPitch), cos(boomYaw) * cos(boomPitch));
     // Pull in above rising ground, but leave trees and buildings to the cutaway.
-    let reach = radius + sprintView * 0.78;
+    let reach = radius + sprintView * 0.78 - max(0, radius - 5.85) * miningView;
     for (let i = 1.25; i <= reach; i += 0.36) {
       const x = center.x + i * axis.x,
         z = center.z + i * axis.z;
@@ -795,9 +845,9 @@ export function createScene(canvas) {
       camera.position.y = min(camera.position.y, den.y + 3.65);
     }
     if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16) + flightView * 1.46;
-    center.y -= inspection * 0.75;
-    center.x += sin(yaw) * look;
-    center.z -= cos(yaw) * look;
+    center.y -= inspection * 0.75 + miningView * 0.2;
+    center.x += sin(yaw) * look * (1 - miningView) + sin(cutYaw) * miningView;
+    center.z -= cos(yaw) * look * (1 - miningView) + cos(cutYaw) * miningView;
     if (pitch < 0.09) center.y += Math.tan(0.09 - pitch) * (reach * cos(boomPitch) + look);
     if (preview) {
       minerPoint.set(0, 10000, 0);

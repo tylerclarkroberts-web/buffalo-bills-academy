@@ -1,6 +1,7 @@
 // The Barn: your stalls of eggs and bugs, one of them your partner. Everything shown here comes from the server (GET /api/barn);
 // the page only draws it and asks the server to feed, play or clean. Care scrolls on small screens.
 // v33: residents are real bugs drawn as pixel sprites, with a paged "Field notes" sheet; neglect warnings; a gravestone.
+import GuideKeepsakes from './GuideKeepsakes.jsx';
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, refreshSession, useSession } from '../api.js';
@@ -38,6 +39,8 @@ import { isSteeze, careLabel, steezeCareLine } from '../../../server/engine/stee
 import { navigate } from '../App.jsx';
 import { readBarnUrl, barnUrl } from './circuitNav.js';
 import { foodEffect, fedMessage, lunchLabel } from '../store/foodCopy.js';
+import BarnThought, { careThought } from './BarnThought.jsx';
+import { waryCareLine } from './waryCare.js';
 import './barn.css';
 
 const BugCenter = lazy(() => import('../bugcenter/BugCenter.jsx'));
@@ -609,11 +612,12 @@ function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear, 
 /** A fight's damage stays on the bug: heal items you carry (General Store), one tap each. None of them wakes a fainted bug. */
 
 /** Store food you carry: a meal on this bug, bigger than the free Feed, and a packed lunch. */
+const MEAL_RESULT_MS = 2400;
 function FoodRow({ pen, pantry, busy, wait, hint, dismissHint, feedFood, mealResult, clearMeal }) {
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState(pantry[0]?.id || '');
   useEffect(() => { if (!pantry.some((x) => x.id === pick)) setPick(pantry[0]?.id || ''); }, [pantry, pick]);
-  useEffect(() => { if (mealResult && open) { const tmr = setTimeout(() => setOpen(false), 2400); return () => clearTimeout(tmr); } }, [mealResult, open]);
+  useEffect(() => { if (mealResult && open) { const tmr = setTimeout(() => setOpen(false), MEAL_RESULT_MS); return () => clearTimeout(tmr); } }, [mealResult, open]);
   if (!pantry.length || pen.sick || pen.taken || pen.heesheeHeld || pen.fainted) return null;
   const x = pantry.find((it) => it.id === pick) || pantry[0];
   const ready = wait <= 0;
@@ -747,6 +751,8 @@ function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, eq
           <div className="barn-bar xp" role="progressbar" aria-label={`Level ${pen.level} progress`} aria-valuemin={0} aria-valuemax={pen.xpNext ? pen.xpNext - pen.xpThis : 1} aria-valuenow={pen.xpNext ? pen.xp - pen.xpThis : 1}><i style={{ width: `${pen.xpNext ? ((pen.xp - pen.xpThis) / (pen.xpNext - pen.xpThis)) * 100 : 100}%` }} /></div>
           {next && <span className="small muted">Learns {next.name} at level {next.level}</span>}
         </div>
+        <GuideKeepsakes key={pen.id} bug={pen} />
+        {pen.partner && stable.keepsakes?.map(bug => <GuideKeepsakes key={bug.id} bug={bug} memory />)}
         {(pen.stallHeal || pen.feederUntil > b.serverNow || pen.lunch || atkItem || defItem || toyItem || partItem || jarCount > 0 || pen.gym?.power > 0) && <p className="small barn-supplies">
           {pen.stallHeal && <span className="barn-feeder" data-test="barn-stall-heal">{pen.stallHeal.paused ? '🛏️ Rest paused · feed it to recover' : `🛏️ Resting · +${pen.stallHeal.rate}% HP/hr${pen.stallHeal.wellFed ? ' (well-fed)' : ''}`}</span>}
           {pen.feederUntil > b.serverNow && <span className="barn-feeder" data-test="barn-feeder">🥣 Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · keeps needs full + 9 XP/d</span>}
@@ -1019,13 +1025,29 @@ function BarnHome({ me }) {
   const act = async (work) => {
     if (pending.current || bout) return false;
     pending.current = true; mutation.current += 1; setBusy(true);
-    setErr(''); setMsg('');
+    setErr(''); setMsg(''); setThought(null);
     try { await work(); return true; } catch (e) { sfx.nope(); setErr(e.message); return false; }
     finally { pending.current = false; setBusy(false); load(); loadShop(); }
   };
   // heal & shop supplies carried from the General Store
   const [shop, setShop] = useState(null);
   const [drag, setDrag] = useState(null); // { from: 'farm' | 'stall', bug } while a bug is dragged over the stall row
+  const [thought, setThought] = useState(null);
+  const lastThought = useRef({});
+  useEffect(() => { setThought(null); }, [pen?.id, view]);
+  useEffect(() => {
+    if (!thought) return;
+    const timer = setTimeout(() => setThought(null), 4800 + thought.delay);
+    return () => clearTimeout(timer);
+  }, [thought]);
+  // Only a successful care receipt gets a reaction. Polling the Barn or
+  // changing stalls must never make another bug react to this one’s meal.
+  function bond(bug, action, delay = 0) {
+    if (shop?.noGags || (action !== 'feed' && action !== 'play')) return;
+    const line = careThought(bug, action, lastThought.current[action]);
+    lastThought.current[action] = line;
+    setThought({ id:bug.id, name:bug.name, key:mutation.current, action, line, delay });
+  }
   const [mealResult, setMealResult] = useState('');
   const [hintDismissed, setHintDismissed] = useState(() => { try { return !!localStorage.getItem('barn.foodHint'); } catch { return false; } });
   const loadShop = () => api('GET', '/shop').then(setShop).catch(() => {});
@@ -1041,13 +1063,17 @@ function BarnHome({ me }) {
   });
   const feedFood = (id) => act(async () => {
     const r = await api('POST', '/shop/use', { id, bug: pen.id }); setShop(r);
-    if (r.fed) { setMsg(fedMessage(r.fed)); setMealResult(fedMessage(r.fed)); dismissHint(); }
+    if (r.fed) {
+      setMsg(fedMessage(r.fed)); setMealResult(fedMessage(r.fed)); dismissHint();
+      const moreMeals = r.items.some(x => x.use === 'food' && r.own[x.id] > 0);
+      bond(pen, 'feed', moreMeals ? MEAL_RESULT_MS : 0);
+    }
     sfx.feed?.();
     return r;
   });
   const useItem = (x) => act(async () => {
     const r = await api('POST', '/shop/use', { id: x.id, bug: pen.id }); setShop(r);
-    if (r.fed) { setMsg(fedMessage(r.fed)); dismissHint(); }
+    if (r.fed) { setMsg(fedMessage(r.fed)); dismissHint(); bond(pen, 'feed'); }
     else setMsg(x.use === 'feeder' ? `Feeder stocked for ${pen.name}. Needs stay full and +9 XP/day.`
       : x.use === 'food' ? `${pen.name} tucks into ${x.name}. Packed a +${x.heal}% HP lunch for its next fight.`
       : x.use === 'heal' ? `${r.healed.name} is back up to ${r.healed.hp}/${r.healed.maxHp} HP.`
@@ -1058,6 +1084,7 @@ function BarnHome({ me }) {
     if (id == null) setMsg(`Taken off ${pen.name}.`);
     else { const it = r.items?.find((x) => x.id === id); setMsg(`${it?.name || 'Equipped'} is on ${pen.name} now.`); }
   });
+  const waryUntil = useRef(0);
   const care = (action) => act(async () => {
       const r = await api('POST', '/barn/care', { action, bug: pen.id }); take(r); setPoke((n) => n + 1);
       const cared = r.stable.bugs.find((bug) => bug.id === pen.id) || r.pen;
@@ -1066,7 +1093,16 @@ function BarnHome({ me }) {
         else if (cared.fossil) { sfx.heatLamp(); setMsg('The clamp lamp clicks hot. Red dust puffs out of the shale seam.'); }
         else { sfx.warm(); setMsg('You keep the egg warm. Something inside kicks back.'); }
       }
-      else { sfx[action](); setTimeout(() => voice(BY_ID[cared.species]?.voice, cared.needs.mood / 100), 700); setMsg(steezeCareLine(action, cared.species) || { feed: `${cared.name} tucks in.`, play: `${cared.name} explores the twig you offered, end to end.`, clean: `A fine mist. ${cared.name} grooms its antennae.` }[action]); }
+      else {
+        sfx[action]();
+        const wary = r.serverNow >= waryUntil.current && waryCareLine(cared, action, shop);
+        if (wary) { waryUntil.current = r.serverNow + 60000; setThought(null); }
+        else bond(cared, action);
+        if (!wary) setTimeout(() => voice(BY_ID[cared.species]?.voice, cared.needs.mood / 100), 700);
+        setMsg(wary || steezeCareLine(action, cared.species) || {
+          feed: `${cared.name} tucks in.`, play: `${cared.name} explores the twig you offered, end to end.`, clean: `A fine mist. ${cared.name} grooms its antennae.`,
+        }[action]);
+      }
   });
   const bury = () => act(async () => {
     take(await api('POST', '/barn/bury', { bug: pen.id })); setSel(null); setBattleDraft(null); setMsg('Laid to rest under the old cottonwood.');
@@ -1200,7 +1236,12 @@ function BarnHome({ me }) {
         {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? () => sendFightAction('forfeit') : undefined} onLeave={bout.live ? leaveFight : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { leaveFight(); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
         {renameBug && <FactCard species={renameBug.species} bug={renameBug} renameId={renameBug.id} name={renameBug.name} reduced={reduced} onClose={() => { setRenameBug(null); load(); }} />}
         {hatched && !bout && !renameBug && <FactCard species={hatched.species} bug={hatched} caught renameId={hatched.id} hatchedFossil={hatched.fossil} name={hatched.name} reduced={reduced} onClose={() => { setHatched(null); load(); }} />}
-        <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>
+        <div className="barn-msg small" aria-live="polite">
+          {err ? <span className="err" role="alert">{err}</span>
+            : stalls && thought && thought.id === pen?.id && shop?.noGags === false
+              ? <BarnThought key={thought.key} thought={thought} reduced={reduced} message={msg} />
+              : msg}
+        </div>
       </div>
     </div>
   );

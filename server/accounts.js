@@ -62,6 +62,8 @@ export class Accounts {
     if (r.shiftId && p.mining.lastSettlement?.shiftId === r.shiftId) return p.mining.lastSettlement;
     const draft = { ...p, mining: { ...p.mining } };
     const m = draft.mining;
+    // A guide earns its trip in the same idempotent players.json write as the haul.
+    if (r.shiftId && r.guideTrip) m.guideTrips = { ...m.guideTrips, [r.guideTrip.id]: r.guideTrip.trips };
     m.shifts += 1; m.earned = cents(m.earned + r.amount); m.best = Math.max(m.best, r.amount);
     if (['motherlode', 'aliens', 'diamonds'].includes(r.outcome) || r.amount >= 10000) m.jackpots += 1;
     // v38: how long each finished shift took (clock-in to payout, ms), plus a running total. Stored only, not shown yet.

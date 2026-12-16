@@ -9,17 +9,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
+import { earnShaft, guideTrips } from './support/shaft.js';
+import { GUIDE_TRIPS } from '../server/valley/offering.js';
 import { Store } from '../server/store.js';
-import { species } from '../server/valley/catalog.js';
+import { species, firstAcidValue, firstAcidSeconds } from '../server/valley/catalog.js';
 import { enter, home } from '../server/valley/world.js';
 import { requirement } from '../server/valley/research.js';
 
-async function setup(t, open = true) {
+async function setup(t, env = { SHAFT_13_OPEN: 'public' }) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-valley-'));
   const clock = { now: Date.parse('2032-05-01T18:00:00Z') };
   let server, api, base;
   async function start() {
-    api = createApp({ dataDir, devLogin: true, now: () => clock.now, env: typeof open === 'object' ? open : { SHAFT_13_OPEN: open ? 'public' : '0' } });
+    api = createApp({ dataDir, devLogin: true, now: () => clock.now, env });
     server = api.app.listen(0, '127.0.0.1');
     api.valley.attach(server);
     await once(server, 'listening');
@@ -41,11 +43,12 @@ async function setup(t, open = true) {
     });
     return { status: res.status, body: await res.json(), cookie: res.headers.get('set-cookie')?.split(';')[0] };
   }
-  async function login(name, partner = true) {
+  async function login(name, partner = true, paid = true) {
     const { body: { id }, cookie } = await request('/auth/dev', null, { name, email: name + '@example.test' });
     assert.ok(id && cookie);
     const barn = api.service.barn;
     if (partner && !barn.has(id)) barn.adopt(id, { wildId: 'starter-' + id, battleId: 'found-' + id, species: 'lamprima', level: 5 });
+    if (partner && paid && api.valley.open) earnShaft(barn, id);
     const post = (url, body = {}) => request(url, cookie, body);
     const ticket = async () => {
       const res = await post('/api/valley/enter');
@@ -53,7 +56,9 @@ async function setup(t, open = true) {
       return res.body.ticket;
     };
     const office = async () => (await request('/api/mines/office', cookie)).body.valley;
-    return { id, post, office, ticket, join: async () => connect(await ticket()) };
+    const scouts = async () => request('/api/valley/scouts', cookie);
+    const offering = async () => request('/api/valley/offering', cookie);
+    return { id, post, office, ticket, offering, scouts, join: async () => connect(await ticket()) };
   }
   async function connect(ticket) {
     const socket = new WebSocket(base.replace('http:', 'ws:') + '/api/valley/live', { origin: base });
@@ -98,14 +103,19 @@ async function finishSwing(clock, socket, attacker, target) {
   clock.now = Math.ceil(attacker.partner.swing.at * 1000) + 1;
 }
 
-test('Shaft 13 keeps its release gate and requires a signed-in miner with a standing partner', async t => {
-  const a = await setup(t, false), user = await a.login('Hank');
+test('Shaft 13 can be sealed and requires a signed-in miner with a standing partner', async t => {
+  const a = await setup(t, { SHAFT_13_OPEN: '0' }), user = await a.login('Hank');
   assert.equal((await user.office()).open, false);
   assert.equal((await user.post('/api/valley/enter')).status, 403);
+  assert.equal((await user.scouts()).status, 403);
+  assert.equal((await user.offering()).status, 403);
+  assert.equal((await user.post('/api/valley/offering')).status, 403);
   assert.equal((await user.post('/api/valley/locker')).status, 403);
   assert.equal((await a.request('/api/valley/locker', null, {})).status, 401);
   assert.equal((await a.request('/api/valley/enter', null, {})).status, 401);
   const b = await setup(t), empty = await b.login('Will', false);
+  assert.equal((await b.request('/api/valley/enter', null, {})).status, 401);
+  assert.equal((await empty.office()).open, true);
   assert.equal((await empty.post('/api/valley/enter')).status, 409);
   assert.match((await empty.office()).reason, /partner/i);
 });
@@ -689,16 +699,40 @@ test('the camp box awards one mystery fossil per week and its hatch timer surviv
   assert.ok(a.barn.farmBugs(miner.id)[0].tailings);
 });
 
-
 const latch = '/api/valley/unlock';
 
+test('the Foreman checks for a living level 10 bug only after admission, including stalls and frozen Farms', async t => {
+  const codeword = randomUUID(), a = await setup(t, { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword });
+  const miner = await a.login('Will', false), id = miner.id;
+  assert.equal((await miner.office()).needsLevelTen, undefined);
+  assert.equal((await miner.post(latch, { codeword })).body.valley.needsLevelTen, true);
+  a.barn.layEgg(id);
+  assert.equal((await miner.office()).needsLevelTen, true);
+  a.barn.adopt(id, { species: 'lamprima', level: 9, wildId: 'blue', battleId: 'blue' });
+  assert.equal((await miner.office()).needsLevelTen, true);
+  const scout = a.barn.adopt(id, { species: 'sagra', level: 10, wildId: 'pip', battleId: 'pip' });
+  assert.equal(a.barn.whereIs(id, scout.eggAt), 'stall');
+  assert.equal((await miner.office()).needsLevelTen, false);
+  a.barn.toFarm(id, scout.eggAt);
+  assert.equal((await miner.office()).needsLevelTen, false);
+
+  const solo = await a.login('Sid', false);
+  a.barn.adopt(solo.id, { species: 'sagra', level: 11, wildId: 'dawn', battleId: 'dawn' });
+  assert.equal((await solo.post(latch, { codeword })).body.valley.needsLevelTen, false);
+  a.clock.now = a.barn.deathAt(a.barn.penOf(solo.id)) + 1;
+  assert.equal((await solo.office()).needsLevelTen, true, 'the former partner has died');
+  assert.equal((await miner.office()).needsLevelTen, false, 'the farm clock stayed frozen');
+});
+
 test('playtest admission is per miner, survives restart, and is rechecked at the socket', async t => {
-  const codeword = randomUUID(), env = { SHAFT_13_CODEWORD: codeword };
+  const codeword = randomUUID(), env = { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword };
   const a = await setup(t, env), first = await a.login('Ned'), second = await a.login('Al');
   assert.equal((await a.request(latch, null, { codeword })).status, 401);
   assert.equal((await first.office()).locked, true);
   assert.equal((await first.post('/api/mines/start', { shaft: '13' })).status, 403);
-  for (const route of ['enter', 'rescue', 'evacuate'])
+  assert.equal((await first.scouts()).status, 403);
+  assert.equal((await first.offering()).status, 403);
+  for (const route of ['guide', 'offering', 'locker', 'enter', 'rescue', 'evacuate'])
     assert.equal((await first.post('/api/valley/' + route, { codeword })).status, 403);
   for (const bad of ['', null, [codeword], {}, 'wrong'])
     assert.equal((await first.post(latch, { codeword: bad })).status, 403);
@@ -723,7 +757,6 @@ test('playtest admission is per miner, survives restart, and is rechecked at the
   assert.ok(!JSON.stringify(state).includes(grant));
   Object.assign(a.world.players[first.id], { safe: false, x: 0, z: 74, haul: [{ species: 'darwinylus', level: 2 }] });
   await socket.disconnect();
-  env.SHAFT_13_OPEN = '1'; // Upgrading an old server flag cannot open the playtest to everyone.
   await a.restart();
   assert.equal((await first.office()).open, true);
   assert.equal((await second.office()).open, true);
@@ -735,10 +768,215 @@ test('playtest admission is per miner, survives restart, and is rechecked at the
   assert.equal((await first.post(latch, { codeword: env.SHAFT_13_CODEWORD })).status, 200);
   assert.equal((await first.office()).visited, true);
   assert.equal((await second.office()).locked, true);
+});
+
+test('the default and legacy enabled setting still require the playtest codeword', async t => {
+  for (const flag of [undefined, '1']) {
+    const codeword = randomUUID(), a = await setup(t, { SHAFT_13_OPEN: flag, SHAFT_13_CODEWORD: codeword });
+    const miner = await a.login('Cliff');
+    assert.equal((await miner.office()).locked, true);
+    assert.equal((await miner.scouts()).status, 403);
+    assert.equal((await miner.post(latch, { codeword })).status, 200);
+    assert.equal((await miner.office()).open, true);
+    assert.equal(a.world.doc.pyramid, 1);
+  }
+});
+
+test('disabled and unknown modes are sealed without touching old progress', async t => {
+  for (const flag of ['0', 'unknown']) {
+    const codeword = randomUUID(), a = await setup(t, { SHAFT_13_OPEN: flag, SHAFT_13_CODEWORD: codeword });
+    const miner = await a.login('Cliff');
+    const office = await miner.office();
+    assert.equal(office.open, false);
+    assert.equal(office.locked, false);
+    assert.equal((await miner.post(latch, { codeword })).status, 403);
+    assert.equal((await miner.post('/api/valley/guide')).status, 403);
+    assert.equal(a.world.doc.pyramid, undefined);
+    assert.equal(fs.existsSync(path.join(a.dataDir, 'valley.json')), false);
+  }
+});
+
+test('gated playtests also reset once and clear earlier invitations before any admission', async t => {
+  const codeword = randomUUID(), env = { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword };
+  const a = await setup(t, env), miner = await a.login('Kay', true, false);
+  const { id } = miner;
+  assert.equal((await miner.post(latch, { codeword })).status, 200);
+  a.service.shop.inv(id).own['mine-permit13'] = 1;
+  a.service.shop.save();
+  const old = structuredClone(a.world.doc);
+  delete old.pyramid;
+  old.profiles[id] = home();
+  old.profiles[id].stock.wood = 50;
+  old.profiles.another = home();
+  await a.restart(old);
+  assert.equal(a.world.doc.pyramid, 1);
+  assert.deepEqual(a.world.doc.profiles, {});
+  assert.equal(a.world.doc.admissions, undefined);
+  assert.equal(a.world.doc.opened, null);
+  assert.equal(a.service.store.players[id].mining?.shaft13Refund, undefined);
+  assert.ok((await miner.office()).locked);
+  assert.equal((await miner.post(latch, { codeword })).status, 200);
+  assert.equal((await miner.office()).paid, false);
+  assert.equal((await miner.post('/api/valley/enter')).status, 409);
+  a.world.doc.profiles[id] = home();
+  a.world.doc.profiles[id].stock.wood = 7;
+  await a.restart();
+  assert.equal((await miner.office()).open, true);
+  assert.equal(a.world.doc.profiles[id].stock.wood, 7);
+  env.SHAFT_13_OPEN = 'public';
+  await a.restart();
+  assert.equal(a.world.doc.profiles[id].stock.wood, 7);
+  assert.equal(a.world.doc.admissions, undefined);
+  assert.equal(a.service.store.players[id].mining.shaft13Refund.amount, 3000);
+});
+
+test('the scout swap survives a restart and never opens a window to sacrifice the original partner', async t => {
+  const codeword = randomUUID(), env = { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword };
+  const a = await setup(t, env), miner = await a.login('Marv', false, false), id = miner.id;
+  assert.equal((await miner.post(latch, { codeword })).status, 200);
+  const add = (species, level, name) => {
+    a.clock.now += 100;
+    return a.barn.adopt(id, { species, level, name, wildId: name, battleId: name }).eggAt;
+  };
+  const home = add('lamprima', 18, 'Blue'), scout = add('sagra', 14, 'Pip');
+  const low = add('brachinus', 10, 'Pepper');
+  guideTrips(a.barn, id, home);
+  assert.equal((await a.request('/api/valley/scouts', null)).status, 401);
+  const q = (await miner.scouts()).body;
+  assert.deepEqual(q.bugs.map(b=>b.id), [scout]);
+  assert.equal(q.partner.id, home);
+  assert.equal(q.guideGoal, GUIDE_TRIPS);
+  assert.doesNotMatch(JSON.stringify(q), /sacrif|offering|rareCount|blocked|required|"count"|time machine/i);
+  const swap = body => miner.post('/api/valley/guide', body);
+  const plan = { bug: scout, partner: home, token: q.token, where: 'stall' };
+  assert.equal((await a.request('/api/valley/guide', null, plan)).status, 401);
+  assert.equal((await swap({ ...plan, bug: low })).status, 409);
+  assert.equal((await swap({ ...plan, token: 'stale' })).status, 409);
+  assert.equal((await swap(plan)).status, 200);
+  assert.equal((await swap(plan)).status, 409);
+  await a.restart();
+  const guide = () => a.service.mines.tripGuide(id, { rulesVersion: 2, shaft: '7' }, scout);
+  assert.ok(guide());
+  env.SHAFT_13_CODEWORD = randomUUID();
+  await a.restart();
+  assert.ok(!guide());
+  assert.equal((await miner.office()).duty, undefined);
+  assert.equal((await swap({ partner: scout, bug: home, where: 'stall' })).status, 403);
+  assert.equal((await miner.post(latch, { codeword: env.SHAFT_13_CODEWORD })).status, 200);
+  assert.ok(guide());
+  const duty = (await miner.office()).duty;
+  assert.deepEqual([duty.home, duty.guide, duty.trips], [home, scout, 0]);
+  const token = (await miner.offering()).body.token;
+  const bad = await miner.post('/api/valley/offering', { token, bugs: [home], scout: home });
+  assert.equal(bad.status, 409);
+  assert.match(bad.body.error, /Switch back/);
+  const back = { partner: scout, bug: home, where: 'stall' };
+  assert.equal((await swap({ ...back, where: 'farm' })).status, 409);
+  assert.equal((await swap(back)).status, 200);
+  assert.equal((await miner.office()).duty, undefined);
+  assert.equal((await miner.offering()).body.partner.id, home);
+  assert.equal(a.barn.shaftPaid(id), false);
+  assert.equal(a.barn.bugs(id).length, 3);
+});
+
+test('refusal requires access and the actual ready scout, keeps the shaft locked, and remembers a later betrayal', async t => {
+  const codeword = randomUUID(), a = await setup(t, { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword });
+  const miner = await a.login('Pearl', true, false), { id } = miner;
+  const url = '/api/valley/refuse', refuse = body => miner.post(url, body);
+  a.clock.now += 100;
+  const scout = a.barn.adopt(id, { species: 'sagra', level: 10, wildId: 'one', battleId: 'one' }).eggAt;
+  assert.equal((await a.request(url, null, {})).status, 401);
+  assert.equal((await refuse({ scout })).status, 403);
+  assert.equal((await miner.post(latch, { codeword })).status, 200);
+  const early = (await miner.offering()).body;
+  assert.equal((await refuse({ scout, token: early.token, trips: 99 })).status, 409);
+  guideTrips(a.barn, id, scout);
+  const list = (await miner.scouts()).body;
+  assert.equal((await refuse({ scout, token: list.token })).status, 409);
+  assert.equal((await miner.post('/api/valley/offering', { scout, token: list.token, bugs: [scout] })).status, 409);
+  const ready = (await miner.offering()).body, body = { scout, token: ready.token };
+  assert.equal((await refuse({ scout, token: early.token })).status, 409);
+  assert.equal((await refuse({ ...body, scout: String(scout) })).status, 409);
+  assert.equal((await refuse({ ...body, scout: ready.partner.id })).status, 409);
+  a.service.mines.doc.active[id] = { shaft: '7' };
+  assert.equal((await refuse(body)).status, 409);
+  delete a.service.mines.doc.active[id];
+  assert.ok(!a.barn.penOf(id, scout).lifetimePartner);
+  const saved = await refuse(body);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body, { scout, spared: true, lifetimePartner: true });
+  await a.restart();
+  assert.deepEqual((await refuse(body)).body, saved.body);
+  assert.equal((await miner.post('/api/valley/enter')).status, 409);
+  assert.equal((await miner.office()).paid, false);
+  const scouts = (await miner.scouts()).body;
+  assert.equal(scouts.bugs.find(b => b.id === scout).spared, true);
+  const home = ready.partner.id;
+  assert.equal((await miner.post('/api/valley/guide', { partner: home, bug: scout, where: 'stall', token: scouts.token })).status, 200);
+  assert.equal((await miner.office()).duty.spared, true);
+  assert.equal((await refuse({ scout, token: (await miner.offering()).body.token })).status, 409);
+  assert.equal((await miner.post('/api/valley/guide', { partner: scout, bug: home, where: 'stall' })).status, 200);
+  const quote = (await miner.offering()).body;
+  assert.equal(quote.bugs.find(b => b.id === scout).spared, true);
+  const paid = await miner.post('/api/valley/offering', { token: quote.token, scout, bugs: [scout] });
+  assert.equal(paid.status, 200);
+  assert.equal(paid.body.betrayed, true);
+  assert.equal(paid.body.bugs[0].spared, true);
+  assert.equal((await refuse(body)).status, 409);
+  await a.restart();
+  assert.deepEqual((await miner.offering()).body.receipt, paid.body);
+  const { stable } = a.barn.view(id);
+  assert.deepEqual(stable.keepsakes, [{ id: scout, name: paid.body.bugs[0].name, guideTrips: GUIDE_TRIPS }]);
+});
+
+test('both public and unlocked playtest accounts must earn the offering, once, even across a restart', async t => {
+  for (const flag of ['playtest', 'public']) {
+    const env = { SHAFT_13_OPEN: flag, SHAFT_13_CODEWORD: randomUUID() };
+    const a = await setup(t, env), miner = await a.login('Ned', true, false);
+    if (flag === 'playtest') {
+      assert.equal((await miner.office()).locked, true);
+      assert.equal((await miner.post(latch, { codeword: env.SHAFT_13_CODEWORD })).status, 200);
+    }
+    const office = await miner.office();
+    assert.ok(office.open && !office.paid && !office.eligible && !office.visited);
+    assert.equal((await miner.post('/api/valley/enter', { paid: true })).status, 409);
+    assert.equal((await a.request('/api/valley/offering', null, {})).status, 401);
+    const token = randomUUID();
+    a.valley.tickets.set(token, { id: miner.id, until: a.clock.now + 30000 });
+    assert.equal(await (await a.connect(token)).closed, 4003);
+    const spare = a.barn.adopt(miner.id, { species: 'brachinus', level: 10, wildId: 'spare', battleId: 'one' });
+    const first = (await miner.offering()).body;
+    assert.equal((await miner.post('/api/valley/offering', { token: first.token, scout: spare.eggAt, bugs: [spare.eggAt] })).status, 409);
+    guideTrips(a.barn, miner.id, spare.eggAt);
+    const quote = await miner.offering();
+    assert.equal(quote.status, 200);
+    const body = { token: quote.body.token, scout: spare.eggAt, bugs: [spare.eggAt] };
+    assert.equal((await miner.post('/api/valley/offering', { ...body, bugs: [] })).status, 400);
+    assert.equal(a.barn.bugs(miner.id).length, 2);
+    a.service.mines.doc.active[miner.id] = { shaft: '7' };
+    assert.equal((await miner.post('/api/valley/offering', body)).status, 409);
+    delete a.service.mines.doc.active[miner.id];
+    const paid = await miner.post('/api/valley/offering', body);
+    assert.equal(paid.status, 200);
+    await a.restart();
+    assert.deepEqual((await miner.post('/api/valley/offering', body)).body, paid.body);
+    assert.equal(a.barn.bugs(miner.id).length, 1);
+    assert.ok((await miner.office()).paid);
+    const socket = await miner.join();
+    assert.equal((await socket.read()).me, miner.id);
+    await socket.disconnect();
+  }
+});
+
+test('closing Shaft 13 blocks new trips but lets a stranded miner evacuate', async t => {
+  const env = { SHAFT_13_OPEN: 'public' }, a = await setup(t, env), first = await a.login('Ned'), second = await a.login('Al');
+  const socket = await first.join();
+  await socket.read();
+  Object.assign(a.world.players[first.id], { safe: false, x: 0, z: 74, haul: [{ species: 'darwinylus', level: 2 }] });
+  await socket.disconnect();
   env.SHAFT_13_OPEN = '0';
   await a.restart();
-  assert.equal((await first.office()).locked, false);
-  assert.equal((await first.post(latch, { codeword: env.SHAFT_13_CODEWORD })).status, 403);
+  assert.equal((await first.office()).open, false);
   assert.equal((await first.office()).resume, true);
   assert.equal((await first.post('/api/valley/enter')).status, 403);
   assert.equal((await second.post('/api/valley/evacuate', { id: first.id })).status, 403);
@@ -748,36 +986,63 @@ test('playtest admission is per miner, survives restart, and is rechecked at the
   assert.equal(a.barn.bugs(first.id).length, 1);
 });
 
-test('a private first trip unlocks the return cart independently of public launch and refunds', async t => {
-  const env = { SHAFT_13_CODEWORD: randomUUID() }, a = await setup(t, env);
+test('pyramid launch clears personal playtest progress once, keeping the shared world, Barn and wallets', async t => {
+  const env = { SHAFT_13_OPEN: '0' }, a = await setup(t, env);
   const miner = await a.login('Pick'), { id } = miner;
-  a.service.shop.inv(id).own['mine-permit13'] = 1;
+  const partner = a.barn.bugs(id)[0];
+  const trip = enter(id, 'Pick', a.barn.fighter(id, partner), 0, a.clock.now / 1000);
+  Object.assign(trip, { bornAt: partner.bornAt, safe: false, x: 0, z: 74, haul: [{ species: 'darwinylus', level: 2 }] });
+  const camp = home();
+  camp.stock.wood = 12;
+  camp.acid = { value: 1300, id: 'canister', loaded: true };
+  const playtest = { ...a.world.doc, opened: null, admissions: { [id]: 'old' }, profiles: { [id]: camp }, runs: { [id]: trip } };
+  playtest.profiles.another = home();
+  playtest.rescues.another = { id: 'old' };
+  playtest.pairs.a = a.clock.now / 1000 + 3600;
+  a.world.spawn(playtest.wilds[0]);
+  playtest.wilds[0].owner = id;
+  playtest.nodes[0].until = a.clock.now / 1000 + 600;
+  Object.assign(a.service.shop.inv(id).own, { 'mine-permit13': 1, 'part-hoist': 2 });
   a.service.shop.save();
   a.barn.layFossil(id, { species: 'titanomyrma', shiny: true });
-  await a.restart();
-  assert.equal((await miner.office()).locked, true);
+  await a.restart(playtest);
   assert.equal(a.service.store.players[id].mining?.shaft13Refund, undefined);
   assert.equal(a.barn.bugs(id)[1].stage, 'egg');
-  assert.equal((await miner.post(latch, { codeword: env.SHAFT_13_CODEWORD })).status, 200);
+  const before = a.service.store.players[id].bankroll;
+  env.SHAFT_13_OPEN = 'public';
+  await a.restart();
+  const opened = a.clock.now;
+  assert.equal(a.service.store.loadDoc('valley').admissions, undefined);
+  assert.equal(a.service.store.players[id].mining.shaft13Refund.amount, 15000);
+  assert.equal(a.barn.bugs(id)[1].stage, 'creature');
+  assert.ok(a.barn.bugs(id)[1].shiny);
+  assert.deepEqual(a.world.doc.profiles, {});
+  assert.deepEqual(a.world.doc.rescues, {});
+  assert.deepEqual(a.world.doc.runs, {});
+  assert.deepEqual(a.world.doc.pairs, {});
+  assert.equal(a.world.doc.wilds[0].owner, null);
+  assert.ok(Number.isFinite(a.world.doc.wilds[0].hp));
+  assert.equal(a.world.doc.nodes[0].until, playtest.nodes[0].until);
+  assert.equal(a.barn.bugs(id)[0].bornAt, partner.bornAt);
+  assert.equal(a.barn.bugs(id).length, 2);
+  const office = await miner.office();
+  assert.ok(!office.paid && !office.resume && !office.visited);
+  assert.equal((await miner.post('/api/valley/enter')).status, 409);
+  earnShaft(a.barn, id);
   const socket = await miner.join();
-  await socket.read();
+  const state = await socket.read();
+  assert.notEqual(a.world.players[id].run, trip.run);
+  assert.deepEqual(state.haul, []);
+  assert.equal(state.home.acid, undefined);
+  assert.equal(state.home.stock.wood, home().stock.wood);
+  a.world.doc.profiles[id].stock.wood = 7;
   await socket.disconnect();
   a.clock.now += 60000;
   await a.restart();
-  assert.equal(a.world.doc.opened, null);
-  assert.equal((await miner.office()).visited, true);
-  assert.equal(a.barn.bugs(id)[1].stage, 'egg');
-  assert.equal(a.service.store.players[id].mining?.shaft13Refund, undefined);
-  env.SHAFT_13_OPEN = 'public';
-  await a.restart();
-  assert.equal(a.world.doc.opened, a.clock.now);
-  assert.equal(a.world.doc.admissions, undefined);
-  assert.equal(a.barn.bugs(id)[1].stage, 'creature');
-  assert.equal(a.service.store.players[id].mining.shaft13Refund.amount, 3000);
-  assert.equal((await (await a.login('Max')).office()).open, true);
-  a.clock.now += 7 * 86400000;
-  assert.equal((await miner.office()).shortcut, undefined);
-  assert.equal((await miner.office()).visited, true);
+  assert.equal(a.world.doc.opened, opened);
+  assert.equal(a.service.store.players[id].bankroll, before + 15000);
+  assert.equal(a.world.doc.profiles[id].stock.wood, 7);
+  assert.ok((await miner.office()).paid);
 });
 
 test('a restart keeps field notes and the original bait expiry without replaying a partial study', async t => {
@@ -805,8 +1070,8 @@ test('a restart keeps field notes and the original bait expiry without replaying
 });
 
 test('an unreadable world stays sealed on public launch and preserves its save and pending refunds', async t => {
-  const env = {}, a = await setup(t, env), miner = await a.login('Art');
-  assert.equal((await miner.office()).locked, true);
+  const env = { SHAFT_13_OPEN: '0' }, a = await setup(t, env), miner = await a.login('Art');
+  assert.equal((await miner.office()).open, false);
   a.service.shop.inv(miner.id).own['mine-permit13'] = 1;
   a.service.shop.save();
   const base = { ...a.world.doc, nodes: [], wilds: [] };
@@ -815,6 +1080,15 @@ test('an unreadable world stays sealed on public launch and preserves its save a
   env.SHAFT_13_OPEN = 'public';
   for (const bad of [
     { version: 2, profiles: {} },
+    { ...base, pyramid: 2 },
+    { ...base, profiles: { [miner.id]: { ...home(), stock: 'broken' } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, partner: {} } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, x: null } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 1300, origin: { x: null, z: 180 } } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 1300, origin: { x: 500, z: 0 } } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 500000 } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 1300, lifetimePartner: 'false' } } } },
+    { ...base, wilds: [{ id: 'arthropleura-0', species: 'arthropleura', owner: miner.id }] },
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), reports: [0, 0, 0] } } },
@@ -834,10 +1108,40 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     await a.restart(bad);
     const office = await miner.office();
     assert.equal(office.open, false);
-    assert.equal(office.locked, false);
+    assert.equal((await miner.post('/api/valley/enter')).status, 403);
     assert.equal(a.service.store.players[miner.id].mining?.shaft13Refund, undefined);
     assert.deepEqual(a.service.store.loadDoc('valley', null), bad);
   }
+});
+
+// Drive the authoritative simulation clock while real sockets remain connected.
+function finishCut(a, p, site) {
+  const seconds = a.world.snapshot(p).miningSeconds;
+  for (let step = 0; step <= seconds * 20 + 1 && !p.acid; step++) {
+    if (step % 5 === 0) a.world.action(p, { act: 'mine', id: site.id });
+    a.clock.now += 50;
+    a.world.clock();
+    a.world.stepMiner(p);
+  }
+  assert.ok(p.acid);
+}
+
+test('the socket uses the same owned Chimera and fastest mine gear as Shaft 7', async t => {
+  const a = await setup(t), miner = await a.login('Chester'), { id } = miner;
+  a.service.shop.inv(id).own['mine-shopvac'] = 1;
+  a.service.shop.save();
+  a.barn.doc.chimera[id] = { species: 'lamprima', name: 'Pip', frozenBug: 'private', fusedAt: a.clock.now };
+  a.barn.save();
+  const socket = await miner.join();
+  const state = await socket.read();
+  assert.equal(state.miningSeconds, firstAcidSeconds(30));
+  assert.ok(state.miningSeconds < firstAcidSeconds());
+  assert.deepEqual(state.players.find(m => m.id === id).chimera, a.service.mines.chimera(id));
+  socket.send({ act: 'findAcid' });
+  const map = await socket.read(s => s.findingAcid);
+  assert.equal(map.guide.kind, 'acid');
+  assert.ok(!map.home.notebook);
+  await socket.disconnect();
 });
 
 test('a First Acid cart pays its owner once across the wallet and valley checkpoint boundary', async t => {
@@ -849,33 +1153,47 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   const opening = player().bankroll, mining = structuredClone(player().mining);
   const cart = start.nodes.find(n => n.kind === 'cart');
   const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
-  assert.equal(cart.value, 1300);
+  assert.equal(cart.value, 1500);
   a.world.doc.wilds = [];
   const p = a.world.players[id];
   socket.send({ act: 'ship', value: 500000 });
   Object.assign(p, { x: seep.x, z: seep.z });
   await socket.read(s => !s.safe && s.nodes.some(n => n.id === seep.id));
+  const amount = firstAcidValue(p.partner, seep);
   socket.send({ act: 'use', id: seep.id, value: 500000 });
+  socket.send({ act: 'mine', id: seep.id, seconds: 0, progress: 1, value: 500000, chimera: true });
+  const begun = await socket.read(s => s.players.find(m => m.id === id)?.mining);
+  assert.equal(begun.miningSeconds, firstAcidSeconds());
+  assert.ok(!begun.acid);
+  finishCut(a, p, seep);
   const field = await socket.read(s => s.acid);
-  assert.equal(field.acid.value, cart.value);
+  assert.equal(field.acid.value, amount);
+  assert.ok(field.players.find(m => m.id === id).hauling);
   assert.equal(field.guide.id, 'cart');
   assert.equal(player().bankroll, opening);
   assert.ok(!field.nodes.some(n => n.id === seep.id));
   const resume = structuredClone(a.world.doc);
   await a.restart(resume);
-  assert.equal(a.world.players[id].acid.value, cart.value);
+  assert.equal(a.world.players[id].acid.value, amount);
+  const arriving = await miner.join();
+  await arriving.read(s => !!s.acid);
+  Object.assign(a.world.players[id], { x: 0, z: -60 });
+  const safe = await arriving.read(s => s.safe && s.acid);
+  assert.equal(safe.guide.id, 'cart');
+  arriving.send({ act: 'load' });
+  arriving.send({ act: 'ship' });
+  arriving.send({ act: 'exit' });
+  await arriving.read(s => s.safe && s.acid && /canister/.test(s.notice));
+  assert.ok(!profile().acid, 'camp line is too far to secure or load');
+  assert.equal(player().bankroll, opening);
+  await arriving.disconnect();
+  await a.restart();
   const again = await miner.join();
-  await again.read(s => !!s.acid);
-  const returning = a.world.players[id];
-  Object.assign(returning, { x: 0, z: -60 });
-  const safe = await again.read(s => s.safe && !s.acid);
-  assert.equal(safe.home.acid.loaded, false);
-  assert.match(safe.home.lastTrip.supplies, /First Acid/);
-  again.send({ act: 'load' });
-  await again.read();
-  assert.equal(profile().acid.loaded, false, 'camp line is too far to load');
-  Object.assign(returning, { x: cart.x, z: cart.z - 2 });
-  await again.read(s => s.players.find(m => m.id === id).z === cart.z - 2);
+  await again.read(s => s.safe && !!s.acid);
+  Object.assign(a.world.players[id], { x: cart.x, z: cart.z - 2 });
+  const delivered = await again.read(s => s.home.acid && !s.acid);
+  assert.equal(delivered.home.acid.loaded, false);
+  assert.match(delivered.home.lastTrip.supplies, /First Acid/);
   again.send({ act: 'ship' });
   again.send({ act: 'load' });
   await again.read(s => s.home.acid?.loaded);
@@ -884,10 +1202,10 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   again.send({ act: 'ship', id: 'forged', value: 500000 });
   again.send({ act: 'ship' });
   const paid = await again.read(s => s.home.lastShipment);
-  assert.equal(paid.home.lastShipment.value, cart.value);
+  assert.equal(paid.home.lastShipment.value, amount);
   assert.equal(paid.home.acid, undefined);
-  assert.equal(player().bankroll, opening + cart.value);
-  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.equal(player().bankroll, opening + amount);
+  assert.equal(player().mining.earned, mining.earned + amount);
   assert.equal(player().mining.shifts, mining.shifts);
   assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
   assert.equal(player().txns.at(-1).type, 'mine');
@@ -898,9 +1216,38 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   await a.restart(loaded);
   assert.equal(profile().acid, undefined);
   assert.deepEqual(profile().lastShipment, paid.home.lastShipment);
-  assert.equal(player().bankroll, opening + cart.value);
-  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.equal(player().bankroll, opening + amount);
+  assert.equal(player().mining.earned, mining.earned + amount);
   assert.ok(a.world.doc.nodes.find(n => n.id === seep.id).until > a.world.t);
+});
+
+test('a Lifetime Partner earns the First Acid bonus at the seep, even if another partner later ships it', async t => {
+  const a = await setup(t), { id } = await a.login('Gloria');
+  const partner = a.barn.penOf(id);
+  const base = a.barn.fighter(id, partner);
+  const bonded = a.barn.fighter(id, { ...partner, lifetimePartner: true });
+  const p = a.world.connect(id, 'Gloria', bonded);
+  const regular = enter(id, 'Gloria', base, 0, a.world.t);
+  assert.equal(p.partner.damage, regular.partner.damage * 1.2);
+  assert.equal(p.partner.maxHp, regular.partner.maxHp);
+  const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
+  Object.assign(p, { x: seep.x, z: seep.z, safe: false });
+  const amount = firstAcidValue(bonded, seep);
+  assert.equal(amount, Math.round(firstAcidValue(base, seep) * 1.2));
+  finishCut(a, p, seep);
+  assert.equal(p.acid.value, amount);
+  const profile = a.world.doc.profiles[id];
+  profile.acid = { ...p.acid, id: randomUUID(), loaded: true };
+  delete p.acid;
+  a.world.leave(p);
+  await a.restart();
+  const sender = a.world.connect(id, 'Gloria', base);
+  Object.assign(sender, { x: 0, z: 13 });
+  const player = a.service.store.players[id], before = player.bankroll;
+  a.world.action(sender, { act: 'ship', value: 500000 });
+  a.world.action(sender, { act: 'ship' });
+  assert.equal(player.bankroll, before + amount);
+  assert.equal(player.mining.lastAcidShipment.value, amount);
 });
 
 test('a failed cart payment leaves one loaded canister, safe to retry after a restart', async t => {
@@ -1037,6 +1384,21 @@ test('skipped inspector tips survive restart without leaving a paused trip in th
   await finishSwing(a.clock, live, player, bug);
   const seal = await live.read(s => s.hunt === bug.id && s.wilds.some(w => w.id === bug.id && w.ready));
   assert.equal(seal.lesson, undefined);
+});
+
+test('a replayed inspector lesson cannot duplicate a numbered specimen after trade or change a receipt', async t => {
+  const a = await setup(t), { id } = await a.login('Bea'), other = await a.login('Fin');
+  const { species, specimen } = a.world.countyHunt({ id });
+  const haul = [{ species, level: 3, specimen, county: true }];
+  const receipt = a.world.bank({ id, run: 'initial', haul });
+  assert.equal(a.world.bank({ id, run: 'initial', haul }), receipt);
+  const original = a.barn.bugs(id).find(b => b.specimen?.code === specimen.code);
+  a.service.trades.propose(id, { to: other.id, give: [original.eggAt], want: [] });
+  a.service.trades.accept(other.id, a.barn.doc.trades[0].id);
+  assert.equal(a.world.bank({ id, run: 'again', haul }), 'County specimen already issued.');
+  const owns = owner => [...a.barn.bugs(owner), ...a.barn.farmBugs(owner)].filter(b => b.specimen?.code === specimen.code);
+  assert.equal(owns(id).length, 0);
+  assert.equal(owns(other.id).length, 1);
 });
 
 test('county jar survives a field restart and a replay between Barn and valley saves, preserving a veteran’s original', async t => {

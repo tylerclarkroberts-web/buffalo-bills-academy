@@ -1,6 +1,6 @@
 import { randomStream } from '../../../server/valley/land.js';
 
-const names = { clear: 'Clear', drizzle: 'Light rain', rain: 'Rain', storm: 'Thunderstorm', mist: 'Mist', ash: 'Ashfall', rift: 'Time fracture' };
+const names = { clear: 'Clear', drizzle: 'Light rain', rain: 'Rain', storm: 'Thunderstorm', mist: 'Mist', ash: 'Ashfall', rift: 'Crystal flare' };
 
 export function weatherName(kind, area) {
   if (kind === 'mist' && area === 0) return 'Marsh fog';

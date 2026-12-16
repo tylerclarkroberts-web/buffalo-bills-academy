@@ -1,11 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { STAGE_CAPS } from '../engine/creatures.js';
+import { idOf } from '../barn.js';
+import { GUIDE_TRIPS } from './offering.js';
+import { changeGuide } from './guideSwap.js';
+import { Gate } from './access.js';
+import { givenName, levelFor, STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
-import { acidCart, medic, species } from './catalog.js';
+import { medic, species, shipmentValue } from './catalog.js';
 import { validKeepsakes } from './den.js';
 import { earnsClearance, firstSurveys, noteTypes, recipes } from './research.js';
 import { validNaturalHistory } from './naturalHistory.js';
@@ -15,9 +19,13 @@ import { validTraining } from './training.js';
 import { validDiveLog } from './diving.js';
 import { validCase } from './mystery.js';
 import { validCollection, validSpecimen } from './expedition.js';
-import { Gate } from './access.js';
 import { lockerFor, validOutfit } from './locker.js';
 import { World, newWorld } from './world.js';
+import { validOrigin } from './acid.js';
+
+// The office gets a fingerprint for switching partners only. Decisions
+// require the actual price quote, first requested at the Follower's reveal.
+const scoutToken = token => createHash('sha256').update('scouts:' + token).digest('base64url');
 
 function validSave(doc) {
   const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
@@ -30,11 +38,14 @@ function validSave(doc) {
   ));
   const validBait = (n) => n == null || (record(n) && n.kind === 'bait' && typeof n.id === 'string' &&
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
-  const cargo = (a) => record(a) && a.value === acidCart.value;
+  const cargo = a => record(a) && Number.isSafeInteger(a.value) &&
+    (a.origin === undefined || (record(a.origin) && validOrigin(a.origin))) &&
+    (a.lifetimePartner === undefined || typeof a.lifetimePartner === 'boolean') && a.value === shipmentValue(a);
   const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
     list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
+  const stock = bag => record(bag) && Object.values(bag).every(n => Number.isFinite(n) && n >= 0);
   const journal = (h) =>
-    record(h) &&
+    record(h) && (doc.version < 6 || stock(h.stock)) &&
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
     validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
@@ -49,19 +60,23 @@ function validSave(doc) {
   return (
     record(doc) &&
     [1, 2, 3, 4, 5, 6].includes(doc.version) &&
+    (doc.pyramid === undefined || doc.pyramid === 1) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
     (!doc.admissions || record(doc.admissions)) &&
     Array.isArray(doc.wilds) &&
     Array.isArray(doc.nodes) &&
     Object.values(doc.profiles).every(journal) &&
-    doc.wilds.every((w) => record(w) && typeof w.id === 'string' && known(w.species)) &&
+    doc.wilds.every((w) => record(w) && typeof w.id === 'string' && known(w.species) &&
+      (!(w.owner || w.contest || w.aggro) || Number.isFinite(w.level))) &&
     doc.nodes.every(record) &&
     Object.entries(doc.runs).every(([id, p]) =>
       record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) && validBait(p.lure) &&
+      (doc.version < 6 || (stock(p.items) && typeof p.run === 'string' && typeof p.partner.species === 'string' &&
+        [p.x, p.z, p.partner.x, p.partner.z, p.partner.level, p.partner.hp].every(Number.isFinite))) &&
       (p.samples == null || areas(p.samples)) &&
       (p.dressing == null || typeof p.dressing === 'boolean') &&
-      (p.acid == null || (cargo(p.acid) && !p.safe && !doc.profiles[id].acid)) &&
+      (p.acid == null || (cargo(p.acid) && !doc.profiles[id].acid)) &&
       (!p.guardian || (record(p.guardian) && p.guardian.id === 'county-' + id &&
         p.guardian.species === 'arthropleura' && p.guardian.county === true && doc.profiles[id].notebook &&
         !doc.profiles[id].countyCatch && [p.guardian.x, p.guardian.z, p.guardian.hp].every(Number.isFinite))) &&
@@ -112,7 +127,7 @@ export class Expedition {
         // Commit the loaded cart before touching the wallet. A failed payment
         // leaves the canister loaded, safe to send again after reconnecting.
         this.save();
-        return service.accounts.recordAcidShipment(store.players[id], cargo.id, acidCart.value);
+        return service.accounts.recordAcidShipment(store.players[id], cargo.id, shipmentValue(cargo));
       },
       service.shop,
       (id) => {
@@ -125,7 +140,17 @@ export class Expedition {
         return true;
       }
     );
-    if (!this.open || (!existing && !this.gate.public)) return;
+    if (!this.open) return;
+    // The Shop has already reconciled outstanding jar receipts. Clear the
+    // playtest before the normal resume path can bank a discarded pack.
+    // Save the marker with the reset, never against an unreadable or sealed file.
+    if (doc.pyramid === undefined) {
+      for (const w of doc.wilds) if (w.owner || w.contest || w.aggro) this.world.reset(w);
+      Object.assign(doc, { profiles: {}, runs: {}, pairs: {}, rescues: {}, pyramid: 1 });
+      delete doc.admissions;
+    }
+    // Private testers also start at the pyramid. Gear refunds, legacy bucket
+    // settlements and fossil migration wait for the explicit public launch.
     if (this.gate.public) {
       doc.opened ??= now();
       delete doc.admissions;
@@ -146,7 +171,7 @@ export class Expedition {
         p.dodge = 0;
         this.world.stepMiner(p);
       }
-      if (p.safe) this.world.leave(p);
+      if (p.safe && !p.acid) this.world.leave(p);
     }
     this.save();
     if (Object.values(doc.runs).some((p) => this.world.active(p))) this.timer = setInterval(() => this.tick(), 50);
@@ -203,7 +228,7 @@ export class Expedition {
     this.service.store.saveDoc('valley', this.world.doc);
     this.world.dirty = false;
   }
-  reason(player) {
+  travelBlock(player) {
     const { mines, barn } = this.service,
       id = player.id;
     if (this.world.doc.rescues[id]) return 'The Foreman wants a word.';
@@ -218,6 +243,83 @@ export class Expedition {
     if (!barn.standing(pen, { allowFainted: farmKnockout })) return 'Choose a healthy, battle-ready Barn partner.';
     if (run && run.bornAt !== pen.bornAt) return 'Your partner is no longer available. Evacuate the expedition.';
     return '';
+  }
+  reason(player) {
+    return this.travelBlock(player) || (this.service.barn.shaftPaid(player.id) ? '' : 'Speak to the Foreman at Shaft 13 first.');
+  }
+  // The original partner may be outside the level or species range of
+  // the offering. Look it up independently so the miner can switch back.
+  guideDuty(player) {
+    const { barn } = this.service, id = player.id;
+    const duty = barn.doc.guideDuty?.[id];
+    if (!duty || barn.whereIs(id, duty.guide) !== 'partner') return null;
+    const home = [...barn.bugs(id), ...barn.farmBugs(id)].find(p => idOf(p) === duty.home);
+    if (!home) return null;
+    return { ...duty, homeName: givenName(home.species, home.name), where: barn.whereIs(id, home),
+      ...(barn.doc.pens[id].lifetimePartner ? { spared: true } : {}),
+      trips: player.mining?.guideTrips?.[duty.guide] || 0, goal: GUIDE_TRIPS };
+  }
+  switchGuide(player, body) {
+    this.requireAccess(player.id);
+    const { barn } = this.service, duty = this.guideDuty(player);
+    const reason = this.travelBlock(player);
+    if (reason) throw new GameError(reason, 409);
+    if (duty) {
+      if (body?.bug !== duty.home || body?.partner !== duty.guide || body?.where !== duty.where) {
+        throw new GameError('Your guide changed. Check the office before switching back.', 409);
+      }
+    } else {
+      const quote = barn.shaftOffering(player.id);
+      const pick = quote.bugs.find(b => b.id === body?.bug);
+      if (quote.reason || !pick || pick.blocked || scoutToken(quote.token) !== body?.token || pick.where !== body?.where) {
+        throw new GameError('Your Barn changed. Check the scout list again.', 409);
+      }
+    }
+    changeGuide(barn, player.id, body);
+    return { ok: true };
+  }
+  // The office only needs potential guides. Keep the rest of the roster,
+  // the price and the final selection rules inside the pyramid.
+  scouts(player) {
+    const quote = this.offering(player);
+    if (quote.paid) return { paid: true, bugs: [] };
+    const { partner, guideGoal, token } = quote;
+    const reason = quote.reason && (/Rare|spare|pyramid|offering/i.test(quote.reason)
+      ? 'Your partner needs backup. Raise another available Barn bug to level 10 or higher.'
+      : quote.reason);
+    const bugs = reason ? [] : quote.bugs.filter(b => !b.blocked)
+      .sort((a,b) => b.trips - a.trips || Number(b.required) - Number(a.required) || b.level - a.level)
+      .map(({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched, spared }) =>
+        ({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched, ...(spared ? { spared: true } : {}) }));
+    return { partner, guideGoal, token: scoutToken(token), reason, bugs };
+  }
+  offering(player) {
+    this.requireAccess(player.id);
+    const quote = this.service.barn.shaftOffering(player.id);
+    if (!quote.paid) {
+      const partner = this.service.barn.doc.pens[player.id], duty = this.guideDuty(player);
+      if (partner) quote.partner = { id: idOf(partner), name: givenName(partner.species, partner.name) };
+      quote.reason = this.travelBlock(player) || (duty ? 'Switch back to ' + duty.homeName + ' at the office first.' : quote.reason);
+    }
+    return quote;
+  }
+  checkDecision(player) {
+    this.requireAccess(player.id);
+    const barn = this.service.barn;
+    if (!barn.shaftPaid(player.id)) {
+      const duty = this.guideDuty(player);
+      if (duty) throw new GameError('Switch back to ' + duty.homeName + ' at the office first.', 409);
+      const reason = this.travelBlock(player);
+      if (reason) throw new GameError(reason, 409);
+    }
+  }
+  refuse(player, body) {
+    this.checkDecision(player);
+    return this.service.barn.refuseShaft(player.id, body);
+  }
+  offer(player, body) {
+    this.checkDecision(player);
+    return this.service.barn.offerShaft(player.id, body);
   }
   locker(player) {
     return lockerFor(player.id, this.service.avatars?.info(player), player.mining?.locker);
@@ -234,16 +336,28 @@ export class Expedition {
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
       };
-    const reason = this.reason(player);
+    const duty = this.guideDuty(player);
+    const { barn } = this.service;
+    const paid = barn.shaftPaid(id);
+    const reason = this.travelBlock(player);
+    // Even a temporarily unavailable bug counts toward the Foreman's warning.
+    // Farm bugs' hunger clocks are frozen, even during a long absence.
+    const strong = pen => pen.stage === 'creature' && levelFor(pen.xp, pen.cap) >= 10;
+    const now = barn.now();
+    const needsLevelTen = !paid && !barn.bugs(id).some(p => strong(p) && now < barn.deathAt(p)) &&
+      !barn.farmBugs(id).some(strong);
     return {
-      open: this.open,
+      open: true,
+      ...(duty ? { duty } : {}),
+      paid,
+      needsLevelTen,
       locker: this.locker(player),
       visited,
       countyJar: !d.profiles[id]?.countyCatch,
       surveyJar: d.profiles[id]?.clearance?.jar || earnsClearance(d.profiles[id], d.runs[id]),
       resume: !!d.runs[id],
       rescue: d.rescues[id] || null,
-      eligible: !reason,
+      eligible: paid && !reason,
       reason,
     };
   }
@@ -271,7 +385,7 @@ export class Expedition {
     }
   }
   evacuate(id) {
-    // A code rotation can lock a miner out mid-trip. Let them reclaim their own
+    // The shaft can close mid-trip. Let them reclaim their own
     // partner without granting entry or banking the pack.
     const p = this.world.players[id];
     if (!p) return this.requireAccess(id);
@@ -300,7 +414,8 @@ export class Expedition {
     });
   }
   valid(a) {
-    return this.canEnter(a.id) && (!a.sid || this.service.sessions.lookup(a.sid)?.playerId === a.id);
+    return this.canEnter(a.id) && this.service.barn.shaftPaid(a.id) &&
+      (a.sid ? this.service.sessions.lookup(a.sid)?.playerId === a.id : this.gate.public);
   }
   join(ws) {
     ws.on('error', () => ws.terminate());
@@ -321,7 +436,9 @@ export class Expedition {
           world = this.world;
         world.clock();
         const fighter = { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen };
-        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player), player.mining?.locker);
+        const { mines } = this.service;
+        const pick = { rate: mines.gear(id).rate, chimera: mines.chimera(id) };
+        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player), player.mining?.locker, pick);
         if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');
@@ -426,7 +543,7 @@ export class Expedition {
     for (const ws of this.server.clients) ws.terminate();
     this.clients.clear();
     this.server.close();
-    if (this.open && (this.gate.public || this.world.dirty || this.world.online.size)) {
+    if (this.open) {
       for (const id of [...this.world.online]) this.world.disconnect(id);
       try {
         this.save();

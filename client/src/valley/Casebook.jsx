@@ -33,8 +33,8 @@ export function Casebook({ s, send, onClose }) {
       ) : (
         <p>
           {h.inspector
-            ? 'A handwritten correction to the county payroll. Overtime still denied.'
-            : 'The stone seat above Red Gorge is vacant. Bring home the original 33 to claim it.'}
+            ? 'Case closed. The signed report made it home. The Inspector didn’t.'
+            : 'The Inspector died by the rails. Finish his case. Bank all 33 original species at camp, then sit on the stone seat above Red Gorge.'}
         </p>
       )}
       {count > 0 && (
@@ -130,7 +130,7 @@ export function CaseCaption({ film }) {
   return (
     <div className="ev-case-caption">
       <div role="status">
-        <strong>Echo · {film.file.name}</strong>
+        <strong>Tape · {film.file.name}</strong>
         <div>{film.file.lines[line]}</div>
       </div>
       <button data-act="skip-case" onClick={film.skip}>

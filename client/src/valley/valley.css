@@ -1330,3 +1330,9 @@
   .ev-kit .ev-read { grid-column: 1; font-size: 15px; padding: 5px; gap: 4px; margin-bottom: 6px; }
   .ev-kit .ev-read svg { display: none; }
 }
+
+.ev .ev-bug-order { width: 1.1em; height: 1.1em; vertical-align: -.15em; margin-right: .35em; }
+.ev [data-act="findAcid"] { color: #cdf5a4; }
+.ev [data-act="findAcid"][aria-pressed="true"] { border-color: #b8ed79; }
+.ev .ev-mine { touch-action: none; user-select: none; -webkit-touch-callout: none; font-variant-numeric: tabular-nums; }
+.ev .ev-target progress { display: block; width: 100%; accent-color: #c3fa74; height: .72em; margin-top: .25em; }

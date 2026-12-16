@@ -1,7 +1,7 @@
 // Server-decided simultaneous-round fights. Both bugs lock their moves for the round, then act in Priority
 // (+3 swap, +2 brace / clam up / play dead / jump the gun, +1 lie in wait / startle, 0 standard) and effective Speed order.
 // There are no cooldowns: moves are held back by uses a fight, hit chance, or extras that fade when repeated.
-import { LEVEL_CAP } from './creatures.js';
+import { LEVEL_CAP, lifetimeRate } from './creatures.js';
 import { battleFor, combatStats, effectiveStats, movesFor, STANCES, TRAIT, STILL_EFFECTS, REPEAT_FADE } from './bug-combat.js';
 import { moveTypeEdge, typeOf, rarityOf, edge } from './bug-types.js';
 import { POWER_CAP } from './gym.js';
@@ -77,12 +77,23 @@ function initCombatant(c) {
   const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo);
   const stats = combatStats(lvl, c.species, c.plain ? 0 : evo, Boolean(c.plain));
   const stance = STANCES[battle.stance];
+  // Outgoing damage only. Healing, max HP and environmental effects keep
+  // their own scales. Counter percentages feed both move odds and play.
+  const rate = lifetimeRate(c);
+  const moves = movesFor(c.species, lvl, c.legacyAbilities, evo);
+  const damageScale = stats.damageMultiplier * rate;
   const state = {
     c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), rarity, evo: c.plain ? -1 : evo,
     donorTy: !c.plain && evo === 2 && c.donorSpecies ? typeOf(c.donorSpecies) : null,
     st: effectiveStats(c.species, c.plain ? 0 : evo), battle, stats, stance,
-    moves: movesFor(c.species, lvl, c.legacyAbilities, evo),
-    boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * stats.damageMultiplier * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000)
+    moves: rate === 1 ? moves : moves.map(move => {
+      if (move.bounce) return { ...move, bounce: move.bounce * rate };
+      if (move.back) return { ...move, back: move.back * rate };
+      if (move.spines) return { ...move, spines: move.spines * rate };
+      return move;
+    }),
+    damageScale,
+    boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * damageScale * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000)
       * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0))) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
     ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)),
     lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null,
@@ -386,9 +397,9 @@ const scalesOf = (target) => (target.t === 'eupholus' ? 1 - TRAIT.scales : 1) * 
 const venomOf = (S, by, target, move) => {
   const s = S.side[by], mt = move.moveType || s.ty;
   const edgeMult = !s.c.plain && !target.c.plain && !raftNeutral(s, target, mt) ? (edge(mt, target.ty) > 0 ? 1.5 : edge(mt, target.ty) < 0 ? 0.75 : 1) : 1;
-  return Math.max(1, Math.round(move.venom * s.stats.damageMultiplier * scalesOf(target) * edgeMult * (s.t === 'graphocephala' ? 1 + TRAIT.xylella : 1)));
+  return Math.max(1, Math.round(move.venom * s.damageScale * scalesOf(target) * edgeMult * (s.t === 'graphocephala' ? 1 + TRAIT.xylella : 1)));
 };
-const eggOf = (s, move) => Math.max(1, Math.round(move.egg * s.stats.damageMultiplier));
+const eggOf = (s, move) => Math.max(1, Math.round(move.egg * s.damageScale));
 
 
 /** What each of a bug's moves would do on its coming turn, as things stand. `fade` is the chance its extra takes. */
@@ -506,7 +517,7 @@ export function stepBout(S, choice0, choice1) {
       const q = side[i];
       if (q.t !== 'brachinus' || q.popped || hp[i] <= 0 || hp[i] >= maxHp[i] / 2) return;
       q.popped = true;
-      const dmg = hurt(1 - i, scaleHp(TRAIT.pop, q.stats.damageMultiplier));
+      const dmg = hurt(1 - i, scaleHp(TRAIT.pop, q.damageScale));
       rounds.push({ by: i, type: 'venom', pop: true, effect: 'pierce', moveType: 'fire', anim: 'flame', moveId: 'trait', ability: 'Firing Chamber', tier: 2, hit: true, dmg, hp: [...hp], turn, round: roundNo, traits: [{ by: i, name: 'Firing Chamber' }],
         line: `${q.c.name} is below half and fires its chamber: ${dmg} damage.${spots()}` });
     };
@@ -515,7 +526,7 @@ export function stepBout(S, choice0, choice1) {
       if (q.burst !== 'due') return;
       q.burst = true;
       if (hp[1 - i] <= 0) return;
-      const dmg = hurt(1 - i, scaleHp(TRAIT.goo, q.stats.damageMultiplier)), won = hp[1 - i] <= 0;
+      const dmg = hurt(1 - i, scaleHp(TRAIT.goo, q.damageScale)), won = hp[1 - i] <= 0;
       if (!won) hp[i] = 0;
       rounds.push({ by: i, type: 'venom', pop: true, effect: 'pierce', moveType: 'toxic', anim: 'spray', moveId: 'trait', ability: 'Yellow Goo', tier: 2, hit: true, dmg, hp: [...hp], turn, round: roundNo, traits: [{ by: i, name: 'Yellow Goo' }],
         line: `${q.c.name} bursts instead of going down: ${dmg} damage. ${won ? `That finishes ${side[1 - i].c.name}.` : 'It was not enough.'}${spots()}` });
@@ -783,7 +794,7 @@ export function stepBout(S, choice0, choice1) {
         if (sheds) { target.jumped = true; addTrait(foe, 'Segmented Exuvium'); detail += `; ${target.c.name} sheds a plate under the blow`; }
         if (target.t === 'peruphasma' && target.sprays < 2 && hp[foe] > 0) {
           target.sprays++; addTrait(foe, 'Sprays When Disturbed');
-          detail += `; ${target.c.name} sprays it in the eyes for ${hurt(by, scaleHp(TRAIT.spray, target.stats.damageMultiplier))}`;
+          detail += `; ${target.c.name} sprays it in the eyes for ${hurt(by, scaleHp(TRAIT.spray, target.damageScale))}`;
         }
         if (move.effect === 'venom' && target.venom) {
           detail += `; ${target.c.name} is already poisoned`;
@@ -917,7 +928,7 @@ const settled = (c) => {
   for (const k of ['gym', 'bulk', 'slow']) if (Number(c[k])) out[k] = step(Number(c[k]), 0.01);
   return out;
 };
-const lineKey = (c) => JSON.stringify([c.botched || 0, Number(c.evo) || 0, c.donorSpecies || null, c.species, c.level, c.legacyAbilities || 0, c.battle || null, c.mood ?? 60, c.gear || 0, c.defense || 0, c.lunch?.heal || 0, c.health ?? 100, !!c.plain, c.rule || null, c.trained || 0, (c.prizes || []).join(), c.gym || 0, c.bulk || 0, c.slow || 0]);
+const lineKey = (c) => JSON.stringify([c.botched || 0, Number(c.evo) || 0, c.donorSpecies || null, c.species, c.level, c.legacyAbilities || 0, c.battle || null, c.mood ?? 60, c.gear || 0, c.defense || 0, c.lunch?.heal || 0, c.health ?? 100, !!c.plain, c.rule || null, c.trained || 0, (c.prizes || []).join(), c.gym || 0, c.bulk || 0, c.slow || 0, lifetimeRate(c)]);
 
 export function line(a, b) {
   a = settled(a); b = settled(b);

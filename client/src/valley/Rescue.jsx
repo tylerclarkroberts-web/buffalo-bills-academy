@@ -4,7 +4,7 @@ import { preferences } from './preferences.js';
 import './rescue.css';
 
 const captions = {
-  rex: 'Swallowed by a T. rex',
+  rex: 'Caught in the jaws of a T. rex',
   raptor: 'Overrun by Velociraptors',
   spino: 'Taken by Spinosaurus',
   shark: 'Dragged under by a shark',
@@ -15,7 +15,7 @@ const captions = {
 };
 
 // A pending receipt can outlive its WebGL scene (disconnect, reload, GPU
-// loss). In that case only the miner's lamp makes it back through the lift.
+// loss). The lamp stands in for the rescue when the scene is gone.
 export function Rescue({ cause, onDone, live = false, still = reducedMotion() || preferences().still, children }) {
   const done = useRef();
   done.current = onDone;

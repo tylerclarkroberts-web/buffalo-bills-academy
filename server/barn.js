@@ -14,7 +14,7 @@ import { Fights, FIGHT } from './fights.js';
 import { movesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
-import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isValleySpecies, fossilKindOf, EXTINCT_IDS, isRarePlus } from './engine/bug-types.js';
+import { rarityOf, typeOf, LEGENDARY, RARE_RARITY, LIVE_TYPES, BOUNTY_TYPES, isValleySpecies, fossilKindOf, EXTINCT_IDS, isRarePlus } from './engine/bug-types.js';
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
@@ -26,6 +26,7 @@ import { PRE_NICKNAME_NAMES, isCuratedNickname } from './engine/bug-scientific-n
 import { TAUNTS } from './engine/taunts.js';
 import { chimeraTint, chimeraPublic } from './engine/chimera.js';
 import { TONIC_DAILY_MAX, cannotTonicDonor, cannotTonicTarget, tonicPreview } from './engine/tonic.js';
+import { shaftQuote, checkOffering, checkRefusal } from './valley/offering.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -598,7 +599,9 @@ export class Barn {
    * stall bug was sent out for him.
    */
   placement(playerId, pen, base = {}, { routeDuplicates = false } = {}) {
-    const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, ...bug } = pen;
+    // Every acquisition, including a trade, starts fresh with this miner.
+    // Moving between a player's own stalls and farm uses freeze/thaw instead.
+    const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, remembersShaft: _memory, lifetimePartner: _bond, ...bug } = pen;
     const stallMeta = bug.stage === 'egg' ? {} : Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
     // `base` is the in-progress barn write (trades accept both sides in one commit). Count room against it, not the last saved doc.
     const pens = base.pens ?? this.doc.pens, bench = base.bench ?? this.doc.bench, farm = base.farm ?? this.doc.farm ?? {};
@@ -760,6 +763,24 @@ export class Barn {
   /** Written before it replaces what is in memory, so a failed write leaves the last saved barn in place. */
   commitDoc(changes) {
     const next = { ...this.doc, ...changes };
+    // A manual Barn change ends this assignment. Selecting the same guide
+    // later must not bring back an old instruction to switch partners.
+    if (changes.pens && !changes.guideDuty && this.doc.guideDuty) {
+      for (const [owner, duty] of Object.entries(this.doc.guideDuty)) {
+        const old = this.doc.pens[owner], pen = next.pens[owner];
+        if (!old || idOf(old) !== duty.guide || (pen && idOf(pen) === duty.guide)) continue;
+        if (next.guideDuty === this.doc.guideDuty) next.guideDuty = { ...this.doc.guideDuty };
+        delete next.guideDuty[owner];
+      }
+    }
+    // Putting the original guide back just before clock-out cannot undo a
+    // mid-shift swap. Keep that fact in the same write as the switch.
+    if (changes.pens) for (const [owner, shift] of Object.entries(this.mines?.doc?.active || {})) {
+      const pen = next.pens[owner], old = this.doc.pens[owner];
+      if (shift?.guideId != null && pen && idOf(pen) === shift.guideId && (!old || idOf(old) !== shift.guideId)) {
+        next.pens[owner] = { ...pen, guideSwappedOn: shift.id };
+      }
+    }
     this.store.saveDoc('barn', next);
     this.doc = next;
   }
@@ -983,6 +1004,98 @@ export class Barn {
     if (placed.where === 'farm' && this.saw(playerId, formsOf(kept))) this.save(); // the Bugdex: met it, though it never sees a stall
     return kept;
   }
+  shaftPaid(playerId) { return this.doc.shaftOfferings?.[playerId]?.version === 1; }
+
+  shaftOffering(playerId) {
+    if (this.shaftPaid(playerId)) {
+      return { paid: true, count: 0, eligible: 0, rareCount: 0, bugs: [], reason: '', token: '', receipt: this.doc.shaftOfferings[playerId] };
+    }
+    const partner = this.refresh(playerId);
+    for (const pen of this.doc.bench[playerId] || []) this.refresh(playerId, idOf(pen));
+
+    let reason = '';
+    if (!this.standing(partner)) reason = 'Choose a healthy, battle-ready Barn partner.';
+    else if (this.fights.fightOf(playerId) || this.store.players[playerId]?.barnBouts?.open) reason = 'Finish your bout or cancel the posting first.';
+    else if (this.onExpedition?.(playerId)) reason = 'Return from Shaft 13 first.';
+
+    const offered = new Set();
+    for (const trade of this.doc.trades || []) {
+      if (trade.from === playerId && trade.status === 'open' && trade.expiresAt > this.now()) {
+        for (const bug of trade.give) offered.add(bug.id);
+      }
+    }
+    // Farm pens are frozen. Only refresh the active Barn, but count both
+    // locations, including the partner and any temporarily unavailable bugs.
+    const bugs = [], seen = new Set(), spared = new Set();
+    const add = (pen, where) => {
+      const id = idOf(pen);
+      if (!Number.isSafeInteger(id) || seen.has(id)) reason ||= 'Two Barn records overlap. The pyramid will wait.';
+      seen.add(id);
+      const { species } = pen;
+      if (pen.stage !== 'creature' || isValleySpecies(species) || isSteeze(species) || rarityOf(species) === LEGENDARY) return;
+      const level = levelFor(pen.xp, pen.cap);
+      if (level < 10) return;
+      if (pen.lifetimePartner) spared.add(id);
+      const name = givenName(species, pen.name), style = this.looksOf(playerId, pen) || null;
+      let blocked = this.cannotReplaceWhy(playerId, pen) || '';
+      if (where === 'partner') blocked = 'Your active partner stays.';
+      else if (pen.faintedAt) blocked ||= `Revive ${name} at the Bug Center first.`;
+      else if (offered.has(id)) blocked ||= `Withdraw the trade posting for ${name} first.`;
+      bugs.push({ id, species, name, level, where, blocked, trips: this.store.players[playerId]?.mining?.guideTrips?.[id] || 0, required: false, rare: rarityOf(species) === RARE_RARITY,
+        shiny: !!pen.shiny, evo: pen.evo || 0, style, variety: style?.variety || null, botched: pen.botched || null, specimen: pen.specimen || null });
+    };
+    for (const pen of this.bugs(playerId)) add(pen, pen === partner ? 'partner' : 'stall');
+    for (const pen of this.farmBugs(playerId)) add(pen, 'farm');
+    const quote = shaftQuote(playerId, partner && idOf(partner), bugs, reason);
+    // The bond never changes the price or eligibility. Keep it out of the
+    // roster fingerprint so retrying a lost refusal response is harmless.
+    for (const bug of bugs) if (spared.has(bug.id)) bug.spared = true;
+    return quote;
+  }
+
+  refuseShaft(playerId, body) {
+    const scout = checkRefusal(this.shaftOffering(playerId), body);
+    if (!scout.spared) {
+      const spare = pen => idOf(pen) === scout.id ? { ...pen, lifetimePartner: true } : pen;
+      const key = scout.where === 'farm' ? 'farm' : 'bench';
+      const rows = this.doc[key];
+      this.commitDoc({ [key]: { ...rows, [playerId]: rows[playerId].map(spare) } });
+    }
+    return { scout: scout.id, spared: true, lifetimePartner: true };
+  }
+
+  offerShaft(playerId, body) {
+    const quote = this.shaftOffering(playerId);
+    if (quote.paid) return quote.receipt;
+    const chosen = checkOffering(quote, body), now = this.now();
+    const receipt = { version: 1, at: now, scout: body.scout, ...(chosen.some(b => b.spared) ? { betrayed: true } : {}),
+      bugs: chosen.map(({ id, name, species, level, rare, spared }) => ({ id, name, species, level, rare, ...(spared ? { spared: true } : {}) })) };
+    const changes = { shaftOfferings: { ...this.doc.shaftOfferings, [playerId]: receipt } };
+    if (this.doc.guideDuty?.[playerId]) {
+      changes.guideDuty = { ...this.doc.guideDuty };
+      delete changes.guideDuty[playerId];
+    }
+    const graves = [...(this.doc.graves[playerId] || [])];
+    let voidedTrade = false;
+    for (const bug of chosen) {
+      const pen = bug.where === 'farm' ? this.farmBugs(playerId).find((p) => idOf(p) === bug.id) : this.penOf(playerId, bug.id);
+      if (this.removeOwnedBug(playerId, { ...bug, pen }, changes, { makeStray: false, now })) voidedTrade = true;
+      graves.push({ name: bug.name, species: bug.species, bornAt: pen.bornAt, diedAt: now, level: bug.level, shaft13: true });
+    }
+    changes.graves = { ...this.doc.graves, [playerId]: graves.slice(-10) };
+    // Mark only living, hatched survivors at payment, even the ones too young
+    // to be chosen. Copy the pens so a failed write leaves no memory behind.
+    const remember = pen => pen.stage === 'creature' && !pen.diedAt ? { ...pen, remembersShaft: true } : pen;
+    changes.pens = { ...this.doc.pens, [playerId]: remember(this.doc.pens[playerId]) }; // the partner always stays
+    for (const key of ['bench', 'farm']) {
+      const rows = changes[key] ?? this.doc[key];
+      if (rows?.[playerId]?.length) changes[key] = { ...rows, [playerId]: rows[playerId].map(remember) };
+    }
+    this.commitDoc(changes); // the receipt, memories and every removal survive together
+    if (voidedTrade) { try { this.trades?.reconcile(); } catch { /* next settle returns held cash */ } }
+    return receipt;
+  }
+
   /** One receipt for the whole pack. A restart between the Barn and valley saves replays this safely. */
   depositValley(playerId, run, haul) {
     const last = this.doc.valleyReceipts?.[playerId];
@@ -991,10 +1104,18 @@ export class Barn {
     let at = now, farm = 0, replaced = 0, voidedTrade = false;
     const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
     let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
+    let issued = false;
     for (const { species, shiny, level, specimen, county } of haul) {
       if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
       // The one-time county specimen has its own signed-off place in the collection.
       const isCounty = Boolean(county && species === 'arthropleura');
+      // The inspector's lesson starts over with the pyramid. The numbered
+      // specimen can already live in another miner's Barn after a trade.
+      if (isCounty && specimen?.code && Object.keys(this.store.players).some(id =>
+        [...this.bugs(id), ...this.farmBugs(id)].some(b => b.species === species && b.specimen?.code === specimen.code))) {
+        issued = true;
+        continue;
+      }
       const old = isCounty ? null : this.replaceCandidate(playerId, species, changes, { farmCapOnly: true });
       if (old && !old.blocked) {
         voidedTrade = this.removeReplacedBug(playerId, old, changes, now) || voidedTrade;
@@ -1012,7 +1133,8 @@ export class Barn {
       dex[species] ||= now;
       at++;
     }
-    const text = (haul.length - farm) + ' to Barn · ' + farm + ' to GFR Farms' + (replaced ? ' · ' + replaced + ' replaced' : '') + ' · supplies banked';
+    const text = issued && haul.length === 1 ? 'County specimen already issued.' :
+      (haul.length - farm - Number(issued)) + ' to Barn · ' + farm + ' to GFR Farms' + (replaced ? ' · ' + replaced + ' replaced' : '') + ' · supplies banked';
     this.commitDoc({ ...changes, dex: { ...this.doc.dex, [playerId]: dex },
       valleyReceipts: { ...this.doc.valleyReceipts, [playerId]: { run, text } } });
     if (voidedTrade) { try { this.trades?.reconcile(); } catch { /* next settle returns held cash */ } }
@@ -1030,7 +1152,7 @@ export class Barn {
     return this.view(playerId);
   }
   /** Choose the bug that comes with you. The old partner takes its stall, and its clock slows from now. */
-  setPartner(playerId, bug) {
+  setPartner(playerId, bug, { guideDuty } = {}) {
     this.refresh(playerId);
     const pen = this.refresh(playerId, bug), partner = this.doc.pens[playerId];
     if (!pen || pen.stage !== 'creature') throw new GameError('Only a hatched, living bug can be your partner.', 409);
@@ -1049,8 +1171,9 @@ export class Barn {
       });
       if (nextParty.length !== this.doc.parties[playerId].length) changes.parties = { ...this.doc.parties, [playerId]: nextParty };
     }
+    if (guideDuty) changes.guideDuty = guideDuty;
     this.commitDoc(changes);
-    return this.view(playerId);
+    if (!guideDuty) return this.view(playerId);
   }
   /** The partner's place is never left empty while a stall has someone in it: the first living bug steps up. */
   promote(playerId) {
@@ -1240,11 +1363,22 @@ export class Barn {
       ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}),
       ...(this.chimeraOf(playerId) ? { chimera: chimeraPublic(this.chimeraOf(playerId)) } : {}) };
   }
+  guideHistory(playerId, pen) {
+    const trips = this.store.players?.[playerId]?.mining?.guideTrips?.[idOf(pen)];
+    return { ...(trips ? { guideTrips: trips } : {}), ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
+      ...(pen.remembersShaft ? { remembersShaft: true } : {}) };
+  }
   /** The stalls: how many, what the next one costs, and every bug in them as its owner sees it, partner first. */
   stable(playerId) {
     this.refresh(playerId);
     const now = this.now();
-    return { stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
+    // Their stalls may be empty now. Keep only the names and trip numbers
+    // needed to display their gifts, without exposing the payment record.
+    const trips = this.store.players?.[playerId]?.mining?.guideTrips;
+    const keepsakes = (this.doc.shaftOfferings?.[playerId]?.bugs || [])
+      .filter(({ id }) => trips?.[id] > 0)
+      .map(({ id, name }) => ({ id, name, guideTrips: trips[id] }));
+    return { keepsakes, stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
       party: this.party(playerId).map(idOf), partyPicks: this.validPartyPicks(playerId), // who walks into the mine, as it stands now, and the two saved
       bugs: this.bugs(playerId).map((pen) => idOf(pen)).map((id) => ({ ...this.petView(playerId, id).pen, farmable: this.canTravel(playerId, this.penOf(playerId, id)) })),
       farm: this.farmBugs(playerId).map((pen) => {
@@ -1259,6 +1393,7 @@ export class Barn {
         }
         const lvl = levelFor(pen.xp, pen.cap);
         return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
+          ...this.guideHistory(playerId, pen),
           xp: pen.xp || 0, ...(pen.caughtXp != null ? { caughtXp: pen.caughtXp } : {}), ...(pen.caughtAt ? { caughtAt: pen.caughtAt } : {}), ...(pen.valley ? { valley: true } : {}),
           ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}),
           evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl),
@@ -1344,6 +1479,7 @@ export class Barn {
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
+      ...this.guideHistory(playerId, pen),
       ...(pen.specimen ? { specimen: pen.specimen } : {}),
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,
@@ -1618,6 +1754,7 @@ export class Barn {
   fighter(playerId, pen) {
     const level = levelFor(pen.xp, pen.cap), evo = pen.evo || 0;
     return { species: pen.species, name: givenName(pen.species, pen.name), level, health: healthOf(pen),
+      ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
       mood: Math.round(Math.min(...Object.values(this.needs(pen, this.now())))),
       gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
       legacyAbilities: pen.legacyAbilities || 0, ...(evo ? { evo } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle, evo), ...(pen.botched ? { botched: pen.botched } : {}),
@@ -2795,7 +2932,7 @@ export class Barn {
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
     // A former miner can still have a camp receipt or fossil cooldown after emptying the Barn.
     const changes = {};
-    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts']) {
+    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts', 'shaftOfferings', 'guideDuty']) {
       if (!Object.hasOwn(this.doc[key] || {}, playerId)) continue;
       changes[key] = { ...this.doc[key] };
       delete changes[key][playerId];

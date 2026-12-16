@@ -6,7 +6,7 @@ import path from 'path';
 import { createApp } from '../server/app.js';
 import { tableBugOf, attachSeatBugs } from '../server/tableBug.js';
 import {
-  showTableBug, canStartMassage, nextMassageDelay, initialMassageDelay,
+  partnerResult, followPartnerWins, showTableBug, canStartMassage, nextMassageDelay, initialMassageDelay,
   MASSAGE_MIN_MS, MASSAGE_MAX_MS,
 } from '../client/src/table/tableBug.js';
 
@@ -48,6 +48,72 @@ async function boot(t) {
   };
   return { service, player };
 }
+
+test('the local poker winner gets a single high five after the reveal, never for returned chips or a reload', () => {
+  const bug = { species: 'sagra', name: 'Pip' };
+  const playerId = 'p1';
+  const view = {
+    code: 'ABC', me: { seat: 1 }, seats: [null, { playerId, bug }],
+    lastHand: { number: 8, pots: [{ winners: [1] }], winners: [{ seat: 1, playerId, amount: 5 }] },
+  };
+  const check = followPartnerWins();
+  const poll = (busy = false) => check(partnerResult(view), busy, true);
+  assert.equal(poll(), null);
+  view.lastHand.number++;
+  assert.equal(poll(true), null);
+  assert.ok(poll());
+  assert.equal(poll(), null);
+  assert.equal(followPartnerWins()(partnerResult(view), false, true), null);
+  view.lastHand.number--;
+  assert.equal(poll(), null, 'a delayed response cannot replay an earlier win');
+  view.lastHand.number++;
+  assert.equal(poll(), null);
+  view.lastHand.number++;
+  delete view.lastHand.pots;
+  assert.equal(poll(), null, 'incomplete historical result');
+  view.lastHand.number++;
+  view.lastHand.pots = [{ winners: [0] }, { winners: [1], uncalled: true }];
+  assert.equal(poll(), null);
+  view.lastHand.pots.push({ winners: [0, 1] });
+  view.lastHand.number++;
+  assert.ok(poll(), 'split pot');
+  for (const setting of ['noGags', 'gagsOff']) {
+    view.lastHand.number++;
+    view[setting] = true;
+    assert.equal(poll(), null);
+    view[setting] = false;
+    assert.equal(poll(), null, 'enabling gags does not replay an old win');
+  }
+  view.lastHand.number++;
+  bug.fainted = true;
+  assert.equal(poll(), null);
+  delete bug.fainted;
+  view.lastHand.number++;
+  view.lastHand.winners[0].playerId = 'previous occupant';
+  assert.equal(poll(), null);
+  delete view.seats[1].bug;
+  assert.equal(partnerResult(view), null);
+});
+
+test('blackjack high fives wait for gag preference, include naturals and split hands, and skip pushes', () => {
+  const v = { code: 'DEF', mySeat: 0, seats: [{ me: true, id: 'p1', bug: { species: 'sagra' } }] };
+  const check = followPartnerWins();
+  const poll = (on = true) => check(partnerResult(v), false, on);
+  assert.equal(poll(), null);
+  v.last = { no: 1, results: [{ seat: 0, out: 'blackjack', net: 15 }] };
+  assert.equal(poll(null), null);
+  assert.ok(poll());
+  assert.equal(poll(), null);
+  v.last = { no: 2, results: [{ seat: 0, out: 'push', net: 0 }, { seat: 1, out: 'win', net: 8 }] };
+  assert.equal(poll(), null);
+  v.last = { no: 3, results: [{ seat: 0, out: 'lose', net: -5 }, { seat: 0, out: 'win', net: 5 }] };
+  assert.ok(poll());
+  v.last.no++;
+  assert.equal(poll(false), null);
+  assert.equal(poll(), null);
+  v.mySeat = -1;
+  assert.equal(partnerResult(v), null, 'watcher or house');
+});
 
 test('tableBugOf is empty without a living hatched bug', () => {
   assert.equal(tableBugOf(null, 'p1'), null);

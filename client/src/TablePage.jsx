@@ -20,6 +20,7 @@ import { SignIn } from './Home.jsx';
 import { Link } from './Shell.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { SeatBuddy } from './table/TableBug.jsx';
+import { usePartnerHighFive } from './table/HighFive.jsx';
 import { GagLayer, GagButton } from './table/Gags.jsx';
 import { usePlayerCard } from './table/PlayerCard.jsx';
 import { SmokeLayer, SmokeButton } from './table/Smoke.jsx';
@@ -156,6 +157,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   }
   const sweepLate = !!(view?.sweep && arrivedWithSweep.current === view.sweep.id);
   const turnBlocked = rp.pending || !!sdPlay || !!(sdDue && cinematicPlays(sdDue, view?.log, rp.enabled)) || !!fightMode || sweepBusy;
+  const highFive = usePartnerHighFive(view, turnBlocked || !tableVisible || !rp.visible || !!me?.watch?.moment);
   const turnAdvance = useTurnAdvance({ currentPath: `/t/${String(code).toUpperCase()}`, hasAction: myTurn, blocked: turnBlocked, enabled: !pane });
   useEffect(() => { if (myTurn) setTab('table'); }, [myTurn]);
   // The big blind's fight offer: a centered prompt (FightOffer). Decline is remembered per hand.
@@ -286,7 +288,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} myFoldedCards={myFoldedCards} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
         ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
-        : <TableFelt code={code} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
+        : <TableFelt code={code} highFive={highFive} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
       {calhounOpen && seated && !family && <CalhounPanel code={code} view={view} onBought={load} onAsked={load} onClose={() => { setCalhounOpen(false); load(); }} />}
       <FightPills view={view} myId={myId} watch={watch} now={now} seen={resultSeen} onSeen={(id) => setResultSeen(new Set([...resultSeen, id]))} onWatch={() => setFightMode('watch')} onForfeit={() => post('fight/forfeit', { id: view.fight.id })} />
       {sayOpen && seated && <SayBox current={view.seats[mySeat]?.say?.text || ''} onClose={() => setSayOpen(false)} onSave={(text) => post('say', { text })} onPractice={() => { setSayOpen(false); setFightMode('practice'); }} />}
@@ -487,7 +489,7 @@ function seatDeg(pos, N) {
   return 270 + gap + (span * (k + 0.5)) / N;
 }
 
-export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, bugPose, onSweep, sweepLate }) {
+export function TableFelt({ code, highFive, view, now, onSit, onSay, onCalhoun, hold, rp, bugPose, onSweep, sweepLate }) {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const bubble = (t) => (family ? familyMask(t) : t);
@@ -667,7 +669,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
               <div data-pid={s.playerId} className={`seat ${bit && !hold && bit.seat === seat && bit.playerId === s.playerId ? 'in-bit' : ''} ${isMe ? 'me' : ''} ${toAct ? 'toact' : ''} ${folded ? 'folded' : ''} ${winners.has(seat) ? 'winner' : ''} ${s.say?.text ? 'has-say' : ''}`} style={style}>
                 {s.say?.text && <SayBubble text={bubble(s.say.text)} name={handle(s.name)} below={y < 34} align={x < 24 ? 'l' : x > 76 ? 'r' : 'c'} />}
                 <div className="seat-top" {...(isMe && onSay ? { role: 'button', tabIndex: 0, onClick: onSay, onKeyDown: (e) => e.key === 'Enter' && onSay(), 'aria-label': 'Your seat: say something', title: 'Say something' } : isMe || s.bot ? {} : who.seat(s.playerId, s.name))}>
-                  <SeatBuddy bug={s.bug} playerId={s.playerId} size={Math.round(bust * 0.52)} myAction={!!(isMe && toAct)} busy={!!hold} pose={bugPose}>
+                  <SeatBuddy bug={s.bug} highFive={isMe && highFive} playerId={s.playerId} size={Math.round(bust * 0.52)} myAction={!!(isMe && toAct)} busy={!!hold} pose={bugPose}>
                     <Bust id={s.playerId} avatar={view.avatars?.[s.playerId]} size={bust} state={state} title={handle(s.name)} />
                   </SeatBuddy>
                   <Emotes kinds={emotes[seat]} />

@@ -1,3 +1,4 @@
+import { ruinedNursery } from './ruinedNursery.js';
 import { timeMachine, tram } from '../valley/timeMachine.js';
 import * as T from 'three';
 import { buildMineHands, stepMineHands, drawMineHands, resizeMineHands } from './hands.js';
@@ -99,11 +100,11 @@ function buildShaft(scene) {
     fog.scale.setScalar(size); scene.add(fog);
     return fog;
   }
-  function board(map, d, x, y, w, h, yaw) {
+  function board(map, d, x, y, w, h, yaw, parent = scene) {
     const panel = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map }));
     const p = track(d);
     panel.position.set(p.x + x * Math.cos(p.yaw), p.y + y, p.z - x * Math.sin(p.yaw));
-    panel.rotation.y = p.yaw + yaw; scene.add(panel);
+    panel.rotation.y = p.yaw + yaw; parent.add(panel);
     if (yaw === 0 && d < CHAMBER) {
       for (const s of [-1, 1]) {
         bar(iron, d + .03, x + s * w * .39, (y + 4.2) / 2, .038, 4.2 - y, .038);
@@ -137,7 +138,7 @@ function buildShaft(scene) {
       ctx.fillRect(48,86,96,9);
       ctx.fillStyle = '#ffdf78'; ctx.fillRect(89,67,14,16);
     });
-    board(poster, 24.7, .65, 2.73, 1.11, 1.3, 0);
+    board(poster, 79.2, .7, 2.63, 1.12, 1.31, 0);
   }
   const drips = [];
   function leak(d, s, color) {
@@ -265,12 +266,12 @@ function buildShaft(scene) {
     }
   }
   sign(4.4, -.62, 2.85, 2.5, '13  /  COUNTY');
-  sign(13.2, 1.86, 2.14, 1.64, 'SUMP  7', '#d8fa7c', -.77);
+  sign(13.2, 1.86, 2.14, 1.64, 'PYRAMID', '#d8fa7c', -.77);
   sign(20.65, -1.77, 2.3, 1.44, 'JUL  1994', '#f9e5bc', .72);
   notice();
-  sign(32.2, 0, 2.92, 2.96, '8–12   CLOSED', '#ff886a');
-  sign(49.5, 1.8, 2.4, 1.86, 'SIDE CUT 13', '#f4cc90', -.72);
-  sign(76.8, 0, 2.88, 2.74, 'EMPLOYEES ONLY', '#a2ffed');
+  sign(32.2, 0, 2.92, 2.96, 'SHAFT 13', '#ff886a');
+  sign(49.5, 1.8, 2.4, 1.86, 'DOZER ACCESS', '#f4cc90', -.72);
+  sign(75.8, 0, 2.88, 2.74, '03 AUG 1994', '#a2ffed');
   for (const d of [33, 66]) {
     const side = d === 33 ? -1 : 1;
     for (let i = 0; i < 10; i++) for (let j = 0; j < 5; j++) {
@@ -295,11 +296,16 @@ function buildShaft(scene) {
     block(iron, d + 1, 0, -.21, 4.18, .58, 2);
     for (const s of [-1, 1]) {
       bar(black, d + 1, s * 1.75, -2.68, .32, 5.5, .34, s * .44);
-      bar(brass, d, s * 1.91, .61, .11, 1.28, .11);
-      bar(rust, d + 1, s * 1.91, .64, .09, .07, 2);
-      bar(brass, d + 1, s * 1.91, 1.18, .1, .09, 2);
+      // The left railing is gone where the dozer entered the nursery.
+      if (s > 0 ? d < 110 || d >= 114 : d < 94 || d >= 110) {
+        bar(brass, d, s * 1.91, .61, .11, 1.28, .11);
+        lit(d % 4 === 0 ? amber : ice, d, s * 1.91, 1.27, .1, .11, .1);
+        if (s > 0 ? d < 108 || d >= 114 : d < 92 || d >= 110) {
+          bar(rust, d + 1, s * 1.91, .64, .09, .07, 2);
+          bar(brass, d + 1, s * 1.91, 1.18, .1, .09, 2);
+        }
+      }
       bar(iron, d + 1, s * 1.14, .12, .115, .14, 2);
-      lit(d % 4 === 0 ? amber : ice, d, s * 1.91, 1.27, .1, .11, .1);
       lit(ice, d + 1, s * 1.72, .09, .035, .013, 1.94);
     }
     for (let i = 0; i < 6; i++) bar(black, d + i * .32, 0, .09, 3.2, .015, .035);
@@ -324,7 +330,7 @@ function buildShaft(scene) {
   block(iron, lift, 0, -.5, 5.85, 1.18, 6.35);
   const machine = timeMachine(scene);
   machine.root.position.set(0, .1, -lift);
-  sign(lift - .83, 0, 8.94, 4.1, '13    EARLY SHIFT', '#9effeb');
+  sign(lift - .83, 0, 8.94, 4.1, 'FIRST ACID  /  13', '#9effeb');
 
   // The outside of the mechanism is a hundred-foot clock face. Its teeth
   // line up with the elevator guides. Two live rings kick into gear on punch.
@@ -356,8 +362,27 @@ function buildShaft(scene) {
   bar(black, lift - 3.04, x, 1.69, .72, .97, .02);
   sign(lift - 3.056, x, 1.37, .68, 'PUNCH IN', '#ffe195');
   bar(black, lift - 2.76, x, 2.46, .82, .16, .45);
-  bar(0xffe5a6, lift - 2.78, x, 2.67, .5, .32, .03);
-  for (let j = 0; j < 4; j++) bar(black, lift - 2.81, x, 2.61 + j * .05, .36, .017, .014);
+  // A little field sketch tucked under the clip. Blue sky and green
+  // water are all you get of the other side until you cross.
+  const sketch = texture(256, 180, (c, w, h) => {
+    c.fillStyle = '#fff0cb'; c.fillRect(0, 0, w, h);
+    const sky = c.createLinearGradient(0, 8, 0, 112);
+    sky.addColorStop(0, '#1463d7'); sky.addColorStop(1, '#87eeff');
+    c.fillStyle = sky; c.fillRect(8, 8, 240, 123);
+    c.fillStyle = '#fff6ce'; c.beginPath(); c.arc(181, 50, 21, 0, TAU); c.fill();
+    for (const [x, y] of [[51, 53], [89, 40], [231, 27]]) {
+      c.fillStyle = '#f8f4f4'; c.fillRect(x - 17, y, 34, 6); c.fillRect(x - 9, y - 5, 14, 6);
+    }
+    for (let i = 8; i < 248; i++) {
+      const y = 97 - 6 * Math.sin(i * .089) - .003 * (i - 138) ** 2 - random() * 8;
+      c.fillStyle = '#135452'; c.fillRect(i, y, 1, 131 - y);
+      c.fillStyle = '#beff32'; c.fillRect(i, 114 + 4 * Math.cos(i * .05), 1, 17 - 4 * Math.cos(i * .05));
+    }
+    c.font = 'bold 30px monospace'; c.fillStyle = '#402b22'; c.textAlign = 'center';
+    c.fillText('FIRST ACID', w / 2, 164);
+  });
+  board(sketch, lift - 3.02, x, 2.88, .91, .64, -.26);
+  bar(brass, lift - 2.95, x, 2.55, .26, .094, .22);
   bar(brass, lift - 2.95, x + .6, 1.46, .39, .08, .08);
   bar(red, lift - 2.95, x + .79, 1.46, .15, .22, .21);
   const dial = new T.Mesh(new T.CircleGeometry(.283, 32), new T.MeshBasicMaterial({ color: 0xffdf9c }));
@@ -365,12 +390,21 @@ function buildShaft(scene) {
   const hand = new T.Mesh(new T.BoxGeometry(.02, .21, .01).translate(0, .105, 0), new T.MeshBasicMaterial({ color: 0x722020 }));
   hand.position.set(x, 1.84, -lift + 3.08); scene.add(hand);
 
-  for (const { geo, material, items } of batches.values()) {
-    const mesh = new T.InstancedMesh(geo, material, items.length);
-    items.forEach(([matrix, color], index) => { mesh.setMatrixAt(index, matrix); mesh.setColorAt(index, new T.Color(color)); });
-    scene.add(mesh);
+  function assemble(parent) {
+    for (const { geo, material, items } of batches.values()) {
+      const mesh = new T.InstancedMesh(geo, material, items.length);
+      items.forEach(([matrix, color], index) => { mesh.setMatrixAt(index, matrix); mesh.setColorAt(index, new T.Color(color)); });
+      parent.add(mesh);
+    }
+    batches.clear();
   }
-  return { lamps, hoops, hand, drip, machine };
+  assemble(scene);
+  // Keep the entire nursery out of the draw list until the final bend.
+  const nursery = new T.Group();
+  scene.add(nursery);
+  ruinedNursery(nursery, { piece, bar, block, lit, board, texture });
+  assemble(nursery);
+  return { lamps, hoops, hand, drip, machine, nursery };
 }
 
 export function makeDescent(canvas, still, shared) {
@@ -401,7 +435,7 @@ export function makeDescent(canvas, still, shared) {
     const light = new T.PointLight(color, power, radius, 1.7);
     scene.add(light); return light;
   };
-  const { lamps, hoops, hand, drip, machine } = buildShaft(scene);
+  const { lamps, hoops, hand, drip, machine, nursery } = buildShaft(scene);
   const head = lamp(0xd9ffc2, 16, 11);
   const work = [lamp(amber, 20, 11), lamp(amber, 20, 11)];
   lamp(ice, 260, 27).position.set(-5, 5, -109);
@@ -418,6 +452,7 @@ export function makeDescent(canvas, still, shared) {
       const d = ride ? distance : distance + (115 - distance) * film ** 3;
       const p = track(d);
       const reveal = clip((d - 71) / 13, 0, 1);
+      nursery.visible = d >= CHAMBER - 10;
       const tunnel = clip((d - 44) / 31, 0, 1);
       scene.fog.density = .087 - tunnel * .026 - reveal * .034;
       scene.fog.color.copy(shaftAir).lerp(chamberAir, tunnel);
@@ -456,7 +491,12 @@ export function makeDescent(canvas, still, shared) {
         camera.lookAt(ahead.x, ahead.y + 2.07 + reveal * .48, ahead.z);
         if (!still) camera.rotation.z += cartBank * .45;
       } else {
-        camera.rotation.y -= .38 * clip((distance - 103) / 7, 0, 1) * (1-film);
+        // Look down the dozer tracks, then up to the sketch on the clock.
+        const { smoothstep } = T.MathUtils;
+        const glance = smoothstep(d, 91.5, 98.5) * (1 - smoothstep(d, 100.5, 106.5));
+        const clock = camera.aspect < 1 ? .56 : .38;
+        camera.rotation.y += (.99 * glance - clock * smoothstep(distance, 103, PLATFORM)) * (1-film);
+        camera.rotation.x -= .395 * glance * (1-film);
       }
       head.position.copy(camera.position);
       head.color.copy(shaftLight).lerp(chamberLight, tunnel);
@@ -464,6 +504,13 @@ export function makeDescent(canvas, still, shared) {
       if (!still && d < 61) drip(t);
       for (let i = 0; i < work.length; i++) {
         const light = work[i];
+        // Reuse the two tunnel lights after the last lamp passes.
+        if (d > CHAMBER + 2) {
+          light.position.set(i ? 2.79 : -2.86, 3.21, i ? -104.8 : -101);
+          light.color.setHex(i ? 0x70deef : 0xffbe73);
+          light.intensity = T.MathUtils.smoothstep(d, 82, 90) * (i ? 7 : 19);
+          continue;
+        }
         const at = lamps[Math.max(0, Math.floor((d - 1) / 8) + i)];
         if (!at) { light.intensity = 0; continue; }
         light.position.set(at.p.x, at.p.y + 3.1, at.p.z);
@@ -472,7 +519,7 @@ export function makeDescent(canvas, still, shared) {
         light.intensity = (low ? 4 : 19 + tunnel * 19) * (1 - clip((Math.abs(d - at.d) - 6) / 2, 0, 1));
         at.halo.material.opacity = low ? .12 : .58;
       }
-      hand.rotation.z = still ? .2 : t * .7 + film * film * 91;
+      hand.rotation.z = still ? .2 : -t * .105 - film * film * TAU;
       if (!still) hoops.forEach((hoop, i) => { hoop.rotation.y = Math.sin(t * .41 + i) * .105 + film * (i + 1) * 2.1; });
       renderer.render(scene, camera);
       if (!ride && d < 80) {

@@ -1,3 +1,4 @@
+import { lifetimeRate } from '../engine/creatures.js';
 import { rarityOf } from '../engine/bug-types.js';
 
 // A Relic's field rank determines its collection tier. Keep rarityOf for
@@ -36,7 +37,7 @@ add(
   'pull',
   'Red Gorge'
 );
-add('secondhand', 'Second Hand', 3, 3, 'The copies are harmless. It rewinds three seconds to the ring.', 'rewind', 'Time fracture');
+add('secondhand', 'Second Hand', 3, 3, 'Ignore the afterimages. It darts back to the ring.', 'rewind', 'Crystal flare');
 add('uniontick', 'The Union Tick', 3, 3, 'Dodge the bite. The lunch whistle guarantees a break.', 'drain', 'Eclipse');
 // The outer valleys have their own residents and weather windows.
 add('euphoberia', 'Spiny millipede', 4, 0, 'Step across the trail before the spines rise.', 'venom');
@@ -70,7 +71,7 @@ add(
   'pull',
   'Clear skies'
 );
-add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Time fracture');
+add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Crystal flare');
 // Keep the original book and its ending independent of future expeditions.
 export const originalBook = Object.keys(species);
 add('archaea', 'Spider hunter', 1, 2, 'A tailed spider runs past. Dodge the silk, then guard against the jaws.', 'rush', 'After dark');
@@ -84,7 +85,24 @@ export const undergrowth = Object.keys(species).slice(originalBook.length);
 export const completed = (book, list) => list.every((id) => book.includes(id));
 
 export const medic = { place: 'medic', x: -7, z: -3, fee: 10 };
-export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
+export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1500 };
+// Haul premium for each complete 25 m beyond the inner ring. Measure the
+// source, never the route walked. Saved canisters without an origin keep
+// the original flat rate. Neither gear changes nor a relocated seep reprice it.
+export function firstAcidValue(source, origin) {
+  const metres = origin ? Math.hypot(origin.x - acidCart.x, origin.z - acidCart.z) : 0;
+  const bands = Math.max(0, Math.min(30, Math.floor((metres - 165) / 25)));
+  return Math.round((acidCart.value + bands * 120) * lifetimeRate(source));
+}
+
+export const shipmentValue = cargo => cargo.origin
+  ? firstAcidValue(cargo, cargo.origin)
+  : Math.round(1300 * lifetimeRate(cargo));
+
+// Even a Chimera and Shop-Vac must spend time cutting through the rock.
+export const firstAcidSeconds = (rate = 1) => Math.ceil(9 + 15 / Math.sqrt(Math.max(1, rate)));
+export const SEEP_REACH = 2.5;
+
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Return with your first bug alone · 2 slots after that' },
@@ -115,14 +133,14 @@ export const furniture = {
   beacon: [4, 1, 3],
 };
 export const cards = [
-  'AUG 3, 1994 · County inspection. Found my badge on a dead man. Still wearing mine.',
-  'AUG 2, 1994 · The elevator clock is running backwards. Dale has unplugged the clock.',
-  'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He asks what year it is. Twice.',
-  'MONDAY · Stone seat above Red Gorge. Reserved for whoever fills the book.',
-  '11:04 AM · Fern Hollow. Sample bag full of ferns. Ferns full of sample bags.',
-  '11:05 AM · Glasswood. Met my reflection. He owes me eleven dollars.',
-  '11:06 AM · Salt Flats. The sea has been moved. Nobody put a sign up.',
-  '11:07 AM · Cinder Ridge. Lunch whistle went off under the mountain. I whistled back.',
+  'AUG 3, 1994 · Boot Marsh. Sent out for a wiring fault. Somebody’s been crushing eggs under a pyramid.',
+  'Amberwood · Every shell has its own markings. I took rubbings. Dale, tell the county I need more crayons.',
+  'Dead Sea · Same markings on the live bugs over here. Thirty-three kinds. That’s my witness list.',
+  'Red Gorge · I hid the signed report under the stone seat. Bring all 33 kinds back to camp and sit down.',
+  'Fern Hollow · Last thing I heard on the wire. The Follower cursed all three men to work the mines forever.',
+  'Glasswood · One written objection to the demolition. Signed by the switchman. Kept his copy.',
+  'Salt Flats · I can see the rails through the salt. Been three days since the seal shut. Down to one biscuit.',
+  'Cinder Ridge · Last tape stashed above Red Gorge. I’m taking the return cable back to the rails.',
 ];
 export const ability = (type) =>
   ['water', 'flier', 'sonic', 'shell', 'stone', 'brawler'].includes(type)
@@ -226,7 +244,7 @@ export function conditions(seconds, area, sheltered = false) {
   return {
     time: seconds,
     day,
-    event: i === 1 ? 'Migration' : eclipse ? 'Eclipse flood' : weather === 'rift' ? 'Time fracture' : weather === 'ash' ? 'Ashfall' : '',
+    event: i === 1 ? 'Migration' : eclipse ? 'Eclipse flood' : weather === 'rift' ? 'Crystal flare' : weather === 'ash' ? 'Ashfall' : '',
     weather,
     shelter: area === 'camp' ? 'Meadow' : sheltered ? 'Jungle' : undefined,
     next,
@@ -258,7 +276,7 @@ export function available(id, c) {
       return c.low;
     case 'High tide':
       return !c.low;
-    case 'Time fracture':
+    case 'Crystal flare':
       return weather === 'rift';
     case 'Eclipse':
       return c.time == null ? weather === 'storm' : c.event === 'Eclipse flood';

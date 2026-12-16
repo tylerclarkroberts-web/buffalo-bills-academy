@@ -42,7 +42,7 @@ function cover(scene) {
   };
 }
 
-// The miner's dented lid appears only during their private time slip.
+// The county hard hat appears only for the miner who spotted it.
 // Local offsets sit between the horns or just ahead of a crest.
 const crowns = {
   triceratops: [0.38, 0.695],

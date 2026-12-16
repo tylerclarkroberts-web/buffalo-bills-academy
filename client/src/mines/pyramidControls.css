@@ -1,0 +1,40 @@
+.rite:is([data-phase="explore"], [data-phase="chamber"])::after {
+  background: linear-gradient(#060609d9, transparent 17%, transparent 83%, #09050680),
+    radial-gradient(ellipse at 50% 42%, transparent 63%, #08030847);
+}
+.pyramid-walk { position: absolute; inset: 0; user-select: none; touch-action: none; }
+.pyramid-walk .py-look { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.pyramid-walk .py-look:active { cursor: grabbing; }
+.rite .py-compass, .rite .py-help {
+  position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none;
+  display: flex; gap: 9px; justify-content: center; align-items: center;
+  filter: drop-shadow(0 1px 3px #000) drop-shadow(0 1px 5px #000);
+}
+.rite .py-compass { top: max(24px,env(safe-area-inset-top)); }
+.rite .py-compass span { color: #ffe2ab; font: bold 13px/1 monospace; text-transform: uppercase; letter-spacing:.11em; }
+.py-compass i { width: 20px; height: 23px; background: #ffdc8d; clip-path: polygon(50% 0,97% 98%,50% 70%,3% 98%); }
+.rite .py-help { bottom: max(23px,env(safe-area-inset-bottom)); width: 47%; flex-direction: column; gap:4px; }
+.rite .py-help span { color: #fff9e6; font-size: 14px; }
+.py-go { position: absolute; bottom: max(24px,env(safe-area-inset-bottom)); right:4%; max-width: 29%; }
+.rite .py-go button { padding:10px 14px; max-width:100%; overflow-wrap:anywhere; }
+.py-go kbd { display:inline-block; border:1px solid; padding:0 4px; margin-left:4px; }
+.rite .py-touch, .py-stick { display: none; }
+@media (pointer:coarse), (max-width:850px) {
+  .py-stick {
+    display: grid; place-items: center; border:1px solid #ffe5a491; border-radius:50%;
+    position:absolute; bottom:max(22px,env(safe-area-inset-bottom)); left:5%; width:clamp(86px,24vw,120px); aspect-ratio:1;
+    background:#100e0d69; touch-action:none;
+  }
+  .py-stick b { width:41%; height:41%; border-radius:50%; background:#ffe7bb8c; border:1px solid #ffdfa2; }
+  .rite .py-keys, .py-go kbd { display:none; }
+  .rite .py-touch { display:inline; }
+  .rite .py-compass { top:max(72px,calc(58px + env(safe-area-inset-top))); width:100%; }
+  .rite .py-help { width:40%; bottom:max(25px,env(safe-area-inset-bottom)); }
+  .rite .py-help span { font-size:12px; }
+}
+@media (max-width:560px) {
+  .rite .py-help { bottom:max(144px,calc(env(safe-area-inset-bottom) + 128px)); left:auto; right:4%; transform:none; width:52%; text-wrap:balance; }
+  .py-go { max-width:48%; bottom:max(36px,env(safe-area-inset-bottom)); }
+}
+
+.rite .rite-script[hidden] { display:none; }

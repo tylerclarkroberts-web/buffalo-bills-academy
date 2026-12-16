@@ -3,6 +3,9 @@
 import { BUGS, BUG_BY_ID, givenName } from './bugs.js';
 export { givenName };
 
+// A spared guide's bond belongs to that bug. Its teammates never inherit it.
+export const lifetimeRate = (bug) => bug?.lifetimePartner === true ? 1.2 : 1;
+
 export const ROSTER = BUGS;
 export const BY_ID = BUG_BY_ID;
 export const ABILITY_LEVELS = [1, 1, 4, 10]; // basic, technique, coverage and capstone

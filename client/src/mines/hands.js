@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pickSections as sections } from './pickProfile.js';
 import { batchJoints } from './batchJoints.js';
 
 /**
@@ -26,12 +27,6 @@ export function buildMineHands() {
   // The eye: a forged iron block the head is drawn out from, with the haft's end showing through the top.
   part(new THREE.BoxGeometry(1, 1, 1), iron, 0, .612, 0, .1, .116, .098);
   part(new THREE.CylinderGeometry(1, 1, 1, 8), wood, 0, .682, 0, .03, .03, .024);
-  // The head: one bar of steel curving down to a point at each end, diamond in section so a ridge runs along its top.
-  // [x, y of the middle, half height, half width]; the first is the point that strikes.
-  const sections = [
-    [-.44, .4, .004, .004], [-.37, .462, .017, .013], [-.26, .535, .03, .024], [-.13, .59, .04, .034], [-.05, .606, .046, .04],
-    [.05, .606, .046, .04], [.13, .59, .04, .034], [.23, .54, .03, .024], [.31, .478, .017, .013], [.36, .428, .004, .004],
-  ];
   const vertices = [], indices = [];
   for (const [x, y, height, width] of sections) {
     const i = vertices.length / 3;

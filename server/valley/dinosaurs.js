@@ -1,5 +1,6 @@
 import { blocked, clearLine, distance, inCamp, region, remoteness, surface, waterDepth } from './land.js';
 import { lavaDistance } from './lava.js';
+import { cutting } from './acid.js';
 import { dinosaurs, isPredator, lampReaches, nearbyHide, predator, crossings, sightLine } from './dinosaurField.js';
 import { dinosaurTrails, riverTrails } from './dinosaurTrails.js';
 
@@ -39,7 +40,7 @@ export function rollDinosaur(roll, river, chance) {
 }
 const outdoors = (p) => p.hp > 0 && !p.safe && !p.duel && !inCamp(p);
 const free = (p) => outdoors(p) && !p.hunt && !p.target;
-const noise = (p) => p.running || p.dodge > 0;
+const noise = (p) => p.running || p.dodge > 0 || cutting(p);
 const hidden = (p) => p.sneaking && !!nearbyHide(p);
 const group = (a) => (a.wings ? [a, ...a.wings] : [a]);
 const towards = (point, yaw, length) => ({ x: point.x + sin(yaw) * length, z: point.z - cos(yaw) * length });

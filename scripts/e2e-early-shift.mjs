@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { createApp } from '../server/app.js';
+import { earnShaft } from '../test/support/shaft.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT, TOUCH } = process.env;
 const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
@@ -34,6 +35,7 @@ try {
   assert.ok(login.ok());
   const { id } = await login.json();
   service.barn.adopt(id, { species: 'lamprima', level: 6, wildId: 'walk', battleId: 'walk-1' });
+  earnShaft(service.barn, id);
   const avatar = await ctx.request.post('/api/me/avatar', { data: { kind: 'gen', seed: 'Scout', skinTone: '#94603e' } });
   assert.ok(avatar.ok());
   const page = await ctx.newPage(), errors = [], requests = [];
@@ -82,7 +84,7 @@ try {
   await press('locker-save');
   await button('fm-done').waitFor();
   const warning = await page.locator('.fm-line').innerText();
-  assert.match(warning, /timecard/i);
+  assert.match(warning, /tracks.*nursery.*Inspector/i);
   assert.doesNotMatch(warning, spoiler);
   await shot('foreman');
   await press('fm-done');
@@ -97,9 +99,17 @@ try {
   await page.locator('.sh13-story strong').getByText('THE EARLY SHIFT').waitFor({ timeout: 125000 });
   await page.waitForTimeout(2600);
   await shot('chamber');
+  await page.locator('.sh13-story strong').getByText('THE NURSERY').waitFor();
+  assert.match(await page.locator('.sh13-story span').textContent(), /[Dd]ozer tracks|crushed eggs/);
+  if (OUT) {
+    await page.waitForTimeout(670);
+    await shot('nursery');
+  }
   await button('shaft-punch').waitFor();
   if (mobile) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.keyboard.up('w');
+  assert.match(await page.locator('.sh13-story strong').innerText(), /FIRST ACID INTAKE/);
+  assert.match(await page.locator('.sh13-story span').innerText(), /blue sky/);
   assert.doesNotMatch(await page.locator('.sh13-story').innerText(), spoiler);
   assert.doesNotMatch(await page.locator('.shaft13 canvas').getAttribute('aria-label'), spoiler);
   await shot('punch');

@@ -1,5 +1,5 @@
-// Stage I bugs use the original procedural pixel designs (sprite.js `draw()`), not the retro
-// front/3-quarter poses from PR #314. Stage II, botched Stage II, Stage III and steeze stay as they are.
+// Stage I keeps the original procedural pixel poses, with the same glossy
+// eyes on Barn portraits and on each resolution of the mine billboard.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -8,14 +8,30 @@ import { spriteGrid, youngForm } from '../client/src/barn/sprite.js';
 
 const bugs = ROSTER.filter((b) => b.id !== 'steeze');
 
-test('Stage I art matches the original pre-retro sprites at Lv 1, 3 and 10', () => {
+test('Stage I procedural sprites at Lv 1, 3 and 10 keep their poses and eye highlights', () => {
   const h = crypto.createHash('sha1');
   for (const b of bugs) {
     // Keep the old roster's golden image even as new cards are appended.
-    if (b.id === 'archaea') assert.equal(h.copy().digest('hex'), '9357b36cfa25ee3695f8e618560ffa3a593d8778');
+    if (b.id === 'archaea') assert.equal(h.copy().digest('hex'), '522c7e9a5683d56234a80a6345f7ed27040f8b69');
     for (const lv of [1, 3, 10]) for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(b, lv, fine, 0)));
   }
-  assert.equal(h.digest('hex'), '0d12a647cd11ba6b86ed3b7ec3005a5fac7f6247');
+  assert.equal(h.digest('hex'), '3d086b0363bf2f82ee41fc587ab44c7cbbcb9256');
+});
+
+test('the guide keeps a tiny highlight and lower reflection in each eye, even at the smallest texture level', () => {
+  const sagra = bugs.find(b => b.id === 'sagra');
+  const eye = new Set(['#000000', '#141414', '#ffffff', '#698a9e']);
+  for (const fine of [1, 2, 4, 6]) {
+    const grid = spriteGrid(sagra, 10, fine);
+    for (const x of [28, 35]) {
+      const area = grid.slice(11 * fine, 18 * fine).map(row => row.slice((x - 3) * fine, (x + 4) * fine));
+      const rows = area.filter(row => row.some(color => eye.has(color)));
+      assert.ok(rows.length >= 3 * fine && rows.length <= 4 * fine, 'less than one grid pixel of growth per eye');
+      assert.ok(rows.slice(0, Math.ceil(rows.length / 2)).flat().includes('#ffffff'));
+      assert.ok(rows.slice(Math.ceil(rows.length / 2)).flat().includes('#698a9e'));
+      assert.ok(rows.flat().filter(color => color === '#141414').length > fine * fine * 4, 'the dark pupil still reads');
+    }
+  }
 });
 
 test('holometabolous species still switch from a larva at Lv 1 to an adult pose by Lv 3', () => {

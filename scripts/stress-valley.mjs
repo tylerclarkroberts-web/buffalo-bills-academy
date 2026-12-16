@@ -1,5 +1,5 @@
 // node scripts/stress-valley.mjs
-// Full private camp, real 20 Hz controls, compressed sockets and on-disk recovery.
+// Full camp, real 20 Hz controls, compressed sockets and on-disk recovery.
 // Only setup (partners, field cargo and positions) is staged. No live server or accounts.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -10,14 +10,14 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
+import { earnShaft } from '../test/support/shaft.js';
 import { Store } from '../server/store.js';
 import { acidCart } from '../server/valley/catalog.js';
 import { individual } from '../server/valley/expedition.js';
 import { plots } from '../server/valley/land.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-13-stress-'));
-const codeword = randomUUID();
-const env = { SHAFT_13_CODEWORD: codeword, EVENT_THEME: 'off' };
+const env = { SHAFT_13_OPEN: 'public', EVENT_THEME: 'off' };
 let api, server, base;
 async function start() {
   api = createApp({ dataDir, devLogin: true, env, snapshots: false, marketSources: {} });
@@ -25,7 +25,7 @@ async function start() {
   api.valley.attach(server);
   await once(server, 'listening');
   base = 'http://127.0.0.1:' + server.address().port;
-  assert.ok(api.valley.open && !api.valley.gate.public);
+  assert.ok(api.valley.open);
 }
 async function stop() {
   if (!server) return;
@@ -58,7 +58,7 @@ async function account(i) {
   const cookie = res.headers.get('set-cookie').split(';')[0];
   const { id } = await res.json();
   api.service.barn.adopt(id, { wildId: name, battleId: name, species: i % 2 ? 'lamprima' : 'pyrops', level: 7 });
-  await post('/api/valley/unlock', { codeword }, cookie);
+  earnShaft(api.service.barn, id);
   return { id, cookie };
 }
 async function connect({ id, cookie }) {

@@ -52,7 +52,7 @@ const sets = {
     { move: 'leap', r: 3.5, time: 1.41, cue: 'Leap · clear the landing' },
     { move: 'shock', r: 7.25, inner: 3.25, time: 1.18, centered: true, cue: 'Shockwave · safe at its feet' },
   ],
-  secondhand: [{ move: 'rewind', r: 3.8, time: 1.19, cue: 'Ignore the copies · watch the ring' }],
+  secondhand: [{ move: 'rewind', r: 3.8, time: 1.19, cue: 'Ignore the afterimages · watch the ring' }],
   uniontick: [{ move: 'punch', r: 4.25, time: 1.05, cue: 'Punching out · dodge the bite' }],
 };
 

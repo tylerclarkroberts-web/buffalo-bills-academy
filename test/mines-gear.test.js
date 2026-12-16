@@ -167,16 +167,16 @@ test('retiring Shaft 13 refunds one permit and each owned claw exactly once, wit
     b: { own: { 'mine-permit13': 1 } },
     c: { own: { 'part-drill': 1 } },
   } });
-  new Shop({ store, accounts, barn, now, shaft13Open: false });
+  const shop = new Shop({ store, accounts, barn, now });
   assert.equal(store.players.a.bankroll, 1000, 'closed shaft does not trigger refunds');
   assert.equal(store.players.a.mining.shaft13Refund, undefined);
   const commit = store.commitPlayerDrafts;
   store.commitPlayerDrafts = () => { throw Error('disk unavailable'); };
-  assert.throws(() => new Shop({ store, accounts, barn, now, shaft13Open: true }), /disk unavailable/);
+  assert.throws(() => shop.refundShaft13(), /disk unavailable/);
   assert.equal(store.players.a.bankroll, 1000);
   assert.equal(store.players.a.mining.shaft13Refund, undefined);
   store.commitPlayerDrafts = commit;
-  const shop = new Shop({ store, accounts, barn, now, shaft13Open: true });
+  shop.refundShaft13();
   const { a, b, c } = store.players;
   assert.deepEqual([a.bankroll, b.bankroll, c.bankroll], [16000, 4000, 1000]);
   assert.equal(a.txns.at(-1).type, 'shaft13-refund');
@@ -186,7 +186,7 @@ test('retiring Shaft 13 refunds one permit and each owned claw exactly once, wit
   assert.throws(() => shop.buy(c, 'mine-permit13', { confirm: true }), /stopped stocking/);
   a.txns = []; store.savePlayers();
   const fresh = new Store(dir);
-  new Shop({ store: fresh, accounts: new Accounts({ store: fresh, now }), barn, now, shaft13Open: true });
+  new Shop({ store: fresh, accounts: new Accounts({ store: fresh, now }), barn, now }).refundShaft13();
   assert.equal(fresh.players.a.bankroll, 16000, 'receipt survives reboot and ledger truncation');
   assert.equal(fresh.players.b.bankroll, 4000);
 });

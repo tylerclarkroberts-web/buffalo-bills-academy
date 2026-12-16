@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-// A timecard stamped in July '94, still counting toward today's headcount.
+// A timecard stamped in August '94, still counting toward today's headcount.
 // Remember actual sightings per miner on this device, never across accounts.
 const recent = new Map();
 const SIX_HOURS = 6 * 60 * 60 * 1000;

@@ -387,6 +387,7 @@ export function makeStageTwo(data, models) {
     attack = 0;
   return {
     mesh,
+    portraitRig: { head, eyes: [eye], arms },
     shiny,
     height: bounds.max.y * scale,
     radius: scale,
