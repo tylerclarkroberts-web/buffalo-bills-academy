@@ -1,14 +1,16 @@
+import { talk, home, hiddenUntilChamber } from './shaft-foreman.mjs';
 // Run after npm run build. PLAYWRIGHT_DIR may point to an external playwright-core.
 // OUT optionally captures the guide assignment, trip ledger and return to Shaft 13.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
-import { crossPassage } from './shaft-passage.mjs';
+import { crossPassage, walkTo } from './shaft-passage.mjs';
 import { cents } from '../server/accounts.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
@@ -22,8 +24,9 @@ const browser = await chromium.launch({
 async function check(width, height) {
   const touch = width < 900;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-trips-'));
+  const gate = width === 390 ? { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: randomUUID() } : { SHAFT_13_OPEN: 'public' };
   const { app, service, shutdown } = createApp({
-    dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env: { EVENT_THEME: 'off' },
+    dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env: { ...gate, EVENT_THEME: 'off' },
   });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -66,6 +69,36 @@ async function check(width, height) {
 
     await page.goto('/mines');
     await use(control('mine-shaft-13-tab'));
+    if (gate.SHAFT_13_OPEN === 'playtest') {
+      const sealed = control('mine-shaft-13-sealed'), prompt = control('mine-shaft-code');
+      const word = prompt.locator('input[type=password]');
+      await sealed.waitFor();
+      assert.match(await sealed.innerText(), /ENTER CODEWORD/);
+      assert.equal(await control('foreman-story').count(), 0);
+      await shot('sealed');
+      await use(sealed);
+      async function unlock(code) {
+        await word.fill(code);
+        const [response] = await Promise.all([
+          page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/valley/unlock'),
+          use(prompt.locator('button[type=submit]')),
+        ]);
+        return response;
+      }
+      assert.equal((await unlock(randomUUID())).status(), 403);
+      const alert = prompt.getByRole('alert');
+      await alert.waitFor();
+      assert.match(await alert.innerText(), /Wrong word/);
+      assert.equal(await word.inputValue(), '');
+      assert.equal(await control('mine-pyramid').count() + await control('foreman-story').count(), 0);
+      await shot('wrong-code');
+      const admitted = await unlock(gate.SHAFT_13_CODEWORD);
+      assert.equal(admitted.status(), 200);
+      const { valley } = await admitted.json();
+      assert.ok(valley.open && !valley.paid && !valley.eligible);
+      await prompt.waitFor({ state: 'detached' });
+    }
+    await talk(page, { touch });
     await control('mine-pyramid').waitFor();
     let balance = player().bankroll;
     function checkBarn(partner, trips) {
@@ -92,6 +125,7 @@ async function check(width, height) {
     await control('ritual-guide').waitFor();
     assert.match(await page.locator('.rite-script').innerText(), /Pip/);
     assert.equal(await page.locator('[data-test=ritual-cross]:enabled').count(), 0);
+    assert.doesNotMatch(await page.locator('body').innerText(), hiddenUntilChamber);
     await shot('assignment');
     await use(control('ritual-guide'));
     await duty(0);
@@ -130,13 +164,27 @@ async function check(width, height) {
       active.collected = active.worth = 1000;
       const { result } = await shiftAction(page.getByRole('button', { name: 'CLOCK OUT', exact: true }), 'quit');
       assert.equal(result.shiftId, start.shiftId);
-      assert.ok(result.amount > 0);
+      assert.deepEqual(result.guideTrip.gift, { acid: 5, amount: 5 });
+      assert.ok(result.amount > result.guideTrip.gift.amount);
       assert.equal(result.guideTrip.id, pip);
       assert.equal(result.guideTrip.trips, trip);
       balance = cents(balance + result.amount);
       assert.equal(result.guideTrip.species, start.bug.species);
       assert.deepEqual(result.guideTrip.style, start.bug.style);
-      if (trip > 1) {
+      if (trip === 1) {
+        await walk('block');
+        assert.match(await control('guide-walk').innerText(), /Osama Kash.*Jafar.*Heeshee/i);
+        if (touch) await shot('block');
+        await walk('check');
+        await shot('guard');
+        if (touch) await use(control('walk-comfort'));
+        else await sceneTarget();
+        await walk('trust');
+        await control('walk-lift').waitFor();
+        await shot('trust');
+        await use(control('walk-lift'));
+        checkBarn(pip, trip);
+      } else {
         assert.equal(mines.doc.active[id], undefined);
         await walk(trip === 2 ? 'thief' : 'reach');
         assert.match(await control('guide-walk').innerText(), /SHAFT 7/);
@@ -155,6 +203,7 @@ async function check(width, height) {
             await duty(trip);
             const recovered = await shiftAction(control('mine-clock-in'), 'start');
             assert.equal(recovered.result.shiftId, start.shiftId);
+            assert.deepEqual(recovered.result.guideTrip.gift, result.guideTrip.gift);
             await walk('thief');
             checkBarn(pip, trip);
           }
@@ -184,6 +233,8 @@ async function check(width, height) {
       }
       const receipt = control('guide-trip');
       await receipt.waitFor();
+      assert.match(await control('guide-gift').innerText(), /\+5 acid.*\+\$5/i);
+      await receipt.locator('canvas').waitFor();
       assert.match(await receipt.innerText(), new RegExp('Pip.*' + trip + '/3', 'i'));
       await page.waitForFunction(({ id, shiftId }) => localStorage.getItem('acidMine.seenResult:' + id) === shiftId,
         { id, shiftId: start.shiftId });
@@ -197,29 +248,40 @@ async function check(width, height) {
 
     assert.match(await control('guide-return').innerText(), onFarm ? /Blue.*Pip.*GFR Farms/i : /Blue.*Pip.*Barn/i);
     await shot('complete');
-    await use(control('guide-return'));
-    await control('mine-pyramid').waitFor();
+    await use(control('mine-shaft-13-tab'));
+    if (!touch) {
+      // Saying no leaves the scout in active duty. A manual return can
+      // still be followed by a separate, explicit visit to the Foreman.
+      await talk(page, { warning:true, decline:true });
+      checkBarn(pip, 3);
+      await use(control('guide-return'));
+      await control('mine-pyramid').waitFor();
+      checkBarn(blue, 3);
+      await use(control('mine-pyramid'));
+      await page.locator('[data-test=ritual-cross]:enabled').waitFor();
+      assert.match(await page.locator('.rite-script').innerText(), /Pip/);
+      await shot('ready');
+      await use(control('ritual-cross'));
+    }
+    await talk(page, { warning:true, full:true, touch, shot });
+    await control('ritual').waitFor();
     checkBarn(blue, 3);
-    await use(control('mine-pyramid'));
-    await page.locator('[data-test=ritual-cross]:enabled').waitFor();
-    assert.match(await page.locator('.rite-script').innerText(), /Pip/);
-    await shot('ready');
-    await use(control('ritual-cross'));
     assert.equal(await control('guide-walk').count(), 0);
     if (onlyRare) {
       // One required Rare. The return journey never replays at the pyramid.
       await crossPassage(page, { touch, unchanged: () => checkBarn(blue, 3) });
-      for (let n = 0; n < 7; n++) await use(control('ritual-next'));
+      for (let n = 0; n < 12; n++) await use(control('ritual-next'));
       await use(control('ritual-review'));
       assert.deepEqual(await page.locator('.rite-names b').allTextContents(), ['Pip']);
       await shot('last-rare');
     } else {
-      await page.locator('[data-test=ritual][data-phase=listen][data-row="1"]').waitFor();
-      await control('press-stone-0').waitFor();
+      await walkTo(page, 'explore', { touch });
+      await page.locator('[data-test=ritual][data-phase=bait]').waitFor();
       await shot('refuse-passage');
     }
     await use(control('ritual-leave'));
     await control('ritual').waitFor({ state: 'detached' });
+    await home(page, { touch, scout: 'Pip', shot });
     await control('mine-pyramid').waitFor();
     checkBarn(blue, 3);
     assert.deepEqual(errors, []);

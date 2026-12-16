@@ -56,7 +56,7 @@ async function setupHttp(t, { incubateMs = String(DEFAULT_INCUBATE_MS), forceFos
   const clock = { now: Date.parse('2032-05-01T18:00:00Z') };
   const { app, service, shutdown } = createApp({
     dataDir, now: () => clock.now, devLogin: true,
-    env: { BARN_INCUBATE_MS: incubateMs, ...(forceFossil ? { MINE_TEST_FOSSIL: '1' } : {}), ...(shaft13Open ? {} : { SHAFT_13_OPEN: '0' }) },
+    env: { BARN_INCUBATE_MS: incubateMs, ...(forceFossil ? { MINE_TEST_FOSSIL: '1' } : {}), SHAFT_13_OPEN: shaft13Open ? 'public' : '0' },
     randInt: (n) => Math.min(n - 1, Math.floor(n / 2)),
     scareInt: (n) => n - 1,
     poolInt: () => 50000,

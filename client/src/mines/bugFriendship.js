@@ -8,6 +8,14 @@ const trust = {
   pool: (name) => `${name} waits for your light to meet its glow.`,
 };
 
+// Occasionally a familiar gesture means something different after the fire.
+const wary = {
+  walk: (name) => `${name} wonders if you're taking it to the fire, too.`,
+  wait: (name) => `${name} looks back at you. Then down at your boots.`,
+  company: (name) => `${name} comes when called. Just out of reach this time.`,
+  pool: (name) => `${name} keeps you between itself and the edge.`,
+};
+
 // One quiet moment can last for the whole walk down. Don't reward standing
 // still with an endless sequence of captions.
 const moments = {
@@ -59,11 +67,12 @@ export function guideInView(scene) {
 }
 
 export class GuideStory {
-  constructor(name, rescued, random = Math.random, trip = null) {
+  constructor(name, rescued, random = Math.random, trip = null, remembersShaft = false) {
     this.name = name;
     this.rescued = rescued;
     this.random = random;
     this.trip = trip;
+    this.remembersShaft = remembersShaft;
     this.seen = new Set();
     this.next = this.nextHeart = 0;
   }
@@ -101,7 +110,10 @@ export class GuideStory {
     if (this.seen.size < 2 && now >= this.next && !this.seen.has(kind)) {
       const trip = !this.seen.size && !this.rescued ? this.trip : 0;
       const options = moments[kind];
-      if (trip === 1) this.line = trust[moment](this.name);
+      // One roll on the first caption. The second and any reunion stay warm.
+      this.wary = this.remembersShaft && !this.seen.size && this.random() < 0.2;
+      if (this.wary) this.line = wary[moment](this.name);
+      else if (trip === 1) this.line = trust[moment](this.name);
       else if (trip === 2) this.line = this.name + ' hears a giggle. One eye stays on your pickaxe.';
       else if (trip === 3) this.line = this.name + ' gives your safety line a little tug. Then another.';
       else this.line = options[Math.floor(this.random() * options.length)](this.name);

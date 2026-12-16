@@ -9,8 +9,10 @@ import { Barn, idOf } from '../server/barn.js';
 import { Mines } from '../server/mines.js';
 import { xpFor } from '../server/engine/creatures.js';
 import { GUIDE_TRIPS } from '../server/valley/offering.js';
+import { changeGuide } from '../server/valley/guideSwap.js';
 
 const version = { rulesVersion: 2 };
+const gift = { acid: 5, amount: 5 };
 function fixture(t, training = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-guide-trips-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -32,6 +34,11 @@ function fixture(t, training = false) {
     time += 100;
     return idOf(f.barn.adopt('lin', { species, level, name, wildId: name, battleId: name }));
   };
+  f.assignGuide = () => {
+    const home = f.add('sagra', 15, 'Pip'), id = f.add();
+    changeGuide(f.barn, 'lin', { bug: id, partner: home });
+    return { id, home };
+  };
   f.active = () => f.mines.doc.active.lin;
   f.start = () => f.mines.start(f.player, { ...version, afterShiftId: f.mines.doc.completed?.lin?.shiftId });
   f.quit = (s) => f.mines.quit(f.player, s.shiftId, version);
@@ -51,7 +58,7 @@ function fixture(t, training = false) {
 
 for (const training of [false, true]) {
   test((training ? 'training' : 'ordinary') + ' Shaft 7 counts a paid guide once per shift up to the goal', (t) => {
-    const f = fixture(t, training), id = f.add();
+    const f = fixture(t, training), { id } = f.assignGuide();
     for (let n = 1; n <= GUIDE_TRIPS + 1; n++) {
       const s = f.start();
       assert.equal(!!s.training, training);
@@ -60,9 +67,12 @@ for (const training of [false, true]) {
       assert.equal(s.guideTripNumber, number);
       assert.equal(f.mines.stateFor(f.player).guideTripNumber, number);
       assert.equal(f.start().guideTripNumber, number);
+      const before = f.player.bankroll;
       const { result } = f.dig(s, true);
-      assert.ok(result.amount > 0);
-      const credit = n <= GUIDE_TRIPS ? { id, name: 'Mittens', trips: n, goal: GUIDE_TRIPS } : undefined;
+      assert.equal(result.amount, number ? 125 : 120);
+      assert.equal(f.player.bankroll, before + result.amount);
+      assert.equal(f.player.mining.history.at(-1).amount, result.amount);
+      const credit = n <= GUIDE_TRIPS ? { id, name: 'Mittens', trips: n, goal: GUIDE_TRIPS, gift } : undefined;
       assert.deepEqual(result.guideTrip, credit && { ...credit, species: s.bug.species, style: s.bug.style });
       assert.deepEqual(f.player.mining.lastSettlement.guideTrip, credit);
       assert.equal(f.player.mining.history.at(-1).guideTrip, undefined);
@@ -71,12 +81,14 @@ for (const training of [false, true]) {
       assert.deepEqual(f.mines.finish(f.player, s.shiftId, version).result, result);
       assert.deepEqual(f.player.mining.guideTrips, { [id]: Math.min(n, GUIDE_TRIPS) });
       assert.equal(f.player.mining.shifts, n);
+      assert.equal(f.player.bankroll, before + result.amount);
+      assert.equal(f.player.mining.earned, 120 * n + 5 * Math.min(n, GUIDE_TRIPS));
     }
   });
 }
 
 test('only actual pay counts, including a partial bucket but no empty exit, blackout, or zero-cent result', (t) => {
-  const f = fixture(t), id = f.add();
+  const f = fixture(t), { id } = f.assignGuide();
   assert.equal(f.quit(f.start()).result, undefined);
   let s = f.start();
   f.dig(s);
@@ -91,12 +103,15 @@ test('only actual pay counts, including a partial bucket but no empty exit, blac
   f.dig(s);
   const { result } = f.quit(s);
   assert.ok(result.amount > 0 && result.collected < result.capacity);
+  assert.deepEqual(result.guideTrip.gift, gift);
+  assert.equal(result.amount, Math.round(120 * result.collected * 100 / result.capacity) / 100 + gift.amount);
   assert.deepEqual(f.player.mining.guideTrips, { [id]: 1 });
 });
 
 test('the guide must be eligible at both ends and resuming cannot stamp an old shift', (t) => {
   const f = fixture(t);
-  f.add('lamprima', 9);
+  f.assignGuide();
+  f.barn.penOf('lin').xp = xpFor(9);
   let s = f.start();
   assert.ok(!('guideTripNumber' in s));
   f.barn.penOf('lin').xp = xpFor(10);
@@ -108,6 +123,8 @@ test('the guide must be eligible at both ends and resuming cannot stamp an old s
     () => { f.active().heesheeStolen = true; },
     () => { f.barn.penOf('lin').xp = xpFor(9); },
     () => { delete f.active().guideId; },
+    () => { delete f.active().guideHome; },
+    () => { f.active().guideHome++; },
     () => { f.active().shaft = '13'; },
   ]) {
     f.barn.penOf('lin').xp = xpFor(10);
@@ -121,13 +138,26 @@ test('the guide must be eligible at both ends and resuming cannot stamp an old s
   assert.equal(f.player.mining.guideTrips, undefined);
 });
 
+test('an ordinary partner earns the usual pay, with no bond or vial before assignment', t => {
+  const f = fixture(t), id = f.add();
+  const s = f.mines.start(f.player, { ...version, guideId: id, guideTripNumber: 1 });
+  assert.equal(s.bug.id, id);
+  assert.ok(!('guideTripNumber' in s));
+  assert.ok(!('guideId' in f.active()));
+  const { result } = f.dig(s, true);
+  assert.equal(result.amount, 120);
+  assert.equal(result.guideTrip, undefined);
+  assert.equal(f.player.mining.guideTrips, undefined);
+});
+
 test('a switch to another partner or a switch back before payday cannot claim either trip', (t) => {
-  const f = fixture(t), a = f.add(), b = f.add('sagra', 15, 'Pip');
+  const f = fixture(t), { id: b, home: a } = f.assignGuide();
   let s = f.start();
   f.dig(s);
-  f.barn.setPartner('lin', b);
+  f.barn.setPartner('lin', a);
   assert.ok(!('guideTripNumber' in f.mines.stateFor(f.player)));
   assert.equal(f.quit(s).result.guideTrip, undefined);
+  changeGuide(f.barn, 'lin', { bug: b, partner: a });
   s = f.start();
   f.barn.setPartner('lin', a);
   f.barn.setPartner('lin', b);
@@ -137,14 +167,65 @@ test('a switch to another partner or a switch back before payday cannot claim ei
   f.dig(s);
   assert.equal(f.quit(s).result.guideTrip, undefined);
   assert.equal(f.player.mining.guideTrips, undefined);
-  assert.equal(f.dig(f.start(), true).result.guideTrip.id, b);
-  f.barn.setPartner('lin', a);
+  assert.equal(f.dig(f.start(), true).result.guideTrip, undefined);
+  changeGuide(f.barn, 'lin', { bug: a, partner: b });
   assert.equal(f.dig(f.start(), true).result.guideTrip.id, a);
+  f.barn.setPartner('lin', b);
+  f.barn.setPartner('lin', a);
+  changeGuide(f.barn, 'lin', { bug: b, partner: a });
+  assert.equal(f.dig(f.start(), true).result.guideTrip.id, b);
   assert.deepEqual(f.player.mining.guideTrips, { [a]: 1, [b]: 1 });
 });
 
+test('a selected guide turns the twin away at the lift on a credited return only', t => {
+  const f = fixture(t), { id } = f.assignGuide();
+  const run = () => {
+    const s = f.start(), before = f.player.bankroll;
+    f.active().twin = true;
+    const { result } = f.dig(s, true);
+    assert.equal(f.player.bankroll, before + result.amount);
+    assert.deepEqual(f.quit(s).result, result);
+    assert.equal(f.player.bankroll, before + result.amount);
+    return result;
+  };
+  const saved = run();
+  assert.equal(saved.guideTrip.id, id);
+  assert.equal(saved.guideTrip.stoppedTwin, true);
+  assert.deepEqual(saved.guideTrip.gift, gift);
+  assert.equal(saved.twin, undefined);
+  assert.equal(saved.amount, 125);
+  f.restart();
+  assert.equal(f.player.mining.lastSettlement.guideTrip.stoppedTwin, true);
+  for (let i = 1; i < GUIDE_TRIPS; i++) run();
+  const ordinary = run();
+  assert.equal(ordinary.guideTrip, undefined);
+  assert.deepEqual(ordinary.twin, { took: 40 });
+  assert.equal(ordinary.amount, 80);
+});
+
+test('an assigned farm scout keeps the vial separate from a full bucket, mud and rare finds', t => {
+  const f = fixture(t), home = f.add();
+  f.add('pyrops', 8, 'Sunny');
+  f.add('bocydium', 8, 'Uno');
+  const scout = f.add('sagra', 11, 'Pip');
+  assert.equal(f.barn.whereIs('lin', scout), 'farm');
+  changeGuide(f.barn, 'lin', { bug: scout, partner: home });
+  assert.equal(f.barn.whereIs('lin', home), 'farm');
+  for (const [outcome, amount, expected] of [['dud', 10, 15], ['motherlode', 10000, 10005], ['normal', 120, 245]]) {
+    const s = f.start();
+    assert.ok(s.guideTripNumber);
+    f.active().outcome = { ...f.active().outcome, outcome, amount };
+    f.active().hazard = 2;
+    const { result } = f.dig(s, true);
+    assert.equal(result.amount, expected);
+    assert.equal(result.guideTrip.id, scout);
+    assert.deepEqual(result.guideTrip.gift, gift);
+    assert.equal(result.collected, result.capacity);
+  }
+});
+
 test('earned trips unlock the scout at the pyramid, with no progress while closed or after payment', (t) => {
-  const f = fixture(t), scout = f.add(), keeper = f.add('sagra', 15, 'Pip');
+  const f = fixture(t), { id: scout, home: keeper } = f.assignGuide();
   f.mines.shaft13Open = false;
   const closed = f.start();
   assert.equal(f.active().guideId, undefined);
@@ -154,7 +235,7 @@ test('earned trips unlock the scout at the pyramid, with no progress while close
 
   f.mines.shaft13Open = true;
   for (let n = 0; n < GUIDE_TRIPS; n++) f.dig(f.start(), true);
-  f.barn.setPartner('lin', keeper);
+  changeGuide(f.barn, 'lin', { bug: keeper, partner: scout });
   const quote = f.barn.shaftOffering('lin');
   assert.equal(quote.bugs.find(b => b.id === scout).trips, GUIDE_TRIPS);
   f.barn.offerShaft('lin', { token: quote.token, bugs: [scout], scout });
@@ -168,7 +249,8 @@ test('earned trips unlock the scout at the pyramid, with no progress while close
 });
 
 test('a pending receipt freezes the guide credit across failed wallet and shift writes', (t) => {
-  const f = fixture(t), id = f.add(), second = f.add('sagra', 15, 'Pip');
+  const f = fixture(t), { id, home: second } = f.assignGuide();
+  const before = f.player.bankroll;
   const s = f.start();
   f.dig(s);
   f.store.commitPlayerDrafts = () => { throw new Error('wallet failure'); };
@@ -177,6 +259,8 @@ test('a pending receipt freezes the guide credit across failed wallet and shift 
   f.restart();
   const frozen = f.active().settlement.result.guideTrip;
   assert.equal(frozen.id, id);
+  assert.deepEqual(frozen.gift, gift);
+  assert.equal(f.player.bankroll, before);
   f.barn.setPartner('lin', second);
   const save = f.store.saveDoc.bind(f.store);
   f.store.saveDoc = (key, doc) => {
@@ -186,6 +270,7 @@ test('a pending receipt freezes the guide credit across failed wallet and shift 
   assert.throws(() => f.quit(s), /receipt failure/);
   f.restart();
   const paid = f.player.bankroll;
+  assert.equal(paid, before + f.player.mining.lastSettlement.amount);
   assert.deepEqual(f.quit(s).result.guideTrip, { ...frozen, species: s.bug.species, style: s.bug.style });
   assert.deepEqual(f.player.mining.lastSettlement.guideTrip, frozen);
   assert.equal(f.player.bankroll, paid);
@@ -194,7 +279,7 @@ test('a pending receipt freezes the guide credit across failed wallet and shift 
 });
 
 test('a paid return keeps the walking sprite across wardrobe changes, renames, partner changes and retries', t => {
-  const f = fixture(t), id = f.add(), other = f.add('sagra', 10, 'Pip');
+  const f = fixture(t), { id, home: other } = f.assignGuide();
   const pen = f.barn.penOf('lin');
   pen.evo = 1;
   pen.shiny = true;
@@ -209,11 +294,12 @@ test('a paid return keeps the walking sprite across wardrobe changes, renames, p
   f.restart();
   assert.deepEqual(f.start().bug.style, style);
   const result = f.dig(f.start(), true).result;
-  const trip = { id, name: 'Mittens', trips: 1, goal: GUIDE_TRIPS, species: 'lamprima', style };
+  const trip = { id, name: 'Mittens', trips: 1, goal: GUIDE_TRIPS, gift, species: 'lamprima', style };
   assert.deepEqual(result.guideTrip, trip);
   const before = structuredClone(f.player.mining);
   assert.ok(!JSON.stringify(before).includes('hardhat'));
   result.guideTrip.style.bughat.shape = 'changed';
+  result.guideTrip.gift.amount = 0;
   f.barn.rename('lin', { bug: id, name: 'Socks' });
   f.barn.setPartner('lin', other);
   assert.deepEqual(f.quit(s).result.guideTrip, trip);
@@ -226,7 +312,7 @@ test('a walking guide needs a matching ID, including on shifts started before po
   const f = fixture(t);
   assert.ok(!('guideTripNumber' in f.start()));
   f.quit(f.start());
-  const id = f.add(), s = f.start();
+  const { id } = f.assignGuide(), s = f.start();
   const wrong = { ...s.bug, id: id + 1, species: 'sagra' };
   assert.ok(!('guideTripNumber' in f.mines.publicShift(f.active(), true, 'lin', wrong)));
   delete f.active().guideLook;

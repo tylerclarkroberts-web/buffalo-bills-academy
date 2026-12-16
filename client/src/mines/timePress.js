@@ -21,6 +21,16 @@ export function enterPress(random = Math.random) {
 // A player must listen before stepping. During a move all other inputs are
 // ignored, so holding a key or tapping twice can't walk into the next row.
 export function movePress(p, action, lane) {
+  // The first footfall trips the whole mechanism. Settle the lanes before
+  // the first audible clue, keeping the broken stone out of the solution.
+  if (p.phase === 'bait' && action === 'knock' && Number.isInteger(lane) && seals[lane]) {
+    const route = p.route.map(row => row.slice());
+    if (route[0][lane] === 2) {
+      const other = (lane + 1) % 3;
+      for (const row of route) [row[lane],row[other]] = [row[other],row[lane]];
+    }
+    return { ...p, phase:'stamp', lane, route };
+  }
   if (action === 'knock' && ['listen', 'checked'].includes(p.phase) &&
       Number.isInteger(lane) && seals[lane] && !p.voided.includes(lane)) {
     return { ...p, phase: 'knock', lane, echoes: p.route[p.row][lane] };
@@ -30,7 +40,7 @@ export function movePress(p, action, lane) {
   }
   if (action !== 'finish') return p;
   switch (p.phase) {
-    case 'hall': return { ...p, phase: 'listen' };
+    case 'hall': return { ...p, phase: 'bait' };
     case 'knock': {
       const heard = p.heard.slice();
       heard[p.lane] = p.echoes;

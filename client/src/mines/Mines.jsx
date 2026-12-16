@@ -39,6 +39,7 @@ import { usePayrollSignal } from './shaftPayroll.js';
 import { Rescue } from '../valley/Rescue.jsx';
 import MinerLocker from '../valley/MinerLocker.jsx';
 import { soundscape } from '../valley/audio.js';
+import GuideGift from './GuideGift.jsx';
 import BugFriendship from './bugFriendship.jsx';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
@@ -47,6 +48,7 @@ import { BugGuide } from './bugGuide.js';
 import { decorateGuide } from './guideAppearance.js';
 import { HeesheeMazode, panOf, proximity } from './heeshee.js';
 import { TampererAmbush } from './tamperer.js';
+import { bondingGuide, defenseLine } from './guideDefense.js';
 import { decoySpot, sabotagedBars, DECOY_RELOCATE_STEPS } from '../../../server/engine/tamperer.js';
 // The tamperers never say who they are, and neither does the HUD.
 const SHOVE_LINES = ['THEY SLAM YOU INTO THE ROCK.', 'THEY SHAKE YOU LIKE A STUCK VENDING MACHINE.', 'SOMEBODY IS CRANKING THE GEIGER KNOB. HARD.', 'THEY SMACK THE GEIGER. IT SHRIEKS.', 'A FOREARM ACROSS YOUR CHEST. YOU ARE NOT GOING ANYWHERE.', 'THEY TAKE YOUR HARD HAT, LOOK AT IT, PUT IT BACK WRONG.'];
@@ -54,6 +56,8 @@ const DECOY_LINES = ['SO CLOSE. NO. DEEPER.', 'IT JUMPED. THE NEEDLE SAYS FURTHE
 import { VeinTracker } from './vein.js';
 import DoorHall from './DoorHall.jsx';
 import Foreman from './Foreman.jsx';
+import ForemanStory from './ForemanStory.jsx';
+import { foremanWarning, foremanAccount, lastWarning, heardAccount, rememberAccount } from './returnLine.js';
 import TiltControls from './TiltControls.jsx';
 import { paidFarewell } from './paidFarewell.js';
 import { SHAFTS, MINER_HP, SHAFT_13_SEALED_TAG, SHAFT_13_SEALED_LINES } from '../../../server/catalog/mine.js';
@@ -293,10 +297,25 @@ export default function Mines() {
   const [officeError, setOfficeError] = useState('');
   const [reload, setReload] = useState(0);
   const [shaft, setShaft] = useState(null); // null = auto ('13' if resuming expedition, else '7')
+  const [heardBy, setHeardBy] = useState(null);
+  const [retell, setRetell] = useState(false);
+  const [postponed, setPostponed] = useState(false);
+  const [escort, setEscort] = useState(null);
   const going = office?.shafts.find((s) => s.id === '7');
   const selectedShaftId = shaft || (office?.valley?.resume ? '13' : '7');
+  const duty = office?.valley?.duty;
+  const sealedOffice = phase === 'intro' && !lecture && !officeError && !starting && me &&
+    selectedShaftId === '13' && office?.valley?.open && !office.valley.paid;
+  const warning = sealedOffice && office.valley.needsLevelTen;
+  const account = sealedOffice && !warning && (retell || (heardBy !== me.id && !heardAccount(me.id)));
+  const sendOff = sealedOffice && !warning && !account && !postponed && office.partner && duty && duty.trips >= duty.goal;
+  const talking = !!(warning || account || sendOff);
   const audio = useRef(null);
   if (!audio.current) audio.current = new MineAudio();
+  useEffect(() => {
+    if (talking) audio.current.stop();
+    else if (phase === 'intro' && sound) audio.current.start();
+  }, [talking, phase, sound]);
   const score = useRef(null);
   if (!score.current) score.current = soundscape();
   const officeSound = useRef(false);
@@ -349,7 +368,7 @@ export default function Mines() {
     // Clock-out freezes the bucket first. Keep this receipt unacknowledged
     // until the walk ends, so a reload can recover it without a second payout.
     const trip = v.result?.guideTrip;
-    if (trip?.species && (trip.trips === 2 || trip.trips === 3) && readMineReceipt(me?.id) !== v.result.shiftId) {
+    if (trip?.species && [1, 2, 3].includes(trip.trips) && readMineReceipt(me?.id) !== v.result.shiftId) {
       returnToSurface.current = toSurface;
       setResult(v.result);
       audio.current.stop();
@@ -401,7 +420,7 @@ export default function Mines() {
   function startSound(expedition = false) {
     try {
       if (!audio.current.start()) return false;
-      if (phase === 'valley' || phase === 'ritual' || phase === 'walk') audio.current.stop(); // leave the mine hum underground
+      if (phase === 'valley' || phase === 'ritual' || phase === 'walk' || talking) audio.current.stop(); // leave the mine hum underground
       if (expedition) score.current.enable(audio.current.ctx);
       setSound(true);
       return true;
@@ -453,17 +472,23 @@ export default function Mines() {
     setOffice(null); setPhase('intro'); refreshSession();
   }
   function visitOffice(tab) {
+    setPostponed(false);
     setShaft(tab);
     setOffice(null);
     setPhase('intro');
   }
-  async function returnGuide() {
+  async function returnGuide(enter = false) {
     const duty = office.valley.duty;
     if (!duty || starting) return;
+    setPostponed(true);
+    if (enter) prepareExpedition(true);
     setStarting(true);
     try {
       await api('POST', '/valley/guide', { partner: duty.guide, bug: duty.home, where: duty.where });
-      visitOffice('13');
+      if (enter) {
+        setEscort(duty.guide);
+        setPhase('ritual');
+      } else visitOffice('13');
     } catch (e) { setErr(e.message); }
     finally { setReload(n => n + 1); setStarting(false); }
   }
@@ -471,9 +496,9 @@ export default function Mines() {
     prepareExpedition();
     if (office.valley.visited) { leaveTunnel('cart'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
-      'I bricked up Thirteen myself in ’94. My bug rode home in my shirt pocket.',
+      'I left the key on the desk. You can let yourself in.',
       'Every Friday that inspector slips his timecard through a crack in the mortar.',
-      'If you see him, tell him I still need a signature. Either one of his will do.',
+      'If you see him, tell him to slide it under the door. I’m through opening it for people.',
     ] });
   }
   function endLecture() {
@@ -512,6 +537,17 @@ export default function Mines() {
     }
   }
 
+  if (warning) return <ForemanStory key="level-ten" pages={foremanWarning} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx}
+    accept="Visit the Barn" decline="Back to Shaft 7"
+    onAccept={() => navigate('/barn')} onDecline={() => setShaft('7')} />;
+  if (account) return <ForemanStory key="1994" pages={foremanAccount} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx}
+    accept="I’ll find a guide" decline="Leave it sealed"
+    onAccept={() => { rememberAccount(me.id); setHeardBy(me.id); setRetell(false); }}
+    onDecline={() => { setRetell(false); setShaft('7'); }} />;
+  if (sendOff) return <ForemanStory key="send-off" pages={lastWarning(office.partner.name, duty.homeName)}
+    sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx}
+    accept={'Go in with ' + office.partner.name} decline="Stay here"
+    onAccept={() => returnGuide(true)} onDecline={() => setPostponed(true)} />;
   if (phase === 'walk') return (
     <React.Suspense fallback={<main className="mines m-result"><p role="status">BACK TO THE LIFT…</p><button className="m-btn" onClick={finishWalk}>Skip</button></main>}>
       <GuideReturn key={result.shiftId} miner={me?.id} trip={result.guideTrip} sound={sound}
@@ -520,7 +556,7 @@ export default function Mines() {
   );
   if (phase === 'ritual') return (
     <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE PASSAGE…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
-      <Ritual onDuty={() => { setShaft('7'); returnToOffice(); }} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
+      <Ritual escort={escort} onDuty={() => { setShaft('7'); returnToOffice(); }} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
     </React.Suspense>
   );
   if (phase === 'descent' || phase === 'valley') return (
@@ -544,7 +580,7 @@ export default function Mines() {
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
         {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onOffice={showOffice} onReturnGuide={returnGuide} onRitual={() => { prepareExpedition(true); setPhase('ritual'); }} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
+        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={tab => { setPostponed(false); setShaft(tab); }} onOffice={showOffice} onReturnGuide={() => returnGuide()} onRetell={() => setRetell(true)} onReadyGuide={() => setPostponed(false)} onRitual={() => { setEscort(null); prepareExpedition(true); setPhase('ritual'); }} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
@@ -585,12 +621,71 @@ const PART_BLURB = {
   drill: '🛠️ DRILL ARM (+10% ACID PAY)',
 };
 
-function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onReturnGuide, onRitual, onDescend, onTravel, onEvacuate }) {
+function ShaftCode({ onClose, onUnlock }) {
+  const dialog = useRef(null), field = useRef(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  function close() {
+    field.current.value = '';
+    dialog.current.close();
+    onClose();
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    const input = field.current;
+    if (!input.value.trim()) { input.value = ''; setError('Enter a codeword.'); input.focus(); return; }
+    setBusy(true);
+    setError('');
+    try {
+      // Keep the word out of component state, URLs, saved preferences and error text.
+      const request = api('POST', '/valley/unlock', { codeword: input.value });
+      input.value = '';
+      const office = await request;
+      if (!dialog.current?.open) return;
+      close();
+      onUnlock(office);
+    } catch (e) {
+      if (!dialog.current?.open) return;
+      setBusy(false);
+      setError(e.status === 401 ? 'Sign in to your Academy account first.'
+        : e.status === 403 ? 'Wrong word. The tape stays on.'
+        : e.status === 429 ? 'Give the latch a rest. Try again later.'
+          : 'The office didn’t answer. Try again.');
+      input.focus();
+    }
+  }
+  return (
+    <dialog ref={dialog} className="m-latch" aria-labelledby="m-latch-title" data-test="mine-shaft-code"
+      onCancel={(e) => { e.preventDefault(); close(); }}>
+      <form onSubmit={submit} autoComplete="off">
+        <label id="m-latch-title" htmlFor="m-latch-word">SHAFT 13 · CODEWORD</label>
+        <input id="m-latch-word" ref={field} type="password" autoComplete="one-time-code" enterKeyHint="go"
+          autoCapitalize="none" spellCheck={false} autoCorrect="off" readOnly={busy} required
+          aria-invalid={!!error} aria-describedby={error ? 'm-latch-error' : undefined}
+          onInput={() => { if (error) setError(''); }} />
+        {error && <p id="m-latch-error" role="alert">{error}</p>}
+        <div>
+          <button type="button" className="m-link" onClick={close}>CANCEL</button>
+          <button type="submit" className="m-btn" disabled={busy}>{busy ? 'CHECKING…' : 'UNLOCK'}</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onReturnGuide, onRetell, onReadyGuide, onRitual, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
   const [brief, setBrief] = useState('orientation');
   const [sealedTap, setSealedTap] = useState(0);
+  const [codePrompt, setCodePrompt] = useState(false);
+  const lift = useRef(null);
   const [locker, setLocker] = useState(null);
   const allShafts = office?.shafts || [];
   const shaft13 = allShafts.find((s) => s.id === '13');
@@ -600,7 +695,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
   const owes = shaft13Open && !valley.paid;
   const closed = valley?.open === false;
   const sealed = closed && !valley.resume;
-  const showPayroll = sealed && !loading && !covered && !starting;
+  const showPayroll = sealed && !loading && !covered && !starting && !codePrompt;
   const signal = usePayrollSignal(showPayroll ? me?.id : null, is13, audio);
   const training = office?.training, trainingStep = training && trainingTier(training.trip);
   if (signing && !me) {
@@ -635,8 +730,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
     </div>
   );
   const shaft7Sub = valley?.resume ? 'PAUSED · EXPEDITION ACTIVE' : 'ACID SHIFT · FREE';
-  const shaft13Sub = closed ? shaft13?.status || SHAFT_13_SEALED_TAG
-    : owes ? 'THE PYRAMID · OFFERING DUE' : valley?.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK';
+  const shaft13Sub = valley?.locked ? "SEALED '94 · CODEWORD" : closed ? shaft13?.status || SHAFT_13_SEALED_TAG
+    : owes ? 'THE PYRAMID · SEALED' : valley?.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK';
   return (
     <main className={`m-intro${office?.today && !is13 && !training ? ' has-today' : ''}${is13 ? ' is-13' : ''}`} data-test="mine-intro">
       <div className="hazard-bar" />
@@ -720,11 +815,11 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
               <div className="m-mystery" data-test="mine-shaft-13-hints">
                 <div className="m-s13-head">
                   <span className="m-s13-tag">{closed ? 'SEALED \'94' : owes ? 'THE PYRAMID' : valley?.resume ? 'EXPEDITION ACTIVE' : 'THE EARLY SHIFT'}</span>
-                  <span className="m-s13-status">{closed ? shaft13Sub : owes ? 'ONE-TIME SACRIFICE · LV 10+' : 'OFF THE CLOCK · NO BUCKET'}</span>
+                  <span className="m-s13-status">{closed ? shaft13Sub : owes ? 'BONDED GUIDE · LV 10+' : 'OFF THE CLOCK · NO BUCKET'}</span>
                 </div>
                 <p className="m-mystery-lead">
-                  {owes ? duty ? (duty.trips >= duty.goal ? 'Your scout knows the way home. Switch back to your old partner before entering the pyramid.' : 'Bring a paid haul up Shaft 7 with your scout. Empty buckets don’t count.')
-                    : 'Mine together in Shaft 7 first. The sacrifice includes your scout and costs half your level 10+ bugs, rounded down. At least one.' : !closed
+                  {owes ? duty ? (duty.trips >= duty.goal ? 'Your guide knows the way home. The Foreman wants a word.' : 'Bring a paid haul up Shaft 7 with your scout. Empty buckets don’t count.')
+                    : 'Find a strong guide. Bring home three paid hauls together in Shaft 7.' : !closed
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
@@ -749,29 +844,32 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                 ) : owes && duty ? (
                   <>
                     {dutyLine}
-                    {duty.trips < duty.goal && <button type="button" className="m-btn" onClick={() => onShaft('7')}>[ GO TO SHAFT 7 ]</button>}
+                    {duty.trips < duty.goal ? <button type="button" className="m-btn" onClick={() => onShaft('7')}>[ GO TO SHAFT 7 ]</button>
+                      : <button type="button" className="m-btn" data-test="guide-enter" onClick={onReadyGuide} disabled={starting}>[ TALK TO THE FOREMAN ]</button>}
                   </>
                 ) : owes ? (
                   <>
-                    <button type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ CHOOSE A SCOUT ]</button>
-                    <span className="m-early-reason">{valley.reason || 'You can still say no.'}</span>
+                    <button ref={lift} type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ CHOOSE A GUIDE ]</button>
+                    {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : shaft13Open && valley.resume ? (
                   <>
-                    <button className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
+                    <button ref={lift} className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
                     {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
                     <button className="m-link" onClick={onEvacuate}>Evacuate · lose unbanked haul</button>
                   </>
                 ) : shaft13Open ? (
                   <>
-                    <button type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13"
+                    <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13"
                       onClick={() => valley.locker.saved ? onDescend() : setLocker('enter')}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
                     {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.surveyJar ? 'Survey jar included' : valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : (
                   <>
-                    <button type="button" className="m-btn m-btn-sealed" data-test="mine-shaft-13-sealed" disabled>[ SHAFT 13 SEALED ]</button>
+                    {valley?.locked
+                      ? <button type="button" className="m-btn m-btn-13" data-test="mine-shaft-13-sealed" disabled={starting} aria-haspopup="dialog" onClick={() => setCodePrompt(true)}>[ ENTER CODEWORD ]</button>
+                      : <button type="button" className="m-btn m-btn-sealed" data-test="mine-shaft-13-sealed" disabled>[ SHAFT 13 SEALED ]</button>}
                     <button type="button" className="m-btn ghost m-btn-knock" data-test="mine-shaft-13-knock" onClick={() => setSealedTap((n) => n + 1)}>[ KNOCK ON THE MASONRY ]</button>
                     {valley?.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
                   </>
@@ -783,6 +881,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
           )}
         </div>
       </section>
+      {me && valley?.locked && codePrompt && <ShaftCode key={me.id} onClose={() => setCodePrompt(false)}
+        onUnlock={next => { onOffice(next); requestAnimationFrame(() => lift.current?.focus()); }} />}
       {me && shaft13Open && locker && <MinerLocker key={me.id} id={me.id} locker={valley.locker}
         onUpdate={updated => onOffice({ ...office, valley: { ...valley, locker: updated } })}
         entering={locker === 'enter'} onCancel={() => setLocker(null)} onDone={(updated) => {
@@ -825,7 +925,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
               <h2>&gt; SHAFT 13 NOTES</h2>
               <ol data-test="mine-harm">
-                {owes && <li><b>One permanent offering.</b> Barn and GFR Farms count. Surplus Rares first, then your highest-level spares. Your partner and last Rare stay. Legends, STEEZE and Valley bugs are exempt.</li>}
+                {owes && <li><b>One guide.</b> Take the same level 10+ bug on three paid trips in Seven. Partial buckets count. <button className="m-link" data-test="story-replay" onClick={onRetell}>Ask the Foreman about ’94</button></li>}
                 <li><b>Off the clock.</b> No shift timer, no bucket, and no payroll quota.</li>
                 <li><b>Bring a healthy partner bug.</b> Whatever is past the bend, you do not go alone.</li>
                 <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll still gets the county inspector's timecard.</li>
@@ -835,7 +935,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
             <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
               <h2>&gt; WHAT'S DOWN THERE</h2>
               <ul className="m-finds">
-                {owes ? <li><b>THE EARLY SHIFT.</b> A permanent route to the Valley. Build a camp, bring home Relics and ship First Acid for $1,300 a canister.</li> :
+                {owes ? <li><b>THE NURSERY.</b> The old pump is still warm. The Foreman cut the power in ’94.</li> :
                   <li><b>THE '94 PROJECT.</b> The crew built something heavy at the bottom of the shaft in '94. Two weeks later, the company bricked the whole level shut.</li>}
                 <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. His signed report arrived three days before he left. He still hasn't punched out.</li>
                 <li><b>STRANGE BUGS.</b> Old-timers swear the things past the bend aren't in the regular Bugdex — and shouldn't still be walking around.</li>
@@ -1425,13 +1525,22 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const b = geigerBars(path, 48, facing);
         if (b !== lastBars) { lastBars = b; setBars(b); }
       },
-      stalker, bugGuide, faun, heeshee, tamperer, localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
+      stalker, bugGuide, faun, heeshee, tamperer, bonding: bondingGuide(shift), localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
       depth: dark, ...light, lampPower: tier ? Math.min(1.15, Math.max(0.7, tier.lamp)) : 1,
       onDread: (level) => { dreadEl.current?.style.setProperty('--dread', level.toFixed(2)); },
       onEvent: (e, id) => {
+        if (e === 'bug-defense') {
+          caveHold = Date.now() + 4000;
+          setLine(defenseLine(shift.bug?.name, id));
+          audio?.bonk();
+        }
         if (e === 'npc-up') npcSeenRef.current?.(id, { upAt: 0, smokes: 0, hits: 0, say: GET_UP[Math.floor(Math.random() * GET_UP.length)], hello: null });
         if (e === 'appear') { visitorHere.current = true; setVisitor(true); audio?.dread(true); setLine('SOMEONE ELSE IS ON SHIFT TODAY.'); }
-        if (e === 'vanish') { visitorHere.current = false; setVisitor(false); audio?.dread(darkRef.current); setLine('THE ACID GLOWS. HE\'S GONE.'); dreadEl.current?.style.setProperty('--dread', '0'); }
+        if (e === 'vanish') {
+          visitorHere.current = false; setVisitor(false); audio?.dread(darkRef.current);
+          if (id !== 'guide') setLine('THE ACID GLOWS. HE\'S GONE.');
+          dreadEl.current?.style.setProperty('--dread', '0');
+        }
         if (e === 'bug-appear') {
           const nm = shift.bug?.name || 'Your bug';
           setLine(`${nm.toUpperCase()} KNOWS THE WAY. FOLLOW IT TO THE ACID.`);
@@ -1706,6 +1815,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     };
     jump.current = () => {
       if (!darkRef.current || scareRef.current || doomRef.current || battleRef.current || done.current) return;
+      if (scene.defendJump()) return;
       scareRef.current = Date.now(); setScare(scareRef.current); audio?.sting();
       setTimeout(() => { scareRef.current = 0; setScare(0); }, 900);
     };
@@ -2345,14 +2455,10 @@ function Result({ r, onOffice, onAgain, onLeave, starting, fare }) {
     <main className={`m-result o-${r.outcome} ${big ? 'jackpot' : ''}`}>
       <div className="hazard-bar" />
       <p className="m-sub">SHIFT REPORT</p>
-      <pre className="m-art" aria-hidden="true">{ART[r.outcome]}</pre>
+      {!r.guideTrip?.gift && <pre className="m-art" aria-hidden="true">{ART[r.outcome]}</pre>}
       <h1 className="m-title">{r.title}</h1>
       <p className="m-story">{r.text}</p>
-      {r.guideTrip && <p className="m-guide-trip" data-test="guide-trip">
-        {r.guideTrip.name} · {r.guideTrip.trips}/{r.guideTrip.goal} paid trips together<br />
-        {r.guideTrip.trips === 1 ? 'Waited by the lift until you got on.' : r.guideTrip.trips < r.guideTrip.goal
-          ? 'Wouldn’t let anybody else carry your pick.' : 'Kept one claw on your boot the whole ride up.'}
-      </p>}
+      {r.guideTrip && <GuideGift trip={r.guideTrip} />}
       {r.training && <p className="m-dim m-training-done" data-test="training-result">{r.training.trip >= r.training.of ? 'TRAINING DONE. YOUR NEXT SHIFT IS THE REAL SHAFT 7.' : `TRAINING TRIP ${r.training.trip} OF ${r.training.of}`}</p>}
       {r.pvp ? <div className="m-pay lost" data-test="pvp-loss">−${r.pvp.cash.toLocaleString('en-US')}</div> : <div className="m-pay">+${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</div>}
       {r.pvp && <p className="m-twin" data-test="pvp-receipt">{r.pvp.by.toUpperCase()} TOOK {r.pvp.cash ? `$${r.pvp.cash}` : 'NO CASH (YOU HIT TODAY\'S LOSS CAP)'}{r.pvp.acid ? `, ${Math.floor(r.pvp.acid)} ACID` : ''}{r.pvp.tobacco?.length ? ` AND YOUR ${r.pvp.tobacco.map((t) => t.toUpperCase()).join(', ')}` : ''}. NO PAY FOR THIS SHIFT.</p>}

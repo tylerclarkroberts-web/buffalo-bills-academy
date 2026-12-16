@@ -1,0 +1,38 @@
+.m-guide-trip {
+  color: #ffdd9c;
+  font: 20px/1.1 'VT323', monospace;
+  max-width: min(38ch, 100%);
+  margin: 0 auto;
+  text-shadow: none;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.m-guide-trip strong, .m-guide-trip span { display: block; }
+.m-guide-trip strong { font-weight: normal; color: #fff0d2; margin-bottom: 4px; }
+.m-guide-trip [data-test=guide-gift] { color: #b0ff5d; margin-top: 6px; }
+.guide-delivery { position: relative; width: 126px; height: 90px; margin: 0 auto 4px; }
+.guide-delivery canvas {
+  position: absolute; top: -4px; left: 2px; width: 94px; height: 94px; image-rendering: pixelated;
+  filter: drop-shadow(1px 0 5px #b5ff651f);
+}
+.guide-delivery svg {
+  position: absolute; bottom: 9px; right: 11px; width: 24px; height: 36px;
+  filter: drop-shadow(0 0 7px #85ff4a9e);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .guide-delivery[data-still=false] canvas { animation: guide-nudge 1.45s ease-in-out both; }
+  .guide-delivery[data-still=false] svg { animation: guide-give 1.45s ease-in-out both; transform-origin: center bottom; }
+}
+@keyframes guide-nudge {
+  0% { transform: translate(-45px,0); }
+  18% { transform: translate(-32px,-6px); }
+  34% { transform: translate(-19px,0); }
+  50% { transform: translate(-10px,-4px); }
+  65% { transform: translate(-6px,0); }
+  78% { transform: translate(5px,1px) rotate(6deg); }
+}
+@keyframes guide-give {
+  0% { transform: translate(-58px,-6px) rotate(-18deg); }
+  65% { transform: translate(-18px,-3px) rotate(-12deg); }
+  82% { transform: translate(1px,0) rotate(9deg); }
+}

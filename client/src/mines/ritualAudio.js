@@ -1,3 +1,4 @@
+import { shaftSound } from './shaftSound.js';
 import { sfxBank, fieldClips } from '../valley/sfxBank.js';
 
 const names = ['volcanoRumble', 'punchClock', 'mineGate', 'clothDash0', 'bugTrill', 'chitinClick', 'bootStep0', 'lavaSizzle',
@@ -21,6 +22,8 @@ export function ritualAudio(ctx, options, still) {
   const main = bus(ctx.destination, .8);
   const music = bus(main, options.music / 100), effects = bus(main, options.effects / 100);
   const air = bus(main, options.ambient / 100);
+  const track = shaftSound(ctx, music, effects);
+  let distance = 0;
   const echo = ctx.createDelay();
   echo.delayTime.value = .31;
   const send = bus(echo, .18);
@@ -32,6 +35,7 @@ export function ritualAudio(ctx, options, still) {
     foley.play(ctx, channel, (n, p, dest) => n.connect(dest), name, ctx.currentTime, level, 0, rate);
   }
   function note(midi, volume, duration, sustained = false, detune = 0, offset = 0) {
+    if (track.scored) return; // Keep the live score as a fallback for missing recordings.
     const t = ctx.currentTime + offset;
     const osc = ctx.createOscillator(), env = bus(music, .0001);
     env.connect(send);
@@ -105,7 +109,7 @@ export function ritualAudio(ctx, options, still) {
   let step = 0, phase, next = 0, rumble = 0, cueIndex = 0, cues = [];
   function tick({ elapsed }) {
     while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) cues[cueIndex++][1]();
-    if (['fall', 'saving', 'open', 'rescue', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
+    if (['fall', 'saving', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
     const t = ctx.currentTime;
     if (['hall', 'knock', 'stamp', 'crossing', 'unseal'].includes(phase)) return;
     if (phase === 'listen' || phase === 'checked') {
@@ -159,11 +163,20 @@ export function ritualAudio(ctx, options, still) {
   }
   function cue(shot) {
     phase = shot.phase;
+    const quiet = shot.press || ['arrival','chamber','approach'].includes(phase);
+    track.music(shot.shaft7 ? (shot.bug.trips === 2 ? 'pursuit' : 'fifth')
+      : phase === 'explore' ? 'stairs'
+      : ['open','rescue'].includes(phase) ? 'exhale'
+      : quiet ? 'silence' : 'falling');
+    track.speech(phase === 'demand' && ![7,9].includes(shot.line) ? 'voice' + shot.line : null);
+    if (shot.cue === 'bound' || phase === 'block') track.fx('threads', .65);
+    if (phase === 'open') track.fx('ward', .7);
     cues = [];
     cueIndex = 0;
     // A still frame can be brief, but the three knocks keep their full spacing.
     const testing = phase === 'knock';
-    const at = (s, fn) => cues.push([still && !testing ? s * .15 : s, fn]);
+    const short = still && !testing && phase !== 'stamp';
+    const at = (s, fn) => cues.push([short ? s * .15 : s, fn]);
     const t = ctx.currentTime;
     main.gain.cancelScheduledValues(t);
     main.gain.setTargetAtTime(document.hidden ? 0 : .8, t, .03);
@@ -178,7 +191,6 @@ export function ritualAudio(ctx, options, still) {
         note(38, .051, 3.2, true);
         note(45, .03, 2.6, true, -5, .11);
       });
-      at(.69, () => slam(still ? .34 : .59));
       if (!still) at(1.11, () => wind(1.22));
       at(1.63, () => taps());
     }
@@ -190,6 +202,7 @@ export function ritualAudio(ctx, options, still) {
     }
     if (phase === 'stamp') {
       at(.43, () => {
+        track.fx('clasp', .64);
         clip('clothDash0', .56, 1.17);
         clip('bugTrill', .21, 1.43);
       });
@@ -221,6 +234,21 @@ export function ritualAudio(ctx, options, still) {
         at(2.04, () => clip('bootStep0', .52, .83));
         at(2.33, () => clip('bootStep0', .31, 1.12));
       }
+    }
+    if (phase === 'block') {
+      at(0, () => note(32, .089, 3.5, true));
+      for (let i = 0; i < 3; i++) at(.06 + .19*i, () => clip('bootStep0', .29 + i*.12, .9 - i*.08));
+      at(.71, () => clip('cartBrake', .17, .71));
+      at(1.09, () => clip('bugTrill', .35, 1.21));
+      at(1.25, () => clip('clothDash0', .41, .94));
+      at(1.55, () => clip('fieldHit', .62, .88));
+      at(1.91, () => clip('railJoint0', .4, .78));
+      at(2.37, () => clip('chitinClick', .3, 1.17));
+      at(2.68, () => clip('titanSlam', .23, .67, air));
+    }
+    if (phase === 'trust') {
+      at(.41, () => { note(50,.064,3); note(57,.066,3,false,0,.25); });
+      at(1.08, () => { clip('bugTrill', .21, .89); note(66,.065,3); });
     }
     if (phase === 'collapse') {
       at(0, () => clip('railJoint0', .32, .61));
@@ -269,6 +297,14 @@ export function ritualAudio(ctx, options, still) {
       step = next = rumble = 0;
       at(.7, () => clip('punchClock', .38, .72));
     }
+    if (phase === 'demand' && shot.speaker === 'heeshee') {
+      at(.23, () => clip('railJoint0', .28, .59));
+      at(.44, () => clip('clothDash1', .26, .65));
+    }
+    if (shot.cue === 'reveal') {
+      at(.04, () => { note(26,.085,5,true); note(33,.056,4.4,true); });
+      at(.71, () => clip('chitinClick', .33, .47));
+    }
     if (shot.savedMe && phase === 'ledge' && shot.stomps < 2) at(.12, () => taps());
     if (phase === 'remember') at(.62, () => taps());
     if (phase === 'farewell') {
@@ -300,9 +336,10 @@ export function ritualAudio(ctx, options, still) {
       at(2.13, () => clip('bugTrill', .38, 1.05));
     }
     if (phase === 'open') {
-      at(.25, () => clip('mineGate', .38, .75));
+      at(.25, () => { note(57,.065,3.4,true); note(64,.049,3.1,true); });
       if (shot.savedMe) at(.55, () => taps());
-      at(1.33, () => clip('punchClock', .47, .83));
+      at(1.26, () => clip('punchClock', .47, .83));
+      at(1.5, () => clip('mineGate', .43, .64));
       at(2.05, () => { note(38,.08,5,true); note(74,.055,5); note(69,.043,4,false,0,.84); });
     }
   }
@@ -313,9 +350,17 @@ export function ritualAudio(ctx, options, still) {
   document.addEventListener('visibilitychange', visibility);
   return {
     cue, tick,
+    walk({ walked }) {
+      distance += walked;
+      if (distance > 1.33) {
+        distance %= 1.33;
+        track.fx('step', .31);
+      }
+    },
     reply() { taps(true); taps(false, .74); },
     dispose() {
       document.removeEventListener('visibilitychange', visibility);
+      track.dispose();
       main.disconnect();
     },
   };

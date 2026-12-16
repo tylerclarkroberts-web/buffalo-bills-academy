@@ -53,7 +53,7 @@
 .rite-script:empty { display: none; }
 /* The line can swing under the caption on a short phone. Leave the 3D
    target tappable behind the gradient without swallowing the fallback. */
-.rite-walk:is([data-phase="reach"], [data-phase="thief"]) .rite-script { pointer-events: none; }
+.rite-walk:is([data-phase="check"], [data-phase="reach"], [data-phase="thief"]) .rite-script { pointer-events: none; }
 .rite .rite-script button { pointer-events: auto; }
 .rite-script > * { margin: 0; max-width: min(100%, 670px); flex-shrink: 0; overflow-wrap: anywhere; }
 .rite h1 { font-size: clamp(32px, 5vw, 62px); line-height: 1; font-weight: normal; letter-spacing: .025em; margin-bottom: 10px; }
@@ -90,12 +90,14 @@
 }
 
 /* The green glass and type belong to Shaft 7. The gold clock stays below. */
-.rite-walk { --gold: #ccff9c; color: #f0ffe5; }
+.rite-walk { --gold: #b6ff7a; color: #f0ffe5; background: #020402; }
+.rite-walk canvas { image-rendering: pixelated; filter: contrast(1.1) saturate(1.2); }
 .rite-walk::after {
-  background: linear-gradient(#001005c9, transparent 17%, transparent 62%, #020d09ad 82%, #020906),
-    repeating-linear-gradient(transparent 0 3px, #143b241a 3px 4px);
+  background: repeating-linear-gradient(0deg, #0004 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, #000b 100%),
+    linear-gradient(#020402a3, transparent 15%, transparent 66%, #020402d9);
 }
-.rite-walk .rite-script { background: linear-gradient(transparent, #06150cb8 30%, #030c08ef); }
+.rite-walk .rite-script { background: linear-gradient(transparent, #020402aa 30%, #020402f0); }
 .rite-walk p { font-family: 'VT323', monospace; font-size: clamp(23px, 3vw, 34px); line-height: 1.03; }
 .rite-walk button:not(.rite-claw) { border-color: #89b466; background: #07140eee; color: var(--gold); box-shadow: none; }
 .rite-walk .rite-script button { font: 23px/1 'VT323', monospace; letter-spacing: .02em; }

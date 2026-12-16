@@ -17,7 +17,7 @@ import { individual } from '../server/valley/expedition.js';
 import { plots } from '../server/valley/land.js';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-13-stress-'));
-const env = { EVENT_THEME: 'off' };
+const env = { SHAFT_13_OPEN: 'public', EVENT_THEME: 'off' };
 let api, server, base;
 async function start() {
   api = createApp({ dataDir, devLogin: true, env, snapshots: false, marketSources: {} });

@@ -375,7 +375,7 @@ export class Mines {
       ...(trip ? { training: { trip, of: TRAINING_TRIPS } } : {}),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => {
-        if (s.id === '13' && this.valley?.open) return { id:'13', name:s.name, open:true, fare:0, expedition:true };
+        if (s.id === '13' && this.valley?.canEnter(player.id)) return { id:'13', name:s.name, open:true, fare:0, expedition:true };
         const sealed = s.id === '13' && !this.shaft13Open;
         return { id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: !sealed && g.shafts.includes(s), ...(sealed ? { sealed: true, status: SHAFT_13_SEALED_TAG } : {}) };
       }),
@@ -469,7 +469,7 @@ export class Mines {
     const result = { ...receipt.result, bankroll: player.bankroll, ...(foreman ? { foreman } : {}), ...(receipt.heeshee ? { bugReturned: true, bugShaken: true } : {}) };
     if (result.guideTrip && receipt.guideLook?.id === result.guideTrip.id) {
       const { species, style } = receipt.guideLook;
-      result.guideTrip = { ...result.guideTrip, species, style: structuredClone(style) };
+      result.guideTrip = { ...structuredClone(result.guideTrip), species, style: structuredClone(style) };
     }
     return { ...gone, result };
   }
@@ -477,7 +477,7 @@ export class Mines {
   start(player, request = {}) {
     if (this.barn?.onExpedition?.(player.id)) throw new GameError('Return from Shaft 13 first.', 409);
     if (this.valley && String(request.shaft) === '13') {
-      this.valley.requireOpen();
+      this.valley.requireAccess(player.id);
       throw new GameError('Choose Shaft 13 in the Foreman’s office.', 409);
     }
     const now = this.now();
@@ -576,8 +576,10 @@ export class Mines {
   clockInGuide(playerId, shift, alone) {
     const guide = alone ? null : this.guideBug(playerId);
     if (this.livingGuide(playerId, guide)) {
-      if (this.tripGuide(playerId, shift, guide.id)) {
+      const duty = this.tripGuide(playerId, shift, guide.id);
+      if (duty) {
         shift.guideId = guide.id;
+        shift.guideHome = duty.home;
         // Keep the exact sprite that walked down, never the guide's health or gym data.
         if ((this.store.players[playerId]?.mining?.guideTrips?.[guide.id] || 0) < GUIDE_TRIPS)
           shift.guideLook = { id: guide.id, species: guide.species, style: structuredClone(guide.style) };
@@ -587,18 +589,24 @@ export class Mines {
     return guide;
   }
   tripGuide(playerId, shift, id) {
-    if (!this.shaft13Open || shift.rulesVersion !== 2 || shift.shaft !== '7' || !Number.isSafeInteger(id) || this.barn?.shaftPaid?.(playerId)) return null;
-    const pen = this.barn?.penOf?.(playerId);
+    if (shift.rulesVersion !== 2 || shift.shaft !== '7' || !Number.isSafeInteger(id) || this.barn?.shaftPaid?.(playerId)) return null;
+    if (!(this.valley?.canEnter(playerId) ?? this.shaft13Open)) return null;
+    // The office assigns a specific pair. A regular Barn partner can still
+    // guide the miner but cannot earn a trip before that choice is made.
+    const duty = this.barn?.doc?.guideDuty?.[playerId];
+    if (duty?.guide !== id || !Number.isSafeInteger(duty.home) || duty.home === id || !this.barn.whereIs(playerId, duty.home)) return null;
+    const pen = this.barn.penOf(playerId);
     if (!pen || idOf(pen) !== id || !this.barn.standing(pen) || levelFor(pen.xp, pen.cap) < 10) return null;
     if (isValleySpecies(pen.species) || rarityOf(pen.species) === LEGENDARY) return null;
-    return pen;
+    return { pen, home: duty.home };
   }
   // The live hint and payday share the same checks, including an interrupted
   // trip where the original partner has since been switched back in.
   nextGuideTrip(playerId, shift) {
     if (shift.settlement || shift.heesheeStolen || shift.guideId == null) return null;
-    const id = shift.guideId, pen = this.tripGuide(playerId, shift, id);
-    if (!pen || pen.guideSwappedOn === shift.id) return null;
+    const id = shift.guideId, duty = this.tripGuide(playerId, shift, id);
+    if (!duty || duty.home !== shift.guideHome || duty.pen.guideSwappedOn === shift.id) return null;
+    const { pen } = duty;
     const trips = this.store.players[playerId]?.mining?.guideTrips?.[id] || 0;
     if (!Number.isInteger(trips) || trips < 0 || trips >= GUIDE_TRIPS) return null;
     return { id, name: givenName(pen.species, pen.name), trips: trips + 1, goal: GUIDE_TRIPS };
@@ -626,7 +634,8 @@ export class Mines {
       // the Bug Gym: a tired guide walks slower; a juiced one balks and may go into a roid rage on a knocked-out wild bug
       const g = pen.gym, gym = g && (g.mineSpeed < 1 || g.balk > 0 || g.rage > 0) ? { mineSpeed: g.mineSpeed, balk: g.balk, rage: g.rage, roid: g.roid, energy: g.energy } : null;
       const hp = Number.isFinite(pen.hp) ? { health: pen.health, hp: pen.hp, maxHp: pen.maxHp } : {}; // what the HUD's heal button shows
-      return { id: pen.id, species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style, ...(gym ? { gym } : {}), ...hp };
+      return { id: pen.id, species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style,
+        ...(pen.remembersShaft ? { remembersShaft: true } : {}), ...(gym ? { gym } : {}), ...hp };
     } catch { return null; }
   }
   /** The partner (the guide) is knocked out right now: at clock-in or since. It helps with nothing until it is healed. */
@@ -1038,10 +1047,6 @@ export class Mines {
         ...(cur.sucked > 0 ? { sucked: cur.sucked / 1000 } : {}),
         ...(r.outcome === 'dud' && cur.collected < full ? { text: 'Mostly mud. The foreman pays for what you brought and questions your judgment.' } : {}) } : null;
       if (result && trainingTripOf(cur)) result.training = { trip: trainingTripOf(cur), of: TRAINING_TRIPS };
-      if (result && cur.twin) { // decided at clock-in, never sent to the browser, met only on the way out
-        const took = Math.floor(result.amount * 100 * TWIN_CUT) / 100;
-        result.amount = Math.round((result.amount - took) * 100) / 100; result.twin = { took };
-      }
       // Paid Shaft 13 vapors steep any fossils already warming in Barn stalls before depositing a newly carried find.
       let steeped = 0;
       if (String(cur.shaft) === '13' && paidAcid) {
@@ -1082,7 +1087,16 @@ export class Mines {
       // Freeze this decision in the settlement. A restart between saving it
       // and paying the miner must not re-check a newly selected partner.
       const trip = paidAcid && result.amount > 0 && this.nextGuideTrip(player.id, cur);
-      if (trip) result.guideTrip = trip;
+      if (trip) {
+        // A separate vial at the ordinary $1 per unit, after bucket bonuses
+        // and deductions. Its value goes on the same idempotent pay cheque.
+        const gift = { acid: 5, amount: 5 };
+        result.guideTrip = { ...trip, gift, ...(cur.twin ? { stoppedTwin: true } : {}) };
+        result.amount = Math.round((result.amount + gift.amount) * 100) / 100;
+      } else if (paidAcid && cur.twin) { // decided at clock-in, met only on the way out
+        const took = Math.floor(result.amount * 100 * TWIN_CUT) / 100;
+        result.amount = Math.round((result.amount - took) * 100) / 100; result.twin = { took };
+      }
       // A shift started before portraits were saved may still have a guide ID.
       // Recover its look only from that same guide, never from a later receipt.
       const look = trip && (cur.guideLook || this.guideBug(player.id));

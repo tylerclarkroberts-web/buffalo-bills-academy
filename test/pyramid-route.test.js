@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makePyramidRoute, stairs, pressDoor } from '../client/src/mines/pyramidRoute.js';
+
+// Walk using only the same frame inputs the touch stick and keyboard emit.
+function walk(move, phase, x, z) {
+  let p = move(phase);
+  for (let i=0; i<180; i++) {
+    const d = Math.hypot(x-p.x,z-p.z);
+    if (d < .02) break;
+    const dx = Math.atan2(x-p.x,p.z-z)-p.yaw;
+    p = move(phase,{ forward:1, run:true, dx },Math.min(.1,d/5.6));
+    if (!p.moving) break;
+  }
+  return p;
+}
+
+function face(move,phase,yaw) {
+  return move(phase,{dx:yaw-move(phase).yaw});
+}
+
+test('the survey road climbs the stairs, blocks the clock and rejoins the press from either side', () => {
+  for (const s of [-1,1]) {
+    const move = makePyramidRoute();
+    const go = (x,z) => walk(move,'explore',x*s,z);
+    const start = move('explore');
+    assert.equal(start.zone,'cavern');
+    assert.equal(start.near,null);
+    const bridge = go(6,21);
+    assert.ok(Math.abs(bridge.x)<3,'bridge rails');
+    go(0,20);
+    const stair = go(0,3.5);
+    assert.equal(stair.zone,'stairs');
+    assert.ok(stair.y > start.y && stair.y < start.y + stairs.rise);
+    assert.ok(Math.abs(go(8,3.5).x)<2.4,'cannot leave the staircase sideways');
+    go(0,3.5);
+    const clock = go(0,pressDoor);
+    assert.equal(clock.zone,'inside');
+    assert.equal(clock.y,start.y+stairs.rise);
+    assert.ok(clock.z > -8.5 && clock.z < -8);
+    assert.equal(clock.near,null);
+    go(0,-6.97);
+    go(3.43,-6.97);
+    go(3.43,-15.4);
+    go(0,-15.4);
+    const door = go(0,pressDoor);
+    assert.ok(door.z > pressDoor);
+    assert.equal(door.zone,'press');
+    assert.equal(door.near,'press');
+    assert.equal(face(move,'explore',Math.PI).near,null);
+  }
+});
+
+test('the player cannot cut across the furnace and can approach every speaker from the rim', () => {
+  for (const s of [-1,1]) {
+    const move = makePyramidRoute();
+    const go = (x,z) => walk(move,'chamber',s*x,z);
+    const look = yaw => face(move,'chamber',s*yaw).near;
+    move('explore',{forward:1},.1);
+    assert.equal(move('chamber').near,null);
+    assert.ok(go(0,-2).z > 7.2);
+    go(0,9.28);
+    for (const [x,z] of [[2.85,8.1],[4.84,5.9],[5.17,3.05],[4.23,1.05],[2.74,.32]]) go(x,z);
+    assert.equal(look(-.28),s>0?'heeshee':'osama');
+    assert.equal(look(Math.PI),null);
+    go(1.9,.09);
+    assert.equal(look(-.97),'jafar');
+    go(.97,-1.6);
+    assert.equal(look(-.72),'follower');
+    assert.equal(move('explore').zone,'cavern');
+  }
+});
+
+test('following the guide reaches an interaction at normal and low frame rates', () => {
+  for (const dt of [1/60,.1]) {
+    const move = makePyramidRoute();
+    for (const phase of ['explore','chamber']) {
+      let p = move(phase);
+      for (let i=0; i<20/dt && !p.near; i++) {
+        const turn = Math.max(-1,Math.min(1,p.bearing*4));
+        p = move(phase,{forward:Number(Math.abs(p.bearing)<1.28),turn},dt);
+      }
+      assert.equal(p.near,phase==='explore'?'press':'heeshee');
+    }
+  }
+});

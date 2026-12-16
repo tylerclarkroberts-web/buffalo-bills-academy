@@ -1,9 +1,10 @@
 import * as T from 'three';
+import { makePyramidWalk } from './pyramidWalk.js';
 import { shiftScout } from './shiftScout.js';
 import { loadMiner, loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
 import { makePressScene } from './pressScene.js';
-import { loadRitualStage, loadPressStage } from './ritualStage.js';
+import { loadRitualStage, loadPressStage, loadLiftCrew } from './ritualStage.js';
 import { makePitScene, pitPhases } from './pitScene.js';
 import { ritualBug, workBoot, gauntlet } from './ritualActors.js';
 import { ritualFire, IMPACT, MOLTEN } from './ritualFire.js';
@@ -112,12 +113,19 @@ function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced, savedMe) {
     yaw: -.26*(1-hang)+.135*hang-.39*turn+drop*2.6,
     pitch: -.16*wind+.28*turn-drop*2.2,
     roll: -.08*hang+.19*jolt-.41*turn-drop*1.27,
-    gazeUp: .1+.234*plead+.13*hang, hang, reach, slip,
+    gazeUp: .1+.234*plead+.69*hang, faceMiner: hang*(1-drop), hang, reach, slip,
     flinch: max(jolt,press*.62), plead, reduced, knock, tears: !held.includes(phase),
     scramble: .21*hang + .76*turn + .79*jolt + drop*.74,
   });
   return jolt;
 }
+
+// Eye positions in the ritual chamber, in the same coordinates as the cast.
+const miners = {
+  osama:[-2.02,1.94,-1.7,.36],
+  jafar:[0,1.89,-.98,-.78], heeshee:[1.93,1.99,-1.4,-.46],
+  follower:[0,2.67,-2.69,0],
+};
 
 function cameraRig(camera) {
   const aim = new T.Vector3();
@@ -130,20 +138,24 @@ function cameraRig(camera) {
     camera.rotateX(-offset);
   }
   function ledge(t,jolt) {
-    shot(.018,-.21,.39,-.26+.034*sin(.71*t),.458,2.05,1.64,.037);
+    shot(.012,-.24,.42,-2.77+.018*sin(.71*t),1.038,1.84,1.54,.061);
     camera.rotateZ(.016*jolt);
   }
-  return (phase, e, t, speaker, hero, jolt) => {
+  return (phase, e, t, speaker, hero, jolt, cue) => {
     const drift = sin(.54*t);
     if (phase === 'open') {
       const rise = smoothstep(e,0,4);
-      shot(0,2.89,-4.73,0,.23-.19*rise,4.79-1.77*rise,4.48-1.61*rise,.067);
+      shot(0,2.90,-4.85,0,.17-.14*rise,5.4-1.96*rise,5.75-2.71*rise,.067);
     } else if (phase === 'arrival') {
       const move = smoothstep(e,0,5);
-      shot(0,2.21-.38*move,-2.41,-.26*(1-move),.29-.26*move,9.85-3.56*move,10.49-4.11*move,.058);
+      shot(0,2.21-.38*move,-2.41,-.26*(1-move),.29-.26*move,9.85-3.56*move,10.49-3.39*move,.058);
+    } else if (cue === 'bound' && (e >= 1.08 || !t)) {
+      shot(0,1.86,-2.41,0,.04,5.3,7.1,.056);
     } else if (phase === 'demand' && speaker) {
-      const side = speaker === 'auditor' ? -1 : 1;
-      shot(side*1.86,1.79,-1.47,-side*.43+.057*drift,.036,2.71-.22*smoothstep(e,0,3),2.51,.115);
+      const [x,y,z,angle] = miners[speaker];
+      const close = smoothstep(e,0,3);
+      if (speaker === 'follower') shot(x,y-.14,z,0,-.04,2.78-.34*close,2.37,.09);
+      else shot(x,y-.14,z,angle+.023*drift,.04,2.1-.18*close,1.63,.09);
     } else if (!hero || phase === 'demand') {
       shot(0,1.8,-1.64,.061*drift,.064,5.63,6.28);
     } else {
@@ -155,27 +167,63 @@ function cameraRig(camera) {
           .235+.108*close,lerp(1.89,eye,close),lerp(1.55,eye*1.2,close),.089);
       } else if (phase === 'throw') {
         const move = smoothstep(e,0,1.29), end = smoothstep(e,1.43,2.39);
-        shot(lerp(x,.018,end),lerp(y,-.21,end),lerp(z,.39,end),lerp(-.91+.22*move,-.26+.034*sin(.71*t),end),
-          lerp(.018+.29*move,.458,end),lerp(3.1,2.05,end),lerp(2.65,1.64,end),lerp(.04,.037,end));
+        shot(lerp(x,.018,end),lerp(y,-.21,end),lerp(z,.39,end),lerp(-.91+.22*move,-2.77+.018*sin(.71*t),end),
+          lerp(.018+.29*move,1.038,end),lerp(3.1,1.84,end),lerp(2.65,1.54,end),lerp(.04,.061,end));
       } else if (phase === 'fall') {
         const tilt = smoothstep(e,0,2.25), draw = smoothstep(e,.72,2.99);
-        shot(x,y,z,-.26+.41*tilt,.46+.83*tilt,1.9+draw*3.6,1.81+draw*2.13,.057);
+        shot(x,y,z,-2.77+.46*tilt,1.038+.41*tilt,1.84+draw*3.6,1.54+draw*2.13,.061);
       } else if (phase === 'rescue') {
         const up = smoothstep(e,.77,2.13);
         shot(lerp(.018,x,up),lerp(-.21,y-.113,up)+.42*sin(up*PI),lerp(.39,z+.107,up),
-          -.26-.06*up,.458-.223*up,1.85+.04*up+.31*sin(up*PI),1.67,.074+.036*up);
+          -2.77+2.45*up,1.038-.8*up,1.85+.04*up+.31*sin(up*PI),1.67,.074+.036*up);
       } else ledge(t,jolt);
     }
   };
 }
 
+// Draw the scout in its own camera pass. It stays perched on the glove
+// when the miner turns, ducks under a lintel or stands right against a wall.
+function gloveView() {
+  const scene = new T.Scene(), cam = new T.PerspectiveCamera(43,1,.05,12);
+  const hand = gauntlet();
+  const lamp = new T.DirectionalLight(0xffd69a,2.1);
+  lamp.position.set(1,3,2);
+  scene.add(lamp,new T.HemisphereLight(0xffeddb,0xd26632,1.41),hand.mesh);
+  let step=0;
+  return {
+    draw(renderer,hero,aspect,route,t,dt,still) {
+      if (hero.group.parent!==scene) scene.add(hero.group);
+      cam.aspect=aspect;
+      cam.updateProjectionMatrix();
+      cam.position.z=max(4.8,3.28/aspect);
+      const half = cam.position.z*Math.tan(43*PI/360);
+      step += route.walked*3.2;
+      const bob=still ? 0 : .019*sin(t*2.2) + (route.moving ? .045*sin(step) : 0);
+      const x=-half*aspect+min(1.12,half*aspect*.51);
+      const y=-half+.31+bob+(aspect<.84 ? .36 : 0);
+      hand.mesh.scale.setScalar(.8);
+      hand.mesh.position.set(x,y,0);
+      hand.mesh.rotation.set(.105,-2.24,-.09);
+      hand.close(.34);
+      hero.group.visible=true;
+      hero.pose(t,dt,{x:x+.04,y:y+hero.height+.13,z:.022,yaw:.64,pitch:-.29,roll:-.07,
+        gazeUp:.11,hang:0,reach:0,slip:0,flinch:0,plead:.19,scramble:0,reduced:still});
+      renderer.autoClear=false;
+      renderer.clearDepth();
+      renderer.render(scene,cam);
+      renderer.autoClear=true;
+    },
+    dispose() { disposeTree(scene); },
+  };
+}
+
 // React owns the ceremony clock and the only animation loop. Leaving during a
 // GLB download or switching specimens releases the now-unused meshes.
-export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onError }={}) {
-  const renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false});
+export function makeRitualScene(canvas,{ still=false, shaft7=false, firstTrip=false, onReady, onError }={}) {
+  const renderer = new T.WebGLRenderer({canvas,antialias:!shaft7,alpha:false});
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
-  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMapping = shaft7 ? T.NoToneMapping : T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   const scene = new T.Scene();
   scene.background = new T.Color(0x160f1e);
@@ -187,45 +235,44 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
   const boot = shaft7 ? null : workBoot();
   if (boot) scene.add(hand.mesh, boot);
   const lights = shaft7 ? null : lighting(scene);
-  const stagePaint = new Set();
   const fire = shaft7 ? null : ritualFire(scene);
-  let stage, models, pit, hall, lastTime=0, hero, currentId;
+  let stage, models, pit, hall, walk, glove, lastTime=0, hero, currentId;
   let stillFrame, hit;
   let done = false;
   const lost = () => { if (!done) onError?.(new Error('The furnace went dark.')); };
   canvas.addEventListener('webglcontextlost',lost);
 
-  // The return walk needs only a miner and the live guide sprite. A missing
-  // pyramid or an unloaded 3D bestiary must never block an ordinary payout.
-  const assets = shaft7 ? loadMiner().then(miner => [null,{miner}]) : Promise.all([loadRitualStage(),loadModels(),loadPressStage()]);
+  // A missed load always leaves the settled receipt available.
+  const assets = shaft7
+    ? Promise.all([loadMiner(), firstTrip && loadLiftCrew()]).then(([miner, crew]) => [null,{miner, crew}])
+    : Promise.all([loadRitualStage(),loadModels(),loadPressStage()]);
   assets.then(([loaded,library,pressStage]) => {
     if (done) {
       if (pressStage) disposeTree(pressStage.root);
+      if (library.crew) disposeTree(library.crew.root);
       return loaded?.dispose();
     }
     if (pressStage) hall = makePressScene(pressStage);
     stage = loaded;
     models = library;
-    if (stage) {
-      scene.add(stage.root);
-      stage.root.traverse(o => { if (o.isMesh) stagePaint.add(o.material); });
-    }
+    if (stage) scene.add(stage.root);
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
-  function draw({phase,press,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
+  function draw({phase,press,cue,input,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
     if (done || !models) return;
     if (phase === 'review') phase = 'choose';
     if (phase === 'confirm') phase = 'ledge';
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = min(1.6,window.devicePixelRatio||1,1680/max(w,h));
+    const dpr = shaft7 ? max(.34,148/min(w,h)) : min(1.6,window.devicePixelRatio||1,1680/max(w,h));
     const passage = pitPhases.includes(phase);
-    const id = bug && (passage ? 'sprite:' : 'model:') + (bug.id ?? bug.species);
-    if (still) {
+    const walking=phase==='explore'||phase==='chamber';
+    const id = bug && (passage ? 'sprite:' : walking || press ? 'travel:' : 'model:') + (bug.id ?? bug.species);
+    if (still && !walking) {
       // Keep the screen and the projected target between stills. The UI's
       // animation loop continues to advance the sound and decision timers.
-      const key = [phase,id,stomps,speaker,press?.row,press?.lane,w,h,dpr].join('/');
+      const key = [phase,id,stomps,speaker,cue,press?.row,press?.lane,w,h,dpr].join('/');
       if (key === stillFrame) return hit;
       stillFrame = key;
     }
@@ -238,11 +285,12 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     camera.updateProjectionMatrix();
 
     const t = still ? 0 : time;
-    const dt = clamp(t-lastTime,0,.1);
-    lastTime = t;
+    const frameDelta=clamp(time-lastTime,0,.1);
+    const dt=still ? 0 : frameDelta;
+    lastTime=time;
     // Fixed shots for reduced motion. All choices and server waits remain.
     const e = still ? ({
-      approach:3, collapse:2.1, reach:1, pull:1.3, safe:2.5,
+      approach:3, block:1.56, check:3.6, trust:1.22, collapse:2.1, reach:1, pull:1.3, safe:2.5,
       snatch:2.3, thief:1, pursuit:3.2, fetch:2.2,
       hall:.86, knock:1.25, stamp:1.15, crossing:.91, unseal:1.84,
       arrival:5, demand:2, remember:2, farewell:2, throw:2.4, stomp:.4,
@@ -250,11 +298,11 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     }[phase] || 0) : elapsed;
     if (currentId !== id) {
       hero?.dispose();
-      hero = !bug ? null : passage ? shiftScout(scene, bug) : ritualBug(scene, bug, models.bugs, press ? .78 : 1);
+      hero = !bug ? null : passage ? shiftScout(scene, bug) : ritualBug(scene, bug, models.bugs, walking || press ? .78 : 1);
       currentId = id;
     }
     if (passage) {
-      pit ??= makePitScene(models.miner,{shaft7});
+      pit ??= makePitScene(models.miner,{shaft7, crew:models.crew});
       if (hand.mesh.parent !== pit.scene) pit.scene.add(hand.mesh);
       if (hero && hero.group.parent !== pit.scene) pit.scene.add(hero.group);
       const interaction = pit.draw(camera, hero, hand, {phase,elapsed:e,time:t,dt,stomps,bug,still});
@@ -272,6 +320,21 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
       pit.dispose();
       pit = null;
     }
+    if (walking) {
+      walk ??= makePyramidWalk(scene);
+      const route=walk.draw(camera,{phase,time:t,dt:frameDelta,still,input});
+      if (phase==='chamber') {
+        hand.mesh.visible=boot.visible=false;
+        stage.tick(t,{phase,reduced:still,elapsed:e,gaze:camera.position});
+        lights.tick(t,0,-10);
+        fire(t,-10,0,camera);
+      }
+      renderer.render(phase==='chamber' ? scene : walk.scene,camera);
+      glove ??= gloveView();
+      glove.draw(renderer,hero,camera.aspect,route,t,dt,still);
+      return {route};
+    }
+    walk?.hide();
     if (press) {
       const stones = hall.draw(camera,hero,press,e,t,dt,still);
       renderer.render(hall.scene,camera);
@@ -283,10 +346,8 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     if (hero) hero.group.visible = !!active;
     hand.mesh.visible = boot.visible = false;
     const jolt = active ? perform(hero,hand,boot,phase,e,t,dt,stomps,still,savedMe) : 0;
-    // Dim the officials during the close-ups so the partner reads first.
-    for (const material of stagePaint) material.color.setScalar(active ? .38 : 1);
-    stage.tick(t,{speaker,phase,reduced:still});
-    direct(phase,e,t,speaker,active ? hero : null,still ? 0 : jolt);
+    stage.tick(t,{speaker,phase,reduced:still,elapsed:e,closeUp:!!active});
+    direct(phase,e,t,speaker,active ? hero : null,still ? 0 : jolt,cue);
     const open = phase === 'open' ? smoothstep(e,.33,2.93) : 0;
     const impact = phase === 'fall' ? e-IMPACT : -10;
     lights.tick(t,open,impact);
@@ -304,8 +365,11 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onE
     if (done) return;
     done = true;
     canvas.removeEventListener('webglcontextlost',lost);
+    walk?.dispose();
+    glove?.dispose();
     stage?.dispose();
     hall?.dispose();
+    if (!pit && models?.crew) disposeTree(models.crew.root);
     pit?.dispose();
     lights?.dispose();
     disposeTree(scene);

@@ -81,8 +81,8 @@ export function makeScoutChase(scene) {
     thief.rightLeg.rotation.x = -.62*pace - .53*leap - .13*fall;
     thief.leftArm.rotation.x = lerp(.23+.47*pace,-1.27,inrush) + .47*retreat - tip + .74*fall;
     thief.leftArm.rotation.z = -.04 - .36*retreat - .21*leap;
-    thief.rightArm.rotation.x = -.68*pace - .63*taunt - 2.25*leap;
-    thief.rightArm.rotation.z = .31 + .36*run + .54*taunt + .46*fall;
+    thief.rightArm.rotation.x = -.68*pace - .53*taunt + tip - 2.25*leap;
+    thief.rightArm.rotation.z = .19 + .23*run + .17*taunt - tip + .46*fall;
     thief.leftHand.localToWorld(grip.set(0,-.062,.055));
   }
 
@@ -109,21 +109,23 @@ export function makeScoutChase(scene) {
     const chirp = fetch ? pulse(e,1.43,1.64) + pulse(e,1.72,1.92) : 0;
     const waiting = taunt && stomps > 0 ? 1 : 0;
     const excited = dash + pulse(home,0,1);
-    const bob = .014 * sin(t*3.1) + excited * .062 * abs(sin(t*13));
-    const start = snatch && e < 1.23;
+    const bob = .014 * sin(t*3.1) + excited * .033 * sin(t*15)**2;
+    const follow = snatch ? smoothstep(e,.89,1.74) : 1;
+    const start = snatch && follow < 1;
     const posture = hero?.standing || .42;
 
     miner.mesh.visible = start;
     const grab = snatch ? smoothstep(e,.71,.82) : 1;
     if (start) {
       const recoil = pulse(e,.78,1.29);
-      miner.mesh.position.set(-.47,0,1.78+.13*recoil);
+      miner.mesh.position.set(-.47-1.85*follow,0,1.78+.13*recoil+1.23*follow);
       miner.mesh.rotation.set(0,PI-.29,.1*recoil);
       miner.pose(t,dt,0,{},still);
       miner.land(.67*recoil,.16,.13);
       miner.mesh.localToWorld(handoff.set(-.41,.84,.22));
     }
-    mazode(rush,retreat,chase,t,taunt ? 1 : 0,still);
+    const boast = snatch ? smoothstep(e,1.79,2.3) : 1-smoothstep(chase,0,.37);
+    mazode(rush,retreat,chase,t,boast,still);
     if (grab < 1) grip.lerp(handoff,1-grab);
     // Gravity carries the dropped tool clear of both runners. A short bounce
     // on the boards comes before the scout gets a claw around the grip.
@@ -138,9 +140,12 @@ export function makeScoutChase(scene) {
     const y = posture + bob + .29*spring - .106*crouch + .109*chirp + .035*waiting;
     const z = 1.84 - 1.06*retreat - 2.89*run + .36*turn + 2.22*home;
     const reach = smoothstep(chase,2.43,2.78)*(1-take);
-    const tilt = .19*sin(t*3.53)*Number(taunt);
+    const tilt = .19*sin(t*3.53)*boast;
     const tool = -.32 + .52*grab + .20*retreat + tilt - .22*run;
-    if (carry > 0) grip.lerp(aim.set(x+.465,y-.053,z+.166),carry);
+    if (carry > 0) {
+      grip.lerp(aim.set(x+.465,y-.053,z+.166),carry);
+      grip.x += .23*sin(PI*carry); // swing around the shell before lifting the head of the tool
+    }
     anchor.copy(grip);
     anchor.y += .038;
     anchor.z -= .072;
@@ -168,8 +173,7 @@ export function makeScoutChase(scene) {
       });
     }
 
-    // Cut from over the miner's shoulder to deck height as the scout takes
-    // off, then race back down the catwalk with the recovered pick.
+    // The return shot must keep both the blade and the claw in frame.
     const portrait = camera.aspect < .8;
     camera.fov = portrait ? 57 : 43;
     camera.updateProjectionMatrix();
@@ -179,12 +183,17 @@ export function makeScoutChase(scene) {
       camera.position.set(sin(yaw)*cos(tilt),sin(tilt),cos(yaw)*cos(tilt)).multiplyScalar(d).add(aim);
       camera.lookAt(aim);
     }
-    if (start) shot(.067,.75,1.14,.345,.115,3.17,2.68);
-    else if (fetch) shot(.055,posture-.132+.28*(1-home),z,.075,.119,2.38-.49*home,2.49);
-    else {
-      const floor = smoothstep(chase,hitAt,2.52);
-      shot(.18-.18*run,.324-.105*floor,.65-.75*retreat-1.91*run,
-        .05-.19*run,.035+.155*run+.21*floor,3.13+.14*dash-1.05*floor,2.81+.18*dash-.36*floor);
+    // The miner staggers out as we follow the pick. Ease up from deck
+    // height during the recovery so the return starts on the same frame.
+    if (start) {
+      shot(lerp(.067,.18,follow),lerp(.75,.324,follow),lerp(1.14,.65-.75*retreat,follow),
+        lerp(.345,.05,follow),lerp(.115,.035,follow),lerp(3.17,3.13,follow),lerp(2.68,2.81,follow));
+    } else {
+      const floor = smoothstep(chase,hitAt,2.52), rise = smoothstep(chase,2.69,3.2);
+      shot(lerp(.18-.18*run,.055,rise),lerp(.324-.105*floor,posture-.132+.28*(1-home),rise),
+        lerp(.65-.75*retreat-1.91*run,z,rise),lerp(.05-.19*run,.075,rise),
+        lerp(.035+.155*run+.21*floor,.119,rise),lerp(3.13+.14*dash-1.05*floor,2.38-.49*home,rise),
+        lerp(2.81+.18*dash-.36*floor,2.49,rise));
       camera.rotateZ(.044*pulse(chase,hitAt,2.16));
     }
     thief.head.getWorldPosition(crown);

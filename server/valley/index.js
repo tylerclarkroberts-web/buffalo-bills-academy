@@ -5,7 +5,8 @@ import { WebSocketServer } from 'ws';
 import { idOf } from '../barn.js';
 import { GUIDE_TRIPS } from './offering.js';
 import { changeGuide } from './guideSwap.js';
-import { givenName, STAGE_CAPS } from '../engine/creatures.js';
+import { Gate } from './access.js';
+import { givenName, levelFor, STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
 import { acidCart, medic, species } from './catalog.js';
@@ -82,8 +83,8 @@ function validSave(doc) {
 export class Expedition {
   constructor(service, env) {
     this.service = service;
-    // The pyramid replaces the playtest invitation. An explicit closure still takes precedence.
-    this.open = [undefined, 'public', '1', 'playtest'].includes(env.SHAFT_13_OPEN);
+    this.gate = new Gate(env, service.now);
+    this.open = this.gate.enabled;
     this.tickets = new Map();
     this.clients = new Map();
     this.server = new WebSocketServer({
@@ -133,7 +134,6 @@ export class Expedition {
       }
     );
     if (!this.open) return;
-    doc.opened ??= now();
     // The Shop has already reconciled outstanding jar receipts. Clear the
     // playtest before the normal resume path can bank a discarded pack.
     // Save the marker with the reset, never against an unreadable or sealed file.
@@ -142,7 +142,13 @@ export class Expedition {
       Object.assign(doc, { profiles: {}, runs: {}, pairs: {}, rescues: {}, pyramid: 1 });
       delete doc.admissions;
     }
-    this.migrateOnLaunch();
+    // Private testers also start at the pyramid. Gear refunds, legacy bucket
+    // settlements and fossil migration wait for the explicit public launch.
+    if (this.gate.public) {
+      doc.opened ??= now();
+      delete doc.admissions;
+      this.migrateOnLaunch();
+    }
     // A crash after the wallet commit may leave a paid cart in the checkpoint,
     // even if its owner quit camp. Reconcile the receipt without minting money.
     for (const [id, h] of Object.entries(doc.profiles)) {
@@ -187,10 +193,25 @@ export class Expedition {
     }
     if (changed) barn.save();
   }
-  requireOpen() {
+  canEnter(id) {
+    return this.open && (this.gate.public || this.world.doc.admissions?.[id] === this.gate.stamp(id));
+  }
+  requireAccess(id) {
+    if (!this.canEnter(id)) throw new GameError('Shaft 13 is closed for safety.', 403);
+  }
+  unlock(req) {
     if (!this.open) throw new GameError('Shaft 13 is closed for safety.', 403);
+    if (!req.sessionId) throw new GameError('Sign in first.', 401);
+    const id = req.player.id;
+    if (this.canEnter(id)) return;
+    this.gate.verify(id, req.body?.codeword);
+    const doc = this.world.doc;
+    const admissions = { ...doc.admissions, [id]: this.gate.stamp(id) };
+    this.service.store.saveDoc('valley', { ...doc, admissions });
+    doc.admissions = admissions;
   }
   forget(id) {
+    this.gate.guesses.clear(id);
     for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
     this.clients.get(id)?.terminate();
     this.clients.delete(id);
@@ -217,7 +238,7 @@ export class Expedition {
     return '';
   }
   reason(player) {
-    return this.travelBlock(player) || (this.service.barn.shaftPaid(player.id) ? '' : 'The pyramid requires an offering.');
+    return this.travelBlock(player) || (this.service.barn.shaftPaid(player.id) ? '' : 'Speak to the Foreman at Shaft 13 first.');
   }
   // The original partner may be outside the level or species range of
   // the offering. Look it up independently so the miner can switch back.
@@ -231,8 +252,8 @@ export class Expedition {
       trips: player.mining?.guideTrips?.[duty.guide] || 0, goal: GUIDE_TRIPS };
   }
   switchGuide(player, body) {
+    this.requireAccess(player.id);
     const { barn } = this.service, duty = this.guideDuty(player);
-    if (!duty) this.requireOpen();
     const reason = this.travelBlock(player);
     if (reason) throw new GameError(reason, 409);
     if (duty) {
@@ -243,14 +264,29 @@ export class Expedition {
       const quote = barn.shaftOffering(player.id);
       const pick = quote.bugs.find(b => b.id === body?.bug);
       if (quote.reason || !pick || pick.blocked || quote.token !== body?.token || pick.where !== body?.where) {
-        throw new GameError(quote.reason || 'Your Barn changed. Check the scout list again.', 409);
+        throw new GameError('Your Barn changed. Check the scout list again.', 409);
       }
     }
     changeGuide(barn, player.id, body);
     return { ok: true };
   }
+  // The office only needs potential guides. Keep the rest of the roster,
+  // the price and the final selection rules inside the pyramid.
+  scouts(player) {
+    const quote = this.offering(player);
+    if (quote.paid) return { paid: true, bugs: [] };
+    const { partner, guideGoal, token } = quote;
+    const reason = quote.reason && (/Rare|spare|pyramid|offering/i.test(quote.reason)
+      ? 'Your partner needs backup. Raise another available Barn bug to level 10 or higher.'
+      : quote.reason);
+    const bugs = reason ? [] : quote.bugs.filter(b => !b.blocked)
+      .sort((a,b) => b.trips - a.trips || Number(b.required) - Number(a.required) || b.level - a.level)
+      .map(({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched }) =>
+        ({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched }));
+    return { partner, guideGoal, token, reason, bugs };
+  }
   offering(player) {
-    this.requireOpen();
+    this.requireAccess(player.id);
     const quote = this.service.barn.shaftOffering(player.id);
     if (!quote.paid) {
       const partner = this.service.barn.doc.pens[player.id], duty = this.guideDuty(player);
@@ -260,7 +296,7 @@ export class Expedition {
     return quote;
   }
   offer(player, body) {
-    this.requireOpen();
+    this.requireAccess(player.id);
     const barn = this.service.barn;
     if (!barn.shaftPaid(player.id)) {
       const duty = this.guideDuty(player);
@@ -277,21 +313,29 @@ export class Expedition {
     const id = player.id,
       d = this.world.doc,
       visited = !!d.profiles[id];
-    const duty = this.guideDuty(player);
-    if (!this.open)
+    if (!this.canEnter(id))
       return {
         open: false,
-        ...(duty ? { duty } : {}),
+        locked: this.open,
         resume: !!d.runs[id],
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
       };
-    const paid = this.service.barn.shaftPaid(id);
+    const duty = this.guideDuty(player);
+    const { barn } = this.service;
+    const paid = barn.shaftPaid(id);
     const reason = this.travelBlock(player);
+    // Even a temporarily unavailable bug counts toward the Foreman's warning.
+    // Farm bugs' hunger clocks are frozen, even during a long absence.
+    const strong = pen => pen.stage === 'creature' && levelFor(pen.xp, pen.cap) >= 10;
+    const now = barn.now();
+    const needsLevelTen = !paid && !barn.bugs(id).some(p => strong(p) && now < barn.deathAt(p)) &&
+      !barn.farmBugs(id).some(strong);
     return {
       open: true,
       ...(duty ? { duty } : {}),
       paid,
+      needsLevelTen,
       locker: this.locker(player),
       visited,
       countyJar: !d.profiles[id]?.countyCatch,
@@ -303,7 +347,7 @@ export class Expedition {
     };
   }
   saveOutfit(player, choices) {
-    this.requireOpen();
+    this.requireAccess(player.id);
     if (!validOutfit(choices)) throw new GameError('Check your locker choices and try again.');
     if (choices.photo && player.avatar?.kind !== 'photo')
       throw new GameError('Your profile photo is missing. Choose a generated face.', 409);
@@ -318,7 +362,7 @@ export class Expedition {
     return locker;
   }
   ack(id, receipt) {
-    this.requireOpen();
+    this.requireAccess(id);
     const d = this.world.doc;
     if (d.rescues[id]?.id === receipt) {
       delete d.rescues[id];
@@ -329,13 +373,14 @@ export class Expedition {
     // The shaft can close mid-trip. Let them reclaim their own
     // partner without granting entry or banking the pack.
     const p = this.world.players[id];
-    if (!p) return this.requireOpen();
+    if (!p) return this.requireAccess(id);
     this.world.leave(p);
     this.save();
     this.clients.get(id)?.close(4001, 'Evacuated');
   }
   ticket(req) {
-    this.requireOpen();
+    this.requireAccess(req.player.id);
+    if (!this.gate.public && !req.sessionId) throw new GameError('Sign in first.', 401);
     const reason = this.reason(req.player);
     if (reason) throw new GameError(reason, 409);
     const t = this.service.now();
@@ -354,7 +399,8 @@ export class Expedition {
     });
   }
   valid(a) {
-    return this.open && this.service.barn.shaftPaid(a.id) && (!a.sid || this.service.sessions.lookup(a.sid)?.playerId === a.id);
+    return this.canEnter(a.id) && this.service.barn.shaftPaid(a.id) &&
+      (a.sid ? this.service.sessions.lookup(a.sid)?.playerId === a.id : this.gate.public);
   }
   join(ws) {
     ws.on('error', () => ws.terminate());

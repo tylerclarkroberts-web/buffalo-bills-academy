@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { visibleInstances, supportGeometry, wallFaces } from './tunnel.js';
 import { buildVisitor } from './visitorMesh.js';
+import { GuideDefense } from './guideDefense.js';
 import { rng, distFrom, pathSteps, geigerFacing, RUBBLE } from '../../../server/engine/maze.js';
 import { lineOfSight } from './stalker.js';
 import { buildFaun, trotFaun } from './faunMesh.js';
@@ -70,6 +71,7 @@ function rockTexture(r, look, acid = plainAcid) {
     }
   });
 }
+export function shaft7RockTexture(random) { return rockTexture(random, LOOKS[0]); }
 function floorTexture(r, look) {
   const [tr, tg, tb] = look.rock;
   return canvasTex(64, 64, (g, w, h) => {
@@ -139,7 +141,7 @@ function disposeMeshes(root, textures = true) {
 }
 
 export class MineScene {
-  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, tamperer, localStart, reduceMotion = false, lowFlash = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
+  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, tamperer, bonding = false, localStart, reduceMotion = false, lowFlash = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
     this.flicker = flicker; this.lampPower = lampPower; this.lowFlash = lowFlash;
     this.maze = maze; this.onNear = onNear; this.onStep = onStep;
     this.stalker = stalker || null; this.bugGuide = bugGuide || null; this.faun = faun || null; this.heeshee = heeshee || null; this.tamperer = tamperer || null; this.tamperLook = 0; this.tamperRoll = 0; this.decoy = null; this.shake = 0; this.heesheeNear = 0; this.localStart = localStart ?? Date.now(); this.reduce = reduceMotion; this.onDread = onDread; this.onEvent = onEvent;
@@ -262,6 +264,7 @@ export class MineScene {
     if (this.heeshee) { this.heesheeMesh = buildHeeshee(); this.scene.add(this.heesheeMesh.group); }
     if (this.tamperer) { this.tampererMesh = buildTamperer(this.tamperer.who); this.scene.add(this.tampererMesh.group); }
     if (this.bugGuide?.armed) this.addBugGuide(this.bugGuide.bug);
+    if (bonding && this.bugMesh) this.defense = new GuideDefense(this);
     this.pos = new THREE.Vector2(maze.start.x * TILE, maze.start.y * TILE);
     this.yaw = -maze.facing - Math.PI / 2; this.pitch = 0;
     this.input = { f: 0, s: 0, t: 0, run: false };
@@ -425,7 +428,14 @@ export class MineScene {
   updateVisitor(now, dt) {
     const st = this.stalker, v = this.visitor;
     st.update(dt, { t: now / 1000, x: this.pos.x, z: this.pos.y, yaw: this.yaw, elapsedMs: Date.now() - this.localStart, pushing: this.pushing });
-    while (st.events.length) { const e = st.events.shift(); if (e === 'vanish') this.fade = 1; this.onEvent?.(e); }
+    const defended = st.present && this.defense?.ready && Math.hypot(st.x - this.pos.x, st.z - this.pos.y) <= 3.25 &&
+      lineOfSight(this.maze.grid, this.pos.x, this.pos.y, st.x, st.z) && this.defense.intercept('visitor', st, v);
+    if (defended) st.acidFound();
+    while (st.events.length) {
+      const e = st.events.shift();
+      if (e === 'vanish' && !defended) this.fade = 1;
+      this.onEvent?.(e, defended ? 'guide' : undefined);
+    }
     const g = v.group;
     if (st.present) {
       g.visible = true; g.position.set(st.x, 0, st.z); g.rotation.y = st.facing;
@@ -472,6 +482,9 @@ export class MineScene {
 
   updateHeeshee(now, dt) {
     const h = this.heeshee, m = this.heesheeMesh; if (!h || !m) return;
+    // Intercept the wind-up before stepLunge can clutch the partner or
+    // emit a steal. A chase already in progress belongs to the server.
+    if (h.state === 'lunging' && !h.chase && this.defense?.intercept('heeshee', h, m)) h.state = 'off';
     const los = !h.present || lineOfSight(this.maze.grid, this.pos.x, this.pos.y, h.x, h.z);
     h.update(dt, { t: now / 1000, x: this.pos.x, z: this.pos.y, yaw: this.yaw, elapsedMs: Date.now() - this.localStart, los });
     while (h.events.length) {
@@ -940,6 +953,10 @@ export class MineScene {
     tp.update(dt, { x: this.pos.x, z: this.pos.y, yaw: this.yaw, elapsedMs: Date.now() - this.localStart, moved, busy });
     while (tp.events.length) {
       const ev = tp.events.shift();
+      if (ev === 'rush' && this.defense?.intercept('tamperer', tp, m)) {
+        tp.state = 'gone';
+        continue;
+      }
       if (ev === 'grab' || ev === 'shove') {
         if (!this.reduce) { this.shake = Math.max(this.shake, ev === 'grab' ? 1.6 : 1.2); this.tamperRoll = (Math.random() < 0.5 ? -1 : 1) * (0.1 + Math.random() * 0.12); }
         const dx = this.pos.x - tp.x, dz = this.pos.y - tp.z, L = Math.hypot(dx, dz) || 1, k = ev === 'grab' ? 0.3 : 0.2;
@@ -1087,6 +1104,7 @@ export class MineScene {
     // A wrecked geiger (the tamperers) reads a decoy deep in the mine instead of the pool; reach and mining stay real.
     if (this.decoy) this.onNear?.(this.distanceToPool(), this.pathToDecoy(), this.facingToDecoy());
     else this.onNear?.(this.distanceToPool(), this.pathToPool(), this.facingToPool());
+    this.defense?.step(now, dt);
     // Under a bug battle or the map only the dimmed edges show: keep them alive at about 10 frames a second, not 144.
     const draw = !this.covered || now - (this.drawnAt || 0) >= 100;
     if (draw) { this.drawnAt = now; this.renderer.render(this.scene, this.camera); }
@@ -1109,6 +1127,18 @@ export class MineScene {
     h.target = 1; h.crew.start();
     for (const d of this.deposits?.values() || []) { d.liquid.material.fog = false; d.liquid.material.needsUpdate = true; }
   }
+  defendJump() {
+    if (!this.defense?.ready || !this.horror) return false;
+    // The mining scare normally fills the screen. Give it a body here so
+    // the guide can run it off without covering the controls.
+    const meshes = this.horror.meshes;
+    if (!meshes.has('jump')) {
+      const ghost = buildCrewMember();
+      meshes.set('jump', ghost);
+      this.scene.add(ghost.group);
+    }
+    return this.defense.intercept('crew', null, meshes.get('jump'));
+  }
   updateHorror(now, dt) {
     const h = this.horror; if (!h.target) return;
     h.dark = Math.min(1, h.dark + dt / 1.4);
@@ -1123,6 +1153,7 @@ export class MineScene {
     for (const m of h.crew.members) {
       let mesh = h.meshes.get(m.id);
       if (!mesh) { mesh = buildCrewMember(); h.meshes.set(m.id, mesh); this.scene.add(mesh.group); }
+      if (m.state === 'in' && m.los && m.dist <= 3.25 && this.defense?.intercept('crew', m, mesh)) m.state = 'vanish';
       const g = mesh.group, there = m.state !== 'gone' && m.dist < fog.far + 2.5;
       g.visible = there;
       if (!there) continue;

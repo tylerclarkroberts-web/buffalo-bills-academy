@@ -15,7 +15,7 @@ const mobile = TOUCH === '1';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'early-shift-walk-'));
 const { app, service, shutdown, valley } = createApp({
   dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {},
-  env: { EVENT_THEME: 'off' },
+  env: { SHAFT_13_OPEN: 'public', EVENT_THEME: 'off' },
 });
 const server = app.listen(0, '127.0.0.1');
 valley.attach(server);

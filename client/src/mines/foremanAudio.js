@@ -1,3 +1,5 @@
+import { shaftSound } from './shaftSound.js';
+import { foremanAccount, foremanWarning, homecoming, lastWarning } from './returnLine.js';
 // v45: the Foreman's sound. A happy, annoying 8-bit loop (square lead + triangle bass + noise hat, scheduled ahead on
 // the Web Audio clock) and synthesized grunts (a sawtooth "hrm" with a falling pitch through a vowel-ish bandpass)
 // in place of a voice. No speech, no samples. Nothing is created until the mines ♪ toggle is on; turning it off
@@ -48,4 +50,42 @@ export class ForemanAudio {
     return dur * 1000;
   }
   dispose() { this.music(false); try { this.ctx?.close(); } catch {} this.ctx = null; }
+}
+
+// Keep the captions authoritative. Lines that include a player's choice of
+// name are deliberately caption-only. No player data goes to a voice service.
+const lines = new Map();
+for (const [prefix, pages] of Object.entries({
+  office:foremanAccount, rookie:foremanWarning, warning:lastWarning('@'), proud:homecoming('@',false), afraid:homecoming('@',true),
+})) {
+  pages.forEach(({ text },i) => { if (!text.includes('@')) lines.set(text,prefix+i); });
+}
+
+export function foremanStoryAudio(shared, levels) {
+  const ctx = shared || new (window.AudioContext || window.webkitAudioContext)();
+  ctx.resume().catch(() => {});
+  const master = ctx.createGain();
+  master.connect(ctx.destination);
+  const channel = level => {
+    const node = ctx.createGain();
+    node.gain.value = level / 100;
+    node.connect(master);
+    return node;
+  };
+  const track = shaftSound(ctx, channel(levels.music), channel(levels.effects));
+  function visibility() { master.gain.setTargetAtTime(document.hidden ? 0 : 1,ctx.currentTime,.04); }
+  document.addEventListener('visibilitychange',visibility);
+  visibility();
+  return {
+    speak(mood,text) {
+      track.music(mood === 'proud' ? 'exhale' : ['disappointed','afraid'].includes(mood) ? 'falling' : 'fifth');
+      track.speech(lines.get(text));
+    },
+    dispose() {
+      document.removeEventListener('visibilitychange',visibility);
+      track.dispose();
+      master.disconnect();
+      if (!shared) ctx.close().catch(() => {});
+    },
+  };
 }

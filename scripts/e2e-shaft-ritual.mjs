@@ -1,3 +1,4 @@
+import { talk, home, hiddenUntilChamber } from './shaft-foreman.mjs';
 // Run after npm run build. Set PLAYWRIGHT_DIR if playwright-core lives elsewhere.
 // OUT optionally saves stills of the two paths through the pyramid.
 import assert from 'node:assert/strict';
@@ -24,7 +25,7 @@ async function check(width, height) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-ritual-'));
   const { app, service, shutdown } = createApp({
     dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {},
-    env: { EVENT_THEME: 'off' },
+    env: { SHAFT_13_OPEN: 'public', EVENT_THEME: 'off' },
   });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -53,12 +54,13 @@ async function check(width, height) {
     assert.deepEqual([quote.eligible, quote.count, quote.rareCount], [5, 2, 1]);
     assert.deepEqual(quote.bugs.filter((b) => b.required).map((b) => b.id), [highest]);
 
-    const errors = [], posts = [];
+    const errors = [], posts = [], prices = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (msg) => {
       if (msg.type() === 'error' && /THREE\.WebGL|Shader Error|INVALID_OPERATION/.test(msg.text())) errors.push(msg.text());
     });
     page.on('request', (r) => {
+      if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/valley/offering') prices.push(r);
       if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/valley/offering') posts.push(r);
     });
     const button = (name) => page.locator('[data-test=' + name + ']');
@@ -71,6 +73,7 @@ async function check(width, height) {
       assert.deepEqual(owned(), before);
     };
     async function reachFinal(rescue) {
+      const beforePrice = prices.length;
       await press('mine-pyramid');
       await phase('approach');
       const script = page.locator('.rite-script');
@@ -83,7 +86,9 @@ async function check(width, height) {
       const scout = rescue ? 'Pip' : 'Thimble';
       assert.equal(await script.locator('strong').innerText(), scout);
       if (rescue) await shot('approach');
+      assert.doesNotMatch(await script.textContent(), hiddenUntilChamber);
       await press('ritual-cross');
+      await talk(page,{touch, warning:true});
       assert.equal(await button('guide-walk').count(), 0);
       await crossPassage(page, {
         touch, keyboard: rescue && !touch, mistake: rescue && width === 390,
@@ -92,17 +97,27 @@ async function check(width, height) {
       if (rescue && OUT) await shot('arrival');
       await press('ritual-next');
       await phase('demand');
-      if (rescue && OUT) await shot('auditor');
-      for (let line = 0; line < 6; line++) {
-        if (line === 1) assert.match(await script.textContent(), /shirt pocket/);
-        if (line === 2) assert.match(await script.textContent(), /First Acid/);
-        if (line === 3) assert.ok((await script.textContent()).includes(scout));
-        if (rescue && line === 3 && OUT) {
-          if (!touch) await page.waitForTimeout(1500);
-          await shot('remember');
+      const speakers = ['Osama Kash','Heeshee Mazode','Jafar','Heeshee Mazode','The Follower','The Follower','Jafar','The Follower','The Follower','The Follower','Osama Kash'];
+      for (const [line,who] of speakers.entries()) {
+        assert.equal(await button('ritual-speaker').textContent(), who);
+        const text = await script.textContent();
+        if (line < 9) {
+          assert.doesNotMatch(text, hiddenUntilChamber);
+          assert.equal(prices.length, beforePrice);
         }
-        if (line === 4) assert.match(await script.textContent(), /2 bugs/);
+        if (line === 6) assert.match(text, /shirt pocket/);
+        if (line === 7) assert.ok(text.includes(scout));
+        if (line === 9) {
+          assert.match(text, /sacrifice .*2 bugs/);
+          assert.ok(text.includes(scout));
+          assert.equal(prices.length, beforePrice + 1);
+        }
+        if (rescue && OUT && [0,1,2,3,4,7,9].includes(line)) {
+          if (!touch) await page.waitForTimeout(line === 7 ? 1500 : 560);
+          await shot('line-'+line);
+        }
         await press('ritual-next');
+        if (line === 8) await page.locator('.rite-script').getByText(/sacrifice .*in the fire/).waitFor();
       }
       await phase('choose');
       if (rescue) await shot('choose');
@@ -152,10 +167,12 @@ async function check(width, height) {
 
     await page.goto('/mines');
     await press('mine-shaft-13-tab');
+    await talk(page, { touch });
     await reachFinal(true);
     await shot('confirm');
     await press('ritual-leave');
     await exited();
+    await home(page, { touch, scout: 'Pip', shot });
     unchanged();
     await reachFinal(false);
     if (touch) {
@@ -171,6 +188,7 @@ async function check(width, height) {
     await phase('fall');
     if (OUT && !touch) { await page.waitForTimeout(1780); await shot('fall'); }
     await phase('open');
+    if (!touch) await page.waitForTimeout(4020);
     await shot('open');
     assert.match(await page.locator('.rite-script').textContent(), /cable pulls twice/);
     assert.equal(posts.length, 1);
@@ -178,8 +196,11 @@ async function check(width, height) {
     const paid = barn.shaftOffering(id);
     assert.equal(paid.paid, true);
     assert.deepEqual(new Set(paid.receipt.bugs.map((b) => b.id)), new Set([firstRare, highest]));
-    await press('ritual-leave');
+    if (touch) await press('ritual-leave');
+    else await page.getByRole('button', { name: 'Return to Shaft 13' }).click();
     await exited();
+    await home(page, { touch, opened: true, scout: 'Thimble', shot });
+    await button('mine-shaft-13').waitFor();
     await page.reload();
     await press('mine-shaft-13-tab');
     await press('mine-shaft-13');

@@ -26,16 +26,81 @@ export function rememberRescue(miner, id) {
 export function scoutsFor(quote) {
   if (!quote || quote.paid || quote.reason) return [];
   const bugs = quote.bugs.filter(b => !b.blocked);
-  return bugs.sort((a, b) => (b.trips || 0) - (a.trips || 0) || Number(b.required) - Number(a.required));
+  return bugs.sort((a, b) => (b.trips || 0) - (a.trips || 0) || Number(!!b.required) - Number(!!a.required));
 }
+
+// What's told at the office and what stays behind the door are separate.
+// Remember hearing the story on this browser only. No access rights live here.
+export const foremanWarning = [
+  { mood: 'warning', text: 'Shaft Thirteen’s dangerous, kid. If the floor goes, I can’t get down there to pull you out.' },
+  { mood: 'quiet', text: 'You’ll need a powerful bug you can count on. Raise one to level ten, then come back and see me.' },
+];
+
+export const foremanAccount = [
+  { mood: 'stern', text: 'Thirteen? Shut the door a minute. The boys still think it was a wiring problem.' },
+  { mood: 'quiet', text: 'July of ’94. We found a vein of First Acid under the pyramid. One can of that stuff was worth more than a month of my pay.' },
+  { mood: 'quiet', text: 'That vein kept thousands of bug eggs warm. I told the crew to pump it dry. By morning, every egg in the nursery was cold.' },
+  { mood: 'warning', text: 'Then the Follower stepped out of the rock. He looked right at me and said, “What you’ve done here is an abomination.”' },
+  { mood: 'stern', text: 'He cursed my three miners to roam these tunnels forever. Osama Kash, Jafar and Heeshee Mazode. Only two still look like men.' },
+  { mood: 'quiet', text: 'I gave the order. The Follower told me I could reopen Thirteen if I proved I could be trusted with that power. I refused.' },
+  { mood: 'sad', text: 'My bug rode home in this pocket. Lived another eleven years. I still cup my hand over it when I bend down.' },
+  { mood: 'sad', text: 'I laid the last brick myself. Thirty-two years, and every now and then I hear those boys on the other side.' },
+  { mood: 'warning', text: 'The riches down there could buy this whole county. The power’s what scares me. You’ll need a strong bug that’ll come back for you.' },
+  { mood: 'quiet', text: 'Pick a level ten or stronger guide. Finish three paid shifts together in Shaft Seven. Do you think the risk is worth it?' },
+];
+
+export function lastWarning(name, partner) {
+  return [
+    { mood: 'quiet', text: 'Three shifts. I heard about the pit. ' + name + ' had a clear run to the lift and came back for you.' },
+    { mood: 'sad', text: 'Mine used to come back for me, too. Even when I told him to run.' },
+    { mood: 'warning', text: (partner ? 'I’ll put ' + partner + ' back on the roster. ' : '') + name + ' goes in with you. Once you see what’s behind those bricks, you can’t unsee it. You sure?' },
+  ];
+}
+
+export function homecoming(name, opened) {
+  if (opened) return [
+    { mood: 'quiet', text: 'I heard the lift. Where’s ' + name + '?' },
+    { mood: 'disappointed', text: 'I put a saucer of water down here. Figured after that heat, first thing ' + name + ' would want was a drink.' },
+    { mood: 'disappointed', text: 'That bug pulled you out of the pit. I really thought you’d bring it home.' },
+    { mood: 'afraid', text: 'Leave the door open, would you? Please.' },
+    { mood: 'afraid', text: 'The lift’s yours. From now on, wait till I’ve gone home to use it.' },
+  ];
+  return [
+    { mood: 'quiet', text: 'Hold still a second. Is that…' },
+    { mood: 'proud', text: 'Well, hello there, ' + name + '. There’s a saucer of water for you under my desk.' },
+    { mood: 'proud', text: 'For thirty-two years I’ve wondered if anyone else would make the same choice I did.' },
+    { mood: 'proud', text: 'You brought each other home. I’m proud of you, kid. Both of you.' },
+    { mood: 'proud', text: 'Come on. I’m taking you two to breakfast.' },
+  ];
+}
+
+const storyKey = id => 'acidMine.thirteen.1994.' + id;
+const heard = new Set();
+export function heardAccount(id) {
+  if (heard.has(id)) return true;
+  try { return window.localStorage.getItem(storyKey(id)) === '1'; } catch { return false; }
+}
+export function rememberAccount(id) {
+  heard.add(id);
+  try { window.localStorage.setItem(storyKey(id), '1'); } catch { /* Keep it this visit. */ }
+}
+
+export const voices = {
+  osama: 'Osama Kash', jafar: 'Jafar', heeshee: 'Heeshee Mazode', follower: 'The Follower',
+};
 
 export function testimony(scout, count) {
   return [
-    ['auditor', 'July ’94. One county inspector. Two cards punched IN. The second punch used up the ride home.'],
-    ['witness', 'The Foreman could’ve fixed it. He put his bug back in his shirt pocket and ordered the bricks.'],
-    ['auditor', 'Past the seal lies the Valley. Forty kinds of Relic. A camp of your own. Thirteen hundred dollars for a canister of First Acid.'],
-    ['witness', 'When the floor gave way in Seven, ' + scout + ' could’ve run. Instead, you felt a tug on the line.'],
-    ['auditor', 'The fire binds that instinct to the cable. Payroll wants ' + (count === 1 ? 'one bug' : count + ' bugs') + '. You’ll never get ' + (count === 1 ? 'it' : 'them') + ' back.'],
-    ['witness', 'Every time that lift pulls you home, you’ll know who’s pulling.'],
+    ['osama', 'We were the last crew down here in July of ’94. We’ve been trying to get out ever since.'],
+    ['heeshee', 'I know that little one. Took the pick right out of my hands.'],
+    ['jafar', 'He makes us chase you. Watch what happens when he pulls those strings.', 'bound'],
+    ['heeshee', 'I tried to stop. I can’t.'],
+    ['follower', 'They drained the nursery for a few tanks of acid. Your Foreman gave the order.'],
+    ['follower', 'The source of First Acid lies behind this seal. I need to know what you’re willing to give up to reach it. I asked your Foreman the same question.'],
+    ['jafar', 'I watched him button his shirt pocket over that little bug. Then he walked away.'],
+    ['follower', 'When the floor gave way, ' + scout + ' turned back for you. You felt two taps against your helmet.', 'remember'],
+    ['follower', 'Your Foreman was willing to spend a thousand lives for acid. I asked for one he loved.', 'question'],
+    ['follower', 'To break the seal, sacrifice ' + scout + ' in the fire.' + (count > 1 ? ' The rite takes ' + count + ' bugs in all, including ' + scout + '.' : '') + ' The dead do not return.', 'reveal'],
+    ['osama', 'You can say no. I saw him do it.'],
   ];
 }

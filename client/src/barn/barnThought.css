@@ -1,0 +1,53 @@
+.barn-thought {
+  position: absolute; z-index: 2; left: 6%; width: min(32%, 215px);
+  display: flex; align-items: end; flex-direction: column; gap: 9px;
+  pointer-events: none; user-select: none; text-align: center;
+  filter: drop-shadow(0 3px 3px #270d0780);
+}
+.barn-thought-text {
+  display: block; position: relative; align-self: stretch;
+  padding: 10px 13px; border: 2px solid #411e16; border-radius: 20px;
+  color: #44241c; background: #fff0cc; font: 650 15px/1.24 var(--sans, system-ui);
+  text-wrap: balance; overflow-wrap: anywhere;
+}
+.barn-thought-text::before, .barn-thought-text::after {
+  content: ''; position: absolute; background: #fff0cc; border-radius: 50%;
+  border: 2px solid #411e16; width: 10px; height: 10px; right: 9%; bottom: -11px;
+}
+.barn-thought-text::after { width: 5px; height: 5px; right: 2%; bottom: -18px; }
+.barn-thought [data-test=barn-hearts] { display: block; width: 66px; margin-right: 22%; }
+.barn-thought svg { display: block; width: 100%; }
+@media (max-width: 1099px) {
+  .barn-thought { left: 2%; width: min(41%, 174px); gap: 8px; }
+  .barn-thought-text { font-size: 12px; padding: 7px 8px; border-radius: 15px; }
+  .barn-thought [data-test=barn-hearts] { width: 55px; }
+}
+.barn-thought[data-compact=true] {
+  left: 3%; width: 94%; flex-direction: row; align-items: center; justify-content: center;
+}
+.barn-thought[data-compact=true] .barn-thought-text { padding: 5px 10px; font-size: 12px; }
+.barn-thought[data-compact=true] [data-test=barn-hearts] { margin: 0; width: 48px; flex: none; }
+.barn-msg .barn-thought {
+  position: static; width: auto; flex-direction: row; align-items: center; justify-content: center;
+}
+.barn-msg .barn-thought-text { padding: 0; border: 0; background: none; color: #ffebc4; font: inherit; }
+.barn-msg .barn-thought-text::before, .barn-msg .barn-thought-text::after { display: none; }
+.barn-msg .barn-thought [data-test=barn-hearts] { margin: 0; width: 44px; flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .barn-thought[data-still=false] .barn-thought-text {
+    transform-origin: 85% 100%;
+    animation: barn-think .32s ease-out both;
+  }
+  .barn-thought[data-still=false] svg { animation: barn-hearts .6s ease-out; }
+  .barn-thought[data-still=false] .m-spark-right { animation: barn-love .8s .32s ease-in-out; }
+  .barn-thought[data-still=false] .m-spark-left { animation: barn-love .8s .54s ease-in-out; }
+}
+@keyframes barn-think {
+  from { opacity: 0; transform: scale(.82); }
+  70% { transform: scale(1.025); }
+}
+@keyframes barn-hearts {
+  from { opacity: 0; transform: translateY(8px) scale(.5); }
+  60% { transform: scale(1.12); }
+}
+@keyframes barn-love { 50% { transform: translateY(-1.5px); } }

@@ -46,7 +46,8 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `DEV_LOGIN` | `1` enables development sign-in and test hooks. Leave unset outside local testing. |
 | `MINE_QUIET` | `0` turns off [quiet shifts](acid-mines.md#quiet-shifts) (half of ordinary Shaft 7 shifts with no visitors or wild bugs). On by default. |
 | `MINE_TRAINING` | `0` sends new miners straight to Shaft 7 instead of the ten-trip [training shaft](acid-mines.md#training-shaft). On by default. |
-| `SHAFT_13_OPEN` | The pyramid opens by default and resets playtest progress once, including with the old `playtest` and `1` settings. Set `0` to seal it. Before upgrading, [back up the saves and review opening migrations](acid-mines.md#shaft-13--the-early-shift). |
+| `SHAFT_13_OPEN` | Unset, `playtest` and `1` require a codeword. Use `0` to seal the shaft or `public` to drop the word. Both open modes require the guide trips and pyramid. [Back up the saves before upgrading](acid-mines.md#shaft-13--the-early-shift). |
+| `SHAFT_13_CODEWORD` | Optional server secret replacing the original playtest invitation. Changing it requires each account to unlock again. |
 | `ALLOW_GUEST` | `0` disables guest creation. Username accounts need no Google setup. |
 | `CONQUESTK_URL`, `CONQUESTK_SERVICE_TOKEN` | Optional ConquestK origin and dedicated server credential; see [integration setup and recovery](conquest-integration.md). |
 | `CONQUESTK_BETTING_ENABLED`, `CONQUESTK_PILOT_PLAYER_IDS` | New-bet switch (disabled by default) and optional player allowlist. Existing-bet recovery stays enabled. |

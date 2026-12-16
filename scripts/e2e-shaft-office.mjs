@@ -1,3 +1,4 @@
+import { talk, hiddenUntilChamber } from './shaft-foreman.mjs';
 // Run after npm run build, with PLAYWRIGHT_DIR pointing to a project with playwright-core.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -15,8 +16,8 @@ if (OUT) fs.mkdirSync(OUT, { recursive: true });
 async function check(width, height, closed) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-office-'));
   const touch = width < 900;
-  const env = { EVENT_THEME: 'off', ...(closed ? { SHAFT_13_OPEN: '0' } : {}) };
-  const { app, shutdown } = createApp({ dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env });
+  const env = { EVENT_THEME: 'off', SHAFT_13_OPEN: closed ? '0' : 'public' };
+  const { app, service, shutdown } = createApp({ dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const baseURL = 'http://127.0.0.1:' + server.address().port;
@@ -46,6 +47,7 @@ async function check(width, height, closed) {
     }
     const login = await ctx.request.post('/auth/dev', { data: { name: 'Lin', email: 'lin@shaft.test' } });
     assert.ok(login.ok());
+    assert.ok((await ctx.request.post('/api/me/avatar', { data:{ kind:'gen', seed:'Lin' } })).ok());
     await page.goto('/mines');
     if (!closed) {
       await select13();
@@ -55,14 +57,53 @@ async function check(width, height, closed) {
         assert.equal(await sealed.count() + await door.count(), 0);
         await retry.press('Enter');
       }
+      const use = el => touch ? el.tap() : el.press('Enter');
+      const story = page.locator('[data-test=foreman-story]');
+      const line = story.locator('#fs-line');
+      for (const visitBarn of [false, true]) {
+        assert.match(await line.innerText(), /Shaft Thirteen’s dangerous/);
+        assert.doesNotMatch(await story.innerText(), hiddenUntilChamber);
+        assert.equal(await door.count(), 0);
+        if (!visitBarn) {
+          const heard = name => page.waitForResponse(r => r.url().endsWith('/shaft13/' + name + '.mp3') && r.ok(), {timeout:6000});
+          await Promise.all([heard('rookie0'), use(story.getByRole('button',{name:/Sound off/}))]);
+          await Promise.all([heard('rookie1'), use(story.locator('[data-test=story-next]'))]);
+          await use(story.getByRole('button',{name:/Sound on/}));
+        } else await use(story.locator('[data-test=story-next]'));
+        assert.match(await line.innerText(), /powerful bug.*level ten/);
+        assert.doesNotMatch(await story.innerText(), hiddenUntilChamber);
+        if (!visitBarn) await shot('level-ten');
+        await use(story.locator(visitBarn ? '[data-test=story-accept]:enabled' : '[data-test=story-decline]'));
+        await story.waitFor({ state: 'detached' });
+        if (!visitBarn) {
+          assert.equal(await tab.getAttribute('aria-selected'), 'false');
+          await select13();
+        }
+      }
+      await page.waitForURL(url => url.pathname === '/barn');
+      assert.ok(!requests.some(url => url.startsWith('/api/valley/')));
+      const { id } = await login.json();
+      service.barn.adopt(id, { species: 'lamprima', level: 10, wildId: 'pip', battleId: 'pip' });
+      await page.goto('/mines');
+      await select13();
+      if (!touch) {
+        await talk(page, { decline: true });
+        assert.equal(await tab.getAttribute('aria-selected'), 'false');
+        await select13();
+      }
+      await talk(page, { full: true, touch, shot });
       await door.waitFor();
+      assert.doesNotMatch(await page.locator('body').innerText(), hiddenUntilChamber);
+      if (touch) {
+        await page.locator('[data-test=story-replay]').tap();
+        await talk(page, { touch });
+      }
       assert.match(await tab.innerText(), /THE PYRAMID/);
       assert.equal(await sealed.count() + await payroll.count(), 0);
       assert.doesNotMatch(await page.locator('body').innerText(), /CODEWORD|CLOSED FOR/);
-      await page.getByText(/Choose a healthy, battle-ready Barn partner/).waitFor();
+      await page.locator('[data-test=mine-partner]').getByText(/Lv 10/).waitFor();
       await shot('open');
-      const use = el => touch ? el.tap() : el.press('Enter');
-      if (!touch) await page.route('**/api/valley/offering', route =>
+      if (!touch) await page.route('**/api/valley/scouts', route =>
         route.fulfill({ status: 503, json: { error: 'Payroll asleep' } }), { times: 1 });
       await use(door);
       if (!touch) {
@@ -72,7 +113,7 @@ async function check(width, height, closed) {
       await page.locator('[data-test=ritual][data-phase=approach]').waitFor();
       assert.equal(await page.locator('[data-test=ritual-cross]').count(), 0);
       assert.equal(await page.locator('[data-test=ritual-next]').count(), 0);
-      await page.getByText(/Choose a healthy, battle-ready Barn partner/).waitFor();
+      await page.getByText(/Your partner needs backup/).waitFor();
       assert.equal(await page.locator('[data-test=ritual-review]').count(), 0);
       await shot('empty');
       if (touch) await use(page.locator('[data-test=ritual-leave]'));
@@ -81,7 +122,7 @@ async function check(width, height, closed) {
       await page.reload();
       await select13();
       await door.waitFor();
-      assert.ok(!requests.some(url => (url.startsWith('/api/valley/') && url !== '/api/valley/offering') || url === '/api/mines/start'));
+      assert.ok(!requests.some(url => (url.startsWith('/api/valley/') && url !== '/api/valley/scouts') || url === '/api/mines/start'));
       assert.deepEqual(errors, []);
       return;
     }

@@ -192,3 +192,20 @@ export function pressFire(scene, bowls) {
     beacon.material.uniforms.energy.value = lift*.67;
   };
 }
+
+// Wide lake below the survey bridge. The stairs and upper gallery sit well
+// above it, so the same torches and lava need no second pass or cutaway.
+export function pyramidFire(scene, bowls) {
+  const uniforms = { t:{value:0}, impact:{value:-10} };
+  const lava = new T.Mesh(new T.PlaneGeometry(82,84), new T.ShaderMaterial({
+    uniforms, vertexShader:vertex, fragmentShader:pool,
+  }));
+  lava.rotation.x = -Math.PI/2;
+  lava.position.set(0,-3.66,-4);
+  scene.add(lava);
+  const flicker = torches(scene, bowls, uniforms, false);
+  return (t,camera) => {
+    uniforms.t.value = t;
+    flicker(t,-10,camera);
+  };
+}

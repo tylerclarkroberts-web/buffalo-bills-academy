@@ -37,6 +37,22 @@
   height: 24px;
   overflow: visible;
 }
+.m-friend[data-wary=true] {
+  color: #e1e9ef;
+  background: #1c222ef5;
+  box-shadow: -2px 0 #a3b6c9, 2px 0 #a3b6c9, 0 -2px #a3b6c9, 0 2px #a3b6c9, 0 5px #19111d99;
+}
+.m-friend[data-wary=true] svg { display: none; }
+.m-friend[data-wary=true]::after {
+  content: '';
+  position: absolute;
+  top: calc(100% + 7px);
+  left: calc(50% + var(--guide-x) - var(--center) - 2px);
+  width: 4px;
+  height: 4px;
+  background: currentColor;
+  box-shadow: -8px 0, 8px 0;
+}
 .m-friend .m-spark-left, .m-friend .m-spark-right,
 .m-friend-hearts[data-emote=check] .m-spark-left,
 .m-friend-hearts:not([data-emote=reunion]) .m-spark-right { opacity: 0; }

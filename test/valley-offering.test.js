@@ -8,6 +8,8 @@ import { Accounts } from '../server/accounts.js';
 import { Barn, idOf } from '../server/barn.js';
 import { GUIDE_TRIPS } from '../server/valley/offering.js';
 import { Trades } from '../server/trades.js';
+import { Mines } from '../server/mines.js';
+import { earnShaft } from './support/shaft.js';
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-shaft-offering-'));
@@ -61,7 +63,8 @@ test('the pyramid counts modern level 10+ bugs at home and on the farm, includin
   assert.throws(() => offer(q, idOf(partner)), /cannot be offered/);
   assert.equal(barn.shaftPaid('ann'), false);
   offer(q, idOf(farm));
-  assert.equal(barn.penOf('ann'), partner);
+  assert.deepEqual(barn.penOf('ann'), { ...partner, remembersShaft: true });
+  assert.ok(!barn.penOf('ann', idOf(late)).remembersShaft);
   assert.equal(barn.farmBugs('ann').length, 3);
 });
 
@@ -76,7 +79,7 @@ test('a lone Rare never fills the minimum, even if the partner is under level 10
   assert.throws(() => offer(q, idOf(rare)), /last .*Rare/);
   const ordinary = add('sagra');
   offer(quote(), idOf(ordinary));
-  assert.equal(barn.penOf('ann', idOf(rare)), rare);
+  assert.deepEqual(barn.penOf('ann', idOf(rare)), { ...rare, remembersShaft: true });
 });
 
 test('half rounds down, surplus Rares go first, and players pick which Rares to keep', (t) => {
@@ -96,7 +99,7 @@ test('half rounds down, surplus Rares go first, and players pick which Rares to 
   assert.throws(() => offer(q, idOf(b), -1), /cannot be offered/);
   const receipt = offer(q, idOf(c), idOf(a));
   assert.deepEqual(receipt.bugs.map((bug) => bug.id), [idOf(c), idOf(a)]);
-  assert.equal(barn.penOf('ann', idOf(b)), b);
+  assert.deepEqual(barn.penOf('ann', idOf(b)), { ...b, remembersShaft: true });
 });
 
 test('eight qualifying bugs cost four, including every surplus Rare before the highest other spares', (t) => {
@@ -113,7 +116,8 @@ test('eight qualifying bugs cost four, including every surplus Rare before the h
   offer(q, ...[first, second, high, next].map(idOf));
   const left = [...barn.bugs('ann'), ...barn.farmBugs('ann')];
   assert.equal(left.length, 4);
-  assert.ok(left.includes(partner) && left.includes(kept));
+  assert.deepEqual(left[0], { ...partner, remembersShaft: true });
+  assert.ok(left.some(pen => idOf(pen) === idOf(kept)));
 });
 
 test('the Rare partner counts, lower levels are protected and ties at the cutoff are a choice', (t) => {
@@ -177,6 +181,7 @@ test('one durable transaction removes every selected bug, clears references, ref
     save(key, doc);
   };
   assert.throws(pay, /disk full/);
+  assert.ok(!barn.bugs('ann').some(pen => pen.remembersShaft));
   assert.equal(quote().token, q.token);
   assert.equal(open().shaftOffering('ann').eligible, 4);
   assert.equal(trades.list()[0].status, 'open');
@@ -200,6 +205,57 @@ test('one durable transaction removes every selected bug, clears references, ref
   assert.equal(restarted.doc.strays?.length || 0, 0);
   restarted.forget('ann');
   assert.equal(open().shaftPaid('ann'), false);
+});
+
+test('only the living bugs present at payment remember, including young, fainted and frozen ones', t => {
+  const { barn, open, add, offer, quote } = fixture(t);
+  const partner = add('lamprima', 3), scout = add('sagra');
+  const stall = add('bocydium', 1);
+  stall.faintedAt = stall.bornAt;
+  const farm = add('halobates', 4);
+  const egg = { stage: 'egg', species: 'pyrops', eggAt: barn.now() + 1, hatchAt: barn.now() + 1000 };
+  barn.commitDoc(barn.placement('ann', egg).changes);
+  const q = quote();
+  const late = add('brachinus', 2); // caught after the quote, before the final step
+  barn.adopt('bob', { species: 'sagra', wildId: 'other', battleId: 'other', level: 3 });
+  assert.ok(!barn.penOf('ann').remembersShaft);
+  const receipt = offer(q, idOf(scout));
+  const fresh = add('phloeodes', 12);
+  assert.deepEqual(offer(q, idOf(scout)), receipt);
+  assert.ok(!fresh.remembersShaft && !scout.remembersShaft);
+
+  const loaded = open(), stable = loaded.stable('ann');
+  const remembered = rows => rows.filter(b => b.remembersShaft).map(b => b.id);
+  assert.deepEqual(remembered(stable.bugs), [idOf(partner), idOf(stall)]);
+  assert.deepEqual(remembered(stable.farm), [idOf(farm), idOf(late)]);
+  assert.ok(!loaded.farmBugs('ann').find(p => idOf(p) === egg.eggAt).remembersShaft);
+  assert.ok(!loaded.petView('bob').pen.remembersShaft);
+  const mines = new Mines({ barn: loaded, store: loaded.store, accounts: loaded.accounts, now: loaded.now });
+  assert.equal(mines.guideBug('ann').remembersShaft, true);
+  assert.ok(!mines.guideBug('bob').remembersShaft);
+  loaded.fromFarm('ann', idOf(farm), idOf(fresh));
+  loaded.setPartner('ann', idOf(farm));
+  assert.equal(mines.guideBug('ann').remembersShaft, true);
+  loaded.fromFarm('ann', idOf(fresh), idOf(partner));
+  loaded.setPartner('ann', idOf(fresh));
+  assert.ok(!mines.guideBug('ann').remembersShaft);
+});
+
+test('memories stay out of trade cards and do not follow a bug to another miner, even one who also paid', t => {
+  const { barn, trades, open, add, offer, quote } = fixture(t);
+  const ann = add('lamprima'), scout = add('sagra');
+  const bob = barn.adopt('bob', { species: 'pyrops', wildId: 'other', battleId: 'other', level: 10 });
+  offer(quote(), idOf(scout));
+  earnShaft(barn, 'bob');
+  assert.ok(barn.penOf('ann').remembersShaft && barn.penOf('bob').remembersShaft);
+  trades.propose('ann', { to: 'bob', give: [idOf(ann)], want: [idOf(bob)] });
+  const trade = trades.list()[0];
+  assert.ok(!trade.give[0].remembersShaft && !trade.want[0].remembersShaft);
+  trades.accept('bob', trade.id);
+  const after = open();
+  assert.equal(after.penOf('ann').species, bob.species);
+  assert.equal(after.penOf('bob').species, ann.species);
+  assert.ok(!after.penOf('ann').remembersShaft && !after.penOf('bob').remembersShaft);
 });
 
 test('the named scout must earn the trips and be in the offering, including when both Rares are interchangeable', t => {

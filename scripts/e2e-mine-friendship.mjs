@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
+import { changeGuide } from '../server/valley/guideSwap.js';
 import { earnShaft } from '../test/support/shaft.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
@@ -22,7 +23,7 @@ async function check(width, height, noGags = false) {
   const touch = width < 900;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mine-friendship-'));
   const { app, service, shutdown } = createApp({
-    dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env: { EVENT_THEME: 'off' },
+    dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env: { SHAFT_13_OPEN: 'public', EVENT_THEME: 'off' },
   });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -33,23 +34,51 @@ async function check(width, height, noGags = false) {
     const login = await ctx.request.post('/auth/dev', { data: { name: 'Lin', email: 'lin@shaft.test' } });
     assert.ok(login.ok());
     const { id } = await login.json();
+    assert.ok((await ctx.request.post('/api/me/avatar', { data:{ kind:'gen', seed:'Lin' } })).ok());
+    const original = !touch && service.barn.adopt(id, { species: 'sagra', name: 'Pip', level: 10, wildId: 'home', battleId: 'home' });
     const bug = service.barn.adopt(id, { species: 'lamprima', name: 'Juniper', level: 10, wildId: 'test', battleId: 'test' });
-    const unlocked = width === 740;
+    if (original) changeGuide(service.barn, id, { partner: idOf(original), bug: idOf(bug) });
+    const unlocked = width === 740 || noGags;
     if (unlocked) earnShaft(service.barn, id);
     if (noGags) service.shop.inv(id).noGags = true;
     const page = await ctx.newPage(), errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    if (unlocked) {
+      await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/api/shop') && r.ok()),
+        page.goto('/barn'),
+      ]);
+      const feed = page.locator('[data-test=act-feed]:enabled');
+      await feed.waitFor({ timeout: 12000 });
+      // Force a wary roll on this Barn page only. A second care action in
+      // the same minute should get its usual reaction even with that roll.
+      await page.evaluate(() => { Math.random = () => .01; });
+      await feed.tap();
+      const message = page.locator('.barn-msg');
+      await message.filter({hasText:noGags ? /Juniper tucks in/ : /Juniper waits for you to let go/}).waitFor({ timeout: 5000 });
+      if (OUT && !noGags) {
+        await message.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, 'wary-care.png') });
+      }
+      await page.locator('[data-test=act-play]:enabled').tap();
+      if (noGags) await message.filter({hasText:/Juniper explores the twig/}).waitFor({ timeout: 5000 });
+      else await page.locator('[data-test=barn-thought][data-action=play]').waitFor({ timeout: 5000 });
+    }
     await page.goto('/mines');
     if (touch && !unlocked) await page.evaluate(([miner, scout]) => {
       localStorage.setItem('acidMine.returnLine.' + miner, JSON.stringify([scout]));
     }, [id, idOf(bug)]);
     const start = page.locator('[data-test=mine-clock-in]');
-    const [kit] = await Promise.all([
+    const [kit, shift] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/shop') && r.ok()),
+      page.waitForResponse(r => r.url().endsWith('/api/mines/start') && r.ok()),
       touch ? start.tap() : start.click(),
     ]);
     await page.waitForFunction(() => !!window.__acidMine?.bugGuide);
     assert.equal((await kit.json()).noGags, noGags);
+    const guide = (await shift.json()).bug;
+    assert.equal(guide.id, idOf(bug));
+    assert.equal(!!guide.remembersShaft, unlocked);
     const note = page.locator('[data-test=bug-friendship]');
     const hearts = page.locator('[data-test=bug-hearts]');
     if (noGags) {
@@ -70,6 +99,12 @@ async function check(width, height, noGags = false) {
     await note.waitFor({ timeout: 12000 });
     const text = await note.innerText();
     assert.match(text, /Juniper/);
+    const wary = (await note.getAttribute('data-wary')) === 'true';
+    if (wary) {
+      assert.ok(unlocked);
+      assert.match(text, /out of reach|boots|edge|fire/);
+    }
+    assert.equal(await note.locator('svg').isVisible(), !wary);
     assert.equal(/two taps|taps the rail twice/i.test(text), touch && !unlocked);
     if (!touch) assert.match(text, /claw on your boot/);
     assert.ok(await note.evaluate((el) => {
@@ -78,7 +113,7 @@ async function check(width, height, noGags = false) {
       const clear = r.right <= map.left || r.left >= map.right || r.bottom <= map.top || r.top >= map.bottom;
       return clear && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(el).pointerEvents === 'none';
     }));
-    if (touch) assert.equal(await note.locator('svg').evaluate(el => getComputedStyle(el).animationName), 'none');
+    if (touch && !wary) assert.equal(await note.locator('svg').evaluate(el => getComputedStyle(el).animationName), 'none');
     if (OUT) await page.screenshot({ path: path.join(OUT, 'friendship-' + viewport.width + '.png') });
     if (unlocked) {
       // The first training pool is two tiles straight ahead. Let the guide
@@ -122,5 +157,5 @@ try {
   await check(390, 780);
   await check(740, 360);
   await check(390, 780, true);
-  console.log('Guide friendship, rescue memory and menu suppression passed on desktop and touch.');
+  console.log('Guide friendship, rescue and offering memories, and menu suppression passed on desktop and touch.');
 } finally { await browser.close(); }

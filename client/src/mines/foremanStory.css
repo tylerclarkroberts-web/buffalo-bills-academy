@@ -1,0 +1,110 @@
+/* Full frame in the lamp light, with only the spoken line allowed to scroll. */
+.foreman-story {
+  position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+  max-width: none; max-height: none; width: 100%; height: 100%; overflow: hidden;
+  background: #0e0c0c;
+  color: #fff0d9; text-align: left; text-shadow: 0 2px 9px #080506;
+  font: 17px/1.3 Georgia, 'Times New Roman', serif; outline: none;
+  --fs-gold: #efc487;
+}
+.foreman-story::backdrop { background: #09090b; }
+.fs-scene {
+  position: absolute; inset: 0 40% 0 0; pointer-events: none; overflow: hidden; container-type: size;
+  background: radial-gradient(ellipse at 38% 40%, #533323, #0e0c0c 73%);
+}
+.fs-scene::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to left, #0e0c0c 0%, transparent 25%),
+    radial-gradient(ellipse at 48% 44%, transparent 40%, #08060a55 74%, #080609d9);
+}
+.fs-portrait {
+  position: absolute; display: block; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(100%, 94cqh); max-width: none; height: auto; text-shadow: none;
+  mask-image: linear-gradient(transparent, #000 10%, #000 85%, transparent),
+    linear-gradient(to right, transparent, #000 12%, #000 87%, transparent);
+  mask-composite: intersect;
+  filter: sepia(.14) brightness(.96);
+}
+.foreman-story[data-mood=stern] .fs-portrait { filter: saturate(.84) contrast(1.1); }
+.foreman-story[data-mood=proud] .fs-portrait { filter: sepia(.2) brightness(1.13); }
+.foreman-story[data-mood=warning] .fs-portrait { filter: contrast(1.12) brightness(.92); }
+.foreman-story[data-mood=sad] .fs-portrait { filter: saturate(.7) sepia(.17) brightness(.9); }
+.foreman-story[data-mood=afraid] .fs-portrait { filter: saturate(.47) hue-rotate(-22deg) brightness(.86); }
+.foreman-story[data-mood=disappointed] .fs-portrait { filter: sepia(.15) saturate(.57) brightness(.8); }
+@media (prefers-reduced-motion: no-preference) {
+  .fs-scene[data-still=false] .fs-pose { transition: transform .55s ease; }
+  .fs-scene[data-still=false] .fs-portrait { transition: filter .5s ease; }
+}
+.fs-bar {
+  position: absolute; display: flex; align-items: center; gap: .45em;
+  top: max(16px, env(safe-area-inset-top)); right: max(5%, env(safe-area-inset-right));
+}
+.foreman-story button {
+  appearance: none; touch-action: manipulation; border-radius: 2px;
+  min-height: 46px; min-width: 44px; cursor: pointer;
+  border: 1px solid #bd925a; color: var(--fs-gold);
+  background: linear-gradient(#291e18, #130f0d);
+  padding: 10px 22px; font: 600 clamp(15px, 1.35vw, 19px)/1.25 Georgia, serif;
+  box-shadow: inset 0 0 0 3px #160f0b, inset 0 0 0 4px #ffd99120, 0 3px 14px #0303055e;
+}
+.foreman-story .fs-bar button {
+  padding: 6px 12px; border-color: transparent; color: #efdecb;
+  font: 600 14px/1.23 system-ui, sans-serif; background: #0a080988; box-shadow: none;
+}
+.foreman-story button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.foreman-story button:disabled { opacity: .5; cursor: default; }
+.foreman-story button[data-test=story-accept]:not(:only-child) { color: #ffdfbc; border-color: #cb855d; }
+@media (hover: hover) {
+  .foreman-story button:enabled:hover { background: #ffd999; color: #211408; box-shadow: none; }
+}
+.fs-script {
+  position: absolute; top: 52%; transform: translateY(-50%);
+  left: 53%; width: min(41%, 630px); max-height: 74%;
+  display: flex; flex-direction: column; gap: clamp(16px, 3.5vh, 35px);
+}
+.fs-label {
+  display: flex; align-items: center; gap: 14px; color: var(--fs-gold);
+  font: 700 clamp(12px, 1.2vw, 16px)/1.3 'Courier New', monospace;
+  text-transform: uppercase; letter-spacing: .16em;
+}
+.fs-label::after {
+  content: ''; height: 1px; background: linear-gradient(90deg, #c69a61aa, #c69a6133); flex: 1;
+}
+.fs-label span + span { order: 1; color: #d1b596; font-size: .9em; letter-spacing: .08em; }
+.foreman-story .fs-script p {
+  font: 400 clamp(22px, 2.27vw, 37px)/1.33 Georgia, serif;
+  margin: 0; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  text-wrap: pretty; scrollbar-color: #dbb988 #221b18;
+}
+.fs-actions { display: flex; align-items: stretch; gap: 12px; }
+.fs-actions button span { padding-left: .8em; }
+@media (max-aspect-ratio: 6/5), (max-width: 660px) and (orientation: portrait) {
+  .fs-scene { inset: 0 0 31%; }
+  .fs-portrait { width: min(118%, 94cqh); }
+  .fs-scene::after {
+    background: linear-gradient(#090608cf, transparent 20%, transparent 66%, #0e0c0c),
+      radial-gradient(ellipse at 52% 47%, transparent 46%, #07060988);
+  }
+  .fs-bar { top: max(6px, env(safe-area-inset-top)); right: max(4%, env(safe-area-inset-right)); }
+  .fs-script {
+    inset: auto 0 0; width: auto; max-height: 49%; transform: none;
+    gap: clamp(12px, 2.1vh, 23px); padding: 32px 6% max(4vh, env(safe-area-inset-bottom));
+    box-sizing: border-box; background: linear-gradient(transparent, #0e0c0cd9 24%, #0e0c0c 64%);
+  }
+  .foreman-story .fs-script p { font-size: clamp(19px, 5.3vw, 28px); }
+  .fs-actions button { flex: 1; }
+}
+@media (max-width: 560px), (max-height: 500px) {
+  .foreman-story button { font-size: 15px; padding: 8px 12px; }
+  .foreman-story .fs-bar button { font-size: 13px; padding: 5px 8px; }
+  .fs-actions { gap: 8px; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 6/5) {
+  .fs-bar { top: max(5px, env(safe-area-inset-top)); right: max(3%, env(safe-area-inset-right)); }
+  .fs-script {
+    top: 56%; left: 48%; width: 48%; max-height: calc(100% - 80px); gap: 12px;
+  }
+  .fs-scene { right: 46%; }
+  .foreman-story .fs-script p { font-size: clamp(16px, 2.65vw, 21px); line-height: 1.26; }
+  .fs-label { font-size: 11px; }
+}

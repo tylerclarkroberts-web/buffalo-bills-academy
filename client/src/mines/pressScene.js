@@ -228,7 +228,7 @@ export function makePressScene({root,joints:{Press,Door}}) {
     const through = phase==='unseal' ? smoothstep(e,.77,2.65) : 0;
     const z = Z(row), x = hall ? 0 : X(lane ?? 1);
     const track = z-1.8*(phase==='unseal' ? .72 : ahead);
-    const impact = hall ? e-.69 : stamp ? e-.83 : -10;
+    const impact = stamp ? e-.83 : -10;
     const shock = still || impact<0 ? 0 : Math.exp(-7*impact);
     const yank = stamp ? smoothstep(e,.42,.68)*(1-smoothstep(e,1.25,2.19)) : 0;
     const press = smoothstep(impact,-.37,0)*(1-smoothstep(impact,.71,1.41));
@@ -245,15 +245,21 @@ export function makePressScene({root,joints:{Press,Door}}) {
     // The miner tests the next step with a toe. A wrong choice is interrupted
     // by the guide grabbing the glove before the die hits the floor.
     const toe = stamp ? smoothstep(e,0,.43)*(1-smoothstep(e,.43,.69)) : crossing ? smoothstep(e,.05,.73) : 0;
-    boot.visible = toe>0 && swing<.94;
-    boot.rotation.set(.25*(1-toe),PI-.29*x,0);
-    boot.position.set(.39+(x-.39)*toe,.055+.28*sin(toe*PI)+.26*yank,z+2.41-2.16*toe);
+    // Plant the sole on the chosen brass plate, pass over it, then lift
+    // the heel and carry the leg through the bottom of the frame.
+    const pass = crossing ? smoothstep(e,.96,1.57) : 0;
+    const stride = sin(toe*PI);
+    const lean = still ? 0 : x*.23*sin(PI*swing);
+    boot.visible = (stamp || crossing) && toe>0 && pass<1;
+    boot.rotation.set(.2*(1-toe)-.36*pass,PI-.32*x*stride,.08*stride);
+    boot.position.set(lerp(.39,x,toe),.005+.34*stride+.21*yank+.19*pass-.062*smoothstep(swing,.46,.54),
+      z+lerp(3.76,.14,toe)+2.5*pass*pass);
     if (hero.group.parent!==scene) scene.add(hero.group);
     const greeting = hall ? smoothstep(e,1.25,1.54)*(1-smoothstep(e,2.18,2.76)) : 0;
     const tap = greeting * max(0,sin(PI*smoothstep(e,1.5,1.63)),sin(PI*smoothstep(e,1.76,1.89)));
     const grip = max(yank,greeting);
     const bob = .019*sin(t*2.7)+.104*sin(PI*swing);
-    const hx=-1.22+.34*greeting-.15*yank, hy=.18+bob+.54*grip, hz=track+1.73+.18*yank;
+    const hx=-1.22-.32*max(0,-x)*sin(PI*toe)+.34*greeting-.15*yank, hy=.18+bob+.54*grip, hz=track+1.73+.18*yank;
     hand.mesh.visible = through<.86;
     hand.mesh.position.set(hx,hy,hz);
     hand.mesh.rotation.set(.023,-2.39,-.062-.24*yank);
@@ -276,13 +282,13 @@ export function makePressScene({root,joints:{Press,Door}}) {
     camera.updateProjectionMatrix();
     const offset = track+.32+.14*short-1.54*through;
     const y = -.091+.74*enter+1.37*lift;
-    camera.position.set(.72*enter+shock*.1*cos(e*51),y+distance*sin(angle)+.18*yank,offset+distance*cos(angle));
-    camera.lookAt(0,y+shock*.09*sin(e*37),offset);
+    camera.position.set(.72*enter+lean+shock*.1*cos(e*51),y+distance*sin(angle)+.18*yank+(still?0:.16*sin(PI*swing)),offset+distance*cos(angle));
+    camera.lookAt(lean*1.4,y+shock*.09*sin(e*37),offset);
     camera.rotateZ(.042*shock+.039*yank);
     camera.updateMatrixWorld();
     fire(t,camera,lift);
     // The camera rests for input. Re-project only on a new row or resize.
-    if (phase!=='listen' && phase!=='checked') return null;
+    if (phase!=='bait' && phase!=='listen' && phase!=='checked') return null;
     if (aspect!==camera.aspect || lastRow!==row) {
       aspect = camera.aspect;
       lastRow = row;

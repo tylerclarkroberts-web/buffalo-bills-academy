@@ -3,6 +3,26 @@ import assert from 'node:assert/strict';
 import { enterPress, movePress } from '../client/src/mines/timePress.js';
 
 const finish = p => movePress(p, 'finish');
+const rescued = p => finish(movePress(finish(p),'knock',p.route[0].indexOf(1)));
+
+test('every first step springs the trap before any echoes, leaving the route solvable', () => {
+  for (const lane of [0,1,2]) {
+    const start = finish(enterPress(()=>0));
+    assert.equal(start.phase,'bait');
+    assert.equal(movePress(start,'step'),start);
+    const fall = movePress(start,'knock',lane);
+    assert.equal(fall.phase,'stamp');
+    assert.equal(fall.lane,lane);
+    assert.deepEqual(start.route[0],[2,1,3]);
+    const saved = finish(fall);
+    assert.deepEqual(saved.voided,[lane]);
+    assert.equal(movePress(saved,'knock',lane),saved);
+    const solution = saved.route.map(row=>row.indexOf(2));
+    assert.notEqual(solution[0],lane);
+    assert.deepEqual(solution.sort(),[0,1,2]);
+  }
+});
+
 test('all 48 arrangements have one two-tap answer per row and visit every lane', () => {
   const routes = new Set();
   for (let i=0; i<6; i++) for (let mask=0; mask<8; mask++) {
@@ -10,7 +30,7 @@ test('all 48 arrangements have one two-tap answer per row and visit every lane',
     let p = enterPress(()=>rolls.shift());
     routes.add(JSON.stringify(p.route));
     assert.equal(p.phase,'hall');
-    p = finish(p);
+    p = rescued(p);
     for (let row=0; row<3; row++) {
       assert.equal(p.phase,'listen');
       assert.equal(p.row,row);
@@ -34,7 +54,7 @@ test('all 48 arrangements have one two-tap answer per row and visit every lane',
 });
 
 test('a near miss leaves the row and earlier progress intact, even after both false seals', () => {
-  let p = finish(enterPress(()=>0));
+  let p = rescued(enterPress(()=>0));
   p = finish(movePress(finish(movePress(p,'knock',0)),'step'));
   assert.deepEqual(p.trail,[0]);
   for (const lane of [2,0]) {
@@ -56,7 +76,7 @@ test('a near miss leaves the row and earlier progress intact, even after both fa
 
 test('no step before listening, no double action, and a new knock replaces the old answer', () => {
   const hall = enterPress(()=>0);
-  const ready = finish(hall);
+  const ready = rescued(hall);
   for (const choice of [-1,3,'1',null,1.6]) assert.equal(movePress(ready,'knock',choice),ready);
   assert.equal(movePress(ready,'step'),ready);
   const knock = movePress(ready,'knock',2);

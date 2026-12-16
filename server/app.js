@@ -245,7 +245,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
 
   const valley = new Expedition(service, env);
   mines.valley = valley;
-  mines.shaft13Open = valley.open;
+  mines.shaft13Open = valley.open && valley.gate.public;
   if (mines.shaft13Open) shop.refundShaft13();
   barn.onExpedition = id => !!valley.world.players[id];
   const api = express.Router();
@@ -524,8 +524,14 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // ----- Acid Mines -----
   api.get('/fawn', needPlayer, wrap((req) => fawn.status(accounts.ensure(req.player))));
   api.post('/fawn/claim', needPlayer, wrap((req) => fawn.claim(accounts.ensure(req.player))));
-  api.get('/mines/office', needPlayer, wrap(req => ({ ...mines.office(req.player), valley: valley.office(req.player) })));
+  const mineOffice = req => ({ ...mines.office(req.player), valley: valley.office(req.player) });
+  api.get('/mines/office', needPlayer, wrap(mineOffice));
+  api.post('/valley/unlock', needPlayer, wrap(req => {
+    valley.unlock(req);
+    return mineOffice(req);
+  }));
   api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
+  api.get('/valley/scouts', needPlayer, wrap(req => valley.scouts(req.player)));
   api.get('/valley/offering', needPlayer, wrap(req => valley.offering(req.player)));
   api.post('/valley/offering', needPlayer, wrap(req => valley.offer(req.player, req.body)));
   api.post('/valley/enter', needPlayer, wrap(req => valley.ticket(req)));

@@ -170,7 +170,7 @@ export function shiftScout(scene,bug) {
   group.add(pivot);
   scene.add(group);
 
-  const glow = new T.PointLight(0xb6ff7a,.9,2.61);
+  const glow = new T.PointLight(0xb6ff7a,1.6,3.2);
   const shadow = new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({
     transparent:true,depthWrite:false,color:0x0b0815,opacity:.57,
   }));
@@ -180,24 +180,26 @@ export function shiftScout(scene,bug) {
   const eyePoint = pivot.position;
   const positions=body.geometry.attributes.position, uv=body.geometry.attributes.uv;
   positions.setUsage(T.DynamicDrawUsage);
-  let pose, previousFrame=0;
+  let pose, previousFrame=0, stride=0;
   return {
     group, standing, eyePoint, upright:true,
     pose(t,dt,p) {
       pose=p;
       const {x,y,z,yaw,pitch,roll,scramble,reduced,tap=0}=p;
-      const step=reduced ? 0 : min(1,scramble);
-      const swing=sin(t*17), breath=sin(t*3.1);
-      const rise=.039*step*abs(swing);
+      // Let the last footfall finish before the shell settles. Keep its
+      // outline stable at the same tiny drawing-buffer size as the tunnels.
+      stride=reduced ? 0 : T.MathUtils.damp(stride,clamp(scramble,0,1),13,dt);
+      const step=stride, swing=sin(t*15), breath=sin(t*3.1);
+      const rise=.03*step*swing*swing;
       eyePoint.set(x,y+rise+.032*tap,z);
-      foil.rotation.z=roll+(.082*swing+clamp(yaw*.09,-.2,.08))*step-.057*tap;
-      foil.scale.set(1-.017*breath+.045*tap,1+.019*breath-.057*tap-pitch*.11-.072*step*max(swing,0)**2,1);
+      foil.rotation.z=roll+(.047*swing+clamp(yaw*.054,-.12,.06))*step-.057*tap;
+      foil.scale.set(1-.017*breath+.045*tap,1+.019*breath-.057*tap-pitch*.11-.038*step*max(swing,0)**2,1);
       // Keep the shell and layered gear intact. Only the outlying feet scuttle.
       for (let i=0;i<positions.count;i++) {
         const dx=uv.getX(i)-.5, dy=uv.getY(i)-.5;
-        const foot=clamp((abs(dx)-.142)*7,0,1)*max(0,1-dy*7);
-        const beat=sin(t*17+dy*35+Math.sign(dx)*PI/2);
-        positions.setY(i,dy*size + foot*beat*step*.018);
+        const foot=clamp((abs(dx)-.142)*7,0,1)*clamp(1-dy*7,0,1);
+        const beat=sin(t*15+dy*23+Math.sign(dx)*PI/2);
+        positions.setY(i,dy*size + foot*beat*step*.032);
       }
       positions.needsUpdate=true;
       const rotor=!reduced && style.variety?.base==='rotor' ? Math.floor(t/.09)%2 : 0;
@@ -210,7 +212,7 @@ export function shiftScout(scene,bug) {
       }
       face.update(t,p);
       glow.position.set(x,y+.09,z+.16);
-      glow.intensity=.89+(reduced ? 0 : .18*sin(t*3.57))+.24*tap;
+      glow.intensity=1.43+(reduced ? 0 : .17*sin(t*3.57))+.24*tap;
       shadow.position.set(x,.009,z>.26 ? z : min(z,-.081));
       shadow.scale.set(.33-rise,.124,1);
       shadow.material.opacity=clamp(.51-(y-standing)*1.15,.09,.55);

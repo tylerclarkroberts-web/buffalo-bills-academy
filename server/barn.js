@@ -599,7 +599,9 @@ export class Barn {
    * stall bug was sent out for him.
    */
   placement(playerId, pen, base = {}, { routeDuplicates = false } = {}) {
-    const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, ...bug } = pen;
+    // Every acquisition, including a trade, starts fresh with this miner.
+    // Moving between a player's own stalls and farm uses freeze/thaw instead.
+    const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, remembersShaft: _memory, ...bug } = pen;
     const stallMeta = bug.stage === 'egg' ? {} : Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
     // `base` is the in-progress barn write (trades accept both sides in one commit). Count room against it, not the last saved doc.
     const pens = base.pens ?? this.doc.pens, bench = base.bench ?? this.doc.bench, farm = base.farm ?? this.doc.farm ?? {};
@@ -1064,7 +1066,15 @@ export class Barn {
       graves.push({ name: bug.name, species: bug.species, bornAt: pen.bornAt, diedAt: now, level: bug.level, shaft13: true });
     }
     changes.graves = { ...this.doc.graves, [playerId]: graves.slice(-10) };
-    this.commitDoc(changes); // the receipt and every removal survive together
+    // Mark only living, hatched survivors at payment, even the ones too young
+    // to be chosen. Copy the pens so a failed write leaves no memory behind.
+    const remember = pen => pen.stage === 'creature' && !pen.diedAt ? { ...pen, remembersShaft: true } : pen;
+    changes.pens = { ...this.doc.pens, [playerId]: remember(this.doc.pens[playerId]) }; // the partner always stays
+    for (const key of ['bench', 'farm']) {
+      const rows = changes[key] ?? this.doc[key];
+      if (rows?.[playerId]?.length) changes[key] = { ...rows, [playerId]: rows[playerId].map(remember) };
+    }
+    this.commitDoc(changes); // the receipt, memories and every removal survive together
     if (voidedTrade) { try { this.trades?.reconcile(); } catch { /* next settle returns held cash */ } }
     return receipt;
   }
@@ -1354,6 +1364,7 @@ export class Barn {
         }
         const lvl = levelFor(pen.xp, pen.cap);
         return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
+          ...(pen.remembersShaft ? { remembersShaft: true } : {}),
           xp: pen.xp || 0, ...(pen.caughtXp != null ? { caughtXp: pen.caughtXp } : {}), ...(pen.caughtAt ? { caughtAt: pen.caughtAt } : {}), ...(pen.valley ? { valley: true } : {}),
           ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}),
           evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) };
@@ -1438,6 +1449,7 @@ export class Barn {
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
+      ...(pen.remembersShaft ? { remembersShaft: true } : {}),
       ...(pen.specimen ? { specimen: pen.specimen } : {}),
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,

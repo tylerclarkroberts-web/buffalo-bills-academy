@@ -5,9 +5,10 @@ import { Facets, randomStream, disposeTree } from '../valley/facets.js';
 import { makeMiner } from '../valley/figures.js';
 import { gauntlet } from './ritualActors.js';
 import { makeScoutChase } from './scoutChase.js';
+import { shaft7RockTexture } from './scene.js';
 
 const chasePhases = ['snatch','thief','pursuit','fetch'];
-export const pitPhases = ['approach','collapse','reach','pull','safe',...chasePhases];
+export const pitPhases = ['approach','block','check','trust','collapse','reach','pull','safe',...chasePhases];
 const { PI, sin, cos, max, min } = Math;
 const { smoothstep, lerp, clamp } = T.MathUtils;
 const V = T.Vector3;
@@ -37,15 +38,84 @@ function board(f, z, random) {
   }
 }
 
+// Continue the working shaft's tiled rock and acid seams through the crosscut.
+// Flat, boxy walls and square drips match the walk down. The deck is still a
+// set of individual sleepers so the rescue can tear out a span.
+function crosscut(scene, rand) {
+  const wall = new T.MeshLambertMaterial({map:shaft7RockTexture(rand), side:T.DoubleSide});
+  wall.emissiveMap=wall.map;
+  wall.emissive.set(0x92b376);
+  function plane(x,y,z,w,h,ry=0,rx=0) {
+    const g = new T.PlaneGeometry(w,h);
+    const uv=g.attributes.uv;
+    for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*w/2.2,uv.getY(i)*h/2.6);
+    const m = new T.Mesh(g,wall);
+    m.position.set(x,y,z);
+    m.rotation.set(rx,ry,0);
+    scene.add(m);
+  }
+  for (const s of [-1,1]) plane(s*2.09,-2.95,1.1,13.2,13,-s*PI/2);
+  plane(0,1.42,-4.997,4.2,4.26);
+  plane(0,3.52,1.1,4.2,13.2,0,PI/2);
+  plane(0,-4.63,-1.09,4.2,9.2);
+  // A few drops from the ceiling catch the headlamp as they fall.
+  const drips = new T.InstancedMesh(new T.BoxGeometry(.033,.074,.033),
+    new T.MeshBasicMaterial({color:0xafff43}), 22);
+  const points = Array.from({length:drips.count},(_,i)=>[(i%2?-1:1)*(1.42+.55*rand()),rand()*8-4,rand()*3]);
+  const matrix = new T.Matrix4();
+  drips.frustumCulled=false;
+  scene.add(drips);
+  return t => {
+    points.forEach(([x,z,offset],i)=>{
+      const age=(t+offset)%2.9;
+      drips.setMatrixAt(i,matrix.makeTranslation(x,3.49-4.9*age*age,z));
+    });
+    drips.instanceMatrix.needsUpdate=true;
+  };
+}
+
+function deckTexture(rand) {
+  const cv=document.createElement('canvas');
+  cv.width=cv.height=64;
+  const g=cv.getContext('2d');
+  g.fillStyle='#c7c7c7';
+  g.fillRect(0,0,64,64);
+  for (let i=0;i<560;i++) {
+    const shade=70+Math.floor(185*rand());
+    g.fillStyle='rgb('+shade+','+shade+','+shade+')';
+    g.fillRect(Math.floor(rand()*64),Math.floor(rand()*64),1+Math.floor(6*rand()),1);
+  }
+  const grain=new T.CanvasTexture(cv);
+  grain.magFilter=grain.minFilter=T.NearestFilter;
+  grain.wrapS=grain.wrapT=T.RepeatWrapping;
+  grain.generateMipmaps=false;
+  grain.colorSpace=T.SRGBColorSpace;
+  return mesh => {
+    const {position:p,normal:n}=mesh.geometry.attributes;
+    const uv=new T.BufferAttribute(new Float32Array(p.count*2),2);
+    for (let i=0;i<p.count;i++) {
+      const x=Math.abs(n.getX(i))>.7?p.getZ(i):p.getX(i);
+      const y=Math.abs(n.getY(i))>.7?p.getZ(i):p.getY(i);
+      uv.setXY(i,x*.51,y*.61);
+    }
+    mesh.geometry.setAttribute('uv',uv);
+    mesh.material.map=grain;
+    mesh.material.color.set(0xb2ac8b);
+    return mesh;
+  };
+}
+
 function excavate(scene, shaft7) {
   const rand = randomStream(131994);
   const pick = a => a[Math.floor(rand()*a.length)];
   const rock = new Facets(), deck = new Facets(), rear = new Facets(), braces = new Facets();
-  for (let row=0;row<7;row++) for (let k=-4;k<=4;k++) {
+  const surface = shaft7 ? deckTexture(rand) : mesh => mesh;
+  const drops = shaft7 && crosscut(scene,rand);
+  if (!shaft7) for (let row=0;row<7;row++) for (let k=-4;k<=4;k++) {
     const x = (k+.5*(row%2))*.94;
     rock.box(x,.25+row*.51,-5.22,.921,.491,.3+rand()*.1,pick(slate));
   }
-  for (let i=0;i<16;i++) {
+  if (!shaft7) for (let i=0;i<16;i++) {
     const z = -5.65+i*.78;
     for (const s of [-1,1]) {
       for (let j=-4;j<4;j++) {
@@ -54,7 +124,7 @@ function excavate(scene, shaft7) {
     }
     rock.oval(0,4.56,z,4.8,.91,1.21,pick(slate),6,3,.12);
   }
-  for (let j=0;j<8;j++) for (let i=-2;i<=2;i++) {
+  if (!shaft7) for (let j=0;j<8;j++) for (let i=-2;i<=2;i++) {
     rock.oval(i*1.26,-1.6-j*1.33,-1.53,.96,1.44,1.27,pick(slate),6,4,.2);
   }
   // A bulkhead with crossed timbers and the last surveyor's brass plate.
@@ -118,18 +188,20 @@ function excavate(scene, shaft7) {
     const a = new V(x,-.039,0), b = new V(x+.137,-.163,.013);
     deck.tri(a,b,new V(x+.064,-.06-rand()*.208,rand()*.31),pick(wood),1.19);
   }
-  paint(scene,rock,false);
-  paint(scene,braces);
-  paint(scene,deck);
-  const behind=paint(scene,rear);
+  if (!shaft7) paint(scene,rock,false);
+  const supports = paint(scene,braces);
+  if (shaft7) supports.material.color.set(0xb9b388);
+  surface(paint(scene,deck));
+  const behind=surface(paint(scene,rear));
   const broken = [];
   for (let i=0;i<6;i++) {
     const slab = new Facets();
     board(slab,0,rand);
     for (let j=0;j<8;j++) slab.rod([rand()-.5,-.15,.02],[rand()-.5,-.3,.13],.021,.002,brass);
-    broken.push(paint(scene,slab));
+    broken.push(surface(paint(scene,slab)));
   }
-  return e => {
+  return (e,t) => {
+    if (drops) drops(t);
     behind.visible=e<1.39;
     broken.forEach((part,i) => {
       const f = max(0,e-.28-Math.abs(i-2)*.056);
@@ -147,17 +219,21 @@ function illumination(scene, shaft7) {
     scene.add(l);
     return l;
   };
-  scene.add(new T.HemisphereLight(0xb8c9ff,0x7f5e63,.91));
-  const key = light(new T.DirectionalLight(0xffdfb4,1.84),-1.5,3,2.51);
+  scene.add(shaft7 ? new T.AmbientLight(0x3a5a2a,.55) : new T.HemisphereLight(0xb8c9ff,0x7f5e63,.91));
+  const key = light(new T.DirectionalLight(shaft7 ? 0xd9ffc2 : 0xffdfb4,shaft7 ? .94 : 1.84),-1.5,3,2.51);
   key.castShadow = true;
   key.shadow.mapSize.set(1024,1024);
   Object.assign(key.shadow.camera,{left:-3,right:3,bottom:-3,top:3,near:.1,far:9});
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.normalBias=.012;
   key.shadow.bias=-.0004;
-  light(new T.PointLight(shaft7 ? 0xa8ff60 : 0x72e9ff,8,5),.52,1.41,-3.27);
-  const lamp = light(new T.PointLight(0xffbe6f,3,4),0,1.5,1);
+  light(new T.PointLight(shaft7 ? 0x91ff39 : 0x72e9ff,shaft7 ? 6.2 : 8,5),.52,1.41,-3.27);
+  const lamp = light(new T.PointLight(shaft7 ? 0xd9ffc2 : 0xffbe6f,3,shaft7 ? 7 : 4,shaft7 ? 1.6 : 2),0,1.5,1);
   const below = light(new T.PointLight(shaft7 ? 0x80ff39 : 0x51bcff,2,4),-.72,-1.36,1.09);
+  if (shaft7) {
+    light(new T.PointLight(0xb7e594,5.1,7,1.6),0,1.84,3.08);
+    return {lamp,below,key};
+  }
   const lenses = new Facets(), cage = new Facets();
   const tex=document.createElement('canvas');
   tex.width=tex.height=96;
@@ -197,7 +273,7 @@ function dogTag() {
   canvas.height=176;
   const map = new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
-  const mesh = new T.Mesh(new T.PlaneGeometry(.49,.168),new T.MeshBasicMaterial({
+  const mesh = new T.Mesh(new T.PlaneGeometry(.605,.218),new T.MeshBasicMaterial({
     map,side:T.DoubleSide,transparent:true,alphaTest:.2,
   }));
   let last;
@@ -215,12 +291,10 @@ function dogTag() {
       c.lineWidth=6;
       c.strokeStyle='#ffe19d';
       c.stroke();
-      c.fillStyle='#412721';
+      c.fillStyle='#0c0a06';
       c.textAlign='center';
-      c.font='bold 43px monospace';
-      c.fillText('RETURN TO',256,51);
-      c.font='bold 74px Georgia';
-      c.fillText(name,256,131,429);
+      c.font='900 134px monospace';
+      c.fillText(name,256,127,423);
       for (const x of [26,486]) {
         c.beginPath();
         c.arc(x,88,12,0,PI*2);
@@ -267,13 +341,13 @@ function returnLine(scene) {
   };
 }
 
-function atmosphere(scene) {
+function atmosphere(scene, shaft7) {
   const rand = randomStream(8247);
   const geometry = new T.BufferGeometry();
   const pos = new T.Float32BufferAttribute(new Float32Array(990),3);
   geometry.setAttribute('position',pos);
   const dust = new T.Points(geometry,new T.PointsMaterial({
-    color:0xffdd9c,size:.028,transparent:true,blending:T.AdditiveBlending,opacity:.63,depthWrite:false,
+    color:shaft7 ? 0xcdff70 : 0xffdd9c,size:.028,transparent:true,blending:T.AdditiveBlending,opacity:shaft7 ? .36 : .63,depthWrite:false,
   }));
   dust.frustumCulled=false;
   scene.add(dust);
@@ -283,6 +357,7 @@ function atmosphere(scene) {
       if (i<135) pos.setXYZ(i,p.x+.139*sin(t*.71+i),p.y+.23*sin(t*.5+i),p.z);
       else pos.setXYZ(i,p.x*.62,crack ? (.51+p.y)*crack-4*crack*crack:-9,.84+.33*p.z+1.14*crack);
     }
+    geometry.setDrawRange(0,shaft7 && !crack ? 39 : pos.count);
     pos.needsUpdate=true;
   };
 }
@@ -314,13 +389,61 @@ function affection(scene) {
   };
 }
 
-export function makePitScene(minerModel, { shaft7=false }={}) {
+// The cursed men are pulled in unison, boots skidding over the boards.
+// The scout hits the brass socket on the middle coat. The other two feel it.
+function standGuard(crew, hero, camera, lamp, t, e, still) {
+  crew.root.visible = e < 2.97;
+  const advance = smoothstep(e,.07,1.51);
+  const impact = smoothstep(e,1.53,1.81);
+  const retreat = smoothstep(e,1.68,2.97);
+  const kick = sin(PI*impact);
+  const leap = clamp((e-1.06)/.98,0,1);
+  const jump = 4*leap*(1-leap);
+  const chase = smoothstep(e,.68,1.54);
+  const back = smoothstep(e,1.58,2.24);
+  const landing = sin(PI*smoothstep(e,2,2.37));
+  const settle = smoothstep(e,2.44,3.54);
+  const y = hero.standing + jump*(1.32-hero.standing) - .082*landing;
+  const z = 1.29 - 1.27*chase + .57*back;
+  hero.group.visible = true;
+  hero.pose(t,0,{
+    x:.52*(1-chase) - .07*back, y, z, yaw:-.41, pitch:-.18*jump, roll:.19*jump + .02*sin(t*27)*settle,
+    gazeUp:.27, hang:0, reach:0, flinch:kick*.13, slip:0, plead:.16+.23*settle,
+    scramble:advance-back, reduced:still,
+  });
+  for (const [i,{ body, head, arm, end }] of crew.actors.entries()) {
+    const s = i-1, side = Math.abs(s);
+    const pulled = smoothstep(e,.05+.14*side,1.46+.07*side);
+    const jerk = sin(PI*smoothstep(e,1.54+.09*side,2.16+.06*side));
+    const rise = pulled - retreat;
+    const pace = sin(PI*pulled)*sin(pulled*PI*5+s);
+    body.position.set(s*(1.09+.12*jerk)+.031*pace,.024+.11*jerk+.04*Math.abs(pace),-3.77+3.23*pulled-.38*side-.64*impact-3.07*retreat);
+    body.rotation.set(.086*rise-.39*jerk,-.31*s,.09*jerk*(s||1)+.03*pace);
+    head.rotation.x=.12*rise-.21*jerk;
+    arm.rotation.x=-.19-.61*rise-.41*jerk;
+    arm.rotation.z=s*.22*rise;
+    body.localToWorld(i===2 ? end.set(0,1.29,.48) : end.set(0,1.353,.354));
+  }
+  if (crew.root.visible) crew.threads(t,crew.actors,{threadsOnly:true, release:0, wind:0, gap:0, reduced:still});
+  const distance=max(3.32,3.5/camera.aspect)/(2*Math.tan(PI*camera.fov/360));
+  const d=lerp(distance, max(1.89,1.52/camera.aspect)/(2*Math.tan(PI*camera.fov/360)),settle);
+  lamp.position.set(-.52,1.63,1.68);
+  lamp.intensity=5+5*kick;
+  camera.position.set(.43*(1-settle)*smoothstep(camera.aspect,.48,1.16),1.67-.79*settle,d-.2+.82*settle-.35*advance+.35*back);
+  camera.lookAt(-.052,lerp(.96,hero.standing-.14,settle),-.18+.75*settle);
+  if (!still) camera.rotateZ(-.024*kick);
+  camera.updateMatrixWorld();
+  hero.faceCamera(camera);
+}
+
+export function makePitScene(minerModel, { shaft7=false, crew }={}) {
   const scene=new T.Scene();
-  scene.background=new T.Color(0x070916);
-  scene.fog=new T.FogExp2(shaft7 ? 0x142718 : 0x11182e,.127);
+  scene.background=new T.Color(shaft7 ? 0x020402 : 0x070916);
+  scene.fog=shaft7 ? new T.Fog(0x020402,3.75,13.8) : new T.FogExp2(0x11182e,.127);
+  if (crew) scene.add(crew.root);
   const breakFloor=excavate(scene,shaft7);
   const {lamp,below,key}=illumination(scene,shaft7);
-  const line=returnLine(scene), dust=atmosphere(scene), hearts=affection(scene);
+  const line=returnLine(scene), dust=atmosphere(scene, shaft7), hearts=affection(scene);
   const miner=makeMiner('shaft13',minerModel,{jacket:0x345266});
   miner.mesh.castShadow=miner.mesh.receiveShadow=true;
   const left=gauntlet();
@@ -342,9 +465,24 @@ export function makePitScene(minerModel, { shaft7=false }={}) {
   let chase;
 
   function draw(camera,hero,hand,{phase,time:t,elapsed:e,stomps,bug,dt,still}) {
+    if (shaft7) {
+      camera.fov=lerp(70,54,smoothstep(camera.aspect,.48,1.18));
+      camera.updateProjectionMatrix();
+    }
+    if (phase==='block' || phase==='check') {
+      breakFloor(0,t);
+      line(null);
+      miner.mesh.visible=left.mesh.visible=hand.mesh.visible=false;
+      hearts(false);
+      dust(t,0);
+      standGuard(crew,hero,camera,lamp,t,phase==='block' ? e : 3.55,still);
+      if (phase==='check') return hit.copy(hero.eyePoint);
+      return;
+    }
+    if (crew) crew.root.visible=false;
     if (chasePhases.includes(phase) && hero) {
       chase ??= makeScoutChase(scene);
-      breakFloor(0);
+      breakFloor(0,t);
       line(null);
       left.mesh.visible=false;
       hearts(false);
@@ -358,16 +496,17 @@ export function makePitScene(minerModel, { shaft7=false }={}) {
     }
     if (chase) chase.group.visible=false;
     const approach=phase==='approach', collapse=phase==='collapse', pull=phase==='pull';
-    const safe=phase==='safe', reach=phase==='reach';
+    const trust=phase==='trust', safe=phase==='safe'||trust, reach=phase==='reach';
     const up=collapse && e>=1.39;
     const walk=approach ? 1-smoothstep(e,0,2.69) : 0;
-    const crack=approach ? 0 : collapse ? e : 3;
+    const crack=approach || trust ? 0 : collapse ? e : 3;
     const tumble=collapse ? smoothstep(e,.28,1.38) : 0;
     const effort=pull ? sin(PI*smoothstep(e,.27,1.26)) : 0;
     const grip=pull ? smoothstep(e,.06,.27)*(1-smoothstep(e,1.12,1.35)) : 0;
     const level=clamp((pull ? stomps-1+smoothstep(e,.32,1.18) : safe ? 3 : reach ? stomps : 0)/3,0,1);
     const nuzzle=safe ? smoothstep(e,.35,.97)*(1-smoothstep(e,1.53,2.46)) : 0;
-    const tap=safe && !still ? max(0,1-Math.abs(e-1.45)/.109,1-Math.abs(e-1.72)/.109) : 0;
+    const tap=trust ? smoothstep(e,.51,1.09) : safe && !still
+      ? 1-smoothstep(min(Math.abs(e-1.45),Math.abs(e-1.72)),.015,.126) : 0;
     const lowered=reach && stomps===0 ? smoothstep(e,0,.7) : reach || pull ? 1 : 0;
     const firstPerson=up || reach || pull;
     const bind=up ? smoothstep(e,1.39,1.9) : reach || pull ? 1 : 0;
@@ -379,7 +518,7 @@ export function makePitScene(minerModel, { shaft7=false }={}) {
     const onDeck=!safe && !firstPerson;
     const x=onDeck ? .42-.59*scramble : safe ? -.097+.116*nuzzle : -.18;
     const y=stance+.014*sin(t*2.31) + (onDeck ? .35*sin(PI*scramble) : safe ? -.092*nuzzle : -.061*effort);
-    const z=onDeck ? .91+1.29*walk-.84*scramble : safe ? -.43+.148*nuzzle : .09-.112*effort;
+    const z=onDeck ? .91+1.29*walk-.84*scramble : trust ? .59+.148*nuzzle : safe ? -.43+.148*nuzzle : .09-.112*effort;
     anchor.set(.257+.02*sin(t*2.94),.136-.143*lowered+.23*effort,.305-.054*effort);
     if (hero) {
       hero.group.visible=true;
@@ -389,10 +528,10 @@ export function makePitScene(minerModel, { shaft7=false }={}) {
         pitch: .03+.12*bind-.21*effort,
         gazeUp: safe ? .11-.33*nuzzle : onDeck ? .2-.34*scramble : -.42+.41*level,
         hang:0,reach:bind,anchor,flinch:0,slip:0,plead:safe ? .34 : .27,tap,
-        scramble: .87*walk+.72*sin(PI*scramble)+.23*effort,reduced:still,
+        scramble: .87*sin(PI*walk)+.72*sin(PI*scramble)+.23*effort,reduced:still,
       });
     }
-    breakFloor(crack);
+    breakFloor(crack,t);
     dust(t,max(0,crack-.28));
     miner.mesh.visible=onDeck;
     if (onDeck) {
@@ -450,14 +589,16 @@ export function makePitScene(minerModel, { shaft7=false }={}) {
       camera.lookAt(aim);
       camera.rotateZ(.119*tumble);
     } else if (onDeck) {
-      shot(.17,.435,1.28*walk+.82,.168,.132,3.36,2.14);
+      shot(.035,.435,1.28*walk+.82,.085,.132,3.46,2.33);
     } else if (firstPerson) {
       const shock=up ? 1-smoothstep(e,1.39,1.93) : 0;
       shot(0,-.379+.121*level,.234,-.056+.044*effort,-.301+.56*level,
         2.987-.37*level+.22*shock,1.87);
       camera.rotateZ(.117*shock+.032*effort);
     } else {
-      shot(.06,stance-.101,z+.092,-.157,.19,1.47-.114*nuzzle,1.26);
+      const close = trust ? smoothstep(e,0,1.03) : 1;
+      shot(.06-.112*(1-close),stance-.101-.039*(1-close),z+.092,-.157*close,.19,
+        lerp(1.89,1.47-.114*nuzzle,close),lerp(1.52,1.26,close));
     }
     hero?.faceCamera?.(camera);
     hearts(safe && !!hero,e,hero?.eyePoint,camera,still);

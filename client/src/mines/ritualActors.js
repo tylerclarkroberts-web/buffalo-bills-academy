@@ -186,8 +186,8 @@ function reachingLeg(parent, bug, head, legs, arms) {
   limb.oval(0, 0, 0, .064, .068, .18, light);
   const a = prop(limb), b = a.clone();
   parent.add(hand, a, b);
-  const fore = arms?.find(l => l.s > 0) ||
-    legs?.filter(l => l.s > 0).sort((u,v) => v.upper.position.z - u.upper.position.z)[0];
+  const fore = arms?.find(l => l.s < 0) ||
+    legs?.filter(l => l.s < 0).sort((u,v) => v.upper.position.z - u.upper.position.z)[0];
   const shoulder = fore?.upper || fore?.shoulder;
   const arm = new V(), wrist = new V(), joint = new V();
   function connect(mesh, v, w) {
@@ -246,9 +246,9 @@ export function ritualBug(scene, data, models, size = 1) {
   const state = { hp: 1, altitude: 0 };
   return {
     group, height, gap, headPoint, eyePoint, upright: !!arms, standing: head.userData.pivot.y * scale,
-    pose(t, dt, { x, y, z, yaw, pitch, roll, gazeUp, hang, reach, flinch, slip, plead, scramble, reduced, anchor, tap, knock=0, tears=false }) {
+    pose(t, dt, { x, y, z, yaw, pitch, roll, gazeUp, hang, reach, flinch, slip, plead, scramble, reduced, anchor, tap, knock=0, tears=false, faceMiner=0 }) {
       bug.pose(t, dt, scramble, state, reduced, 0);
-      mesh.rotation.set(pitch + lean * hang, yaw, roll, 'YXZ');
+      mesh.rotation.set(pitch + lean * hang, yaw - 2.92*faceMiner, roll, 'YXZ');
       head.rotation.set(-gazeUp - lean * hang + flinch * .28, -.64 * yaw + .045 * sin(1.6 * t), .074 * cos(1.7 * t));
       // Direct the shot around the eyes, whatever the partner's proportions.
       mesh.position.set(0, 0, 0);

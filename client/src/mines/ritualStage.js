@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { ritualCast, ritualMagic, wardBeast } from './ritualCast.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // The export keeps all hinge positions relative to their parent. Each load owns
@@ -8,11 +9,9 @@ async function paintedStage(url) {
   const paint = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
   const glow = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
   const joints = {};
-  const buffers = [];
   root.traverse(node => {
     if (!node.isMesh) return;
     joints[node.name] = node;
-    buffers.push(node.geometry);
     node.material.dispose();
     const lit = node.name.startsWith('Lit');
     node.material = lit ? glow : paint;
@@ -20,57 +19,73 @@ async function paintedStage(url) {
     node.receiveShadow = !lit;
   });
 
-  return { root, joints, buffers, paint, glow };
+  return { root, joints, paint, glow };
 }
 
 export function loadPressStage() {
   return paintedStage(new URL('./assets/press.glb', import.meta.url));
 }
 
+// On the first walk only, three familiar coats come out of the rock.
+// Use the same bodies, masks and joints that the miner will see again.
+export async function loadLiftCrew() {
+  const { root, joints } = await paintedStage(new URL('./assets/ritual.glb', import.meta.url));
+  const actors = ['Osama', 'Jafar'].map((name, i) =>
+    ({ body: joints[name], head: joints[name+'Head'], arm: joints[name+'Arm'],
+      start: new T.Vector3((i-1)*1.72, 3.7, -3.1), end: new T.Vector3(), side: i-1, talk: 0 }));
+  for (const child of root.children) child.visible = actors.some(a => a.body === child);
+  const beast = wardBeast(root);
+  actors.push({ body: beast.group, head: beast.head, arm: beast.leftArm,
+    start: new T.Vector3(1.72,3.7,-3.1), end:new T.Vector3(), side:1, talk:0 });
+  root.visible = false;
+  return { root, actors, threads: ritualMagic(root) };
+}
+
 export async function loadRitualStage() {
-  const { root, joints, buffers, paint, glow } = await paintedStage(new URL('./assets/ritual.glb', import.meta.url));
-  let lastTime = 0, openedAt = null;
-  let auditorTalk = 0, witnessTalk = 0, bow = 0;
+  const { root, joints, paint, glow } = await paintedStage(new URL('./assets/ritual.glb', import.meta.url));
+  const { Dial, Hands, GateLeft, GateRight } = joints;
+  const cast = ritualCast(root, joints);
+  const magic = ritualMagic(root);
+  const { smoothstep } = T.MathUtils;
+  let openedAt = null;
   const turn = 2 * Math.PI;
   const handAngle = t => Math.floor(t % 52) * turn / 52;
 
-  function tick(t, { speaker, phase, reduced } = {}) {
+  function tick(t, { speaker, phase, reduced, elapsed, closeUp, gaze } = {}) {
     const time = reduced ? 0 : t;
-    const ease = reduced ? 1 : 1 - Math.exp(-9 * Math.max(0, time - lastTime));
-    lastTime = time;
-    auditorTalk += (Number(!reduced && speaker === 'auditor') - auditorTalk) * ease;
-    witnessTalk += (Number(!reduced && speaker === 'witness') - witnessTalk) * ease;
-    bow += (Number(phase === 'ledge' || phase === 'fall') - bow) * ease;
-    const { Auditor, Witness, LocustHead, MothHead, Stamp, Scroll, Hands, WingL, WingR } = joints;
-    const breath = Math.sin(time * 1.6);
-    const pulse = Math.sin(time * 7.3);
-    const flutter = Math.sin(time * 2.3) * .045;
-    Auditor.rotation.y = .52;
-    Witness.rotation.y = -.52;
-    LocustHead.rotation.x = .08 + bow * .24 + auditorTalk * pulse * .067 + breath * .021;
-    LocustHead.rotation.y = .04 + .12 * Math.sin(time * .84);
-    MothHead.rotation.x = .13 + bow * .15 + witnessTalk * pulse * .065 - .047 * breath;
-    MothHead.rotation.z = -.073 + flutter;
-    Stamp.rotation.x = auditorTalk * (-.28 + pulse * .081) - .043 * breath;
-    Scroll.rotation.x = witnessTalk * (-.16 + .028 * pulse) + .041 * breath;
-    WingL.rotation.y = -.27 + flutter;
-    WingR.rotation.y = .27 - flutter;
-    if (phase === 'open') {
-      // The second hand spins backwards before latching on hour thirteen.
-      openedAt ??= time;
-      const amount = reduced ? 1 : Math.min(1, Math.max(0, (time - openedAt) / 2.2));
-      const start = handAngle(openedAt);
-      Hands.rotation.z = start + (2 * turn + .1 - start) * (1 - (1 - amount) ** 2);
-    } else {
-      openedAt = null;
-      Hands.rotation.z = handAngle(time);
-    }
+    const opening = phase === 'open';
+    if (opening) openedAt ??= time;
+    else openedAt = null;
+    const e = elapsed ?? (opening ? time - openedAt : 0);
+    const release = !opening ? 0 : reduced ? 4 : e;
+    // The second hand latches on thirteen. The broken seal retreats into
+    // the cornice before the two door leaves travel into the pyramid.
+    const wind = smoothstep(release, 0, 1.26);
+    const lift = smoothstep(release, 1.26, 1.92);
+    const gap = smoothstep(release, 1.5, 3.12);
+    const start = handAngle(openedAt ?? time);
+    Hands.rotation.z = start + (2 * turn + .1 - start) * (1 - (1 - wind) ** 2);
+    Dial.position.y = 3 + 1.43 * lift;
+    Dial.position.z = -4.78 + .42 * Math.sin(lift * Math.PI);
+    Dial.scale.setScalar(1 - lift);
+    Dial.visible = lift < 1;
+    GateLeft.position.x = -1.33 * gap;
+    GateRight.position.x = 1.33 * gap;
+    paint.color.setScalar(closeUp ? .38 : 1);
+    glow.color.setScalar(closeUp ? .38 : 1);
+    const bindings = cast(time, { phase, speaker, reduced, closeUp, e, release, gaze });
+    magic(time, bindings, { closeUp, release, reduced, wind, gap });
   }
 
   function dispose() {
-    for (const geometry of buffers) geometry.dispose();
-    paint.dispose();
-    glow.dispose();
+    const geometries = new Set(), paints = new Set();
+    root.traverse(node => {
+      if (node.geometry) geometries.add(node.geometry);
+      if (node.material) paints.add(node.material);
+      if (node.isInstancedMesh) node.dispose();
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of paints) material.dispose();
     root.removeFromParent();
   }
   tick(0);
