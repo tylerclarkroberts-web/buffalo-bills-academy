@@ -262,6 +262,8 @@ export function createAudio() {
     const want = playing && !muted && MUSIC_LEVELS[level][1] > 0;
     if (want) { ensureEl(); el.play().catch(() => {}); } else if (el) el.pause();
   }
+  let pumpGain = null, nextStroke = 0;
+  const motors = [];
   let chargeBus = null;
   const api = {
     ctx,
@@ -308,13 +310,42 @@ export function createAudio() {
       creekGain.gain.setTargetAtTime?.(v, t, 0.35) ?? (creekGain.gain.value = v);
       if (creekPan) creekPan.pan.setTargetAtTime?.(Math.max(-0.85, Math.min(0.85, Number(pan) || 0)), t, 0.25);
     },
-    setAmbience({ active = true, night = 0, combat = 0, indoors = 0 } = {}) {
+    pipeDrop(pan, vol) {
+      const t = ctx.currentTime, dest = bus(vol, 0, pan);
+      const pitch = 610 + Math.random()*220;
+      tone(dest,t,.085,pitch,{ f2: pitch*1.85, v:.095 });
+      nz(dest,t,.065,{ f:2900, q:1.4, v:.067 });
+      tone(dest,t+.105,.13,pitch,{ f2: pitch*1.6, v:.024 });
+    },
+    setAmbience({ active = true, night = 0, combat = 0, indoors = 0, machinery = 0 } = {}) {
       const n = Math.max(0, Math.min(1, Number(night) || 0));
       const c = Math.max(0, Math.min(1, Number(combat) || 0));
       const ind = Math.max(0, Math.min(1, Number(indoors) || 0));
       const t = ctx.currentTime;
       const windV = muted || !active ? 0 : 0.062 * (1 - 0.35 * n) * (1 - 0.55 * ind) * (1 - 0.45 * c);
       const nightV = muted || !active ? 0 : 0.085 * n * (1 - 0.45 * ind) * (1 - 0.5 * c);
+      // Two slightly out-of-step motors beating through the concrete, with
+      // an occasional pair of muffled piston strokes. Share the SFX mute.
+      const pump = active && !muted ? machinery * (1 - .65*c) : 0;
+      if (pump > .01 && !pumpGain) {
+        pumpGain = ctx.createGain();
+        pumpGain.gain.value = 0;
+        pumpGain.connect(sfx);
+        for (const hz of [59, 118.6, 177]) {
+          const motor = ctx.createOscillator();
+          motor.frequency.value = hz;
+          motor.connect(pumpGain);
+          motor.start(t);
+          motors.push(motor);
+        }
+        nextStroke = t + 1;
+      }
+      if (pumpGain) pumpGain.gain.setTargetAtTime(.033*pump,t,active ? .55 : .08);
+      if (pump > .12 && t >= nextStroke) {
+        nextStroke = t + 3.4 + Math.random()*2.6;
+        nz(pumpGain,t,.68,{ f:270, f2:105, q:2, v:5 });
+        tone(pumpGain,t+.29,.5,145,{ f2:72, v:1.75, a:.025 });
+      }
       if (!windSrc && windV > 0.004 && foley.canyonWindLoop) {
         windSrc = ctx.createBufferSource();
         windSrc.buffer = foley.canyonWindLoop.buf;
@@ -786,6 +817,20 @@ export function createAudio() {
       for (let k = 0; k < 8; k++) tone(d, t + 0.15 + k * 0.18, 0.3, 180 + (k % 3) * 40, { f2: 70, type: 'sine', v: 0.1 });
       horn(t + 0.2, 62, 0.8, 0.18); horn(t + 0.7, 67, 1.1, 0.2);
     },
+    // La Presa: the floodgate siren, the wall of water, and the bunker keypad's beep, buzz and clunk
+    siren(vol = 1) {
+      const t = ctx.currentTime, d = canyonSend(0.45, 0, vol);
+      for (let k = 0; k < 3; k++) { tone(d, t + k * 0.9, 0.85, 480, { f2: 900, type: 'sawtooth', v: 0.1, a: 0.2 }); tone(d, t + k * 0.9, 0.85, 483, { f2: 905, type: 'square', v: 0.04, a: 0.2 }); }
+    },
+    floodRoar(vol = 1) {
+      const t = ctx.currentTime, d = canyonSend(0.35, 0, vol);
+      nz(d, t, 7, { type: 'lowpass', f: 300, f2: 900, v: 0.9 });
+      nz(d, t + 0.4, 6.4, { type: 'bandpass', f: 1300, f2: 600, q: 0.7, v: 0.45 });
+      tone(d, t, 6, 42, { f2: 30, v: 0.55, a: 0.6 });
+    },
+    beep() { const t = ctx.currentTime; tone(bus(0.5, 0, 0), t, 0.07, 1250, { type: 'sine', v: 0.12 }); },
+    buzz() { const t = ctx.currentTime; tone(bus(0.6, 0, 0), t, 0.4, 110, { type: 'square', v: 0.14 }); },
+    unlock() { const t = ctx.currentTime, d = bus(0.7, 0, 0); tone(d, t, 0.12, 660, { type: 'square', v: 0.08 }); tone(d, t + 0.12, 0.2, 990, { type: 'square', v: 0.08 }); nz(d, t + 0.32, 0.3, { type: 'lowpass', f: 400, f2: 150, v: 0.5 }); },
     waterSplash(pan = 0, vol = 1) {
       const t = ctx.currentTime;
       if (t - lastSplashAt < 0.18) return;
@@ -898,6 +943,8 @@ export function createAudio() {
     close() {
       clearTimeout(clipTimer); clearTimeout(foleyTimer); clearTimeout(lyriaTimer);
       api.mazoStop();
+      for (const motor of motors) motor.stop();
+      motors.length = 0;
       if (creekSrc) { try { creekSrc.stop(); } catch {} creekSrc = null; creekGain = null; creekPan = null; }
       if (windSrc) { try { windSrc.stop(); } catch {} windSrc = null; windGain = null; }
       if (nightSrc) { try { nightSrc.stop(); } catch {} nightSrc = null; nightGain = null; }

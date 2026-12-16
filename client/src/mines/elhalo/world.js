@@ -6,10 +6,11 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, DAM_WALLS, damBack, damPoint, wallAt, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, DAM_WALLS, damBack, damPoint, wallAt, SECRET_HOLES, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { portal, sandstone } from './scenery.js';
+import { secretParts, buildSecrets } from './secrets.js';
 import { GROUNDED } from './models.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
@@ -504,7 +505,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       }
     };
     const span = [[-TH - 0.012, A0 - CW], [A0 + CW, TH + 0.012]]; // either side of the spillway
-    arcBox(rf, rf + road, Yc - 0.8, Yc, -TH - 0.012, TH + 0.012, CON); // the crest road
+    const [h0, h1, hr0, hr1] = [-0.425, -0.325, rf + 3.1, rf + 5.6]; // the crest road, with the hole the passage's stair comes up through
+    arcBox(rf, rf + road, Yc - 0.8, Yc, -TH - 0.012, h0, CON); arcBox(rf, rf + road, Yc - 0.8, Yc, h1, TH + 0.012, CON);
+    arcBox(rf, hr0, Yc - 0.8, Yc, h0, h1, CON); arcBox(hr1, rf + road, Yc - 0.8, Yc, h0, h1, CON);
     for (const [a0, a1] of span) {
       arcBox(rf - 0.3, rf + 0.3, Yc, Yc + 1.1, a0, a1, CON); // downstream parapet
       arcBox(rf - 0.42, rf + 0.2, Yc - 0.45, Yc, a0, a1, CON2); // its cornice
@@ -530,11 +533,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     for (const s of [-1, 1]) {
       const a = A0 + s * (CW - 0.004);
       for (let y = -1; y < Yc - 0.8; y += 0.5) { const r = R - 0.15 + damBack(y + 0.25); arcBox(r - 0.7, r + 0.4, y, y + 0.5, a - 0.004, a + 0.004, CON2, 1); }
-      arcBox(rf - 0.7, rf + road, Yc - 0.8, Yc + 1.4, a - 0.006, a + 0.006, CON, 1);
+      arcBox(rf - 0.7, rf - 0.1, Yc - 0.8, Yc + 1.1, a - 0.006, a + 0.006, CON, 1); // the parapet closes over the chute
     }
-    arcBox(rf + 0.7, rf + 5.4, Yc, Yc + 3.8, A0 - 0.055, A0 + 0.055, CREAM); // the gatehouse
-    for (const k of [-1, 0, 1]) arcBox(rf + 0.64, rf + 0.71, Yc + 1.5, Yc + 2.7, A0 + k * 0.03 - 0.008, A0 + k * 0.03 + 0.008, C.dark, 1);
-    arcBox(rf + 0.45, rf + 5.65, Yc + 3.8, Yc + 4.1, A0 - 0.061, A0 + 0.061, [0.62, 0.2, 0.12]);
+    secretParts({ box, cyl, arcBox }); // the slab's portal, the hatch's railing, LA ABUELA's pedestal, the gatehouse, the bunker's door frame
     for (const a of [-0.22, 0.22]) { // intake towers standing in the reservoir
       const [x, z] = damPoint(a, Yc, -16);
       cyl(x, z, 2.1, 1.9, Yc - 6, Yc + 4.5, CREAM, 14);
@@ -634,6 +635,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const ridgeOf = (x, z) => 14.5 + 5.2 * Math.sin(z * 0.10 + x * 0.08) + 3.1 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2 * Math.sin(x * 0.41 - z * 0.17 + 0.4)
     + Math.max(0, 3.6 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
   const rockMat = rockMaterial(tex);
+  let cliffsMesh = null; // put away, with the rest outside, while you are deep in the passage or the bunker
   {
     // The holes the rock face opens for: the corner tunnels and La Boca del Río, each cut square, straight back to its
     // depth and up to `top` (inside its liner's ceiling), between two columns set inside the portal's stone jambs, so
@@ -642,6 +644,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const OPEN = [
       ...TUNNELS.map((tn) => ({ k: tn.wall, x: tn.x, z: tn.z, hw: tn.width / 2, top: terrain(tn.x, tn.z) + tn.height + 0.4, depth: tn.depth + 1.4 })),
       { k: wallAt(19, 76), x: 0, z: BOUNDS.z1, hw: 2.8, top: creekWaterY(BOUNDS.z1) + 3.2 + 0.35, depth: 8.5 },
+      ...SECRET_HOLES.map((h) => ({ k: wallAt(...h.wall), x: h.x, z: h.z, hw: h.hw, top: h.floor + h.height + 0.3, depth: h.depth })),
       ...DAM_WALLS.map((k) => { const w = CANYON_WALLS[k]; return { k, x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, hw: w.len / 2 + 1, top: 999, depth: 16 }; }),
     ];
     const segBase = lowEnd ? 3.2 : 2.0, FAN = lowEnd ? 3 : 4, cols = [];
@@ -761,7 +764,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     rg.setIndex(idx); rg.computeVertexNormals();
     const rn = rg.attributes.normal, last = (M - 1) * RN, va = new THREE.Vector3(), vb = new THREE.Vector3(); // the join: both ends share one shading
     for (let j = 0; j < RN; j++) { va.fromBufferAttribute(rn, j).add(vb.fromBufferAttribute(rn, last + j)).normalize(); rn.setXYZ(j, va.x, va.y, va.z); rn.setXYZ(last + j, va.x, va.y, va.z); }
-    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs);
+    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs); cliffsMesh = cliffs;
   }
 
   // Hard cover reaches the server's top plane. Loose fragments stay small.
@@ -947,9 +950,6 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         diffuseColor.rgb *= .96 + .08 * fract(sin(dot(floor(cell), vec2(13.3,78.1))) * 4123.);`);
     };
     const face = new THREE.Mesh(g, m); scene.add(face); solid.push(face);
-    // the reservoir behind, only ever seen from up high
-    const lake = new THREE.PlaneGeometry(130, 64).rotateX(-Math.PI / 2).translate(CX, Yc - 1, CZ - R - 38);
-    scene.add(new THREE.Mesh(lake, new THREE.MeshLambertMaterial({ color: 0x2c7480, emissive: 0x0a2a30 })));
     // its name, painted on letter by letter so each one lies on the curve and leans with the face
     const paintOn = (text, aMid, y, h) => {
       const font = 'bold 120px "Arial Black", Impact, sans-serif', cv = document.createElement('canvas'), g2 = cv.getContext('2d'); g2.font = font;
@@ -1053,7 +1053,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
 
   // ---- the sky, the sun, clouds, far mountains, and the country beyond the rim (so the canyon sits in a landscape)
   const sky = buildSky(scene, R, { lowEnd });
-  scene.add(buildBeyond(tex, lowEnd));
+  const beyond = buildBeyond(tex, lowEnd); scene.add(beyond);
 
   // ---- light: a warm sun, a cool fill from the sky and a little pink bounce off the rock
   scene.fog = new THREE.Fog(new THREE.Color().setRGB(...HAZE), 45, 160);
@@ -1070,6 +1070,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   lighting.apply(rockMat,'rock');
   const blobs = buildBlobs(scene, shadows, lighting);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek });
+  const secrets = buildSecrets(scene, { mat, tex, lowEnd });
+  const outside = [cliffsMesh, rocks, beyond, ground].filter(Boolean); let wasDeep = false;
   const bellRing = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.45, 24),
     new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }),
@@ -1087,8 +1089,10 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const t = performance.now() / 1000;
     air?.(t,night.k,lighting.local);
     sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t); blobs.tick(night.k);
+    const isDeep = secrets.deep(camera.position);
+    if (isDeep !== wasDeep) { wasDeep = isDeep; for (const o of outside) o.visible = !isDeep; }
   };
-  return { water, lighting, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight };
+  return { water, lighting, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight, secrets };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.

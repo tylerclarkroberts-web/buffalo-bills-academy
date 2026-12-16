@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { BOUNDS, CANYON_POLY, groundAt, collide, wallDist, insideSolid, inCanyon, canyonCollide, CANYON_WALLS, rng as seeded } from '../server/elhalo/map.js';
+import { BOUNDS, CANYON_POLY, groundAt, collide, wallDist, insideSolid, inCanyon, canyonCollide, CANYON_WALLS, damBack, rng as seeded } from '../server/elhalo/map.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -58,7 +58,8 @@ test('the canyon wall is a solid on the visible face: collide, wallDist and insi
   const hitW = wallDist({ x: BOUNDS.x0 + 3, y: 12, z: 0 }, { x: -1, y: 0, z: 0 }, 140, true);
   assert.ok(Math.abs(hitW - 3) < 0.08, `west face ${hitW}`);
   const hitN = wallDist({ x: 0, y: 12, z: BOUNDS.z0 + 3 }, { x: 0, y: 0, z: -1 }, 140, true);
-  assert.ok(Math.abs(hitN - 3) < 0.08, `north face ${hitN}`);
+  const lean = damBack(10.5) - 0.15; // the north face is the dam's, leaning back as it climbs (stepped every few metres)
+  assert.ok(Math.abs(hitN - 3 - lean) < 0.08, `north face ${hitN}`);
 
   assert.equal(insideSolid({ x: BOUNDS.x1 + 0.5, y: 2, z: 0 }), true, 'just past the face is inside the rock');
   assert.equal(insideSolid({ x: 0, y: 2, z: 0 }), false, 'mid-canyon is open');
