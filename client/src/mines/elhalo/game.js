@@ -10,7 +10,7 @@ import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, waterAt, waterHit, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -30,6 +30,8 @@ const ST = ['walk', 'hit', 'grab', 'tackle', 'shoot', 'bless', 'idle', 'climb', 
 const MARIGOLD = [[1, 0.6, 0.05], [1, 0.75, 0.1], [0.95, 0.45, 0.05]];
 const GOLD = [[1, 0.9, 0.4], [1, 1, 0.8], [1, 0.8, 0.2]];
 const STEAM = [[0.95, 0.95, 0.95], [0.85, 0.85, 0.88], [1, 1, 1]];
+const WATER = [[0.62, 0.9, 1], [0.85, 0.97, 1], [1, 1, 1], [0.45, 0.8, 0.95]]; // drops off the creek
+const MIST = [[0.88, 0.95, 1], [0.95, 0.98, 1]];
 const SMOKE = [[0.25, 0.22, 0.25], [0.4, 0.36, 0.38], [0.15, 0.13, 0.16]];
 const WISP = [[0.85, 0.92, 1], [0.6, 0.75, 1], [1, 1, 1]];
 const BLUE = [[0.25, 0.85, 1], [0.6, 0.95, 1], [1, 1, 1]];
@@ -166,7 +168,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let trNext = 0;
   const beams = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1), new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.9, depthWrite: false, fog: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let bmNext = 0;
-  const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24);
+  const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24), rippleGeo = new THREE.RingGeometry(0.62, 1, 28);
   const blasts = [];
   // Blast flashes and rings come back to a pool per look and are never disposed mid-fight: freeing the last material
   // of a kind lets three drop its shader, and the next blast would link it all over again. Spares wait hidden in the scene.
@@ -257,6 +259,32 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     emit(x, y, z, reduceMotion ? 3 : 8, [[1, 0.95, 0.75], [1, 0.78, 0.35]], { speed: 9, up: 2.5, life: 0.35, g: 12, drag: 2.4, look: 'spark' });
   }
+  // a round into the creek: a ring on the water, a spout of drops that falls back, a breath of mist. size 1 is a rifle
+  // round; every shotgun pellet throws its own, so a blast of buckshot spreads a patch of them
+  function splash(w, size = 1) {
+    if (!near(w.x, w.z, 70)) return;
+    const few = (touch ? 0.6 : 1) * (reduceMotion ? 0.5 : 1);
+    emit(w.x, w.y + 0.05, w.z, Math.max(4, Math.round(20 * size * few)), WATER, { speed: 1.2 * size, up: 4.5 + 2.6 * size, life: 0.85, g: 12, drag: 0.6, look: 'spark' }); // the spout
+    emit(w.x, w.y + 0.05, w.z, Math.max(3, Math.round(10 * size * few)), WATER, { speed: 3.2 * size, up: 1.6, life: 0.5, g: 12, drag: 1, look: 'spark' }); // the crown
+    emit(w.x, w.y + 0.15, w.z, Math.max(2, Math.round(6 * size * few)), MIST, { speed: 1.1 * size, up: 1.6 * size, life: 1.1, g: -0.1, drag: 1.4, look: 'puff' });
+    const rg = blastMesh('plain', rippleGeo, 0xf2fdff, 0.85, w.x, w.y + 0.1, w.z); rg.rotation.x = -Math.PI / 2;
+    blasts.push({ m: rg, life: 0.8, dur: 0.8, big: 2.2 * size, op: 0.85, s0: 0.15 * size });
+    if (near(w.x, w.z, 35)) sfx('waterSplash', panTo(w.x, w.z), Math.min(1, 0.35 * size) * volTo(w.x, w.z, 35));
+  }
+  // a blast in or over the creek: a white column of water that rains back down, a skirt of spray, rings racing out.
+  // Under the surface (a grenade resting on the bed) it is bigger: the water takes the whole blast.
+  function waterBlast(x, wy, z, p = 1, under = false) {
+    const k = (under ? 1.25 : 0.8) * p, few = (touch ? 0.6 : 1) * k;
+    emit(x, wy + 0.1, z, Math.round(70 * few), WATER, { speed: 2.2 * k, up: 13 * k, life: 1.9, g: 13, drag: 0.35, look: 'spark' }); // the column
+    emit(x, wy + 0.3, z, Math.round(32 * few), MIST, { speed: 1.7, up: 9 * k, life: 1.7, g: 6, drag: 0.6, look: 'puff' }); // its white body
+    emit(x, wy + 0.1, z, Math.round(40 * few), WATER, { speed: 7.5 * k, up: 4.5 * k, life: 1.2, g: 12, drag: 0.8, look: 'spark' }); // the skirt
+    emit(x, wy + 0.3, z, Math.round(16 * few), MIST, { speed: 2.6 * k, up: 3 * k, life: 2.4, g: -0.5, drag: 1.2, look: 'puff' }); // mist that hangs
+    for (const [life, big, op] of [[0.9, 4.5 * k, 0.8], [1.6, 7 * k, 0.5]]) {
+      const rg = blastMesh('plain', rippleGeo, 0xeefcff, op, x, wy + 0.1, z); rg.rotation.x = -Math.PI / 2;
+      blasts.push({ m: rg, life, dur: life, big: big / life, op, s0: 0.4 });
+    }
+    if (near(x, z, 60)) sfx('waterSplash', panTo(x, z), volTo(x, z, 60));
+  }
   // the enemy a round landed on: its colour, if it is still standing there
   function foeNear(x, y, z) {
     let best = null, bd = 2.4;
@@ -334,7 +362,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     eloteBubbles.forEach((b, i) => { b.visible = !englishOn && i === eloteSay; });
     if (eloteBubblesEn) eloteBubblesEn.forEach((b, i) => { b.visible = englishOn && i === eloteSay; });
   }
-  let eloteSay = -1, steamT = 0;
+  let eloteSay = -1, steamT = 0, spillT = 0;
   let chileMesh = null, chilePower = null, earSteam = 0, schnuttinUntil = 0, mazoOn = false;
   const horses = [];
   let river = null, riverT = 0, worldMazo = new Map();
@@ -677,7 +705,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const col = foe ? gibColor(foe.type) : SHIELD_COL;
         plasmaBurst(b.x, b.y, b.z, hexOf(col), d, 1);
         emit(b.x, b.y, b.z, 5, [col], { speed: 3, life: 0.5 });
-      } else if (seen && len < Math.min(220, (L.WEAPONS[id].range || 140) * 1.5) - 0.2) { scuff(o, d, len, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : 0.1); plasmaBurst(b.x, b.y, b.z, 0xffc978, d, 0.7); }
+      } else if (seen && len < Math.min(220, (L.WEAPONS[id].range || 140) * 1.5) - 0.2) {
+        const w = waterHit(o, d, len);
+        if (w) splash(w, id === 'francotirador' ? 1.5 : id === 'laser' ? 1.3 : 1);
+        else { scuff(o, d, len, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : 0.1); plasmaBurst(b.x, b.y, b.z, 0xffc978, d, 0.7); }
+      }
       heard(id, o.x, o.z);
     } else if (k === 'sg') { // somebody else's shotgun: the server rolled the real pellets, these are for show
       if (e[1] === myId) return;
@@ -687,8 +719,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const d = { x: e[5] + (R() - 0.5) * 2 * w.spread, y: e[6] + (R() - 0.5) * 2 * w.spread, z: e[7] + (R() - 0.5) * 2 * w.spread }, l = Math.hypot(d.x, d.y, d.z) || 1; d.x /= l; d.y /= l; d.z /= l;
         const reach = seen ? wallDist(o, d, w.range) : w.range;
         tracer(mz, { x: o.x + d.x * reach, y: o.y + d.y * reach, z: o.z + d.z * reach }, undefined, F.streak);
-        if (seen && i < 3 && reach < w.range - 0.05) scuff(o, d, reach, 0.07, 2);
-        if (i === 0 && seen) plasmaBurst(o.x + d.x * reach, o.y + d.y * reach, o.z + d.z * reach, 0xffc978, d, 0.6);
+        const wet = seen && reach < w.range - 0.05 ? waterHit(o, d, reach) : null;
+        if (wet) splash(wet, 0.85); else if (seen && i < 3 && reach < w.range - 0.05) scuff(o, d, reach, 0.07, 2);
+        if (i === 0 && seen && !wet) plasmaBurst(o.x + d.x * reach, o.y + d.y * reach, o.z + d.z * reach, 0xffc978, d, 0.6);
       }
       if (seen) pop(mz.x, mz.y, mz.z, FLASH[id], 0.16 * F.flash, 0.05);
       heard(id, o.x, o.z);
@@ -1088,7 +1121,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (r.hit) {
       emit(hp.x, hp.y, hp.z, share < 1 ? 3 : 6, id === 'chispas' ? [[0.5, 1, 0.4], [0.8, 1, 0.6]] : PICADO, { speed: share < 1 ? 2 : 2.5, up: 1, life: share < 1 ? 0.4 : 0.5 });
       if (r.hit.type) { rock(r.hit, d.x, d.z, L.feelOf(id).hit * share); if (r.head) pop(hp.x, hp.y, hp.z, 0xffe36a, 0.2 * Math.min(1, r.d / 4), 0.09); }
-    } else if (r.d < reach - 0.05) scuff(o, d, r.d, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : share < 1 ? 0.07 : 0.1, share < 1 ? 2 : undefined);
+    } else if (r.d < reach - 0.05) {
+      const w = waterHit(o, d, r.d);
+      if (w) splash(w, id === 'francotirador' ? 1.5 : id === 'laser' ? 1.3 : share < 1 ? 0.85 : 1);
+      else scuff(o, d, r.d, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : share < 1 ? 0.07 : 0.1, share < 1 ? 2 : undefined);
+    }
     return hp;
   }
   // spent brass (or a shell) out of the port: a glint across the corner of the view, then a tinkle
@@ -1212,6 +1249,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     const isRocket = kind === 2, scaleK = isRocket ? 1.45 : kind === 3 ? 1.18 : 1;
     shake = Math.max(shake, Math.max(0, (isRocket ? 0.95 : kind === 4 ? 0.9 : 0.7) - dd / (isRocket ? 34 : 25)));
+    const wy = waterAt(x, z), under = wy !== null && y < wy - 0.02;
+    if (wy !== null && y < wy + 2.2) waterBlast(x, wy, z, isRocket ? 1.35 : kind === 4 ? 0.6 : 1, under);
+    if (under && kind !== 4) { // gone off in the creek: the water takes the fire, a white column goes up instead
+      if (blastLight && dd < 55) { blastLight.color.setHex(0xdff8ff); blastLight.position.set(x, wy + 0.8, z); blastLight.intensity = 45; }
+      return;
+    }
     const cols = kind === 1 ? BLUE : kind === 3 ? PINK : kind === 4 ? DUST : isRocket ? [[1, 0.45, 0.08], [1, 0.78, 0.2], [0.95, 0.22, 0.06], ...SMOKE] : [...PICADO, ...MARIGOLD, [1, 1, 1]];
     emit(x, y + 0.2, z, Math.round((touch ? 105 : 165) * (isRocket ? 1.25 : 1)), cols, { speed: kind === 4 ? 7 : isRocket ? 11.5 : 9, up: kind === 4 ? 2 : isRocket ? 6.5 : 5, life: isRocket ? 2.1 : 1.9, g: 5.5, drag: 1.15 });
     const color = kind === 1 ? 0x7fe8ff : kind === 3 ? 0xff6ad0 : kind === 4 ? 0xd8b080 : isRocket ? 0xff7b29 : 0xffd27a;
@@ -2302,13 +2345,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
 
   function effects(dt) {
+    if ((spillT -= dt) <= 0 && near(0, BOUNDS.z0, 70)) { // spray off the foot of the dam's spillway
+      spillT = touch ? 0.1 : 0.05;
+      emit((R() - 0.5) * 5, creekWaterY(BOUNDS.z0) + 0.3, BOUNDS.z0 + 0.3 + R() * 0.8, 1, MIST, { speed: 1.4, up: 2.6, life: 1.8, g: -0.15, drag: 1.1, look: 'puff' });
+    }
     for (let i = 0; i < PN; i++) {
       const p = parts[i]; if (p.life <= 0) continue;
       p.life -= dt; if (p.life <= 0) { pPos[i * 3 + 1] = -999; continue; }
       const k = Math.max(0, 1 - p.drag * dt); p.vx *= k; p.vz *= k; p.vy = p.vy * k - p.g * dt;
       pPos[i * 3] += p.vx * dt; pPos[i * 3 + 1] += p.vy * dt; pPos[i * 3 + 2] += p.vz * dt;
       const x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, pPos[i * 3])), z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, pPos[i * 3 + 2]));
-      const gy = terrain(x, z); if (pPos[i * 3 + 1] < gy + 0.03) { pPos[i * 3 + 1] = gy + 0.03; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; pLook[i * 4 + 1] = -Math.abs(pLook[i * 4 + 1]); }
+      const gy = terrain(x, z);
+      if (Math.abs(x - creekX(z)) < 4.8 && pPos[i * 3 + 1] < creekWaterY(z) && gy < creekWaterY(z) - 0.02) { p.life = 0; pPos[i * 3 + 1] = -999; continue; }
+      if (pPos[i * 3 + 1] < gy + 0.03) { pPos[i * 3 + 1] = gy + 0.03; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; pLook[i * 4 + 1] = -Math.abs(pLook[i * 4 + 1]); }
       pLook[i * 4] = p.life / p.span;
     }
     pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true; pGeo.attributes.aLook.needsUpdate = true;
@@ -2316,7 +2365,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const b of beams) if (b.visible) { b.life -= dt; b.material.opacity = Math.max(0, b.life / 0.3); const s = 0.4 + b.life * 3; b.scale.x = s; b.scale.y = s; if (b.life <= 0) b.visible = false; }
     for (let i = blasts.length - 1; i >= 0; i--) { // each flash swells and fades over its own short life (the fast ones ease out)
       const b = blasts[i]; b.life -= dt; const dur = b.dur || 0.3, q = Math.max(0, b.life / dur);
-      b.m.scale.setScalar(1 + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
+      b.m.scale.setScalar((b.s0 ?? 1) + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
       if (b.life <= 0) { b.m.visible = false; blastPool[b.m.userData.look].push(b.m); blasts.splice(i, 1); }
     }
     if (blastLight && blastLight.intensity > 0) blastLight.intensity = Math.max(0, blastLight.intensity - dt * 300);

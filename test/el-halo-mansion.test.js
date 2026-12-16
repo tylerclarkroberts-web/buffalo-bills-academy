@@ -1,10 +1,10 @@
 // El Halo: solid roofs, La Mansión's upstairs (stair, upper floor, balcony you can jump off, real windows), and the
-// spawn alcoves sitting on the rock face.
+// corner tunnels sitting on the rock face.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../server/elhalo/match.js';
 import {
-  BUILDINGS, OPENINGS, STEP, MAP, MANSION_ROUTE, BALCONY, SPAWN_ALCOVES, ENEMY_SPAWNS,
+  BUILDINGS, OPENINGS, STEP, MAP, MANSION_ROUTE, BALCONY, TUNNELS, ENEMY_SPAWNS,
   groundAt, floorAt, ceilingAt, stepBody, mansionZone, canyonOutDist, inCanyon, rng as seeded,
 } from '../server/elhalo/map.js';
 
@@ -63,10 +63,12 @@ test('the horde follows a player up La Mansión\'s stair onto the balcony, and b
   assert.ok(down, `luchador came back down and out (at ${e.x.toFixed(1)}, ${e.y.toFixed(1)}, ${e.z.toFixed(1)})`);
 });
 
-test('the spawn alcoves are set into the rock face, with their spawn points just in front', () => {
-  for (const [i, a] of SPAWN_ALCOVES.entries()) {
-    assert.ok(canyonOutDist(a.x + a.nx * 0.01, a.z + a.nz * 0.01) < 0.05 && !inCanyon(a.x + a.nx * 0.05, a.z + a.nz * 0.05), `alcove ${i} sits on the cliff line`);
+test('the four tunnels are set into the corners\' rock face, with their spawn points just in front', () => {
+  assert.equal(TUNNELS.length, 4);
+  for (const [i, a] of TUNNELS.entries()) {
+    assert.ok(Math.abs(a.nx) > 0.5 && Math.abs(a.nz) > 0.5, `tunnel ${i} is in a corner`);
+    assert.ok(canyonOutDist(a.x + a.nx * 0.01, a.z + a.nz * 0.01) < 0.05 && !inCanyon(a.x + a.nx * 0.05, a.z + a.nz * 0.05), `tunnel ${i} sits on the cliff line`);
     const [sx, sz] = ENEMY_SPAWNS[i];
-    assert.ok(inCanyon(sx, sz, 1), `spawn ${i} is open ground in front of its alcove`);
+    assert.ok(inCanyon(sx, sz, 1), `spawn ${i} is open ground in front of its tunnel`);
   }
 });

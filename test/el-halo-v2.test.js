@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { OPENINGS, BOUNDS, TRUCK, TRUCK_PATH, TRUCK_STOPS, TRUCK_TUNNELS, TRUCK_PARTS, TRUCK_HALF, SOLIDS, START_BELL, truckAt, truckBody, truckTop, truckPush, truckCarry, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded, floorAt } from '../server/elhalo/map.js';
+import { OPENINGS, BOUNDS, TRUCK, TRUCK_PATH, TRUCK_STOPS, TRUCK_TUNNEL, TRUCK_PARTS, TRUCK_HALF, SOLIDS, START_BELL, truckAt, truckBody, truckTop, truckPush, truckCarry, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded, floorAt } from '../server/elhalo/map.js';
 
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 // a match past the lobby, at the start of wave n, nobody spawning unless we say so
@@ -144,17 +144,17 @@ test('the truck blocks walking through its hood and carries a rider around the b
   assert.ok(p.z > 40);
 });
 
-test('the supply truck: comes out of the north tunnel, stops twice and goes back in the same tunnel', () => {
-  assert.ok(TRUCK.secs > 24 && TRUCK.secs < 32, `truck takes ${TRUCK.secs.toFixed(1)}s`);
+test('the supply truck: comes out of the north-east tunnel, stops twice and goes back in the same tunnel', () => {
+  assert.ok(TRUCK.secs > 24 && TRUCK.secs < 34, `truck takes ${TRUCK.secs.toFixed(1)}s`);
   assert.ok(TRUCK_STOPS.every((s) => s.secs === 7), '7s stops (+3s)');
-  assert.equal(TRUCK_TUNNELS.length, 1);
-  assert.ok(truckAt(0).z < BOUNDS.z0 && Math.abs(truckAt(0).x - TRUCK_TUNNELS[0].x) < 1, 'starts inside north tunnel');
-  assert.ok(truckAt(TRUCK.secs).z < BOUNDS.z0 && Math.abs(truckAt(TRUCK.secs).x - TRUCK_TUNNELS[0].x) < 1, 'goes back in the north tunnel');
+  const inBore = (p) => { const dx = p.x - TRUCK_TUNNEL.x, dz = p.z - TRUCK_TUNNEL.z; return !inCanyon(p.x, p.z, 0) && Math.abs(dx * TRUCK_TUNNEL.tx + dz * TRUCK_TUNNEL.tz) < 1 && dx * TRUCK_TUNNEL.nx + dz * TRUCK_TUNNEL.nz < TRUCK_TUNNEL.depth; };
+  assert.ok(inBore(truckAt(0)), 'starts inside the north-east tunnel');
+  assert.ok(inBore(truckAt(TRUCK.secs)), 'goes back in the north-east tunnel');
   for (let t = 0; t < TRUCK.secs; t += 0.1) { // the whole truck, turning corners included, clears every building, rock and cactus
     const b = truckBody(truckAt(t));
     for (const p of TRUCK_PARTS) for (const u of [-TRUCK_HALF, 0, TRUCK_HALF]) for (const v of [p.v0, (p.v0 + p.v1) / 2, p.v1]) {
       const x = b.x + u * b.c + v * b.s, z = b.z - u * b.s + v * b.c;
-      if (z >= BOUNDS.z0) assert.ok(terrain(x, z) < b.y + 0.55, `bank clips truck at ${t}, ${x}, ${z}`);
+      if (inCanyon(x, z, 0)) assert.ok(terrain(x, z) < b.y + 0.55, `bank clips truck at ${t}, ${x}, ${z}`);
       const hit = SOLIDS.find((q) => !q.over && q.y1 > b.y + 0.45 && q.y0 < b.y + 2.9 && (q.r ? Math.hypot(x - q.x, z - q.z) < q.r : x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1));
       assert.ok(!hit, `truck clips ${hit?.k} at ${t.toFixed(1)}s`);
     }

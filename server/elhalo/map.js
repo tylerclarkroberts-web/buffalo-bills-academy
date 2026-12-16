@@ -13,11 +13,27 @@ export const CANYON_THICK = 8;
 export const CANYON_Y0 = -20;
 export const CANYON_Y1 = 42;
 
+// ---- La Presa El Tapón: an arch dam across the north end, curved back into its reservoir (convex upstream, like a
+// real one) and battered back as it rises, crest level with the canyon's rim. Its foot is the canyon's north edge, so
+// the cliff line you collide with follows its curve. Pure data, so the server can one day stand players on its crest
+// (a control room in the gatehouse, the gates thrown open). r, cx, cz: the plan circle; th: the half-angle it spans.
+export const DAM = (() => {
+  const r = 44.5, cx = 0.5, cz = -76 + r, th = Math.asin(19.5 / r);
+  return { r, cx, cz, th, arcs: 10, crest: 26, road: 7, spill: 2.9 };
+})();
+// how far back from its foot (along its radius, into the reservoir) the dam's face stands at height y: sheer at the
+// bottom, leaning back as it climbs and steepening toward the crest
+export const damBack = (y) => { const h = Math.max(0, y - 1); return 0.36 * h - 0.0035 * h * h; };
+// a point on the dam's face at plan angle a (0 = its middle) and height y, pushed out toward the canyon by out metres
+export const damPoint = (a, y, out = 0) => { const r = DAM.r - 0.15 + damBack(y) - out; return [DAM.cx + r * Math.sin(a), DAM.cz - r * Math.cos(a)]; };
+DAM.lip = DAM.crest - 1.2; // where the spillway's water comes out under the gatehouse bridge
+DAM.chute = Math.asin(-DAM.cx / DAM.r); // the plan angle of the spillway, over the creek's head at x = 0
+
 // Clockwise canyon perimeter polygon in (x, z), viewed from above (+x right, +z south/down).
-// North/south headwalls span around the creek mouths and the truck tunnel; west bulges to El Paso Alto (-36),
+// The north headwall holds the dam, the south one La Boca del Río; the four corners hold the tunnels; west bulges to El Paso Alto (-36),
 // east bulges around La Cueva del Eco (+38), and widened amphitheatres frame both forts.
 export const CANYON_POLY = [
-  [-19, -76], [20, -76],
+  ...Array.from({ length: DAM.arcs + 1 }, (_, i) => { const a = -DAM.th + 2 * DAM.th * i / DAM.arcs; return [+(DAM.cx + DAM.r * Math.sin(a)).toFixed(3), +(DAM.cz - DAM.r * Math.cos(a)).toFixed(3)]; }),
   [28, -66], [31, -52], [28, -38], [24, -26], [26, -20],
   [35, -18], [38, -9], [38, 10], [35, 21],
   [26, 24], [25, 31], [29, 42], [31, 54], [27, 66],
@@ -41,6 +57,18 @@ export const CANYON_WALLS = CANYON_POLY.map(([ax, az], i) => {
     z0: Math.min(az, bz, cz, ez), z1: Math.max(az, bz, cz, ez),
   };
 });
+
+// ---- the four tunnels, one bored square into each corner's rock face (the diagonal walls). The horde comes out of
+// all four; the supply truck drives in and out of the north-east one. x, z: the middle of the mouth, on the cliff line.
+// the wall that starts at the polygon corner (x, z)
+export const wallAt = (x, z) => CANYON_WALLS.findIndex((w) => w.ax === x && w.az === z);
+export const DAM_WALLS = Array.from({ length: DAM.arcs }, (_, i) => i);
+const cornerTunnel = (id, x, z) => {
+  const k = wallAt(x, z), w = CANYON_WALLS[k];
+  return { id, wall: k, x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, nx: w.nx, nz: w.nz, tx: w.tx, tz: w.tz, width: 5.6, height: 5.4, depth: 11 };
+};
+export const TUNNELS = [cornerTunnel('noreste', 20, -71.5), cornerTunnel('sureste', 27, 66), cornerTunnel('suroeste', -20, 76), cornerTunnel('noroeste', -27, -66)];
+export const TRUCK_TUNNEL = TUNNELS[0];
 
 export function pointInPoly(x, z, poly = CANYON_POLY) {
   let inside = false;
@@ -103,12 +131,27 @@ export function canyonCollide(o, r = 0) {
 
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-// ---- river: source waterfall at north headwall (0, -76), winding past buildings, strictly straight through both
+// ---- river: out of the dam's spillway at (0, -76), winding past buildings, strictly straight through both
 // forts' central stone archways (|z| in [47.5..58.5]), dropping strictly downhill all the way to (0, +76).
 const fortPinch = (z) => smooth((Math.abs(Math.abs(z) - 53) - 5.5) / 5.5) * smooth((75 - Math.abs(z)) / 6);
 export const creekX = (z) => fortPinch(z) * (2.6 * Math.sin(z * 0.055 + 0.6) + 1.2 * Math.sin(z * 0.13));
 export const creekWaterY = (z) => 1.05 - (z + 76) * 0.014;
 export const creekBedY = (z) => creekWaterY(z) - 0.42;
+// the creek's surface over (x, z), or null where there is no water: the sheet reaches out until the bank climbs above it
+export function waterAt(x, z) {
+  if (z < BOUNDS.z0 - 1.5 || z > BOUNDS.z1 || Math.abs(x - creekX(z)) > 4.8) return null;
+  const y = creekWaterY(z);
+  return terrain(x, z) < y - 0.02 ? y : null;
+}
+// where a ray from o along unit d (falling) meets the creek's surface within dist, or null
+export function waterHit(o, d, dist) {
+  const fall = d.y + 0.014 * d.z; // the surface drops 0.014 m per metre south
+  if (fall > -1e-4) return null;
+  const s = (creekWaterY(o.z) - o.y) / fall;
+  if (s < 0 || s > dist + 0.05) return null;
+  const x = o.x + d.x * s, z = o.z + d.z * s, y = waterAt(x, z);
+  return y === null ? null : { x, y, z, s };
+}
 
 // ---- landmarks: East Side Cave loop (La Cueva del Eco) and West High Cliff Pass (El Paso Alto)
 export const CAVE = {
@@ -141,10 +184,10 @@ function hills(x, z) {
   // gentle cliff-foot scree rise near walls, damped inside the cave gallery, along the ridge pass, and at the creek/tunnel mouths
   const caveW = x > 24.5 && z > -20 && z < 23 ? smooth((x - 24.5) / 2.5) * smooth((23 - Math.abs(z - 1.5)) / 4) : 0;
   const wallD = closestEdge(x, z).d;
-  const rim = Math.max(0, 3.2 - wallD) ** 2 * 0.08 * (1 - caveW);
+  const tunnelFade = Math.min(...TUNNELS.map((t) => smooth((Math.hypot(x - t.x, z - t.z) - t.width / 2 - 0.4) / 3.8))); // level at each tunnel's mouth
+  const rim = Math.max(0, 3.2 - wallD) ** 2 * 0.08 * (1 - caveW) * tunnelFade;
   const creekFade = smooth((Math.abs(x - creekX(z)) - 2.6) / 4.2);
   const endD = Math.max(0, Math.abs(z) - 67);
-  const tunnelFade = smooth((Math.hypot(x - 12.5, z + 76) - 2.6) / 3.8); // the truck tunnel's mouth (TRUCK_TUNNELS)
   const endBank = endD * endD * 0.025 * creekFade * tunnelFade;
   let h = grade + wave * (1 - 0.75 * caveW) + rim + endBank + ridgeLift(x, z);
   h = Math.max(creekWaterY(z) + 0.22, h);
@@ -228,28 +271,15 @@ export const BUFADORA = ((z = 45.5) => {
   return { x, z, r: 2.2, rockR: 3.15 };
 })();
 
-// ---- the supply truck's run: out of the big north tunnel (a spawn tunnel too), a stop on the west bank, a stop at
+// ---- the supply truck's run: out of the north-east tunnel (a spawn tunnel too), a stop on the west bank, a stop at
 // the south fort, a turn in front of it and back the way it came
-export const TRUCK_TUNNELS = [
-  { id: 'norte', x: 12.5, z: BOUNDS.z0, nz: -1, width: 4.4, height: 4.6, depth: 9 },
-];
-export const TRUCK_PATH = [[12.5, -82], [12.5, -62], [9.5, -36], [7.5, -18], [-9, -8], [-8.5, 2], [-7, 14], [-3, 22], [-3, 33], [-6, 40],
-  [-9, 43], [-13, 43], [-14, 40], [-12, 37.5], [-5, 36.5], [-3, 22], [-7, 14], [-8.5, 2], [-9, -8], [7.5, -18], [9.5, -36], [12.5, -62], [12.5, -82]];
+const truckIn = (d) => [+(TRUCK_TUNNEL.x + TRUCK_TUNNEL.nx * d).toFixed(2), +(TRUCK_TUNNEL.z + TRUCK_TUNNEL.nz * d).toFixed(2)]; // d metres along its bore
+export const TRUCK_PATH = [truckIn(9.5), truckIn(-6), [9.5, -36], [7.5, -18], [-9, -8], [-8.5, 2], [-7, 14], [-3, 22], [-3, 33], [-6, 40],
+  [-9, 43], [-13, 43], [-14, 40], [-12, 37.5], [-5, 36.5], [-3, 22], [-7, 14], [-8.5, 2], [-9, -8], [7.5, -18], [9.5, -36], truckIn(-6), truckIn(9.5)];
 
-// Cliff-wall spawn alcoves: each sits on the rock face itself (the nearest point of CANYON_POLY), facing out along
-// that face's normal, so the stone portal is set into the cliff rather than standing in front of it.
-export const SPAWN_ALCOVES = [
-  [-24.5, -41], [26.2, -38], [26.2, 36], [-26.2, 42],
-  [-28.0, -56], [-27.5, 56], [27.5, 56],
-].map(([x, z]) => {
-  const { w, cx, cz } = closestEdge(x, z);
-  return { x: cx, z: cz, nx: w.nx, nz: w.nz };
-});
-export const ENEMY_TUNNELS = [
-  ...SPAWN_ALCOVES.map((a) => ({ x: a.x, z: a.z, nx: a.nx, nz: a.nz, half: 1.3 })),
-  ...TRUCK_TUNNELS.map((t) => ({ x: t.x, z: t.z, nx: 0, nz: t.nz, half: 1.6 })),
-];
-export const ENEMY_SPAWNS = ENEMY_TUNNELS.map((t) => [t.x - t.nx * 2, t.z - t.nz * 2]);
+// the horde comes out of the four corner tunnels, a little way in front of each mouth
+export const ENEMY_TUNNELS = TUNNELS.map((t) => ({ x: t.x, z: t.z, nx: t.nx, nz: t.nz, half: 2.4 }));
+export const ENEMY_SPAWNS = ENEMY_TUNNELS.map((t) => [t.x - t.nx * 2.5, t.z - t.nz * 2.5]);
 export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [-4, 12], [6, 18], [-2, -20]];
 export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0]];
 export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0]];
@@ -472,25 +502,26 @@ function buildStatic() {
     if (Math.abs(x - creekX(z)) < 3.6 || nearPad(x, z, 4.8) || !free(x, z, 0.9)) continue;
     if (ENTRY_SPOTS.some((e) => Math.hypot(e.x - x, e.z - z) < 4.8)) continue;
     const y = terrain(x, z), k = P(); i++; taken.push({ x, z, r: 0.9 });
+    const noStand = x < RIDGE_FACE.x1 + 8 && Math.abs(z) < RIDGE_FACE.z1 + 3; // no hopping off a cactus up El Paso Alto's face
     if (k < 0.45) {
       const h = 2.2 + P() * 1.8, arms = [-1, 1].filter(() => P() < 0.8).map((s) => ({ s, at: h * (0.4 + P() * 0.25), len: 0.9 + P() * 0.6 }));
       plants.push({ k: 'saguaro', x, z, y, h, arms });
-      stops.push({ x, z, r: 0.24, y0: y - 0.2, y1: y + h, k: 'cactus' });
-      for (const a of arms) stops.push({ x0: x + (a.s > 0 ? 0.2 : -0.73), x1: x + (a.s > 0 ? 0.73 : -0.2), z0: z - 0.13, z1: z + 0.13, y0: y + a.at, y1: y + a.at + a.len, k: 'cactus' });
-    } else if (k < 0.78) { plants.push({ k: 'nopal', x, z, y }); stops.push({ x, z, r: 0.6, y0: y - 0.2, y1: y + 2, k: 'cactus' }); }
+      stops.push({ x, z, r: 0.24, y0: y - 0.2, y1: y + h, k: 'cactus', noStand });
+      for (const a of arms) stops.push({ x0: x + (a.s > 0 ? 0.2 : -0.73), x1: x + (a.s > 0 ? 0.73 : -0.2), z0: z - 0.13, z1: z + 0.13, y0: y + a.at, y1: y + a.at + a.len, k: 'cactus', noStand });
+    } else if (k < 0.78) { plants.push({ k: 'nopal', x, z, y }); stops.push({ x, z, r: 0.6, y0: y - 0.2, y1: y + 2, k: 'cactus', noStand }); }
     else plants.push({ k: 'shrub', x, z, y });
   }
   const T = rng(77);
   for (let i = 0, tries = 0; i < 84 && tries < 1000; tries++) {
-    const w = CANYON_WALLS[Math.floor(T() * CANYON_WALLS.length)];
+    const wi = Math.floor(T() * CANYON_WALLS.length), w = CANYON_WALLS[wi];
+    if (DAM_WALLS.includes(wi)) continue; // no scree at the foot of the dam
     const u = 0.5 + T() * Math.max(0.5, w.len - 1), into = 0.45 + T() * T() * 2.1;
     const x = w.ax + w.tx * u - w.nx * into, z = w.az + w.tz * u - w.nz * into;
     const r = 0.2 + T() * (i % 6 === 0 ? 0.75 : 0.4), sq = 0.5 + T() * 0.35;
     if (!inCanyon(x, z, r + 0.25)) continue;
     if (x > 25 && z > -20 && z < 23) continue; // leave cave interior & mouths smooth
-    if (SPAWN_ALCOVES.some((a) => Math.hypot(a.x - x, a.z - z) < 4.5)) continue;
-    if (TRUCK_TUNNELS.some((tn) => Math.hypot(tn.x - x, tn.z - z) < 4.8)) continue;
-    if (nearPad(x, z, 2.5) || Math.abs(x - creekX(z)) < 3.2 || !free(x, z, r)) continue;
+    if (TUNNELS.some((tn) => Math.hypot(tn.x - x, tn.z - z) < tn.width / 2 + 2.6)) continue;
+    if (nearPad(x, z, 2.5) || Math.abs(x - creekX(z)) < 3.2 || !free(x, z, r + 0.4)) continue; // room to walk between rocks
     const y = terrain(x, z); i++; taken.push({ x, z, r });
     talus.push({ x, z, y, r, sq });
     if (r >= 0.35) stops.push({ x, z, r, y0: y - 0.5, y1: y + r * (0.25 + sq), k: 'talus', over: r * (0.25 + sq) <= STEP });
