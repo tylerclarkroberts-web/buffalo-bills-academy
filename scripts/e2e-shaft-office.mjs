@@ -16,7 +16,7 @@ if (OUT) fs.mkdirSync(OUT, { recursive: true });
 async function check(width, height, closed) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-office-'));
   const touch = width < 900;
-  const env = { EVENT_THEME: 'off', SHAFT_13_OPEN: closed ? '0' : 'public' };
+  const env = { EVENT_THEME: 'off', SHAFT_13_OPEN: closed ? '0' : 'playtest' };
   const { app, service, shutdown } = createApp({ dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -65,9 +65,9 @@ async function check(width, height, closed) {
         assert.doesNotMatch(await story.innerText(), hiddenUntilChamber);
         assert.equal(await door.count(), 0);
         if (!visitBarn) {
-          const heard = name => page.waitForResponse(r => r.url().endsWith('/shaft13/' + name + '.mp3') && r.ok(), {timeout:6000});
-          await Promise.all([heard('rookie0'), use(story.getByRole('button',{name:/Sound off/}))]);
-          await Promise.all([heard('rookie1'), use(story.locator('[data-test=story-next]'))]);
+          await use(story.getByRole('button',{name:/Sound off/}));
+          await use(story.locator('[data-test=story-next]'));
+          assert.ok(!requests.some(p => p.includes('/shaft13/rookie')));
           await use(story.getByRole('button',{name:/Sound on/}));
         } else await use(story.locator('[data-test=story-next]'));
         assert.match(await line.innerText(), /powerful bug.*level ten/);
@@ -91,17 +91,9 @@ async function check(width, height, closed) {
         assert.equal(await tab.getAttribute('aria-selected'), 'false');
         await select13();
       }
-      const intake = ['office10', 'officeSilence', 'officeBucket'];
-      const start = requests.length;
-      const voiced = !touch && Promise.all(intake.map(name =>
-        page.waitForResponse(r => r.url().endsWith('/shaft13/' + name + '.mp3') && r.ok())));
       if (!touch) await use(story.getByRole('button', { name: /Sound off/ }));
       await talk(page, { full: true, touch, shot });
-      if (voiced) {
-        await voiced;
-        assert.deepEqual(requests.slice(start).filter(p => intake.some(name => p === '/shaft13/' + name + '.mp3')),
-          intake.map(name => '/shaft13/' + name + '.mp3'));
-      }
+      assert.ok(!requests.some(p => p.includes('/shaft13/office')));
       await door.waitFor();
       assert.doesNotMatch(await page.locator('body').innerText(), hiddenUntilChamber);
       assert.doesNotMatch(await page.locator('body').innerText(), /nursery|dozer|crushed eggs/i);

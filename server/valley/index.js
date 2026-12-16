@@ -90,7 +90,7 @@ function validSave(doc) {
 export class Expedition {
   constructor(service, env) {
     this.service = service;
-    this.gate = new Gate(env, service.now);
+    this.gate = new Gate(env);
     this.open = this.gate.enabled;
     this.tickets = new Map();
     this.clients = new Map();
@@ -149,7 +149,7 @@ export class Expedition {
       Object.assign(doc, { profiles: {}, runs: {}, pairs: {}, rescues: {}, pyramid: 1 });
       delete doc.admissions;
     }
-    // Private testers also start at the pyramid. Gear refunds, legacy bucket
+    // All miners start at the pyramid. Gear refunds, legacy bucket
     // settlements and fossil migration wait for the explicit public launch.
     if (this.gate.public) {
       doc.opened ??= now();
@@ -200,25 +200,11 @@ export class Expedition {
     }
     if (changed) barn.save();
   }
-  canEnter(id) {
-    return this.open && (this.gate.public || this.world.doc.admissions?.[id] === this.gate.stamp(id));
-  }
+  canEnter() { return this.open; }
   requireAccess(id) {
     if (!this.canEnter(id)) throw new GameError('Shaft 13 is closed for safety.', 403);
   }
-  unlock(req) {
-    if (!this.open) throw new GameError('Shaft 13 is closed for safety.', 403);
-    if (!req.sessionId) throw new GameError('Sign in first.', 401);
-    const id = req.player.id;
-    if (this.canEnter(id)) return;
-    this.gate.verify(id, req.body?.codeword);
-    const doc = this.world.doc;
-    const admissions = { ...doc.admissions, [id]: this.gate.stamp(id) };
-    this.service.store.saveDoc('valley', { ...doc, admissions });
-    doc.admissions = admissions;
-  }
   forget(id) {
-    this.gate.guesses.clear(id);
     for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
     this.clients.get(id)?.terminate();
     this.clients.delete(id);
@@ -289,16 +275,18 @@ export class Expedition {
       ? 'Your partner needs backup. Raise another available Barn bug to level 10 or higher.'
       : quote.reason);
     const bugs = reason ? [] : quote.bugs.filter(b => !b.blocked)
-      .sort((a,b) => b.trips - a.trips || Number(b.required) - Number(a.required) || b.level - a.level)
+      .sort((a,b) => b.trips - a.trips || b.level - a.level)
       .map(({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched, spared }) =>
         ({ id, species, name, level, where, trips, rare, shiny, evo, style, variety, botched, ...(spared ? { spared: true } : {}) }));
     return { partner, guideGoal, token: scoutToken(token), reason, bugs };
   }
-  offering(player) {
+  offering(player, scout) {
     this.requireAccess(player.id);
     const quote = this.service.barn.shaftOffering(player.id);
     if (!quote.paid) {
       const partner = this.service.barn.doc.pens[player.id], duty = this.guideDuty(player);
+      // Bind the review to this descent even when several guides have five trips.
+      if (scout !== undefined) quote.token = scoutToken(quote.token + ':' + scout);
       if (partner) quote.partner = { id: idOf(partner), name: givenName(partner.species, partner.name) };
       quote.reason = this.travelBlock(player) || (duty ? 'Switch back to ' + duty.homeName + ' at the office first.' : quote.reason);
     }
@@ -314,13 +302,25 @@ export class Expedition {
       if (reason) throw new GameError(reason, 409);
     }
   }
+  reviewed(player, body) {
+    const quote = this.service.barn.shaftOffering(player.id);
+    if (quote.paid) return body;
+    const scout = body?.scout;
+    const trained = quote.bugs.filter(b => !b.blocked && b.trips >= GUIDE_TRIPS);
+    // Older clients without a scout-specific quote are safe only with one possible guide.
+    if (trained.length <= 1 && body?.token === quote.token) return body;
+    if (body?.token !== scoutToken(quote.token + ':' + scout)) {
+      throw new GameError('Your Barn or guide changed. Review the offering again.', 409);
+    }
+    return { ...body, token: quote.token };
+  }
   refuse(player, body) {
     this.checkDecision(player);
-    return this.service.barn.refuseShaft(player.id, body);
+    return this.service.barn.refuseShaft(player.id, this.reviewed(player, body));
   }
   offer(player, body) {
     this.checkDecision(player);
-    return this.service.barn.offerShaft(player.id, body);
+    return this.service.barn.offerShaft(player.id, this.reviewed(player, body));
   }
   locker(player) {
     return lockerFor(player.id, this.service.avatars?.info(player), player.mining?.locker);
@@ -332,7 +332,6 @@ export class Expedition {
     if (!this.canEnter(id))
       return {
         open: false,
-        locked: this.open,
         resume: !!d.runs[id],
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
@@ -358,7 +357,9 @@ export class Expedition {
       countyJar: !d.profiles[id]?.countyCatch,
       surveyJar: d.profiles[id]?.clearance?.jar || earnsClearance(d.profiles[id], d.runs[id]),
       resume: !!d.runs[id],
-      rescue: d.rescues[id] || null,
+      rescue: d.rescues[id] && barn.doc.shaftOfferings?.[id]?.betrayed
+        ? { ...d.rescues[id], lines: ['Your bug brought you back. Sign here.', ...d.rescues[id].lines.slice(2).filter(line => line.startsWith('Lost '))] }
+        : d.rescues[id] || null,
       eligible: paid && !reason,
       reason,
     };

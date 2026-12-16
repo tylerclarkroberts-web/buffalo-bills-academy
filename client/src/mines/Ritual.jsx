@@ -126,16 +126,14 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   const scouts = React.useMemo(() => scoutsFor(guides), [guides]);
   const scout = scouts[companion];
   const trained = scout && scout.trips >= guides.guideGoal;
-  // A scout and any required spares are always on the review list. Browsing
-  // a different scout before crossing does not add both to the offering.
-  const chosen = bugs.filter(b => b.required || b.id === scout?.id || picked.includes(b.id));
+  const chosen = bugs.filter(b => b.id === scout?.id || picked.includes(b.id));
   const script = testimony(count, scout?.spared);
   const { speaker, text, cue, voice } = phase === 'demand' ? script[line] : {};
   // Leave a breath between the price and Osama. Declining stays available
   // even during the line, and nothing advances without a deliberate press.
   const [listened, setListened] = useState(null);
   const pause = cue === 'reveal' ? (count > 1 ? 9500 : 8600)
-    : cue === 'remember' ? 1650 : voice === 'osamaNo' ? 3550 : 0;
+    : cue === 'remember' ? 1650 : 0;
   useEffect(() => {
     if (!pause) return;
     const id = setTimeout(() => setListened(line), pause);
@@ -169,15 +167,15 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     setAsking(true);
     setError('');
     try {
-      const q = await api('GET', '/valley/offering');
+      const q = await api('GET', '/valley/offering?scout=' + scout.id);
       if (q.paid) { setGuides(q); return; }
       if (q.reason || !q.bugs.some(b => b.id === scout.id && !b.blocked && b.trips >= q.guideGoal)) {
         setError(q.reason || 'Your guide is no longer available. Check the roster at the office.');
         return;
       }
-      const choice = q.bugs.find(b => !b.blocked && !b.required) || q.bugs.find(b => b.required);
-      setIndex(Math.max(0, q.bugs.indexOf(choice)));
-      setQuote(q);
+      const available = q.bugs.filter(b => !b.blocked && (q.count > 1 || b.id === scout.id));
+      setIndex(available.findIndex(b => b.id === scout.id));
+      setQuote({ ...q, bugs: available });
       setLine(line + 1);
     } catch (e) { setError(e.message); }
     finally { setAsking(false); }
@@ -301,7 +299,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
         if (!receipt) return setResult({ error: e.message + ' Check your Barn before trying again.' });
       } catch { return setResult({ error: 'Payroll lost the connection. Check the office for your receipt.' }); }
     }
-    if (receipt?.bugs?.length !== count || !receipt.bugs.every(b => body.bugs.includes(b.id))) {
+    if (receipt?.scout !== scout.id || receipt?.bugs?.length !== count || !receipt.bugs.every(b => body.bugs.includes(b.id))) {
       setResult({ error: 'A different offering is on file. Check the office.' });
     } else setResult({ ok: true, betrayed: receipt.betrayed, betrayedName: receipt.bugs.find(b => b.spared)?.name });
   }
@@ -314,14 +312,8 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   const selected = chosen.includes(bug);
   function choiceStatus() {
     if (phase !== 'choose' || !bug) return '';
-    if (bug.blocked) return bug.blocked;
-    if (savedMe) return 'Your scout · required';
-    if (bug.required) return 'Required';
-    const quota = bug.rare ? quote.rareCount : count - quote.rareCount;
-    const same = chosen.filter(b => b.rare === bug.rare);
-    if (selected || same.length < quota) return '';
-    if (!same.some(b => picked.includes(b.id))) return 'Your scout fills this place.';
-    return 'Unselect another ' + (bug.rare ? 'Rare' : 'non-Rare') + ' first.';
+    if (savedMe) return 'Your guide · required';
+    return !selected && chosen.length === count ? 'Unselect another bug first.' : '';
   }
   const status = choiceStatus();
   const taking = !committed.current && ['throw', 'ledge', 'stomp', 'confirm', 'farewell'].includes(phase);
@@ -405,7 +397,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
           {cue === 'reveal' && <span>Sacrifice {scout.name}{count > 1 && ' and ' + (count - 1) + (count === 2 ? ' other bug' : ' other bugs')}</span>}
           <button data-test="ritual-next" onClick={next} disabled={asking || (pause > 0 && listened !== line)}>{asking ? 'Listening…' : recognition ? 'What do you want?' : line === script.length - 1 ? 'See the names' : script[line].reply || 'Continue'}</button>
         </> : phase === 'choose' ? <>
-          <small>{quote.eligible} at Lv 10+ · {count} owed{quote.rareCount ? ' · ' + quote.rareCount + ' Rare' : ''}</small>
+          <small>{quote.eligible} at Lv 10+ · {count} owed</small>
           <Browse bugs={bugs} index={index} browse={browse} />
           <div className="rite-actions">
             {status ? <span>{status}</span> :

@@ -27,10 +27,16 @@ const thoughts = {
   ],
 };
 
+const fond = {
+  feed: ['pulls your hand closer so you can share.', 'saved you a seat in the food dish.', 'hugs your thumb with six sticky feet.'],
+  play: ['drops the twig and jumps into your hand.', 'does a little dance when you reach for the twig.', 'won’t let go of your finger just yet.'],
+};
+
 export function careThought(bug, action, previous) {
   if (bug.species === 'steeze') return action === 'play'
     ? 'has decided you’re all right.' : 'likes the voices you do.';
-  const choices = thoughts[action].filter(line => line !== previous);
+  const pool = bug.shaftMood === 'warm' && Math.random() < .65 ? fond : thoughts;
+  const choices = pool[action].filter(line => line !== previous);
   return choices[Math.floor(Math.random() * choices.length)];
 }
 

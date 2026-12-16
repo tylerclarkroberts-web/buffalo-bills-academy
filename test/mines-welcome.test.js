@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { foremanAccount, foremanWarning, foremanTracks, lastWarning, homecoming, testimony, voices, shiftMemory } from '../client/src/mines/returnLine.js';
 import { CHAMBER, PLATFORM, WALK, marker, story, track } from '../client/src/mines/earlyShift.js';
 import { punchClock } from '../client/src/mines/shaftPayroll.js';
+import { shaftSound } from '../client/src/mines/shaftSound.js';
 import { MineAudio } from '../client/src/mines/audio.js';
 
 test('the sealed clock tracks sightings per miner, even without browser storage', () => {
@@ -68,7 +69,7 @@ test('the Foreman remembers the guide at the tracks and distinguishes the two wa
   assert.match(foremanTracks[0].text, /tracks.*put his saucer away/);
 });
 
-test('each pyramid line has its speaker’s own recording and no numbered fallback', () => {
+test('each pyramid line has a speaker cue and only the Follower needs recordings', () => {
   const clips = new Map();
   for (const count of [1, 2]) for (const spared of [true, false]) {
     const lines = testimony(count, spared);
@@ -97,9 +98,35 @@ test('each pyramid line has its speaker’s own recording and no numbered fallba
     if (text.includes('@')) assert.equal(voice, undefined);
     else {
       assert.ok(voice && !clips.has(voice));
-      assert.ok(existsSync(new URL('../client/public/shaft13/' + voice + '.mp3', import.meta.url)));
     }
   }
-  for (const name of clips.keys())
-    assert.ok(existsSync(new URL('../client/public/shaft13/' + name + '.mp3', import.meta.url)), name);
+  for (const name of clips.keys()) {
+    if (name.startsWith('follower')) assert.ok(existsSync(new URL('../client/public/shaft13/' + name + '.mp3', import.meta.url)), name);
+  }
+});
+
+test('crew, Foreman and nurse produce distinct short mumbles without loading speech', t => {
+  const requests = [], sounds = [];
+  t.mock.method(globalThis, 'fetch', async url => { requests.push(url); return { ok: false }; });
+  const ctx = {
+    currentTime: 0, sampleRate: 24000,
+    createBuffer(_, size) {
+      const samples = new Float32Array(size);
+      return { getChannelData: () => samples, sampleRate: this.sampleRate };
+    },
+    createGain: () => ({ connect() {}, gain: { setTargetAtTime() {} } }),
+    createBufferSource: () => ({ connect() {}, stop() {}, start() { sounds.push(this.buffer.getChannelData(0)); } }),
+  };
+  const track = shaftSound(ctx);
+  for (const cue of ['office10', 'nurseUrgent', 'heesheePick', 'osamaNo', 'jafarSignal']) {
+    track.speech(cue);
+    assert.ok(track.speechLevel > 0);
+  }
+  assert.equal(sounds.length, 5);
+  assert.equal(new Set(sounds.map(s => s[200])).size, 5);
+  for (const s of sounds) assert.ok(s.length < 1.5 * ctx.sampleRate && s.every(v => Math.abs(v) < 1));
+  track.speech('followerGuide');
+  track.speech('followerMany');
+  assert.deepEqual(requests, ['/shaft13/followerGuide.mp3', '/shaft13/followerMany.mp3']);
+  track.dispose();
 });

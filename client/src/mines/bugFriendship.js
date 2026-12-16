@@ -8,7 +8,21 @@ const trust = {
   pool: (name) => `${name} waits for your light to meet its glow.`,
 };
 
-// Occasionally a familiar gesture means something different after the fire.
+const affectionate = {
+  walk: name => `${name} runs back just to bump your ankle. Then races ahead again.`,
+  wait: name => `${name} waves both front feet at you. Nearly falls over.`,
+  company: name => `${name} hugs your boot. You’ll have to walk funny for a bit.`,
+  pool: name => `${name} pats a dry spot beside it until you come over.`,
+};
+
+// Occasionally a familiar gesture means something different after a betrayal.
+const reserved = {
+  walk: name => `${name} follows a few steps behind.`,
+  wait: name => `${name} waits by the wall.`,
+  company: name => `${name} sits nearby, facing the lift.`,
+  pool: name => `${name} points out the pool and steps back.`,
+};
+
 const wary = {
   walk: (name) => `${name} wonders if you're taking it to the fire, too.`,
   wait: (name) => `${name} looks back at you. Then down at your boots.`,
@@ -74,12 +88,12 @@ export function guideInView(scene) {
 }
 
 export class GuideStory {
-  constructor(name, rescued, random = Math.random, trip = null, remembersShaft = false) {
+  constructor(name, rescued, random = Math.random, trip = null, mood = null) {
     this.name = name;
     this.rescued = rescued;
     this.random = random;
     this.trip = trip;
-    this.remembersShaft = remembersShaft;
+    this.mood = mood;
     this.seen = new Set();
     this.next = this.nextHeart = 0;
   }
@@ -114,12 +128,13 @@ export class GuideStory {
     if (now - this.quietSince < 3000) return '';
 
     const kind = this.rescued && !this.seen.size ? 'rescue' : moment;
-    if (this.seen.size < 2 && now >= this.next && !this.seen.has(kind)) {
+    if (this.seen.size < (this.mood === 'cold' ? 1 : 2) && now >= this.next && !this.seen.has(kind)) {
       const trip = !this.seen.size && !this.rescued ? this.trip : 0;
       const options = moments[kind];
-      // One roll on the first caption. The second and any reunion stay warm.
-      this.wary = this.remembersShaft && !this.seen.size && this.random() < 0.2;
+      this.wary = this.mood === 'cold' && this.random() < .45;
       if (this.wary) this.line = wary[moment](this.name);
+      else if (this.mood === 'cold') this.line = reserved[moment](this.name);
+      else if (this.mood === 'warm' && !trip && kind !== 'rescue' && this.random() < .6) this.line = affectionate[moment](this.name);
       else if (trip === 1) this.line = trust[moment](this.name);
       else if (trip === 2) this.line = this.name + ' hears a giggle. One eye stays on your pickaxe.';
       else if (trip === 3) this.line = this.name + ' keeps a little blue stone tucked close. You can look.';
@@ -132,12 +147,12 @@ export class GuideStory {
       this.nextHeart = this.until + 1000;
       return this.line;
     }
-    // Even after the two captions or after the pyramid opens, a guide can
+    // Even after the last caption or after the pyramid opens, a guide can
     // still be glad to see you. A parked miner gets no periodic reminders.
-    if (hello && now >= this.nextHeart) {
+    if (hello && now >= this.nextHeart && (this.mood !== 'cold' || (!this.wary && this.random() < .3))) {
       this.heart = hello;
       this.heartUntil = now + 1600;
-      this.nextHeart = now + 15000;
+      this.nextHeart = now + (this.mood === 'warm' ? 10000 : 15000);
     }
     return '';
   }

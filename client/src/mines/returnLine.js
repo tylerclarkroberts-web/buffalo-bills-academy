@@ -26,7 +26,7 @@ export function rememberRescue(miner, id) {
 export function scoutsFor(quote) {
   if (!quote || quote.paid || quote.reason) return [];
   const bugs = quote.bugs.filter(b => !b.blocked);
-  return bugs.sort((a, b) => (b.trips || 0) - (a.trips || 0) || Number(!!b.required) - Number(!!a.required));
+  return bugs.sort((a, b) => (b.trips || 0) - (a.trips || 0));
 }
 
 // What's told at the office and what stays behind the door are separate.
@@ -54,7 +54,7 @@ export const foremanTracks = [
   { voice: 'officeTracks', mood: 'grieving', text: 'The tracks’ll take you there… I still can’t bring myself to put his saucer away.' },
 ];
 
-// Only fixed lines have recordings. Player-chosen names stay in captions.
+// Player-chosen names stay in captions.
 export function homecoming(name, opened, betrayed = false) {
   const missing = { mood: 'quiet', text: 'Where’s ' + name + '?' };
   if (opened && betrayed) return [

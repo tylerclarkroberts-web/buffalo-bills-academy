@@ -87,11 +87,11 @@ test('only the scout who saved this miner recalls the two taps, even after a nic
   assert.doesNotMatch(first('ned', 42), /helmet/);
 });
 
-test('scouting puts required spares first without changing the offering or making blocked bugs available', () => {
-  const choice = { id: 1, required: false }, required = { id: 2, required: true }, partner = { id: 3, blocked: 'Partner' };
-  const quote = { bugs: [choice, partner, required] };
-  assert.deepEqual(scoutsFor(quote), [required, choice]);
-  assert.deepEqual(quote.bugs, [choice, partner, required]);
+test('scouting puts experienced guides first without changing the offering or making blocked bugs available', () => {
+  const choice = { id: 1, trips: 0 }, guide = { id: 2, trips: 5 }, partner = { id: 3, blocked: 'Partner' };
+  const quote = { bugs: [choice, partner, guide] };
+  assert.deepEqual(scoutsFor(quote), [guide, choice]);
+  assert.deepEqual(quote.bugs, [choice, partner, guide]);
   assert.deepEqual(scoutsFor({ ...quote, paid: true }), []);
   assert.deepEqual(scoutsFor({ ...quote, reason: 'Finish your fight first.' }), []);
 });
@@ -138,42 +138,42 @@ test('a guide can check in or greet a close approach without repeating text or r
   assert.equal(story.heart, '', 'jitter at the edge of a greeting is not another visit');
 });
 
-test('one quiet memory can replace the first caption, then the same guide still welcomes you', () => {
+test('betrayed guides can hang back and skip their usual second caption and hearts', () => {
   for (const [moment, phrase] of [['company', /out of reach/], ['walk', /fire/], ['pool', /edge/], ['wait', /boots/]]) {
-    const story = new GuideStory('Pip', false, () => 0, null, true);
-    assert.equal(story.sample(0, moment, TILE), '');
-    assert.equal(story.sample(2999, moment, TILE), '');
-    const line = story.sample(3000, moment, TILE);
-    assert.match(line, /^Pip /);
-    assert.match(line, phrase);
+    const story = new GuideStory('Pip', false, () => 0, null, 'cold');
+    story.sample(0, moment, TILE);
+    assert.match(story.sample(3000, moment, TILE), phrase);
     assert.equal(story.wary, true);
-    assert.ok(!story.heart);
-    assert.equal(story.sample(3500, null), '');
-    assert.equal(story.sample(4000, moment, TILE), '');
-    assert.equal(story.sample(46000, moment, TILE), '');
-    const other = moment === 'company' ? 'walk' : 'company';
-    assert.match(story.sample(48000, other, TILE), /keeps time|settles in/);
-    assert.equal(story.wary, false);
-    story.sample(54000, 'walk', 3 * TILE);
-    story.sample(58000, 'company', TILE);
-    assert.equal(story.heart, 'reunion');
+    story.sample(48000, 'walk', 3 * TILE);
+    assert.equal(story.sample(54000, 'company', TILE), '');
+    assert.equal(story.heart, '');
   }
 });
 
-test('ordinary guides and most walks with a survivor keep their usual affection', () => {
-  for (const [memory, roll] of [[false, 0], [true, 0.2]]) {
+test('a rescue warms up the other guides without replacing trip dialogue', () => {
+  const story = new GuideStory('Blue', false, () => 0, null, 'warm');
+  story.sample(0, 'company', TILE);
+  assert.match(story.sample(3000, 'company', TILE), /hugs your boot/);
+  const trip = new GuideStory('Blue', false, () => 0, 5, 'warm');
+  trip.sample(0, 'company', TILE);
+  assert.match(trip.sample(3000, 'company', TILE), /safety line/);
+});
+
+test('ordinary guides stay affectionate while a calm survivor keeps some distance after betrayal', () => {
+  for (const [memory, roll] of [[null, 0], ['cold', .6]]) {
     const story = new GuideStory('Pip', false, () => roll, null, memory);
     story.sample(0, 'company', TILE);
-    assert.match(story.sample(3000, 'company', TILE), /settles in/);
+    assert.match(story.sample(3000, 'company', TILE), memory ? /facing the lift/ : /settles in/);
     assert.equal(story.wary, false);
   }
 });
 
 test('wary Barn reactions require a remembered bug, an enabled preference and an occasional roll', () => {
-  const pen = { name: 'Pip', species: 'lamprima', remembersShaft: true }, on = { noGags: false };
+  const pen = { name: 'Pip', species: 'lamprima', remembersShaft: true, shaftMood: 'cold' }, on = { noGags: false };
   assert.match(waryCareLine(pen, 'feed', on, () => 0), /^Pip .*bowl/);
   assert.match(waryCareLine(pen, 'play', on, () => 0), /^Pip .*twig/);
-  assert.equal(waryCareLine(pen, 'feed', on, () => 0.2), '');
+  assert.equal(waryCareLine(pen, 'feed', on, () => .35), '');
+  assert.equal(waryCareLine({ ...pen, shaftMood: undefined }, 'feed', on, () => 0), '');
   assert.equal(waryCareLine({ ...pen, remembersShaft: false }, 'feed', on, () => 0), '');
   assert.equal(waryCareLine({ ...pen, fainted: true }, 'feed', on, () => 0), '');
   assert.equal(waryCareLine(pen, 'feed', { noGags: true }, () => 0), '');

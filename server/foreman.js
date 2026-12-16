@@ -291,7 +291,8 @@ const textOf = (p) => p.text || `${p.a} ${p.op} ${p.b}`; // pre-v48 pending prob
 const publicProblem = (p) => ({ text: textOf(p), word: textOf(p).length > 24 });
 
 export class Foreman {
-  constructor({ store, accounts, now, randInt, mobileTypingUntil: until }) {
+  constructor({ store, barn, accounts, now, randInt, mobileTypingUntil: until }) {
+    this.barn = barn;
     this.mobileUntil = mobileTypingUntil(until); // the phone pace ends here (ms); 0 = off
     this.store = store; this.accounts = accounts; this.now = now; this.r = randInt || ((n) => crypto.randomInt(n));
     this.doc = store.loadDoc('foreman', { pending: {}, bonuses: {}, notes: {}, typingLog: [] });
@@ -303,7 +304,17 @@ export class Foreman {
   scold(playerId, reason, shiftId) {
     if (shiftId && this.doc.lastMineShift?.[playerId] === shiftId) return this.view(playerId);
     if (this.doc.pending[playerId]) return this.view(playerId);
-    const lines = boxed(makeScene(reason, this.r));
+    const story = this.barn?.shaftStory(playerId);
+    let lines;
+    if (story?.mood === 'cold') {
+      lines = [{ mud: 'Mud. Set it down.', quit: 'Empty. I can see that.', blackout: 'You’re awake. Sign the incident slip.' }[reason] || 'Clock out.', 'Do the figures.'];
+    } else if (story?.mood === 'warm') {
+      lines = [reason === 'blackout' ? 'Easy, kid. Sit there till there’s only one of me.'
+        : pick(['I’ll wash it out this once, kid.', 'I’ll spare you the speech. Earl got it this mornin’.', 'Aw, put it down. I’ve had days like that.'], this.r),
+        'Just help me square the books.'];
+    } else if (story?.mood === 'sad' && this.r(4) === 0) {
+      lines = [`Used to hear ${story.name} on those stairs before I heard you.`, 'Anyway. Check my figures.'];
+    } else lines = boxed(makeScene(reason, this.r));
     const next = { ...this.doc, pending: { ...this.doc.pending, [playerId]: { id: crypto.randomBytes(9).toString('base64url'), reason, lines, problem: makeProblem(this.r), misses: 0, at: this.now() } },
       ...(shiftId ? { lastMineShift: { ...this.doc.lastMineShift, [playerId]: shiftId } } : {}) };
     this.store.saveDoc('foreman', next); this.doc = next;
@@ -313,17 +324,22 @@ export class Foreman {
   pace(phone) { return typingPace({ phone: !!phone, now: this.now(), until: this.mobileUntil }); }
   view(playerId, { phone = false } = {}) {
     const p = this.doc.pending[playerId]; if (!p) return { pending: null };
+    const mood = this.barn?.shaftStory(playerId)?.mood;
+    const tone = mood === 'cold' || mood === 'warm' ? { mood } : {};
     if (p.kind === 'typing') {
       const pace = this.pace(phone);
-      return { pending: { id: p.id, kind: 'typing', reason: p.reason, lines: p.lines, prompt: p.prompt || TYPING_PROMPT, wpm: pace.wpm, accuracy: TYPING_ACCURACY, ...(pace.phone ? { phonePace: true, paceUntil: pace.until } : {}), started: !!p.attemptStartedAt, misses: p.misses || 0 } };
+      return { pending: { ...tone, id: p.id, kind: 'typing', reason: p.reason, lines: p.lines, prompt: p.prompt || TYPING_PROMPT, wpm: pace.wpm, accuracy: TYPING_ACCURACY, ...(pace.phone ? { phonePace: true, paceUntil: pace.until } : {}), started: !!p.attemptStartedAt, misses: p.misses || 0 } };
     }
-    return { pending: { id: p.id, reason: p.reason, lines: p.lines, problem: publicProblem(p.problem), misses: p.misses } };
+    return { pending: { ...tone, id: p.id, reason: p.reason, lines: p.lines, problem: publicProblem(p.problem), misses: p.misses } };
   }
   /** Extra-mad lock: saw the Heeshee Mazode and bailed before it took the bug. Kept until they pass. */
   scoldTyping(playerId, shiftId) {
     const cur = this.doc.pending[playerId];
     if (cur?.kind === 'typing') return this.view(playerId);
-    const lines = TYPING_RANTS[this.r(TYPING_RANTS.length)] || TYPING_RANTS[0];
+    const mood = this.barn?.shaftStory(playerId)?.mood;
+    const lines = mood === 'cold' ? ['You left the shift. File the report.']
+      : mood === 'warm' ? ['I know, kid. He scares me too. I still need the report.']
+      : TYPING_RANTS[this.r(TYPING_RANTS.length)] || TYPING_RANTS[0];
     const picked = pickTypingPrompt(this.r);
     const next = { ...this.doc, pending: { ...this.doc.pending, [playerId]: { id: crypto.randomBytes(9).toString('base64url'), kind: 'typing', reason: 'heeshee-quit', lines, prompt: picked.prompt, promptIndex: picked.promptIndex, misses: 0, attemptStartedAt: null, at: this.now() } },
       ...(shiftId ? { lastMineShift: { ...this.doc.lastMineShift, [playerId]: shiftId } } : {}) };
@@ -368,7 +384,11 @@ export class Foreman {
     const passed = !fail;
     const pub = publicTypingStats({ ...stats, passed, fail });
     const compact = publicTypingTrace(trace);
-    const jab = passed ? null : ((fail === 'speed' && phonePace ? TYPING_JABS.speedPhone : TYPING_JABS[fail]) || TYPING_JABS.accuracy);
+    const mood = this.barn?.shaftStory(player.id)?.mood;
+    const jab = passed ? null : mood === 'cold' || mood === 'warm'
+      ? (mood === 'warm' ? 'Easy, kid. ' : '') + (fail === 'speed' ? `Need ${needWpm} words a minute.`
+        : fail === 'accuracy' ? 'Need 95% accuracy.' : 'Type the full report by hand. Start again.')
+      : ((fail === 'speed' && phonePace ? TYPING_JABS.speedPhone : TYPING_JABS[fail]) || TYPING_JABS.accuracy);
     this.logTyping({
       k: 'submit', p: player.id, lockId: p.id,
       prompt, promptIndex: p.promptIndex ?? null,
@@ -381,7 +401,7 @@ export class Foreman {
     if (passed) {
       delete this.doc.pending[player.id];
       this.save();
-      return { ...pub, line: TYPING_PRAISE, misses: p.misses || 0, bankroll: player.bankroll };
+      return { ...pub, line: mood === 'cold' ? 'Filed.' : mood === 'warm' ? 'That’ll do, kid. Get some air.' : TYPING_PRAISE, misses: p.misses || 0, bankroll: player.bankroll };
     }
     p.misses = (p.misses || 0) + 1;
     p.attemptStartedAt = null; delete p.attemptWpm; delete p.attemptPhone;
@@ -391,18 +411,19 @@ export class Foreman {
   answer(player, id, raw) {
     const p = this.doc.pending[player.id];
     if (!p || p.id !== id) throw new GameError('The foreman is not waiting on you.', 409);
+    const mood = this.barn?.shaftStory(player.id)?.mood;
     const s = String(raw ?? '').trim();
-    if (!/^-?\d{1,6}$/.test(s)) throw new GameError('Numbers only, sport.', 400);
+    if (!/^-?\d{1,6}$/.test(s)) throw new GameError(mood === 'cold' ? 'Numbers only.' : 'Numbers only, sport.', 400);
     if (Number(s) !== p.problem.answer) {
       p.misses += 1; p.problem = makeProblem(this.r); this.save();
-      return { correct: false, jab: pick(JABS, this.r), problem: publicProblem(p.problem), misses: p.misses };
+      return { correct: false, jab: mood === 'cold' ? 'Wrong. Again.' : mood === 'warm' ? 'Take your time, kid. Try this one.' : pick(JABS, this.r), problem: publicProblem(p.problem), misses: p.misses };
     }
     delete this.doc.pending[player.id];
     const now = this.now(); const recent = (this.doc.bonuses[player.id] || []).filter((t) => now - t < 3600e3);
     let bonus = 0;
     if (p.misses === 0 && recent.length < BONUS_PER_HOUR) { bonus = BONUS; recent.push(now); this.accounts.change(player, BONUS, 'mine', 'Acid Mines: the foreman\'s "can count" bonus'); }
     this.doc.bonuses[player.id] = recent; this.save();
-    return { correct: true, bonus, line: pick(PRAISE, this.r), misses: p.misses, bankroll: player.bankroll };
+    return { correct: true, bonus, line: mood === 'cold' ? 'Correct. Go.' : mood === 'warm' ? 'There you go, kid. I knew you had it.' : pick(PRAISE, this.r), misses: p.misses, bankroll: player.bankroll };
   }
   forget(playerId) { delete this.doc.pending[playerId]; delete this.doc.bonuses[playerId]; if (this.doc.lastMineShift) delete this.doc.lastMineShift[playerId]; if (this.doc.notes) delete this.doc.notes[playerId]; this.save(); }
 

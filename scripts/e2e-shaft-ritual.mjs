@@ -21,7 +21,7 @@ const browser = await chromium.launch({
 });
 
 async function check(width, height, { refuseFirst = true } = {}) {
-  const touch = width < 900;
+  const touch = width < 900, single = !refuseFirst;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shaft-ritual-'));
   const { app, service, shutdown } = createApp({
     dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {},
@@ -44,15 +44,15 @@ async function check(width, height, { refuseFirst = true } = {}) {
     const add = (species, level, name) => idOf(barn.adopt(id, { species, level, name, wildId: name, battleId: name }));
     const partner = add('lamprima', 20, 'Blue');
     const firstRare = add('phloeodes', 15, 'Thimble');
-    const low = add('brachinus', 10, 'Pepper');
+    const low = add('brachinus', single ? 9 : 10, 'Pepper');
     const highest = add('sagra', 19, 'Pip');
-    const lastRare = add('halobates', 12, 'Juniper');
+    const lastRare = add('halobates', single ? 9 : 12, 'Juniper');
     const owned = () => [...barn.bugs(id), ...barn.farmBugs(id)].map(idOf);
     const before = owned();
     guideTrips(barn, id, highest, firstRare);
     const quote = barn.shaftOffering(id);
-    assert.deepEqual([quote.eligible, quote.count, quote.rareCount], [5, 2, 1]);
-    assert.deepEqual(quote.bugs.filter((b) => b.required).map((b) => b.id), [highest]);
+    assert.deepEqual([quote.eligible, quote.count], single ? [3, 1] : [5, 2]);
+    assert.equal(quote.bugs.filter(b => !b.blocked).length, single ? 2 : 4);
 
     const errors = [], posts = [], prices = [], speech = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -125,7 +125,7 @@ async function check(width, height, { refuseFirst = true } = {}) {
         if (line === 11) assert.ok(text.includes(scout));
         if (line === 13) assert.match(text, /You can say no.*I saw him do it/);
         if (line === 12) {
-          assert.match(text, /Give your guide and the others to the fire.*price to be paid.*door will open.*Sacrifice .*1 other bug/is);
+          assert.match(text, single ? /Give your guide to the fire.*Sacrifice Pip/is : /Give your guide and the others to the fire.*price to be paid.*door will open.*Sacrifice .*1 other bug/is);
           assert.ok(text.includes(scout));
           assert.equal(prices.length, beforePrice + 1);
         }
@@ -134,32 +134,39 @@ async function check(width, height, { refuseFirst = true } = {}) {
           await shot('line-'+line);
         }
         await press('ritual-next');
-        if (line === 11) await page.locator('.rite-script').getByText(/Sacrifice .*1 other bug/).waitFor();
+        if (line === 11) await page.locator('.rite-script').getByText(/Sacrifice /).waitFor();
       }
       await phase('choose');
-      if (withPip) assert.deepEqual(speech.slice(beforeSpeech), [
-        'heesheePick','osamaSunday','jafarSignal','heesheeAcid','osamaMachine','jafarSupper','heesheeQuota',
-        'osamaWheels','jafarBound','jafarForever','jafarPocket','followerMany','osamaNo',
-      ]);
+      if (withPip) assert.deepEqual(speech.slice(beforeSpeech), single ? ['followerGuide'] : ['followerMany']);
       const giveaway = /stomp|hang on|ledge|they’ll remember|others will remember|last chance/i;
       assert.doesNotMatch(await script.innerText(), giveaway);
       if (withPip) await shot('choose');
       const pick = page.locator('[data-test=ritual-pick]:enabled').first();
-      if (withPip) {
+      assert.equal(await script.locator('strong').innerText(), scout);
+      assert.match(await script.textContent(), /Your guide/);
+      assert.equal(await pick.count(), 0);
+      if (single) {
+        assert.equal(await button('ritual-forward').count(), 0);
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await script.locator('strong').innerText(), scout);
+      } else {
+        assert.ok(await button('ritual-review').isDisabled());
+        if (withPip) await press('ritual-forward');
+        else await script.getByRole('button', { name: 'Previous bug' }).click();
         if (touch) await pick.tap();
         else await pick.click();
-      } else assert.match(await script.textContent(), /Your scout/);
-      assert.equal(await button('ritual-review').innerText(), 'Review 2/2');
+      }
+      assert.equal(await button('ritual-review').innerText(), single ? 'Review 1/1' : 'Review 2/2');
       await press('ritual-review');
       await phase('review');
-      assert.deepEqual(await script.locator('.rite-names b').allTextContents(), ['Thimble', 'Pip']);
+      assert.deepEqual(await script.locator('.rite-names b').allTextContents(), single ? ['Pip'] : ['Pip', 'Thimble']);
       assert.doesNotMatch(await script.innerText(), giveaway);
       if (withPip) await shot('review');
       await press('ritual-begin');
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < quote.count; i++) {
         await phase('farewell');
         assert.doesNotMatch(await script.innerText(), giveaway);
-        const carried = i === 0 ? 'Thimble' : 'Pip';
+        const carried = i === 0 ? 'Pip' : 'Thimble';
         assert.equal((await script.textContent()).includes('same claw'), carried === scout);
         if (withPip && i === 0 && OUT) {
           if (!touch) await page.waitForTimeout(2300);
@@ -171,7 +178,7 @@ async function check(width, height, { refuseFirst = true } = {}) {
           await page.mouse.move(width / 2, height * .18);
           await page.mouse.up();
         } else await press('ritual-throw');
-        const stomps = i === 0 ? 3 : 2;
+        const stomps = i === quote.count - 1 ? 2 : 3;
         for (let n = 0; n < stomps; n++) {
           await phase('ledge');
           if (withPip && i === 0 && n === 0) await shot('ledge');
@@ -222,10 +229,10 @@ async function check(width, height, { refuseFirst = true } = {}) {
     await shot('open');
     assert.match(await page.locator('.rite-script').textContent(), /gate unlocked/i);
     assert.equal(posts.length, 1);
-    assert.deepEqual(owned(), [partner, low, lastRare]);
+    assert.deepEqual(owned(), single ? [partner, firstRare, low, lastRare] : [partner, low, lastRare]);
     const paid = barn.shaftOffering(id);
     assert.equal(paid.paid, true);
-    assert.deepEqual(new Set(paid.receipt.bugs.map((b) => b.id)), new Set([firstRare, highest]));
+    assert.deepEqual(new Set(paid.receipt.bugs.map((b) => b.id)), new Set(single ? [highest] : [firstRare, highest]));
     if (!refuseFirst) {
       await press('ritual-walk-out');
       await phase('return');

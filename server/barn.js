@@ -1012,11 +1012,29 @@ export class Barn {
     if (placed.where === 'farm' && this.saw(playerId, formsOf(kept))) this.save(); // the Bugdex: met it, though it never sees a stall
     return kept;
   }
+  // Read the saved decision, never the current partner or a browser flag.
+  shaftStory(playerId) {
+    const receipt = this.doc.shaftOfferings?.[playerId];
+    if (receipt?.betrayed) return { mood: 'cold' };
+    if (receipt) {
+      const shifts = this.store.players[playerId]?.mining?.history?.filter(row => row.t > receipt.at).length || 0;
+      const guide = receipt.bugs.find(b => b.id === receipt.scout);
+      return guide && shifts <= 6 ? { mood: 'sad', name: guide.name, shifts } : null;
+    }
+    // Older saves recorded the bond only on the bug. A trade clears that
+    // bond, so never ask after a guide who has since left the Barn.
+    const saved = this.doc.shaftRescues?.[playerId];
+    const guide = [...this.bugs(playerId), ...this.farmBugs(playerId)].find(p =>
+      p.lifetimePartner && p.stage === 'creature' && (saved == null || idOf(p) === saved));
+    if (guide) return { mood: 'warm', name: givenName(guide.species, guide.name) };
+    return saved != null ? { mood: 'warm' } : null;
+  }
+
   shaftPaid(playerId) { return this.doc.shaftOfferings?.[playerId]?.version === 1; }
 
   shaftOffering(playerId) {
     if (this.shaftPaid(playerId)) {
-      return { paid: true, count: 0, eligible: 0, rareCount: 0, bugs: [], reason: '', token: '', receipt: this.doc.shaftOfferings[playerId] };
+      return { paid: true, count: 0, eligible: 0, bugs: [], reason: '', token: '', receipt: this.doc.shaftOfferings[playerId] };
     }
     const partner = this.refresh(playerId);
     for (const pen of this.doc.bench[playerId] || []) this.refresh(playerId, idOf(pen));
@@ -1049,7 +1067,7 @@ export class Barn {
       if (where === 'partner') blocked = 'Your active partner stays.';
       else if (pen.faintedAt) blocked ||= `Revive ${name} at the Bug Center first.`;
       else if (offered.has(id)) blocked ||= `Withdraw the trade posting for ${name} first.`;
-      bugs.push({ id, species, name, level, where, blocked, trips: this.store.players[playerId]?.mining?.guideTrips?.[id] || 0, required: false, rare: rarityOf(species) === RARE_RARITY,
+      bugs.push({ id, species, name, level, where, blocked, trips: this.store.players[playerId]?.mining?.guideTrips?.[id] || 0, rare: rarityOf(species) === RARE_RARITY,
         shiny: !!pen.shiny, evo: pen.evo || 0, style, variety: style?.variety || null, botched: pen.botched || null, specimen: pen.specimen || null });
     };
     for (const pen of this.bugs(playerId)) add(pen, pen === partner ? 'partner' : 'stall');
@@ -1067,7 +1085,8 @@ export class Barn {
       const spare = pen => idOf(pen) === scout.id ? { ...pen, lifetimePartner: true } : pen;
       const key = scout.where === 'farm' ? 'farm' : 'bench';
       const rows = this.doc[key];
-      this.commitDoc({ [key]: { ...rows, [playerId]: rows[playerId].map(spare) } });
+      this.commitDoc({ [key]: { ...rows, [playerId]: rows[playerId].map(spare) },
+        shaftRescues: { ...this.doc.shaftRescues, [playerId]: scout.id } });
     }
     return { scout: scout.id, spared: true, lifetimePartner: true };
   }
@@ -1362,6 +1381,10 @@ export class Barn {
     const player = this.store.players?.[playerId], unseenBout = seen && !!player?.barnBouts?.unseen;
     if (unseenBout) this.store.commitPlayerDrafts([{ ...player, barnBouts: { ...player.barnBouts, unseen: null } }]);
     const stable = this.stable(playerId);
+    const mood = this.shaftStory(playerId)?.mood;
+    for (const bug of stable.bugs) {
+      if (mood === 'warm' || (mood === 'cold' && bug.remembersShaft)) bug.shaftMood = mood;
+    }
     // `pen` is the partner, as every page that knows one bug expects; `lastBout` the newest fight of any of them.
     const evoNews = this.evoNewsOf(playerId);
     const heesheeHold = this.heesheeHolds(playerId)[0] || null;
@@ -2933,7 +2956,7 @@ export class Barn {
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
     // A former miner can still have a camp receipt or fossil cooldown after emptying the Barn.
     const changes = {};
-    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts', 'shaftOfferings', 'guideDuty']) {
+    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts', 'shaftOfferings', 'shaftRescues', 'guideDuty']) {
       if (!Object.hasOwn(this.doc[key] || {}, playerId)) continue;
       changes[key] = { ...this.doc[key] };
       delete changes[key][playerId];

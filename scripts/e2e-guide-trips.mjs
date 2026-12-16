@@ -3,7 +3,6 @@ import { talk, home, hiddenUntilChamber } from './shaft-foreman.mjs';
 // OUT optionally captures the guide assignment, trip ledger and return to Shaft 13.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -24,7 +23,7 @@ const browser = await chromium.launch({
 async function check(width, height) {
   const touch = width < 900;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-trips-'));
-  const gate = width === 390 ? { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: randomUUID() } : { SHAFT_13_OPEN: 'public' };
+  const gate = width === 390 ? { SHAFT_13_OPEN: 'playtest' } : { SHAFT_13_OPEN: 'public' };
   const { app, service, shutdown } = createApp({
     dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {}, env: { ...gate, EVENT_THEME: 'off' },
   });
@@ -69,35 +68,7 @@ async function check(width, height) {
 
     await page.goto('/mines');
     await use(control('mine-shaft-13-tab'));
-    if (gate.SHAFT_13_OPEN === 'playtest') {
-      const sealed = control('mine-shaft-13-sealed'), prompt = control('mine-shaft-code');
-      const word = prompt.locator('input[type=password]');
-      await sealed.waitFor();
-      assert.match(await sealed.innerText(), /ENTER CODEWORD/);
-      assert.equal(await control('foreman-story').count(), 0);
-      await shot('sealed');
-      await use(sealed);
-      async function unlock(code) {
-        await word.fill(code);
-        const [response] = await Promise.all([
-          page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/valley/unlock'),
-          use(prompt.locator('button[type=submit]')),
-        ]);
-        return response;
-      }
-      assert.equal((await unlock(randomUUID())).status(), 403);
-      const alert = prompt.getByRole('alert');
-      await alert.waitFor();
-      assert.match(await alert.innerText(), /Wrong word/);
-      assert.equal(await word.inputValue(), '');
-      assert.equal(await control('mine-pyramid').count() + await control('foreman-story').count(), 0);
-      await shot('wrong-code');
-      const admitted = await unlock(gate.SHAFT_13_CODEWORD);
-      assert.equal(admitted.status(), 200);
-      const { valley } = await admitted.json();
-      assert.ok(valley.open && !valley.paid && !valley.eligible);
-      await prompt.waitFor({ state: 'detached' });
-    }
+    assert.equal(await control('mine-shaft-code').count(), 0);
     await talk(page, { touch });
     await control('mine-pyramid').waitFor();
     let balance = player().bankroll;
