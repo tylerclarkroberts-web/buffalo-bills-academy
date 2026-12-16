@@ -1,5 +1,5 @@
-// Stalls: a barn keeps several bugs, one of them the partner. A stalled bug lives BENCH_SLOW times slower, still
-// needs looking after and still earns XP for it. Any standing bug can be sent to a bout.
+// Stalls: a barn keeps several bugs, one of them the partner. A stalled bug lives on the partner's clock (only GFR
+// Farms stops it), needs looking after and earns XP for it. Any standing bug can be sent to a bout.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, STALLS, STALL_COSTS, BENCH_SLOW, CARE_XP, DAY_XP, DECAY_PER_HOUR, STARVE_MS, BOUT_XP, STALL_HEAL_PER_HOUR, STALL_HEAL_FED_BONUS, STALL_HEAL_FED_MIN } from '../server/barn.js';
+import { Barn, STALLS, STALL_COSTS, CARE_XP, DAY_XP, DECAY_PER_HOUR, STARVE_MS, BOUT_XP, STALL_HEAL_PER_HOUR, STALL_HEAL_FED_BONUS, STALL_HEAL_FED_MIN } from '../server/barn.js';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 function fixture(t) {
@@ -51,28 +51,41 @@ test('a barn holds three, the first is the partner, and a paid stall makes room 
   assert.equal(barn.view(ann).stable.farm.length, 1, 'the farm bug stays at the farm until it is brought back');
 });
 
-test('a stalled bug gets hungry five times slower, and care still counts for it', t => {
+test('a stalled bug gets hungry and bored as fast as the partner, and care still counts for it', t => {
   const { barn, clock, player, hatch, catchWild } = fixture(t), ann = player('ann');
   hatch(ann); const [, stalled] = catchWild(ann);
   const before = barn.view(ann).stable.bugs;
-  clock.now += 50 * HOUR;
-  const [partner, slow] = barn.view(ann).stable.bugs;
-  const lost = (was, is) => was.needs.mood - is.needs.mood;
-  assert.equal(lost(before[0], partner), Math.round(DECAY_PER_HOUR.mood * 50));
-  assert.equal(lost(before[1], slow), Math.round((DECAY_PER_HOUR.mood * 50) / BENCH_SLOW));
+  clock.now += 20 * HOUR;
+  const after = barn.view(ann).stable.bugs;
+  for (const k of [0, 1]) for (const need of ['hunger', 'mood']) assert.equal(before[k].needs[need] - after[k].needs[need], Math.round(DECAY_PER_HOUR[need] * 20), `bug ${k} ${need}`);
   // Looked after in its stall: the need goes up, the XP is its own, and the partner's cooldown is untouched.
-  const xp = slow.xp, cared = barn.care(ann, 'play', stalled.id).stable.bugs;
+  const xp = after[1].xp, cared = barn.care(ann, 'play', stalled.id).stable.bugs;
   assert.equal(cared[1].xp, xp + CARE_XP);
-  assert.ok(cared[1].needs.mood > slow.needs.mood);
+  assert.ok(cared[1].needs.mood > after[1].needs.mood);
   assert.ok(cared[1].cool.play > 0 && cared[0].cool.play === 0);
   assert.throws(() => barn.care(ann, 'play', 12345), /not in your barn/);
-  // Its days are five long too: one day bonus for five days in the stall, kept fed.
+  // Kept fed, its day bonus comes every day like the partner's.
   const fed = barn.care(ann, 'feed', stalled.id).stable.bugs[1].xp;
-  clock.now += BENCH_SLOW * DAY;
+  clock.now += DAY;
   assert.equal(barn.view(ann).stable.bugs[1].xp, fed + DAY_XP);
 });
 
-test('choosing a partner swaps the two without a jump in either bug\'s needs, and their clocks trade pace', t => {
+test('a stall bug left from the old slow clock keeps its needs on load, then drains at the partner\'s pace', t => {
+  const { barn, clock, store, player, hatch, catchWild } = fixture(t), ann = player('ann');
+  hatch(ann); catchWild(ann);
+  // Stalled ten days ago under the old rules: two days on its slow clock, fed and played with one of them ago.
+  const pen = barn.doc.bench[ann][0], benchedAt = clock.now - 10 * DAY, ownNow = benchedAt + 2 * DAY;
+  pen.benchedAt = benchedAt; pen.bornAt = pen.eggAt = benchedAt - DAY; pen.fedAt = pen.dayXpAt = ownNow - DAY;
+  for (const need of ['hunger', 'mood']) pen.stats[need] = { v: 100, at: ownNow - DAY };
+  delete barn.doc.stallClockMigrated; barn.save();
+  const load = () => new Barn({ store: new Store(store.dir), accounts: new Accounts({ store, now: () => clock.now }), now: () => clock.now, incubateMs: 1000, eggInt: () => 0 });
+  const needs = () => load().view(ann).stable.bugs[1].needs;
+  assert.deepEqual(needs(), { ...needs(), hunger: Math.round(100 - DECAY_PER_HOUR.hunger * 24), mood: Math.round(100 - DECAY_PER_HOUR.mood * 24) }, 'one day of hunger, as the old clock had it');
+  clock.now += 10 * HOUR;
+  assert.equal(needs().mood, Math.round(100 - DECAY_PER_HOUR.mood * 34), 'and ten more hours at full pace');
+});
+
+test('choosing a partner swaps the two without a jump in either bug\'s needs', t => {
   const { barn, clock, player, hatch, catchWild } = fixture(t), ann = player('ann');
   hatch(ann); catchWild(ann);
   clock.now += 40 * HOUR;
@@ -80,22 +93,20 @@ test('choosing a partner swaps the two without a jump in either bug\'s needs, an
   const after = barn.setPartner(ann, second.id);
   assert.equal(after.pen.id, second.id);
   assert.deepEqual(after.stable.bugs.map(b => [b.id, b.partner, b.needs]), [[second.id, true, second.needs], [first.id, false, first.needs]]);
-  clock.now += 10 * HOUR;
-  const [now1, now2] = barn.view(ann).stable.bugs;
-  assert.equal(second.needs.mood - now1.needs.mood, DECAY_PER_HOUR.mood * 10, 'the new partner at full pace');
-  assert.ok(Math.abs(first.needs.mood - now2.needs.mood - (DECAY_PER_HOUR.mood * 10) / BENCH_SLOW) <= 1, 'the old one at a fifth (the page gets whole numbers)');
   assert.equal(barn.setPartner(ann, second.id).pen.id, second.id, 'asking twice is harmless');
 });
 
-test('a stalled bug starves five times later; laying the partner to rest brings the next bug forward', t => {
+test('a stalled bug starves as fast as the partner; laying the partner to rest brings the next bug forward', t => {
   const { barn, clock, player, hatch, catchWild } = fixture(t), ann = player('ann');
   hatch(ann); const [, stalled] = catchWild(ann);
-  clock.now += STARVE_MS + DAY;
+  clock.now += STARVE_MS / 2;
+  barn.care(ann, 'feed', stalled.id);
+  clock.now += STARVE_MS / 2 + DAY;
   let bugs = barn.view(ann).stable.bugs;
-  assert.deepEqual(bugs.map(b => b.stage), ['dead', 'creature'], 'three weeks unfed kills the partner; in a stall that is under five days of going hungry');
+  assert.deepEqual(bugs.map(b => b.stage), ['dead', 'creature'], 'three weeks unfed kills the partner; the stall bug was fed halfway');
   const view = barn.bury(ann);
   assert.deepEqual(view.stable.bugs.map(b => [b.id, b.partner]), [[stalled.id, true]]);
-  clock.now += STARVE_MS; // now at the partner's pace
+  clock.now += STARVE_MS / 2;
   bugs = barn.view(ann).stable.bugs;
   assert.equal(bugs[0].stage, 'dead');
 });
@@ -133,7 +144,7 @@ test('injured stall bugs recover 10%/hr base, 20%/hr when fed >= 70, and pause a
   const stalled = barn.doc.bench[ann][0];
   stalled.healthLeft = 40;
   stalled.healthAt = clock.now;
-  stalled.stats.hunger = { v: 50, at: barn.own(stalled, clock.now) };
+  stalled.stats.hunger = { v: 50, at: clock.now };
   barn.save();
 
   let view = barn.view(ann).stable.bugs;
@@ -166,7 +177,7 @@ test('injured stall bugs recover 10%/hr base, 20%/hr when fed >= 70, and pause a
   const raw = barn.doc.bench[ann][0];
   raw.healthLeft = 30;
   raw.healthAt = clock.now;
-  raw.stats.hunger = { v: 0, at: barn.own(raw, clock.now) };
+  raw.stats.hunger = { v: 0, at: clock.now };
   barn.save();
   assert.deepEqual(barn.view(ann).stable.bugs[1].stallHeal, { rate: 0, wellFed: false, paused: true });
   clock.now += 5 * HOUR;

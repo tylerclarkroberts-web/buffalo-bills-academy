@@ -154,7 +154,7 @@ test('Rares eat 2x as fast: 2x Fed decay, faster stall recovery drop, 10.5d star
   // Stall recovery segments use 2x hunger rate for stalled Rares.
   f.barn.setPartner('ann', common.id);
   const rarePen = f.barn.penOf('ann', rare.id);
-  rarePen.stats.hunger = { v: 76, at: f.barn.own(rarePen, f.clock.now) }; // 6 Fed above 70: at 1.2/hr own-clock (= 0.24/hr wall in stall), drops to 70 in 25h
+  rarePen.stats.hunger = { v: 100, at: f.clock.now }; // 30 Fed above 70: at 1.2/hr, drops to 70 in 25h
   const seg = f.barn.stallRecoverySegments(rarePen, f.clock.now, f.clock.now + 50 * HOUR);
   assert.ok(Math.abs(seg.fedMs - 25 * HOUR) < 1000, 'stalled Rare leaves >=70 Fed twice as fast');
   assert.ok(Math.abs(seg.baseMs - 25 * HOUR) < 1000);

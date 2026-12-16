@@ -1,6 +1,6 @@
 // The Barn: a few stalls of eggs and bugs per account, raised in real time. One of them is the partner (doc.pens):
-// the bug beside its owner in the mine and the terrarium. The rest wait in stalls (doc.bench), where a bug's needs,
-// hunger and day XP run BENCH_SLOW times slower. The server decides everything:
+// the bug beside its owner in the mine and the terrarium. The rest wait in stalls (doc.bench), on the same clock as
+// the partner: only GFR Farms stops it. The server decides everything:
 // whether a mine shift has an egg (mines.js), which creature is inside (rolled at pickup, hidden until it hatches),
 // when it hatches, how its needs decay, and its level. Bouts stake play money; bugs change hands only at the trading post (server/trades.js).
 // v33: residents are real bugs (engine/bugs.js); old hybrid rows are migrated once, quietly, on load.
@@ -31,7 +31,6 @@ import { shaftQuote, checkOffering, checkRefusal } from './valley/offering.js';
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
 export const STALL_COSTS = [1500, 2000, 2000]; // the fourth, fifth and sixth stall (v149: the last two were $4,000 and $10,000)
-export const BENCH_SLOW = 5;                    // a stalled bug lives this many times slower than the partner
 export const ACTIVE_MAX = 6;                    // never more than six bugs in the barn's stalls (STALLS + every STALL_COSTS)
 // GFR Farms: as many bugs as you like, out past the tailings pond. A bug there is frozen in time: no XP, no hunger,
 // mood or cleanliness lost, no sickness, no death, and no fights, gym or mine shifts until it comes back to a stall.
@@ -407,6 +406,26 @@ export class Barn {
       this.doc.scientificNamesMigrated = true;
       if (todo.length) n++;
     }
+    // Stalls once ran a bug's clock five times slower. Settle each stall bug's needs, feeds and day XP onto the wall
+    // clock once, so it carries on from where it was and from now on drains as fast as the partner.
+    if (!this.doc.stallClockMigrated) {
+      const OLD_SLOW = 5;
+      for (const pen of Object.values(this.doc.bench).flat()) {
+        if (!pen?.benchedAt || pen.stage !== 'creature' || pen.diedAt) continue;
+        const mult = hungerMultOf(pen.species);
+        let starves = Math.max(pen.fedAt || pen.bornAt || 0, pen.feederUntil || 0) + this.starveMs / mult;
+        if (starves > pen.benchedAt) starves = pen.benchedAt + (starves - pen.benchedAt) * OLD_SLOW;
+        if (!isSteeze(pen.species) && now >= Math.max(starves, (pen.bornAt || 0) + MIN_LIFE_MS * this.k, (pen.migratedAt || 0) + MIN_LIFE_MS * this.k)) continue; // already dead
+        const late = Math.max(0, now - pen.benchedAt) * (1 - 1 / OLD_SLOW);
+        if (!late) continue;
+        for (const st of STATS) if (pen.stats?.[st]) pen.stats[st].at += late;
+        if (pen.fedAt) pen.fedAt += late;
+        if (pen.dayXpAt) pen.dayXpAt += late;
+        n++;
+      }
+      this.doc.stallClockMigrated = true;
+      if (Object.keys(this.doc.bench).length) n++;
+    }
     if (!this.doc.rareAppetiteMigrated) {
       const owners = new Set([...Object.keys(this.doc.pens), ...Object.keys(this.doc.bench)]);
       for (const pid of owners) {
@@ -414,10 +433,9 @@ export class Barn {
           if (!pen || pen.stage !== 'creature' || hungerMultOf(pen.species) <= 1) continue;
           const fed = Math.max(pen.fedAt || pen.bornAt || 0, pen.feederUntil || 0);
           let oldStarves = fed + this.starveMs;
-          if (pen.benchedAt && oldStarves > pen.benchedAt) oldStarves = pen.benchedAt + (oldStarves - pen.benchedAt) * BENCH_SLOW;
           oldStarves = Math.max(oldStarves, (pen.bornAt || 0) + MIN_LIFE_MS * this.k, (pen.migratedAt || 0) + MIN_LIFE_MS * this.k);
           if (now >= oldStarves) continue;
-          const minFed = this.own(pen, now) - (WARN_MS[0] * this.k) / hungerMultOf(pen.species);
+          const minFed = now - (WARN_MS[0] * this.k) / hungerMultOf(pen.species);
           if (fed < minFed) { pen.fedAt = minFed; n++; }
         }
       }
@@ -463,30 +481,20 @@ export class Barn {
     if (isSteeze(pen?.species)) return Number.POSITIVE_INFINITY;
     const mult = hungerMultOf(pen?.species);
     const fed = Math.max(pen.fedAt || pen.bornAt || 0, pen.feederUntil || 0);
-    let starves = fed + this.starveMs / mult; // on the bug's own clock; a stalled bug's runs slow
-    if (pen.benchedAt && starves > pen.benchedAt) starves = pen.benchedAt + (starves - pen.benchedAt) * BENCH_SLOW;
-    return Math.max(starves, (pen.bornAt || 0) + MIN_LIFE_MS * this.k, (pen.migratedAt || 0) + MIN_LIFE_MS * this.k);
+    return Math.max(fed + this.starveMs / mult, (pen.bornAt || 0) + MIN_LIFE_MS * this.k, (pen.migratedAt || 0) + MIN_LIFE_MS * this.k);
   }
   starving(pen, now) { // 0 fine, 1 hungry, 2 weak, 3 critical
     if (isSteeze(pen?.species)) return 0;
     const mult = hungerMultOf(pen?.species);
-    const since = this.own(pen, now) - Math.max(pen.fedAt || pen.bornAt || 0, pen.feederUntil || 0);
+    const since = now - Math.max(pen.fedAt || pen.bornAt || 0, pen.feederUntil || 0);
     return WARN_MS.filter((w) => since >= (w * this.k) / mult).length;
   }
   /** Wall-clock feeder duration for this bug (Rares eat twice as fast). */
   feederMsFor(pen, ms) { return Math.round(ms / hungerMultOf(pen?.species)); }
-  /**
-   * A bug's own clock. Its needs, hunger and day XP are kept in this time: the wall's for the partner, BENCH_SLOW
-   * times slower in a stall. ponytail: a store feeder's dates stay on the wall clock, so one bought for a bug that is
-   * later stalled covers fewer of its slow days than it would as partner; put those on this clock if anyone minds.
-   */
-  own(pen, now) { return pen.benchedAt ? pen.benchedAt + Math.max(0, now - pen.benchedAt) / BENCH_SLOW : now; }
-  /** Leaving a stall: the slow clock is settled into its times, so its needs carry on from where they are. */
+  /** Leaving a stall: its stall marks go; its needs carry on as they are. */
   unstall(pen) {
     if (!pen.benchedAt) return pen;
-    const now = this.now(), late = now - this.own(pen, now), { benchedAt: _benchedAt, healthAt: _healthAt, ...out } = structuredClone(pen);
-    for (const s of STATS) out.stats[s].at += late;
-    out.fedAt += late; out.dayXpAt += late;
+    const { benchedAt: _benchedAt, healthAt: _healthAt, ...out } = structuredClone(pen);
     return out;
   }
   save() { this.store.saveDoc('barn', this.doc); }
@@ -1184,8 +1192,8 @@ export class Barn {
   }
 
   /** Needs right now, from the last stored value and how long it's been (computed, never ticked on a timer). */
-  needs(pen, now) { return this.needsAt(pen, this.own(pen, now)); }
-  /** The same at a moment on the bug's own clock. */
+  needs(pen, now) { return this.needsAt(pen, now); }
+  /** The same at any moment. */
   needsAt(pen, now) {
     // STEEZE's gauges do not decay from time or missed care; they stay where care or the gym last left them.
     if (isSteeze(pen?.species)) {
@@ -1216,9 +1224,9 @@ export class Barn {
       stats: Object.fromEntries(STATS.map((s) => [s, { v: 80, at }])), ...(stalled ? { benchedAt: at } : {}) });
     return true;
   }
-  /** Day bonus: every full day alive (on its own clock) adds DAY_XP, if its needs averaged at least 25 at the end of that day, and `toyXp` for the toy it is left with. */
+  /** Day bonus: every full day alive adds DAY_XP, if its needs averaged at least 25 at the end of that day, and `toyXp` for the toy it is left with. */
   accrue(pen, now, toyXp = 0) {
-    now = this.own(pen, Math.min(now, pen.diedAt || Infinity));
+    now = Math.min(now, pen.diedAt || Infinity);
     while (now - pen.dayXpAt >= 24 * 3600e3) {
       pen.dayXpAt += 24 * 3600e3;
       const n = this.needsAt(pen, pen.dayXpAt);
@@ -1243,19 +1251,18 @@ export class Barn {
       const ms = until - from;
       return h >= STALL_HEAL_FED_MIN ? { baseMs: 0, fedMs: ms } : { baseMs: ms, fedMs: 0 };
     }
-    const own0 = this.own(pen, from), own1 = this.own(pen, until);
-    const cuts = [own0, own1];
+    const cuts = [from, until];
     const f0 = pen.feederFrom || 0, f1 = pen.feederUntil || 0;
     if (f1 > f0) {
-      if (f0 > own0 && f0 < own1) cuts.push(f0);
-      if (f1 > own0 && f1 < own1) cuts.push(f1);
+      if (f0 > from && f0 < until) cuts.push(f0);
+      if (f1 > from && f1 < until) cuts.push(f1);
     }
     cuts.sort((a, b) => a - b);
     let baseMs = 0, fedMs = 0;
     for (let i = 0; i < cuts.length - 1; i++) {
       const a = cuts[i], b = cuts[i + 1];
       if (b <= a) continue;
-      const wallMs = (b - a) * BENCH_SLOW;
+      const wallMs = b - a;
       const hA = this.needsAt(pen, a).hunger;
       if (hA <= 0) continue;
       if (f1 > f0 && a >= f0 && b <= f1) {
@@ -1378,7 +1385,7 @@ export class Barn {
     const keepsakes = (this.doc.shaftOfferings?.[playerId]?.bugs || [])
       .filter(({ id }) => trips?.[id] > 0)
       .map(({ id, name }) => ({ id, name, guideTrips: trips[id] }));
-    return { keepsakes, stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
+    return { keepsakes, stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, room: this.room(playerId),
       party: this.party(playerId).map(idOf), partyPicks: this.validPartyPicks(playerId), // who walks into the mine, as it stands now, and the two saved
       bugs: this.bugs(playerId).map((pen) => idOf(pen)).map((id) => ({ ...this.petView(playerId, id).pen, farmable: this.canTravel(playerId, this.penOf(playerId, id)) })),
       farm: this.farmBugs(playerId).map((pen) => {
@@ -1610,12 +1617,12 @@ export class Barn {
       return this.view(playerId);
     }
     if (now - (pen.cool[action] || 0) < a.cooldownMs) throw new GameError(`You just ${a.word} it. Give it a minute.`, 429);
-    const n = this.needs(pen, now), own = this.own(pen, now); // needs and feeds are kept on the bug's own clock; cooldowns on the wall's
-    for (const s of STATS) pen.stats[s] = { v: n[s], at: own }; // re-base all needs, then bump one
+    const n = this.needs(pen, now);
+    for (const s of STATS) pen.stats[s] = { v: n[s], at: now }; // re-base all needs, then bump one
     const toy = action === 'play' ? (this.styleOf?.(playerId, idOf(pen)).toyMood || 0) : 0; // store toy: capped at +20
     pen.stats[a.stat].v = Math.min(100, n[a.stat] + a.gain + toy);
     pen.cool[action] = now;
-    if (action === 'feed') pen.fedAt = own;
+    if (action === 'feed') pen.fedAt = now;
     pen.xp += fadedXp(CARE_XP, levelFor(pen.xp, pen.cap));
     this.save();
     return this.view(playerId);
@@ -1633,7 +1640,7 @@ export class Barn {
   }
   /**
    * The Bug Gym (engine/gym.js): one session on one path for a living, standing bug. Needs move by the path's deltas
-   * (re-based on the bug's own clock, as care does), XP fades by level, and the vial costs cash. Returns the barn view
+   * (re-based now, as care does), XP fades by level, and the vial costs cash. Returns the barn view
    * plus `gym`: the session's outcome with before/after numbers, for the page's result card.
    */
   train(playerId, path, bug) {
@@ -1648,7 +1655,7 @@ export class Barn {
     if (pen.taken) throw new GameError(`${pen.name} is not here. There is a ticket. The Bug Center has the rest.`, 409);
     if (pen.faintedAt) throw new GameError(`${pen.name} fainted. Take it to the Bug Center first.`, 409);
     if (this.fights.fightOf(playerId)) throw new GameError('Not while one of your bugs is in a fight.', 409);
-    const now = this.now(), own = this.own(pen, now), n = this.needs(pen, now), level = levelFor(pen.xp, pen.cap);
+    const now = this.now(), n = this.needs(pen, now), level = levelFor(pen.xp, pen.cap);
     // one workout per bug per Pacific calendar day, any path (Cool Down & Stretch included). A blocked try costs nothing.
     const readyAt = gymReadyAt(pen.gymLastAt, pen.gymShort);
     if (readyAt > now) {
@@ -1661,7 +1668,7 @@ export class Barn {
     if (player) this.accounts.requireFunds(player, step.cost, p.name.toLowerCase());
     const before = { needs: Object.fromEntries(STATS.map((s) => [s, Math.round(n[s])])), ...gymView(pen.gym, now) };
     const next = structuredClone(pen);
-    for (const s of STATS) next.stats[s] = { v: step.needs[s], at: own };
+    for (const s of STATS) next.stats[s] = { v: step.needs[s], at: now };
     next.gym = step.gym;
     next.gymLastAt = now;
     // a creatine dose waiting in it goes into this workout: unlock at +12h or midnight PT, whichever is sooner
@@ -2529,13 +2536,13 @@ export class Barn {
     const donorLevel = levelFor(donorPen.xp, donorPen.cap);
     const preview = tonicPreview({ ...freshTarget, level: targetLevel }, { ...donorPen, level: donorLevel });
 
-    const own = this.own(freshTarget, now), n = this.needs(freshTarget, now);
+    const n = this.needs(freshTarget, now);
     const nextTarget = structuredClone(freshTarget);
     nextTarget.stats = {
-      hunger: { v: 100, at: own },
-      mood: { v: Math.max(0, Math.min(100, n.mood + preview.moodDelta)), at: own },
+      hunger: { v: 100, at: now },
+      mood: { v: Math.max(0, Math.min(100, n.mood + preview.moodDelta)), at: now },
     };
-    nextTarget.fedAt = own;
+    nextTarget.fedAt = now;
     nextTarget.xp = (nextTarget.xp || 0) + preview.xp;
     nextTarget.tonic = { day, count: tonicsToday + 1 };
 
@@ -2879,10 +2886,10 @@ export class Barn {
     if (!pen || pen.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
     if (isHeesheeHeld(pen) || pen.taken) throw new GameError(`${pen.name} is not here to take it.`, 409);
     if (pen.sick) throw new GameError(`${pen.name} is not well. The Bug Center, now.`, 409);
-    const now = this.now(), n = this.needs(pen, now), own = this.own(pen, now);
-    for (const st of STATS) pen.stats[st] = { v: n[st], at: own };
+    const now = this.now(), n = this.needs(pen, now);
+    for (const st of STATS) pen.stats[st] = { v: n[st], at: now };
     pen.stats[stat].v = Math.min(100, n[stat] + Math.max(0, Math.min(100, gain)));
-    if (fed) pen.fedAt = own;
+    if (fed) pen.fedAt = now;
     if (xp > 0) pen.xp += fadedXp(xp, levelFor(pen.xp, pen.cap));
     if (lunch?.heal > 0 && lunch.heal >= (pen.lunch?.heal || 0)) pen.lunch = { name: lunch.name, heal: lunch.heal };
     this.save();
@@ -2895,12 +2902,6 @@ export class Barn {
     if (isHeesheeHeld(pen) || pen.taken) throw new GameError(`${pen.name} is not here right now.`, 409);
     if (pen.sick) throw new GameError(`${pen.name} is not well. The Bug Center, now.`, 409);
     const now = this.now();
-    if (pen.benchedAt) {
-      const settled = this.unstall(pen);
-      pen.fedAt = settled.fedAt;
-      pen.dayXpAt = settled.dayXpAt;
-      pen.benchedAt = now;
-    }
     for (const st of STATS) pen.stats[st] = { v: 100, at: now };
     if (!pen.feederUntil || pen.feederUntil < now) { pen.feederFrom = now; pen.feederUntil = now; }
     pen.feederUntil += ms; this.save();
