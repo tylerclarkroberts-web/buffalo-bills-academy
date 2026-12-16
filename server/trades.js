@@ -15,6 +15,11 @@
 // Ownership is checked when the offer is made and again at accept: bugs in a fight, posted on the bout board, down the
 // mine with their owner, taken by the Heeshee, sick, collected by the specialist, fainted, dead, eggs and STEEZE can't
 // go. A legendary can be traded: it moves, so there is still only the one.
+//
+// The board. A player can post one of their bugs with an asking price (`doc.listings`). Anyone else can buy it at that
+// price straight away (a cash trade the owner has agreed to in advance, accepted in the same request) or send an offer
+// on it, which is an ordinary trade carrying `listing` so the owner sees what it answers. A posting lives until its
+// owner takes it down or the bug leaves their barn; a bug that can't go right now stays posted but can't be bought.
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { levelFor, formOf } from './engine/creatures.js';
@@ -30,6 +35,7 @@ export const TRADE_HISTORY = 200;          // and at most this many closed ones 
 export const MAX_SIDE = 6;                  // bugs on one side of one trade
 export const MAX_OPEN = 8;                  // open offers one player can have out at once
 export const MAX_TRADE_CASH = 1_000_000;
+export const MAX_POSTED = 6;                // bugs one player can have up on the board at once
 const OPEN = 'open', ACCEPTED = 'accepted';
 const DONE_WORD = { accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled', expired: 'Expired', void: 'Called off' };
 
@@ -55,13 +61,18 @@ const heldOf = (p) => p?.barnTrades?.held || {};
 export class Trades {
   constructor({ barn, store, accounts, now }) {
     this.barn = barn; this.store = store; this.accounts = accounts; this.now = now;
-    barn.doc.trades ||= [];
+    barn.doc.trades ||= []; barn.doc.listings ||= [];
     barn.trades = this; // the Barn button's count and the net-worth escrow read from here
     try { this.settle(); } catch (error) { console.error('Trade settle at boot failed:', error.message); }
   }
   get doc() { return this.barn.doc; }
   list() { return this.doc.trades || []; }
   find(id) { return this.list().find((t) => t.id === id) || null; }
+  /** Postings whose bug is still in its owner's barn, hatched, and whose owner is still around. */
+  listings() {
+    return (this.doc.listings || []).filter((l) => { const p = this.store.players?.[l.owner], pen = p && !p.hidden && this.barn.penOf(l.owner, l.bug); return pen?.stage === 'creature'; });
+  }
+  listing(id) { return this.listings().find((l) => l.id === id) || null; }
   player(id) { const p = this.store.players?.[id]; return p ? this.accounts.ensure(p) : null; }
   /** Cash this player has tied up in their own open offers. */
   escrow(p) { return cents(Object.values(heldOf(p)).reduce((sum, n) => sum + (Number(n) || 0), 0)); }
@@ -169,24 +180,35 @@ export class Trades {
     return keep.filter((t) => !drop.has(t.id));
   }
 
-  /** Offer a trade. `give`: your bug ids; `want`: theirs; `money`: cash from you on top. */
+  /** Offer a trade. `give`: your bug ids; `want`: theirs; `money`: cash from you on top. `listing`: an offer on a posted
+   *  bug, which names the owner and the bug itself. */
   propose(playerId, body = {}) {
     this.settle();
+    const posted = body.listing ? this.listing(String(body.listing)) : null;
+    if (body.listing && !posted) throw new GameError('That bug is not up on the board any more.', 409);
+    if (posted && posted.owner === playerId) throw new GameError('That one is yours.', 400);
+    const trade = this.open(playerId, posted ? { give: body.give, money: body.money, to: posted.owner, want: [posted.bug], listing: posted.id } : body);
+    return this.view(playerId);
+  }
+  /** Make and hold one open offer. `bought`: a buy at the asking price, which skips the open-offer limit (it closes at once). */
+  open(playerId, body, { bought = false } = {}) {
     const to = String(body.to || ''), me = this.player(playerId), them = this.player(to);
     if (!me) throw new GameError('Sign in first.', 401);
     if (!them || them.hidden || to === playerId) throw new GameError('Pick another player to trade with.', 400);
     const give = asIds(body.give), want = asIds(body.want), money = asCash(body.money);
     if (!give.length && !want.length) throw new GameError('A trade needs at least one bug in it.', 400);
     if (!want.length && money > 0) throw new GameError('Ask for one of their bugs to go with the money.', 400);
+    if (body.listing && !give.length && !money) throw new GameError('Offer some cash or a bug of yours.', 400);
     if (give.length > MAX_SIDE || want.length > MAX_SIDE) throw new GameError(`At most ${MAX_SIDE} bugs on each side.`, 400);
-    if (this.list().filter((t) => t.status === OPEN && t.from === playerId).length >= MAX_OPEN) throw new GameError(`You have ${MAX_OPEN} offers out already. Cancel one first.`, 409);
+    if (!bought && this.list().filter((t) => t.status === OPEN && t.from === playerId).length >= MAX_OPEN) throw new GameError(`You have ${MAX_OPEN} offers out already. Cancel one first.`, 409);
     const mine = this.pick(playerId, give, 'yours'), theirs = this.pick(to, want, 'theirs');
     if (!this.roomFor(to, mine.length, theirs.length)) throw new GameError(`${them.name} has no free stall for that many bugs.`, 409);
     if (!this.roomFor(playerId, theirs.length, mine.length)) throw new GameError('You have no free stall for that many bugs. Build one, or put one of yours in.', 409);
     if (money > 0) this.accounts.requireFunds(me, money, 'that offer');
     const now = this.now(), id = crypto.randomUUID();
     const trade = { id, from: playerId, to, at: now, expiresAt: now + TRADE_OPEN_MS, status: OPEN, money,
-      give: mine.map((pen) => this.card(playerId, pen)), want: theirs.map((pen) => this.card(to, pen)) };
+      give: mine.map((pen) => this.card(playerId, pen)), want: theirs.map((pen) => this.card(to, pen)),
+      ...(body.listing ? { listing: body.listing } : {}), ...(bought ? { bought: true } : {}) };
     // Money first, in one write with its escrow entry. If the barn write after it fails, settle() sees a held amount
     // with no trade and returns it.
     if (money > 0) {
@@ -195,7 +217,44 @@ export class Trades {
       this.store.commitPlayerDrafts([d]);
     }
     try { this.barn.commitDoc({ trades: this.prune([...this.list(), trade]) }); } catch (error) { try { this.reconcile(); } catch { /* the next settle returns it */ } throw error; }
+    return trade;
+  }
+
+  /** Put one of your bugs up on the board at `ask`. Posting a bug that is already up changes its price. */
+  post(playerId, body = {}) {
+    this.settle();
+    if (!this.player(playerId)) throw new GameError('Sign in first.', 401);
+    const [bug] = asIds([body.bug]), ask = asCash(body.ask);
+    if (!(ask > 0)) throw new GameError('Name a price.', 400);
+    const [pen] = this.pick(playerId, [bug], 'yours'), live = this.listings();
+    const same = live.find((l) => l.owner === playerId && l.bug === idOf(pen));
+    if (!same && live.filter((l) => l.owner === playerId).length >= MAX_POSTED) throw new GameError(`You have ${MAX_POSTED} bugs up already. Take one down first.`, 409);
+    const listing = same ? { ...same, ask } : { id: crypto.randomUUID(), owner: playerId, bug: idOf(pen), ask, at: this.now() };
+    this.barn.commitDoc({ listings: [...live.filter((l) => l !== same), listing] });
     return this.view(playerId);
+  }
+  /** Take a posting down. Offers already sent on it stay open: they are ordinary offers for that bug. */
+  unpost(playerId, id) {
+    const all = this.doc.listings || [], l = all.find((x) => x.id === id);
+    if (!l) return this.view(playerId); // already gone: a second tap
+    if (l.owner !== playerId) throw new GameError('That posting is not yours.', 404);
+    this.barn.commitDoc({ listings: this.listings().filter((x) => x.id !== id) });
+    return this.view(playerId);
+  }
+  /** Pay the asking price: the owner agreed to it when they posted, so the bug moves now. */
+  buy(playerId, id, confirmedAsk) {
+    this.settle();
+    const l = this.listing(String(id));
+    if (!l) throw new GameError('That bug is not up on the board any more.', 409);
+    if (l.owner === playerId) throw new GameError('That one is yours.', 400);
+    if (confirmedAsk !== l.ask) throw new GameError('The asking price changed. Check the new price before buying.', 409);
+    const trade = this.open(playerId, { to: l.owner, want: [l.bug], money: l.ask, listing: l.id }, { bought: true });
+    try { this.accept(l.owner, trade.id); } catch (error) {
+      try { this.close([trade.id], 'void', { reason: 'The sale fell through.' }); } catch { /* the next settle returns the cash */ }
+      throw error;
+    }
+    const got = this.find(trade.id)?.want?.[0]?.name || 'It';
+    return { ...this.view(playerId), bought: { name: got, money: l.ask } };
   }
 
   cancel(playerId, id) {
@@ -278,6 +337,7 @@ export class Trades {
       return x;
     });
     changes.trades = this.prune(trades);
+    changes.listings = this.listings().filter((l) => !out[l.owner]?.has(l.bug)); // a bug that moved comes off the board
     barn.commitDoc(changes);
     // One players.json write: the held cash to the recipient (and any voided offers' cash back). If this write fails,
     // the next settle() does it: the held entries are still there.
@@ -289,32 +349,47 @@ export class Trades {
   forget(playerId) {
     const ids = this.list().filter((t) => t.status === OPEN && (t.from === playerId || t.to === playerId)).map((t) => t.id);
     if (ids.length) this.close(ids, 'void', { reason: 'An account was deleted.' });
+    if ((this.doc.listings || []).some((l) => l.owner === playerId)) this.barn.commitDoc({ listings: this.doc.listings.filter((l) => l.owner !== playerId) });
   }
 
-  /** The Barn button: offers waiting on you, plus your offers that were answered and you have not looked at. */
+  /** Something here the player has not looked at: an offer waiting on them, an answer to theirs, a posted bug sold. */
+  unseen(playerId, t) {
+    return (t.from === playerId && t.status !== OPEN && !t.seen && !t.bought) || (t.to === playerId && t.bought && t.status === ACCEPTED && !t.soldSeen);
+  }
+  /** The Barn button: offers waiting on you, plus news you have not looked at. */
   count(playerId) {
     const now = this.now();
-    return this.list().filter((t) => (t.status === OPEN && t.to === playerId && now < t.expiresAt) || (t.from === playerId && t.status !== OPEN && !t.seen)).length;
+    return this.list().filter((t) => (t.status === OPEN && t.to === playerId && now < t.expiresAt) || this.unseen(playerId, t)).length;
   }
 
   /** The trading post as this player sees it. `seen` marks their answered offers as read. */
   view(playerId, { seen = false } = {}) {
     this.settle();
     const players = this.store.players || {}, now = this.now(), name = (id) => players[id]?.name || 'A former member';
-    if (seen && this.list().some((t) => t.from === playerId && t.status !== OPEN && !t.seen)) {
-      this.barn.commitDoc({ trades: this.list().map((t) => (t.from === playerId && t.status !== OPEN && !t.seen ? { ...t, seen: true } : t)) });
+    const fresh = new Set(this.list().filter((t) => this.unseen(playerId, t)).map((t) => t.id)); // still fresh on this look
+    if (seen && fresh.size) {
+      this.barn.commitDoc({ trades: this.list().map((t) => (!fresh.has(t.id) ? t : t.bought ? { ...t, soldSeen: true } : { ...t, seen: true })) });
     }
+    const board = this.listings(), askOf = new Map(board.map((l) => [l.id, l.ask]));
     const show = (t) => ({ id: t.id, from: t.from, to: t.to, fromName: name(t.from), toName: name(t.to), at: t.at, expiresAt: t.expiresAt, money: t.money, give: t.give, want: t.want,
-      status: t.status, word: DONE_WORD[t.status] || null, closedAt: t.closedAt || null, ...(t.reason ? { reason: t.reason } : {}), ...(t.status !== OPEN && t.from === playerId && !t.seen ? { fresh: true } : {}),
+      status: t.status, word: (t.bought && t.status === ACCEPTED ? (t.to === playerId ? 'Sold' : 'Bought') : DONE_WORD[t.status]) || null, closedAt: t.closedAt || null, ...(t.reason ? { reason: t.reason } : {}), ...(fresh.has(t.id) ? { fresh: true } : {}),
+      ...(t.listing ? { listing: t.listing, ...(askOf.has(t.listing) ? { ask: askOf.get(t.listing) } : {}) } : {}), ...(t.bought ? { bought: true } : {}),
       ...(t.status === OPEN ? { expiresIn: Math.max(0, t.expiresAt - now) } : {}) });
     const mineAll = this.list().filter((t) => t.from === playerId || t.to === playerId);
     const yours = (ownerId, mine = false) => this.barn.bugs(ownerId).filter((pen) => pen.stage === 'creature').map((pen) => ({ ...this.card(ownerId, pen, mine), ...(this.why(ownerId, pen) ? { why: this.why(ownerId, pen) } : {}) }));
     const others = Object.values(players).filter((p) => p.id !== playerId && !p.hidden && this.barn.bugs(p.id).some((pen) => pen.stage === 'creature'))
       .map((p) => ({ id: p.id, name: p.name, bugs: yours(p.id), room: this.barn.stalls(p.id) - this.barn.bugs(p.id).length }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const me = players[playerId];
-    return { serverNow: now, bankroll: me?.bankroll ?? null, held: this.escrow(me), maxSide: MAX_SIDE, maxOpen: MAX_OPEN, openMs: TRADE_OPEN_MS,
-      bounty: this.barn.bounty(playerId), mine: yours(playerId, true), room: this.barn.stalls(playerId) - this.barn.bugs(playerId).length, players: others,
+    const me = players[playerId], openOn = (l, who) => this.list().filter((t) => t.status === OPEN && t.listing === l.id && (who ? t.from === who : true));
+    // The board: newest first. Your own postings carry how many offers they have; others' carry your offer, if any.
+    const listings = [...board].sort((a, b) => b.at - a.at).map((l) => {
+      const pen = this.barn.penOf(l.owner, l.bug), why = this.why(l.owner, pen), mine = l.owner === playerId;
+      const sent = mine ? null : openOn(l, playerId)[0];
+      return { id: l.id, owner: l.owner, ownerName: name(l.owner), ask: l.ask, at: l.at, mine, bug: this.card(l.owner, pen, mine), ...(why ? { why } : {}),
+        ...(mine ? { offers: openOn(l).length } : sent ? { sent: { id: sent.id, money: sent.money, bugs: sent.give.length } } : {}) };
+    });
+    return { serverNow: now, bankroll: me?.bankroll ?? null, held: this.escrow(me), maxSide: MAX_SIDE, maxOpen: MAX_OPEN, maxPosted: MAX_POSTED, openMs: TRADE_OPEN_MS,
+      bounty: this.barn.bounty(playerId), mine: yours(playerId, true), room: this.barn.stalls(playerId) - this.barn.bugs(playerId).length, players: others, listings,
       incoming: mineAll.filter((t) => t.status === OPEN && t.to === playerId).map(show),
       outgoing: mineAll.filter((t) => t.status === OPEN && t.from === playerId).map(show),
       history: mineAll.filter((t) => t.status !== OPEN).sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0)).slice(0, 20).map(show) };

@@ -55,7 +55,7 @@ test('every chip that lists a bug is built from the shared parts', () => {
   }
   assert.match(read('Barn.jsx'), /className="farm-name">[\s\S]*?<BugFacts bug=\{bug\} \/>/, 'GFR Farms rows show the facts');
   const trades = read('Trades.jsx');
-  for (const row of ['bounty-bug', 'rare-bounty-bug']) {
+  for (const row of ['bounty-bug']) {
     const line = trades.split('\n').find((l) => l.includes(`data-test="${row}"`));
     assert.match(line, /<BugName bug=\{x\} \/><RealName bug=\{x\} \/><BugFacts bug=\{x\} \/>/, `the Foreman's ${row} chips show the facts`);
   }

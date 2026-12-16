@@ -356,3 +356,51 @@ test('your own trade chips say whether the bug has trained today; somebody elseâ
   assert.ok(locked.readyIn > 0 && locked.readyAt > clock.now, 'trained today: locked until the next Pacific midnight');
 });
 
+
+test('a posted bug sells at its asking price at once, comes off the board, and the seller hears about it', (t) => {
+  const { store, barn, trades } = setup(t);
+  const bug = barn.bugs('b')[1];
+  trades.post('b', { bug: idOf(bug), ask: 300 });
+  const [listing] = trades.view('a').listings;
+  assert.equal(listing.ask, 300); assert.equal(listing.ownerName, 'Tyler'); assert.equal(listing.bug.name, bug.name);
+  assert.throws(() => trades.buy('b', listing.id, listing.ask), /yours/);
+  barn.commitPen('b', { ...barn.penOf('b', idOf(bug)), sick: 1 });
+  assert.equal(trades.view('a').listings[0].why.includes('sick'), true, 'still posted, but it cannot go');
+  assert.throws(() => trades.buy('a', listing.id, listing.ask), /sick/);
+  assert.equal(store.players.a.bankroll, START, 'a failed buy holds nothing');
+  const { sick: _s, ...well } = barn.penOf('b', idOf(bug)); barn.commitPen('b', well);
+  trades.post('b', { bug: idOf(bug), ask: 600 });
+  assert.throws(() => trades.buy('a', listing.id, listing.ask), /price changed/);
+  assert.equal(store.players.a.bankroll, START, 'a stale confirmation holds nothing');
+  trades.post('b', { bug: idOf(bug), ask: 300 });
+  const r = trades.buy('a', listing.id, listing.ask);
+  assert.deepEqual(r.bought, { name: bug.name, money: 300 });
+  assert.equal(store.players.a.bankroll, START - 300); assert.equal(store.players.b.bankroll, START + 300);
+  assert.ok(barn.bugs('a').some((pen) => pen.name === bug.name));
+  assert.equal(trades.view('a').listings.length, 0, 'off the board');
+  assert.equal(trades.count('a'), 0, 'the buyer saw it happen');
+  assert.equal(trades.count('b'), 1, 'the seller has news');
+  assert.equal(trades.view('b', { seen: true }).history[0].word, 'Sold');
+  assert.equal(trades.count('b'), 0);
+  ledgerOk(store);
+});
+
+test('an offer on a posted bug goes to its owner with the asking price beside it', (t) => {
+  const { store, barn, trades } = setup(t);
+  const bug = barn.bugs('b')[1], mine = barn.bugs('a')[1];
+  trades.post('b', { bug: idOf(bug), ask: 500 });
+  const id = trades.view('a').listings[0].id;
+  assert.throws(() => trades.propose('a', { listing: id }), /cash or a bug/);
+  trades.propose('a', { listing: id, money: 120, give: [idOf(mine)] });
+  assert.deepEqual(trades.view('a').listings[0].sent, { id: trades.view('a').outgoing[0].id, money: 120, bugs: 1 });
+  assert.equal(trades.view('b').listings[0].offers, 1);
+  const [offer] = trades.view('b').incoming;
+  assert.equal(offer.ask, 500); assert.equal(offer.want[0].name, bug.name);
+  trades.post('b', { bug: idOf(bug), ask: 450 });
+  assert.equal(trades.view('a').listings.length, 1, 'posting again only changes the price');
+  assert.equal(trades.view('a').listings[0].ask, 450);
+  trades.accept('b', offer.id);
+  assert.equal(store.players.b.bankroll, START + 120);
+  assert.equal(trades.view('b').listings.length, 0);
+  ledgerOk(store);
+});
