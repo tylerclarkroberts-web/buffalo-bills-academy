@@ -97,7 +97,7 @@ test('half rounds down and the additional choices must be distinct owned spares'
   assert.deepEqual(barn.penOf('ann', idOf(b)), { ...b, remembersShaft: true });
 });
 
-test('eight qualifying bugs cost four, with free choice across levels and rarity', (t) => {
+test('eight qualifying bugs still cost only two, with free choice across levels and rarity', (t) => {
   const { add, quote, offer, barn } = fixture(t);
   const partner = add('lamprima', 20);
   const first = add('phloeodes', 10), second = add('halobates', 12);
@@ -106,10 +106,11 @@ test('eight qualifying bugs cost four, with free choice across levels and rarity
   add('brachinus', 10);
   add('pyrops', 11);
   const q = quote();
-  assert.deepEqual([q.eligible, q.count], [8, 4]);
-  offer(q, ...[first, second, high, next].map(idOf));
+  assert.deepEqual([q.eligible, q.count], [8, 2]);
+  assert.throws(() => offer(q, idOf(first), idOf(second), idOf(next)), /exactly/);
+  offer(q, idOf(first), idOf(high));
   const left = [...barn.bugs('ann'), ...barn.farmBugs('ann')];
-  assert.equal(left.length, 4);
+  assert.equal(left.length, 6);
   assert.deepEqual(left[0], { ...partner, remembersShaft: true });
   assert.ok(left.some(pen => idOf(pen) === idOf(kept)));
 });
@@ -365,21 +366,21 @@ test('a spared guide gains damage in the ring but never buffs its teammates or a
   assert.ok(!next.fighter('bob', next.penOf('bob')).lifetimePartner);
 });
 
-test('only lost bugs that brought gifts appear in keepsakes, including unfinished trip sets', t => {
+for (const tripsMade of [0, 2]) test('keepsakes for a sacrificed spare with ' + tripsMade + ' guide trips', t => {
   const { add, store, quote, offer, barn, open } = fixture(t);
   add('lamprima');
-  const guide = add('sagra', 18), first = add('brachinus', 17), second = add('bocydium', 16);
+  const guide = add('sagra', 18), first = add('brachinus', 17);
   add('pyrops', 13);
   add('ceroplophana', 10);
   const trips = store.players.ann.mining.guideTrips;
-  trips[idOf(first)] = 2;
-  delete trips[idOf(second)];
+  if (tripsMade) trips[idOf(first)] = tripsMade;
+  else delete trips[idOf(first)];
   store.savePlayers();
   assert.deepEqual(barn.stable('ann').keepsakes, []);
-  const receipt = offer(quote(), idOf(guide), idOf(first), idOf(second));
+  const receipt = offer(quote(), idOf(guide), idOf(first));
   assert.deepEqual(open().stable('ann').keepsakes, [
     { id: idOf(guide), name: receipt.bugs[0].name, guideTrips: GUIDE_TRIPS },
-    { id: idOf(first), name: receipt.bugs[1].name, guideTrips: 2 },
+    ...(tripsMade ? [{ id: idOf(first), name: receipt.bugs[1].name, guideTrips: tripsMade }] : []),
   ]);
 });
 
