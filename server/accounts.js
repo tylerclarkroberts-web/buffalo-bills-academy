@@ -1,6 +1,7 @@
 // Player money in the closed economy: bankroll, transaction log, poker/mining stats.
 // Money is play money in whole cents (stored as dollars rounded to 2 decimals).
 import { GameError } from './engine/game.js';
+import { addMoney } from './moneyTotals.js';
 
 export const STARTING_BANKROLL = 1000;
 const MAX_TXNS = 200;
@@ -33,6 +34,7 @@ export class Accounts {
   log(p, type, amount, note, notify = true) {
     const entry = { t: this.now(), type, amount: cents(amount), note, balance: p.bankroll };
     p.txns = [...(p.txns || []), entry].slice(-MAX_TXNS);
+    addMoney(p, type, entry.amount); // lifetime totals by type; txns keep only the last 200
     if (notify) this.publish(p, entry);
   }
   publish(p, entry) {

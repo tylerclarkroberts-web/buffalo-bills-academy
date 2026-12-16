@@ -1,0 +1,370 @@
+{
+ "bug_tailed_spider": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.22,
+    0.22
+   ]
+  }
+ },
+ "bug_debris_larva": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.17,
+    0.3
+   ]
+  }
+ },
+ "bug_eyespots": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.17,
+    0.36
+   ]
+  }
+ },
+ "bug_clock_mantis": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.26,
+    0.6
+   ]
+  }
+ },
+ "bug_time_tick": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.19,
+    0.26
+   ]
+  }
+ },
+ "bug_horn_fly": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.36,
+    0.36
+   ]
+  }
+ },
+ "bug_triangle_head": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.27,
+    0.1
+   ]
+  }
+ },
+ "bug_tube_fly": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.25,
+    0.3
+   ]
+  }
+ },
+ "bug_jurassic_spider": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.24,
+    0.22
+   ]
+  }
+ },
+ "bug_springtail": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.24,
+    0.36
+   ]
+  }
+ },
+ "bug_pelican_spider": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.54,
+    0.52
+   ]
+  }
+ },
+ "bug_trapdoor_spider": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.24,
+    0.22
+   ]
+  }
+ },
+ "bug_walking_briar": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.22,
+    0.2
+   ]
+  }
+ },
+ "bug_flytrap_wasp": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.46,
+    0.58
+   ]
+  }
+ },
+ "bug_dracula_tick": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.2,
+    0.28
+   ]
+  }
+ },
+ "bug_sky_hook": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.32,
+    0.36
+   ]
+  }
+ }
+}

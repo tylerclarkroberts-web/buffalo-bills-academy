@@ -1,12 +1,14 @@
 // Sculpted Three.js 3D bug figurines for Colonia (20 colonies x 11 roles + Barn Behemoth + rafts/warships).
-// Uses CC BY 4.0 (Polyfork) and CC0 1.0 (Kenney) baked low-poly meshes paired with each Barn species palette & role gear.
+// Most figurines, all role gear and both hulls are original models made for Colonia (scripts/colonia-*.py); nine kinds
+// and STEEZE keep their Polyfork (CC BY 4.0) and Kenney (CC0 1.0) meshes, paired with each Barn species palette.
 // Pure Node-and-browser safe (zero async network fetches); unitThumbUrl uses a single cached 96x96 offscreen renderer.
 
 import * as THREE from 'three';
 import { TRIBES } from '../../../server/colonia/rules.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { shiftPal } from '../barn/varietyArt.js';
-import { COLORS, MAT_SOLID, paint, stampMesh, bakedBox, bakedColors } from './meshes3d.js';
+import { COLONIA_MESHES } from './coloniaMeshesData.js';
+import { COLORS, MAT_SOLID, paint, stampMesh, bakedBox, bakedColors, bakedRoles, bakedMark } from './meshes3d.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6);
@@ -69,76 +71,55 @@ export function speciesOfUnit(tribe = 'ants', type = 'grunt', hero = null) {
   return TRIBES[tribe]?.cast?.[type] || TRIBES.ants.cast[type] || 'solenopsis';
 }
 
+// The third-party models that stay: nine kinds keep their Polyfork figurine and STEEZE stays Kenney's. Every other
+// kind has an original model named after it (bug_<kind>), which wins over these tables.
 const SPECIES_MODEL = {
-  // Specific iconic species overrides
+  // Species that wear a different model than their kind's
   ampulex: 'bug_queen',
-  megachile: 'bug_bee',
-  dasymutilla: 'bug_ant',
   meganeura: 'bug_queen',
   brevisana: 'bug_queen',
-  trachelophorus: 'bug_ladybird',
-  eupholus: 'bug_ladybird',
-  pachyrhynchus: 'bug_ladybird',
-  gyrinus: 'bug_ladybird',
-  chrysochroa: 'bug_firefly',
-  melanophila: 'bug_firefly',
-  dytiscus: 'bug_firefly',
-  sagra: 'bug_firefly',
-  photuris: 'bug_firefly',
-  nympha: 'bug_larva',
   titanomyrma: 'bug_queen',
 };
 
 const KIND_MODEL = {
   ant: 'bug_ant',
-  chafer: 'bug_stag',
-  dung: 'bug_stag',
+  'queen-ant': 'bug_queen',
   stag: 'bug_stag',
-  longhorn: 'bug_stag',
-  tiger: 'bug_stag',
-  shield: 'bug_ladybird',
-  weevil: 'bug_ladybird',
-  darkling: 'bug_firefly',
-  ground: 'bug_firefly',
-  jewel: 'bug_firefly',
-  frogleg: 'bug_firefly',
-  roach: 'bug_woodlouse',
-  louse: 'bug_woodlouse',
-  waterbug: 'bug_woodlouse',
-  'tree-lobster': 'bug_woodlouse',
   mantis: 'bug_mantis',
-  stick: 'bug_mantis',
-  assassin: 'bug_mantis',
-  cricket: 'bug_hopper',
-  leafhopper: 'bug_hopper',
-  treehopper: 'bug_hopper',
-  lanternfly: 'bug_hopper',
-  skater: 'bug_skater',
   larva: 'bug_larva',
-  antlion: 'bug_larva',
   moth: 'bug_moth',
   lacewing: 'bug_lacewing',
-  cicada: 'bug_queen',
-  dragonfly: 'bug_queen',
+  skater: 'bug_skater',
   caddis: 'bug_snail',
   photo: 'char_steeze',
-  millipede: 'bug_woodlouse',
-  trilobite: 'bug_woodlouse',
-  flea: 'bug_hopper',
-  eurypterid: 'bug_stag',
-  scorpion: 'bug_mantis',
-  'queen-ant': 'bug_queen',
-  lobopod: 'bug_larva',
-  'tailed-spider': 'bug_ant',
-  radiodont: 'bug_stag',
+};
+
+// Original models made for Colonia are named bug_<kind> (bug_tree_lobster), and bug_<species> when one species of a
+// kind needs its own shape; they win over the third-party models below.
+const ownBugModel = (id) => {
+  const key = id && `bug_${id.replace(/-/g, '_')}`;
+  return key && COLONIA_MESHES[key] ? key : null;
 };
 
 function modelForSpecies(spId, spLook) {
+  const own = ownBugModel(spId) || ownBugModel(spLook?.kind);
+  if (own) return own;
   if (SPECIES_MODEL[spId]) return SPECIES_MODEL[spId];
   return KIND_MODEL[spLook?.kind] || 'bug_ant';
 }
 
+// Original bug models name their colour slices: eye, dark, mid (shell), light, pale (accent)
+const BUG_ROLE_TINT = { eye: null, dark: 'dark', mid: 'shell', light: 'light', pale: 'accent' };
+
 function makeBugTintMapper(meshId, look, eyeCol) {
+  const roles = bakedRoles(meshId);
+  if (roles.length) {
+    return (origHex, sliceIdx) => {
+      const key = BUG_ROLE_TINT[roles[sliceIdx]];
+      if (key === null) return eyeCol;
+      return key ? (look[key] ?? look.shell) : origHex;
+    };
+  }
   const cols = bakedColors(meshId);
   const c = new THREE.Color();
   const lums = cols.map(([h]) => {
@@ -186,6 +167,7 @@ function measureSliceBounds(parts, fromIdx) {
 /** Stamp the sculpted species mesh centered inside the unit plinth footprint and return its measured 3D bounds. */
 function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol, altColor = false }) {
   const modelId = modelForSpecies(spId, spLook);
+  const own = bakedRoles(modelId).length > 0; // an original model carries its own anatomy and landmarks
   const [bx, by, bz] = bakedBox(modelId);
   const horiz = Math.max(0.42, bx, bz);
   const maxSpanX = 0.52 * s;
@@ -233,7 +215,9 @@ function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol, al
   const cz = (box.minZ + box.maxZ) / 2;
 
   // Compact species-distinctive anatomical landmarks kept tightly inside footprint
-  if (spLook?.globes) {
+  if (own) {
+    // nothing to add
+  } else if (spLook?.globes) {
     for (const [gx, gz] of [[-0.065, 0.055], [0.065, 0.055], [-0.045, -0.015], [0.045, -0.015]]) {
       addOrb(p, 0.024 * s, 0.024 * s, 0.024 * s, cx + gx * s, box.maxY + 0.026 * s, cz + gz * s, look.accent || 0xeae0c0);
     }
@@ -263,11 +247,20 @@ function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol, al
       }
     }
   }
-  out.headTopY = headTopY > baseY + 0.05 ? headTopY : (baseY + (out.maxY - baseY) * 0.78);
+  // Own models name the top of their head, so hats sit on it instead of on whatever is highest up front
+  const head = bakedMark(modelId, 'head');
+  out.headTopY = head ? baseY + head[1] * scale * yStretch : (headTopY > baseY + 0.05 ? headTopY : (baseY + (out.maxY - baseY) * 0.78));
+  out.headZ = head ? head[2] * scale : null;
   return out;
 }
 
-/** Attach calibrated sculpted Polyfork/Kenney role gear directly onto body bounds without protrusion or floating gaps. */
+// Original gear and boats name their colour slices (metal, wood, team, trim, dark, glow): team takes the owner's colour
+const gearTint = (teamHex, extra = null) => (hex, i, n, role) => {
+  if (role === 'team') return teamHex;
+  return extra && role in extra ? extra[role] : hex;
+};
+
+/** Attach calibrated role gear directly onto body bounds without protrusion or floating gaps. */
 function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, shiny }) {
   const limR = 0.182 * s;
   const clampZ = (z) => Math.max(-limR + 0.03 * s, Math.min(limR - 0.03 * s, z));
@@ -310,7 +303,7 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       z: clampZ(frontZ * 0.85),
       ry: -0.38,
       scale: 0.22 * s,
-      mapColor: (hex, i, n) => (i < Math.max(1, Math.floor(n / 2)) ? teamHex : hex),
+      mapColor: gearTint(teamHex),
     });
   } else if (type === 'spitter') {
     // Compact dorsal twin acid canisters + glowing venom drop (zero protruding rear ball!)
@@ -327,6 +320,7 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       z: 0.01 * s,
       rx: -0.22,
       scale: 0.26 * s,
+      mapColor: gearTint(teamHex),
     });
     addBox(p, 0.016 * s, 0.05 * s, 0.09 * s, flankR * 0.95, midY + 0.05 * s, 0.04 * s, teamHex, -0.22);
   } else if (type === 'stinger') {
@@ -336,6 +330,7 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       z: 0.025 * s,
       rx: -0.1,
       scale: 0.26 * s,
+      mapColor: gearTint(teamHex),
     });
     addCone(p, 0.025 * s, 0.08 * s, 0, topY + 0.04 * s, clampZ(box.minZ + 0.04 * s), teamHex, 0.6);
   } else if (type === 'borer') {
@@ -379,7 +374,7 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       y: baseY + 0.01 * s,
       z: 0.02 * s,
       scale: 0.33 * s,
-      mapColor: (hex, i) => (i === 0 ? 0xa855f7 : hex),
+      mapColor: gearTint(teamHex, { glow: 0xc084fc }),
     });
     addOrb(p, 0.04 * s, 0.04 * s, 0.04 * s, flankR * 0.9, Math.min(0.58, topY + 0.12 * s), 0.02 * s, 0xc084fc);
     for (const sx of [-1, 1]) {
@@ -393,7 +388,7 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       z: clampZ(-0.02 * s),
       rx: 0.25,
       scale: 0.18 * s,
-      mapColor: (hex, i) => (i === 1 ? teamHex : hex),
+      mapColor: gearTint(teamHex),
     });
   } else if (type === 'reaper') {
     stampMesh(p, 'gear_halberd', {
@@ -402,7 +397,7 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       z: 0.02 * s,
       rx: 0.2,
       scale: 0.34 * s,
-      mapColor: (hex, i) => (i === 0 ? teamHex : hex),
+      mapColor: gearTint(teamHex),
     });
     addCone(p, 0.032 * s, 0.1 * s, 0, topY + 0.04 * s, clampZ(box.minZ + 0.04 * s), 0xff2a55, -0.35);
   } else if (type === 'scout') {
@@ -411,20 +406,13 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       y: baseY + 0.015 * s,
       z: clampZ(-0.035 * s),
       scale: 0.34 * s,
-      mapColor: (hex) => {
-        const r = (hex >> 16) & 255;
-        const g = (hex >> 8) & 255;
-        const b = hex & 255;
-        if (r > g + 35 && r > b + 35) return teamHex;
-        return hex;
-      },
+      mapColor: gearTint(teamHex),
     });
     stampMesh(p, 'gear_lantern', {
       x: flankR * 0.9,
       y: baseY + 0.04 * s,
       z: clampZ(frontZ * 0.65),
       scale: 0.14 * s,
-      mapColor: (hex, i) => (i === 2 ? 0xfef08a : hex),
     });
   } else if (type === 'cloak') {
     // Dark stealth cowl + cape cloak + twin curved chitin daggers
@@ -440,25 +428,20 @@ function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, 
       z: 0.02 * s,
       rx: 0.22,
       scale: 0.4,
+      mapColor: gearTint(teamHex),
     });
     stampMesh(p, 'gear_banner', {
       x: clampX(-0.095),
       y: baseY + 0.015 * s,
       z: -0.04,
       scale: 0.38,
-      mapColor: (hex) => {
-        const r = (hex >> 16) & 255;
-        const g = (hex >> 8) & 255;
-        const b = hex & 255;
-        if (r > g + 35 && r > b + 35) return teamHex;
-        return look.accent || (shiny ? 0x67e8f9 : hex);
-      },
+      mapColor: gearTint(teamHex, { trim: look.accent || (shiny ? 0x67e8f9 : 0xf8c630) }),
     });
     const hat = hero?.bughat ?? hero?.style?.bughat;
     if (hat) {
       const hatName = String(hat);
       const hy = box.headTopY + 0.004;
-      const hz = clampZ(box.maxZ * 0.55);
+      const hz = clampZ(box.headZ ?? box.maxZ * 0.55);
       if (hatName.includes('crown')) {
         addCyl(p, 0.068, 0.045, 0, hy + 0.02, hz, 0xfacc15, 6);
       } else if (hatName.includes('cowboy')) {
@@ -514,23 +497,19 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
 
   if (raft) {
     if (warship && type !== 'cloak') {
-      stampMesh(pOrParts(parts), 'boat_warship', { x: 0, y: 0, z: 0, scale: 0.64 });
+      // The hull carries the owner's colour on its shields and rails; the mast banner goes up beside the cannon
+      stampMesh(pOrParts(parts), 'boat_warship', { x: 0, y: 0, z: 0, scale: 0.64, mapColor: gearTint(teamHex) });
       stampMesh(parts, 'gear_cannon', { x: 0, y: 0.11, z: 0.17, scale: 0.16 });
-      // Team heraldry bulwark & mast banner
-      addBox(parts, 0.03, 0.065, 0.34, -0.22, 0.14, 0, teamHex);
-      addBox(parts, 0.03, 0.065, 0.34, 0.22, 0.14, 0, teamHex);
       addCyl(parts, 0.018, 0.38, -0.15, 0.26, -0.06, 0x5c3a1d, 6);
       addBox(parts, 0.02, 0.17, 0.22, -0.15, 0.34, -0.06, teamHex);
     } else if (rammer && type !== 'cloak') {
-      stampMesh(parts, 'boat_raft', { x: 0, y: 0, z: 0, scale: 0.6 });
-      // Iron battering ram prow + team shields
+      stampMesh(parts, 'boat_raft', { x: 0, y: 0, z: 0, scale: 0.6, mapColor: gearTint(teamHex) });
+      // Iron battering ram prow + mast banner
       addCone(parts, 0.068, 0.14, 0, 0.075, 0.28, 0x94a3b8, 4, 0, Math.PI / 2);
-      addBox(parts, 0.026, 0.055, 0.28, -0.2, 0.11, 0, teamHex);
-      addBox(parts, 0.026, 0.055, 0.28, 0.2, 0.11, 0, teamHex);
       addCyl(parts, 0.016, 0.32, -0.14, 0.23, -0.06, 0x5c3a1d, 6);
       addBox(parts, 0.018, 0.14, 0.19, -0.14, 0.29, -0.06, teamHex);
     } else {
-      stampMesh(parts, 'boat_raft', { x: 0, y: 0, z: 0, scale: 0.58 });
+      stampMesh(parts, 'boat_raft', { x: 0, y: 0, z: 0, scale: 0.58, mapColor: gearTint(teamHex) });
       addCyl(parts, 0.015, 0.3, -0.14, 0.22, -0.06, 0x5c3a1d, 6);
       addBox(parts, 0.018, 0.13, 0.18, -0.14, 0.28, -0.06, teamHex);
     }

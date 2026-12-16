@@ -344,3 +344,15 @@ test('trade cards expose botched quirks and permanent gym fit while keeping need
   assert.equal(offered.roid, undefined);
   assert.equal(offered.energy, undefined);
 });
+test('your own trade chips say whether the bug has trained today; somebody else’s do not', (t) => {
+  const { barn, trades, clock } = setup(t);
+  const mine = barn.bugs('a')[1], theirs = barn.bugs('b')[1];
+  const view = trades.view('a');
+  const card = (bug) => [...view.mine, ...view.players.flatMap((p) => p.bugs)].find((b) => b.id === idOf(bug));
+  assert.deepEqual(card(mine).gym, { readyAt: 0, readyIn: 0 }, 'never trained: free to train');
+  assert.equal(card(theirs).gym, undefined, 'not your bug: no gym mark');
+  barn.train('a', 'clean', idOf(mine));
+  const locked = trades.view('a').mine.find((b) => b.id === idOf(mine)).gym;
+  assert.ok(locked.readyIn > 0 && locked.readyAt > clock.now, 'trained today: locked until the next Pacific midnight');
+});
+

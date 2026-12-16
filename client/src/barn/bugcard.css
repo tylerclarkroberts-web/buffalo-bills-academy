@@ -7,6 +7,7 @@
 .bugcard header > .evo-badge { grid-column: 1 / -1; justify-self: start; margin-top: 3px; }
 .bugcard header small { grid-column: 1 / -1; font: 600 8.5px/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: #6a5238; overflow-wrap: anywhere; text-wrap: balance; }
 .bc-sci { text-transform: none; letter-spacing: normal; }
+.bugcard header > .bc-common { grid-column: 1 / -1; margin: 0; font: 600 10.5px/1.2 var(--sans); color: #4a3620; }
 .bugcard h3 { margin: 0; font: 400 17px/1.05 var(--display); color: var(--ink); overflow-wrap: anywhere; }
 .bc-hp { font: 700 19px/1 var(--sans); color: #c4203a; white-space: nowrap; } .bc-hp i { font: 700 9px/1 var(--sans); margin-left: 2px; }
 .bc-type { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 5px; border-radius: 999px; background: var(--tc); color: #1a0e06; font: 700 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .04em; box-shadow: inset 0 0 0 1px rgba(0,0,0,.35); white-space: nowrap; }

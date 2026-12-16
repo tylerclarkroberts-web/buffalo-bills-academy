@@ -20,6 +20,7 @@ Open http://localhost:3000. Stop with Ctrl+C. On Windows, use `npm.cmd` if Power
 | `npm start` | Installs if Vite is missing, builds if the index is missing or `client/` is newer, then starts. Rebuild explicitly after dependency/configuration changes. |
 | `npm run dev` | Watched API server on 3000 and Vite on 5173; see the login limitation below. |
 | `npm test` | Runs `test/*.test.js` with Node's native test runner. |
+| `node scripts/colonia-models.mjs` | Re-bakes Colonia's 3D models (`client/src/colonia/coloniaMeshesData.js`) and their credits file. Blender, found automatically or with `--blender <path>`, adds the occlusion pass; `--no-shade` bakes without it. |
 
 There is no separate lint command.
 

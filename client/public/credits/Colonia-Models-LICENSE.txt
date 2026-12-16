@@ -1,6 +1,7 @@
-Colonia 3D low-poly models (client/src/colonia/coloniaMeshesData.js) are baked from two free
-3D asset libraries by scripts/colonia-models.mjs. Every mesh was normalized, rescaled, vertex-clustered,
-recolored where needed to match Colonia species/colony palettes, and packed into vertex-colored geometry.
+Colonia 3D low-poly models (client/src/colonia/coloniaMeshesData.js) are baked by scripts/colonia-models.mjs
+from two free 3D asset libraries and from original models made for Colonia in Blender. Every mesh was
+normalized, rescaled, vertex-clustered where needed, recolored to match Colonia species/colony palettes,
+shaded with Blender-baked ambient occlusion, and packed into vertex-colored geometry.
 
 === 1. Polyfork 3D Models (CC BY 4.0) ===
 License: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/)
@@ -8,43 +9,18 @@ Attribution required for each Polyfork asset listed below (only .glb mesh files 
 
 - "Wood Ant" by Polyfork (https://polyfork.dev/asset/wood-ant-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Ant Queen" by Polyfork (https://polyfork.dev/asset/ant-queen-base), CC BY 4.0 — rescaled, recolored, and baked
-- "Honeybee" by Polyfork (https://polyfork.dev/asset/honeybee-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Stag Beetle" by Polyfork (https://polyfork.dev/asset/stag-beetle-base), CC BY 4.0 — rescaled, recolored, and baked
-- "Seven-Spot Ladybird" by Polyfork (https://polyfork.dev/asset/seven-spot-ladybird-base), CC BY 4.0 — rescaled, recolored, and baked
-- "Firefly" by Polyfork (https://polyfork.dev/asset/firefly-base), CC BY 4.0 — rescaled, recolored, and baked
-- "Pill Woodlouse" by Polyfork (https://polyfork.dev/asset/pill-woodlouse-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Praying Mantis" by Polyfork (https://polyfork.dev/asset/praying-mantis-base), CC BY 4.0 — rescaled, recolored, and baked
-- "Meadow Grasshopper" by Polyfork (https://polyfork.dev/asset/meadow-grasshopper-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Pond Skater" by Polyfork (https://polyfork.dev/asset/pond-skater-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Swallowtail Caterpillar" by Polyfork (https://polyfork.dev/asset/swallowtail-caterpillar-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Honey Moth" by Polyfork (https://polyfork.dev/asset/honey-moth-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Butterfly" by Polyfork (https://polyfork.dev/asset/butterfly-base), CC BY 4.0 — rescaled, recolored, and baked
 - "Snail" by Polyfork (https://polyfork.dev/asset/snail-base), CC BY 4.0 — rescaled, recolored, and baked
-- "Green Aphid" by Polyfork (https://polyfork.dev/asset/green-aphid-base), CC BY 4.0 — rescaled, recolored, and baked
-- "Arming Sword" by Polyfork (https://polyfork.dev/asset/arming-sword-401972), CC BY 4.0 — rescaled, recolored, and baked
-- "Yari Spear" by Polyfork (https://polyfork.dev/asset/yari-spear-e72c1f), CC BY 4.0 — rescaled, recolored, and baked
-- "Ji Halberd" by Polyfork (https://polyfork.dev/asset/ji-halberd-1257ef), CC BY 4.0 — rescaled, recolored, and baked
-- "Heater Shield" by Polyfork (https://polyfork.dev/asset/heater-shield-c51b76), CC BY 4.0 — rescaled, recolored, and baked
-- "Infantry Mortar" by Polyfork (https://polyfork.dev/asset/infantry-mortar-5b6799), CC BY 4.0 — rescaled, recolored, and baked
-- "Mining Pickaxe" by Polyfork (https://polyfork.dev/asset/mining-pickaxe-90bdf6), CC BY 4.0 — rescaled, recolored, and baked
-- "Living-Wood Druid Staff" by Polyfork (https://polyfork.dev/asset/living-wood-druid-staff-fd83c1), CC BY 4.0 — rescaled, recolored, and baked
-- "Miner Lantern" by Polyfork (https://polyfork.dev/asset/miner-lantern-c13511), CC BY 4.0 — rescaled, recolored, and baked
-- "Nobori Banner" by Polyfork (https://polyfork.dev/asset/nobori-banner-ae4d88), CC BY 4.0 — rescaled, recolored, and baked
 - "Termite Mound" by Polyfork (https://polyfork.dev/asset/termite-mound-9bc94b), CC BY 4.0 — rescaled, recolored, and baked
-- "Brood Nest" by Polyfork (https://polyfork.dev/asset/brood-nest-1d3e6b), CC BY 4.0 — rescaled, recolored, and baked
-- "Ant Pupa Cocoon" by Polyfork (https://polyfork.dev/asset/ant-pupa-cocoon-3e6ebd), CC BY 4.0 — rescaled, recolored, and baked
-- "Wasp Paper Nest" by Polyfork (https://polyfork.dev/asset/wasp-paper-nest-68a6c0), CC BY 4.0 — rescaled, recolored, and baked
 - "Beehive" by Polyfork (https://polyfork.dev/asset/beehive-2e70bf), CC BY 4.0 — rescaled, recolored, and baked
-- "Mushroom Cottage" by Polyfork (https://polyfork.dev/asset/mushroom-cottage-1135d1), CC BY 4.0 — rescaled, recolored, and baked
-- "Glowing Bonnet Mushroom" by Polyfork (https://polyfork.dev/asset/glowing-bonnet-mushroom-13f518), CC BY 4.0 — rescaled, recolored, and baked
 - "Mushroom Cluster" by Polyfork (https://polyfork.dev/asset/mushroom-cluster-18dc1d), CC BY 4.0 — rescaled, recolored, and baked
-- "Crystal Cluster" by Polyfork (https://polyfork.dev/asset/crystal-cluster-624138), CC BY 4.0 — rescaled, recolored, and baked
 - "Glowing Crystal Cluster" by Polyfork (https://polyfork.dev/asset/lair-crystal-column-877d1a), CC BY 4.0 — rescaled, recolored, and baked
 - "Mine Headframe" by Polyfork (https://polyfork.dev/asset/mine-headframe-735cf4), CC BY 4.0 — rescaled, recolored, and baked
-- "Pottery Kiln" by Polyfork (https://polyfork.dev/asset/pottery-kiln-44f24b), CC BY 4.0 — rescaled, recolored, and baked
-- "Stilted Granary" by Polyfork (https://polyfork.dev/asset/stilted-granary-3e7d7d), CC BY 4.0 — rescaled, recolored, and baked
-- "Orb Web" by Polyfork (https://polyfork.dev/asset/orb-web-133aba), CC BY 4.0 — rescaled, recolored, and baked
-- "Fallen Blackberry" by Polyfork (https://polyfork.dev/asset/fallen-blackberry-27dc5a), CC BY 4.0 — rescaled, recolored, and baked
 
 === 2. Kenney 3D Starter Kits (CC0 1.0 Universal) ===
 Created/distributed by Kenney (https://www.kenney.nl)
@@ -53,9 +29,19 @@ Kits and models used (rescaled, recolored, and baked):
 
 - 3d/mini-characters: character-male-a.glb
 - 3d/minigolf: club-blue.glb
-- 3d/pirate: boat-row-small.glb, boat-row-large.glb, cannon.glb, structure-platform-dock-small.glb
-- 3d/food: croissant.glb
-- 3d/survival: fish.glb
-- 3d/watercraft: buoy-flag.glb
-- 3d/hexagon: building-mill.glb, building-smelter.glb, building-tower.glb, building-castle.glb, building-market.glb
-- 3d/nature: statue_columnDamaged.glb, statue_obelisk.glb, tree_pineDefaultA.glb, tree_oak.glb, tree_cone.glb, tree_palmShort.glb, stump_roundDetailed.glb, log.glb
+- 3d/hexagon: building-mill.glb
+
+=== 3. Original models made for Colonia ===
+Modeled for this project in Blender with scripts/colonia_kit.py and the scripts/colonia-*.py beside it,
+shaded by scripts/colonia-shade.py, and part of this repository:
+
+- client/src/colonia/assets/bugs-beetles.glb: bug_chafer, bug_polyphylla, bug_dung, bug_longhorn, bug_tiger, bug_shield, bug_weevil, bug_trachelophorus, bug_darkling, bug_ground, bug_photuris, bug_jewel, bug_frogleg, bug_pollen_beetle, bug_amber_weevil, bug_waterbug, bug_assassin, bug_acanthaspis, bug_hell_ant
+- client/src/colonia/assets/bugs-flyers.glb: bug_treehopper, bug_bocydium, bug_lanternfly, bug_phrictus, bug_leafhopper, bug_stick, bug_cicada, bug_roach, bug_cricket, bug_antlion, bug_tree_lobster, bug_dragonfly, bug_louse, bug_flea, bug_song_cricket, bug_titan_hopper, bug_walking_leaf, bug_six_wing
+- client/src/colonia/assets/bugs-oddballs.glb: bug_tailed_spider, bug_debris_larva, bug_eyespots, bug_clock_mantis, bug_time_tick, bug_horn_fly, bug_triangle_head, bug_tube_fly, bug_jurassic_spider, bug_springtail, bug_pelican_spider, bug_trapdoor_spider, bug_walking_briar, bug_flytrap_wasp, bug_dracula_tick, bug_sky_hook
+- client/src/colonia/assets/bugs-palaeo.glb: bug_millipede, bug_trilobite, bug_eurypterid, bug_scorpion, bug_lobopod, bug_radiodont, bug_opabiniid, bug_paddle_crab, bug_fork_back, bug_lace_crab, bug_scale_slug, bug_sieve_giant, bug_tin_clam, bug_coal_centipede, bug_buried_mouth
+- client/src/colonia/assets/buildings.glb: bldg_market, bldg_bazaar, bldg_garden, bldg_compost, bldg_works, bldg_kiln, bldg_mine, bldg_port, bldg_hostel, bldg_larder, bldg_granary
+- client/src/colonia/assets/gear.glb: gear_sword, gear_spear, gear_halberd, gear_shield, gear_mortar, gear_pickaxe, gear_staff, gear_lantern, gear_banner, gear_cannon, boat_raft, boat_warship
+- client/src/colonia/assets/mounds-a.glb: mound_anthill_keep, mound_anthill_brood, mound_anthill_cocoon, mound_timber_keep, mound_timber_hive, mound_timber_spire, mound_grotto_keep, mound_grotto_shroom, mound_grotto_spire, mound_shop, mound_embassy, mound_park
+- client/src/colonia/assets/mounds-b.glb: mound_carapace_keep, mound_carapace_tower, mound_aquatic_keep, mound_aquatic_dock, mound_aquatic_pod, mound_atelier_keep, mound_atelier_tower, mound_monolith_keep, mound_monolith_tower
+- client/src/colonia/assets/props.glb: tree_pine, tree_oak, tree_cone, tree_palm, prop_stump, prop_log, prop_crystal, prop_aphid, prop_berry, prop_fish, prop_croissant, bldg_buoy, bldg_snare
+- client/src/colonia/assets/terrain.glb: terrain_peak_a, terrain_peak_b, terrain_peak_c, terrain_mesa, terrain_boulder_a, terrain_boulder_b

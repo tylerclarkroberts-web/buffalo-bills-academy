@@ -85,13 +85,15 @@ export class Trades {
     if (pen === barn.doc.pens[ownerId] && shift && !shift.settlement && now - shift.startedAt < MAX_SHIFT_MS) return `${pen.name} is down the mine right now.`;
     return null;
   }
-  /** One bug as both sides see it in a trade: what it is (and botch/permanent gym fit), never its needs, roids or care history. */
-  card(ownerId, pen) {
+  /** One bug as both sides see it in a trade: what it is (and botch/permanent gym fit), never its needs, roids or care history.
+   *  `mine`: the viewer's own bug, which also says whether it has trained today. */
+  card(ownerId, pen, mine = false) {
     const level = levelFor(pen.xp, pen.cap);
     const fit = Math.round(gymAt(pen.gym, this.now()).fit * 100);
     return { id: idOf(pen), species: pen.species, name: pen.name, level, evo: pen.evo || 0,
       ...this.barn.hpOf(pen, level),
       ...(pen.botched ? { botched: pen.botched } : {}), ...(fit > 0 ? { fit } : {}),
+      ...(mine ? { gym: this.barn.gymStatus(pen) } : {}),
       style: this.barn.looksOf(ownerId, pen) || null };
   }
   /** Look up and check every bug one side puts in. */
@@ -306,13 +308,13 @@ export class Trades {
       status: t.status, word: DONE_WORD[t.status] || null, closedAt: t.closedAt || null, ...(t.reason ? { reason: t.reason } : {}), ...(t.status !== OPEN && t.from === playerId && !t.seen ? { fresh: true } : {}),
       ...(t.status === OPEN ? { expiresIn: Math.max(0, t.expiresAt - now) } : {}) });
     const mineAll = this.list().filter((t) => t.from === playerId || t.to === playerId);
-    const yours = (ownerId) => this.barn.bugs(ownerId).filter((pen) => pen.stage === 'creature').map((pen) => ({ ...this.card(ownerId, pen), ...(this.why(ownerId, pen) ? { why: this.why(ownerId, pen) } : {}) }));
+    const yours = (ownerId, mine = false) => this.barn.bugs(ownerId).filter((pen) => pen.stage === 'creature').map((pen) => ({ ...this.card(ownerId, pen, mine), ...(this.why(ownerId, pen) ? { why: this.why(ownerId, pen) } : {}) }));
     const others = Object.values(players).filter((p) => p.id !== playerId && !p.hidden && this.barn.bugs(p.id).some((pen) => pen.stage === 'creature'))
       .map((p) => ({ id: p.id, name: p.name, bugs: yours(p.id), room: this.barn.stalls(p.id) - this.barn.bugs(p.id).length }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const me = players[playerId];
     return { serverNow: now, bankroll: me?.bankroll ?? null, held: this.escrow(me), maxSide: MAX_SIDE, maxOpen: MAX_OPEN, openMs: TRADE_OPEN_MS,
-      bounty: this.barn.bounty(playerId), mine: yours(playerId), room: this.barn.stalls(playerId) - this.barn.bugs(playerId).length, players: others,
+      bounty: this.barn.bounty(playerId), mine: yours(playerId, true), room: this.barn.stalls(playerId) - this.barn.bugs(playerId).length, players: others,
       incoming: mineAll.filter((t) => t.status === OPEN && t.to === playerId).map(show),
       outgoing: mineAll.filter((t) => t.status === OPEN && t.from === playerId).map(show),
       history: mineAll.filter((t) => t.status !== OPEN).sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0)).slice(0, 20).map(show) };

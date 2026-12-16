@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { money } from '../util.js';
 import { StakePad } from './Ring.jsx';
+import { BugName, RealName, BugFacts } from './BugChip.jsx';
 import { TAUNTS } from '../../../server/engine/taunts.js';
 import { isRarePlus } from '../../../server/engine/bug-types.js';
 import { stakeChips, openingStake, cleanStake, stakeCap, rivals, canSquad, capSquadRares, squadBlocker, squadTerms, SQUAD_MAX } from './ringModel.js';
@@ -22,7 +23,7 @@ function OrderPicker({ fighters, order, setOrder, max, Thumb }) {
       return <button key={bug.id} type="button" className={`rs-swap-pick${at >= 0 ? ' on' : ''}`} aria-pressed={at >= 0} disabled={!ok || (at < 0 && order.length >= max) || rareBlocked} onClick={() => toggle(bug.id)} data-test="squad-pick"
         aria-label={`${bug.name}, level ${bug.level}${at >= 0 ? `, walks in ${['first', 'second', 'third'][at]}` : ''}`}>
         {at >= 0 && <i className="pc-num num" aria-hidden="true">{at + 1}</i>}
-        <Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'fainted' : !ok ? 'sits out' : rareBlocked ? '1 rare max' : `Lv ${bug.level} · ${bug.hp}/${bug.maxHp}`}</small>
+        <Thumb bug={bug} /><BugName bug={bug} /><RealName bug={bug} /><BugFacts bug={bug} />{(!ok || rareBlocked) && <small className="num muted">{bug.fainted ? 'fainted' : !ok ? 'sits out' : '1 rare max'}</small>}
       </button>; })}
   </div>;
 }
@@ -62,10 +63,10 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
       {accepting && challenge.taunt && <p className="rs-taunt" data-test="squad-taunt">“{challenge.taunt}”</p>}
       {accepting ? <div className="pc-block">
         <span className="pc-label">{challenge.fromName} brings</span>
-        <div className="rs-swap pc-theirs" data-test="squad-theirs">{challenge.bugs.map((bug, i) => <span key={bug.id} className={`rs-swap-pick pc-shown${bug.fainted ? ' pc-out' : ''}`}><i className="pc-num num" aria-hidden="true">{i + 1}</i><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'fainted' : `Lv ${bug.level} · ${bug.hp}/${bug.maxHp}`}</small></span>)}</div>
+        <div className="rs-swap pc-theirs" data-test="squad-theirs">{challenge.bugs.map((bug, i) => <span key={bug.id} className={`rs-swap-pick pc-shown${bug.fainted ? ' pc-out' : ''}`}><i className="pc-num num" aria-hidden="true">{i + 1}</i><Thumb bug={bug} /><BugName bug={bug} /><RealName bug={bug} /><BugFacts bug={bug} /></span>)}</div>
       </div> : presetTo ? (theirs?.length > 0 && <div className="pc-block">
         <span className="pc-label">{name} picks from</span>
-        <div className="rs-swap pc-theirs" data-test="squad-their-bench">{theirs.map((bug) => <span key={bug.id} className={`rs-swap-pick pc-shown${bug.fainted || bug.heesheeHeld ? ' pc-out' : ''}`}><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'Bug Center' : bug.heesheeHeld ? 'with the Heeshee' : `Lv ${bug.level}`}</small></span>)}</div>
+        <div className="rs-swap pc-theirs" data-test="squad-their-bench">{theirs.map((bug) => <span key={bug.id} className={`rs-swap-pick pc-shown${bug.fainted || bug.heesheeHeld ? ' pc-out' : ''}`}><Thumb bug={bug} /><BugName bug={bug} /><RealName bug={bug} /><BugFacts bug={bug} />{(bug.fainted || bug.heesheeHeld) && <small className="num muted">{bug.fainted ? 'Bug Center' : 'with the Heeshee'}</small>}</span>)}</div>
       </div>) : <div className="pc-block">
         <span className="pc-label">Who</span>
         {foes.length ? <div className="pc-who" role="radiogroup" aria-label="Who to challenge">{foes.map((f) => <button key={f.id} type="button" role="radio" aria-checked={f.id === to} className={`rs-chip${f.id === to ? ' on' : ''}`} onClick={() => setTo(f.id)} data-test="squad-who">{f.name}<small className="num"> · {f.bugs} bug{f.bugs === 1 ? '' : 's'}</small></button>)}</div>

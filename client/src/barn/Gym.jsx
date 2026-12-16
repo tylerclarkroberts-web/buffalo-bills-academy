@@ -23,6 +23,7 @@ import { GymPix } from './GymPix.jsx';
 import { sfx } from './sfx.js';
 import { statRows } from './bugStats.js';
 import { StatNote } from './StatSheet.jsx';
+import { BugName, RealName, BugFacts } from './BugChip.jsx';
 import './gym.css';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -134,7 +135,7 @@ export default function Gym({ b, sel, busy, act, take, now }) {
   return <div className={`gym${g.juiced ? ' juiced' : ''}${fresh ? ' showing' : ''}${gear.length ? ' geared' : ''}`} data-test="gym">
     {bugs.length > 1 && <div className="gym-pick" role="group" aria-label="Who trains">
       {bugs.map((x) => <button key={x.id} className={`gym-chip${x.id === bug.id ? ' on' : ''}${x.gym?.juiced ? ' juiced' : ''}`} aria-pressed={x.id === bug.id} onClick={() => { setPick(x.id); setResult(null); }} data-test="gym-pick">
-        {x.partner ? '★ ' : ''}{x.name}<small> Lv {x.level}{x.maxHp ? ` · ${x.hp}/${x.maxHp} HP` : ''}</small>{x.gym?.juiced ? <i className="gym-chip-dot" aria-label="juiced" title="Juiced" /> : null}{lockOf(x, b, now) > 0 ? <i className="gym-chip-rest" aria-label="trained today" title="Trained today" data-test="gym-chip-rest" /> : null}
+        <BugName bug={x}>{x.partner && <b aria-label="Partner">★ </b>}</BugName><RealName bug={x} /><BugFacts bug={x}>{x.gym?.juiced ? <i className="gym-chip-dot" aria-label="juiced" title="Juiced" /> : null}</BugFacts>
       </button>)}
     </div>}
     <section className="gym-bug" data-test="gym-bug">

@@ -1,0 +1,108 @@
+{
+ "terrain_peak_a": {
+  "roles": [
+   "rock",
+   "rock2",
+   "snow"
+  ],
+  "hex": [
+   "#8d99a8",
+   "#6f7c8e",
+   "#f4f9ff"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.25,
+    -0.0
+   ],
+   "radius": 1.0
+  }
+ },
+ "terrain_peak_b": {
+  "roles": [
+   "rock",
+   "rock2",
+   "snow"
+  ],
+  "hex": [
+   "#8d99a8",
+   "#6f7c8e",
+   "#f4f9ff"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.32,
+    -0.0
+   ],
+   "radius": 1.0
+  }
+ },
+ "terrain_peak_c": {
+  "roles": [
+   "rock",
+   "rock2",
+   "snow"
+  ],
+  "hex": [
+   "#8d99a8",
+   "#6f7c8e",
+   "#f4f9ff"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    1.18,
+    -0.0
+   ],
+   "radius": 1.0
+  }
+ },
+ "terrain_mesa": {
+  "roles": [
+   "rock",
+   "rock2",
+   "snow"
+  ],
+  "hex": [
+   "#8d99a8",
+   "#6f7c8e",
+   "#f4f9ff"
+  ],
+  "marks": {
+   "summit": [
+    0.0,
+    0.95,
+    -0.0
+   ],
+   "radius": 1.0
+  }
+ },
+ "terrain_boulder_a": {
+  "roles": [
+   "rock",
+   "rock2",
+   "snow"
+  ],
+  "hex": [
+   "#8d99a8",
+   "#6f7c8e",
+   "#f4f9ff"
+  ],
+  "marks": {}
+ },
+ "terrain_boulder_b": {
+  "roles": [
+   "rock",
+   "rock2",
+   "snow"
+  ],
+  "hex": [
+   "#8d99a8",
+   "#6f7c8e",
+   "#f4f9ff"
+  ],
+  "marks": {}
+ }
+}

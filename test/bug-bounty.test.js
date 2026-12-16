@@ -152,3 +152,19 @@ test('Foreman stands ready with an always-open $5,000 buyout for spare modern Ra
   assert.equal(cash(), 1000 + BOUNTY[1] + 10000);
   assert.equal(barn.whereIs('a', idOf(rareOtherType)), 'stall');
 });
+test('the Foreman’s chips carry what every chip shows: health, and whether the bug has trained today', (t) => {
+  const { barn, keep, of, clock } = setup(t);
+  const other = BOUNTY_TYPES.find((x) => x !== bountyType(clock.now));
+  keep(of(1)); // the partner: never for sale
+  const today = keep(of(1)), standing = keep(of(1, other));
+  const row = (list, bug) => barn.bounty('a')[list].find((b) => b.id === idOf(bug));
+  for (const [list, bug] of [['bugs', today], ['standingBugs', standing]]) {
+    const card = row(list, bug);
+    assert.ok(card.maxHp > 0 && card.hp > 0, `${list}: health`);
+    assert.deepEqual(card.gym, { readyAt: 0, readyIn: 0 }, `${list}: never trained, free to train`);
+  }
+  barn.train('a', 'clean', idOf(today));
+  const locked = row('bugs', today).gym;
+  assert.ok(locked.readyIn > 0 && locked.readyAt > clock.now, 'trained today: locked until the next Pacific midnight');
+});
+

@@ -1,0 +1,416 @@
+{
+ "bug_treehopper": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.31,
+    0.37
+   ]
+  }
+ },
+ "bug_bocydium": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.36,
+    0.37
+   ]
+  }
+ },
+ "bug_lanternfly": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.35,
+    0.23
+   ]
+  }
+ },
+ "bug_phrictus": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.35,
+    0.23
+   ]
+  }
+ },
+ "bug_leafhopper": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.35,
+    0.43
+   ]
+  }
+ },
+ "bug_stick": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.33,
+    0.4
+   ]
+  }
+ },
+ "bug_cicada": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.38,
+    0.34
+   ]
+  }
+ },
+ "bug_roach": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.28,
+    0.39
+   ]
+  }
+ },
+ "bug_cricket": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.32,
+    0.33
+   ]
+  }
+ },
+ "bug_antlion": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.33,
+    0.26
+   ]
+  }
+ },
+ "bug_tree_lobster": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.33,
+    0.37
+   ]
+  }
+ },
+ "bug_dragonfly": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.41,
+    0.4
+   ]
+  }
+ },
+ "bug_louse": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.28,
+    0.3
+   ]
+  }
+ },
+ "bug_flea": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.43,
+    0.34
+   ]
+  }
+ },
+ "bug_song_cricket": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.36,
+    0.32
+   ]
+  }
+ },
+ "bug_titan_hopper": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.38,
+    0.34
+   ]
+  }
+ },
+ "bug_walking_leaf": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.22,
+    0.32
+   ]
+  }
+ },
+ "bug_six_wing": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#5b2a12",
+   "#c2410c",
+   "#fb923c",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.42,
+    0.36
+   ]
+  }
+ }
+}

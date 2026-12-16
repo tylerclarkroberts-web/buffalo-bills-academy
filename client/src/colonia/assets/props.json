@@ -1,0 +1,224 @@
+{
+ "tree_pine": {
+  "roles": [
+   "trunk",
+   "leaf",
+   "leaf2"
+  ],
+  "hex": [
+   "#6a4321",
+   "#169c2d",
+   "#26ba39"
+  ],
+  "marks": {
+   "top": [
+    0.02,
+    1.0,
+    -0.01
+   ]
+  }
+ },
+ "tree_oak": {
+  "roles": [
+   "trunk",
+   "leaf",
+   "leaf2"
+  ],
+  "hex": [
+   "#6a4321",
+   "#169c2d",
+   "#26ba39"
+  ],
+  "marks": {
+   "top": [
+    0.0,
+    1.0,
+    -0.0
+   ]
+  }
+ },
+ "tree_cone": {
+  "roles": [
+   "trunk",
+   "leaf",
+   "leaf2"
+  ],
+  "hex": [
+   "#6a4321",
+   "#169c2d",
+   "#26ba39"
+  ],
+  "marks": {
+   "top": [
+    -0.012,
+    1.0,
+    -0.0
+   ]
+  }
+ },
+ "tree_palm": {
+  "roles": [
+   "trunk",
+   "leaf",
+   "leaf2"
+  ],
+  "hex": [
+   "#6a4321",
+   "#169c2d",
+   "#26ba39"
+  ],
+  "marks": {
+   "top": [
+    0.019999999552965164,
+    0.9849999976158142,
+    -0.0
+   ]
+  }
+ },
+ "prop_stump": {
+  "roles": [
+   "bark",
+   "wood"
+  ],
+  "hex": [
+   "#6a4321",
+   "#d6a670"
+  ],
+  "marks": {}
+ },
+ "prop_log": {
+  "roles": [
+   "bark",
+   "wood"
+  ],
+  "hex": [
+   "#6a4321",
+   "#d6a670"
+  ],
+  "marks": {}
+ },
+ "prop_crystal": {
+  "roles": [
+   "crystal",
+   "crystal2"
+  ],
+  "hex": [
+   "#e879f9",
+   "#6cecff"
+  ],
+  "marks": {
+   "top": [
+    -0.09,
+    1.0,
+    -0.04
+   ]
+  }
+ },
+ "prop_aphid": {
+  "roles": [
+   "eye",
+   "dark",
+   "mid",
+   "light",
+   "pale"
+  ],
+  "hex": [
+   "#101418",
+   "#78350f",
+   "#ff9f1c",
+   "#fff6a1",
+   "#fde68a"
+  ],
+  "marks": {
+   "head": [
+    0.0,
+    0.43,
+    0.57
+   ]
+  }
+ },
+ "prop_berry": {
+  "roles": [
+   "berry",
+   "leaf"
+  ],
+  "hex": [
+   "#3b0764",
+   "#22a84a"
+  ],
+  "marks": {
+   "top": [
+    0.0,
+    0.52,
+    -0.0
+   ]
+  }
+ },
+ "prop_fish": {
+  "roles": [
+   "body",
+   "fin"
+  ],
+  "hex": [
+   "#38bdf8",
+   "#fb923c"
+  ],
+  "marks": {
+   "mouth": [
+    0.4,
+    0.34,
+    -0.0
+   ]
+  }
+ },
+ "prop_croissant": {
+  "roles": [
+   "crust",
+   "crust2"
+  ],
+  "hex": [
+   "#d97706",
+   "#f59e0b"
+  ],
+  "marks": {}
+ },
+ "bldg_buoy": {
+  "roles": [
+   "team",
+   "trim",
+   "dark"
+  ],
+  "hex": [
+   "#dc2626",
+   "#f8fafc",
+   "#334155"
+  ],
+  "marks": {
+   "lamp": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "radius": 0.245
+  }
+ },
+ "bldg_snare": {
+  "roles": [
+   "post",
+   "web",
+   "bundle"
+  ],
+  "hex": [
+   "#475569",
+   "#7dd3fc",
+   "#38bdf8"
+  ],
+  "marks": {
+   "hub": [
+    0.0,
+    0.3199999928474426,
+    -0.0
+   ]
+  }
+ }
+}

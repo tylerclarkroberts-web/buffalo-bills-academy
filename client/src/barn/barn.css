@@ -455,7 +455,7 @@ button.barn-heal { font-size: 10px; }
 .barn-wrap > .bs, .barn-wrap > .barn-ring, .barn-wrap > .cc-wrap, .barn-wrap > .barn-body, .barn-wrap > .barn-none { flex: 1 1 0; min-height: 0; }
 .barn-wrap > .barn-msg { flex: none; }
 @media (min-width: 1100px) {
-  .barn-wrap { width: min(1560px, 100%); max-height: 1000px; padding: 16px 22px; } /* fills a big screen, but a tall window does not stretch the bug */
+  .barn-wrap { width: min(1560px, 100%); max-height: 1200px; padding: 16px 22px; } /* fills a big screen, and a tall window has room for the whole card beside the bug */
   .bout { width: min(1280px, calc(100vw - 48px)); height: min(820px, calc(100dvh - 60px)); }
   .bout.live { height: min(940px, calc(100dvh - 40px)); }
 }
@@ -766,8 +766,6 @@ button.barn-heal { font-size: 10px; }
 .stall-hp-bar.low i { background: #e04830; }
 .stall-hp { font-size: 10px; color: var(--paper-2); opacity: .9; }
 .barn-stall-pick.out { opacity: .72; }
-.stall-sub { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.stall-sub > small { font-size: 10px; color: var(--paper-2); }
 .stall-gym { opacity: .55; }
 .stall-gym.done { opacity: 1; color: #8fdc6a !important; }
 /* dragging a bug between GFR Farms and the stalls */
