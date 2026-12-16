@@ -617,6 +617,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/trades/:id/accept', needPlayer, wrap((req) => trades.accept(req.player.id, req.params.id)));
   api.post('/barn/trades/:id/decline', needPlayer, wrap((req) => trades.decline(req.player.id, req.params.id)));
   api.delete('/barn/trades/:id', needPlayer, wrap((req) => trades.cancel(req.player.id, req.params.id)));
+  // The board: bugs posted at an asking price. Buying pays the price and moves the bug at once; offers go through /barn/trades.
+  api.post('/barn/listings', needPlayer, wrap((req) => trades.post(req.player.id, req.body || {})));
+  api.delete('/barn/listings/:id', needPlayer, wrap((req) => trades.unpost(req.player.id, req.params.id)));
+  api.post('/barn/listings/:id/buy', needPlayer, wrap((req) => trades.buy(req.player.id, req.params.id, req.body?.ask)));
   api.get('/barn/waiting', needPlayer, wrap((req) => ({ challenges: barn.challengeCount(req.player.id), watch: pokerBoard.signal(req.player.id) }))); // polled for the Barn button's count
   api.post('/barn/bury', needPlayer, wrap((req) => barn.bury(req.player.id, req.body?.bug)));
   api.post('/barn/release', needPlayer, wrap((req) => barn.release(req.player.id, req.body?.bug))); // let a living bug go: a stray in the mines
