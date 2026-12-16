@@ -583,7 +583,7 @@ function surveyHint(guide, area, guided, steps) {
     case 'File at camp':
       return 'Bring the sample inside the camp ring to file this survey.';
     case 'Mine cart':
-      return 'Walk the acid to camp first. The survey can wait.';
+      return 'Walk the acid to the cart first. The survey can wait.';
     case 'My marker':
       return 'Clear your map marker to see the survey route.';
     default:
@@ -1076,18 +1076,20 @@ export function Details({
                   </section>
                 )}
               </details>
-              <details className="ev-fold" open={!!h.acid || !!h.lastShipment}>
-                <summary>First Acid · ${(h.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')} per canister</summary>
+              <details className="ev-fold" open={!!s.acid || !!h.acid || !!h.lastShipment}>
+                <summary>First Acid · {!(h.acid || s.acid) && 'from '}${(h.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')} per canister</summary>
                 {h.acid ? (
                   <p>
                     {h.acid.loaded
                       ? 'Cart loaded. Send it through the portal.'
-                      : 'Safe at camp. Load the cart by the portal.'}
+                      : 'Canister secured. Load the cart by the lift.'}
                   </p>
+                ) : s.acid ? (
+                  <p>Still in your pack. Reach the cart by the lift to secure it.</p>
                 ) : (
                   <>
                     <p>A natural passage links this valley to Shaft 13, 63 million years apart. The clock keeps it open both ways. Heeshee built it to haul First Acid.</p>
-                    <p>Bottle a green seep in the wild. Bring it to the cart by the lift and send it home.</p>
+                    <p>Choose Find acid to send your bug ahead. Hold Mine at a green seep. Farther runs pay more. Reach the cart alive, then load it and send it home.</p>
                   </>
                 )}
                 {h.lastShipment && <small>Last shipment · +${h.lastShipment.value.toLocaleString('en-US')} paid</small>}
@@ -1209,7 +1211,7 @@ export function Details({
                 <Companion {...{ s, me, send, onClose }} />
                 {!s.safe && <Dressing {...{ s, me, send, onClose }} />}
                 <Jar s={s} send={send} />
-                {!s.safe && (
+                {(!s.safe || s.acid) && (
                   <>
                     <h3>Unsecured pack</h3>
                     <p>{supplies(s.items) || 'No loose supplies'}</p>
@@ -1223,7 +1225,7 @@ export function Details({
               <div className="ev-kit">
                 <small>SHAFT 13 · {s.safe ? 'SITE ' + (s.slot + 1) : 'IN THE FIELD'}</small>
                 <h2>{s.safe ? 'Base camp' : 'Field kit'}</h2>
-                {!s.safe && <p className="ev-warning">Time is running. Bring your pack back to camp to keep it.</p>}
+                {!s.safe && <p className="ev-warning">{s.acid ? 'Take First Acid to the cart by the lift.' : 'Time is running. Bring your pack back to camp to keep it.'}</p>}
                 {h.notebook && <NotebookLink show={show} h={h} />}
                 <div className="ev-kit-links">
                   <KitLink section="partner" show={show} title="Partner & pack" detail={me.partner.name} />
@@ -1231,7 +1233,9 @@ export function Details({
                   <KitLink section="settings" show={show} title="Sound & display" />
                 </div>
                 <div className="ev-kit-exit">
-                  {s.safe ? (
+                  {s.safe && s.acid ? (
+                    <button onClick={() => face(acidCart)}>Face cart to secure First Acid</button>
+                  ) : s.safe ? (
                     <>
                       <button onClick={() => send({ act: 'exit' })}>Return to office</button>
                       {!me.duel && !s.invite && (

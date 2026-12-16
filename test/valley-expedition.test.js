@@ -2,7 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, newWorld } from '../server/valley/world.js';
 import { blocked, region, plots, distance } from '../server/valley/land.js';
+import { firstAcidValue, firstAcidSeconds, shipmentValue, acidCart } from '../server/valley/catalog.js';
 import { individual, provenance, validCollection } from '../server/valley/expedition.js';
+
+test('cart quotes use the original distance, preserve old cargo and reward the guide who mined it', () => {
+  const at = metres => ({ x: metres, z: acidCart.z });
+  assert.equal(firstAcidValue(null, at(189)), 1500);
+  assert.equal(firstAcidValue(null, at(190)), 1620);
+  assert.equal(firstAcidValue(null, at(265)), 1980);
+  assert.equal(firstAcidValue(null, at(1000)), 5100);
+  assert.equal(shipmentValue({ origin: at(265), lifetimePartner: true }), 2376);
+  assert.equal(shipmentValue({}), 1300);
+  assert.equal(shipmentValue({ lifetimePartner: true }), 1560);
+  assert.equal(firstAcidSeconds(), 24);
+  assert.equal(firstAcidSeconds(30), 12);
+});
 
 function fixture() {
   let now = 1_740_390_000_000;
@@ -15,18 +29,24 @@ function fixture() {
   const p = join('Scout');
   const h = game.profile(p);
   const act = (act, extra = {}) => game.action(p, { act, ...extra });
-  const tick = (n = 1) => {
+  const tick = (n = 1, miner = p) => {
     for (let j = 0; j < n; j++) {
       now += 50;
       game.clock();
-      game.stepMiner(p);
+      game.stepMiner(miner);
     }
   };
-  return { game, p, h, join, act, tick };
+  const mine = (miner, node) => {
+    for (let i = 0; i <= firstAcidSeconds() * 4 && !miner.acid; i++) {
+      game.action(miner, { act: 'mine', id: node.id });
+      tick(5, miner);
+    }
+  };
+  return { game, p, h, join, act, tick, mine };
 }
 
 test('one shared First Acid seep per region, one canister per miner and no money in the field', () => {
-  const { game, p, h, join, act, tick } = fixture();
+  const { game, p, h, join, act, tick, mine } = fixture();
   const seeps = game.doc.nodes.filter((n) => n.kind === 'acid');
   assert.deepEqual(seeps.map((n) => n.area), [0, 1, 2, 3, 4, 5, 6, 7]);
   for (const n of seeps) {
@@ -38,7 +58,7 @@ test('one shared First Acid seep per region, one canister per miner and no money
   const q = join('Dale');
   const [first, second] = seeps;
   const before = { ...first };
-  const take = (n) => act('use', { id: n.id });
+  const take = (n) => act('mine', { id: n.id });
   const visit = (miner, site) => Object.assign(miner, { x: site.x, z: site.z, safe: false });
   take(first);
   assert.ok(!p.acid);
@@ -47,34 +67,147 @@ test('one shared First Acid seep per region, one canister per miner and no money
   take(second);
   assert.ok(!p.acid, 'no remote bottling');
   assert.ok(game.snapshot(p).nodes.some((n) => n.id === first.id));
-  take(first);
-  assert.equal(p.acid.value, 1300);
-  assert.equal(first.until, game.t + 1200);
+  act('use', { id: first.id });
+  assert.ok(!p.acid && !first.until, 'a legacy tap is not a full cut');
+  mine(p, first);
+  const payout = firstAcidValue(p.partner, before);
+  assert.equal(p.acid.value, payout);
+  assert.deepEqual(p.acid.origin, { x: before.x, z: before.z });
+  assert.ok(Math.abs(first.until - game.t - 240) < 0.26);
   assert.ok(distance(first, before) >= 75);
-  game.action(q, { act: 'use', id: first.id });
+  game.action(q, { act: 'mine', id: first.id });
   assert.ok(!q.acid);
   visit(q, first);
-  game.action(q, { act: 'use', id: first.id });
+  game.action(q, { act: 'mine', id: first.id });
   assert.ok(!q.acid, 'new site is still cooling down');
   visit(p, second);
   take(second);
   assert.ok(!second.until, 'full hands leave the other seep untouched');
-  game.t = first.until;
-  game.action(q, { act: 'use', id: first.id });
-  assert.equal(q.acid.value, 1300);
+  first.until = game.t;
+  const nextPayout = firstAcidValue(q.partner, first);
+  mine(q, first);
+  assert.equal(q.acid.value, nextPayout);
   game.leave(q, true);
   assert.match(game.doc.rescues[q.id].lines.join(' '), /Lost First Acid/);
   assert.ok(!game.profile(q).acid);
   Object.assign(p, { x: 0, z: 8 });
   tick();
-  assert.equal(h.acid.value, 1300);
+  assert.equal(h.acid.value, payout);
   assert.equal(h.acid.loaded, false);
   assert.ok(!p.acid && !h.stock.acid);
   visit(p, second);
   take(second);
   assert.ok(!p.acid && !second.until, 'ship the safe canister before filling another');
   game.leave(p);
-  assert.equal(h.acid.value, 1300, 'leaving the valley cannot lose camp freight');
+  assert.equal(h.acid.value, payout, 'leaving the valley cannot lose camp freight');
+});
+
+test('an untrained guide leads to the nearest active seep, yields to recall, and reports the next refill', () => {
+  const { game, p, h, act, tick } = fixture();
+  const seeps = game.doc.nodes.filter(n => n.kind === 'acid').sort((a, b) => distance(p, a) - distance(p, b));
+  assert.ok(!h.notebook && !h.reports.length && !h.book.length);
+  h.waypoint = { x: 30, z: 40, label: 'My marker' };
+  seeps[0].until = game.t + 80;
+  act('findAcid', { id: seeps[7].id });
+  const view = game.snapshot(p);
+  assert.ok(view.findingAcid);
+  assert.equal(view.guide.id, seeps[1].id);
+  assert.equal(view.guide.value, firstAcidValue(p.partner, seeps[1]));
+  assert.equal(view.guide.x, seeps[1].x);
+  tick(20);
+  assert.ok(distance(p.partner, seeps[1]) < distance(p, seeps[1]) - 2, 'the bug actually walks ahead');
+  act('recall');
+  assert.ok(!game.snapshot(p).findingAcid);
+  assert.deepEqual(game.snapshot(p).guide, h.waypoint);
+  act('findAcid');
+  act('findAcid');
+  assert.ok(!game.snapshot(p).findingAcid);
+  seeps.forEach((n, i) => { n.until = game.t + 65 + i; });
+  act('findAcid');
+  assert.match(game.snapshot(p).notice, /1:05/);
+});
+
+test('the pick only advances on ticks during a sustained hold, with a short on-site resume window', () => {
+  const { game, p, act, tick } = fixture();
+  const site = game.doc.nodes.find(n => n.kind === 'acid');
+  const press = () => act('mine', { id: site.id, seconds: 0, value: 500000, progress: 1 });
+  const cut = () => game.snapshot(p).players.find(m => m.id === p.id).mining;
+  press();
+  assert.ok(!cut());
+  Object.assign(p, { x: site.x, z: site.z, safe: false });
+  for (let i = 0; i < 100; i++) press();
+  assert.equal(cut().progress, 0);
+  tick(10);
+  const gained = cut().progress;
+  assert.ok(gained > 0 && gained < .1);
+  act('stopMining');
+  tick(22);
+  assert.ok(cut().paused);
+  assert.equal(cut().progress, gained);
+  press();
+  tick(5);
+  assert.ok(cut().progress > gained);
+  tick(20);
+  assert.ok(cut().paused, 'a lost release cannot keep swinging');
+  tick(41);
+  assert.equal(cut(), undefined);
+  press();
+  tick(4);
+  p.x += 4;
+  tick();
+  assert.ok(!cut());
+  p.x = site.x;
+  press();
+  tick(3);
+  p.hurt = .3;
+  tick();
+  assert.ok(!cut());
+  p.hurt = 0;
+  press();
+  tick(3);
+  assert.ok(cut());
+  const hunting = game.dinosaurs.hunting;
+  game.dinosaurs.hunting = () => true;
+  tick();
+  assert.ok(!cut(), 'pursuit cancels the cut before the first bite');
+  press();
+  assert.ok(!cut(), 'cannot start a new cut while chased');
+  game.dinosaurs.hunting = hunting;
+  press();
+  tick(3);
+  p.partner.hp = 0;
+  tick();
+  assert.ok(!cut());
+  assert.ok(!p.acid && !site.until);
+});
+
+test('a dropped hold or evacuation cannot finish a cut, and two miners cannot share one canister', () => {
+  const { game, p, join, tick } = fixture();
+  const site = game.doc.nodes.find(n => n.kind === 'acid');
+  const stand = m => Object.assign(m, { x: site.x, z: site.z, safe: false });
+  const press = m => game.action(m, { act: 'mine', id: site.id });
+  press(stand(p));
+  tick(6);
+  game.disconnect(p.id);
+  tick(10);
+  assert.ok(!game.snapshot(join(p.id)).players.find(m => m.id === p.id).mining);
+  const other = stand(join('Dale'));
+  const quitter = stand(join('Doris'));
+  press(quitter);
+  game.action(quitter, { act: 'evacuate' });
+  assert.ok(!game.players[quitter.id] && !game.profile(quitter).acid && !site.until);
+  for (let i = 0; i <= firstAcidSeconds() * 4; i++) {
+    press(p);
+    press(other);
+    tick(5);
+    game.stepMiner(other);
+  }
+  assert.ok(p.acid && !other.acid);
+  assert.ok(!game.snapshot(other).players.find(m => m.id === other.id).mining);
+  const old = structuredClone(game.doc);
+  const resumed = new World(old, () => game.t * 1000, () => 'Home');
+  assert.equal(resumed.doc.nodes.find(n => n.id === site.id).until, site.until);
+  assert.deepEqual(resumed.players[p.id].acid, p.acid);
 });
 
 test('a preferred site is reused when free and the house moves intact if occupied', () => {

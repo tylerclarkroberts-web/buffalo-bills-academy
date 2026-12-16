@@ -5,6 +5,7 @@ import { BY_ID } from '../../../server/engine/creatures.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { Anatomy } from './models.js';
+import { miningGear } from './pickaxe.js';
 import { minerPortrait, shapeJaw, wrapPortrait } from './minerFace.js';
 import { makeStageTwo } from './partnerStageTwo.js';
 import { makePartnerFrame } from './partnerFrame.js';
@@ -1585,7 +1586,7 @@ export function sizeMiner(mesh, outfit) {
   return { height: 1.41 * height + 0.26 * tall + 0.33 * hat, radius: 0.6 * weight };
 }
 
-export function makeMiner(id, models = null, colors, portrait = minerPortrait({ id, colors })) {
+export function makeMiner(id, models = null, colors, portrait = minerPortrait({ id, colors }), field) {
   const { outfit = {} } = portrait;
   const f = new Anatomy(models),
     root = f.joint(0, 0.91, 0),
@@ -1608,6 +1609,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     limbs.push({ s, arm, elbow, knee, hip, ankle });
   }
   if (models) f.dress(jacket, skin);
+  const equipment = field && miningGear(f, { root, torso, pack, neck, limbs }, field.chimera);
   const hat = f.joint(0, 1.67, 0, neck);
   if (models) f.parts[neck.userData.index].bone = hat.userData.index;
   else {
@@ -1711,6 +1713,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     // The scene carries the pelvis through space. Secondary joints lag the
     // impact, then go slack. This uses the same bones for both miner meshes.
     fall(t, flail, fold, limp, held = 0) {
+      equipment?.hide();
       root.position.set(0, 0.91, 0);
       root.rotation.set(0, 0, 0);
       torso.position.y = 0.03;
@@ -1750,7 +1753,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
         elbow.rotation.x -= 0.43 * brace;
       }
     },
-    pose(t, dt, speed, state, reduced, slope = 0, depth = 0) {
+    pose(t, dt, speed, state, reduced, slope = 0, depth = 0, lead = 0, grade = 0) {
       // Blend cadence and posture independently. A stopped miner settles into
       // a neutral planted pose even when the last packet was halfway through a step.
       const ease = 1 - Math.exp(-15 * dt);
@@ -1852,6 +1855,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
       const order = !reduced && !swim && !state.gesture && signal(state.partner, dt);
       if (order) minerSignal(state.partner.command, order, torso, limbs);
       mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);
+      return equipment?.pose(state, dt, reduced, swim, lead, grade);
     },
   };
 }

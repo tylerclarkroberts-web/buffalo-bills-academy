@@ -556,6 +556,10 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
   lamp.position.set(-.046, 1.258, .41);
   body.add(lamp);
   return {
+    strike(id, time) {
+      const vein = objects.get('node:' + id);
+      if (vein) vein.hit = time;
+    },
     update(s, me, draft, t, landing = false) {
       sea = s.sea || 0;
       body.visible = Math.hypot(me.x - inspector.x, me.z - inspector.z) < 105;
@@ -592,8 +596,15 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
           continue;
         }
         if (n.kind === 'acid') {
+          const seam = set('node:' + n.id, n.kind, n.x, n.z, n.yaw ?? n.x, n.kind);
           const fizz = set('fizz:' + n.id, 'fizz', n.x, n.z, t * 0.73, n.kind);
-          fizz.mesh.position.y += 0.15 * sin(t * 2.7 + n.x);
+          const cut = s.players.find(p => p.mining?.id === n.id)?.mining;
+          const progress = cut?.progress || 0;
+          const shock = t && t >= seam.hit ? Math.max(0, 1 - (t - seam.hit) * 5.5) : 0;
+          seam.mesh.scale.y = 1 - 0.22 * progress - shock * 0.09;
+          fizz.mesh.scale.setScalar(1 + 0.21 * progress + 0.22 * shock);
+          fizz.mesh.position.y += 0.15 * sin(t * 2.7 + n.x) - 0.32 * progress;
+          continue;
         }
         const model = n.kind === 'sign' ? n.clue || 'prints' : n.kind === 'bait' ? n.bait || 'pollen' : n.kind === 'chair' ? 'seat' : n.kind;
         const yaw = n.kind === 'chair' ? -PI / 4 : n.yaw ?? n.x;

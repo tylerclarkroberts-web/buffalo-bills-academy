@@ -12,7 +12,7 @@ import { createApp } from '../server/app.js';
 import { earnShaft, guideTrips } from './support/shaft.js';
 import { GUIDE_TRIPS } from '../server/valley/offering.js';
 import { Store } from '../server/store.js';
-import { species } from '../server/valley/catalog.js';
+import { species, firstAcidValue, firstAcidSeconds } from '../server/valley/catalog.js';
 import { enter, home } from '../server/valley/world.js';
 import { requirement } from '../server/valley/research.js';
 
@@ -1084,6 +1084,10 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     { ...base, profiles: { [miner.id]: { ...home(), stock: 'broken' } } },
     { ...base, profiles, runs: { [miner.id]: { ...trip, partner: {} } } },
     { ...base, profiles, runs: { [miner.id]: { ...trip, x: null } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 1300, origin: { x: null, z: 180 } } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 1300, origin: { x: 500, z: 0 } } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 500000 } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, acid: { value: 1300, lifetimePartner: 'false' } } } },
     { ...base, wilds: [{ id: 'arthropleura-0', species: 'arthropleura', owner: miner.id }] },
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
@@ -1110,6 +1114,36 @@ test('an unreadable world stays sealed on public launch and preserves its save a
   }
 });
 
+// Drive the authoritative simulation clock while real sockets remain connected.
+function finishCut(a, p, site) {
+  const seconds = a.world.snapshot(p).miningSeconds;
+  for (let step = 0; step <= seconds * 20 + 1 && !p.acid; step++) {
+    if (step % 5 === 0) a.world.action(p, { act: 'mine', id: site.id });
+    a.clock.now += 50;
+    a.world.clock();
+    a.world.stepMiner(p);
+  }
+  assert.ok(p.acid);
+}
+
+test('the socket uses the same owned Chimera and fastest mine gear as Shaft 7', async t => {
+  const a = await setup(t), miner = await a.login('Chester'), { id } = miner;
+  a.service.shop.inv(id).own['mine-shopvac'] = 1;
+  a.service.shop.save();
+  a.barn.doc.chimera[id] = { species: 'lamprima', name: 'Pip', frozenBug: 'private', fusedAt: a.clock.now };
+  a.barn.save();
+  const socket = await miner.join();
+  const state = await socket.read();
+  assert.equal(state.miningSeconds, firstAcidSeconds(30));
+  assert.ok(state.miningSeconds < firstAcidSeconds());
+  assert.deepEqual(state.players.find(m => m.id === id).chimera, a.service.mines.chimera(id));
+  socket.send({ act: 'findAcid' });
+  const map = await socket.read(s => s.findingAcid);
+  assert.equal(map.guide.kind, 'acid');
+  assert.ok(!map.home.notebook);
+  await socket.disconnect();
+});
+
 test('a First Acid cart pays its owner once across the wallet and valley checkpoint boundary', async t => {
   const a = await setup(t), miner = await a.login('Agnes'), socket = await miner.join();
   const start = await socket.read();
@@ -1119,33 +1153,47 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   const opening = player().bankroll, mining = structuredClone(player().mining);
   const cart = start.nodes.find(n => n.kind === 'cart');
   const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
-  assert.equal(cart.value, 1300);
+  assert.equal(cart.value, 1500);
   a.world.doc.wilds = [];
   const p = a.world.players[id];
   socket.send({ act: 'ship', value: 500000 });
   Object.assign(p, { x: seep.x, z: seep.z });
   await socket.read(s => !s.safe && s.nodes.some(n => n.id === seep.id));
+  const amount = firstAcidValue(p.partner, seep);
   socket.send({ act: 'use', id: seep.id, value: 500000 });
+  socket.send({ act: 'mine', id: seep.id, seconds: 0, progress: 1, value: 500000, chimera: true });
+  const begun = await socket.read(s => s.players.find(m => m.id === id)?.mining);
+  assert.equal(begun.miningSeconds, firstAcidSeconds());
+  assert.ok(!begun.acid);
+  finishCut(a, p, seep);
   const field = await socket.read(s => s.acid);
-  assert.equal(field.acid.value, cart.value);
+  assert.equal(field.acid.value, amount);
+  assert.ok(field.players.find(m => m.id === id).hauling);
   assert.equal(field.guide.id, 'cart');
   assert.equal(player().bankroll, opening);
   assert.ok(!field.nodes.some(n => n.id === seep.id));
   const resume = structuredClone(a.world.doc);
   await a.restart(resume);
-  assert.equal(a.world.players[id].acid.value, cart.value);
+  assert.equal(a.world.players[id].acid.value, amount);
+  const arriving = await miner.join();
+  await arriving.read(s => !!s.acid);
+  Object.assign(a.world.players[id], { x: 0, z: -60 });
+  const safe = await arriving.read(s => s.safe && s.acid);
+  assert.equal(safe.guide.id, 'cart');
+  arriving.send({ act: 'load' });
+  arriving.send({ act: 'ship' });
+  arriving.send({ act: 'exit' });
+  await arriving.read(s => s.safe && s.acid && /canister/.test(s.notice));
+  assert.ok(!profile().acid, 'camp line is too far to secure or load');
+  assert.equal(player().bankroll, opening);
+  await arriving.disconnect();
+  await a.restart();
   const again = await miner.join();
-  await again.read(s => !!s.acid);
-  const returning = a.world.players[id];
-  Object.assign(returning, { x: 0, z: -60 });
-  const safe = await again.read(s => s.safe && !s.acid);
-  assert.equal(safe.home.acid.loaded, false);
-  assert.match(safe.home.lastTrip.supplies, /First Acid/);
-  again.send({ act: 'load' });
-  await again.read();
-  assert.equal(profile().acid.loaded, false, 'camp line is too far to load');
-  Object.assign(returning, { x: cart.x, z: cart.z - 2 });
-  await again.read(s => s.players.find(m => m.id === id).z === cart.z - 2);
+  await again.read(s => s.safe && !!s.acid);
+  Object.assign(a.world.players[id], { x: cart.x, z: cart.z - 2 });
+  const delivered = await again.read(s => s.home.acid && !s.acid);
+  assert.equal(delivered.home.acid.loaded, false);
+  assert.match(delivered.home.lastTrip.supplies, /First Acid/);
   again.send({ act: 'ship' });
   again.send({ act: 'load' });
   await again.read(s => s.home.acid?.loaded);
@@ -1154,10 +1202,10 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   again.send({ act: 'ship', id: 'forged', value: 500000 });
   again.send({ act: 'ship' });
   const paid = await again.read(s => s.home.lastShipment);
-  assert.equal(paid.home.lastShipment.value, cart.value);
+  assert.equal(paid.home.lastShipment.value, amount);
   assert.equal(paid.home.acid, undefined);
-  assert.equal(player().bankroll, opening + cart.value);
-  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.equal(player().bankroll, opening + amount);
+  assert.equal(player().mining.earned, mining.earned + amount);
   assert.equal(player().mining.shifts, mining.shifts);
   assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
   assert.equal(player().txns.at(-1).type, 'mine');
@@ -1168,8 +1216,8 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   await a.restart(loaded);
   assert.equal(profile().acid, undefined);
   assert.deepEqual(profile().lastShipment, paid.home.lastShipment);
-  assert.equal(player().bankroll, opening + cart.value);
-  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.equal(player().bankroll, opening + amount);
+  assert.equal(player().mining.earned, mining.earned + amount);
   assert.ok(a.world.doc.nodes.find(n => n.id === seep.id).until > a.world.t);
 });
 
@@ -1184,8 +1232,10 @@ test('a Lifetime Partner earns the First Acid bonus at the seep, even if another
   assert.equal(p.partner.maxHp, regular.partner.maxHp);
   const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
   Object.assign(p, { x: seep.x, z: seep.z, safe: false });
-  a.world.action(p, { act: 'use', id: seep.id, value: 500000 });
-  assert.equal(p.acid.value, 1560);
+  const amount = firstAcidValue(bonded, seep);
+  assert.equal(amount, Math.round(firstAcidValue(base, seep) * 1.2));
+  finishCut(a, p, seep);
+  assert.equal(p.acid.value, amount);
   const profile = a.world.doc.profiles[id];
   profile.acid = { ...p.acid, id: randomUUID(), loaded: true };
   delete p.acid;
@@ -1196,8 +1246,8 @@ test('a Lifetime Partner earns the First Acid bonus at the seep, even if another
   const player = a.service.store.players[id], before = player.bankroll;
   a.world.action(sender, { act: 'ship', value: 500000 });
   a.world.action(sender, { act: 'ship' });
-  assert.equal(player.bankroll, before + 1560);
-  assert.equal(player.mining.lastAcidShipment.value, 1560);
+  assert.equal(player.bankroll, before + amount);
+  assert.equal(player.mining.lastAcidShipment.value, amount);
 });
 
 test('a failed cart payment leaves one loaded canister, safe to retry after a restart', async t => {

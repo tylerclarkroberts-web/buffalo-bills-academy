@@ -124,6 +124,7 @@ const controls = [
   ['Tracking & surveys', [
     ['J', 'Open the Log to pick a survey, track a species or change jars.'],
     ['M', 'Mark a spot on the map. Tap the compass to open it.'],
+    ['U', 'Ask your bug to find acid. Hold E at the seep. Reach the cart alive, then load and send it.'],
     ['X / T', 'Scan, then turn toward a track. Without tracks, T faces the gold marker.'],
     ['Tab / I', 'Cycle targets or tap one. Inspect a bug within 18 m to log its details.'],
     ['L', 'Set bait. Sneak, face a meal or a nap and stand still for two seconds to study.'],

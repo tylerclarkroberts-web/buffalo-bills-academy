@@ -1004,21 +1004,61 @@ async function play(width, height) {
     const player = app.service.store.players[id];
     const opening = player.bankroll;
     const acid = world.doc.nodes.find((n) => n.kind === 'acid' && !(n.until > world.t));
-    Object.assign(acid, { x: 69.2, z: -160.9 });
+    Object.assign(acid, { x: 84, z: -160.9 });
     const use = async (label) => {
       const selector = '[data-act=main]:has-text("' + label + '")';
       await page.waitForSelector(selector, { timeout: 6000 });
       if (phone) await click(selector);
       else await page.keyboard.press('e');
     };
-    await page.waitForSelector('[data-act=main]:has-text("Bottle")', { timeout: 6000 });
+    if (phone) await click('[data-act=findAcid]');
+    else await page.keyboard.press('u');
+    await page.waitForSelector('[data-act=guide]:has-text("First Acid")');
+    const marker = world.snapshot(p()).guide;
+    assert.equal(marker.id, acid.id);
+    await click('[data-act=guide]');
+    await sleep(700);
+    await shot('scout');
+    Object.assign(p(), { x: acid.x - 1.9, z: acid.z });
+    const mine = page.locator('[data-act=mine]:enabled');
+    await mine.waitFor({ timeout: 7500 });
     await shot('seep');
-    await use('Bottle');
-    await until(() => p().acid, 'canister collected');
+    const touch = phone && await ctx.newCDPSession(page);
+    async function press(down) {
+      if (!touch) return down ? page.keyboard.down('e') : page.keyboard.up('e');
+      // The button disappears as soon as the full pack reaches the client.
+      if (!down) return touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const b = await mine.boundingBox();
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }],
+      });
+    }
+    await press(true);
+    await page.waitForSelector('.ev-target progress', { timeout: 5000 });
+    await sleep(1200);
+    await press(false);
+    await page.waitForSelector('[data-act=mine]:has-text("Resume")', { timeout: 3500 });
+    assert.ok(!p().acid, 'releasing the pick does not fill a canister');
+    await press(true);
+    await sleep(4200);
+    await shot('mining');
+    await until(() => p().acid, 'canister filled', 35000);
+    await press(false);
+    assert.equal(p().acid.value, marker.value);
     await page.waitForSelector('.ev-status:has-text("acid")');
     await shot('canister');
+    Object.assign(p(), { x: 0, z: 30 });
+    await until(() => p().safe, 'crossed camp boundary');
+    assert.ok(p().acid && !world.profile(p()).acid, 'still carrying the acid in camp');
+    assert.equal(player.bankroll, opening);
+    await page.waitForSelector('[data-act=guide]:has-text("Mine cart")');
+    await page.waitForSelector('[data-act=guide]:has-text("17")');
+    await shot('homeward');
+    await click('[data-act=menu]');
+    await click('button:has-text("Face cart to secure")');
     Object.assign(p(), { x: 0, z: 9 });
-    await until(() => p().safe && world.profile(p()).acid, 'canister secured at camp');
+    await until(() => world.profile(p()).acid, 'canister secured at the cart');
     await click('[data-act=camp]');
     await page.waitForSelector('.ev-page:has-text("First Acid")');
     await click('button:has-text("Face cart")');
@@ -1031,7 +1071,7 @@ async function play(width, height) {
     assert.equal(await page.evaluate((id) => window.sessionCuts.has(id), sessionCuts.advert[0]), false);
     await use('Send');
     await until(() => !!world.profile(p()).lastShipment, 'cart through lift');
-    assert.equal(player.bankroll, opening + acid.value);
+    assert.equal(player.bankroll, opening + marker.value);
     await page.waitForSelector('.ev-toast:has-text("First Acid delivered")');
     await page.waitForFunction((id) => window.sessionCuts.has(id), sessionCuts.advert[0], { timeout: 4000 });
     await shot('paid');

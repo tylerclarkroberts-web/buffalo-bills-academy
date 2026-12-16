@@ -626,6 +626,12 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
         stamp(at);
         bell(at + 0.12, 54, 0.055);
         break;
+      case 'pickCut':
+      case 'chimeraCut':
+        if (!play('railJoint0', at, .24, 0, vary(.88, 1.08))) tone(at, 630, 142, .14, .094);
+        noise(at, 2430, 450, .15, .085);
+        if (kind === 'chimeraCut') play('chitinClick', at + .045, .16, 0, vary(.7, .94));
+        break;
       case 'shipment':
         if (!play('mineCart', at, 0.38)) {
           // Two axles, picking up speed until the time clock swallows them.

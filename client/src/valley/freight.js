@@ -15,6 +15,13 @@ export function acidSeep(f) {
     const h = 0.39 + 0.17 * sin(i * 4.31) + 0.49 * Math.max(0, -z);
     f.oval(x * 0.86, 0.07, z * 0.79, 0.41, h, 0.36, i % 3 ? 0x664d4c : 0x774635, 6, 4);
     f.oval(x * 0.8, h * 0.86, z * 0.7, 0.34, 0.16, 0.29, i % 2 ? 0xe69715 : 0xffc02a, 5, 3);
+    // Angular, dark basalt with green fractures cutting all the way to
+    // the liquid. Give the pick a solid lip to strike from either bank.
+    const base = [x * 1.09, 0.06, z], lip = [x * 0.9, h * 0.6 + 0.49, z * 0.83];
+    f.rod(base, lip, 0.269, 0.177, i % 2 ? 0x3b3447 : 0x544350, 5);
+    const crack = [x * 1.22, lip[1] * 0.63, z * 1.16];
+    f.rod([x * 1.32, 0.23, z * 1.25], crack, 0.017, 0.043, lime, 4);
+    f.rod(crack, [lip[0] + x * 0.108, lip[1] + 0.021, lip[2] + z * 0.138], 0.044, 0.029, lime, 4);
   }
   f.oval(0, 0.54, 0, 0.87, 0.18, 0.71, 0x83bf05, 9, 4);
   f.oval(0.04, 0.61, 0.14, 0.73, 0.12, 0.61, lime, 9, 4);

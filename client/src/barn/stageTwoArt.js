@@ -7,6 +7,8 @@
 // Everything is drawn with the sprite canvas from sprite.js (64-grid coordinates, materials by letter); celShade()
 // turns the material grid into colours. Original art: inspired by the era, nothing copied from any game.
 
+import { spriteEye } from './spriteEye.js';
+
 // ---- palettes: [outline, dark, base, light, accent]. The base is the colour the species reads as from across a room.
 export const STAGE_TWO_PAL = {
   ceroplophana: ['#1f0e04', '#8a4210', '#d87a1c', '#ffc457', '#3fd0ff'],
@@ -129,19 +131,6 @@ function lensHue(id) {
 }
 function speciesHash(id) { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 33 + id.charCodeAt(i)) >>> 0; return h; }
 
-/** One small, glossy, beady eye: a dark round bead and a single bright highlight. No sclera, no lid. */
-function oneBead(c, x, y, r = 1.8) {
-  c.ell(x, y, r, r, 'E', false);
-  // a tiny catchlight, upper-left, so the pair glances the same way and looks a little shifty
-  c.ell(x - r * 0.32, y - r * 0.38, 0.55, 0.55, 'G', false);
-}
-/** A tiny glowing lens in the same circle as a bead: a steel rim, a red or cyan core, and a catchlight. */
-function oneLens(c, x, y, r, glow) {
-  c.ell(x, y, r, r, 'Z', false);
-  const cr = Math.max(0.7, r * 0.62);
-  c.ell(x, y, cr, cr, glow, false);
-  c.ell(x - r * 0.28, y - r * 0.32, 0.5, 0.5, 'G', false);
-}
 // The same eye is replaced on the Barn portrait and the 3D companion.
 export function stageTwoLens(id) {
   return { glow: lensHue(id), right: speciesHash(id) % 2 === 0 };
@@ -150,10 +139,10 @@ export function stageTwoLens(id) {
 /** A left/right pair; when a species is in play, one of the two is a glowing lens and the other stays a bead. */
 function pairEyes(c, xL, y, r) {
   const right = 63 - xL;
-  if (!SPECIES) { oneBead(c, xL, y, r); oneBead(c, right, y, r); return; }
+  if (!SPECIES) { spriteEye(c, xL, y, r); spriteEye(c, right, y, r); return; }
   const { glow, right: lensRight } = stageTwoLens(SPECIES);
-  if (lensRight) { oneBead(c, xL, y, r); oneLens(c, right, y, r, glow); }
-  else { oneLens(c, xL, y, r, glow); oneBead(c, right, y, r); }
+  if (lensRight) { spriteEye(c, xL, y, r); spriteEye(c, right, y, r, glow); }
+  else { spriteEye(c, xL, y, r, glow); spriteEye(c, right, y, r); }
 }
 /** A pair of small, close-set beady eyes, in the style of the GBA-era handheld bug monsters.
  *  `x, y` is the left one's original middle; both are nudged toward the midline so they sit a little close. */
@@ -1045,8 +1034,8 @@ D.gyrinus = { draw(c, K) { // Whirl Spinner: a glossy steel-blue pebble spinning
   if (!K.nolegs) limb(c, [[19, 44], [12, 50], [11, 54]], { w: 2 });
   centred(c, 37, 15, 15, 'B');
   eyes(c, 27, 30.5, { w: 2.6, h: 2, slant: 1.8 });
-  oneBead(c, 27.4, 38.8, 1.6);
-  oneBead(c, 63 - 27.4, 38.8, 1.6);
+  spriteEye(c, 27.4, 38.8, 1.6);
+  spriteEye(c, 63 - 27.4, 38.8, 1.6);
 } };
 
 D.sphaerocoris = { draw(c, K) { // Canvas Shield: a lime shield painted with two bold blue targets
@@ -1366,8 +1355,8 @@ D.opabinia = { hand: { x: 48, y: 34 }, draw(c, K) { // Night Watch
   for (const y of [33, 39, 45]) band(c, 36, 10, 18, y, 'B', 4);
   centred(c, 21, 14, 10, 'B');
   c.line(21, 20, 14, 14, 'D', 3); c.ell(14, 14, 5, 5, 'L');
-  oneBead(c, 14, 14); oneBead(c, 49, 14);
-  centred(c, 9, 6, 6, 'A'); oneBead(c, M, 9, 3); bugEyes(c, 24, 18, 3.4);
+  spriteEye(c, 14, 14); spriteEye(c, 49, 14);
+  centred(c, 9, 6, 6, 'A'); spriteEye(c, M, 9, 3); bugEyes(c, 24, 18, 3.4);
   chain(c, [[32, 23], [32, 31], [39, 40]], 'L', 4, false);
   c.poly([[37, 38], [47, 36], [43, 41], [48, 44], [39, 44]], 'A', false);
 } };

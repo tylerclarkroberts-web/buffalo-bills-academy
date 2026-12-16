@@ -9,7 +9,7 @@ import { Gate } from './access.js';
 import { givenName, levelFor, STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
-import { medic, species, firstAcidValue } from './catalog.js';
+import { medic, species, shipmentValue } from './catalog.js';
 import { validKeepsakes } from './den.js';
 import { earnsClearance, firstSurveys, noteTypes, recipes } from './research.js';
 import { validNaturalHistory } from './naturalHistory.js';
@@ -21,6 +21,7 @@ import { validCase } from './mystery.js';
 import { validCollection, validSpecimen } from './expedition.js';
 import { lockerFor, validOutfit } from './locker.js';
 import { World, newWorld } from './world.js';
+import { validOrigin } from './acid.js';
 
 // The office gets a fingerprint for switching partners only. Decisions
 // require the actual price quote, first requested at the Follower's reveal.
@@ -37,7 +38,9 @@ function validSave(doc) {
   ));
   const validBait = (n) => n == null || (record(n) && n.kind === 'bait' && typeof n.id === 'string' &&
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
-  const cargo = (a) => record(a) && a.value === firstAcidValue(a);
+  const cargo = a => record(a) && Number.isSafeInteger(a.value) &&
+    (a.origin === undefined || (record(a.origin) && validOrigin(a.origin))) &&
+    (a.lifetimePartner === undefined || typeof a.lifetimePartner === 'boolean') && a.value === shipmentValue(a);
   const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
     list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
   const stock = bag => record(bag) && Object.values(bag).every(n => Number.isFinite(n) && n >= 0);
@@ -73,7 +76,7 @@ function validSave(doc) {
         [p.x, p.z, p.partner.x, p.partner.z, p.partner.level, p.partner.hp].every(Number.isFinite))) &&
       (p.samples == null || areas(p.samples)) &&
       (p.dressing == null || typeof p.dressing === 'boolean') &&
-      (p.acid == null || (cargo(p.acid) && !p.safe && !doc.profiles[id].acid)) &&
+      (p.acid == null || (cargo(p.acid) && !doc.profiles[id].acid)) &&
       (!p.guardian || (record(p.guardian) && p.guardian.id === 'county-' + id &&
         p.guardian.species === 'arthropleura' && p.guardian.county === true && doc.profiles[id].notebook &&
         !doc.profiles[id].countyCatch && [p.guardian.x, p.guardian.z, p.guardian.hp].every(Number.isFinite))) &&
@@ -124,7 +127,7 @@ export class Expedition {
         // Commit the loaded cart before touching the wallet. A failed payment
         // leaves the canister loaded, safe to send again after reconnecting.
         this.save();
-        return service.accounts.recordAcidShipment(store.players[id], cargo.id, firstAcidValue(cargo));
+        return service.accounts.recordAcidShipment(store.players[id], cargo.id, shipmentValue(cargo));
       },
       service.shop,
       (id) => {
@@ -168,7 +171,7 @@ export class Expedition {
         p.dodge = 0;
         this.world.stepMiner(p);
       }
-      if (p.safe) this.world.leave(p);
+      if (p.safe && !p.acid) this.world.leave(p);
     }
     this.save();
     if (Object.values(doc.runs).some((p) => this.world.active(p))) this.timer = setInterval(() => this.tick(), 50);
@@ -433,7 +436,9 @@ export class Expedition {
           world = this.world;
         world.clock();
         const fighter = { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen };
-        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player), player.mining?.locker);
+        const { mines } = this.service;
+        const pick = { rate: mines.gear(id).rate, chimera: mines.chimera(id) };
+        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player), player.mining?.locker, pick);
         if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');

@@ -15,7 +15,7 @@ import { Lesson } from './FieldGuide.jsx';
 import { approach } from './inspector.js';
 import { inspector } from '../../../server/valley/mystery.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
-import { species, capacity, firstAcidValue } from '../../../server/valley/catalog.js';
+import { species, capacity, firstAcidValue, SEEP_REACH } from '../../../server/valley/catalog.js';
 import {
   firstSurveys,
   learning,
@@ -43,6 +43,7 @@ import './valley.css';
 
 const keyMap = {
   KeyE: 'main',
+  KeyU: 'findAcid',
   KeyI: 'inspect',
   KeyQ: 'skill',
   KeyF: 'guard',
@@ -121,6 +122,7 @@ function info(s, selection) {
     ? hunt || s.wilds.find(a => a.county) || s.nodes.find(a => a.kind === 'inspector')
     : hunt ||
     (s.observation && near.find((a) => a.id === s.observation.id)) ||
+    (me.mining && near.find(a => a.id === me.mining.id)) ||
     near.find((a) => a.id === (me.duel || selection)) ||
     near.find((a) => (a.kind === 'inspector' && distance(a, me) <= 5) || (a.county && !s.safe && distance(a, me) < 12)) ||
     freight ||
@@ -140,7 +142,6 @@ function info(s, selection) {
     main === 'use'
       ? {
           inspector: 'Take notebook',
-          acid: 'Bottle',
           cart: !s.home.acid ? 'Read' : s.home.acid.loaded ? 'Send' : 'Load cart',
           case: 'Inspect',
           keepsake: 'Inspect',
@@ -163,7 +164,7 @@ function info(s, selection) {
 
 // Keep the first crossing to one instruction. The Log has the full checklist.
 function fieldHint(s, guide, jar, outOfJars) {
-  if (guide?.label === 'Inspector') return null;
+  if (s.findingAcid || s.acid || guide?.label === 'Inspector') return null;
   if (guide?.label === 'Arthropleura') return 'Engage the millipede · Your partner will fight';
   if (guide?.label === 'Bank specimen') return 'Cross the camp ring to keep the millipede';
   if (guide?.label === 'Bank catch') return 'Cross the camp ring to keep your catch';
@@ -312,6 +313,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const cartAway = cart && !s.home.acid && s.home.lastShipment && Math.abs(s.time - s.home.lastShipment.at) < 2;
   const seep = target?.kind === 'acid';
   const full = seep && !!(s.acid || s.home.acid);
+  const canSearch = !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
+    !me.swimming && !pursued && !me.duel && !hunt && !s.target;
+  const canMine = canSearch && seep && (me.mining?.id === target.id || distance(me, target) <= SEEP_REACH);
   const track = s?.nodes
     .filter((n) => n.kind === 'track' && (!s.home.pin || !n.species || n.species === s.home.pin))
     .sort((a, b) => distance(a, me) - distance(b, me))[0];
@@ -512,6 +516,26 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   function send(action) {
     if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(action));
   }
+  const miningInput = useRef(null);
+  function releasePick(source) {
+    const held = miningInput.current;
+    if (!held || (source != null && held.source !== source)) return;
+    clearInterval(held.timer);
+    miningInput.current = null;
+    send({ act: 'stopMining' });
+  }
+  function swingPick(source) {
+    if (!canMine || miningInput.current || cam.panel || document.hidden) return;
+    const id = target.id;
+    const strike = () => send({ act: 'mine', id });
+    strike();
+    miningInput.current = { source, id, timer: setInterval(strike, 250) };
+  }
+  // Server progress is authoritative. Losing the target, switching panels
+  // or moving away must release the pick even if the button disappeared.
+  useEffect(() => {
+    if (!canMine || cam.panel || miningInput.current?.id !== target?.id) releasePick();
+  }, [canMine, target?.id, cam.panel]);
   function choose(id) {
     if (cam.pitch < 0.09) cam.pitch = 0.31;
     select(id);
@@ -540,6 +564,14 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     }
     if (panel) return;
     if (action === 'guard' && !s.target && !hunt && !me.duel && !incoming) action = 'lamp';
+    if (action === 'findAcid') {
+      if (canSearch && !seep) {
+        select(null);
+        send({ act: 'findAcid' });
+        audio.cue('tap');
+      }
+      return;
+    }
     if (action === 'lamp') {
       send({ act: 'lamp' });
       return;
@@ -599,8 +631,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       return;
     }
     if (action === 'main' && !me.duel && (cart || seep)) {
-      if (full || cartAway || !pet.hp || distance(me, target) > 5) return;
-      if (cart && s.home.acid) {
+      if (seep) return swingPick('KeyE');
+      if (cartAway || !pet.hp || distance(me, target) > 5) return;
+      if (s.home.acid) {
         send({ act: s.home.acid.loaded ? 'ship' : 'load' });
         audio.cue('tap');
         return;
@@ -644,6 +677,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       return null;
     };
     const stop = () => {
+      releasePick();
       i.keys.clear();
       i.joy = [0, 0];
       i.drag = null;
@@ -694,6 +728,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (keyMap[e.code]) act.current(keyMap[e.code]);
     };
     const up = (e) => {
+      releasePick(e.code);
       i.keys.delete(e.code);
       const tag = cartDriveTag(e);
       if (tag) i.keys.delete(tag);
@@ -771,7 +806,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     }
     async function connect() {
       try {
-        view.current = createScene(el);
+        view.current = createScene(el, { onPickStrike: chimera => audio.cue(chimera ? 'chimeraCut' : 'pickCut') });
         const r = await api('POST', '/valley/enter', {});
         if (!live) return;
         setLocker(r.locker);
@@ -827,6 +862,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               celebrate({ name: next.home.lastTrip.names[0] });
             }
           }
+          if (prev && !prev.acid && next.acid) audio.cue('found');
+          if (prev?.acid && next.home.acid) audio.cue('clearance');
           if (state.current?.home.acid && !next.home.acid && next.home.lastShipment) audio.cue('shipment');
           i.inspectorVisit = approach(i.inspectorVisit, next, p, i.film || i.panel);
           const hideVisitors = !!(i.film || i.discovery || i.preview || next.lesson);
@@ -912,6 +949,35 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       onBlur: release,
     };
   }
+  function holdToMine() {
+    const cut = me.mining;
+    const percent = Math.min(99, Math.floor((cut?.progress || 0) * 100));
+    return (
+      <button
+        key="mine" data-act="mine" className="ev-bright ev-mine"
+        disabled={!canMine}
+        onPointerDown={e => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          swingPick(e.pointerId);
+        }}
+        onPointerUp={e => releasePick(e.pointerId)}
+        onPointerCancel={e => releasePick(e.pointerId)}
+        onLostPointerCapture={e => releasePick(e.pointerId)}
+        onContextMenu={e => e.preventDefault()}
+        onKeyDown={e => {
+          if (e.code !== 'Enter' && e.code !== 'Space') return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) swingPick(e.code);
+        }}
+        onBlur={() => releasePick()}
+      >
+        <kbd>E</kbd>{cut ? (cut.paused ? 'Resume' : 'Mining') + ' · ' + percent + '%' : 'Hold to mine'}
+      </button>
+    );
+  }
   function button(a, text, hot, primary = false, disabled = false) {
     const wait = Math.max(0, Math.ceil((s.timers[a] || 0) - s.time));
     return (
@@ -949,7 +1015,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             fiber: 'Plant fiber',
           }[target.kind] ||
           target.kind);
-  const remaining = target ? Math.ceil(distance(me, target)) : 0;
+  const remaining = seep ? Math.ceil(distance(me, target) * 10) / 10 : target ? Math.ceil(distance(me, target)) : 0;
   const caught = hunt?.ready > 0 && hunt.owner === s.me;
   const pulse = caught ? ((hunt.window - hunt.ready) % 1.6) / 1.6 : 0;
   const rival = contest && s.players.find((p) => p.id === (hunt.owner === s.me ? contest.id : hunt.owner));
@@ -969,7 +1035,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const battery = Math.ceil(((me?.battery ?? lampSeconds) / lampSeconds) * 100);
   const status = me && [
     s.haul.length ? s.haul.length + '/' + (s.home.book.length ? capacity(s.home.tier) : 1) + ' caught' : null,
-    (s.acid || (s.safe && s.home.acid)) && 'First Acid',
+    s.acid ? 'First Acid · $' + s.acid.value.toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
     !s.safe && (s.haul.length || s.acid) && 'At risk',
     me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? 'Quiet' :
       me.running ? 'Running' : me.depth > .05 ? 'Wading' : null,
@@ -1001,12 +1067,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const seals = wild && sealsNeeded(wild.id);
   const guide = pursued
     ? !shelter && !me.swimming && escapePoint(me)
+    : s?.findingAcid || s?.acid ? s.guide
     : newFossil && (me.diving || !s.home.waypoint || (s.home.waypoint.x === pool.x && s.home.waypoint.z === pool.z))
       ? { ...pool, label: me.diving ? 'Fossil' : pool.habitat }
       : s?.guide;
   const guideDistance =
     guide && Math.ceil(Math.max(0, distance(me, guide) - (['File at camp', 'Bank specimen', 'Bank catch'].includes(guide.label) ? 68 : 0)));
-  const atCart = cart && guide?.id === target.id && remaining <= 5 && facing(me, target);
+  const atCart = cart && guide?.id === target.id && remaining <= 5;
   const flightHint =
     wild &&
     (target.altitude > 0.15 || (target.aim && target.altitude != null)) &&
@@ -1298,7 +1365,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </small>}
             </aside>
             </>}
-            {guide && !(s.clearing && !s.safe && target && remaining <= (target.county ? 12 : 5)) && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
+            {guide && !(seep && guide.id === target.id) && !(s.clearing && !s.safe && target && remaining <= (target.county ? 12 : 5)) && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
               <button
                 className={wild && me.sneaking ? 'ev-guide ev-side' : 'ev-guide'}
                 aria-label={guide.label + ' · ' + guideDistance + ' m'}
@@ -1315,6 +1382,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 </span>{' '}
                 <span className="ev-guide-label">
                   {guide.label} · {guideDistance}&nbsp;m
+                  {guide.kind === 'acid' && guide.value && <small> · ${guide.value.toLocaleString('en-US')}</small>}
                 </span>
                 {!track && <kbd>T</kbd>}
               </button>
@@ -1344,7 +1412,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   {' '}<span className="ev-range">{wild && '· Lv ' + target.level + ' '}· {remaining} m</span>
                   {target.altitude > 0.5 && <span className="ev-range"> · ↑{Math.round(target.altitude)} m</span>}
                 </strong>
-                {visitor && !s.target && !s.observation && (
+                {visitor && !seep && !cart && !s.target && !s.observation && (
                   <button className="ev-look" data-act="look" onClick={() => act.current('look')}>
                     <kbd>Y</kbd> Look · {dinosaurs[visitor.species].name}
                   </button>
@@ -1355,13 +1423,18 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   </small>
                 )}
                 {seep && (
-                  <small>
-                    {full ? 'Ship your canister at camp first' : 'Cart pays $' + firstAcidValue(me.partner).toLocaleString('en-US')}
-                  </small>
+                  <>
+                    <small>{full ? 'Ship your canister first' :
+                      !canMine ? 'Move within ' + SEEP_REACH + ' m' :
+                      '$' + firstAcidValue(me.partner, target).toLocaleString('en-US') + ' at cart · ' +
+                        Math.ceil((1 - (me.mining?.progress || 0)) * s.miningSeconds) + 's'}
+                    </small>
+                    {me.mining && <progress aria-label="First Acid mined" value={me.mining.progress} max="1" />}
+                  </>
                 )}
                 {cart && (
                   <small>
-                    {s.home.acid?.loaded ? 'Loaded' : s.home.acid ? 'Safe at camp' : 'First Acid'} · $
+                    {s.home.acid?.loaded ? 'Loaded' : s.home.acid ? 'At cart' : 'From'} · $
                     {(s.home.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')}
                   </small>
                 )}
@@ -1452,6 +1525,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (s.clearing && !s.safe ? (s.haul.length ? 'Cross the gold ring to keep your catch' :
                     s.notice?.startsWith('Missed') ? 'Missed · Try again for free' : null) :
                   s.notice ||
+                  (s.safe && s.acid && 'Take the canister to the cart beside the lift') ||
                   (s.safe && guide?.label === 'Inspector' && (
                       <>63 million years earlier. The portal leads back to Shaft 13.<br />Follow the rails north to the Inspector.</>
                     )) ||
@@ -1515,6 +1589,17 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   </div>
                 )}
                 <div className="ev-actions">
+                  {canSearch && !seep && !incoming && (
+                    <button data-act="findAcid" aria-pressed={!!s.findingAcid} onClick={() => act.current('findAcid')}
+                      aria-label={pet.name + (s.findingAcid ? ', stop searching for acid' : ', find acid')}>
+                      <kbd>U</kbd>
+                      <svg aria-hidden="true" className="ev-bug-order" viewBox="0 0 16 16">
+                        <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M6 4 4 1m6 3 2-3M5 8 1 5m4 5H1m4 2-3 3m9-7 4-3m-4 5h4m-4 2 3 3"/>
+                        <path fill="currentColor" d="M5 6a3 3 0 0 1 6 0zm-1 1h3.4v8C4 14 3 11 4 7m8 0H8.6v8C12 14 13 11 12 7"/>
+                      </svg>
+                      {s.findingAcid ? 'Stop search' : 'Find acid'}
+                    </button>
+                  )}
                   {canSneak &&
                     button('sneak', shelter && !me.sneaking ? 'Hide' : me.sneaking && pursued ? 'Stand' : 'Sneak', 'Q')}
                   {canDive && button('dive', me.diving ? 'Surface' : 'Dive', 'N', false, !me.diving && me.air != null)}
@@ -1570,7 +1655,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                           true,
                           (hunt.county && !!needs) || remaining > 7 || hunt.altitude > 0.15
                         )
-                      : button(
+                      : seep && !full ? holdToMine() : button(
                           'main',
                           me.duel ? 'Attack' : label,
                           'E',

@@ -5,6 +5,7 @@ import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
 import { lifetimeRate } from '../engine/creatures.js';
+import { acidWork, equipPick, dropPick, findAcid, acidMarker, leadToAcid, swingPick, lowerPick, stepCut, miningView, atCart } from './acid.js';
 import { JAR_IDS, JAR_TIERS } from '../engine/jars.js';
 import { isShinySeed } from '../engine/shiny.js';
 import {
@@ -57,7 +58,7 @@ import { DinosaurVisits } from './dinosaurs.js';
 import { haunts } from './haunts.js';
 import { lampSeconds, switchLamp, drainLamp, restoreSites, leaveSite, preyFor, carrion, TimeSlips } from './nightShift.js';
 import { FaunVisit } from './visitor.js';
-import { burnMiner } from './lava.js';
+import { burnMiner, lavaDistance } from './lava.js';
 import { duration as sightingDuration } from './sightings.js';
 import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } from './encounters.js';
 import { advancePounce, burrows, instinct, tip, temperament, watching } from './instinct.js';
@@ -337,7 +338,7 @@ const seepSites = regions.map((_, area) => {
   const sites = [];
   for (let i = 0; i < 4096 && sites.length < 96; i++) {
     const site = spots(area, rng, 80);
-    if (Math.hypot(site.x, site.z) < 165 || height(site.x, site.z) < 1.15) continue;
+    if (Math.hypot(site.x, site.z) < 165 || height(site.x, site.z) < 1.15 || lavaDistance(site.x, site.z) < 2) continue;
     sites.push(site);
   }
   return sites;
@@ -345,7 +346,7 @@ const seepSites = regions.map((_, area) => {
 function seep(area, nodes) {
   const sites = seepSites[area];
   // Favour the ribs without increasing the number of canisters or
-  // disturbing a bottled seep's shared twenty-minute cooldown.
+  // disturbing a bottled seep's shared cooldown.
   const orchard = haunts.find((site) => site.id === 'orchard' && site.area === area);
   const start = randomInt(sites.length);
   if (orchard && randomInt(2)) {
@@ -525,7 +526,7 @@ export class World {
       if (doc.nodes.some((n) => n.id === id)) continue;
       const site = seep(area, doc.nodes);
       if (site) {
-        doc.nodes.push({ id, kind: 'acid', area, ...site, value: acidCart.value });
+        doc.nodes.push({ id, kind: 'acid', area, ...site, value: firstAcidValue(null, site) });
         this.dirty = true;
       }
     }
@@ -553,11 +554,12 @@ export class World {
       this.dirty = true;
     };
     for (const n of doc.nodes) {
-      if (n.kind === 'acid' && (region(n.x, n.z) !== n.area || blocked(n.x, n.z, false, 1.04))) {
+      if (n.kind === 'acid' && (region(n.x, n.z) !== n.area || blocked(n.x, n.z, false, 1.04) || lavaDistance(n.x, n.z) < 2)) {
         Object.assign(n, seep(n.area, doc.nodes));
         this.dirty = true;
       }
       unstick(n, true);
+      if (n.kind === 'acid') n.value = firstAcidValue(null, n);
       if (materials.includes(n.kind) && n.area !== region(n.x, n.z)) {
         n.area = region(n.x, n.z);
         this.dirty = true;
@@ -622,7 +624,7 @@ export class World {
   dressMiner(p, locker) {
     this.minerLooks.set(p, fieldLook(locker, locker.saved));
   }
-  connect(id, name, fighter, avatar, choices) {
+  connect(id, name, fighter, avatar, choices, equipment) {
     const d = this.doc;
     const occupied = Object.values(this.players).filter((p) => p.id !== id && this.active(p));
     const preferred = this.players[id]?.slot ?? d.profiles[id]?.site;
@@ -631,12 +633,14 @@ export class World {
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
     this.dressMiner(p, lockerFor(id, avatar, choices));
+    equipPick(p, equipment);
     const h = (d.profiles[id] ??= home());
     // Restore the handoff for earlier journals that already filed three
     // reports but never brought an ordinary specimen across the ring.
     issueClearance(h, p);
     if (h.notebook && !h.countyCatch && !p.haul.some((c) => c.county)) p.guardian ??= this.countyHunt(p);
-    if (p.safe && h.acid) {
+    if (p.acid) say(p, 'First Acid in your pack. Take it to the cart by the lift.', this.t);
+    else if (p.safe && h.acid) {
       say(p, h.acid.loaded ? 'Your cart is loaded. Send it through the lift.' : 'First Acid secured. Load the cart by the lift.', this.t);
     } else if (p.safe && !h.waypoint && !h.followCase && countyGuide(h, p)) {
       say(p, h.notebook ? 'The millipede is still guarding the survey stake.' : '63 million years earlier. The portal goes both ways. Follow the rails to the county lamp.', this.t);
@@ -670,12 +674,14 @@ export class World {
     const p = this.players[id];
     if (!p) return;
     this.lessons.disconnect(p);
+    dropPick(p);
     p.input = p.observation = null;
     p.off = this.t + 20;
     this.dirty = true;
-    if (p.safe && !p.duel) this.leave(p);
+    if (p.safe && !p.duel && !p.acid) this.leave(p);
   }
   leave(p, dead = false, cause = 'fall', attacker) {
+    dropPick(p);
     if (p.duel) this.endDuel(p, 'Duel interrupted.');
     this.drop(p, dead);
     if (dead && !p.safe) leaveSite(this.doc, p, 'miner', this.t, this.sky.sea);
@@ -996,7 +1002,16 @@ export class World {
       };
       return;
     }
+    if (m.act === 'exit' && p.safe && p.acid) return note('Take your canister to the cart by the lift first.');
     if ((m.act === 'exit' && p.safe) || m.act === 'evacuate') return this.leave(p);
+    if (m.act === 'findAcid') return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    if (m.act === 'mine') {
+      if (this.dinosaurs.hunting(p)) return;
+      const node = this.doc.nodes.find(n => n.id === m.id && n.kind === 'acid');
+      return swingPick(p, h, node, t, this.sky.sea);
+    }
+    if (m.act === 'stopMining') return lowerPick(p, t);
+    if (['waypoint', 'casefile', 'pin', 'survey', 'recall'].includes(m.act)) delete acidWork(p)?.target;
     // A second tap can arrive while the previous prompt is still on screen.
     if (m.cueAt != null && m.cueAt !== p.drill?.at) return;
     if (practiceAction(h, p, m, t, note) || dressingAction(h, p, m, t, note)) {
@@ -1249,13 +1264,8 @@ export class World {
       if (deepWater(n.x, n.z, this.sky.sea)) return note('Underwater. Try again at low tide.');
       if (!clearLine(p, n, this.sky.sea)) return;
       if (n.kind === 'acid') {
-        if (p.target || p.duel) return note('Finish the fight before bottling acid.');
-        if (n.until > t) return note('Somebody beat you to that seep.');
-        if (h.acid) return note('Ship the canister at camp first.');
-        if (p.acid) return note('One canister. Get it to camp.');
-        p.acid = { value: firstAcidValue(p.partner), ...(p.partner.lifetimePartner ? { lifetimePartner: true } : {}) };
-        Object.assign(n, seep(n.area, this.doc.nodes), { until: t + 20 * 60 });
-        note('First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Run and predators hear the canister.');
+        // A tap from an older client cannot instantly take a shared site.
+        return note('Hold your pick on the seep to mine First Acid.');
       } else if (n.kind === 'sign') {
         const id = n.speciesId;
         h.trails[id] = (h.trails[id] || 0) + 1;
@@ -1284,7 +1294,7 @@ export class World {
     }
     if (!p.safe) return;
     if (m.act === 'load' || m.act === 'ship' || (m.act === 'use' && m.id === acidCart.id)) {
-      if (p.duel || p.hunt || distance(p, acidCart) > 5 || !clearLine(p, acidCart)) return;
+      if (p.duel || p.hunt || !atCart(p)) return;
       if (!h.acid) return note('“Green seeps past camp. Don’t put the can on my desk.” — Foreman');
       if (m.act === 'load' && !h.acid.loaded) {
         h.acid.loaded = true;
@@ -1361,7 +1371,8 @@ export class World {
     if ((!swimming && !b.swimming) || p.target) beach(b, this.sky.sea);
     if (p.lure) beach(p.lure, this.sky.sea);
     const rough = this.sky.surge > 0 || this.skyAt(p).weather === 'storm';
-    stride(p, t, rough, this.sky.sea, this.dinosaurs.hunting(p));
+    const chased = this.dinosaurs.hunting(p);
+    stride(p, t, rough, this.sky.sea, chased);
     diveStep(p, h, STEP);
     burnMiner(p, t);
     if (!p.hp) return this.leave(p, true, 'lava');
@@ -1382,17 +1393,14 @@ export class World {
       if (!p.safe) {
         this.drop(p);
         let receipt = 'Back at camp.';
-        if (p.haul.length || p.acid || Object.values(p.items).some(Boolean)) {
-          const items = Object.values(p.items).some(Boolean);
-          receipt = p.haul.length || items ? this.bank(p) : 'Home.';
-          if (p.acid) {
-            receipt = (receipt === 'Home.' ? '' : receipt + ' · ') + 'First Acid secured. Load the cart by the lift.';
-            h.acid = { ...p.acid, id: randomUUID(), loaded: false };
-          }
+        if (p.haul.length || Object.values(p.items).some(Boolean)) {
+          receipt = this.bank(p);
           if (p.haul.some((c) => c.county)) h.countyCatch = h.book.length ? 'extra' : 'first';
           if (h.clearance && p.haul.some((c) => !c.county)) h.clearance.guiding = false;
-          logReturn(h, p, t, receipt);
-          delete p.acid;
+          // Catches and supplies still bank at camp. The canister stays
+          // in the pack until the miner carries it up to the actual cart.
+          logReturn(h, p.acid ? { ...p, acid: null } : p, t, receipt);
+          if (p.acid) p.acid.suppliesAt = t;
           for (const catchOf of p.haul) {
             addUnique(h.book, catchOf.species);
             if (catchOf.species === h.pin) h.pin = null;
@@ -1402,12 +1410,25 @@ export class World {
           p.haul = [];
           p.run = randomUUID();
         }
+        if (p.acid) receipt += ' Take the canister to the cart by the lift.';
         const filed = fileReports(h, p);
         if (filed && h.lastTrip?.at === t) h.lastTrip.filed = filed;
         say(p, filed ? receipt.replace(/\.$/, '') + ' · ' + (filed === 1 ? 'Survey filed' : filed + ' surveys filed') : receipt, t);
         p.lure = null;
         p.safe = true;
         p.target = null;
+        this.dirty = true;
+      }
+      if (p.acid && !h.acid && atCart(p)) {
+        const { suppliesAt, ...cargo } = p.acid;
+        const receipt = 'First Acid secured. Load the cart.';
+        if (suppliesAt != null && h.lastTrip?.at === suppliesAt) {
+          h.lastTrip.supplies = [h.lastTrip.supplies, 'First Acid'].filter(Boolean).join(' · ');
+          h.lastTrip.receipt += ' ' + receipt;
+        } else logReturn(h, p, t, receipt);
+        h.acid = { ...cargo, id: randomUUID(), loaded: false };
+        delete p.acid;
+        say(p, receipt, t);
         this.dirty = true;
       }
     } else {
@@ -1430,6 +1451,15 @@ export class World {
       this.dirty = true;
       if (!p.hp) return this.leave(p, true, 'shark');
       say(p, 'Cladoselache bite · −28 HP. Swim for the shallows!', t);
+    }
+    const mined = stepCut(p, h, t, this.sky.sea, STEP, chased, text => say(p, text, t));
+    if (mined) {
+      // Relocate and bank the shared cooldown in the same save as the
+      // miner's pack. Another cut here can no longer claim this canister.
+      Object.assign(mined, seep(mined.area, this.doc.nodes), { until: t + 4 * 60 });
+      mined.value = firstAcidValue(null, mined);
+      this.dirty = true;
+      say(p, 'First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Run and predators hear the canister.', t);
     }
     if (!b.hp) {
       b.swimming = false;
@@ -1468,7 +1498,7 @@ export class World {
         x: p.x + 2.8 * Math.sin(p.yaw) + 1.2 * Math.cos(p.yaw),
         z: p.z - 2.8 * Math.cos(p.yaw) + 1.2 * Math.sin(p.yaw),
         look: p,
-      } : !p.swimming && !this.lessons.clearing(h, p) && companion(p, h, this.wilds, t, () => {
+      } : leadToAcid(p, this.sky.sea) || !p.swimming && !this.lessons.clearing(h, p) && companion(p, h, this.wilds, t, () => {
         const site = caseSites(h)[0];
         return site && distance(p, site) < 15 ? site : nextSign(h, p, this.wilds, this.sky.sea);
       }) || {
@@ -1919,7 +1949,7 @@ export class World {
     for (const p of Object.values(this.players))
       if (!this.active(p)) {
         if (p.hunt) this.drop(p);
-        if (p.safe) this.leave(p);
+        if (p.safe && !p.acid) this.leave(p);
       }
   }
   snapshot(p) {
@@ -1955,6 +1985,9 @@ export class World {
           dodge,
           hurt,
           partner,
+          mining: miningView(q),
+          chimera: acidWork(q)?.chimera || undefined,
+          hauling: q.acid ? true : undefined,
           duel,
         });
       }
@@ -2086,7 +2119,7 @@ export class World {
       });
     }
     const { haul, items, timers, hunt, target, safe, invite, scan, notice, noticeAt, slot } = p;
-    const freight = (p.acid || (safe && h.acid)) && { ...acidCart, label: 'Mine cart' };
+    const work = acidWork(p);
     return {
       fossilAt: p.fossilAt,
       drill: practiceView(p),
@@ -2117,7 +2150,9 @@ export class World {
       den: this.den.view(p, h),
       ...this.jarStock(p),
       meal: p.meal > this.t ? p.meal : undefined,
-      guide: h.waypoint || caseGuide(h) || freight || countyGuide(h, p) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
+      miningSeconds: work?.seconds,
+      findingAcid: !!work?.target,
+      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,
       observation: alone ? null : p.observation,
       lure: p.lure,
