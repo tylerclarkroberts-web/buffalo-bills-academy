@@ -170,6 +170,7 @@ export const VALLEY_SFX = {
 
 // Multi-sample CC0 1.0 studio & field recordings mastered by scripts/valley-cc0-sfx.mjs.
 export const VALLEY_CC0_SFX = {
+  acidFlight: { source: 'cc0' },
   // Biome ambient beds (2s equal-power crossfade ends; preserve onset = 0)
   ambJungle: { source: 'cc0', bed: true },
   ambMarsh: { source: 'cc0', bed: true },

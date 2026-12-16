@@ -184,7 +184,7 @@ async function reconnect() {
       x: i * 2 - 7,
       z: 74,
       safe: false,
-      acid: { value: acidCart.value },
+      acid: { origin: { x: 170, z: 13 }, value: acidCart.value },
       haul: [{ id: randomUUID(), species: 'darwinylus', level: 2, specimen: m.specimen }],
     });
     p.items.wood = i + 1;
@@ -193,11 +193,11 @@ async function reconnect() {
   const pack = world.dinosaurs.arrive(0, 'velociraptor', world.t - 5);
   Object.assign(pack, { x: 0, z: 88, yaw: 0 });
   pack.wings.forEach((wing, i) => Object.assign(wing, { x: i ? 2 : -2, z: 91, yaw: 0 }));
-  await until('shared raptors', () => clients.every((c) => c.state.haul.length && c.state.dinosaurs.length === 3));
-  const quarry = clients.filter((c) => c.state.dinosaurs.some((d) => d.targeting));
+  await until('shared raptors', () => clients.every((c) => c.state.haul.length && c.state.dinosaurs.filter(d=>d.pack===pack.id).length === 3));
+  const quarry = clients.filter((c) => c.state.dinosaurs.some((d) => d.pack===pack.id && d.targeting));
   assert.equal(quarry.length, 1, 'a single warning for a shared pack');
   for (const c of clients) {
-    assert.ok(c.state.dinosaurs.every((d) => d.pack === pack.id && !('target' in d)));
+    assert.ok(c.state.dinosaurs.every((d) => !('target' in d)));
     assert.ok(c.state.players.every((p) => !('haul' in p || 'items' in p || 'acid' in p)));
     c.socket.terminate();
   }

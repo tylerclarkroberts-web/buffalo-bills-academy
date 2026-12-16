@@ -276,8 +276,7 @@ def scales(part, sections, colors, start, end, count, seed):
                       (s, 0, slope), r, .71*r, dye)
 
 
-def tyrannosaurus(skull, jaw):
-    colors = ('482f30', '9f5337', 'e4ac6f', '211f2b')
+def tyrannosaurus(skull, jaw, colors=('482f30', '9f5337', 'e4ac6f', '211f2b')):
     back, flank, belly, band = colors
     upper = [(-400, 181, -190, 260), (-300, 422, -344, 495), (-95, 532, -392, 579),
              (105, 595, -342, 616), (280, 621, -298, 645), (406, 593, -221, 636),
@@ -444,8 +443,7 @@ def triceratops(skull, jaw):
                  (0, 259, 1670, 53, ivory), (0, 362, 1718, 6, ivory)], 14)
 
 
-def brachiosaurus(skull, jaw):
-    colors = ('154b5c', '488f8b', 'f3ce81', 'e8a347')
+def brachiosaurus(skull, jaw, colors=('154b5c', '488f8b', 'f3ce81', 'e8a347')):
     back, flank, light, band = colors
     upper = [(-361, 163, -213, 131), (-245, 328, -302, 306), (-39, 437, -342, 462),
              (117, 479, -298, 541), (297, 464, -212, 594), (471, 430, -144, 648),
@@ -574,8 +572,7 @@ def teeth(part, arc, up, hooked=False):
                        6 if hooked else 8)
 
 
-def velociraptor(skull, jaw):
-    colors = ('203947', '487886', 'e6b265', '2b2226')
+def velociraptor(skull, jaw, colors=('203947', '487886', 'e6b265', '2b2226')):
     back, flank, light, band = colors
     # A narrow, upturned bill with an abrupt step behind the eyes. The
     # pack shares the same shape and uses fewer sections than giants.
@@ -719,7 +716,45 @@ def spinosaurus(skull, jaw):
                      (x, y+11, z, 8, throat)], 7)
 
 
-for sculpt, bind in [(tyrannosaurus, (4, 3.04, 1)), (triceratops, (1.96, 2.53, 1)),
+def stegosaurus(skull, jaw):
+    brachiosaurus(skull, jaw, ('344544', '63815b', 'f5c877', 'a53b28'))
+    # A small horn-coloured beak projecting beyond the cheek teeth.
+    skull.sweep([(0, 61, 1190, 266, '443329'), (0, 8, 1304, 248, 'bc9058'),
+                 (0, -140, 1450, 69, 'efc886')], 12, .61)
+
+
+def ankylosaurus(skull, jaw):
+    brachiosaurus(skull, jaw, ('433044', '875846', 'dba863', '302934'))
+    for side in sides:
+        for h in (-149, 310):
+            skull.sweep([(side*335, h, 101, 152, '523738'), (side*505, h, -35, 145, 'bc8054'),
+                         (side*694, h+42, -249, 12, ivory)], 9)
+
+
+def pachycephalosaurus(skull, jaw):
+    brachiosaurus(skull, jaw, ('48324f', '965040', 'e1aa56', '292137'))
+
+
+def dilophosaurus(skull, jaw):
+    velociraptor(skull, jaw, ('183939', '45815c', 'ccec62', '153044'))
+    for side in sides:
+        skull.sweep([(side*201, 367, 508, 74, '7c2d18'), (side*231, 666, 601, 86, 'f37832'),
+                     (side*231, 527, 976, 68, 'f2a34b'), (side*177, 312, 1220, 15, 'c93421')], 10)
+
+
+def allosaurus(skull, jaw):
+    tyrannosaurus(skull, jaw, ('342e3c', '995638', 'f6c56a', '1c2032'))
+    for side in sides:
+        skull.sweep([(side*385, 432, 661, 150, '703429'), (side*430, 636, 507, 125, 'c44127'),
+                     (side*490, 831, 332, 17, 'f7ad61')], 11)
+
+
+for sculpt, bind in [(stegosaurus, (1.056, 2.53, 0.58)),
+                     (ankylosaurus, (1.372, 2.176, 0.78)),
+                     (pachycephalosaurus, (2.263, 2.094, 0.65)),
+                     (dilophosaurus, (2.38, 2.272, 0.61)),
+                     (allosaurus, (3.2, 2.493, 0.8)),
+                     (tyrannosaurus, (4, 3.04, 1)), (triceratops, (1.96, 2.53, 1)),
                      (parasaurolophus, (3.3, 2.56, .79)), (brachiosaurus, (10.32, 5.02, .88)),
                      (brontosaurus, (15.25, 8.25, 1.16)), (velociraptor, (1.46, 1.05, .36)),
                      (spinosaurus, (3.25, 3.68, 1))]:

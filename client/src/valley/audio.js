@@ -689,7 +689,10 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     if (!connect()) return;
     channel = 'effects';
     const t = ac.currentTime;
-    if (cause === 'rex') {
+    if (cause === 'dilophosaurus') {
+      play('lavaSizzle',t,.56,0,.83);
+      play('waterPlunge',t+.2,.33,0,1.36);
+    } else if (cause === 'rex' || cause==='allosaurus') {
       const crunched = play('dinoCrunch', t + 0.32, 0.46, 0, 0.96);
       const growled = play('throat', t + 0.29, 0.54, 0.19, 1.23);
       if (crunched && growled) {

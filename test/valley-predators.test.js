@@ -14,6 +14,7 @@ function encounter(species) {
     () => now,
     () => assert.fail('Banked away from camp')
   );
+  world.dinosaurs.seeps = () => {}; // Isolate the pack from unrelated seep guards.
   const a = world.dinosaurs.arrive(0, species, world.t - 5);
   const swimming = species === 'spinosaurus';
   if (swimming) Object.assign(a, a.route[1], { next: 2 });

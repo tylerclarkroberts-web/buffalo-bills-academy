@@ -164,8 +164,11 @@ test('every species has a directional step that softens with distance, scales wi
   t.mock.method(Math, 'random', () => 0.5);
   const expectedBanks = {
     velociraptor: 'dinoStepLight0',
+    dilophosaurus:'dinoStepLight0', pachycephalosaurus:'dinoStepLight0',
     parasaurolophus: 'dinoStepMed0',
+    ankylosaurus:'dinoStepMed0',stegosaurus:'dinoStepMed0',
     triceratops: 'dinoStepMed0',
+    allosaurus:'dinoStepMed0',
     tyrannosaurus: 'dinoStepMed0',
     spinosaurus: 'dinoStepMed0',
     brachiosaurus: 'dinoStepHeavy0',
@@ -291,4 +294,15 @@ test('recorded footsteps rotate three cuts, with the largest animals pitched dow
     ['dinoStepHeavy0', 'dinoStepHeavy1', 'dinoStepHeavy2', 'dinoStepHeavy0']
   );
   assert.ok(calls.every((c) => c.rate > 0 && c.rate < 1));
+});
+
+test('acid launch and pool sound once at the projectile location across repeated snapshots', () => {
+  const clips = [];
+  const { audio } = recorder((name, time, gain, pan) => { clips.push([name, Math.sign(pan)]); return true; });
+  const shot = { id: 'glob', pool: false, x: 5, z: 0 };
+  for (const time of [0, .1, .2, .3]) {
+    if (time >= .2) Object.assign(shot, { pool: true, x: -2 });
+    audio.ambient({ time, spit: [shot] }, miner, time, false);
+  }
+  assert.deepEqual(clips, [['acidFlight', 1], ['waterPlunge', -1], ['lavaSizzle', -1]]);
 });

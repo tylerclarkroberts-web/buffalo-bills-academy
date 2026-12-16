@@ -1,5 +1,5 @@
 import { behindRidge } from './fieldSounds.js';
-import { isPredator, sightLine } from '../../../server/valley/dinosaurField.js';
+import { nearbyHide, isPredator, sightLine } from '../../../server/valley/dinosaurField.js';
 import { dinosaurStride } from './motion.js';
 
 // Distance and the camera's right vector set the mix for each new sound.
@@ -16,16 +16,114 @@ function place(d, p) {
 
 // Reach is in metres. Species scale from nimble leaf/dirt scuffs to seismic thuds.
 const steps = {
-  velociraptor: { bank: 'dinoStepLight', reach: 15, weight: 0.16, rate: 1.08, baseCutoff: 950, topCutoff: 4200, send: 0.06 },
-  parasaurolophus: { bank: 'dinoStepMed', reach: 21, weight: 0.23, rate: 1.12, baseCutoff: 520, topCutoff: 2800, send: 0.1 },
+  dilophosaurus: {
+    bank: 'dinoStepLight',
+    reach: 17,
+    weight: 0.18,
+    rate: 1.15,
+    baseCutoff: 810,
+    topCutoff: 3600,
+    send: 0.07,
+  },
+  pachycephalosaurus: {
+    bank: 'dinoStepLight',
+    reach: 19,
+    weight: 0.21,
+    rate: 1.04,
+    baseCutoff: 680,
+    topCutoff: 3200,
+    send: 0.08,
+  },
+  ankylosaurus: {
+    bank: 'dinoStepMed',
+    reach: 22,
+    weight: 0.25,
+    rate: 0.91,
+    baseCutoff: 510,
+    topCutoff: 2640,
+    send: 0.11,
+  },
+  stegosaurus: {
+    bank: 'dinoStepMed',
+    reach: 23,
+    weight: 0.27,
+    rate: 0.95,
+    baseCutoff: 490,
+    topCutoff: 2510,
+    send: 0.11,
+  },
+  allosaurus: {
+    bank: 'dinoStepMed',
+    reach: 26,
+    weight: 0.34,
+    rate: 1.01,
+    baseCutoff: 440,
+    topCutoff: 2360,
+    send: 0.13,
+  },
+  velociraptor: {
+    bank: 'dinoStepLight',
+    reach: 15,
+    weight: 0.16,
+    rate: 1.08,
+    baseCutoff: 950,
+    topCutoff: 4200,
+    send: 0.06,
+  },
+  parasaurolophus: {
+    bank: 'dinoStepMed',
+    reach: 21,
+    weight: 0.23,
+    rate: 1.12,
+    baseCutoff: 520,
+    topCutoff: 2800,
+    send: 0.1,
+  },
   triceratops: { bank: 'dinoStepMed', reach: 24, weight: 0.29, rate: 1, baseCutoff: 460, topCutoff: 2500, send: 0.12 },
-  tyrannosaurus: { bank: 'dinoStepMed', reach: 28, weight: 0.37, rate: 0.9, baseCutoff: 410, topCutoff: 2300, send: 0.15 },
-  spinosaurus: { bank: 'dinoStepMed', reach: 30, weight: 0.41, rate: 0.85, baseCutoff: 390, topCutoff: 2200, send: 0.16 },
-  brachiosaurus: { bank: 'dinoStepHeavy', reach: 34, weight: 0.5, rate: 0.95, baseCutoff: 340, topCutoff: 1900, send: 0.2 },
-  brontosaurus: { bank: 'dinoStepHeavy', reach: 39, weight: 0.6, rate: 0.85, baseCutoff: 300, topCutoff: 1700, send: 0.24 },
+  tyrannosaurus: {
+    bank: 'dinoStepMed',
+    reach: 28,
+    weight: 0.37,
+    rate: 0.9,
+    baseCutoff: 410,
+    topCutoff: 2300,
+    send: 0.15,
+  },
+  spinosaurus: {
+    bank: 'dinoStepMed',
+    reach: 30,
+    weight: 0.41,
+    rate: 0.85,
+    baseCutoff: 390,
+    topCutoff: 2200,
+    send: 0.16,
+  },
+  brachiosaurus: {
+    bank: 'dinoStepHeavy',
+    reach: 34,
+    weight: 0.5,
+    rate: 0.95,
+    baseCutoff: 340,
+    topCutoff: 1900,
+    send: 0.2,
+  },
+  brontosaurus: {
+    bank: 'dinoStepHeavy',
+    reach: 39,
+    weight: 0.6,
+    rate: 0.85,
+    baseCutoff: 300,
+    topCutoff: 1700,
+    send: 0.24,
+  },
 };
 
 const calls = {
+  stegosaurus: ['frill', 0.79],
+  ankylosaurus: ['throat', 0.72],
+  allosaurus: ['roar', 1.21],
+  pachycephalosaurus: ['answer', 0.71],
+  dilophosaurus: ['raptorHiss', 1.39],
   tyrannosaurus: ['throat', 0.91],
   spinosaurus: ['sail', 0.8],
   velociraptor: ['answer', 0.94],
@@ -36,7 +134,9 @@ const calls = {
 };
 
 export function dinosaurSound(tone, noise, play = () => false) {
-  const feet = new Map();
+  const feet = new Map(),
+    drops = new Map();
+  let rustle = 0;
   let foot = 0,
     stroke = 0;
   let nextCall = 0,
@@ -96,6 +196,19 @@ export function dinosaurSound(tone, noise, play = () => false) {
       }
     };
     switch (d.species) {
+      case 'stegosaurus':
+      case 'ankylosaurus':
+      case 'allosaurus':
+      case 'pachycephalosaurus':
+      case 'dilophosaurus': {
+        const hz = { stegosaurus: 96, ankylosaurus: 73, allosaurus: 152, pachycephalosaurus: 251, dilophosaurus: 539 }[
+          d.species
+        ];
+        horn(0, hz, hz * 0.52, 0.73, 0.1);
+        noise(t, hz * 5, hz, 0.82, 0.2 * gain, pan);
+        if (hz > 200) horn(0.29, hz * 1.5, hz, 0.21, 0.065);
+        break;
+      }
       case 'brontosaurus':
         noise(t, 135, 57, 2.63, 0.35 * gain, pan, 0.65);
         horn(0, 45, 63, 2.74, 0.089);
@@ -164,13 +277,34 @@ export function dinosaurSound(tone, noise, play = () => false) {
   return {
     reset() {
       feet.clear();
+      drops.clear();
+      rustle = 0;
       foot = stroke = 0;
       nextCall = nextRoar = nextClaw = nextStroke = 0;
       predator = biting = snapped = undefined;
     },
     ambient(s, p, now, busy) {
       const animals = s.dinosaurs || [];
-      let claw;
+      const spit = s.spit || [];
+      for (const key of drops.keys()) if (!spit.some((d) => d.id === key)) drops.delete(key);
+      for (const drop of spit) {
+        if (drops.get(drop.id) === drop.pool) continue;
+        drops.set(drop.id, drop.pool);
+        const { pan, range } = place(drop, p);
+        const gain = 0.38 / (1 + (range / 23) ** 2);
+        if (drop.pool) {
+          play('waterPlunge', now, gain, pan, 1.8);
+          play('lavaSizzle', now, gain, pan, 1.22);
+        } else if (!play('acidFlight', now, gain, pan, 0.92)) noise(now, 3300, 330, 0.28, gain, pan, 0.02);
+      }
+      if (!busy && p.speed > 1 && now > rustle && nearbyHide(p)?.r) {
+        rustle = now + 0.34;
+        const volume = p.sneaking ? 0.034 : 0.097;
+        if (!play(foot % 2 ? 'foliageRustle0' : 'foliageRustle1', now, volume, 0, 1.13))
+          noise(now, 3800, 1200, 0.26, volume, 0, 0.07);
+      }
+      let claw,
+        contacts = 0;
       for (const id of feet.keys()) if (!animals.some((d) => d.id === id)) feet.delete(id);
       for (const d of animals) {
         const prior = feet.get(d.id);
@@ -191,7 +325,7 @@ export function dinosaurSound(tone, noise, play = () => false) {
         const nearby = range < reach && sightLine(d, p, s.sea);
         const near = nearby ? 1 - range / reach : 0;
         const presence = nearby ? near ** 1.4 * (d.fade ?? 1) : 0;
-        if (contact && nearby) {
+        if (contact && nearby && contacts++ < 3) {
           const gain = presence * (d.targeting && d.mode === 'chase' ? 0.61 : busy && !d.targeting ? 0.4 : 1);
           if (d.species !== 'velociraptor') footfall(d, now, pan, gain, near);
           else if (now >= nextClaw && (!claw || gain > claw.gain)) claw = { d, pan, gain, near };
@@ -200,6 +334,10 @@ export function dinosaurSound(tone, noise, play = () => false) {
         if (!calling || (s.safe && !nearby)) continue;
         const volume = s.safe ? presence : (behindRidge(p, d) ? 0.43 : 1) / (1 + (range / 81) ** 2);
         call(d, now, pan, volume);
+        if (d.species === 'parasaurolophus' && d.herd) {
+          const other = animals.find((m) => m.id !== d.id && m.herd === d.herd);
+          if (other) play('crest', now + 0.82, 0.21 * volume, place(other, p).pan, 0.86);
+        }
         if (range > 58) {
           const [name, rate] = calls[d.species];
           play(name, now + 0.29 + range / 680, 0.072 * volume, -pan * 0.48, rate * 0.97, 680);
@@ -218,17 +356,23 @@ export function dinosaurSound(tone, noise, play = () => false) {
       // The pack gives one alarm, but each pounce belongs to an individual.
       const pack = d?.species === 'velociraptor';
       const hunter = pack ? 'pack' : d?.id;
-      const attack = d?.mode === 'bite' ? d.id : undefined;
-      const snap = attack && d.wind >= 0.84;
+      const attack = d?.aim || d?.mode === 'bite' ? d.id : undefined;
+      const snap = attack && d.mode !== 'spit' && d.wind >= 0.84;
       if (d) {
         const { range, pan } = place(d, p);
         const gain = 1 / (1 + (range / 78) ** 2);
         if (hunter !== predator && now >= nextRoar && !attack) {
           nextRoar = now + 5;
-          alarm(d, p, animals, now, gain, pan);
+          if (!isPredator(d.species) || d.species === 'dilophosaurus' || d.species === 'allosaurus')
+            call(d, now, pan, gain);
+          else alarm(d, p, animals, now, gain, pan);
         }
         if (attack && attack !== biting) {
-          if (pack) {
+          if (d.mode === 'spit') {
+            play('raptorHiss', now, gain * 0.51, pan, 1.38);
+            noise(now, 440, 3800, 0.94, gain * 0.25, pan, 0.15);
+          } else if (d.mode === 'sweep') noise(now, 190, 1400, 0.85, 0.41 * gain, pan, 0.25);
+          else if (pack) {
             if (!play('shriek', now, gain * 0.48, pan, 1.46)) screech(now, pan, 1.22 * gain, 620);
           } else if (!play('throat', now, gain * 0.37, pan, 1.94)) {
             noise(now, 335, 1330, 0.52, 0.26 * gain, pan, 0.12);
@@ -236,6 +380,7 @@ export function dinosaurSound(tone, noise, play = () => false) {
           }
         }
         if (snap && attack !== snapped) {
+          if (d.mode === 'sweep') play('dinoStepHeavy1', now, gain * 0.42, pan, 0.84);
           if (!play('step2', now, 0.25 * gain, pan, 1.74)) {
             noise(now, 2100, 380, 0.18, 0.39 * gain, pan);
             noise(now + 0.023, 295, 72, 0.43, 0.38 * gain, pan);

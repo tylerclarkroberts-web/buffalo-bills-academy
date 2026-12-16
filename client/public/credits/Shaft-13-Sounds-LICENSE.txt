@@ -28,6 +28,10 @@ Remaining creature and time-rift Foley clips under public/valley/sfx/
 bugTrill, titanSlam, timeRift) are generated offline with ElevenLabs via
 scripts/valley-sfx.mjs and are separate from the CC0 list.
 
+acidFlight.mp3 is a mono conversion of Wyzowl's whoosh-fast-hard.wav
+from https://github.com/wyzowl/sfx-kit/tree/main/sounds/whooshes (CC0 1.0).
+It is layered with the existing water impact and sizzle clips.
+
 All biome beds, footsteps, weather, rail/camp foley, water, and physical
 creature/action clips under public/valley/sfx/ (plus the canopy, swamp, and
 rain beds in shaft-field.mp3) are mastered offline from the Creative Commons

@@ -18,7 +18,7 @@ test('each visitor has a single bounded skinned mesh, a forward head and a conti
     const { skeleton, geometry } = mesh;
     const head = skeleton.getBoneByName('Skull');
     const feet = skeleton.bones.filter((b) => b.name.endsWith('foot'));
-    assert.equal(feet.length, isPredator(species) ? 2 : 4);
+    assert.equal(feet.length, isPredator(species) || species === "pachycephalosaurus" ? 2 : 4);
     assert.ok(mesh.isSkinnedMesh && !Array.isArray(mesh.material));
     const { position, color, normal, skinIndex } = geometry.attributes;
     assert.ok(position.count > 1000 && position.count < 25000);

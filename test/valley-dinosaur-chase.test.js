@@ -165,7 +165,7 @@ test('no resumed bite after a server restart, no identity or forced catches in a
   const restore = new World(structuredClone(world.doc), world.now, () => {});
   const live = restore.connect(p.id, p.name);
   restore.step();
-  assert.deepEqual(restore.snapshot(live).dinosaurs, []);
+  assert.ok(restore.snapshot(live).dinosaurs.every(d=>!d.targeting && !d.aim));
   assert.deepEqual(restore.profile(live).dinosaurLog, [predator]);
   assert.deepEqual(h.book, []);
   assert.equal(restore.doc.rescues[p.id], undefined);

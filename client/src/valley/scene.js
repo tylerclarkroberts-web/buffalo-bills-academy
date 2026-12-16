@@ -21,6 +21,7 @@ import { sentryCurl } from './inspector.js';
 import { inspector, burrow } from '../../../server/valley/mystery.js';
 import { makeArrival } from './arrival.js';
 import { drawRescue, feedingPose } from './rescue.js';
+import { hitsBody } from '../../../server/valley/dinosaurBodies.js';
 import { makeVisitors } from './dinosaurs.js';
 import { makeDeepTime } from './deepTime.js';
 import { denBlocked, den, inDen, keepsakes } from '../../../server/valley/den.js';
@@ -251,7 +252,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
   renderer.toneMappingExposure = 1.28;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.08, 760);
-  let sea = 0;
+  let sea = 0, bodies;
   const floor = (x, z) => surface(x, z, sea);
   const atlas = foliageAtlas();
   const land = makeLandscape(scene, atlas),
@@ -465,7 +466,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
         const lead = Math.min(0.52, p.speed * 0.05);
         const x = p.x + sin(heading) * lead,
           z = p.z - cos(heading) * lead;
-        if (!blocked(x, z, true, sea)) {
+        if (!blocked(x, z, true, sea) && !hitsBody(bodies,x,z)) {
           a.x = x;
           a.z = z;
         }
@@ -587,6 +588,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
   }
 
   function draw(s, view, dt) {
+    bodies = s.dinosaurs;
     const me = s?.players?.find((p) => p.id === s.me);
     if (!me) return;
     observer = me;
@@ -606,7 +608,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
       descent = null;
     }
     const death = view.death;
-    const meal = death && ['rex', 'spino', 'raptor'].includes(death.cause) ? feedingPose(death) : null;
+    const meal = death && ['rex', 'spino', 'raptor', 'allosaurus'].includes(death.cause) ? feedingPose(death) : null;
     const target = !film && (view.target || s.target || s.hunt);
     frame++;
     time += dt;

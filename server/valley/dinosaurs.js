@@ -1,3 +1,5 @@
+import { bodyGap, contacts, hitsBody } from './dinosaurBodies.js';
+import { grassAt, fieldGrass } from './dinosaurField.js';
 import { blocked, clearLine, distance, inCamp, region, remoteness, surface, waterDepth } from './land.js';
 import { lavaDistance } from './lava.js';
 import { cutting } from './acid.js';
@@ -7,7 +9,24 @@ import { dinosaurTrails, riverTrails } from './dinosaurTrails.js';
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
 const facing = (a, b) => Math.cos(a.yaw - face(a, b));
 const { min, max, cos, sin, abs } = Math;
-const herbivores = ['triceratops', 'brachiosaurus', 'parasaurolophus', 'brontosaurus'];
+const herbivores = Object.keys(dinosaurs).filter((id) => !isPredator(id));
+const dilo = 'dilophosaurus',
+  allo = 'allosaurus';
+export function guardChance(d) {
+  const curve = [
+    [165, 0.45],
+    [300, 0.45],
+    [500, 0.7],
+    [700, 0.85],
+    [810, 0.9],
+  ];
+  for (let i = 1; i < curve.length; i++) {
+    const [x, y] = curve[i],
+      [a, b] = curve[i - 1];
+    if (d <= x) return b + (y - b) * max(0, (d - a) / (x - a));
+  }
+  return 0.9;
+}
 const raptor = 'velociraptor',
   spino = 'spinosaurus';
 const responses = {
@@ -28,25 +47,26 @@ function reaction(p, gap) {
 }
 
 const tactics = {
+  allosaurus: { alert: 2.15, speed: 13, reach: 5, stop: 3.8, wind: 1, radius: 2.85, rest: 1.3 },
+  dilophosaurus: { alert: 2, speed: 10, reach: 24, stop: 14, wind: 1, radius: 1.4, rest: 4 },
   tyrannosaurus: { alert: 2.8, speed: 11.9, reach: 5.7, stop: 4.7, wind: 1.15, radius: 3.4, rest: 1.8 },
   velociraptor: { alert: 2.3, speed: 13.4, reach: 6.1, stop: 3.7, wind: 0.92, radius: 2.6, rest: 0.96 },
   spinosaurus: { alert: 2.65, speed: 9.6, reach: 6.7, stop: 5.25, wind: 1.25, radius: 3.1, rest: 1.65 },
 };
 export function rollDinosaur(roll, river, chance) {
-  if (roll < chance / 3) return predator;
-  if (roll < (2 * chance) / 3) return raptor;
-  if (roll < chance) return river ? spino : raptor;
-  return herbivores[min(3, Math.floor(((roll - chance) * 4) / (1 - chance)))];
+  const hunters = river ? [predator, allo, dilo, raptor, spino] : [predator, allo, dilo, raptor];
+  if (roll < chance) return hunters[Math.floor((roll / chance) * hunters.length)];
+  return herbivores[min(herbivores.length - 1, Math.floor(((roll - chance) / (1 - chance)) * herbivores.length))];
 }
 const outdoors = (p) => p.hp > 0 && !p.safe && !p.duel && !inCamp(p);
 const free = (p) => outdoors(p) && !p.hunt && !p.target;
 const noise = (p) => p.running || p.dodge > 0 || cutting(p);
 const hidden = (p) => p.sneaking && !!nearbyHide(p);
-const group = (a) => (a.wings ? [a, ...a.wings] : [a]);
+const group = (a) => [a, ...(a.wings || a.herd || [])];
 const towards = (point, yaw, length) => ({ x: point.x + sin(yaw) * length, z: point.z - cos(yaw) * length });
 
 export function sees(a, p, sea) {
-  if (hidden(p) || (p.swimming && a.species !== spino) || p.dive > 0.85) return false;
+  if ((hidden(p) && bodyGap(a, p.x, p.z) > 1.1) || (p.swimming && a.species !== spino) || p.dive > 0.85) return false;
   return sightLine(a, p, sea);
 }
 
@@ -72,7 +92,12 @@ function move(a, b, pace, dt, sea, stop = 0) {
   const swim = a.species === spino;
   const width = a.species === raptor ? 0.34 : 0.8;
   const y = surface(a.x, a.z, sea);
-  for (const shift of [0, 0.42, -0.42, 0.84, -0.84]) {
+  // Keep a consistent passing side while rounding a trunk or boulder.
+  const side = a.passSide || 1;
+  const detour = a.mode === 'search' || a.mode === 'chase' || a.mode === 'investigate' || a.mode === 'leave';
+  for (const shift of detour
+    ? [0, side * 0.46, side * 0.91, side * 1.39, side * 1.68, -side * 0.46, -side * 0.91, -side * 1.39]
+    : [0, 0.42, -0.42, 0.84, -0.84]) {
     const dir = (walking ? a.yaw : bearing) + shift,
       dx = sin(dir),
       dz = -cos(dir);
@@ -87,6 +112,7 @@ function move(a, b, pace, dt, sea, stop = 0) {
       continue;
     if (blocked(x + dz * width, z - dx * width, swim, sea) || blocked(x - dz * width, z + dx * width, swim, sea))
       continue;
+    if (detour && shift) a.passSide = Math.sign(shift);
     a.x = x;
     a.z = z;
     a.speed = step / dt;
@@ -99,6 +125,14 @@ function depart(a, t) {
   a.watching = null;
   a.aim = null;
   a.wind = 0;
+  if (a.guard) {
+    a.mode = 'walk';
+    a.rest = t + 5;
+    a.shadowStart = null;
+    a.interest = null;
+    a.next = 1;
+    return;
+  }
   a.mode = 'leave';
   a.until = t + 7;
   a.exit = towards(a, a.yaw, 45);
@@ -110,13 +144,17 @@ function patrol(a, t, dt, sea) {
   const dest = a.route[a.next];
   move(a, dest, dinosaurs[a.species].pace * (a.wounded ? 0.82 : 1), dt, sea);
   if (distance(a, dest) < 0.22) {
-    if (++a.next >= a.route.length) depart(a, t);
-    else if (!isPredator(a.species)) {
+    if (++a.next >= a.route.length) {
+      if (a.guard) {
+        a.route = [...a.route].reverse();
+        a.next = 1;
+      } else depart(a, t);
+    } else if (!isPredator(a.species)) {
       a.mode = 'graze';
       a.until = t + 4 + (a.next % 3) * 2;
     }
   }
-  if (t > a.start + 185) depart(a, t);
+  if (!a.guard && t > a.start + 185) depart(a, t);
 }
 
 // Sight can start a chase. Hearing can only take a visitor to the spot
@@ -127,11 +165,11 @@ function notice(a, animals, players, sea, night, busy) {
     nearest = Infinity,
     heard = night ? 94 : 79;
   for (const p of players) {
-    if (!outdoors(p) || p.dive > 0.85 || hidden(p)) continue;
+    if (!outdoors(p) || p.dive > 0.85 || (hidden(p) && animals.every((h) => bodyGap(h, p.x, p.z) > 1.1))) continue;
     const loud = noise(p);
-    const range = loud ? (p.haul?.length || p.acid ? 68 : 52) : p.sneaking ? 12 : night ? 47 : 36;
+    const range = loud ? (p.haul?.length || p.acid ? 68 : 52) : night ? 52 : 42;
     const gap = distance(a, p);
-    if (gap < heard && (loud || p.partner?.swing)) {
+    if (gap < heard && (loud || p.partner?.swing || p.attack > 0 || p.partner?.attack > 0)) {
       sound = p;
       heard = gap;
     }
@@ -174,7 +212,7 @@ function stalk(a, prey, t, dt, sea, night) {
   a.last = { x: p.x, z: p.z };
   if (a.watching !== p) {
     a.watching = p;
-    a.commit = t + (a.wings ? (night ? 108 : 38) : crossing ? 14 : night ? 6 : 10);
+    a.commit = t + (a.wings ? (night ? 12 : 10) : crossing ? 14 : night ? 6 : 10);
   }
   if (d <= 7 || distance(a, p) <= 18 || lit || noise(p) || a.intercept || t >= a.commit) {
     a.target = p;
@@ -284,7 +322,9 @@ function flank(a, t, dt, sea) {
     const yaw = hunting ? face(a, a.last) : a.yaw;
     let point;
     const shadowing = a.mode === 'stalk' || (a.mode === 'alert' && a.shadowStart != null);
-    if (shadowing) {
+    if (a.mode === 'search') {
+      point = towards(a.last, side * (1.6 + (t - a.lost) * 0.55), 4 + 2 * i);
+    } else if (shadowing) {
       // One stays in view. The other two arc out, then one cuts across
       // the shortest way home. No member knows the player's next input.
       const arc = min(1, (t - a.shadowStart) / 7);
@@ -314,10 +354,36 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
   const tactic = tactics[a.species];
   const d = distance(a, p);
   const lose = () => {
-    note(p, (a.wings ? 'The pack' : a.species === predator ? 'T. rex' : 'Spinosaurus') + ' lost your trail.');
+    note(
+      p,
+      (a.wings ? 'The pack' : a.species === predator ? 'T. rex' : dinosaurs[a.species].name) + ' lost your trail.'
+    );
     depart(a, t);
   };
   if (t > a.deadline || d > 76) return lose();
+  if (a.mode === 'spit') {
+    turnTo(animals[a.striker], face(animals[a.striker], a.aim), dt);
+    a.wind = min(1, t - a.from);
+    if (a.wind < 1) return;
+    const h = animals[a.striker];
+    const mouth = towards(h, face(h, a.aim), 2.7);
+    const origin = clearLine(h, mouth, sea, true) && !blocked(mouth.x, mouth.z, true, sea) ? mouth : h;
+    a.shot = {
+      id: a.id + '-' + t,
+      x: origin.x,
+      z: origin.z,
+      dest: a.aim,
+      start: t,
+      duration: max(0.24, distance(origin, a.aim) / 20),
+      target: p,
+    };
+    a.aim = null;
+    a.wind = 0;
+    a.mode = 'chase';
+    a.rest = t + 4;
+    a.nextStrike = (a.striker + 1) % animals.length;
+    return;
+  }
   if (a.mode === 'bite') {
     const striker = animals[a.striker];
     a.wind = min(1, (t - a.from) / tactic.wind);
@@ -338,14 +404,14 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
       distance(a.aim, p) <= a.aim.r &&
       sees(striker, p, sea)
     ) {
-      if (!a.wings || p.hp <= 40) {
+      if ((!a.wings && a.species !== allo) || p.hp <= (a.wings ? 40 : 65)) {
         depart(a, t);
         rescue(p, striker.id, a.species);
         return;
       }
-      p.hp -= 40;
+      p.hp -= a.wings ? 40 : 65;
       p.hurt = 0.4;
-      note(p, 'Raptor · −40 HP. Cut sideways!');
+      note(p, a.species === allo ? 'Allosaurus · −65 HP!' : 'Raptor · −40 HP. Cut sideways!');
     }
     a.mode = 'chase';
     a.wind = 0;
@@ -359,12 +425,14 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
       a.lost = t;
       a.quiet = null;
     }
-    if (p.sneaking && p.speed < 0.3) a.quiet ??= t;
+    if (hidden(p) && p.speed < 0.3) a.quiet ??= t;
     else a.quiet = null;
-    a.until = min(a.lost + 6, (a.quiet ?? Infinity) + 3);
+    a.until = a.lost + (a.wings ? 12 : a.species === dilo ? 8 : 10);
+    if (a.quiet != null && !nearbyHide(p)?.r) a.until = min(a.until, a.quiet + 3);
     if (t >= a.until) return lose();
     if (t >= a.ready) {
-      if (distance(a, a.last) > 3.6) move(a, a.last, 4.6, dt, sea, 3.6);
+      if (a.quiet != null && !nearbyHide(p)?.r) turnTo(a, face(a, a.last), dt);
+      else if (distance(a, a.last) > 1.1) move(a, a.last, 5.2, dt, sea, 1);
       else turnTo(a, face(a, a.last) + 0.6 * sin((t - a.lost) * 2.4), dt);
     }
     return;
@@ -376,20 +444,35 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     return;
   }
   a.mode = 'chase';
+  if (a.species === dilo && (d < 6 || t < a.rest)) {
+    const away = face(p, a);
+    move(a, towards(p, away + (d < 6 ? 0 : 0.64), 15), 9, dt, sea);
+    return;
+  }
   if (t < a.rest) return;
   for (let i = 0; i < animals.length; i++) {
     const index = (a.nextStrike + i) % animals.length;
     const hunter = animals[index];
     const gap = distance(hunter, p);
     if (gap > tactic.reach || (!a.wings && gap > 1 && facing(hunter, p) < 0.78) || !sees(hunter, p, sea)) continue;
-    a.mode = 'bite';
+    if (a.species === dilo && gap < 6) continue;
+    a.mode = a.species === dilo ? 'spit' : 'bite';
     a.striker = index;
     a.from = t;
     // Lead a straight runner or surface swimmer exactly once. The circle
     // never follows a change of direction, even during the actual leap.
     let point = p;
-    if ((a.wings || (a.swimming && p.swimming)) && p.speed > 0.3 && !p.dodge && Number.isFinite(p.heading)) {
-      const lead = towards(p, p.heading, min(p.speed, a.wings ? 10.5 : 3.6) * tactic.wind);
+    if (
+      (a.wings || a.species === allo || a.species === dilo || (a.swimming && p.swimming)) &&
+      p.speed > 0.3 &&
+      !p.dodge &&
+      Number.isFinite(p.heading)
+    ) {
+      const lead = towards(
+        p,
+        p.heading,
+        min(p.speed, a.swimming ? 3.6 : 10.5) * (a.species === dilo ? 1 + gap / 20 : tactic.wind)
+      );
       if (!blocked(lead.x, lead.z, a.swimming, sea) && clearLine(hunter, lead, sea, a.swimming)) point = lead;
     }
     a.aim = { x: point.x, z: point.z, r: tactic.radius };
@@ -397,7 +480,141 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
   }
   // Running on dry ground can outrun a sailback. Swimming across its
   // fishing ground cannot. A deep dive breaks sight while air lasts.
-  move(a, p, a.swimming ? 8.7 : tactic.speed, dt, sea, d < tactic.reach ? 0 : tactic.stop);
+  let dest = p;
+  if ((a.species === allo || a.species === spino) && d > 8 && p.speed > 1 && Number.isFinite(p.heading)) {
+    const lead = towards(p, p.heading, min(d * 0.48, p.speed * 1.1));
+    if (clearLine(a, lead, sea, a.species === spino)) dest = lead;
+  }
+  move(a, dest, a.swimming ? 8.7 : tactic.speed, dt, sea, d < tactic.reach ? 0 : tactic.stop);
+}
+
+const spacing = (s) =>
+  ({ brontosaurus: 18, brachiosaurus: 12, allosaurus: 8, pachycephalosaurus: 5, dilophosaurus: 5 })[s] || 7;
+function followHerd(a, t, dt, sea) {
+  if (!a.herd) return;
+  const gap = spacing(a.species);
+  for (const [i, m] of a.herd.entries()) {
+    if ((a.aim || (a.target && !isPredator(a.species))) && a.striker === i + 1) continue;
+    const side = i % 2 ? -1 : 1;
+    const angle =
+      a.target && isPredator(a.species) && a.last
+        ? face(a.last, a) + side * 0.92
+        : a.yaw + side * (2.04 + 0.17 * sin(t * 0.38 + i));
+    const anchor = (a.target && isPredator(a.species) && a.last) || a;
+    const dest = towards(anchor, angle, anchor === a ? gap * (1 + Math.floor(i / 2)) : a.species === dilo ? 14 : 6);
+    const old = { x: m.x, z: m.z };
+    const drift = distance(m, dest);
+    m.mode = a.mode === 'flee' ? 'flee' : drift < 1 && !a.target && !isPredator(a.species) ? 'graze' : 'walk';
+    if (drift > 1)
+      move(
+        m,
+        blocked(dest.x, dest.z, false, sea) ? a : dest,
+        a.target || a.mode === 'flee' ? 10 : Math.min(7, dinosaurs[a.species].pace + drift * 0.25),
+        dt,
+        sea,
+        0.65
+      );
+    if (isPredator(a.species) && a.target && drift < 1) turnTo(m, face(m, a.last), dt);
+    for (const other of group(a)) {
+      if (m === other || distance(m, other) > gap * 0.8) continue;
+      if (distance(m, other) < distance(old, other)) Object.assign(m, old, { speed: 0 });
+      const push = towards(m, face(other, m), dt * 4);
+      if (!blocked(push.x, push.z, false, sea) && !inCamp(push)) Object.assign(m, push);
+    }
+  }
+}
+
+function defend(a, animals, players, t, dt, sea, rescue, busy) {
+  if (t < a.fleeUntil) {
+    a.mode = 'flee';
+    move(a, a.flee, 8, dt, sea);
+    return true;
+  }
+  const tail = ['stegosaurus', 'ankylosaurus', 'brontosaurus'].includes(a.species);
+  if (!a.target && !(t < a.rest)) {
+    // A flock bolts together instead of attacking the source of a loud noise.
+    if (a.species === 'parasaurolophus') {
+      const scare = players.find((p) => free(p) && noise(p) && animals.some((m) => distance(m, p) < 19));
+      if (scare) {
+        a.flee = towards(a, face(scare, a), 29);
+        a.fleeUntil = t + 4;
+        a.rest = t + 10;
+        return true;
+      }
+    }
+    // A pick ringing against a seep makes its grazing guards come look.
+    // Stop outside contact range. Quiet miners can leave before the herd arrives.
+    if (a.guard && !a.inspect && !(t < a.listenAgain)) {
+      const miner = players.find((p) => free(p) && cutting(p) && distance(a, p) < 46 && clearLine(a, p, sea));
+      if (miner) {
+        a.inspect = { x: miner.x, z: miner.z, until: t + 12 };
+        a.listenAgain = t + 25;
+      }
+    }
+    for (const [i, m] of animals.entries()) {
+      const p = players.find((p) => free(p) && !busy(p) && bodyGap(m, p.x, p.z) < 2.6 && sees(m, p, sea));
+      if (!p) continue;
+      a.target = p;
+      a.striker = i;
+      a.inspect = null;
+      a.mode = 'alert';
+      a.ready = t + 1.7;
+      break;
+    }
+  }
+  const p = a.target;
+  if (!p && a.inspect) {
+    if (t < a.inspect.until && distance(a, a.inspect) > 3.8) {
+      a.mode = 'investigate';
+      move(a, a.inspect, 3.6, dt, sea, 3.75);
+      return true;
+    }
+    a.inspect = null;
+  }
+  if (!p) return false;
+  const m = animals[a.striker];
+  function reset() {
+    a.mode = 'walk';
+    a.rest = t + 6;
+    a.target = null;
+    a.aim = null;
+    a.wind = 0;
+  }
+  if (!players.includes(p) || !free(p) || bodyGap(m, p.x, p.z) > 4 || !sees(m, p, sea)) {
+    reset();
+    return false;
+  }
+  if (t < a.ready) {
+    turnTo(m, face(m, p) + (tail ? Math.PI : 0), dt);
+    return true;
+  }
+  if (a.species === 'parasaurolophus') {
+    const flee = towards(a, face(p, a), 24);
+    reset();
+    a.flee = flee;
+    a.fleeUntil = t + 4;
+    return true;
+  }
+  if (!a.aim) {
+    a.mode = tail ? 'sweep' : 'charge';
+    a.aim = { x: p.x, z: p.z, r: tail ? 3 : 2.2 };
+    a.from = t;
+  }
+  a.wind = min(1, (t - a.from) / 1.05);
+  if (!tail && a.wind > 0.48) move(m, a.aim, 9, dt, sea, 1.6);
+  if (a.wind >= 1) {
+    const hit = !p.dodge && distance(p, a.aim) <= a.aim.r && bodyGap(m, p.x, p.z) < 3;
+    reset();
+    if (hit) {
+      const damage = tail ? 45 : 30;
+      if (p.hp <= damage) rescue(p, m.id, 'herd');
+      else {
+        p.hp -= damage;
+        p.hurt = 0.4;
+      }
+    }
+  }
+  return true;
 }
 
 function createVisit(id, species, t, route) {
@@ -427,6 +644,26 @@ function createVisit(id, species, t, route) {
       yaw,
       speed: 0,
     }));
+  }
+  const sizes = dinosaurs[species].herd;
+  if (sizes) {
+    const count = sizes[0] + Math.floor(Math.random() * (sizes[1] - sizes[0] + 1));
+    a.herd = [];
+    for (let i = 1; i < count; i++) {
+      const gap = spacing(species);
+      for (let j = 0; j < 32; j++) {
+        const pt = towards(a, yaw + 2.4 * (i + j), gap * (1 + Math.floor(j / 8) * 0.55));
+        if (
+          inCamp(pt) ||
+          blocked(pt.x, pt.z, false, 1.04) ||
+          lavaDistance(pt.x, pt.z) < 3 ||
+          group(a).some((m) => distance(m, pt) < gap * 0.94)
+        )
+          continue;
+        a.herd.push({ ...pt, id: id + '-' + i, species, yaw, speed: 0 });
+        break;
+      }
+    }
   }
   return a;
 }
@@ -470,6 +707,130 @@ export class DinosaurVisits {
   serial = 0;
   nextCheck = 0;
 
+  sites = new Map();
+  previousGrass = new Map();
+  shots = [];
+
+  seeps(nodes, players, t, sea, borrow) {
+    const grass = [];
+    for (const n of nodes) {
+      if (n.kind !== 'acid') continue;
+      const key = 'seep-' + n.area;
+      let site = this.sites.get(key);
+      if (site && (site.x !== n.x || site.z !== n.z || site.until !== n.until)) {
+        this.previousGrass.set(key, site.grass);
+        const old = this.visits.get(key);
+        if (old) {
+          old.guard = false;
+          if (!old.target) depart(old, t);
+        }
+        this.sites.delete(key);
+        site = null;
+      }
+      const previous = this.previousGrass.get(key);
+      if (previous && players.some((p) => previous.some((g) => distance(p, g) < 112))) grass.push(...previous);
+      else this.previousGrass.delete(key);
+      if (n.until > t) continue;
+      if (!site) {
+        // A site has one roll across reconnects and server restarts.
+        let seed = 2166136261;
+        for (const c of [n.x, n.z, n.until].join('/')) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
+        const roll = (seed >>> 0) / 4294967296 / guardChance(Math.hypot(n.x, n.z));
+        site = { x: n.x, z: n.z, until: n.until, roll, grass: grassAt(n) };
+        this.sites.set(key, site);
+      }
+      grass.push(...site.grass);
+      if (site.done || site.roll >= 1 || this.visits.has(key) || blocked(n.x, n.z, false, sea)) continue;
+      if (!players.some((p) => distance(p, n) < 295) || t < site.retry) continue;
+      site.retry = t + 2;
+      const route = [];
+      for (let i = 0; i < 90 && route.length < 3; i++) {
+        const pt = towards(n, i * 2.4 + n.z, 15 + (i % 25));
+        if (
+          blocked(pt.x, pt.z, false, 1.04) ||
+          lavaDistance(pt.x, pt.z) < 4 ||
+          !clearLine(n, pt, sea) ||
+          route.some((q) => distance(q, pt) < 8) ||
+          (route.length && !clearLine(route.at(-1), pt, sea))
+        )
+          continue;
+        route.push(pt);
+      }
+      if (route.length < 2 || players.some((p) => distance(p, route[0]) < 58)) continue;
+      if (site.roll >= 0.75 && borrow(n, towards(n, face(n, route[0]), 7))) {
+        site.done = true;
+        continue;
+      }
+      const choices = [
+        dilo,
+        raptor,
+        allo,
+        dilo,
+        Math.hypot(n.x, n.z) > 450 ? predator : allo,
+        'triceratops',
+        'stegosaurus',
+        'ankylosaurus',
+        'pachycephalosaurus',
+        'stegosaurus',
+      ];
+      const a = createVisit('dino-' + ++this.serial, choices[Math.floor(site.roll * 10)], t, route);
+      a.guard = true;
+      this.visits.set(key, a);
+      site.done = true;
+    }
+    for (const p of players)
+      fieldGrass.set(
+        p,
+        grass.filter((g) => distance(g, p) < 112)
+      );
+  }
+
+  effects(p, t) {
+    return this.shots
+      .filter((s) => distance(p, s) < 100)
+      .map(({ id, x, z, until, start, duration }) => ({
+        id,
+        x,
+        z,
+        pool: !!until,
+        flight: min(1, (t - start) / duration),
+      }));
+  }
+
+  acid(players, t, dt, sea, rescue) {
+    this.shots = this.shots.filter((s) => !(t > s.until));
+    for (const s of this.shots) {
+      const p = s.target;
+      const vulnerable = players.includes(p) && free(p) && !p.dodge && !p.dive;
+      let damage = 0;
+      if (!s.until) {
+        const step = min(distance(s, s.dest), 20 * dt);
+        const next = towards(s, face(s, s.dest), step);
+        const wall = blocked(next.x, next.z, true, sea) || !clearLine(s, next, sea, true);
+        if (!wall) Object.assign(s, next);
+        const hit = !wall && vulnerable && distance(p, s) < 1.35;
+        if (wall || hit || distance(s, s.dest) < 0.05) {
+          s.until = t + 4;
+          s.next = t + 0.99;
+          if (hit) {
+            damage = 25;
+            p.acidSlow = t + 1.6;
+          }
+        }
+      } else if (t >= s.next) {
+        s.next += 1;
+        if (vulnerable && distance(s, p) < 2.2 && clearLine(s, p, sea, true)) damage = 5;
+      }
+      if (damage) {
+        if (p.hp <= damage) rescue(p, s.id, dilo);
+        else {
+          p.hp -= damage;
+          p.hurt = 0.35;
+        }
+      }
+    }
+  }
+
   arrive(area, species, t, reverse = false) {
     const path = (species === spino && riverTrails[area]) || dinosaurTrails[area].points;
     const a = createVisit('dino-' + ++this.serial, species, t, reverse ? [...path].reverse() : path);
@@ -486,7 +847,9 @@ export class DinosaurVisits {
       if (this.visits.has(area)) continue;
       // Visitors are shared. Use the least remote miner in range so another
       // party farther up the trail can't raise the danger for a beginner.
-      let onTrail = false, byWater = false, risk = 1;
+      let onTrail = false,
+        byWater = false,
+        risk = 1;
       for (const p of players) {
         if (!outdoors(p) || region(p.x, p.z) !== area) continue;
         const land = distance(p, crossings[area]) < 220;
@@ -602,7 +965,8 @@ export class DinosaurVisits {
     this.schedule(players, t);
     for (const p of players) this.trail(p, players, t, dt, sea, night);
     for (const [area, a] of this.visits) {
-      if (t - a.start > 240 || (a.mode === 'leave' && t >= a.until)) {
+      if (!a.guard && !a.target && t - a.start > 240 && a.mode !== 'leave') depart(a, t);
+      if (a.mode === 'leave' && t >= a.until && !players.some((p) => group(a).some((m) => distance(m, p) <= 190))) {
         this.visits.delete(area);
         continue;
       }
@@ -612,12 +976,19 @@ export class DinosaurVisits {
         animal.speed = 0;
       }
       if (a.mode === 'leave') {
+        if (distance(a, a.exit) < 2 || (!a.previousSpeed && t >= a.until)) {
+          a.exit = towards(a, a.yaw + (a.previousSpeed ? 0 : 1.4), 45);
+          a.until = t + 2;
+        }
         move(a, a.exit, a.repelled ? 7.5 : 2.6, dt, sea);
-      } else if (!isPredator(a.species) || t <= a.start + 4) {
+      } else if (!isPredator(a.species) && t > a.start + 4) {
+        if (!defend(a, animals, players, t, dt, sea, rescue, (p) => this.hunting(p))) patrol(a, t, dt, sea);
+      } else if (t <= a.start + 4) {
         patrol(a, t, dt, sea);
       } else {
         if (!a.target) {
-          if (t > a.start + 185) depart(a, t);
+          if (!a.guard && t > a.start + 185) depart(a, t);
+          else if (a.guard && t < a.rest) patrol(a, t, dt, sea);
           else {
             const { prey, sound } = notice(a, animals, players, sea, night, (p) => this.hunting(p));
             if (prey && !(a.mode === 'feed' && t < a.until && prey.d > 18)) stalk(a, prey, t, dt, sea, night);
@@ -630,7 +1001,12 @@ export class DinosaurVisits {
         if (a.target) pursue(a, animals, t, dt, sea, players, rescue, note);
       }
       if (a.species === spino) swim(a, t, dt, sea);
+      if (a.shot) {
+        this.shots.push(a.shot);
+        a.shot = null;
+      }
       flank(a, t, dt, sea);
+      followHerd(a, t, dt, sea);
       for (const p of players) {
         if (
           !p.hp ||
@@ -655,6 +1031,27 @@ export class DinosaurVisits {
         }
       }
     }
+    this.acid(players, t, dt, sea, rescue);
+    const bodies = Array.from(this.visits.values()).flatMap(group);
+    for (const p of players) {
+      const near = bodies.filter((m) => distance(m, p) < 17);
+      contacts.set(p, near);
+      if (!hitsBody(near, p.x, p.z)) continue;
+      // Prefer the shortest clear slide as a moving animal crosses the miner.
+      outer: for (let r = 0.12; r < 5; r += 0.14)
+        for (let j = 0; j < 24; j++) {
+          const q = towards(p, (j * Math.PI) / 12, r);
+          if (
+            !hitsBody(near, q.x, q.z) &&
+            !blocked(q.x, q.z, true, sea) &&
+            clearLine(p, q, sea, true) &&
+            lavaDistance(q.x, q.z) > 0
+          ) {
+            Object.assign(p, q);
+            break outer;
+          }
+        }
+    }
   }
 
   view(p, t) {
@@ -666,8 +1063,8 @@ export class DinosaurVisits {
         const d = distance(member, p);
         if (d > 190) continue;
         const { id, species, x, z, yaw, speed } = member;
-        const waiting = a.mode === 'bite' && i !== a.striker;
-        const fade = max(0, min(1, (t - a.start) / 2, (190 - d) / 36, a.mode === 'leave' ? (a.until - t) / 3 : 1));
+        const waiting = (a.aim || (!isPredator(a.species) && a.target)) && i !== a.striker;
+        const fade = max(0, min(1, (t - a.start) / 2, (190 - d) / 36));
         seen.push({
           id,
           species,
@@ -676,15 +1073,24 @@ export class DinosaurVisits {
           yaw,
           speed,
           wind: waiting ? 0 : a.wind,
-          mode: waiting ? 'chase' : i && a.mode === 'feed' ? 'listen' : a.mode,
+          mode: waiting
+            ? isPredator(a.species)
+              ? 'chase'
+              : 'walk'
+            : i && a.herd && !a.target
+              ? member.mode
+              : i && a.mode === 'feed'
+                ? 'listen'
+                : a.mode,
           aim: waiting ? undefined : a.aim || undefined,
           pack: a.wings ? a.id : undefined,
+          herd: a.herd?.length ? a.id : undefined,
           swimming: a.swimming,
           submerged: a.submerged || undefined,
           wounded: a.wounded,
           stalking: a.watching === p || undefined,
           meal: !i && a.mode === 'feed' ? a.interest.meal.id : undefined,
-          targeting,
+          targeting: targeting && (isPredator(a.species) || i === a.striker),
           fade,
           left,
           quiet: targeting && a.mode === 'search' && a.quiet != null,

@@ -313,7 +313,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         ?.filter((d) => d.fade > 0.2 && distance(d, me) < 115)
         .sort((a, b) => distance(a, me) - distance(b, me))[0]);
   const watchingDino = visitor && (pursued || !target);
-  const shelter = (pursued || isPredator(visitor?.species)) && nearbyHide(me);
+  const shelter = me && nearbyHide(me);
+  const concealed = shelter && me.sneaking && (!pursued || pursued.mode === 'search');
   const pool = me?.swimming && diveSite(me);
   const newFossil = pool && !s.home.diveLog?.includes(pool.id);
   const recordable = newFossil && atFossil(me, pool);
@@ -1045,7 +1046,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     s.haul.length ? s.haul.length + '/' + (s.home.book.length ? capacity(s.home.tier) : 1) + ' caught' : null,
     s.acid ? 'First Acid · $' + s.acid.value.toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
     !s.safe && (s.haul.length || s.acid) && 'At risk',
-    me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? 'Quiet' :
+    me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
       me.running ? 'Running' : me.depth > .05 ? 'Wading' : null,
   ].filter(Boolean).join(' · ');
   const lampKey = s?.target || hunt || me?.duel || incoming ? 'P' : 'F';
@@ -1525,7 +1526,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 ) : (
                   (lava < 6 && 'Lava ahead · Keep off the glow') ||
                   (watcher && options.alerts && 'Stalked · ' + bearing(me, watcher) + ' · Sneak away or break sight') ||
-                  (shelter && (me.sneaking ? 'Hidden in gold ferns' : 'Sneak here to hide')) ||
+                  (shelter && (me.sneaking ? (shelter.r ? 'Hidden in long grass' : 'Hidden in gold ferns') : 'Sneak here to hide')) ||
                   (cam.inspectorVisit?.radio != null && !discovery && (
                     <span className="ev-transmission">Inspector’s recording · “Dale? Who’s going through my coat?”</span>
                   )) ||
@@ -1609,7 +1610,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     </button>
                   )}
                   {canSneak &&
-                    button('sneak', shelter && !me.sneaking ? 'Hide' : me.sneaking && pursued ? 'Stand' : 'Sneak', 'Q')}
+                    button('sneak', shelter && !me.sneaking ? 'Hide' : me.sneaking && (pursued || shelter) ? 'Stand' : 'Sneak', 'Q')}
                   {canDive && button('dive', me.diving ? 'Surface' : 'Dive', 'N', false, !me.diving && me.air != null)}
                   {recordable && button('recordDive', 'Record', 'E', true)}
                   {focusable && button('next', 'Focus', 'Tab')}
