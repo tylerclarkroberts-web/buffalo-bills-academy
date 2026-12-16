@@ -121,7 +121,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
   }
 
   return <main className="shaft13" data-test="shaft-descent">
-    <canvas ref={canvas} aria-label="Railway past the crushed bug nursery to the First Acid punch clock" />
+    <canvas ref={canvas} aria-label="Shaft 13 railway" />
     {failed ? <div className="sh13-stop" role="alert">
       <p>The lift needs WebGL 2. Check your browser’s graphics settings and try again.</p>
       <button onClick={onExit}>Back to office</button>

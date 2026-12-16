@@ -358,13 +358,13 @@ test('the named scout must earn the trips and be in the offering, including when
   trips[first] = GUIDE_TRIPS - 1;
   trips[other] = 0;
   const early = quote(), pay = (token, scout, bug) => barn.offerShaft('ann', { token, scout, bugs: [bug], trips: 99 });
-  assert.throws(() => pay(early.token, first, first), /paid Shaft 7/);
+  assert.throws(() => pay(early.token, first, first), /fill 5 buckets in Shaft 7/);
   trips[first]++;
   assert.throws(() => pay(early.token, first, first), /changed/);
   const ready = quote();
-  assert.throws(() => pay(ready.token, first, other), /paid Shaft 7/);
-  assert.throws(() => pay(ready.token, other, other), /paid Shaft 7/);
-  assert.throws(() => pay(ready.token, undefined, first), /paid Shaft 7/);
+  assert.throws(() => pay(ready.token, first, other), /fill 5 buckets in Shaft 7/);
+  assert.throws(() => pay(ready.token, other, other), /fill 5 buckets in Shaft 7/);
+  assert.throws(() => pay(ready.token, undefined, first), /fill 5 buckets in Shaft 7/);
   assert.equal(barn.shaftPaid('ann'), false);
   assert.equal(pay(ready.token, first, first).scout, first);
   assert.ok(barn.penOf('ann', other));

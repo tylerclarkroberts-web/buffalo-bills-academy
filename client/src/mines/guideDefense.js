@@ -56,7 +56,9 @@ export class GuideDefense {
     const { kind, side, model } = hit;
     const mine = this.mine, { pos, yaw, camera, bugMesh: bug } = mine;
     const still = mine.reduce || mine.lowFlash;
-    if (!this.ready || (hit.age += dt) >= 1.14) {
+    // Let the guard plant, strike and land before it falls back into step.
+    hit.age += still ? dt : dt * .62;
+    if (!this.ready || hit.age >= 1.14) {
       model.group.visible = false;
       model.group.scale.setScalar(1);
       model.group.rotation.set(0,0,0);

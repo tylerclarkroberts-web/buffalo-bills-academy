@@ -14,6 +14,12 @@ export function shaftSound(ctx, music, effects) {
     track.level.gain.setTargetAtTime(0, ctx.currentTime, time / 4);
     track.source.stop(ctx.currentTime + time);
   }
+  // Keep dialogue audible through the long gaps in a sentence. Only the
+  // current voice may bring the score back up when its recording ends.
+  function mix() {
+    if (!disposed && song?.source)
+      song.level.gain.setTargetAtTime(speech?.source ? .18 : .45, ctx.currentTime, speech?.source ? .065 : .32);
+  }
   function start(track, buffer, dest, volume, loop = false) {
     if (!buffer || disposed) return;
     const source = ctx.createBufferSource(), level = ctx.createGain();
@@ -23,17 +29,31 @@ export function shaftSound(ctx, music, effects) {
     source.buffer = buffer;
     source.loop = loop;
     level.gain.value = loop ? 0 : volume;
-    if (loop) level.gain.setTargetAtTime(volume, ctx.currentTime, .32);
+    if (loop || track === speech) mix();
     source.connect(level);
     level.connect(dest);
     source.onended = () => {
       playing.delete(source);
       level.disconnect();
       track.source = null;
+      if (track === speech) mix();
     };
+    track.started = ctx.currentTime;
     source.start();
   }
   return {
+    // Sample a short window of the decoded line to let the speaker go
+    // still during pauses, even when the player lingers on the same page.
+    get speechLevel() {
+      const buffer = speech?.source?.buffer;
+      if (!buffer) return 0;
+      const samples = buffer.getChannelData(0);
+      const first = Math.floor((ctx.currentTime - speech.started) * buffer.sampleRate);
+      const end = Math.min(samples.length, first + Math.floor(buffer.sampleRate * .05));
+      let peak = 0;
+      for (let i = first; i < end; i += 16) peak = Math.max(peak, Math.abs(samples[i]));
+      return Math.min(1, peak * 6);
+    },
     get scored() { return !!song?.source; },
     music(file) {
       if (song?.file === file) return;
@@ -46,6 +66,7 @@ export function shaftSound(ctx, music, effects) {
     speech(file) {
       fade(speech, .06);
       const track = speech = { file };
+      mix();
       if (file) decode(file).then(buffer => {
         if (speech === track) start(track, buffer, effects, 1);
       });

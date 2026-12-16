@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { MineScene, TILE, EYE } from '../client/src/mines/scene.js';
 import { bondingGuide, GuideDefense } from '../client/src/mines/guideDefense.js';
-import { planGuideMoment } from '../client/src/mines/guideTiming.js';
+import { planGuideMoment, strikes, interceptAt, ambushDuration, ambushFrame } from '../client/src/mines/guideTiming.js';
+import { guideMoment } from '../client/src/mines/guideMoment.js';
 import { BugGuide } from '../client/src/mines/bugGuide.js';
 import { Stalker } from '../client/src/mines/stalker.js';
 import { buildVisitor } from '../client/src/mines/visitorMesh.js';
@@ -31,7 +32,7 @@ test('an assigned guide can intervene at different points on the same daily rout
   }
   assert.equal(early(6), true);
   assert.equal(late(6), false);
-  assert.equal(late(19, true), false, 'do not interrupt an active encounter or held mine input');
+  assert.equal(late(19, true), false, 'do not interrupt another active encounter');
   assert.equal(late(19), false, 'waiting in place cannot start the scene');
   assert.equal(late(19.1), true);
 });
@@ -45,6 +46,46 @@ test('the training alcove leaves room to move before the scene and mine afterwar
   assert.equal(visit(mine, 3.16, 1.44), false);
   mine.pos.x = 2.26;
   assert.equal(visit(mine, 2.14, .97), true);
+});
+
+test('remaining shifts interrupt a real extraction early, midway and late, even at a single gusher', () => {
+  const mine = { mining: true };
+  for (const [guideTripNumber, before, after] of [[4, 9, 24], [3, 31, 50], [5, 69, 86]]) {
+    for (const roll of [0, .999]) {
+      const shift = { ...scout, guideTripNumber, shiftId: 'gusher', capacity: 100, extractionRate: 5 };
+      const trigger = planGuideMoment(shift, 7, TILE, roll);
+      const visit = (collected, busy = false) => trigger(mine, 1, 0, busy, { ...shift, collected });
+      assert.equal(visit(0), false);
+      assert.equal(visit(before), false);
+      assert.equal(visit(after, true), false, 'allow an active battle to finish');
+      assert.equal(visit(after), true);
+    }
+  }
+});
+
+test('fast tools leave time to stop mining before an automatic cash-out', () => {
+  const shift = { ...scout, guideTripNumber: 5, shiftId: 'fast', capacity: 100, extractionRate: 50, collected: 0 };
+  const vacuum = planGuideMoment(shift, 7, TILE, .999);
+  assert.equal(vacuum({ mining: true }, 1, 0, false, { ...shift, collected: 50 }), true);
+  const chimera = planGuideMoment({ ...shift, extractionRate: 150 }, 7, TILE, .999);
+  assert.equal(chimera({ mining: false, last: 1 }, 1, 0, false), false);
+  assert.equal(chimera({ mining: true, last: 1000 }, 1, 0, false), false);
+  assert.equal(chimera({ mining: true, last: 1320 }, 1, 0, false), true);
+});
+
+test('the three blows build to a warning before the rescue and fade before the bandage', () => {
+  for (const still of [false, true]) {
+    let red = 0;
+    for (const hit of strikes) {
+      const impact = ambushFrame(hit + .82, still);
+      assert.ok(impact.red > red);
+      red = impact.red;
+    }
+    assert.match(ambushFrame(interceptAt-2, still).caption, /make it/);
+    assert.equal(ambushFrame(interceptAt, still).caption, '');
+    assert.equal(ambushFrame(ambushDuration, still).red, 0);
+  }
+  assert.equal(ambushFrame(7, true).pose, ambushFrame(8, true).pose, 'hold each pose in reduced motion');
 });
 
 test('only the five numbered Shaft 7 shifts with a live scout get a defense', () => {
@@ -77,6 +118,28 @@ function fixture() {
   return scene;
 }
 
+test('a pit by a pool does not replace the live deposit floor, even on an interrupted rescue', () => {
+  const s = fixture();
+  s.maze.size = s.maze.grid.length;
+  s.scene = new T.Scene();
+  s.lamp = new T.PointLight();
+  s.floor = new T.Mesh(new T.ShapeGeometry());
+  s.floor.rotation.x = -Math.PI / 2;
+  const pool = new T.Group();
+  s.deposits = new Map([['p0', { group: pool }]]);
+  s.scene.add(s.floor, pool, s.bugMesh.group);
+  const moment = guideMoment(s, false);
+  moment.draw('collapse', 1.5);
+  assert.ok(!s.floor.visible && !pool.visible);
+  const opening = s.scene.children.find(node => node.isMesh && node.visible);
+  assert.ok(opening.geometry.attributes.position.array.every(Number.isFinite));
+  const next = new T.ShapeGeometry();
+  s.floor.geometry = next; // a late mining pulse changes deposits
+  moment.dispose();
+  assert.equal(s.floor.geometry, next);
+  assert.ok(s.floor.visible && pool.visible && !opening.parent);
+});
+
 test('a resting guide deflects the Heeshee before a grab even against a wall', () => {
   const s = fixture();
   s.bugGuide.acidFound();
@@ -94,7 +157,7 @@ test('a resting guide deflects the Heeshee before a grab even against a wall', (
   assert.ok(enemy.scale.x < 1);
   assert.ok(enemy.position.y > 0, 'the corner fit still places the Heeshee above the floor');
   assert.ok(s.bugMesh.mesh.visible);
-  for (let i=0; i<14; i++) s.defense.step(500+i*50,.05);
+  for (let i=0; i<29; i++) s.defense.step(500+i*50,.05);
   assert.deepEqual(s.events,[['bug-defense','heeshee']]);
   assert.equal(s.bugGuide.state,'done');
   assert.equal(s.bugMesh.group.scale.x,1);

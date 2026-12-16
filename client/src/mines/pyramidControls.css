@@ -1,4 +1,4 @@
-.rite:is([data-phase="explore"], [data-phase="chamber"])::after {
+.rite:is([data-phase="explore"], [data-phase="corridor"], [data-phase="chamber"], [data-phase="return"])::after {
   background: linear-gradient(#060609d9, transparent 17%, transparent 83%, #09050680),
     radial-gradient(ellipse at 50% 42%, transparent 63%, #08030847);
 }
@@ -15,8 +15,9 @@
 .py-compass i { width: 20px; height: 23px; background: #ffdc8d; clip-path: polygon(50% 0,97% 98%,50% 70%,3% 98%); }
 .rite .py-help { bottom: max(23px,env(safe-area-inset-bottom)); width: 47%; flex-direction: column; gap:4px; }
 .rite .py-help span { color: #fff9e6; font-size: 14px; }
-.py-go { position: absolute; bottom: max(24px,env(safe-area-inset-bottom)); right:4%; max-width: 29%; }
+.py-go { display: grid; justify-items: end; gap: 6px; position: absolute; bottom: max(24px,env(safe-area-inset-bottom)); right:4%; max-width: 29%; }
 .rite .py-go button { padding:10px 14px; max-width:100%; overflow-wrap:anywhere; }
+.rite .py-go button + button { border-color: #ffe3ac70; background: #0e0b0cbf; }
 .py-go kbd { display:inline-block; border:1px solid; padding:0 4px; margin-left:4px; }
 .rite .py-touch, .py-stick { display: none; }
 @media (pointer:coarse), (max-width:850px) {

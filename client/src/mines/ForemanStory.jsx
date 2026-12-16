@@ -6,14 +6,14 @@ import ForemanPortrait from './ForemanPortrait.jsx';
 import { foremanStoryAudio } from './foremanAudio.js';
 import './foremanStory.css';
 
-export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 'Go on', decline = 'Go back', onAccept, onDecline, together }) {
+export default function ForemanStory({ pages, note, sound, toggleSound, ctx, accept = 'Go on', decline = 'Go back', onAccept, onDecline, together }) {
   const [index, setIndex] = useState(0);
   const [armed, setArmed] = useState(false);
   const [still] = useState(() => reducedMotion() || preferences().still);
   const dialog = useRef(), audio = useRef(), line = useRef();
   const question = index === pages.length - 1;
   const farewell = decline == null; // A reply after leaving the pyramid, with no further decision.
-  const { text, reply, partner, mood = 'quiet' } = pages[index];
+  const { text, reply, partner, voice, mood = 'quiet' } = pages[index];
   const dismiss = farewell ? onDecline ?? onAccept : onDecline;
 
   useLayoutEffect(() => {
@@ -30,7 +30,7 @@ export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 
   useEffect(() => {
     if (together != null && !document.hidden) audio.current?.arrive(together);
   }, []);
-  useEffect(() => { audio.current?.speak(mood, text); }, [index, mood, text, sound, ctx]);
+  useEffect(() => { audio.current?.speak(mood, voice); }, [index, mood, voice, sound, ctx]);
   useLayoutEffect(() => {
     line.current.scrollTop = 0;
     dialog.current.focus({ preventScroll: true });
@@ -53,8 +53,8 @@ export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 
   return createPortal(<dialog ref={dialog} className="foreman-story" data-test="foreman-story" data-mood={mood}
     aria-labelledby="fs-speaker" aria-describedby="fs-line" onKeyDown={key}
     onCancel={e => { e.preventDefault(); dismiss?.(); }}>
-    <div className="fs-scene" data-still={still}>
-      <ForemanPortrait mood={mood} />
+    <div className="fs-scene" data-still={still} data-farewell={farewell}>
+      <ForemanPortrait mood={mood} saucer={farewell || mood === 'grieving'} />
     </div>
     <div className="fs-bar">
       <button type="button" aria-pressed={sound} onClick={toggleSound}>♪ Sound {sound ? 'on' : 'off'}</button>
@@ -65,6 +65,7 @@ export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 
         {pages.length > 1 && <span>{index + 1} / {pages.length}</span>}
       </div>
       <p id="fs-line" ref={line} aria-live="polite" aria-atomic="true">{text}
+        {question && note && <span className="fs-bond">{note}</span>}
         {partner && <span className="fs-bond" data-test="lifetime-partner">{partner} · Lifetime Partner<br />+20% damage. Set as your Barn partner for +20% acid pay and a 1 in 5 chance to stop a theft.</span>}
       </p>
       <div className="fs-actions">

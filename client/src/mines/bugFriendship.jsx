@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { guideInView, GuideStory } from './bugFriendship.js';
+import { guideInView, GuideStory, quietGuide } from './bugFriendship.js';
 import { hasSavedYou } from './returnLine.js';
 import './bugFriendship.css';
 import PixelHearts from '../PixelHearts.jsx';
 
 export default function BugFriendship({ sceneRef, miner, bug, blocked, still, trip }) {
-  const bubble = useRef(null), caption = useRef(null), greeting = useRef(null);
+  const thought = useRef(null), caption = useRef(null), greeting = useRef(null);
   const story = useMemo(() => new GuideStory(bug.name, hasSavedYou(miner, bug.id), Math.random, trip, bug.remembersShaft),
     [miner, bug.id, bug.name, bug.remembersShaft, trip]);
   useEffect(() => {
-    const note = bubble.current, hearts = greeting.current;
+    const note = thought.current, hearts = greeting.current;
     let frame, timer;
     const hide = () => {
       story.sample(performance.now(), null);
@@ -17,25 +17,30 @@ export default function BugFriendship({ sceneRef, miner, bug, blocked, still, tr
     };
     if (blocked) { hide(); return; }
 
-    // Sample a quiet tunnel occasionally. Track the guide every frame only
-    // during a reaction, without re-rendering the HUD.
+    // Only the little reunion hearts follow the guide. Once a thought is
+    // on screen, the player can look around while reading it.
     function tick() {
-      const sight = !document.hidden && guideInView(sceneRef.current);
-      const line = story.sample(performance.now(), sight?.moment, sight?.distance);
-      if (line && note.hidden) {
+      const now = performance.now();
+      const scene = document.hidden ? null : sceneRef.current;
+      if (story.line && now < story.until && quietGuide(scene)) {
+        timer = setTimeout(tick, 100);
+        return;
+      }
+      const sight = guideInView(scene);
+      const line = story.sample(now, sight?.moment, sight?.distance);
+      if (line) {
         caption.current.textContent = line;
         note.dataset.wary = String(story.wary);
       }
       note.hidden = !line;
       hearts.hidden = !story.heart;
-      if (!line && !story.heart) {
+      if (!story.heart) {
         timer = setTimeout(tick, 200);
         return;
       }
-      const el = line ? note : hearts;
-      if (!line) hearts.dataset.emote = story.heart;
-      el.style.setProperty('--guide-x', Math.round(sight.x * window.innerWidth) + 'px');
-      el.style.setProperty('--guide-y', Math.round(sight.y * window.innerHeight) + 'px');
+      hearts.dataset.emote = story.heart;
+      hearts.style.setProperty('--guide-x', Math.round(sight.x * window.innerWidth) + 'px');
+      hearts.style.setProperty('--guide-y', Math.round(sight.y * window.innerHeight) + 'px');
       frame = requestAnimationFrame(tick);
     }
     tick();
@@ -49,7 +54,7 @@ export default function BugFriendship({ sceneRef, miner, bug, blocked, still, tr
 
   return (
     <>
-      <div ref={bubble} hidden className="m-friend" data-test="bug-friendship" data-still={still}>
+      <div ref={thought} hidden className="m-friend" data-test="bug-friendship" role="status">
         <span ref={caption} />
         <PixelHearts />
       </div>

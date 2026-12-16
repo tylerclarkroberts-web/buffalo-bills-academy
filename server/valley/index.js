@@ -233,6 +233,7 @@ export class Expedition {
       id = player.id;
     if (this.world.doc.rescues[id]) return 'The Foreman wants a word.';
     if (mines.doc.active[id]) return 'Finish your shift first.';
+    if (mines.guideCare(player)) return 'Visit the nurse at the Bug Center.';
     if (mines.foreman?.pending(id)) return 'Settle up with the Foreman first.';
     // A new trip takes a snapshot of a free, healthy partner. Reconnecting keeps the
     // existing snapshot even if that bug has since entered a farm fight or lost one.
@@ -336,7 +337,7 @@ export class Expedition {
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
       };
-    const duty = this.guideDuty(player);
+    const duty = this.guideDuty(player), care = this.service.mines.guideCare(player);
     const { barn } = this.service;
     const paid = barn.shaftPaid(id);
     const reason = this.travelBlock(player);
@@ -349,6 +350,7 @@ export class Expedition {
     return {
       open: true,
       ...(duty ? { duty } : {}),
+      ...(care ? { care } : {}),
       paid,
       needsLevelTen,
       locker: this.locker(player),

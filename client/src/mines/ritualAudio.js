@@ -1,4 +1,5 @@
 import { shaftSound } from './shaftSound.js';
+import { interceptAt, strikes } from './guideTiming.js';
 import { gateCatch, guideCall, movingGate } from './shaftEffects.js';
 import { sfxBank, fieldClips } from '../valley/sfxBank.js';
 
@@ -151,7 +152,7 @@ export function ritualAudio(ctx, options, still) {
   }
 
   let step = 0, phase, next = 0, rumble = 0, cueIndex = 0, cues = [];
-  function tick({ elapsed }) {
+  function tick({ elapsed, sprinting }) {
     // Match the 14% hold and 1.65 s lift in rite-raise.
     if (phase === 'explore' && !still) cage(Math.min(1, Math.max(0, (elapsed - .231) / 1.419)));
     while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) {
@@ -160,8 +161,15 @@ export function ritualAudio(ctx, options, still) {
       if (elapsed - at < .2) play();
     }
     if (['ambush','hurt','bandage','cavein','pinned','lever','loose'].includes(phase)) return;
-    if (['trap', 'fall', 'saving', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
+    if (['trap', 'fall', 'saving', 'unlock', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
     const t = ctx.currentTime;
+    if (phase === 'run') {
+      if (t < next) return;
+      next = t + (sprinting ? .216 : .316);
+      clip('bootStep0', .37, (step++ % 2 ? .92 : 1.05)*(sprinting ? 1.12 : 1));
+      if (step % 5 === 2) clip('railJoint0', .17, 1.24);
+      return;
+    }
     if (['reach', 'collapse', 'pull', 'safe'].includes(phase)) {
       if (t >= rumble) {
         clip('waterDrip0', .21, .81, air);
@@ -194,18 +202,20 @@ export function ritualAudio(ctx, options, still) {
     step++;
   }
   function cue(shot) {
+    const previous = phase;
     phase = shot.phase;
-    const quiet = ['trap','arrival','chamber'].includes(phase);
+    const quiet = ['trap','arrival','corridor','chamber','demand','remember','choose'].includes(phase);
+    const hush = ['fall', 'saving', 'unlock', 'open', 'return'].includes(phase);
     track.music(shot.shaft7 ? (shot.bug.trips === 2 ? 'pursuit' : 'fifth')
-      : phase === 'explore' ? 'stairs'
-      : ['open','rescue'].includes(phase) ? 'exhale'
-      : quiet ? 'silence' : 'falling');
-    track.speech(phase === 'demand' && ![7,9].includes(shot.line) ? 'voice' + shot.line : null);
-    if (shot.cue === 'bound' || phase === 'block') track.fx('threads', .65);
+      : phase === 'explore' ? 'stairs' : phase === 'rescue' ? 'exhale'
+      : hush ? null : quiet ? 'silence' : 'undertow');
+    track.speech(shot.voice);
+    if (phase === 'block') track.fx('threads', .65);
+    if (phase === 'chamber' && previous === 'corridor') clip('mineGate', .35, .82);
     cues = [];
     cueIndex = 0;
-    const short = still && phase !== 'trap';
-    const at = (s, fn) => cues.push([short ? s * .15 : s, fn]);
+    const short = still && phase !== 'unlock' && phase !== 'trap' && phase !== 'ambush';
+    const at = (s, fn) => cues.push([short ? s * .15 : still && phase === 'unlock' ? s * .56 : s, fn]);
     const t = ctx.currentTime;
     main.gain.cancelScheduledValues(t);
     main.gain.setTargetAtTime(1, t, .03);
@@ -228,10 +238,25 @@ export function ritualAudio(ctx, options, still) {
       at(1.08, () => { clip('bugTrill', .21, .89); note(66,.065,3); });
     }
     if (phase === 'ambush') {
-      at(.2, () => clip('bugTrill', .39, 1.38));
-      at(.62, () => clip('clothDash0', .4, 1.23));
-      at(1.12, () => clip('fieldHit', .62, 1.11));
-      at(1.83, () => clip('chitinClick', .41, .67));
+      at(.25, () => clip('bugTrill', .36, .71));
+      for (const [i, hit] of strikes.entries()) {
+        at(hit-.47, () => clip('clothDash0', .37, 1.06-.12*i));
+        at(hit, () => {
+          clip('fieldHit', .58, 1.08-.13*i);
+          ring(effects, 125, .18, .43, 41);
+        });
+        at(hit+.58, () => clip('chitinClick', .29, .8+.14*i));
+      }
+      // Heartbeat in the dark. The guide goes quiet before it jumps.
+      for (const t of [6.35, 7.02, 7.79, 8.66]) {
+        at(t, () => ring(effects, 98, .19, .26, 43, .027));
+        at(t+.15, () => ring(effects, 91, .12, .27, 44, .024));
+      }
+      at(interceptAt-.78, () => clip('bugTrill', .28, 1.19));
+      at(interceptAt-.46, () => clip('clothDash1', .32, .86));
+      at(interceptAt, () => clip('titanSlam', .37, 1.21));
+      at(interceptAt+.96, () => clip('fieldHit', .29, .81));
+      at(interceptAt+2.41, () => clip('chitinClick', .22, .72));
     }
     if (phase === 'cavein') {
       at(.06, () => clip('railJoint1', .45, .72));
@@ -273,6 +298,7 @@ export function ritualAudio(ctx, options, still) {
       at(1.42, () => clip('bootStep0', .34, 1.22));
       at(1.66, () => clip('bootStep0', .26, 1.35));
     }
+    if (phase === 'run') { step = 0; next = t; }
     if (phase === 'pursuit') {
       at(0, () => clip('bugTrill', .38, 1.42));
       at(.3, () => clip('clothDash0', .6, 1.13));
@@ -295,6 +321,7 @@ export function ritualAudio(ctx, options, still) {
       at(.23, () => clip('railJoint0', .28, .59));
       at(.44, () => clip('clothDash1', .26, .65));
     }
+    if (shot.cue === 'bound') at(2.65, () => track.fx('threads', .65));
     if (shot.cue === 'reveal') {
       at(.04, () => { note(26,.085,5,true); note(33,.056,4.4,true); });
       at(.71, () => clip('chitinClick', .33, .47));
@@ -333,14 +360,16 @@ export function ritualAudio(ctx, options, still) {
       if (shot.savedMe) at(1.48, () => taps());
       at(2.13, () => clip('bugTrill', .19, 1.05));
     }
-    if (phase === 'open') {
-      at(0, () => track.fx('ward', .7));
-      at(.25, () => { note(57,.065,3.4,true); note(64,.049,3.1,true); });
-      if (shot.savedMe) at(.55, () => taps());
-      at(1.26, () => clip('punchClock', .47, .83));
-      at(1.5, () => clip('mineGate', .37, 1.42));
-      at(2.05, () => { note(38,.08,5,true); note(74,.055,5); note(69,.043,4,false,0,.84); });
-      at(3.12, () => gateCatch(ctx, effects, false));
+    if (phase === 'unlock') {
+      // The clock is a lock. Let the bolts, runners and boots fill the room.
+      at(1.9, () => clip('cartBrake', .17, 1.1));
+      at(2.3, () => clip('punchClock', .63, .76));
+      at(2.52, () => clip('railJoint0', .57, .75));
+      at(2.92, () => clip('railJoint1', .51, .63));
+      at(3.6, () => clip('mineGate', .47, .59));
+      at(4.72, () => clip('bootStep0', .29, .72));
+      at(5.34, () => clip('bootStep0', .22, .77));
+      at(6, () => gateCatch(ctx, effects, false));
     }
   }
   function visibility() {
@@ -349,6 +378,7 @@ export function ritualAudio(ctx, options, still) {
   document.addEventListener('visibilitychange', visibility);
   return {
     cue, tick,
+    get speechLevel() { return track.speechLevel; },
     walk({ walked, opening }) {
       if (opening != null) pyramidGate(opening);
       distance += walked;

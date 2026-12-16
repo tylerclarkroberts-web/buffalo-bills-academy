@@ -125,19 +125,15 @@ export function ritualFire(scene) {
   for (let i=0; i<12; i++) fires.push([2.58*sin(i*1.77),MOLTEN,3.6+2.58*cos(i*1.77)]);
   const flicker = torches(scene, [...fires,[0,MOLTEN,2.25]], uniforms, true);
   const cinders = embers(scene);
-  const clock = halo(0xffdf8d);
-  clock.position.set(0,3,-4.48);
-  const sky = halo(0xffbd5e);
-  sky.position.set(0,6,-4.37);
-  sky.scale.set(2.1,13,1);
-  scene.add(clock,sky);
+  const dust = halo(0xffdf8d);
+  dust.position.set(0,3.8,-7.44);
+  dust.scale.setScalar(3);
+  scene.add(dust);
   return (t, impact, open, camera) => {
     uniforms.t.value = t;
     uniforms.impact.value = impact;
     cinders(t, impact);
-    clock.scale.setScalar(4+open*7);
-    clock.material.uniforms.energy.value = open*.31;
-    sky.material.uniforms.energy.value = open*.34;
+    dust.material.uniforms.energy.value = open*.32;
     flicker(t,impact,camera);
   };
 }

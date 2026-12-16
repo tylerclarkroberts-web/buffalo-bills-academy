@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { makePyramidWalk } from './pyramidWalk.js';
+import { marks, passage } from './pyramidRoute.js';
 import { loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
 import { makePressScene } from './pressScene.js';
@@ -26,18 +27,20 @@ function lighting(scene) {
   key.shadow.bias = -.0003;
   key.shadow.normalBias = .013;
   const rim = light(new T.DirectionalLight(0x87bfff,1.66), 3,3,-5);
-  scene.add(new T.HemisphereLight(0xffeddf,0xff5a36,.71));
+  const fill = light(new T.HemisphereLight(0xffeddf,0xff5a36,.71),0,1,0);
   const fire = light(new T.PointLight(0xff591d,7,8), 0,-1.5,1.93);
   const lamps = [-3,3].map(x => light(new T.PointLight(0xff7a28,10,5.5),x,1.47,-.62));
   const dial = light(new T.PointLight(0xffb363,3,6),0,3,-3.54);
   return {
-    tick(t, open, impact) {
+    tick(t, open, impact, strength=1) {
+      key.intensity = 1.95*strength;
+      fill.intensity = .71*strength;
       const flicker = sin(t*10.7)*.42 + cos(t*16.4)*.58;
-      rim.intensity = 1.66 + .57*open;
+      rim.intensity = (1.66 + .57*open)*strength;
       fire.intensity = 7+flicker+max(0,1-Math.abs(impact)*1.72)*19;
       lamps[0].intensity = 9+flicker*1.63;
       lamps[1].intensity = 8.5+sin(t*13.13)*1.41;
-      dial.intensity = 3+open*10;
+      dial.intensity = 3+open*2;
     },
     dispose() { key.shadow.dispose(); }
   };
@@ -118,11 +121,11 @@ function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced, savedMe) {
   return jolt;
 }
 
-// Eye positions in the ritual chamber, in the same coordinates as the cast.
+// Eye offsets from each actor’s mark, followed by the angle of the close-up.
 const miners = {
-  osama:[-2.02,1.94,-1.7,.36],
-  jafar:[0,1.89,-.98,-.78], heeshee:[1.93,1.99,-1.4,-.46],
-  follower:[0,2.67,-2.69,0],
+  osama:[.10,1.94,.28,.36],
+  jafar:[-.13,1.89,.25,-.62], heeshee:[-.19,1.99,.58,-.46],
+  follower:[0,2.67,0,0],
 };
 
 function cameraRig(camera) {
@@ -141,18 +144,25 @@ function cameraRig(camera) {
   }
   return (phase, e, t, speaker, hero, jolt, cue) => {
     const drift = sin(.54*t);
-    if (phase === 'open') {
-      const rise = smoothstep(e,0,4);
-      shot(0,2.90,-4.85,0,.17-.14*rise,5.4-1.96*rise,5.75-2.71*rise,.067);
+    if (phase === 'open' || phase === 'unlock') {
+      // Dolly past the workers as they part. Stay on the visitor once
+      // he has moved out of the way, with the tracks still in view.
+      const lock = smoothstep(e,0,1.92), retreat = smoothstep(e,2.54,4.21), push = smoothstep(e,4.6,7);
+      shot(.21*lock-.52*retreat,2.66+.35*lock-.31*retreat,-3.91-.81*lock+.51*retreat,
+        -.102-.91*lock+1.08*retreat,.142+.171*lock-.28*retreat,4.56-2.79*lock+2.67*retreat-1.49*push,
+        5.16-2.46*lock+2.31*retreat-1.29*push,.054);
     } else if (phase === 'arrival') {
       const move = smoothstep(e,0,5);
       shot(0,2.21-.38*move,-2.41,-.26*(1-move),.29-.26*move,9.85-3.56*move,10.49-3.39*move,.058);
-    } else if (cue === 'bound' && (e >= 1.08 || !t)) {
+    } else if (cue === 'bound' && (e >= 2.37 || !t)) {
       shot(0,1.86,-2.41,0,.04,5.3,7.1,.056);
     } else if (phase === 'demand' && speaker) {
-      const [x,y,z,angle] = miners[speaker];
+      const [dx,y,dz,angle] = miners[speaker];
+      const [mx,mz] = marks[speaker];
+      const x = mx + dx, z = mz + dz;
       const close = smoothstep(e,0,3);
-      if (speaker === 'follower') shot(x,y-.14,z,0,-.04,2.78-.34*close,2.37,.09);
+      // Push past the workers as he names the price.
+      if (speaker === 'follower') shot(x,y-.09,z,0,-.04,2.13-.37*close,2.28-.38*close,.075);
       else shot(x,y-.14,z,angle+.023*drift,.04,2.1-.18*close,1.63,.09);
     } else if (!hero || phase === 'demand') {
       shot(0,1.8,-1.64,.061*drift,.064,5.63,6.28);
@@ -197,7 +207,10 @@ function gloveView() {
       const half = cam.position.z*Math.tan(43*PI/360);
       step += route.walked*3.2;
       const bob=still ? 0 : .019*sin(t*2.2) + (route.moving ? .045*sin(step) : 0);
-      const x=-half*aspect+min(1.12,half*aspect*.51);
+      // Keep the guide's eyes clear of the left stick on a landscape phone.
+      const inset = renderer.domElement.clientHeight <= 480 && aspect > 1.2
+        ? half*aspect*.61 : min(1.12,half*aspect*.51);
+      const x = -half*aspect + inset;
       const y=-half+.31+bob+(aspect<.84 ? .36 : 0);
       hand.mesh.scale.setScalar(.8);
       hand.mesh.position.set(x,y,0);
@@ -238,8 +251,10 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
   keepsake.position.set(.075,.158,.32);
   keepsake.scale.set(1,.72,1.1);
   hand.mesh.add(keepsake);
-  const lights = lighting(scene);
-  const fire = ritualFire(scene);
+  const furnace = new T.Group();
+  scene.add(furnace);
+  const lights = lighting(furnace);
+  const fire = ritualFire(furnace);
   let stage, models, hall, walk, glove, lastTime=0, hero, currentId;
   let stillFrame, hit;
   let done = false;
@@ -255,18 +270,18 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     hall = makePressScene(pressStage,library.miner);
     stage = loaded;
     models = library;
-    scene.add(stage.root);
+    furnace.add(stage.root);
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
-  function draw({phase,trapTime,cue,input,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
+  function draw({phase,trapTime,cue,input,elapsed=0,time=0,bug,stomps=0,speaker,speech,savedMe}) {
     if (done || !models) return;
     if (phase === 'review') phase = 'choose';
     if (phase === 'confirm') phase = 'ledge';
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     const dpr = min(1.6,window.devicePixelRatio||1,1680/max(w,h));
-    const walking=phase==='explore'||phase==='chamber', trap=phase==='trap';
+    const walking=phase==='explore'||phase==='corridor'||phase==='chamber'||phase==='return', trap=phase==='trap';
     const id = bug && (walking || trap ? 'travel:' : 'model:') + (bug.id ?? bug.species);
     if (still && !walking) {
       // Keep the screen and the projected target between stills. The UI's
@@ -290,28 +305,36 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     // Fixed shots for reduced motion. All choices and server waits remain.
     const e = still ? ({
       arrival:5, demand:2, remember:2, farewell:2, throw:2.4, stomp:.4,
-      fall:3.5, rescue:2.8, open:4,
-    }[phase] || 0) : elapsed;
+      fall:3.5, rescue:2.8, unlock:2.3, open:7,
+    }[phase] || 0) : phase === 'open' ? 7 : elapsed;
     if (currentId !== id) {
       hero?.dispose();
       hero = !bug ? null : ritualBug(scene, bug, models.bugs, walking || trap ? .78 : 1);
       currentId = id;
     }
     if (walking) {
-      walk ??= makePyramidWalk(scene);
+      stillFrame = null; // Stepping back and resuming the same line needs a fresh still.
+      walk ??= makePyramidWalk(scene,hall.press);
       const route=walk.draw(camera,{phase,time:t,dt:frameDelta,still,input});
-      if (phase==='chamber') {
-        hand.mesh.visible=boot.visible=false;
-        stage.tick(t,{phase,reduced:still,elapsed:e,gaze:camera.position});
-        lights.tick(t,0,-10);
-        fire(t,-10,0,camera);
+      const alone=phase==='return';
+      scene.fog.density=.046-.023*max(smoothstep(route.z,10,20),smoothstep(-cos(route.yaw),.8,1));
+      hand.mesh.visible=boot.visible=false;
+      furnace.visible=route.z<passage+5;
+      if (furnace.visible) {
+        stage.tick(t,{phase:alone?'open':phase,reduced:still,elapsed:e,gaze:camera.position,watch:alone?camera.position:null});
+        const open=alone?1:0;
+        lights.tick(t,open,-10,1-smoothstep(route.z,passage-4,passage+4));
+        fire(t,-10,open,camera);
       }
-      renderer.render(phase==='chamber' ? scene : walk.scene,camera);
-      glove ??= gloveView();
-      glove.draw(renderer,hero,camera.aspect,route,t,dt,still);
+      renderer.render(scene,camera);
+      if (hero) {
+        glove ??= gloveView();
+        glove.draw(renderer,hero,camera.aspect,route,t,dt,still);
+      }
       return {route};
     }
     walk?.hide();
+    furnace.visible=true;
     if (trap) {
       hall.draw(camera.aspect,hero,trapTime,dt,still);
       renderer.render(hall.scene,hall.camera);
@@ -323,9 +346,10 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     hand.mesh.visible = boot.visible = false;
     keepsake.visible = phase === 'remember';
     const jolt = active ? perform(hero,hand,boot,phase,e,t,dt,stomps,still,savedMe) : 0;
-    stage.tick(t,{speaker,phase,reduced:still,elapsed:e,closeUp:!!active});
     direct(phase,e,t,speaker,active ? hero : null,still ? 0 : jolt,cue);
-    const open = phase === 'open' ? smoothstep(e,.33,2.93) : 0;
+    const opening = phase === 'unlock' || phase === 'open';
+    stage.tick(t,{speaker,speech,cue,phase,reduced:still,elapsed:e,closeUp:!!active,watch:opening ? camera.position : null});
+    const open = opening ? smoothstep(e,3.6,6) : 0;
     const impact = phase === 'fall' ? e-IMPACT : -10;
     lights.tick(t,open,impact);
     fire(t,impact,open,camera);

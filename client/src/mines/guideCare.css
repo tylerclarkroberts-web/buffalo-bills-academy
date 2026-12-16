@@ -1,0 +1,33 @@
+.guide-care { max-width: 720px; margin: auto; padding: 3vh 14px 3em; text-align: center; color: #f3efcb; text-shadow: none; overflow-wrap: anywhere; }
+.guide-care p { max-width: 36ch; margin: .65em auto; line-height: 1.12; text-wrap: balance; font-size: clamp(21px,3.7vh,29px); }
+.guide-care b, .care-clock, .guide-care [role=alert] { display: block; color: #ffcd84; font-weight: normal; margin-bottom: .3em; }
+.guide-care button { max-width: 100%; min-height: 46px; }
+.guide-care .m-link { display: block; margin: 12px auto; }
+.guide-care .m-btn { font-size: clamp(20px,3.2vh,26px); }
+.care-lift { padding-top: 5vh; background: radial-gradient(ellipse at 50% 90%, #68894e50, transparent 65%); }
+.care-lift canvas { width: min(50vw,36vh); image-rendering: pixelated; transform: rotate(-18deg); filter: brightness(.78) saturate(.7); }
+.care-scene { position: relative; width: min(100%,99vh); margin: auto; aspect-ratio: 240/110; overflow: hidden; isolation: isolate;
+  background: radial-gradient(ellipse at 25% 54%,#69584a,#263049 45%,#161d31 86%); }
+.care-scene::before { content:''; position:absolute; inset:0; background:linear-gradient(199deg, #faac5d66, transparent); opacity:0;  }
+.care-scene[data-dawn=true]::before { opacity:1; }
+.care-scene svg { position: absolute; inset: 0; width: 100%; }
+.care-patient { position: absolute; bottom: 19%; left: 22%; width: 26%; transform-origin: bottom center; }
+.care-patient canvas { width: 100%; display: block; transform: rotate(-44deg); image-rendering: pixelated; filter: brightness(.88); }
+.care-window { position:absolute; top:7%; left:56%; width:29%; height:49%; border:5px solid #121d35; background:linear-gradient(#0c1945,#535876); }
+.care-window i { position:absolute; background:#fff7c7; width:18%; top:8%; left:20%; aspect-ratio:1; border-radius:50%; box-shadow:0 0 22px #ffdf99; }
+.care-window::after { content:''; position:absolute; inset:0; background:linear-gradient(transparent 48%, #172236 48% 54%, transparent 54%),linear-gradient(90deg,transparent 48%,#172236 48% 52%,transparent 52%); }
+.care-scene[data-dawn=true] .care-window { background:linear-gradient(#6f89aa,#febf86 80%); }
+.care-scene[data-dawn=true] i { top:60%; left:58%; }
+.care-scene[data-dawn=true] canvas { transform:none; filter:none; }
+@media (prefers-reduced-motion: no-preference) {
+  .care-scene[data-still=false]::before { transition: opacity 2s; }
+  .care-scene[data-still=false] .care-patient { animation:care-breathe 2.1s ease-in-out alternate infinite; }
+  .care-scene[data-weak=true] .care-patient { animation-duration:5s; filter:saturate(.53); }
+}
+@keyframes care-breathe { to { transform:scaleY(.94); } }
+@media (max-height:460px) {
+  .guide-care { padding-top:6px; }
+  .care-scene { width: min(100%,72vh); }
+  .guide-care p { margin:.3em auto; }
+  .guide-care .m-link { display:inline-block; margin:0 12px; font-size:19px; }
+}

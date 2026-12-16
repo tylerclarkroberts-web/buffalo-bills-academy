@@ -1,7 +1,12 @@
+.m-result.guide-receipt { padding-block: 10px 32px; }
+.m-result.guide-receipt .m-title { font-size: clamp(32px, 6.3vh, 54px); }
+.guide-receipt .m-story, .guide-receipt .m-sub, .guide-receipt .m-dim { margin: 5px 0; font-size: 19px; }
+.guide-receipt .m-pay { font-size: clamp(40px, 8vh, 74px); margin: 4px 0; }
+.guide-receipt .m-actions { margin-top: 12px; }
 .m-guide-trip {
   color: #ffdd9c;
   font: 20px/1.1 'VT323', monospace;
-  max-width: min(38ch, 100%);
+  max-width: min(46ch, 100%);
   margin: 0 auto;
   text-shadow: none;
   text-align: center;
@@ -10,18 +15,21 @@
 .m-guide-trip strong, .m-guide-trip span { display: block; }
 .m-guide-trip strong { font-weight: normal; color: #fff0d2; margin-bottom: 4px; }
 .m-guide-trip [data-test=guide-gift] { color: #b0ff5d; margin-top: 6px; }
-.guide-delivery { position: relative; width: 126px; height: 90px; margin: 0 auto 4px; }
+.guide-memory { color: #ffc983; margin: 8px auto; max-width: 40ch; }
+.m-guide-trip .bug-delivery { text-align: center; color: #fff3d1; text-wrap: balance; }
+.m-guide-trip .bug-delivery b { color: #9fe2df; font-weight: normal; }
+.guide-delivery { position: relative; width: 186px; height: 150px; margin: 0 auto 4px; }
 .guide-delivery canvas {
-  position: absolute; top: -4px; left: 2px; width: 94px; height: 94px; image-rendering: pixelated;
+  position: absolute; top: -4px; left: 2px; width: 158px; height: 158px; image-rendering: pixelated;
   filter: drop-shadow(1px 0 5px #b5ff651f);
 }
 .guide-delivery svg {
-  position: absolute; bottom: 9px; right: 11px; width: 24px; height: 36px;
-  filter: drop-shadow(0 0 7px #85ff4a9e);
+  position: absolute; bottom: 7px; right: 12px; width: 41px; height: 44px;
+  filter: drop-shadow(0 0 9px #ffd16687);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .guide-delivery[data-still=false] canvas { animation: guide-nudge 1.45s ease-in-out both; }
-  .guide-delivery[data-still=false] svg { animation: guide-give 1.45s ease-in-out both; transform-origin: center bottom; }
+  .guide-delivery[data-still=false] canvas { animation: guide-nudge 2.8s ease-in-out both; }
+  .guide-delivery[data-still=false] svg { animation: guide-give 2.8s ease-in-out both; transform-origin: center bottom; }
 }
 @keyframes guide-nudge {
   0% { transform: translate(-45px,0); }
@@ -32,7 +40,7 @@
   78% { transform: translate(5px,1px) rotate(6deg); }
 }
 @keyframes guide-give {
-  0% { transform: translate(-58px,-6px) rotate(-18deg); }
-  65% { transform: translate(-18px,-3px) rotate(-12deg); }
+  0% { transform: translate(-95px,-39px) rotate(-18deg); }
+  65% { transform: translate(-37px,-31px) rotate(-12deg); }
   82% { transform: translate(1px,0) rotate(9deg); }
 }

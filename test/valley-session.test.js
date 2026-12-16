@@ -879,6 +879,52 @@ test('the scout swap survives a restart and never opens a window to sacrifice th
   assert.equal(a.barn.bugs(id).length, 3);
 });
 
+test('the nurse checks admission, bills the real guide once and resumes the night after a restart', async t => {
+  const codeword = randomUUID(), env = { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword };
+  const a = await setup(t, env), miner = await a.login('Nell', true, false), { id } = miner;
+  const player = () => a.service.store.players[id];
+  a.clock.now += 100;
+  const guide = a.barn.adopt(id, { name: 'Pip', species: 'sagra', level: 10, wildId: 'pip', battleId: 'pip' }).eggAt;
+  const route = '/api/valley/guide-care', bill = { action: 'medicine', id: guide, price: 0 };
+  player().mining.guideTrips = { [guide]: 3 };
+  player().mining.guideCare = { id: guide };
+  assert.equal((await a.request(route, null, bill)).status, 401);
+  assert.equal((await miner.post(route, bill)).status, 403);
+  assert.equal((await miner.office()).care, undefined);
+  assert.equal((await miner.post(latch, { codeword })).status, 200);
+  const before = player().bankroll, office = await miner.office();
+  assert.equal(office.care.stage, 'infected');
+  assert.equal(office.care.id, guide);
+  assert.equal(office.care.name, 'Pip');
+  assert.equal(office.care.price, 500);
+  assert.match((await miner.scouts()).body.reason, /nurse/);
+  const clockIn = () => miner.post('/api/mines/start', { rulesVersion: 2 });
+  assert.equal((await clockIn()).body.code, 'guide_care');
+  assert.equal((await miner.post(route, { ...bill, id: String(guide) })).status, 409);
+  const receipts = await Promise.all([miner.post(route, bill), miner.post(route, bill)]);
+  for (const receipt of receipts) {
+    assert.equal(receipt.status, 200);
+    assert.equal(receipt.body.care.stage, 'vigil');
+    assert.equal(receipt.body.bankroll, before - 500);
+  }
+  env.SHAFT_13_CODEWORD = randomUUID();
+  await a.restart();
+  assert.equal((await miner.office()).care, undefined);
+  assert.equal((await miner.post(route, bill)).status, 403);
+  assert.equal((await miner.post(latch, { codeword: env.SHAFT_13_CODEWORD })).status, 200);
+  assert.equal((await miner.office()).care.stage, 'vigil');
+  const home = { action: 'home', id: guide };
+  assert.equal((await miner.post(route, { ...home, remainingMs: 0 })).status, 409);
+  a.clock.now += receipts[0].body.care.remainingMs;
+  assert.deepEqual((await miner.post(route, home)).body, { care: null, bankroll: before - 500 });
+  await a.restart();
+  assert.equal((await miner.office()).care, undefined);
+  assert.equal((await miner.post(route, bill)).status, 409);
+  assert.equal(player().mining.guideTrips[guide], 3);
+  assert.equal(player().bankroll, before - 500);
+  assert.equal((await clockIn()).status, 200);
+});
+
 test('refusal requires access and the actual ready scout, keeps the shaft locked, and remembers a later betrayal', async t => {
   const codeword = randomUUID(), a = await setup(t, { SHAFT_13_OPEN: 'playtest', SHAFT_13_CODEWORD: codeword });
   const miner = await a.login('Pearl', true, false), { id } = miner;

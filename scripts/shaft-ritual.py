@@ -210,6 +210,13 @@ for s in [-1,1]:
         for y in [1.21,2.66,2.87]:
             column(x,y-j*.57,z,.22,.095,bronze)
 
+# A shallow landing on either side of the aisle. The keeper remains
+# here after he has worked the lock and come back down the steps.
+for s in (-1,1):
+    box(1.548*s,.162,-2.936,.882,.354,1.073,flint)
+    box(1.548*s,.349,-2.936,.896,.048,1.111,brass)
+    box(1.548*s,.378,-2.936,.875,.023,1.093,coal)
+
 # The old clock holds a pair of elevator doors shut. Their tracks run
 # behind the pillars. A real descending passage lies beyond the seal.
 for s in (-1,1):
@@ -231,6 +238,15 @@ for y,w,h,c in [(4.227,3.729,.092,brass),(4.532,3.866,.104,jade),(4.632,3.987,.0
 box(0,4.42,-4.912,1.699,.448,.185,brass)
 box(0,4.42,-4.798,1.59,.381,.053,black)
 digits('1994',-.032,4.416,-4.752,.253,sun)
+
+# Brass runners extend up into the housing above the lintel.
+for s in (-1,1):
+    box(1.312*s,5.706,-4.969,.142,4.295,.256,bronze)
+    box(1.312*s,5.706,-4.805,.059,4.295,.093,brass)
+    for j in range(12):
+        box(1.312*s,4.456+j*.306,-4.739,.095,.073,.077,gold)
+box(0,6.535,-5.317,2.913,3.41,.322,ink)
+box(0,7.98,-4.949,3.009,.214,.376,brass)
 
 # Temple bents, numbered lift cages and their rusted suspension chains.
 for s in [-1,1]:
@@ -284,19 +300,55 @@ for side,s in [('Left',-1),('Right',1)]:
             box((.648+.154*k)*s,y,-5.138,.398,.075,.036,gold,-k*s*.59)
         box(.146*s,y,-5.118,.123,.123,.073,coral,pi/4)
     finish('Gate'+side)
+
+# The clock is a physical lock. Bolts retract from their sockets before the
+# clock rises as a single assembly and the two doors can slide apart.
+for side,s in [('Left',-1),('Right',1)]:
+    for y in [2.58,3.42]:
+        box(1.215*s,y,-4.684,.689,.118,.12,iron)
+        box(1.215*s,y,-4.612,.689,.066,.024,gold)
+        box(1.498*s,y,-4.674,.094,.153,.135,bronze)
+    finish('Bolt'+side)
+
+# Through the gate the rails lead down the old service tunnel. Only the
+# cage lamps and the marks on the track catch light as far as the bend.
+box(0,1.211,-16.67,2.61,.31,15.96,stone)
+box(0,4.38,-15.42,2.66,.38,19.06,ink)
+box(0,2.91,-24.46,2.81,3.29,.44,black)
 for s in (-1,1):
-    for j in range(5):
-        z = -5.847-.567*j
-        box(1.004*s,2.77,z,.044,2.68,.113,mint)
-        box(.845*s,1.393,z,.263,.021,.049,sun)
-for j,c in enumerate(('145159','1a949b','31d5ce',mint,'ddffff')):
-    box(0,2.811,-8.489+.089*j,2.54-.344*j,3.247-.217*j,.111,c)
-for s in (-1,1):
-    for j in range(4):
-        box(.154*s,1.404,-6.131-.555*j,.401,.027,.069,sun,s*.49,'Y')
+    box(1.277*s,2.791,-16.25,.22,3.73,16.64,soot)
+    box(.519*s,1.463,-14.51,.073,.163,19.46,iron)
+    box(.519*s,1.562,-14.51,.102,.045,19.46,slate)
+for j in range(37):
+    box(0,1.436,-5.21-.52*j,1.465,.094,.196,bronze if j%2 else iron)
+for j in range(9):
+    z = -8.98 - 1.81*j
+    for s in (-1,1):
+        box(1.007*s,2.721,z,.177,2.81,.183,bronze)
+        box(.864*s,3.76,z,.14,.888,.161,brass,-s*.731)
+        box(1.008*s,1.612,z,.279,.415,.229,iron)
+    box(0,4.029,z,2.182,.209,.19,flint)
+    box(0,3.869,z,.681,.122,.342,iron)
+    for s in (-1,1):
+        # Uneven blasted stone behind the timber shoring.
+        for row in range(4):
+            r = .282+.127*sin(j*9+row*4+s*11)
+            column(s*1.297,1.366+.754*row,z+.906,r,.81,[iron,flint if row%2 else ink],5,.337)
+        path([(s*.876,3.49-.21*sin(k*pi/6),z+1.81*k/6) for k in range(7)],.024,black,5)
+        for h in [1.956,3.304]:
+            box(.976*s,h,z,.216,.106,.238,slate)
+finish('Haulage')
+for j in range(11):
+    z = -6.4 - j*1.757
+    if j%2 == 0:
+        box(0,3.777,z,.47,.105,.199,'ffca73')
+    for s in (-1,1):
+        box(.519*s,1.583,z,.039,.017,1.449,'bf8662')
+        box(.976*s,2.886,z,.059,.21,.103,'ef773d')
+        box(.981*s,1.722,z,.066,.075,.137,'f7b960')
 finish('LitTunnel')
 
-# Shrink the clock into the lintel as one piece after the wards spring.
+# The entire lock is hauled up past the 1994 lintel, out of the way.
 for r,z,c in [(1.215,-5.141,ink),(1.17,-5.099,brass),(1.099,-5.068,bronze),(1.068,-5,soot)]:
     rod((0,3,-5.23),(0,3,z),r,c,52)
 for i in range(52):
@@ -352,7 +404,7 @@ for i in range(52):
         continue
     # Keep stray basalt out of the corridor behind the open seal.
     if abs(x) < 4 and z < 0:
-        z -= 4.8
+        z -= 21.9
     column(x,-1,z,2.6,14,[rng.choice([flint,bronze,iron]),soot],6,2.11)
     column(x,11,z,1.7,-rng.uniform(3,8),[soot,coal],6,.11)
     column(x*.87,-1,z*.87,1.71,rng.uniform(1.1,4.88),[iron,stone],5,.25)

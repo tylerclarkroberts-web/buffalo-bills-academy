@@ -400,6 +400,7 @@ export class Pvp {
 
   /** The partner's HP for the mine HUD's heal button. */
   guideHp(playerId) {
+    if (this.shiftOf(playerId)?.solo) return {};
     const pen = this.barn?.doc?.pens?.[playerId];
     if (pen?.stage !== 'creature' || !this.barn.hpOf) return {};
     const { health, hp, maxHp } = this.barn.hpOf(pen);
@@ -407,10 +408,11 @@ export class Pvp {
   }
   /** Hatched, alive and standing. */
   fit(pen) { return pen?.stage === 'creature' && !(this.barn.deathAt && this.now() >= this.barn.deathAt(pen)) && !pen.faintedAt && !isHeesheeHeld(pen); }
-  /** Stolen this shift or held on the barn row: no fights, and no Foreman loaner in its place. */
-  bugLost(playerId) { return bugLostToHeeshee(this.barn, playerId, this.mines); }
+  /** A solo miner has no team with them. A stolen or held bug also rules out the Foreman's loaner. */
+  bugLost(playerId) { return !!this.shiftOf(playerId)?.solo || bugLostToHeeshee(this.barn, playerId, this.mines); }
   /** The bug a miner fights with: the partner, or one of their others by id (`bug`). The Foreman's loaner when that one cannot. */
   bugOf(id, full = true, bug = null) {
+    if (!full && this.shiftOf(id)?.solo) return null;
     let pen = bug == null ? this.barn?.doc?.pens?.[id] : this.barn?.penOf?.(id, bug);
     if (pen?.stage === 'egg' && this.now() >= pen.hatchAt) pen = this.barn.refresh(id, bug ?? undefined);
     const alive = pen?.stage === 'creature' && !(this.barn.deathAt && this.now() >= this.barn.deathAt(pen));
@@ -468,6 +470,7 @@ export class Pvp {
    */
   meetWild(player, body = {}) {
     this.touch(player.id); this.sweep();
+    if (this.shiftOf(player.id)?.solo) throw new GameError('You came down alone.', 409);
     if (this.bugLost(player.id)) throw new GameError(HEESHEE_NO_BATTLE, 409);
     const shift = this.shiftOf(player.id), pr = this.fresh(player.id);
     if (this.inBattle.has(player.id)) return this.view(player);

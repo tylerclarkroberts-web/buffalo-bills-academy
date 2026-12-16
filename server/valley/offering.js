@@ -49,7 +49,7 @@ export function checkRefusal(quote, body) {
   checkQuote(quote, body);
   const scout = quote.bugs.find(b => b.id === body.scout);
   if (!scout || scout.blocked || !Number.isSafeInteger(scout.trips) || scout.trips < GUIDE_TRIPS) {
-    throw new GameError('Return with the scout who completed the paid Shaft 7 trips.', 409);
+    throw new GameError('Return with the scout who helped you fill ' + GUIDE_TRIPS + ' buckets in Shaft 7.', 409);
   }
   return scout;
 }
@@ -69,7 +69,7 @@ export function checkOffering(quote, body) {
   // Recheck the very same scout among the losses. A second, untravelled
   // spare of equal rank can't take its place once the ceremony begins.
   if (!chosen.some(b => b.id === body.scout && b.trips >= GUIDE_TRIPS)) {
-    throw new GameError('Include the scout who brought you home from ' + GUIDE_TRIPS + ' paid Shaft 7 trips.', 409);
+    throw new GameError('Include the scout who helped you fill ' + GUIDE_TRIPS + ' buckets in Shaft 7.', 409);
   }
   return chosen;
 }

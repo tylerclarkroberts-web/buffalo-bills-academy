@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Group, Vector3 } from 'three';
+import { readFile } from 'node:fs/promises';
+import { Group, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { makePyramidWalk } from '../client/src/mines/pyramidWalk.js';
+import { corridorStart, furnaceDoor } from '../client/src/mines/pyramidRoute.js';
 import { makePressScene } from '../client/src/mines/pressScene.js';
 import { trapDuration, trapFrame } from '../client/src/mines/timePress.js';
 
@@ -56,6 +60,7 @@ test('the guide leaps, catches the cuff and pulls first, then both clear the des
   assert.ok(slam.ram < .01);
   assert.equal(slam.door,0);
   assert.ok(draw(4.7).door>4);
+  assert.ok(draw(5.6).ram<.01, 'the press stays down when the shutter lifts');
   assert.equal(draw(4.51).knock,1);
   assert.equal(draw(4.82).knock,1);
 });
@@ -78,5 +83,36 @@ test('the guide and cuff stay connected and visible across the pull, fall and re
     const { guide, grip, reach } = draw(t,.5,true);
     assert.equal(reach,1);
     assert.ok(guide.z > grip.z);
+  }
+});
+
+test('looking back down the hall reveals the deployed press and the original pyramid door', async t => {
+  const glb = await readFile(new URL('../client/src/mines/assets/press.glb', import.meta.url));
+  const model = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length), '');
+  const press = model.scene.getObjectByName('Press');
+  const room = new Scene(), camera = new PerspectiveCamera();
+  // Only the painted TIME PRESS sign needs a canvas in this geometry check.
+  const original = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect(){}, strokeRect(){}, fillText(){} }) }) };
+  t.after(() => { if (original) globalThis.document = original; else delete globalThis.document; });
+  const walk = makePyramidWalk(room,press);
+  t.after(walk.dispose);
+
+  for (const phase of ['corridor','chamber']) {
+    walk.draw(camera,{phase,still:true});
+    room.updateMatrixWorld();
+    const z = phase==='corridor' ? corridorStart+.78 : furnaceDoor-.8;
+    const eye = new Vector3(0,1.56,z);
+    const visible = [];
+    room.traverseVisible(node => { if (node.isMesh) visible.push(node); });
+    function first(target) {
+      return new Raycaster(eye,target.sub(eye).normalize()).intersectObjects(visible,false)[0]?.object;
+    }
+    assert.ok(press.position.y < .1);
+    assert.ok(first(new Vector3(0,.9,press.position.z))===press, 'the die is down on the plate');
+    for (const side of [-1,1]) {
+      const hit = first(new Vector3(side*1.64,1.56,press.position.z+1.5));
+      assert.equal(hit?.name,'TimePressShutter', 'see both sides of the entrance behind the press');
+    }
   }
 });

@@ -20,18 +20,15 @@ export function track(d) {
   };
 }
 
+// The missing poster is just before the final bend. The first crushed
+// clutches lie beside the rails at 94 m, just short of the nursery sign.
 export const story = [
-  [0, 'SHAFT 13', 'July 1994 · Foreman Heeshee Mazode, Jafar and Osama Kash.'],
-  [10, 'THE PYRAMID', 'When they broke in, the needle on the energy meter bent against the stop.'],
-  [21, 'THE SIGNAL', 'They drilled Shaft 13 straight toward the reading.'],
-  [31, 'THE CRACK', 'Blue sky through a crack in the rock. First Acid trickling out.'],
-  [43, 'RIGHT OF WAY', 'A bug nursery stood in the way. Moving the eggs would take all afternoon.'],
-  [55, 'WORK ORDER', 'Heeshee ordered the dozer through. Jafar and Osama Kash helped.'],
-  [66, 'THE CLOCK', 'They built it around the crack to hold the passage open for First Acid.'],
-  [76, 'COUNTY INSPECTION', 'August 3, 1994 · They told the inspector it was a wiring problem.'],
-  [85, 'THE EARLY SHIFT', 'The inspector went through. The Follower sealed the passage. The inspector died over there.'],
-  [97, 'THE NURSERY', 'Dozer tracks through thousands of crushed eggs. They saved one afternoon.'],
-  [104, 'FIRST ACID INTAKE', 'A picture of blue sky on the clock. That’s where the First Acid comes from.'],
+  [0, 'SHAFT 13', 'July 1994 · “Drill toward the signal.”'],
+  [29, 'SURVEY LOG', '“I saw blue sky through a crack in the rock.”'],
+  [45, 'WORK ORDER', '“Clear the site today.” — Heeshee Mazode'],
+  [72, 'MISSING · BADGE 013', 'County Inspector · Last seen August 3, 1994'],
+  [95, 'THE NURSERY', 'Crushed eggshells in the dozer tracks.'],
+  [104, 'FIRST ACID INTAKE', 'Leave the clock running. It holds the passage open.'],
 ];
 export function marker(d) {
   return story.findLastIndex(([at]) => d >= at);

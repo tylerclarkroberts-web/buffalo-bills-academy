@@ -32,7 +32,7 @@ export async function crossPassage(page, { touch, keyboard = false, stopInChambe
   await followGuide(page, touch);
 
   // Watch every frame so a short beat is caught even after a long walk.
-  // No input between crossing the threshold and arriving in the chamber.
+  // No input between crossing the threshold and landing in the corridor.
   for (const beat of ['step', 'catch', 'pull', 'impact', 'safe']) {
     await page.waitForFunction(name => {
       if (document.querySelector('[data-test^="press-"], [data-test=py-interact]')) {
@@ -44,7 +44,20 @@ export async function crossPassage(page, { touch, keyboard = false, stopInChambe
     unchanged();
     await shot?.('trap-' + beat);
   }
+  await phase('corridor').waitFor();
+  await shot?.('corridor');
+  await followGuide(page, touch);
+  await page.locator('[data-zone=threshold]').waitFor({timeout:60000});
+  await shot?.('hallway');
+  await interact.waitFor({timeout:60000});
+  assert.match(await interact.innerText(), /open.*door/i);
+  await shot?.('door');
+  unchanged();
+  if (keyboard) await page.keyboard.press('e');
+  else if (touch) await interact.tap();
+  else await interact.click();
   await phase('chamber').waitFor();
+  await page.waitForTimeout(2100);
   await page.locator('[data-test=py-follow]').waitFor();
   assert.equal(await puzzle.count(), 0);
   unchanged();

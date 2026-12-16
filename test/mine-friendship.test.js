@@ -61,8 +61,18 @@ test('a sustained quiet view, immediate hide on interruption and at most two dif
   assert.equal(story.sample(50000, 'pool'), '');
   assert.equal(story.sample(51000, 'wait'), '');
   assert.match(story.sample(52000, 'pool'), /Juniper found/);
-  assert.equal(story.sample(56000, 'pool'), '');
+  assert.match(story.sample(56900, 'pool'), /Juniper found/);
+  assert.equal(story.sample(57000, 'pool'), '');
   assert.equal(story.sample(120000, 'company'), '');
+});
+
+test('long rescue thoughts allow extra reading time', () => {
+  const story = new GuideStory('Juniper', true, () => .99);
+  story.sample(0, 'walk');
+  const line = story.sample(3000, 'walk');
+  assert.match(line, /tap twice back/);
+  assert.equal(story.sample(9000, 'wait'), line);
+  assert.equal(story.sample(10000, 'wait'), '');
 });
 
 test('only the scout who saved this miner recalls the two taps, even after a nickname change', () => {
@@ -113,9 +123,9 @@ test('a guide can check in or greet a close approach without repeating text or r
   const story = new GuideStory('Juniper', false, () => 0);
   story.sample(0, 'walk', TILE * 2);
   assert.match(story.sample(3000, 'walk', TILE * 2), /Juniper/);
-  assert.equal(story.sample(8500, 'wait', TILE * 2), '');
+  assert.equal(story.sample(9100, 'wait', TILE * 2), '');
   assert.equal(story.heart, 'check');
-  story.sample(8900, null);
+  story.sample(9400, null);
   assert.equal(story.heart, '');
   story.sample(10000, 'walk', TILE * 2);
   story.sample(16000, 'walk', TILE);
