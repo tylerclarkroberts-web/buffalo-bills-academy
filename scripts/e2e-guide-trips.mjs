@@ -107,7 +107,7 @@ async function check(width, height) {
       assert.deepEqual(new Set([...barn.bugs(id), ...barn.farmBugs(id)].map(idOf)), new Set([blue, pip]));
       assert.equal(player().mining.guideTrips?.[pip] || 0, trips);
       assert.equal(player().mining.guideTrips?.[blue] || 0, 0);
-      assert.equal(player().bankroll, balance, 'only the five hauls may change the bankroll');
+      assert.equal(player().bankroll, balance, 'only the five hauls and medicine may change the bankroll');
       assert.equal(offerings, 0);
       assert.equal(barn.shaftPaid(id), false);
     }
@@ -243,7 +243,14 @@ async function check(width, height) {
         const scene = window.__acidMine;
         return { scene, guide: scene.bugGuide, canvas: document.querySelector('.m-canvas'), x: scene.pos.x };
       });
-      await hold('walk', () => moment.waitFor({ state: 'attached' }));
+      const approach = () => hold('walk', () => page.waitForFunction(() =>
+        window.__acidMine.distanceToPool() < 1.2 || document.querySelector('[data-test=guide-walk]')));
+      const encounter = () => moment.waitFor({ state: 'attached', timeout: 30000 });
+      if (trip <= 2) await hold('walk', encounter);
+      else {
+        await approach();
+        await hold('mine', encounter);
+      }
       const position = await page.evaluate(s => {
         const { x, y } = s.scene.pos;
         return { x, y, walked: x - s.x, id: s.guide.bug.id };
@@ -253,7 +260,9 @@ async function check(width, height) {
       await playMoment(trip);
       unpaid();
       assert.equal(await control('guide-trip').count() + await control('ritual').count(), 0);
-      assert.equal(mines.doc.active[id].collected, 0);
+      const progress = mines.doc.active[id].collected;
+      if (trip <= 2) assert.equal(progress, 0);
+      else assert.ok(progress > 0 && progress < mines.doc.active[id].capacity, 'mid-bucket intervention ' + progress);
       if (onFarm && trip === 2) {
         await page.reload();
         await duty(trip - 1);
@@ -274,22 +283,15 @@ async function check(width, height) {
       await before.dispose();
       unpaid();
 
-      // Continue on foot, hold the real mine button for one extraction
-      // pulse and bank that partial haul at the clock.
-      const approach = () => hold('walk', () => page.waitForFunction(() =>
-        window.__acidMine.distanceToPool() < 1.2 || document.querySelector('[data-test=guide-walk]')));
-      await approach();
+      // The training pool holds a full bucket. Bank it through the normal
+      // automatic clock-out, including a fresh press after an interrupted hold.
+      if (trip <= 2) await approach();
       assert.equal(await moment.count(), 0, 'reloading a shift cannot replay a rescue');
-      await mine.waitFor();
-      const pulse = await hold('mine', () => page.waitForResponse(r => r.url().endsWith('/api/mines/extract') &&
-        r.request().postDataJSON().action === 'continue'));
-      assert.ok(pulse.ok());
-      assert.ok((await pulse.json()).collected > 0);
-      unpaid();
-      const { result } = await shiftAction(page.getByRole('button', { name: 'CLOCK OUT', exact: true }), 'quit');
+      await hold('mine', () => control('guide-trip').waitFor({timeout:30000}));
+      const { result } = mines.completionView(player(), mines.doc.completed[id]);
       assert.equal(mines.doc.active[id], undefined);
       assert.equal(result.shiftId, start.shiftId);
-      assert.ok(result.collected > 0 && result.collected < result.capacity);
+      assert.equal(result.collected, 100);
       assert.deepEqual(result.guideTrip.gift, { acid: 5, amount: 5 });
       assert.ok(result.amount > result.guideTrip.gift.amount);
       assert.equal(result.guideTrip.id, pip);
@@ -311,7 +313,30 @@ async function check(width, height) {
         await receipt.scrollIntoViewIfNeeded();
         await shot('paid');
       }
-      await page.goto('/mines');
+      if (trip === 3 && !touch) await use(page.getByRole('button', { name:/ANOTHER SHIFT/i }));
+      else await page.goto('/mines');
+      if (trip === 3) {
+        await control('care-nurse').waitFor();
+        await shot('lift');
+        await use(control('care-nurse'));
+        await shot('clinic');
+        assert.match(await control('care-pay').innerText(), /500/);
+        await use(control('care-pay'));
+        const night = page.locator('[data-test=guide-care][data-stage=night]');
+        await night.waitFor();
+        balance = cents(balance - 500);
+        checkBarn(pip, 3);
+        if (onFarm) {
+          await page.reload();
+          await night.waitFor();
+          assert.equal(await control('care-pay').count(), 0);
+        }
+        await night.getByText(/grip loosens/).waitFor();
+        await shot('vigil');
+        await control('care-home').waitFor();
+        await shot('morning');
+        await use(control('care-home'));
+      }
       await duty(trip);
     }
 
@@ -342,7 +367,8 @@ async function check(width, height) {
     });
     if (onlyRare) {
       // One required Rare. The return journey never replays at the pyramid.
-      for (let n = 0; n < 12; n++) await use(control('ritual-next'));
+      await use(control('ritual-next'));
+      while (await control('ritual-next').isVisible()) await use(control('ritual-next'));
       await use(control('ritual-review'));
       assert.deepEqual(await page.locator('.rite-names b').allTextContents(), ['Pip']);
       await shot('last-rare');
@@ -373,5 +399,5 @@ try {
   await check(1200, 720);
   await check(390, 780);
   await check(740, 360);
-  console.log('Five paid Shaft 7 trips, pickaxe, pit, taps, partner return and automatic trap passed on desktop and touch.');
+  console.log('Five full Shaft 7 buckets, the night at the Bug Center, pickaxe, pit, taps, partner return and automatic trap passed on desktop and touch.');
 } finally { await browser.close(); }

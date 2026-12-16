@@ -133,7 +133,7 @@ export const furniture = {
   beacon: [4, 1, 3],
 };
 export const cards = [
-  'AUG 3, 1994 · Boot Marsh. Sent out for a wiring fault. Somebody’s been crushing eggs under a pyramid.',
+  'AUG 3, 1994 · Boot Marsh. Sent out for a wiring fault. Somebody ran a dozer through a bug nursery at the intake.',
   'Amberwood · Every shell has its own markings. I took rubbings. Dale, tell the county I need more crayons.',
   'Dead Sea · Same markings on the live bugs over here. Thirty-three kinds. That’s my witness list.',
   'Red Gorge · I hid the signed report under the stone seat. Bring all 33 kinds back to camp and sit down.',

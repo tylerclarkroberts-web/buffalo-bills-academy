@@ -74,22 +74,31 @@ export function makePyramidWalk(chamberScene) {
   const fire=pyramidFire(scene,lights);
   const dust=motes(scene);
   const light=lighting(scene);
-  const wall=chamberBack(chamberScene);
+  const {back:wall,leaves}=chamberBack(chamberScene);
+  const lantern=new T.PointLight(0xffce92,8,6);
+  wall.add(lantern);
   const move=makePyramidRoute();
   let stride=0;
 
   function draw(camera,{phase,input,dt=0,time=0,still=false}) {
-    const r=move(phase,input,dt);
+    const r=move(phase,input,dt,still);
     const {x,y,z,yaw,pitch}=r;
-    const chamber = phase === 'chamber';
+    const chamber = phase !== 'explore';
     const t=still ? 0 : time;
     wall.visible=chamber;
+    if (chamber) {
+      leaves[0].position.x=-1.51*r.gap;
+      leaves[1].position.x=1.51*r.gap;
+      lantern.position.set(x,y+.3,z);
+      lantern.intensity=9*smoothstep(z,9,14);
+    }
     stride+=r.walked*3.86;
     const bob=still || !r.moving ? 0 : .019*sin(stride);
     // Keep the top landing visible on the incline. Facing the other way
     // tips the view down the stairs instead of into the ceiling.
     const slope = smoothstep(z,-1.29,2.97) * (1-smoothstep(z,8,15.6));
-    const rise = chamber ? .139*cos(yaw)*(1-smoothstep(z,0,3.6)) : cos(yaw)*(.405*slope+.211*smoothstep(z,10.9,17));
+    const rise = chamber ? .139*cos(yaw)*(1-smoothstep(z,0,3.6))
+      : cos(yaw)*(.405*slope+.211*smoothstep(z,10.9,17));
     camera.fov = 66 + 11*clamp((1-camera.aspect)*2,0,1);
     camera.far = chamber ? 62 : 118;
     camera.position.set(x,y+bob,z);

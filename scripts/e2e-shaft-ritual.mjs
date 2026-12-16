@@ -54,12 +54,14 @@ async function check(width, height) {
     assert.deepEqual([quote.eligible, quote.count, quote.rareCount], [5, 2, 1]);
     assert.deepEqual(quote.bugs.filter((b) => b.required).map((b) => b.id), [highest]);
 
-    const errors = [], posts = [], prices = [];
+    const errors = [], posts = [], prices = [], speech = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (msg) => {
       if (msg.type() === 'error' && /THREE\.WebGL|Shader Error|INVALID_OPERATION/.test(msg.text())) errors.push(msg.text());
     });
     page.on('request', (r) => {
+      const voice = new URL(r.url()).pathname.match(/^\/shaft13\/((?:osama|heeshee|jafar|follower)\w+)\.mp3$/);
+      if (voice) speech.push(voice[1]);
       if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/valley/offering') prices.push(r);
       if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/valley/offering') posts.push(r);
     });
@@ -73,7 +75,7 @@ async function check(width, height) {
       assert.deepEqual(owned(), before);
     };
     async function reachFinal(rescue) {
-      const beforePrice = prices.length;
+      const beforePrice = prices.length, beforeSpeech = speech.length;
       await press('mine-pyramid');
       await phase('approach');
       const script = page.locator('.rite-script');
@@ -95,32 +97,43 @@ async function check(width, height) {
         unchanged: () => { unchanged(); assert.equal(prices.length, beforePrice); },
         shot: rescue && OUT ? shot : undefined,
       });
+      assert.equal(speech.length, beforeSpeech, 'no crew lectures or speech in the corridor');
       if (rescue && OUT) await shot('arrival');
       await press('ritual-next');
       await phase('demand');
-      const speakers = ['Osama Kash','Heeshee Mazode','Jafar','Heeshee Mazode','The Follower','The Follower','Jafar','The Follower','The Follower','The Follower','Osama Kash'];
+      const speakers = ['Heeshee Mazode','Osama Kash','Jafar','Heeshee Mazode','Osama Kash','Jafar','Heeshee Mazode',
+        'Osama Kash','Jafar','Jafar','Jafar',null,'The Follower','Osama Kash'];
       for (const [line,who] of speakers.entries()) {
-        assert.equal(await button('ritual-speaker').textContent(), who);
+        if (who) assert.equal(await button('ritual-speaker').textContent(), who);
+        else assert.equal(await button('ritual-speaker').count(), 0, 'two taps without commentary');
         const text = await script.textContent();
-        if (line < 9) {
+        assert.doesNotMatch(text, /stomp|claw|forgive|pull .* up/i);
+        if (line < 12) {
           assert.doesNotMatch(text, hiddenUntilChamber);
           assert.equal(prices.length, beforePrice);
         }
-        if (line === 6) assert.match(text, /shirt pocket/);
-        if (line === 7) assert.ok(text.includes(scout));
-        if (line === 9) {
-          assert.match(text, /sacrifice .*2 bugs/);
+        if (line === 10) assert.match(text, /shirt pocket/);
+        if (line === 11) assert.ok(text.includes(scout));
+        if (line === 13) assert.match(text, /You can say no.*I saw him do it/);
+        if (line === 12) {
+          assert.match(text, /Sacrifice .*1 other bug/);
           assert.ok(text.includes(scout));
           assert.equal(prices.length, beforePrice + 1);
         }
-        if (rescue && OUT && [0,1,2,3,4,7,9].includes(line)) {
-          if (!touch) await page.waitForTimeout(line === 7 ? 1500 : 560);
+        if (rescue && OUT) {
+          if (!touch) await page.waitForTimeout(line === 11 ? 1500 : 560);
           await shot('line-'+line);
         }
         await press('ritual-next');
-        if (line === 8) await page.locator('.rite-script').getByText(/sacrifice .*in the fire/).waitFor();
+        if (line === 11) await page.locator('.rite-script').getByText(/Sacrifice .*1 other bug/).waitFor();
       }
       await phase('choose');
+      if (rescue) assert.deepEqual(speech.slice(beforeSpeech), [
+        'heesheePick','osamaSunday','jafarSignal','heesheeAcid','osamaMachine','jafarSupper','heesheeQuota',
+        'osamaWheels','jafarBound','jafarForever','jafarPocket','followerMany','osamaNo',
+      ]);
+      const giveaway = /stomp|hang on|ledge|they’ll remember|others will remember|last chance/i;
+      assert.doesNotMatch(await script.innerText(), giveaway);
       if (rescue) await shot('choose');
       const pick = page.locator('[data-test=ritual-pick]:enabled').first();
       if (rescue) {
@@ -131,10 +144,12 @@ async function check(width, height) {
       await press('ritual-review');
       await phase('review');
       assert.deepEqual(await script.locator('.rite-names b').allTextContents(), ['Thimble', 'Pip']);
+      assert.doesNotMatch(await script.innerText(), giveaway);
       if (rescue) await shot('review');
       await press('ritual-begin');
       for (let i = 0; i < 2; i++) {
         await phase('farewell');
+        assert.doesNotMatch(await script.innerText(), giveaway);
         const carried = i === 0 ? 'Thimble' : 'Pip';
         assert.equal((await script.textContent()).includes('same claw'), carried === scout);
         if (rescue && i === 0 && OUT) {
@@ -189,10 +204,12 @@ async function check(width, height) {
     await press('ritual-final');
     await phase('fall');
     if (OUT && !touch) { await page.waitForTimeout(1780); await shot('fall'); }
+    await phase('unlock');
+    if (OUT) { await page.waitForTimeout(touch ? 900 : 2950); await shot('unlock'); }
     await phase('open');
     if (!touch) await page.waitForTimeout(4020);
     await shot('open');
-    assert.match(await page.locator('.rite-script').textContent(), /Follower turns his back/);
+    assert.match(await page.locator('.rite-script').textContent(), /gate unlocked/i);
     assert.equal(posts.length, 1);
     assert.deepEqual(owned(), [partner, low, lastRare]);
     const paid = barn.shaftOffering(id);

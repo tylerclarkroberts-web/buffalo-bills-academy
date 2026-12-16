@@ -2,12 +2,13 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { preferences } from '../valley/preferences.js';
 import { rememberRescue } from './returnLine.js';
 import { guideMoment } from './guideMoment.js';
+import { ambushDuration, ambushFrame } from './guideTiming.js';
 import useScore from './useScore.js';
 import './guideEncounter.css';
 
-const duration = { ambush: 3.1, bandage: 2.3, cavein: 2.72, lever: .93, loose: 2.14, block: 3.55, trust: 1.9, collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2 };
+const duration = { ambush: ambushDuration, bandage: 3.4, cavein: 2.72, lever: .93, loose: 2.14, block: 3.55, trust: 1.9, collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2 };
 const stillShot = {
-  ambush: 1.12, hurt: 1, bandage: 1.96, cavein: .87, pinned: 1, lever: .93, loose: 1.95,
+  hurt: 1, bandage: 3.2, cavein: .87, pinned: 1, lever: .93, loose: 1.95,
   block: 1.56, check: 3.6, trust: 1.22, collapse: 2.1, reach: 1, pull: 1.3, safe: 2.5,
   snatch: 2.3, thief: 1, pursuit: 3.2, fetch: 2.2,
 };
@@ -18,7 +19,8 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
   const frame = useRef();
   const [pulls, setPulls] = useState(0);
   const [landed, setLanded] = useState(false), [answered, setAnswered] = useState(false);
-  const targetButton = useRef();
+  const targetButton = useRef(), vignette = useRef();
+  const [thought, setThought] = useState('');
   const shot = { phase, bug: trip, stomps: pulls, shaft7: true };
   const score = useScore(ctx, sound, still, true, shot);
   const exit = useRef(onDone);
@@ -45,16 +47,26 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
     mine.momentFrame = dt => {
       if (document.hidden) return;
       const s = frame.current;
-      s.elapsed += dt;
+      // Slow the original action and its audio cues together. The ambush
+      // has its own real-time score, including the held breath before rescue.
+      const attack = ['block', 'snatch', 'pursuit'].includes(s.phase);
+      s.elapsed += dt * (still || s.phase === 'ambush' ? 1 : attack ? .62 : .78);
       try {
-        const target = moment.draw(s.phase, still ? stillShot[s.phase] : s.elapsed, s.stomps);
+        let pose = still ? stillShot[s.phase] : s.elapsed;
+        if (s.phase === 'ambush') {
+          const beat = ambushFrame(s.elapsed, still);
+          pose = beat.pose;
+          if (vignette.current) vignette.current.style.opacity = beat.red;
+          if (s.caption !== beat.caption) { s.caption = beat.caption; setThought(beat.caption); }
+        }
+        const target = moment.draw(s.phase, pose, s.stomps);
         if (target && targetButton.current) {
           const p = target.project(mine.camera);
           targetButton.current.style.left = (50 + 50 * p.x) + '%';
           targetButton.current.style.top = (50 - 50 * p.y) + '%';
         }
         score.current?.tick(s);
-        if (!s.done && duration[s.phase] && s.elapsed >= (still ? .75 : duration[s.phase])) {
+        if (!s.done && duration[s.phase] && s.elapsed >= (still && s.phase !== 'ambush' ? 1.45 : duration[s.phase])) {
           s.done = true;
           s.finish();
         }
@@ -90,6 +102,7 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
   const resume = <button data-test="walk-lift" onClick={onDone}>Keep mining</button>;
   return <section className="m-moment" data-test="guide-walk" data-phase={phase}
     aria-label="Shaft 7" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
+    {phase === 'ambush' && <div className="m-moment-impact" ref={vignette} aria-hidden="true" />}
     <div className="m-moment-top">
       <span>SHAFT 7 · SHIFT {trip.trips}/5</span>
       <button className="m-link" data-test="walk-skip" onClick={onDone}>SKIP</button>
@@ -97,16 +110,16 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
     {act && <button ref={targetButton} tabIndex={-1} aria-hidden="true" className="m-moment-target" onClick={act} />}
     <div className="m-moment-script" aria-live="polite" aria-atomic="true">
       {phase === 'block' ? <>
-        <p>They reach for your geiger. {trip.name} gets there first.</p>
+        <p>They reach for your geiger.</p>
       </> : phase === 'snatch' ? <>
         <p>A giggle. Then your pick is gone.</p>
       </> : phase === 'ambush' ? <>
-        <p>Something dives for your face. {trip.name} takes the hit.</p>
+        {thought && <p>{thought}</p>}
       </> : phase === 'hurt' ? <>
         <p>{trip.name} tries to stand. One leg buckles.</p>
-        <button data-test="walk-wrap" onClick={act}>Wrap the sore leg</button>
+        <button data-test="walk-wrap" onClick={act}>Bandage the leg</button>
       </> : phase === 'bandage' && landed ? <>
-        <p>{trip.name} leans against your hand a little longer than necessary.</p>
+        <p>As you hold {trip.name}, the shaking stops.</p>
         {resume}
       </> : phase === 'cavein' ? <>
         <p>A roof timber splits.</p>
@@ -114,7 +127,7 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
         <p>{pulls ? 'Nearly there. Keep it up.' : trip.name + ' is caught under the beam.'}</p>
         <button data-test="walk-lift-beam" onClick={act}>{pulls ? 'Lift it clear' : 'Get a hand under it'}</button>
       </> : phase === 'loose' && landed ? <>
-        <p>Two taps on your boot. {trip.name} stays right there.</p>
+        <p>{trip.name} climbs onto your boot. Two little taps.</p>
         {resume}
       </> : phase === 'collapse' ? <>
         <p>The boards give way under your boots.</p>
@@ -128,7 +141,7 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
         <p>That’s your pickaxe. {trip.name} is waiting for a sign.</p>
         <button data-test="walk-signal" onClick={act}>Point down the tunnel</button>
       </> : phase === 'fetch' && landed ? <>
-        <p>Handle first. Just the way you taught {trip.name}.</p>
+        <p>{trip.name} brings it back, handle first.</p>
         {resume}
       </> : phase === 'reach' ? <>
         <small>Return line · {pulls + 1} of 3</small>

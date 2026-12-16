@@ -1,5 +1,4 @@
 import { shaftSound } from './shaftSound.js';
-import { foremanAccount, foremanWarning, homecoming, lastWarning } from './returnLine.js';
 // v45: the Foreman's sound. A happy, annoying 8-bit loop (square lead + triangle bass + noise hat, scheduled ahead on
 // the Web Audio clock) and synthesized grunts (a sawtooth "hrm" with a falling pitch through a vowel-ish bandpass)
 // in place of a voice. No speech, no samples. Nothing is created until the mines ♪ toggle is on; turning it off
@@ -52,16 +51,6 @@ export class ForemanAudio {
   dispose() { this.music(false); try { this.ctx?.close(); } catch {} this.ctx = null; }
 }
 
-// Keep the captions authoritative. Lines that include a player's choice of
-// name are deliberately caption-only. No player data goes to a voice service.
-// Keep each recording paired with its line when the Foreman’s account changes.
-const lines = new Map(foremanAccount.map(({ text, voice }) => [text, voice]));
-for (const [prefix, pages] of Object.entries({
-  rookie:foremanWarning, warning:lastWarning('@'), proud:homecoming('@',false), afraid:homecoming('@',true), betrayed:homecoming('@',true,true),
-})) {
-  pages.forEach(({ text },i) => { if (!text.includes('@')) lines.set(text,prefix+i); });
-}
-
 export function foremanStoryAudio(shared, levels) {
   const ctx = shared || new (window.AudioContext || window.webkitAudioContext)();
   ctx.resume().catch(() => {});
@@ -78,9 +67,9 @@ export function foremanStoryAudio(shared, levels) {
   document.addEventListener('visibilitychange',visibility);
   visibility();
   return {
-    speak(mood,text) {
+    speak(mood,voice) {
       track.music(mood === 'proud' ? 'exhale' : ['disappointed','afraid'].includes(mood) ? 'falling' : 'fifth');
-      track.speech(lines.get(text));
+      track.speech(voice);
     },
     dispose() {
       document.removeEventListener('visibilitychange',visibility);

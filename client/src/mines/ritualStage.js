@@ -36,29 +36,32 @@ export async function loadRitualStage() {
   const turn = 2 * Math.PI;
   const handAngle = t => Math.floor(t % 52) * turn / 52;
 
-  function tick(t, { speaker, phase, reduced, elapsed, closeUp, gaze } = {}) {
+  function tick(t, { speaker, speech, cue, phase, reduced, elapsed, closeUp, gaze, watch } = {}) {
     const time = reduced ? 0 : t;
-    const opening = phase === 'open';
+    const opening = phase === 'unlock' || phase === 'open';
     if (opening) openedAt ??= time;
     else openedAt = null;
-    const e = elapsed ?? (opening ? time - openedAt : 0);
-    const release = !opening ? 0 : reduced ? 4 : e;
-    // The second hand latches on thirteen. The broken seal retreats into
-    // the cornice before the two door leaves travel into the pyramid.
-    const wind = smoothstep(release, 0, 1.26);
-    const lift = smoothstep(release, 1.26, 1.92);
-    const gap = smoothstep(release, 1.5, 3.12);
+    const e = elapsed ?? 0;
+    const release = phase === 'open' ? 7 : phase === 'unlock' ? e : 0;
+    // The hand turns under his fingers, then separate bolts pull free
+    // before the lock rises vertically on its runners.
+    const wind = smoothstep(release, 1.9, 2.31);
+    const bolt = smoothstep(release, 2.3, 2.54);
+    const lift = smoothstep(release, 2.85, 3.95);
+    const gap = smoothstep(release, 3.6, 6);
     const start = handAngle(openedAt ?? time);
-    Hands.rotation.z = start + (2 * turn + .1 - start) * (1 - (1 - wind) ** 2);
-    Dial.position.y = 3 + 1.43 * lift;
-    Dial.position.z = -4.78 + .42 * Math.sin(lift * Math.PI);
-    Dial.scale.setScalar(1 - lift);
-    Dial.visible = lift < 1;
+    Hands.rotation.z = start + (turn + .1 - start) * wind;
+    Dial.position.y = 3 + 3.6 * lift;
+    Dial.position.z = -4.78 + .57 * smoothstep(release, 2.6, 3.1);
+    for (const side of [-1,1]) {
+      const bar = side < 0 ? joints.BoltLeft : joints.BoltRight;
+      bar.position.set(-side * .678 * bolt, Dial.position.y - 3, Dial.position.z + 4.78);
+    }
     GateLeft.position.x = -1.33 * gap;
     GateRight.position.x = 1.33 * gap;
     paint.color.setScalar(closeUp ? .38 : 1);
     glow.color.setScalar(closeUp ? .38 : 1);
-    const bindings = cast(time, { phase, speaker, reduced, closeUp, e, release, gaze });
+    const bindings = cast(time, { phase, speaker, speech, cue, reduced, closeUp, e, release, gaze, watch });
     magic(time, bindings, { closeUp, release, reduced, wind, gap });
   }
 

@@ -6,6 +6,8 @@ const wrap = a => atan2(sin(a), cos(a));
 
 export const stairs = { start: 8, end: -1, rise: 5.4, count: 30 };
 export const pressDoor = -21.65;
+export const furnaceDoor = 11.36;
+export const corridorStart = furnaceDoor + 21.4;
 export const crew = [
   ['osama', -2.12, -1.98], ['jafar', 0, -1.23],
   ['heeshee', 2.12, -1.98], ['follower', 0, -2.69],
@@ -71,34 +73,49 @@ function chamberGoal(x, z) {
 }
 
 export function makePyramidRoute() {
-  let chamber, x, z, yaw, pitch;
-  return function move(phase, input = {}, dt = 0) {
-    if (chamber !== (phase === 'chamber')) {
-      chamber = phase === 'chamber';
-      x = yaw = pitch = 0;
-      z = chamber ? 9.28 : 23.6;
+  let inside, x, z, yaw, pitch, doorTime;
+  return function move(phase, input = {}, dt = 0, still = false) {
+    // Opening the final door never moves the player. Both sides of it share
+    // the same floor, even when walking backwards into the hall.
+    if (inside !== (phase !== 'explore')) {
+      inside = phase !== 'explore';
+      x = yaw = pitch = doorTime = 0;
+      z = !inside ? 23.6 : phase === 'corridor' ? corridorStart : 9.28;
     }
     const { forward=0, strafe=0, turn=0, look=0, dx=0, dy=0, run=false } = input;
     dt = clamp(dt, 0, .1);
     yaw = wrap(yaw + turn * 2.1 * dt + dx);
     pitch = clamp(pitch + look * 1.51 * dt + dy, -1.12, 1.03);
-    const speed = (run ? 5.6 : 3.5)*dt/max(1,hypot(forward,strafe));
+    if (phase === 'chamber') doorTime = still ? 1.7 : min(1.7, doorTime + dt);
+    const u = clamp((doorTime - .13) / 1.57, 0, 1);
+    const gap = u*u*(3-2*u);
+    const hallway = inside && z > furnaceDoor - 1.45;
+    const pace = hallway ? (run ? 3.7 : 2.1) : (run ? 5.6 : 3.5);
+    const speed = pace*dt/max(1,hypot(forward,strafe));
     const vx = speed * (forward*sin(yaw)+strafe*cos(yaw));
     const vz = speed * (strafe*sin(yaw)-forward*cos(yaw));
     // Small substeps preserve the thin rails even when backing into a corner
     // at a low frame rate. Slide freely on the axis that is still open.
-    const walkable = chamber ? chamberFloor : approachFloor;
+    function walkable(x, z) {
+      if (!inside) return approachFloor(x,z);
+      if (z < furnaceDoor - 1.45) return chamberFloor(x,z);
+      if (abs(z - furnaceDoor) < .59 && abs(x) + .32 > gap*1.5) return false;
+      return z < corridorStart + .8 && abs(x) < 1.12;
+    }
     const oldX = x, oldZ = z, steps = Math.ceil(hypot(vx,vz)/.076);
     for (let i=0; i<steps; i++) {
       if (walkable(x+vx/steps,z)) x += vx/steps;
       if (walkable(x,z+vz/steps)) z += vz/steps;
     }
     const walked = hypot(x-oldX,z-oldZ);
-    const floor = chamber ? 0 : elevation(x,z);
-    const zone = chamber ? 'chamber' : !floor ? 'cavern' : z > stairs.end ? 'stairs' : z < -16.82 ? 'press' : 'inside';
-    const [tx,tz] = chamber ? chamberGoal(x,z) : approachGoal(x,z);
+    const floor = inside ? 0 : elevation(x,z);
+    const chamber = inside && z < furnaceDoor - 1.45;
+    const zone = !inside ? (!floor ? 'cavern' : z > stairs.end ? 'stairs' : z < -16.82 ? 'press' : 'inside')
+      : chamber ? 'chamber' : z > corridorStart - 15 ? 'corridor' : 'threshold';
+    const [tx,tz] = !inside ? approachGoal(x,z) : chamber ? chamberGoal(x,z) : [0,8.3];
     // The entire threshold gives way, even when crossed sideways or backwards.
-    let near = !chamber && z <= pressDoor + 1.45 ? 'press' : null, best = Infinity;
+    let near = !inside && z <= pressDoor + 1.45 ? 'press' : null, best = Infinity;
+    if (phase === 'corridor' && z <= furnaceDoor + 2.28 && cos(yaw) > .28) near = 'door';
     for (const [name,cx,cz] of chamber ? crew : []) {
       const d = hypot(cx-x,cz-z);
       const angle = abs(wrap(atan2(cx-x,z-cz)-yaw));
@@ -107,7 +124,7 @@ export function makePyramidRoute() {
       if (score < best) { best = score; near = name; }
     }
     return {
-      x, y:floor+1.56, z, yaw, pitch, zone, near, moving: walked>.0001, walked,
+      x, y:floor+1.56, z, yaw, pitch, zone, near, gap, moving: walked>.0001, walked,
       distance:hypot(tx-x,tz-z), bearing:wrap(atan2(tx-x,z-tz)-yaw),
     };
   };

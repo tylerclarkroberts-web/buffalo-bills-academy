@@ -40,7 +40,14 @@ function fixture(t, training = false) {
     return { id, home };
   };
   f.active = () => f.mines.doc.active.lin;
-  f.start = () => f.mines.start(f.player, { ...version, afterShiftId: f.mines.doc.completed?.lin?.shiftId });
+  f.start = (options = {}) => f.mines.start(f.player, { ...version, ...options, afterShiftId: f.mines.doc.completed?.lin?.shiftId });
+  f.wait = ms => { time += ms; };
+  f.care = (action, id = f.player.mining.guideCare?.id) => f.mines.treatGuide(f.player, { action, id });
+  f.recover = () => {
+    const { care } = f.care('medicine');
+    f.wait(care.remainingMs);
+    assert.equal(f.care('home').care, null);
+  };
   f.quit = (s) => f.mines.quit(f.player, s.shiftId, version);
   f.dig = (s, full = false) => {
     const req = { ...version, poolId: s.currentPoolId };
@@ -57,7 +64,7 @@ function fixture(t, training = false) {
 }
 
 for (const training of [false, true]) {
-  test((training ? 'training' : 'ordinary') + ' Shaft 7 counts a paid guide once per shift up to the goal', (t) => {
+  test((training ? 'training' : 'ordinary') + ' Shaft 7 counts a full bucket once per shift up to the goal', (t) => {
     const f = fixture(t, training), { id } = f.assignGuide();
     for (let n = 1; n <= GUIDE_TRIPS + 1; n++) {
       const s = f.start();
@@ -83,11 +90,12 @@ for (const training of [false, true]) {
       assert.equal(f.player.mining.shifts, n);
       assert.equal(f.player.bankroll, before + result.amount);
       assert.equal(f.player.mining.earned, 120 * n + 5 * Math.min(n, GUIDE_TRIPS));
+      if (n === 3) f.recover();
     }
   });
 }
 
-test('only actual pay counts, including a partial bucket but no empty exit, blackout, or zero-cent result', (t) => {
+test('partial buckets still pay but no partial, empty, blackout or zero-cent return earns a trip', (t) => {
   const f = fixture(t), { id } = f.assignGuide();
   assert.equal(f.quit(f.start()).result, undefined);
   let s = f.start();
@@ -103,9 +111,137 @@ test('only actual pay counts, including a partial bucket but no empty exit, blac
   f.dig(s);
   const { result } = f.quit(s);
   assert.ok(result.amount > 0 && result.collected < result.capacity);
-  assert.deepEqual(result.guideTrip.gift, gift);
-  assert.equal(result.amount, Math.round(120 * result.collected * 100 / result.capacity) / 100 + gift.amount);
-  assert.deepEqual(f.player.mining.guideTrips, { [id]: 1 });
+  assert.equal(result.guideTrip, undefined);
+  assert.equal(result.amount, Math.round(120 * result.collected * 100 / result.capacity) / 100);
+  assert.equal(f.player.mining.guideTrips, undefined);
+  assert.equal(f.dig(f.start(), true).result.guideTrip.id, id);
+});
+
+test('an ambush can fill the bucket but cannot earn a guide trip or a gift', t => {
+  const f = fixture(t);
+  f.assignGuide();
+  const s = f.start();
+  f.dig(s);
+  f.mines.doc.active.other = { id: 'other-shift', rulesVersion: 2, collected: 100000, startedAt: f.active().startedAt };
+  const raid = f.mines.applyRaid({ id: 'raid', winner: 'lin', winnerShift: s.shiftId, loser: 'other', loserShift: 'other-shift' });
+  assert.ok(raid.gained > 0);
+  f.restart();
+  const { result } = f.quit(s);
+  assert.equal(result.collected, 100);
+  assert.ok(result.amount > 0);
+  assert.equal(result.guideTrip, undefined);
+  assert.equal(f.player.mining.guideTrips, undefined);
+});
+
+test('full-bucket auto-pay only bills worms up to the last mining pulse', t => {
+  const f = fixture(t), { id } = f.assignGuide();
+  const s = f.start();
+  const tick = () => f.dig(s);
+  for (let i = 0; i < 38; i++) tick();
+  assert.equal(f.active().collected, 95000);
+  // A worm lands as the miner takes the last two swings. It starts drinking
+  // at the one-second mark, exactly when the bucket reaches the limit.
+  f.mines.tickWorms(f.player, { spawn: true });
+  const save = f.mines.commit.bind(f.mines);
+  f.mines.commit = (pid, shift, receipt) => {
+    save(pid, shift, receipt);
+    if (shift?.collected === 100000) f.wait(16); // disk write time cannot reduce the payout
+  };
+  tick();
+  const { result } = tick();
+  assert.equal(result.collected, 100);
+  assert.equal(result.guideTrip.id, id);
+});
+
+test('the third rescue follows the same guide through a restart, partner switch, failed payment and one paid vigil', t => {
+  const f = fixture(t), { id, home } = f.assignGuide();
+  for (let i = 1; i <= 2; i++) f.dig(f.start(), true);
+  const partial = f.start();
+  f.dig(partial);
+  assert.equal(f.quit(partial).result.guideTrip, undefined);
+  assert.equal(f.mines.guideCare(f.player), null);
+  const s = f.start();
+  const { result } = f.dig(s, true);
+  const before = f.player.bankroll, logs = f.player.txns.length;
+  assert.equal(result.guideTrip.trips, 3);
+  assert.equal(f.player.mining.guideCare.id, id);
+  f.restart();
+  assert.deepEqual(f.quit(s).result, result);
+  assert.throws(f.start, { code: 'guide_care', status: 409 });
+  f.barn.setPartner('lin', home);
+  f.barn.toFarm('lin', id);
+  assert.throws(f.start, { code: 'guide_care' });
+  assert.equal(f.mines.guideCare(f.player).species, s.bug.species);
+  assert.throws(() => f.care('medicine', home), { status: 409 });
+  assert.throws(() => f.care('medicine', String(id)), { status: 409 });
+  assert.throws(() => f.care('home'), { status: 409 });
+  assert.throws(() => f.care('skip'), { status: 400 });
+  f.store.commitPlayerDrafts = () => { throw new Error('wallet failure'); };
+  assert.throws(() => f.care('medicine'), /wallet failure/);
+  assert.equal(f.player.bankroll, before);
+  assert.equal(f.player.txns.length, logs);
+  assert.equal(f.mines.guideCare(f.player).stage, 'infected');
+  f.restart();
+  const bill = f.care('medicine');
+  assert.equal(bill.bankroll, before - 500);
+  assert.equal(bill.care.stage, 'vigil');
+  assert.equal(bill.care.remainingMs, 18000);
+  f.wait(17999);
+  f.restart();
+  assert.equal(f.care('medicine').care.remainingMs, 1);
+  assert.equal(f.player.txns.length, logs + 1);
+  assert.equal(f.player.txns.at(-1).amount, -500);
+  assert.throws(() => f.care('home'), { status: 409 });
+  assert.throws(() => f.start({ alone: true }), { code: 'guide_care' });
+  f.wait(1);
+  assert.deepEqual(f.care('home'), { bankroll: before - 500, care: null });
+  f.restart();
+  assert.deepEqual(f.care('home', id), { bankroll: before - 500, care: null });
+  assert.throws(() => f.care('medicine', id), { status: 409 });
+  assert.equal(f.player.bankroll, before - 500);
+  assert.equal(f.mines.guideCare(f.player), null);
+  changeGuide(f.barn, 'lin', { bug: id, partner: home });
+  assert.equal(f.start().guideTripNumber, 4);
+});
+
+test('the nurse cannot bill for a missing bug or one that would starve during treatment', t => {
+  const f = fixture(t), { id } = f.assignGuide();
+  for (let i = 0; i < 3; i++) f.dig(f.start(), true);
+  const pen = f.barn.penOf('lin', id), before = f.player.bankroll;
+  f.wait(f.barn.deathAt(pen) - f.barn.now() - 1000);
+  assert.throws(() => f.care('medicine'), /Feed Mittens/);
+  f.wait(1000);
+  assert.equal(f.mines.guideCare(f.player), null);
+  assert.throws(() => f.care('medicine'), { status: 409 });
+  assert.equal(f.player.bankroll, before);
+  assert.equal(f.start().guideTripNumber, undefined);
+});
+
+test('a broke miner can work solo to pay the nurse without taking the patient along', t => {
+  const f = fixture(t), { id } = f.assignGuide();
+  for (let i = 0; i < 3; i++) f.dig(f.start(), true);
+  f.player.bankroll = 400;
+  assert.throws(() => f.care('medicine'), { status: 402 });
+  assert.equal(f.player.bankroll, 400);
+  f.barn.rollPurple = f.barn.rollCollect = () => true;
+  f.mines.heesheeForce = true;
+  const solo = f.start({ alone: true });
+  assert.equal(solo.bug, undefined);
+  assert.equal(solo.purple, undefined);
+  assert.equal(f.active().collect, undefined);
+  f.restart();
+  assert.equal(f.mines.guideCare(f.player).solo, true);
+  assert.equal(f.start().bug, undefined);
+  assert.equal(f.mines.stateFor(f.player).guideTripNumber, undefined);
+  assert.throws(() => f.mines.stealBug(f.player, solo.shiftId), /no bug/);
+  assert.throws(() => f.care('medicine'), /Finish your shift/);
+  assert.equal(f.dig(solo, true).result.guideTrip, undefined);
+  assert.equal(f.player.bankroll, 520);
+  assert.equal(f.mines.guideCare(f.player).solo, false);
+  assert.deepEqual(f.player.mining.guideTrips, { [id]: 3 });
+  f.recover();
+  assert.equal(f.player.bankroll, 20);
+  assert.equal(f.start().guideTripNumber, 4);
 });
 
 test('the guide must be eligible at both ends and resuming cannot stamp an old shift', (t) => {
@@ -116,8 +252,7 @@ test('the guide must be eligible at both ends and resuming cannot stamp an old s
   assert.ok(!('guideTripNumber' in s));
   f.barn.penOf('lin').xp = xpFor(10);
   assert.equal(f.start().shiftId, s.shiftId);
-  f.dig(s);
-  assert.equal(f.quit(s).result.guideTrip, undefined);
+  assert.equal(f.dig(s, true).result.guideTrip, undefined);
   for (const invalidate of [
     () => { f.barn.penOf('lin').faintedAt = 1; },
     () => { f.active().heesheeStolen = true; },
@@ -133,7 +268,7 @@ test('the guide must be eligible at both ends and resuming cannot stamp an old s
     f.dig(s);
     invalidate();
     assert.ok(!('guideTripNumber' in f.mines.stateFor(f.player)));
-    assert.equal(f.quit(s).result.guideTrip, undefined);
+    assert.equal(f.dig(s, true).result.guideTrip, undefined);
   }
   assert.equal(f.player.mining.guideTrips, undefined);
 });
@@ -156,7 +291,7 @@ test('a switch to another partner or a switch back before payday cannot claim ei
   f.dig(s);
   f.barn.setPartner('lin', a);
   assert.ok(!('guideTripNumber' in f.mines.stateFor(f.player)));
-  assert.equal(f.quit(s).result.guideTrip, undefined);
+  assert.equal(f.dig(s, true).result.guideTrip, undefined);
   changeGuide(f.barn, 'lin', { bug: b, partner: a });
   s = f.start();
   f.barn.setPartner('lin', a);
@@ -164,8 +299,7 @@ test('a switch to another partner or a switch back before payday cannot claim ei
   f.restart();
   assert.equal(f.start().shiftId, s.shiftId);
   assert.ok(!('guideTripNumber' in f.start()));
-  f.dig(s);
-  assert.equal(f.quit(s).result.guideTrip, undefined);
+  assert.equal(f.dig(s, true).result.guideTrip, undefined);
   assert.equal(f.player.mining.guideTrips, undefined);
   assert.equal(f.dig(f.start(), true).result.guideTrip, undefined);
   changeGuide(f.barn, 'lin', { bug: a, partner: b });
@@ -196,7 +330,10 @@ test('a selected guide turns the twin away at the lift on a credited return only
   assert.equal(saved.amount, 125);
   f.restart();
   assert.equal(f.player.mining.lastSettlement.guideTrip.stoppedTwin, true);
-  for (let i = 1; i < GUIDE_TRIPS; i++) run();
+  for (let i = 1; i < GUIDE_TRIPS; i++) {
+    run();
+    if (i === 2) f.recover();
+  }
   const ordinary = run();
   assert.equal(ordinary.guideTrip, undefined);
   assert.deepEqual(ordinary.twin, { took: 40 });
@@ -234,7 +371,10 @@ test('earned trips unlock the scout at the pyramid, with no progress while close
   assert.equal(f.player.mining.guideTrips, undefined);
 
   f.mines.shaft13Open = true;
-  for (let n = 0; n < GUIDE_TRIPS; n++) f.dig(f.start(), true);
+  for (let n = 1; n <= GUIDE_TRIPS; n++) {
+    f.dig(f.start(), true);
+    if (n === 3) f.recover();
+  }
   changeGuide(f.barn, 'lin', { bug: keeper, partner: scout });
   const quote = f.barn.shaftOffering('lin');
   assert.equal(quote.bugs.find(b => b.id === scout).trips, GUIDE_TRIPS);
@@ -250,7 +390,10 @@ test('earned trips unlock the scout at the pyramid, with no progress while close
 
 function spareGuide(f) {
   const { id, home } = f.assignGuide();
-  for (let i = 0; i < GUIDE_TRIPS; i++) f.dig(f.start(), true);
+  for (let n = 1; n <= GUIDE_TRIPS; n++) {
+    f.dig(f.start(), true);
+    if (n === 3) f.recover();
+  }
   changeGuide(f.barn, 'lin', { bug: home, partner: id });
   const { token } = f.barn.shaftOffering('lin');
   f.barn.refuseShaft('lin', { scout: id, token });
@@ -337,9 +480,8 @@ test('a pending receipt freezes the guide credit across failed wallet and shift 
   const f = fixture(t), { id, home: second } = f.assignGuide();
   const before = f.player.bankroll;
   const s = f.start();
-  f.dig(s);
   f.store.commitPlayerDrafts = () => { throw new Error('wallet failure'); };
-  assert.throws(() => f.quit(s), /wallet failure/);
+  assert.throws(() => f.dig(s, true), /wallet failure/);
   assert.equal(f.player.mining.guideTrips, undefined);
   f.restart();
   const frozen = f.active().settlement.result.guideTrip;

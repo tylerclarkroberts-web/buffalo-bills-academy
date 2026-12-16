@@ -63,7 +63,13 @@ export class Accounts {
     const draft = { ...p, mining: { ...p.mining } };
     const m = draft.mining;
     // A guide earns its trip in the same idempotent players.json write as the haul.
-    if (r.shiftId && r.guideTrip) m.guideTrips = { ...m.guideTrips, [r.guideTrip.id]: r.guideTrip.trips };
+    if (r.shiftId && r.guideTrip) {
+      const { id, trips } = r.guideTrip;
+      m.guideTrips = { ...m.guideTrips, [id]: trips };
+      // The rescue wound belongs to this bug, even if the miner changes partners.
+      // Never infer it from old trip counts or charge an earlier visitor retroactively.
+      if (trips === 3 && r.collected === r.capacity) m.guideCare = { id };
+    }
     m.shifts += 1; m.earned = cents(m.earned + r.amount); m.best = Math.max(m.best, r.amount);
     if (['motherlode', 'aliens', 'diamonds'].includes(r.outcome) || r.amount >= 10000) m.jackpots += 1;
     // v38: how long each finished shift took (clock-in to payout, ms), plus a running total. Stored only, not shown yet.

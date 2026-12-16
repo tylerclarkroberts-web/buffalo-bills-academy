@@ -153,6 +153,7 @@ export const richAt = (steps, quality = 1) => Math.round(quality * (1000 + 1000 
 /** What the bucket is worth as plain acid: units weighted by how rich each pool was. Shifts dug before richness count plain. */
 const worthOf = (s) => s.worth ?? s.collected;
 const MAX_SHIFTS_PER_HOUR = 120;
+const GUIDE_MEDICINE = 500, VIGIL_MS = 18_000;
 export const BUCKET_CAPACITY = 100;
 export const EXTRACTION_RATE = 5;
 export const PULSE_GAP_MS = 1000;
@@ -495,7 +496,13 @@ export class Mines {
     if (cur && now - cur.startedAt < MAX_SHIFT_MS) { this.holds.delete(player.id); const live = this.noteHeesheeAppearance(cur, player.id); return this.publicShift(live, true, player.id, this.guideBug(player.id)); }
     this.requireVersion(request);
     const hold = this.anyHeesheeHold(player.id);
-    const alone = !!(hold && request.alone === true);
+    const care = this.guideCare(player);
+    const alone = !!((hold || care) && request.alone === true);
+    if (care && (!alone || care.stage === 'vigil')) {
+      const e = new GameError(care.name + ' needs you at the Bug Center.', 409);
+      e.code = 'guide_care';
+      throw e;
+    }
     if (hold && this.bringingLivingGuide(player.id) && !alone) {
       const e = new GameError(heesheeAfraidLine(hold.name), 409);
       e.code = 'heeshee_afraid';
@@ -541,9 +548,9 @@ export class Mines {
     if (this.barn?.rollEgg(player.id)) shift.egg = true; // rolled last and from the barn's own source: pay and visitor never see it
     // Everyone sees the purple pool. Only a partner due to evolve (server/barn.js), on a shift that rolled for it, drinks: when its miner
     // walks past, or PURPLE_AFTER_MS in at the latest. The shift ends there.
-    if (shift.purplePool && this.purpleForce > 0 && this.barn?.due?.(player.id)) shift.purple = { afterMs: this.purpleForce };
-    else if (shift.purplePool && this.barn?.rollPurple?.(player.id)) shift.purple = { afterMs: PURPLE_AFTER_MS[0] + this.scareInt(PURPLE_AFTER_MS[1] - PURPLE_AFTER_MS[0]) };
-    if (!shift.purple && this.barn?.rollCollect?.(player.id)) shift.collect = true; // the second evolution: he is waiting at the lift when this shift ends
+    if (!alone && shift.purplePool && this.purpleForce > 0 && this.barn?.due?.(player.id)) shift.purple = { afterMs: this.purpleForce };
+    else if (!alone && shift.purplePool && this.barn?.rollPurple?.(player.id)) shift.purple = { afterMs: PURPLE_AFTER_MS[0] + this.scareInt(PURPLE_AFTER_MS[1] - PURPLE_AFTER_MS[0]) };
+    if (!alone && !shift.purple && this.barn?.rollCollect?.(player.id)) shift.collect = true; // the second evolution: he is waiting at the lift when this shift ends
     if (String(shaft.id) === '13') { // fossils and amber belong only in deep Shaft 13, rolled from their own isolated source
       let roll01, pick;
       if (this.fossilInt) { roll01 = () => this.fossilInt(100000) / 100000; pick = (n) => this.fossilInt(n); }
@@ -575,6 +582,8 @@ export class Mines {
   // Only a new clock-in can stamp the guide. Resuming a shift (including
   // one from before these records existed) never changes who took it down.
   clockInGuide(playerId, shift, alone) {
+    // Solo work to pay the nurse stays solo after reconnecting.
+    if (alone) shift.solo = true;
     const guide = alone ? null : this.guideBug(playerId);
     if (this.livingGuide(playerId, guide)) {
       if (guide.lifetimePartner && Number.isSafeInteger(guide.id)) shift.guideId = guide.id;
@@ -621,9 +630,52 @@ export class Mines {
     if (!Number.isInteger(trips) || trips < 0 || trips >= GUIDE_TRIPS) return null;
     return { id, name: givenName(pen.species, pen.name), trips: trips + 1, goal: GUIDE_TRIPS };
   }
+  // A partner swap does not cure the wound. Only charge for a living bug
+  // still owned by this miner, including a patient moved to GFR Farms.
+  guideCare(player) {
+    const care = player.mining?.guideCare;
+    if (!Number.isSafeInteger(care?.id) || !(this.valley?.canEnter(player.id) ?? this.shaft13Open)) return null;
+    const { id, startedAt } = care, now = this.now();
+    const pen = this.barn.penOf(player.id, id) || this.barn.farmBugs(player.id).find(b => idOf(b) === id);
+    if (pen?.stage !== 'creature' || (!pen.farmedAt && now >= this.barn.deathAt(pen))) return null;
+    const paid = Number.isFinite(startedAt);
+    return { id, name: givenName(pen.species, pen.name), species: pen.species, style: this.barn.looksOf(player.id, pen) || null,
+      price: GUIDE_MEDICINE, stage: paid ? 'vigil' : 'infected', solo: !!this.doc.active[player.id]?.solo,
+      remainingMs: paid ? Math.max(0, startedAt + VIGIL_MS - now) : 0 };
+  }
+  treatGuide(player, body) {
+    this.valley?.requireAccess(player.id);
+    const care = this.guideCare(player);
+    // A lost discharge response can be retried without starting another visit.
+    if (!player.mining?.guideCare && body?.action === 'home' && Number.isSafeInteger(body.id) && player.mining?.guideTrips?.[body.id] >= 3)
+      return { care: null, bankroll: player.bankroll };
+    if (!care || body?.id !== care.id) throw new GameError('Check back with the nurse.', 409);
+    if (this.doc.active[player.id]) throw new GameError('Finish your shift first.', 409);
+    this.accounts.ensure(player);
+    const mining = { ...player.mining }, draft = { ...player, mining };
+    if (body.action === 'medicine') {
+      // The bill and the start of the vigil share one durable write. If
+      // the response is lost, the same request resumes the paid vigil.
+      if (care.stage === 'infected') {
+        const patient = this.barn.penOf(player.id, care.id);
+        if (patient && this.barn.deathAt(patient) <= this.now() + VIGIL_MS)
+          throw new GameError('Feed ' + care.name + ' in the Barn first. He needs to eat before the medicine.', 422);
+        this.accounts.requireFunds(player, care.price, 'the medicine');
+        mining.guideCare = { id: care.id, startedAt: this.now() };
+        this.accounts.change(draft, -care.price, 'barn-heal', 'Bug Center: guide medicine', { save: false, notify: false });
+        this.store.commitPlayerDrafts([draft]);
+        this.accounts.publish(player, draft.txns.at(-1));
+      }
+    } else if (body.action === 'home') {
+      if (care.stage !== 'vigil' || care.remainingMs > 0) throw new GameError('Stay a little longer. The nurse is still watching.', 409);
+      delete mining.guideCare;
+      this.store.commitPlayerDrafts([draft]);
+    } else throw new GameError('Choose a care option.');
+    return { care: this.guideCare(player), bankroll: player.bankroll };
+  }
   /** Living hatched Barn bug the player can bring into the tunnels as a guide (v64). */
   guideBug(playerId) {
-    if (!this.barn) return null;
+    if (!this.barn || this.doc.active[playerId]?.solo) return null;
     try {
       // Prefer the partner's view (hatches eggs, applies style). Fall back to the raw pen if view throws on a corrupt row.
       let pen = null, style = null;
@@ -652,7 +704,7 @@ export class Mines {
   /** The partner (the guide) is knocked out right now: at clock-in or since. It helps with nothing until it is healed. */
   guideDown(playerId) {
     const pen = this.barn?.doc?.pens?.[playerId];
-    return !!(pen?.stage === 'creature' && pen.faintedAt);
+    return !this.doc.active[playerId]?.solo && !!(pen?.stage === 'creature' && pen.faintedAt);
   }
   /** The mech part the shift came down with, while the bug wearing it is still standing. */
   livePart(s, playerId) { return s?.part && !this.guideDown(playerId) ? s.part : null; }
@@ -760,7 +812,7 @@ export class Mines {
   publicShift(s, resumed, playerId, guide = null) {
     const taken = !!(s.heesheeStolen || guide?.held);
     const down = !!guide?.fainted || (s.rulesVersion === 2 && !!playerId && this.guideDown(playerId)); // knocked out at clock-in, or since
-    const bug = down || taken ? null : (guide ? { ...guide, ...(this.shakenUntil(playerId) ? { shaken: true } : {}) } : guide);
+    const bug = s.solo || down || taken ? null : (guide ? { ...guide, ...(this.shakenUntil(playerId) ? { shaken: true } : {}) } : guide);
     const trip = bug && bug.id === s.guideId && this.nextGuideTrip(playerId, s);
     if (trip && s.guideLook?.id === bug.id) bug.style = structuredClone(s.guideLook.style);
     if (s.shaft === '7' && bug?.lifetimePartner && bug.id === s.guideId && this.lifetimeGuide(playerId, s)) {
@@ -875,7 +927,7 @@ export class Mines {
     }
     if (request.action === 'stop' || next.index !== i || next.collected >= cap(next)) this.holds.delete(player.id);
     else this.holds.set(player.id, { shiftId, poolId: request.poolId, at: now });
-    if (next.collected >= cap(next)) return this.settle(player, next);
+    if (next.collected >= cap(next)) return this.settle(player, next, { wormsBilled: true });
     return this.publicShift(next, true, player.id);
   }
 
@@ -1041,9 +1093,11 @@ export class Mines {
     return { ...r, bankroll: player.bankroll, ...(foreman ? { foreman } : {}) };
   }
 
-  settle(player, shift, { manualQuit = false } = {}) {
+  settle(player, shift, { manualQuit = false, wormsBilled = false } = {}) {
     this.holds.delete(player.id);
-    this.tickWorms(player, { hold: true });
+    // A full extraction already billed this pulse. A second bite while
+    // saving that pulse could turn an automatic 100/100 into a partial.
+    if (!wormsBilled) this.tickWorms(player, { hold: true });
     this.dropSwarm(player.id);
     let cur = this.doc.active[player.id] || shift;
     if (!cur.settlement) {
@@ -1104,7 +1158,11 @@ export class Mines {
       let taken = null; if (cur.collect && !sick && !chimera && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { taken = this.barn?.collect?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
       // Freeze this decision in the settlement. A restart between saving it
       // and paying the miner must not re-check a newly selected partner.
-      const trip = paidAcid && result.amount > 0 && this.nextGuideTrip(player.id, cur);
+      // A raid may top off the bucket, but it cannot substitute for digging.
+      // Pool records persist across reconnects and count refills after spills.
+      const trip = paidAcid && result.amount > 0 && cur.collected >= full && cur.guideHome != null &&
+        cur.pools.reduce((sum, pool) => sum + (pool.quantity - pool.remaining), 0) >= CAPACITY &&
+        this.nextGuideTrip(player.id, cur);
       if (trip) {
         // A separate vial at the ordinary $1 per unit, after bucket bonuses
         // and deductions. Its value goes on the same idempotent pay cheque.

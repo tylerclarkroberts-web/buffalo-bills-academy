@@ -4,11 +4,11 @@ import './pyramidControls.css';
 
 const places = {
   cavern:'The buried pyramid', stairs:'The long stair', inside:'The pendulum',
-  press:'The inner passage', chamber:'The furnace',
+  press:'The inner passage', corridor:'Beyond the press', threshold:'The brass door', chamber:'The furnace',
 };
 const hints = {
   cavern:'Climb the stairs.', stairs:'Go through the arch.', inside:'Take either passage around the pendulum.',
-  press:'Keep walking.', chamber:'Walk around the fire to the miners.',
+  press:'Keep walking.', threshold:'Go through the door.', chamber:'Walk around the fire to the miners.',
 };
 
 export default function PyramidControls({ controller, name, onEnter }) {
@@ -113,11 +113,11 @@ export default function PyramidControls({ controller, name, onEnter }) {
     <div className="py-stick" data-test="py-stick" aria-hidden="true" onPointerDown={e=>capture(e,'stick')} {...events}><b ref={move}/></div>
     <div className="py-go">
       {near ? <button key="use" data-test="py-interact" onClick={() => action.current(near)}>
-        {'Talk to '+voices[near]} <kbd>E</kbd></button>
+        {near === 'door' ? 'Open the door' : 'Talk to '+voices[near]} <kbd>E</kbd></button>
         : <button key="follow" data-test="py-follow" aria-pressed={guided}
           onClick={()=>{ input.follow=!guided; setGuided(!guided); }}>{guided ? 'Stop following' : 'Follow '+name}</button>}
     </div>
-    <div className="py-help">{!near && <span>{hints[zone]}</span>}
+    <div className="py-help">{!near && hints[zone] && <span>{hints[zone]}</span>}
       <span className="py-keys">WASD to move · Drag or use arrows to look</span>
       <span className="py-touch">Stick to move · Swipe to look</span>
     </div>

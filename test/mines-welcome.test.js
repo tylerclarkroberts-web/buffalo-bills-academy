@@ -1,6 +1,8 @@
 // The Early Shift walk down to the time clock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { foremanAccount, foremanWarning, foremanTracks, lastWarning, homecoming, testimony, voices, shiftMemory } from '../client/src/mines/returnLine.js';
 import { CHAMBER, PLATFORM, WALK, marker, story, track } from '../client/src/mines/earlyShift.js';
 import { punchClock } from '../client/src/mines/shaftPayroll.js';
 import { MineAudio } from '../client/src/mines/audio.js';
@@ -38,14 +40,56 @@ test('the Early Shift track descends to the flat bridge, with a 45–60 second a
   }
 });
 
-test('the railway connects the crack to the intake and keeps the destination for arrival', () => {
-  const line = d => story[marker(d)][2];
-  assert.match(line(0), /July 1994.*Heeshee Mazode.*Jafar.*Osama Kash/);
-  assert.match(line(33), /sky.*crack.*First Acid/);
-  assert.match(line(56), /Heeshee ordered.*dozer/);
-  assert.match(line(78), /August 3, 1994.*wiring/);
-  assert.match(line(87), /Follower sealed.*inspector died/);
-  assert.match(line(99), /crushed eggs.*afternoon/);
-  assert.match(line(PLATFORM), /blue sky.*First Acid/);
-  assert.doesNotMatch(story.flat().join(' '), /heat line|rewind|another (?:me|him)|million years/i);
+test('the railway reveals the nursery on arrival and leaves the inspector’s fate for the Valley', () => {
+  const text = rows => rows.map(([, heading, note]) => heading + ' ' + note).join(' ');
+  const beforeNursery = text(story.filter(([at]) => at < 94));
+  assert.match(beforeNursery, /blue sky.*crack/i);
+  assert.match(beforeNursery, /work order.*Heeshee Mazode/i);
+  assert.match(beforeNursery, /missing.*county inspector/i);
+  assert.doesNotMatch(beforeNursery, /nursery|dozer tracks|egg|shell/i);
+  assert.match(text([story[marker(97)]]), /nursery.*crushed eggshells.*dozer tracks/i);
+  assert.match(text([story[marker(PLATFORM)]]), /first acid intake.*clock.*holds the passage open/i);
+  assert.doesNotMatch(text(story), /died|dead|body|remains|heat line|rewind|another (?:me|him)|million years/i);
+});
+
+test('the Foreman never gives the crew’s testimony or the price at the lift', () => {
+  const door = [...foremanWarning, ...foremanAccount, ...Object.values(shiftMemory), ...lastWarning(false), ...lastWarning(true)];
+  for (const { text, reply } of door)
+    assert.doesNotMatch([text, reply].join(' '), /sacrific|stomp|fire|eggs?|nursery|inspector|dozer|follower|machine|heeshee/i);
+  assert.equal(foremanAccount.length, 3);
+  assert.match(foremanAccount.at(-1).text, /strong bug.*trust.*level ten.*five full buckets/i);
+});
+
+test('each pyramid line has its speaker’s own recording and no numbered fallback', () => {
+  const clips = new Map();
+  for (const count of [1, 2]) for (const spared of [true, false]) {
+    const lines = testimony(count, spared);
+    assert.equal(lines.filter(l => l.speaker === 'follower').length, 1);
+    if (!spared) {
+      assert.deepEqual(new Set(lines.map(l => l.speaker).filter(Boolean)), new Set(Object.keys(voices)));
+      assert.match(lines.map(l => l.text).join(' '), /signal inside this pyramid.*dug thirteen.*past that gate.*machine.*eggs.*dozer.*follower.*foreman was the switchman/i);
+    }
+    const question = lines.findIndex(l => l.cue === 'remember');
+    assert.ok(question >= 0);
+    assert.equal(lines[question + 1].cue, 'reveal');
+    assert.match(lines.at(-1).text, /You can say no.*I saw him do it/);
+    assert.equal(lines[question].voice, undefined);
+    for (const { speaker, voice, text } of lines.filter(l => l.speaker)) {
+      assert.doesNotMatch(text, /forgive|stomp|hang on|pull .* up/i);
+      assert.ok(voice.startsWith(speaker), voice);
+      assert.equal(clips.get(voice) ?? text, text);
+      clips.set(voice, text);
+    }
+  }
+  const foreman = [...Object.values(shiftMemory), ...foremanAccount, ...foremanWarning, ...foremanTracks, ...lastWarning(true), ...lastWarning(false),
+    ...homecoming('@', false), ...homecoming('@', true), ...homecoming('@', true, true)];
+  for (const { voice, text } of foreman) {
+    if (text.includes('@')) assert.equal(voice, undefined);
+    else {
+      assert.ok(voice && !clips.has(voice));
+      assert.ok(existsSync(new URL('../client/public/shaft13/' + voice + '.mp3', import.meta.url)));
+    }
+  }
+  for (const name of clips.keys())
+    assert.ok(existsSync(new URL('../client/public/shaft13/' + name + '.mp3', import.meta.url)), name);
 });

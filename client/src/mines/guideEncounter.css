@@ -2,6 +2,10 @@
    the sound toggle and the existing CRT overlay in place. */
 .m-play.is-bonding > :not(.m-canvas, .m-dark, .m-moment) { visibility: hidden; pointer-events: none; }
 .m-moment { position: absolute; inset: 0; z-index: 16; text-shadow: 1px 2px 2px #000, 0 0 4px #000; }
+.m-moment-impact {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 28%, #73000466 57%, #ce1408df 82%, #3b0104 100%);
+}
 .m-moment-top {
   position: absolute; top: calc(54px + env(safe-area-inset-top)); left: 4%; right: 4%;
   display: flex; align-items: center; justify-content: space-between;

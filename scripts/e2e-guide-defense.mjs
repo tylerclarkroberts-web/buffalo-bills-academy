@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
 import { changeGuide } from '../server/valley/guideSwap.js';
+import { GUIDE_TRIPS } from '../server/valley/offering.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
 const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
@@ -19,7 +20,7 @@ const browser = await chromium.launch({
 });
 
 async function check(width, height, trip) {
-  const touch = width < 900, control = trip > 3;
+  const touch = width < 900, control = trip > GUIDE_TRIPS;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-defense-'));
   const { app, service, shutdown } = createApp({
     dataDir, staticDir: path.resolve('dist'), devLogin: true, snapshots: false, marketSources: {},
@@ -162,5 +163,5 @@ try {
   await check(1200,720,1);
   await check(390,780,2);
   await check(740,360,3);
-  await check(1200,720,4);
+  await check(1200,720,GUIDE_TRIPS + 1);
 } finally { await browser.close(); }

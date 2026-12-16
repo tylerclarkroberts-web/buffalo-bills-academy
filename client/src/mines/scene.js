@@ -994,7 +994,8 @@ export class MineScene {
   }
   loop(now) {
     if (this.paused) return;
-    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    // Camera cuts can use longer frames without affecting collision or inputs.
+    const dt = Math.min(this.momentFrame ? .12 : .05, (now - this.last) / 1000); this.last = now;
     if (now - (this.sizeCheckAt || 0) > 400) this.resize(); // belt and braces: if no resize event ever came, the next look at the box still fixes the aspect
     // The guide borrows the live camera and sprites. Leave movement, NPCs
     // and the first-person hand pass alone until the shot releases them.

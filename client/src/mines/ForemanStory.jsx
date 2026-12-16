@@ -6,14 +6,14 @@ import ForemanPortrait from './ForemanPortrait.jsx';
 import { foremanStoryAudio } from './foremanAudio.js';
 import './foremanStory.css';
 
-export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 'Go on', decline = 'Go back', onAccept, onDecline }) {
+export default function ForemanStory({ pages, note, sound, toggleSound, ctx, accept = 'Go on', decline = 'Go back', onAccept, onDecline }) {
   const [index, setIndex] = useState(0);
   const [armed, setArmed] = useState(false);
   const [still] = useState(() => reducedMotion() || preferences().still);
   const dialog = useRef(), audio = useRef(), line = useRef();
   const question = index === pages.length - 1;
   const farewell = decline == null; // A reply after leaving the pyramid, with no further decision.
-  const { text, reply, partner, mood = 'quiet' } = pages[index];
+  const { text, reply, partner, voice, mood = 'quiet' } = pages[index];
   const dismiss = farewell ? onDecline ?? onAccept : onDecline;
 
   useLayoutEffect(() => {
@@ -26,7 +26,7 @@ export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 
     try { audio.current = foremanStoryAudio(ctx, preferences()); } catch { /* Silent captions are enough. */ }
     return () => { audio.current?.dispose(); audio.current = null; };
   }, [sound, ctx]);
-  useEffect(() => { audio.current?.speak(mood, text); }, [index, mood, text, sound, ctx]);
+  useEffect(() => { audio.current?.speak(mood, voice); }, [index, mood, voice, sound, ctx]);
   useLayoutEffect(() => {
     line.current.scrollTop = 0;
     dialog.current.focus({ preventScroll: true });
@@ -61,6 +61,7 @@ export default function ForemanStory({ pages, sound, toggleSound, ctx, accept = 
         {pages.length > 1 && <span>{index + 1} / {pages.length}</span>}
       </div>
       <p id="fs-line" ref={line} aria-live="polite" aria-atomic="true">{text}
+        {question && note && <span className="fs-bond">{note}</span>}
         {partner && <span className="fs-bond" data-test="lifetime-partner">{partner} · Lifetime Partner<br />+20% damage. Set as your Barn partner for +20% acid pay and a 1 in 5 chance to stop a theft.</span>}
       </p>
       <div className="fs-actions">

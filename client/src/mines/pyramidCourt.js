@@ -2,7 +2,7 @@
 // the masonry together so the stairs, tiles, chains and ribs batch by paint.
 import * as T from 'three';
 import { Facets, randomStream } from '../valley/facets.js';
-import { stairs, pressDoor } from './pyramidRoute.js';
+import { stairs, pressDoor, furnaceDoor, corridorStart } from './pyramidRoute.js';
 
 const { sin, cos, PI } = Math;
 const tau = PI * 2;
@@ -415,6 +415,27 @@ export function buildPyramid(scene) {
   return { gate,dial,lights };
 }
 
+// Old stone underfoot. The work site lies beyond the locked gate.
+function flagstones(f, lit, rand) {
+  for (const side of [-1,1]) {
+    for (const z of [16.2, 24.8, 30.6]) {
+      f.box(1.77*side,3.33,z,.69,.11,2.71,black);
+      lit.box(1.77*side,3.268,z,.309,.037,2.375,0xffdfaa);
+    }
+  }
+  for(let j=0;j<18;j++) {
+    for(let i=-2;i<=2;i++) {
+      const z=11.95+j*1.28;
+      f.box(i*1.021,.021,z,1.009,.03,1.258,rock[Math.floor(rand()*rock.length)]);
+      if(Math.abs(i)===2) f.box(i*1.104,.031,z,.69,.02,1.258,soot);
+    }
+  }
+  for(let j=0;j<180;j++) {
+    const x=(rand()-.5)*4.51, z=12+rand()*20;
+    f.box(x,.065,z,.018+rand()*.06,.021,.046,j%2 ? slate : iron,rand()*2);
+  }
+}
+
 // Cinematic dollies need the camera side of the ritual stage open. Close it
 // only while walking, with a matching exit and a ring of broken columns.
 export function chamberBack(scene) {
@@ -422,20 +443,71 @@ export function chamberBack(scene) {
   const f = new Facets(), lit = new Facets(), rand=randomStream(1313);
   for (let i=0;i<=34;i++) {
     const a=(i-17)*PI/25, x=9.35*sin(a), z=3.6+9.35*cos(a);
-    if (Math.abs(a)<.219) continue;
+    if (Math.abs(a)<.391) continue;
     const r=.87+rand()*.63;
     post(f,x,-.62,z,r,9.662,rock[i%5],1.531,7);
     post(f,x,8.953,z,1.486,-rand()*3.96,black,.095,5);
     if (i%3) post(f,x*.92,-.4,3.6+(z-3.6)*.92,.257,.53+rand()*2.09,bronze,.052,5);
   }
   f.box(0,9.25,4,23.1,.64,21.736,black);
-  f.box(0,3.819,12.14,7.32,8.13,1.2,soot);
+  // The corridor extends behind the chamber. A real opening between the
+  // two jambs lets the player turn around and look back down its length.
+  f.box(0,6.227,11.54,10.2,4.11,.41,soot);
+  const end=corridorStart+1.26, mid=(end+furnaceDoor)/2, length=end-furnaceDoor;
+  f.box(0,1.91,end,6.1,4.46,.44,iron);
+  f.box(0,4.236,mid,5.62,.44,length,soot);
+  f.box(0,-.092,mid,5.62,.25,length+3.19,slate);
+  for(const s of [-1,1]) {
+    f.box(s*3.193,2.02,11.54,3.42,4.35,.41,soot);
+    f.box(s*2.705,2,mid,.291,4.46,length,black);
+    for(let i=0;i<7;i++) {
+      const z=furnaceDoor+.74+3.42*i;
+      f.box(s*2.46,2,z,.398,4.19,.346,bronze);
+      if(i<6) {
+        for(let j=0;j<5;j++) f.box(s*2.59,.37+j*.78,z+1.71,.273,.768,3.31,j%2 ? soot : 0x382739);
+        f.box(s*2.414,.4,z+1.71,.149,.163,3.33,iron);
+        for(const h of [.55,3.44]) f.box(s*2.386,h,z+1.71,.132,.049,3.33,brass);
+        f.box(s*2.483,1.93,z+1.71,.087,1.84,.716,bronze);
+        f.box(s*2.461,1.93,z+1.71,.117,1.71,.62,iron);
+      }
+      for(const h of [.32,.62,3.52,3.81]) f.box(s*2.41,h,z,.522,.098,.501,brass);
+      f.box(s*2.39,1.96,z,.357,2.59,.185,jade);
+      f.box(1.29*s,3.786,z,2.59,.241,.324,iron);
+      lit.box(2.199*s,2.094,z,.046,1.3,.067,i%2 ? 0xffb352 : 0x47a49d);
+      f.rod([s*2.011,3.56,z],[s*2.011,3.56,z+3.42],.08,.08,bronze);
+    }
+    f.box(1.287*s,.047,mid,.043,.019,length,brass);
+  }
+  flagstones(f,lit,rand);
   for(const s of [-1,1]) {
     for(const h of [.173,.477,4.052,4.633]) f.box(1.931*s,h,11.189,.889,.249,.889,brass);
     post(f,1.93*s,.19,11.22,.368,4.471,bronze);
     lit.box(s*1.504,2.185,11.093,.051,3.914,.133,0xff9744);
   }
-  for(let k=-5;k<=5;k++) f.box(k*.284,2.079,11.36,.262,4.193,.094,k%2 ? bronze : iron);
+  const leaves = [-1,1].map(side=>{
+    const panel = new Facets();
+    panel.box(side*.75,2.088,furnaceDoor,1.5,4.174,.207,black);
+    for(let k=0;k<5;k++) panel.box(side*(.15+k*.3),2.079,furnaceDoor,.284,4.193,.286,k%2 ? bronze : iron);
+    for(const y of [.32,1.02,2.921,3.681]) {
+      panel.box(.751*side,y,furnaceDoor,1.5,.15,.374,brass);
+      for(let i=0;i<4;i++) coin(panel,side*(.19+.375*i),y,furnaceDoor+.215,.057,gold);
+    }
+    panel.box(1.31*side,1.97,furnaceDoor,.144,3.78,.424,jade);
+    panel.box(.071*side,1.97,furnaceDoor,.076,3.83,.418,brass);
+    coin(panel,.389*side,1.663,furnaceDoor+.21,.22,brass);
+    coin(panel,.389*side,1.663,furnaceDoor+.267,.147,black);
+    post(panel,.389*side,1.412,furnaceDoor+.331,.057,.51,gold);
+    for(const y of [1.461,1.874]) {
+      panel.box(.389*side,y,furnaceDoor+.258,.119,.092,.162,brass);
+    }
+    for(let j=0;j<3;j++) {
+      panel.box(.775*side,2.49-j*.19,furnaceDoor+.16,.709,.073,.045,brass,-side*.47);
+    }
+    return bake(back,panel);
+  });
+  f.box(0,3.716,furnaceDoor+.35,3.061,.738,.196,soot);
+  f.box(0,3.304,furnaceDoor+.38,3.072,.094,.276,brass);
+  wings(f,lit,0,3.63,furnaceDoor+.464,.551);
   f.box(0,4.436,11.208,4.769,.436,.591,brass);
   f.box(0,5.181,11.337,4.271,.971,.447,black);
   mark(lit,0,5.18,11.076,.947,gold);
@@ -443,5 +515,5 @@ export function chamberBack(scene) {
   bake(back,lit,true);
   back.visible=false;
   scene.add(back);
-  return back;
+  return {back,leaves};
 }

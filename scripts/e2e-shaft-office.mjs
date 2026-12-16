@@ -91,19 +91,20 @@ async function check(width, height, closed) {
         assert.equal(await tab.getAttribute('aria-selected'), 'false');
         await select13();
       }
-      // The two inserted beats must not shift the rest of the recordings.
-      const intake = ['office11', 'office12', 'intake1', 'intake2', 'intake3', 'intake4', 'office13', 'office14', 'office3'];
-      if (!touch) await use(story.getByRole('button', { name: /Sound off/ }));
+      const intake = ['office10', 'officeSilence', 'officeBucket'];
+      const start = requests.length;
       const voiced = !touch && Promise.all(intake.map(name =>
         page.waitForResponse(r => r.url().endsWith('/shaft13/' + name + '.mp3') && r.ok())));
+      if (!touch) await use(story.getByRole('button', { name: /Sound off/ }));
       await talk(page, { full: true, touch, shot });
       if (voiced) {
         await voiced;
-        assert.deepEqual(requests.filter(p => intake.some(name => p === '/shaft13/' + name + '.mp3')),
+        assert.deepEqual(requests.slice(start).filter(p => intake.some(name => p === '/shaft13/' + name + '.mp3')),
           intake.map(name => '/shaft13/' + name + '.mp3'));
       }
       await door.waitFor();
       assert.doesNotMatch(await page.locator('body').innerText(), hiddenUntilChamber);
+      assert.doesNotMatch(await page.locator('body').innerText(), /nursery|dozer|crushed eggs/i);
       if (touch) {
         await page.locator('[data-test=story-replay]').tap();
         await talk(page, { touch });

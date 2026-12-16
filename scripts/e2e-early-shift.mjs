@@ -82,25 +82,29 @@ try {
   await shot('locker');
   assert.ok(!requests.includes('/api/valley/enter'));
   await press('locker-save');
-  await button('fm-done').waitFor();
-  const warning = await page.locator('.fm-line').innerText();
-  assert.match(warning, /tracks.*nursery.*Inspector/i);
+  await button('foreman-story').waitFor();
+  const warning = await button('foreman-story').locator('#fs-line').innerText();
+  assert.match(warning, /tracks/i);
+  assert.doesNotMatch(warning, /inspector|nursery|dozer|egg/i);
   assert.doesNotMatch(warning, spoiler);
+  assert.equal(await button('story-accept').innerText(), 'Follow the tracks');
+  assert.equal(await button('story-decline').innerText(), 'Go back');
   await shot('foreman');
-  await press('fm-done');
+  await press('story-accept');
   await button('shaft-walk').waitFor();
   await page.waitForTimeout(700);
+  assert.doesNotMatch(await page.locator('.shaft13 canvas').getAttribute('aria-label'), /nursery|dozer|egg/i);
   await shot('tunnel');
   const cdp = mobile ? await ctx.newCDPSession(page) : null;
   if (mobile) {
     const { x, y } = await button('shaft-walk').boundingBox();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 30, y: y + 16 }] });
   } else await page.keyboard.down('w');
-  await page.locator('.sh13-story strong').getByText('THE EARLY SHIFT').waitFor({ timeout: 125000 });
-  await page.waitForTimeout(2600);
+  await page.locator('.sh13-story strong').getByText(/MISSING.*013/).waitFor({ timeout: 125000 });
+  await page.waitForTimeout(4800);
   await shot('chamber');
   await page.locator('.sh13-story strong').getByText('THE NURSERY').waitFor();
-  assert.match(await page.locator('.sh13-story span').textContent(), /[Dd]ozer tracks|crushed eggs/);
+  assert.match(await page.locator('.sh13-story span').textContent(), /crushed eggshells.*dozer tracks/i);
   if (OUT) {
     await page.waitForTimeout(670);
     await shot('nursery');
@@ -109,7 +113,7 @@ try {
   if (mobile) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.keyboard.up('w');
   assert.match(await page.locator('.sh13-story strong').innerText(), /FIRST ACID INTAKE/);
-  assert.match(await page.locator('.sh13-story span').innerText(), /blue sky/);
+  assert.match(await page.locator('.sh13-story span').innerText(), /clock.*holds the passage open/i);
   assert.doesNotMatch(await page.locator('.sh13-story').innerText(), spoiler);
   assert.doesNotMatch(await page.locator('.shaft13 canvas').getAttribute('aria-label'), spoiler);
   await shot('punch');

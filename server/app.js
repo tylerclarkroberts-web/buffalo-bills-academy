@@ -535,6 +535,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return mineOffice(req);
   }));
   api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
+  api.post('/valley/guide-care', needPlayer, wrap(req => mines.treatGuide(req.player, req.body)));
   api.get('/valley/scouts', needPlayer, wrap(req => valley.scouts(req.player)));
   api.get('/valley/offering', needPlayer, wrap(req => valley.offering(req.player)));
   api.post('/valley/refuse', needPlayer, wrap(req => valley.refuse(req.player, req.body)));

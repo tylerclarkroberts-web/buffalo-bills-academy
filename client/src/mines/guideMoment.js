@@ -283,12 +283,29 @@ function chase({mine,root,far,still,shot,guide,hand,fx}) {
   };
 }
 
-// A temporary opening in the existing tiled plane. Keep the exact same
-// texture coordinates on the surrounding four rectangles and restore the
-// original geometry object when this moment ends, even on an interruption.
+// A few lengths of cribbing give the injured guide a dry landing over
+// the live pool. The acid is still visible between the boards.
+function footing(root) {
+  const deck=new Facets();
+  for (let i=0;i<11;i++) {
+    const z=.386-.211*i;
+    const w=1.62+.083*sin(i*1.38);
+    deck.box(0,.009,z,w,.07,.195,i%2 ? 0x59331f : 0x603a27);
+    deck.box(.05*sin(i),.045,z-.083,w-.2,.003,.015,0x754932);
+    for (const side of [-1,1]) {
+      deck.box(side*.66,.046,z,.042,.009,.043,0x2c2423);
+      deck.box(.29*side,.045,z+.067*sin(i*side),.36,.003,.011,0x382016);
+    }
+  }
+  prop(root,deck);
+}
+
+// The mining floor already has holes cut into it for deposits. Draw the
+// pit on a separate floor so a late mining response can update the real
+// geometry underneath without touching the opening or losing the new pool.
 function openFloor(mine,root) {
-  const floor=mine.floor, old=floor.geometry;
-  const {width,height}=old.parameters;
+  const floor=mine.floor.clone(false);
+  const width=mine.maze.size*TILE, height=width;
   const a=floor.worldToLocal(root.localToWorld(new V(-.791,0,-1.032)));
   const b=floor.worldToLocal(root.localToWorld(new V(.791,0,.531)));
   const x1=min(a.x,b.x), x2=max(a.x,b.x), y1=min(a.y,b.y), y2=max(a.y,b.y);
@@ -307,7 +324,10 @@ function openFloor(mine,root) {
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   g.computeVertexNormals();
   floor.geometry=g;
-  return () => { floor.geometry=old; g.dispose(); };
+  const visible=mine.floor.visible;
+  mine.floor.visible=false;
+  mine.scene.add(floor);
+  return () => { mine.floor.visible=visible; floor.removeFromParent(); g.dispose(); };
 }
 
 function breakThrough(root) {
@@ -457,7 +477,7 @@ export function guideMoment(mine, still) {
     g.translateY(-bug.mesh.position.y * scale);
     if (bug.glow) bug.glow.intensity=still ? .42 : .49+.29*abs(lean);
     shadow.visible=!pit || z < -1.076;
-    shadow.position.set(x,.011,z);
+    shadow.position.set(x,boards ? .052 : .011,z);
     shadow.scale.set(.28,.152,1);
     shadow.material.opacity=clamp(.73-y*.31,.09,.68);
     return new V(x,y,z);
@@ -470,7 +490,7 @@ export function guideMoment(mine, still) {
     glove.close(close);
   }
 
-  let event,pit=false;
+  let event,pit=false,boards=false;
   function draw(phase,elapsed,stomps=0) {
     if (!event) {
       pit=['collapse','reach','pull','safe'].includes(phase);
@@ -481,6 +501,9 @@ export function guideMoment(mine, still) {
       // The NPC simulation is paused. Avoid drawing a duplicate assailant
       // and keep ground decals from floating above the opening.
       const extras=[mine.heesheeMesh?.group,mine.tampererMesh?.group];
+      boards=(build===fendOff || build===liftBeam) && mine.distanceToPool()<2.3;
+      if (boards) footing(root);
+      if (pit) for (const {group} of mine.deposits.values()) extras.push(group);
       if (pit) extras.push(mine.poolMesh,...(mine.crystals||[]),...(mine.puddleGlints||[]));
       for (const node of extras) {
         if (!node?.visible) continue;

@@ -1,4 +1,4 @@
-.rite:is([data-phase="explore"], [data-phase="chamber"])::after {
+.rite:is([data-phase="explore"], [data-phase="corridor"], [data-phase="chamber"])::after {
   background: linear-gradient(#060609d9, transparent 17%, transparent 83%, #09050680),
     radial-gradient(ellipse at 50% 42%, transparent 63%, #08030847);
 }
