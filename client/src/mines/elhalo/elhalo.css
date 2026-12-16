@@ -268,18 +268,18 @@
     linear-gradient(transparent calc(50% - 1px), rgba(0,0,0,.8) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
     linear-gradient(90deg, transparent calc(50% - 1px), rgba(0,0,0,.8) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
 .elh-scope.on { opacity: 1; }
-.elh-optic { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .1s;
-  background: radial-gradient(circle at center, rgba(31,199,192,.04) 0, rgba(31,199,192,.02) 96px, transparent 150px); }
+.elh-optic { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .1s; --lens: min(36vh, 36vw);
+  background: radial-gradient(circle at center, rgba(31,199,192,.05) 0 var(--lens), rgba(10,16,20,.62) calc(var(--lens) + 2px), rgba(4,6,10,.9) calc(var(--lens) + min(14vh, 14vw))); }
 .elh-optic.on { opacity: 1; }
-.elh-optic-ring { position: absolute; left: 50%; top: 50%; width: min(176px, 42vmin); height: min(176px, 42vmin); margin: calc(min(176px, 42vmin) / -2) 0 0 calc(min(176px, 42vmin) / -2);
-  border: 2px solid rgba(130,248,255,.8); border-radius: 50%; box-shadow: 0 0 14px rgba(31,199,192,.35), inset 0 0 10px rgba(31,199,192,.2); }
+.elh-optic-ring { position: absolute; left: 50%; top: 50%; width: calc(var(--lens) * 2); height: calc(var(--lens) * 2); margin: calc(var(--lens) * -1) 0 0 calc(var(--lens) * -1);
+  border: 3px solid rgba(18,26,32,.95); border-radius: 50%; box-shadow: 0 0 0 2px rgba(130,248,255,.45), inset 0 0 36px rgba(0,0,0,.45); }
 .elh-optic-ring i { position: absolute; background: rgba(155,252,255,.88); }
-.elh-optic-ring .t { left: 50%; top: -8px; width: 2px; height: 22px; margin-left: -1px; }
-.elh-optic-ring .b { left: 50%; bottom: -8px; width: 2px; height: 22px; margin-left: -1px; }
-.elh-optic-ring .l { top: 50%; left: -8px; width: 22px; height: 2px; margin-top: -1px; }
-.elh-optic-ring .r { top: 50%; right: -8px; width: 22px; height: 2px; margin-top: -1px; }
+.elh-optic-ring .t { left: 50%; top: calc(50% - 24px); width: 2px; height: 12px; margin-left: -1px; }
+.elh-optic-ring .b { left: 50%; top: calc(50% + 12px); width: 2px; height: 12px; margin-left: -1px; }
+.elh-optic-ring .l { top: 50%; left: calc(50% - 24px); width: 12px; height: 2px; margin-top: -1px; }
+.elh-optic-ring .r { top: 50%; left: calc(50% + 12px); width: 12px; height: 2px; margin-top: -1px; }
 .elh-optic-ring em { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #ff4a68; box-shadow: 0 0 6px #ff4a68; }
-.elh-optic small { position: absolute; left: 50%; top: calc(50% + min(102px, 24vmin)); transform: translateX(-50%); font-size: 16px; letter-spacing: .16em; color: #9ffff4; }
+.elh-optic small { position: absolute; left: 50%; top: calc(50% + var(--lens) * .8); transform: translateX(-50%); font-size: 16px; letter-spacing: .16em; color: #9ffff4; }
 .elh-bleed { position: absolute; left: 50%; top: calc(36% + 48px); width: 64px; height: 64px; margin-left: -32px; border-radius: 50%; opacity: 0;
   background: conic-gradient(#ff3d5a calc(var(--k, 0) * 360deg), rgba(40,8,16,.6) 0); -webkit-mask: radial-gradient(circle, transparent 22px, #000 23px); mask: radial-gradient(circle, transparent 22px, #000 23px); }
 .elh-bleed.on { opacity: 1; }

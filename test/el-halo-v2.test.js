@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { OPENINGS, BOUNDS, TRUCK, TRUCK_PATH, TRUCK_STOPS, TRUCK_TUNNELS, START_BELL, truckAt, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded, floorAt } from '../server/elhalo/map.js';
+import { OPENINGS, BOUNDS, TRUCK, TRUCK_PATH, TRUCK_STOPS, TRUCK_TUNNELS, TRUCK_PARTS, TRUCK_HALF, SOLIDS, START_BELL, truckAt, truckBody, truckTop, truckPush, truckCarry, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded, floorAt } from '../server/elhalo/map.js';
 
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 // a match past the lobby, at the start of wave n, nobody spawning unless we say so
@@ -119,13 +119,51 @@ test('sword lunges and slices; the hammer lunges and slams everything around it'
   assert.equal(L.tryFire(p.P, 100), true); assert.equal(p.P.weapons.martillo.mag, L.WEAPONS.martillo.mag - 1);
 });
 
-test('the supply truck: comes out the north tunnel, stays 7s at each stop, leaves via the south tunnel', () => {
+test('the truck blocks walking through its hood and carries a rider around the bend', () => {
+  const m = at();
+  m.startTruck({ skipExternal: true });
+  const first = TRUCK.legs.find(l => l.stop);
+  m.truck.t = first.t1 - 1;
+  m.tick(0.1);
+  const b = m.truckBody;
+  const hood = (u) => ({ x: b.x + u * b.c - 2 * b.s, z: b.z - u * b.s - 2 * b.c });
+  const outside = hood(1.6), inside = hood(0.8);
+  const p = put(m, 't', outside.x, outside.z);
+  m.move(p, inside.x, p.y, inside.z, 0.1);
+  assert.ok(Math.hypot(p.x - inside.x, p.z - inside.z) > 0.6);
+  const rider = { ...hood(0), y: b.y + 1.25 };
+  put(m, 't', rider.x, rider.z, rider.y);
+  for (let i = 0; i < 40; i++) {
+    const prev = m.truckBody;
+    m.tick(0.1);
+    truckCarry(prev, m.truckBody, rider);
+    m.move(p, rider.x, rider.y, rider.z, 0.1);
+    assert.equal(p.corr, null, 'no speed or hover correction');
+    assert.ok(Math.abs(p.y - truckTop(m.truckBody, p.x, p.z, p.y)) < 1e-6);
+  }
+  assert.ok(p.z > 40);
+});
+
+test('the supply truck: comes out of the north tunnel, stops twice and goes back in the same tunnel', () => {
   assert.ok(TRUCK.secs > 24 && TRUCK.secs < 32, `truck takes ${TRUCK.secs.toFixed(1)}s`);
   assert.ok(TRUCK_STOPS.every((s) => s.secs === 7), '7s stops (+3s)');
-  assert.equal(TRUCK_TUNNELS.length, 2);
+  assert.equal(TRUCK_TUNNELS.length, 1);
   assert.ok(truckAt(0).z < BOUNDS.z0 && Math.abs(truckAt(0).x - TRUCK_TUNNELS[0].x) < 1, 'starts inside north tunnel');
-  assert.ok(truckAt(TRUCK.secs).z > BOUNDS.z1 && Math.abs(truckAt(TRUCK.secs).x - TRUCK_TUNNELS[1].x) < 1, 'exits inside south tunnel');
-  for (let t = 0; t < TRUCK.secs; t += 0.25) { const k = truckAt(t); if (!inCanyon(k.x, k.z, 0.5)) continue; /* the truck enters and leaves through the canyon mouths */ assert.ok(!insideSolid({ x: k.x, y: terrain(k.x, k.z) + 1, z: k.z }), `truck path clear at ${t}`); }
+  assert.ok(truckAt(TRUCK.secs).z < BOUNDS.z0 && Math.abs(truckAt(TRUCK.secs).x - TRUCK_TUNNELS[0].x) < 1, 'goes back in the north tunnel');
+  for (let t = 0; t < TRUCK.secs; t += 0.1) { // the whole truck, turning corners included, clears every building, rock and cactus
+    const b = truckBody(truckAt(t));
+    for (const p of TRUCK_PARTS) for (const u of [-TRUCK_HALF, 0, TRUCK_HALF]) for (const v of [p.v0, (p.v0 + p.v1) / 2, p.v1]) {
+      const x = b.x + u * b.c + v * b.s, z = b.z - u * b.s + v * b.c;
+      if (z >= BOUNDS.z0) assert.ok(terrain(x, z) < b.y + 0.55, `bank clips truck at ${t}, ${x}, ${z}`);
+      const hit = SOLIDS.find((q) => !q.over && q.y1 > b.y + 0.45 && q.y0 < b.y + 2.9 && (q.r ? Math.hypot(x - q.x, z - q.z) < q.r : x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1));
+      assert.ok(!hit, `truck clips ${hit?.k} at ${t.toFixed(1)}s`);
+    }
+  }
+  { // solid: a body at the bed is shoved out sideways, and you can stand on the mattress
+    const b = truckBody(truckAt(TRUCK.legs.find((l) => l.stop).t0 + 1)), o = { x: b.x + 0.5 * b.c + 2.2 * b.s, z: b.z - 0.5 * b.s + 2.2 * b.c };
+    assert.ok(truckPush(b, o, 0.38, b.y, 1.8) && Math.abs((o.x - b.x) * b.c - (o.z - b.z) * b.s) >= TRUCK_HALF + 0.37, 'pushed out the side');
+    assert.equal(truckTop(b, b.x + 0.5 * b.s, b.z + 0.5 * b.c, b.y + 2.7), b.y + 2.85, 'on the mattress');
+  }
   const m = at(1, ['t', 'j'], { quiet: false }); m.calm = true;
   m.queue = []; for (const e of m.enemies) e.dead = true; m.tick(0.1); m.tick(0.1);
   assert.equal(m.phase, 'truck'); assert.equal(m.truck.weapon, L.truckWeapon(1));

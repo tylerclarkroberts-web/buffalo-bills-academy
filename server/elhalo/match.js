@@ -4,8 +4,8 @@
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
-  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
+  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
+  inCanyon, clampInCanyon, canyonCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
@@ -14,6 +14,7 @@ const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
 const TYPE_IDX = Object.fromEntries(L.ENEMY_TYPES.map((t, i) => [t, i]));
 const atLocker = (p) => p.z - LOCKER.z < LOCKER.reach && p.z > LOCKER.z && p.x > LOCKER.slots[0] - 1 && p.x < LOCKER.slots.at(-1) + 1 && Math.abs(p.y - LOCKER.y) < 1.6;
 const W_IDX = Object.fromEntries(L.WEAPON_IDS.map((t, i) => [t, i]));
+const RIDGE_TOP = { x0: -Infinity, x1: RIDGE_FACE.x1, z0: -Infinity, z1: Infinity };
 const STATE_IDX = { walk: 0, hit: 1, grab: 2, tackle: 3, shoot: 4, bless: 5, idle: 6, climb: 7, swoop: 8, wail: 9, windup: 10, leap: 11, slam: 12 };
 const NADE_IDX = { frag: 0, sticky: 1 };
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -37,7 +38,7 @@ export class Match {
     this.t = 0; this.phase = 'idle'; this.wave = 0; this.phaseUntil = 0; this.queue = []; this.spawnT = 0;
     this.enemies = []; this.notes = []; this.nades = []; this.shots = []; this.pickups = []; this.events = []; this.nextId = 1;
     this.idleT = 0; this.last = this.last || null;
-    this.truck = null; this.jeep = null; this.night = false; this.ammoT = 6; this.nadeT = 12; this.host = null; this.forceNight = null;
+    this.truck = null; this.truckBody = null; this.jeep = null; this.night = false; this.ammoT = 6; this.nadeT = 12; this.host = null; this.forceNight = null;
     this.bufNext = null; this.bfPh = 'idle'; this.bfUntil = 0;
     this.chile = null; this.chileAt = null; this.chileWave = 0; this.caballosUntil = 0;
     this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = [];
@@ -232,6 +233,12 @@ export class Match {
     return { ok: true };
   }
 
+  // the truck's top under you as your client drew it: anywhere from a tick ahead of ours to 0.3 s behind (the ping),
+  // so a rider is never dropped off the mattress for lag
+  nearbyTruck(x, z) {
+    if (this.phase !== 'truck' || !this.truckBody || Math.hypot(x - this.truckBody.x, z - this.truckBody.z) > 10) return [];
+    return this.truck.poses ??= [-0.3, -0.2, -0.1, 0, 0.1].map(d => d ? truckBody(truckAt(this.truck.t + d)) : this.truckBody);
+  }
   move(p, x, y, z, dt, nowMs = 0) {
     const reject = () => { p.corr = [r2(p.x), r2(p.y), r2(p.z)]; };
     // A launched player may request a pose a few metres past the face (the geyser throws them);
@@ -241,8 +248,12 @@ export class Match {
     const dist = Math.hypot(x - p.x, z - p.z);
     const boost = p.power?.id === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1;
     const top = (nowMs < p.lungeMs ? LUNGE_SPEED : MAX_SPEED) * boost; // a sword or hammer lunge covers ground fast
-    if (dist > top * Math.max(0.1, dt) + MOVE_SLACK) return reject();
-    const g = groundAt(x, z, y);
+    const tb = this.phase === 'truck' ? this.truckBody : null; // the truck carries its riders and shoves whoever it meets
+    const ride = tb && !tb.stopped && Math.hypot(p.x - tb.x, p.z - tb.z) < 7 ? TRUCK_SPEED * Math.max(0.1, dt) + 1 : 0;
+    if (dist > top * Math.max(0.1, dt) + MOVE_SLACK + ride) return reject();
+    const poses = this.nearbyTruck(x, z);
+    const topAt = (x, z) => poses.reduce((h, b) => Math.max(h, truckTop(b, x, z, y, 0.6)), -Infinity);
+    const g = Math.max(groundAt(x, z, y), topAt(x, z));
     if (y < terrain(x, z) - 0.6) return reject();
     // La Bufadora: a launched player is allowed to go very high and come down. No fall damage, and no 3s hover snap.
     // Walls, fort decks (stair-only entry), and canyon faces still stop them.
@@ -277,10 +288,15 @@ export class Match {
     if (bulky) sealIndoors(q, rad, y, tall); // the whole building is solid: a giant never walks in and gets stuck
     fortStairOnly(q, p.x, p.z, p.y, rad, y);
     canyonCollide(q, rad); // full body radius against the rock face, even if building collide was looser
+    // Only correct penetration when even the lagged truck positions agree.
+    if (poses.length && poses.every(b => truckPush(b, { ...q }, rad, y, tall))) {
+      truckPush(tb, q, rad, y, tall);
+      collide(q, rad, y, tall);
+    }
     const pushed = Math.hypot(q.x - x, q.z - z);
     if (pushed > 1.2) return reject();
     if (pushed > 1e-4) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
-    const gNow = groundAt(x, z, y);
+    const gNow = Math.max(groundAt(x, z, y), topAt(x, z));
     p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
     const air = y - gNow;
     if (air < 0.25) { p.groundY = y; p.airT = 0; } else p.airT += dt;
@@ -732,9 +748,14 @@ export class Match {
     if (this.phase === 'over' && t >= this.phaseUntil) { this.reset(); this.ev('new'); return; }
     if (this.phase === 'truck') {
       this.truck.t += t - this.truck.at; this.truck.at = t;
-      const tk = truckAt(this.truck.t);
-      if (inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - truckGround(tk.x, tk.z)) < 2.6) this.gift(p);
-      if (tk.done) { this.truck = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0'); }
+      const tk = truckAt(this.truck.t), j = this.jeep;
+      this.truckBody = truckBody(tk); this.truck.poses = null;
+      if (this.truckBody && inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - this.truckBody.y) < 3.4) this.gift(p);
+      if (j && !j.driver) { // a parked jeep gets shoved out of the way
+        const q = { x: j.x, z: j.z };
+        if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collide(q, 1.0, j.y, 1.6); j.x = q.x; j.z = q.z; j.y = groundAt(q.x, q.z, j.y + 0.6); }
+      }
+      if (tk.done) { this.truck = null; this.truckBody = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0'); }
       return;
     }
     if (this.phase === 'break' && t >= this.phaseUntil) {
@@ -1101,7 +1122,7 @@ export class Match {
         vx = e.tdir.x; vz = e.tdir.z; spd = e.spd * st.tackle.speed;
       } else { vx = dx; vz = dz; }
       // they come round you instead of piling into the same spot: the horde spreads out and closes in
-      const deckHere = onFortDeck(e.x, e.z, e.y) || onTowerDeck(e.x, e.z, e.y);
+      const deckHere = onFortDeck(e.x, e.z, e.y) || onTowerDeck(e.x, e.z, e.y) || (overRidgeFace(e.x, e.z, e.y) ? RIDGE_TOP : null); // spread out, but not off the edge
       if (d < 8 && direct && !eStair && e.state !== 'hit' && e.state !== 'tackle') {
         // the closer they get the less they push off, so they still arrive: they spread out, they do not orbit
         let ring = Math.max(0, Math.min(1, (d - st.reach) / 5));
@@ -1381,6 +1402,7 @@ export class Match {
     if (!eb && BUILDINGS.some((b) => segHitsRect(e, tg, b, 0.4))) return false;
     if (!ed && !ef && fortRects.some((f) => segHitsRect(e, tg, f, 0.4))) return false;
     if (!etd && !ttd && segHitsRect(e, tg, TOWER, 0.4)) return false;
+    if (Math.abs(tg.y - e.y) > 1 && segHitsRect(e, tg, RIDGE_FACE, 0.4)) return false; // El Paso Alto: up or down by the ramps
     if (insideSolid({ x: tg.x, y: tg.y + 0.6, z: tg.z })) return false;
     if ((mansionZone(e.x, e.z, e.y) || 'ground') !== (mansionZone(tg.x, tg.z, tg.y) || 'ground')) return false; // never through a floor
     return true;
@@ -1693,6 +1715,7 @@ export class Match {
   }
   // Head for p, walking round any building or fort in the way (except the one we are in or heading into).
   around(e, p, skip) {
+    const to = p; if (p.y !== undefined && overRidgeFace(p.x, p.z, p.y)) p = { x: Math.min(p.x, RIDGE_FACE.x0 - 0.9), z: p.z }; // on El Paso Alto's lip: up top, just behind it
     const rad = e.st?.radius || 0.5, pad = rad + 0.15;
     const hitObs = (pt, self) => OBSTACLES.some((o) => o !== self && o.id !== skip && pt.x > o.x0 - rad && pt.x < o.x1 + rad && pt.z > o.z0 - rad && pt.z < o.z1 + rad);
     const segHitObs = (a, b) => OBSTACLES.some((o) => o.id !== skip && segHitsRect(a, b, o, rad * 0.9));
@@ -1700,6 +1723,7 @@ export class Match {
     const nearDist = (r) => Math.hypot(Math.max(r.x0 - e.x, 0, e.x - r.x1), Math.max(r.z0 - e.z, 0, e.z - r.z1));
     for (const r of [...OBSTACLES, ...rocks].sort((a, b) => nearDist(a) - nearDist(b))) {
       if (r.id && r.id === skip) continue;
+      if (r.id === 'paso_alto' && overRidgeFace(e.x, e.z, e.y)) continue; // up top: just drop off the face
       if (p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1) continue;
       if (e.x > r.x0 && e.x < r.x1 && e.z > r.z0 && e.z < r.z1) continue; // standing in it (a stair, a deck): no detour
       if (!segHitsRect(e, p, r, r.rock ? rad : 0.5)) continue;
@@ -1718,7 +1742,7 @@ export class Match {
       }
       if (best) return { x: best.x, z: best.z, via: true };
     }
-    return { x: p.x, z: p.z };
+    return { x: to.x, z: to.z };
   }
 
   projectiles(dt) {
@@ -2407,7 +2431,7 @@ export class Match {
   endMatch() {
     this.phase = 'over';
     this.phaseUntil = this.t + MATCH.overSecs;
-    this.truck = null;
+    this.truck = null; this.truckBody = null;
     this.last = { wave: this.wave, diff: this.diff, board: L.buildEndBoard([...this.players.values()]) };
     this.ev('over', this.wave);
     return { ok: true, last: this.last };
@@ -2446,7 +2470,7 @@ export class Match {
       pj: this.notes.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z), n.kind || 0]), gr: this.nades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z), NADE_IDX[g.kind], g.on ? 1 : 0]),
       pr: this.shots.map((q) => [q.id, q.kind === 'rocket' ? 0 : 1, r2(q.x), r2(q.y), r2(q.z), r1(q.vx), r1(q.vy), r1(q.vz)]),
       pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || k.eq || 0, k.rack ? 1 : 0]),
-      tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0] : 0,
+      tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0, r2(this.truck.t)] : 0,
       jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.ty), r2(j.tp), j.passenger] : 0,
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],
       sa: this.salsas.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r1(Math.max(0, q.until - this.t))]),

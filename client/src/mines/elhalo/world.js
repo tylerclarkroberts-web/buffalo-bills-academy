@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, SPAWN_ALCOVES, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, SPAWN_ALCOVES, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { portal, sandstone } from './scenery.js';
@@ -51,6 +51,7 @@ const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // the ground carries a shade texture painted once at load). Everyone gets a soft blob under each character.
 const floorOf = (id) => OPENINGS.find((o) => o.b === id)?.y ?? fortRects.find((q) => q.id === id)?.y ?? 0;
 
+const FORT_BUNTING = 3.5; // cord height over a fort's wall top: the flags clear the merlons and hang over a defender's head
 export function picadoSpans() {
   const mis = BUILDINGS.find((b) => b.id === 'mision'), misY = floorOf('mision');
   const mich = BUILDINGS.find((b) => b.id === 'michoacana'), michY = floorOf('michoacana');
@@ -59,21 +60,22 @@ export function picadoSpans() {
   const midZ = (mich.z0 + mich.z1) / 2;
   const spans = [
     // La Misión east facade brackets flanking the rose-window gable
-    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -30.5], end: [mis.x1 + 0.24, misY + 4.2, -25.6] },
-    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -22.4], end: [mis.x1 + 0.24, misY + 4.2, -17.5] },
+    // (the wind swings a flag's free edge to the left of a -> end, so facade spans run with the wall on their right)
+    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -25.6], end: [mis.x1 + 0.24, misY + 4.2, -30.5] },
+    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -17.5], end: [mis.x1 + 0.24, misY + 4.2, -22.4] },
     // La Michoacana corner posts + lines converging on the plaza bell finial mast
-    { b: 'michoacana', a: [mich.x0 - 0.05, michY + 4.18, midZ - 4.78], end: [mich.x0 - 0.05, michY + 4.18, midZ + 4.78] },
-    { b: 'michoacana', a: [mich.x0 - 0.05, michY + 4.18, midZ - 4.78], end: [START_BELL.x, bellY + 3.35, START_BELL.z] },
-    { b: 'michoacana', a: [mich.x0 - 0.05, michY + 4.18, midZ + 4.78], end: [START_BELL.x, bellY + 3.35, START_BELL.z] },
+    { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ - 4.78], end: [mich.x0 - 0.12, michY + 4.18, midZ + 4.78] },
+    { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ - 4.78], end: [START_BELL.x, bellY + 3.35, START_BELL.z] },
+    { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ + 4.78], end: [START_BELL.x, bellY + 3.35, START_BELL.z] },
     // La Mansión porch columns & upper eave pilasters
     { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 23.0], end: [man.x1 + 0.6, manY + 2.74, 25.6] },
     { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 25.6], end: [man.x1 + 0.6, manY + 2.74, 30.4] },
     { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 30.4], end: [man.x1 + 0.6, manY + 2.74, 33.0] },
-    { b: 'mansion', a: [man.x1 + 0.08, manY + 5.75, 22.2], end: [man.x1 + 0.08, manY + 5.75, 33.8] },
+    { b: 'mansion', a: [man.x1 + 0.14, manY + 5.75, 33.8], end: [man.x1 + 0.14, manY + 5.75, 22.2] },
   ];
   for (const f of fortRects) {
     const zFront = f.id === 'norte' ? -48.35 : 48.35;
-    spans.push({ b: f.id, a: [-5.75, f.y + f.h + 1.65, zFront], end: [5.75, f.y + f.h + 1.65, zFront] });
+    spans.push({ b: f.id, a: [-5.75, f.y + f.h + FORT_BUNTING, zFront], end: [5.75, f.y + f.h + FORT_BUNTING, zFront] });
   }
   return spans;
 }
@@ -102,8 +104,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3)); roofParts.push(g);
   };
+  const faceStone = [[0.81, 0.48, 0.25], C.rock3, C.stoneA]; // the tunnel portals' stone
   for (const b of MAP.boxes) {
     if (b.k === 'cave_rock' || b.k === 'cave_roof') continue;
+    if (b.k === 'ridge_face') { // El Paso Alto's face: dressed stone in 2 m blocks, each set back a little and shaded its own way
+      const F = rng(Math.round((b.z0 + 20) * 8));
+      for (let z = b.z0; z < b.z1 - 1e-6; z += 2) box(b.x0, b.x1 - F() * 0.09, b.y0, b.y1 + 0.03, z, Math.min(b.z1, z + 2), tint(faceStone[Math.floor(F() * 3)], 0.9 + F() * 0.16));
+      continue;
+    }
     const base = WALL[b.b] || C.sand;
     if (b.b === 'michoacana') { // pink above, white below, a white cornice; the freezer cases are drawn by hand further down
       if (b.k === 'case') continue;
@@ -201,7 +209,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (const q of MAP.boxes.filter(q => q.b === b.id && q.k === 'gable')) {
         box(q.x0-.03, q.x1+.09, q.y1-.1, q.y1+.035, q.z0-.065, q.z1+.065, clay);
       }
-      const door = OPENINGS.find(o => o.b === b.id && o.door);
+      const door = OPENINGS.find(o => o.b === b.id && o.door && o.side === 'e'); // the east front; the south door has no trim
       const face = (g, x, h, col) => parts.push(paint(g.rotateY(Math.PI/2).translate(b.x1+x, h, door.z), col));
       face(new THREE.CircleGeometry(.62, 16), .205, y+5.83, lapis);
       face(new THREE.RingGeometry(.58,.68,16), .211, y+5.83, lime);
@@ -359,8 +367,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     masonry(new THREE.BoxGeometry(0.28, 0.28, 0.08).rotateZ(Math.PI / 4).translate(fx + 0.92, flagY + 4.42, fz), MWHITE);
     const zFront = f.id === 'norte' ? -48.35 : 48.35;
     for (const px of [-5.75, 5.75]) {
-      cyl(px, zFront, 0.08, 0.065, flagY, flagY + 1.72, C.wood, 6);
-      cyl(px, zFront, 0.09, 0.09, flagY + 1.7, flagY + 1.82, [0.95, 0.72, 0.25], 6);
+      cyl(px, zFront, 0.08, 0.065, flagY, flagY + FORT_BUNTING + 0.07, C.wood, 6);
+      cyl(px, zFront, 0.09, 0.09, flagY + FORT_BUNTING + 0.05, flagY + FORT_BUNTING + 0.17, [0.95, 0.72, 0.25], 6);
     }
     const archTrim = tint(WALL.norte, 0.62), curbTop = f.y + 0.04;
     for (const a of (f.arches || [])) {
@@ -392,7 +400,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     local(-2.25, 2.25, y + 3.18, y + 3.75, -0.35, 1.2, C.rock3);
     for (const s of [-1, 1]) local(s < 0 ? -2.25 : 1.55, s < 0 ? -1.55 : 2.25, y - 0.5, y + 3.18, -0.35, 1.2, C.rock3);
   }
-  // supply truck tunnels in the north & south canyon walls: separated portal arch + rear bore liner (no coplanar overlap, zero flicker)
+  // the supply truck's tunnel in the north canyon wall: separated portal arch + rear bore liner (no coplanar overlap, zero flicker)
   for (const tn of TRUCK_TUNNELS) {
     const y = terrain(tn.x, tn.z), hw = tn.width / 2, H = tn.height, s = tn.nz;
     portal(masonry, tn.x, y, tn.z-s*.73, s<0 ? 0 : Math.PI, hw, H, tn.depth);
@@ -725,6 +733,12 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     if (lowEnd && q.r < .35) continue;
     rockParts.push(sandstone(q.x, q.y, q.z, q.r, q.r*(.25+q.sq), R()<.5 ? C.scree : C.stoneA, R, false));
   }
+  // scree fallen off El Paso Alto's face, over the ground's slope into its foot
+  const fall = rng(2611);
+  for (let z = RIDGE_FACE.z0 + 0.5; z < RIDGE_FACE.z1; z += 1.6 + fall() * 1.2) {
+    const x = RIDGE_FACE.x1 + 0.12 + fall() * 0.2, r = 0.32 + fall() * 0.26;
+    rockParts.push(sandstone(x, terrain(x, z) - 0.08, z, r, r * (0.7 + fall() * 0.5), fall() < 0.5 ? C.scree : C.stoneA, fall, false));
+  }
   // The spring spills out of a cleft and divides around the wet stones.
   const spring = rng(381), wy = creekWaterY(BOUNDS.z0);
   for (const s of [-1,1]) {
@@ -768,7 +782,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         const ledge = 0.28 * Math.sin(ty * Math.PI * 2.5);
         const eastShift = smooth((ty - 0.55) / 0.45) * 1.4;
         for (let ir = 0; ir <= ringN; ir++) {
-          const ang = (ir / ringN) * Math.PI * 2;
+          const ang = ((ir % ringN) / ringN) * Math.PI * 2; // the closing column lands exactly on the first (sin 2π is not 0)
           const ca = Math.cos(ang), sa = Math.sin(ang);
           const rx = baseR * (1 - 0.14 * ty + 0.1 * (fbm2(sa * 2 + ty, ca * 2) - 0.5) * smooth(ty * 2)) + ledge * Math.abs(ca);
           const x = CX + eastShift + ca * rx;
@@ -1380,14 +1394,22 @@ function buildBeyond(tex, lowEnd) {
 // south in pale streaks, foam hugs the banks, and seen at a low angle it mirrors the sky. The game still sets
 // material.emissive every frame; here that glow is turned well down so the creek can sit in shade like everything else.
 function buildCreek(scene, { lowEnd, current }) {
-  const dz = lowEnd ? 2.5 : 1.25, cols = [-1, -0.6, 0, 0.6, 1], pos = [], col = [], edge = [], idx = [];
+  const dz = lowEnd ? 2.5 : 1.25, cols = [-1, -0.8, -0.6, -0.35, 0, 0.35, 0.6, 0.8, 1], pos = [], col = [], edge = [], idx = [];
+  // how far out the bank climbs back over the water on one side: the sheet reaches it, so water meets sand, not a slab edge
+  const reach = (x, z, y, s) => { let d = 1.6; while (d < 4.6 && terrain(x + s * d, z) < y + 0.06) d += 0.1; return d + 0.2; };
   const deep = [0.02, 0.34, 0.46], shallow = [0.1, 0.62, 0.6];
   let rows = 0;
   for (let z = BOUNDS.z0 - 1.5; z <= BOUNDS.z1 + 7.5 + 1e-6; z += dz, rows++) {
     const x = creekX(z), y = creekWaterY(z), inFort = Math.abs(Math.abs(z) - 53) <= 5.6;
     const half = inFort ? 1.52 : 2.65 + 0.18 * Math.sin(z * 0.31);
+    const fixed = inFort || z < BOUNDS.z0 + 1 || z > BOUNDS.z1 - 1; // culverts, the falls and La Boca keep their set width
+    const hl = fixed ? half : reach(x, z, y, -1), hr = fixed ? half : reach(x, z, y, 1);
     const dark = smooth((z - BOUNDS.z1) / 2); // running off into La Boca del Río: no foam, no light
-    for (const u of cols) { const e = 1 - Math.abs(u); pos.push(x + u * half, y, z); edge.push(Math.max(e, dark)); for (let j = 0; j < 3; j++) col.push((shallow[j] + (deep[j] - shallow[j]) * e) * (1 - 0.85 * dark)); }
+    for (const u of cols) {
+      const px = x + u * (u < 0 ? hl : hr);
+      const e = fixed ? 1 - Math.abs(u) : Math.min(1, Math.max(0, (y - terrain(px, z)) / 0.42)); // depth: foam at the real waterline
+      pos.push(px, y, z); edge.push(Math.max(e, dark)); for (let j = 0; j < 3; j++) col.push((shallow[j] + (deep[j] - shallow[j]) * e) * (1 - 0.85 * dark));
+    }
   }
   for (let r = 0; r + 1 < rows; r++) for (let c = 0; c < cols.length - 1; c++) { const a = r * cols.length + c, b = a + 1, d = a + cols.length, e = d + 1; idx.push(a, d, b, b, d, e); }
   const g = new THREE.BufferGeometry();

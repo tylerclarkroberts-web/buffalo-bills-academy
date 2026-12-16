@@ -151,4 +151,10 @@ test('canyon is an organic non-square polygon with East Cave loop and West High 
     assert.ok(Math.abs(h - prev) <= STEP, `El Paso Alto ramp at z=${z} is cleanly walkable (${Math.abs(h - prev).toFixed(3)}m)`);
     prev = h;
   }
+  // its canyon side is a sheer face: walking west into it from the floor stops at its foot
+  for (const z of [-15, -6, 0, 9, 15]) {
+    const q = { x: -25, z }; let qy = groundAt(q.x, q.z, 50);
+    for (let i = 0; i < 80; i++) { stepBody(q, -0.12, 0, 0.38, qy, 1.8, false); qy = groundAt(q.x, q.z, qy); }
+    assert.ok(q.x > -27.5 && qy < 1.5, `El Paso Alto's face stops a climb at z=${z} (x ${q.x.toFixed(2)}, y ${qy.toFixed(2)})`);
+  }
 });

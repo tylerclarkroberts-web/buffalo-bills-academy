@@ -77,7 +77,7 @@ test('papel picado spans anchor cleanly to canyon buildings, bell finial, and fo
 });
 
 test('enemies always spawn from cliff or road tunnels, never in open mid-canyon', () => {
-  assert.ok(ENEMY_TUNNELS.length >= 8 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);
+  assert.ok(ENEMY_TUNNELS.length === 8 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);
   const m = setup(['a', 'b']);
   put(m, 'a', 0, 0);
   put(m, 'b', 18, -34);
@@ -145,7 +145,8 @@ test('overshield spawns on West High Pass, adds +100 fading shield, shields hord
   for (let i = 0; i < 60; i++) m.tick(1);
   assert.equal(p.P.shield, 100, 'overshield decays down to base shield cap, never below');
 
-  // Respawns after full respawn timer
+  // Respawns after full respawn timer (stepped off the pedestal, or it is taken straight back)
+  put(m, 'a', 0, 0);
   for (let i = 0; i < Math.ceil(OVERSHIELD.respawn); i++) m.tick(1);
   assert.ok(Array.isArray(m.snapshot().os), 'overshield respawns on pedestal');
 });

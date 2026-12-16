@@ -75,7 +75,7 @@ export function inlay(g, painted) {
       gem(parts,trim,s*(x+.014),y+.005,front+.264,.007,.018,.034);
     }
   }
-  for (const [parts,y,z,r,c] of [[g.rafaga,.098,.07,.032,ruby],[g.francotirador,.073,.25,.05,jade]]) {
+  for (const [parts,y,z,r,c] of [[g.rafaga,.122,.075,.034,ruby],[g.francotirador,.073,.25,.05,jade]]) {
     border(parts,0,y,z,r,r,.069,c);
     band(parts,coal,0,y,z+.038,r*.85,r*.85,.014);
     band(parts,jade,0,y,z+.046,r*.68,r*.68,.006);
