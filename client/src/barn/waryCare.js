@@ -13,7 +13,7 @@ const care = {
 
 // Called on a successful care action, never on a refresh or a change of stall.
 export function waryCareLine(pen, action, shop, random = Math.random) {
-  if (!pen.remembersShaft || pen.fainted || shop?.noGags !== false || random() >= 0.2) return '';
+  if (pen.shaftMood !== 'cold' || !pen.remembersShaft || pen.fainted || shop?.noGags !== false || random() >= .35) return '';
   if (isSteeze(pen.species)) return `${pen.name} quietly moves his golf bag between you and him.`;
   const lines = care[action];
   return lines ? lines[Math.floor(random() * lines.length)](pen.name) : '';

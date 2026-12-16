@@ -19,7 +19,7 @@ const browser = await chromium.launch({
   args: ['--enable-unsafe-swiftshader'],
 });
 
-async function check(width, height, noGags = false, lifetime = false) {
+async function check(width, height, noGags = false, lifetime = false, betrayed = false) {
   const touch = width < 900;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mine-friendship-'));
   const { app, service, shutdown } = createApp({
@@ -43,8 +43,16 @@ async function check(width, height, noGags = false, lifetime = false) {
     }
     if (original) changeGuide(service.barn, id, { partner: idOf(original), bug: idOf(bug) });
     const unlocked = width === 740 || noGags;
-    if (unlocked) earnShaft(service.barn, id);
+    if (betrayed) {
+      const { barn } = service;
+      const scout = idOf(barn.adopt(id, { species: 'sagra', level: 10, wildId: 'saved', battleId: 'saved' }));
+      guideTrips(barn, id, scout);
+      const { token } = barn.shaftOffering(id);
+      barn.refuseShaft(id, { token, scout });
+      barn.offerShaft(id, { token, scout, bugs: [scout] });
+    } else if (unlocked) earnShaft(service.barn, id);
     if (noGags) service.shop.inv(id).noGags = true;
+    await ctx.route('**/api/fawn', route => route.fulfill({ json: { available: false } }));
     const page = await ctx.newPage(), errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     if (lifetime || unlocked) {
@@ -69,18 +77,17 @@ async function check(width, height, noGags = false, lifetime = false) {
       ]);
       const feed = page.locator('[data-test=act-feed]:enabled');
       await feed.waitFor({ timeout: 12000 });
-      // Force a wary roll on this Barn page only. A second care action in
-      // the same minute should get its usual reaction even with that roll.
+      // Force the same roll in each branch. Only betrayal should cause hesitation.
       await page.evaluate(() => { Math.random = () => .01; });
       await feed.tap();
       const message = page.locator('.barn-msg');
-      await message.filter({hasText:noGags ? /Juniper tucks in/ : /Juniper waits for you to let go/}).waitFor({ timeout: 5000 });
-      if (OUT && !noGags) {
+      await message.filter({hasText:betrayed && !noGags ? /Juniper waits for you to let go/ : /Juniper tucks in/}).waitFor({ timeout: 5000 });
+      if (OUT && betrayed && !noGags) {
         await message.scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(OUT, 'wary-care.png') });
       }
       await page.locator('[data-test=act-play]:enabled').tap();
-      if (noGags) await message.filter({hasText:/Juniper explores the twig/}).waitFor({ timeout: 5000 });
+      if (noGags || betrayed) await message.filter({hasText:/Juniper explores the twig/}).waitFor({ timeout: 5000 });
       else await page.locator('[data-test=barn-thought][data-action=play]').waitFor({ timeout: 5000 });
     }
     await page.goto('/mines');
@@ -98,6 +105,7 @@ async function check(width, height, noGags = false, lifetime = false) {
     const guide = (await shift.json()).bug;
     assert.equal(guide.id, idOf(bug));
     assert.equal(!!guide.remembersShaft, unlocked);
+    assert.equal(guide.shaftMood, betrayed ? 'cold' : lifetime ? 'warm' : undefined);
     const note = page.locator('[data-test=bug-friendship]');
     const hearts = page.locator('[data-test=bug-hearts]');
     if (noGags) {
@@ -120,8 +128,8 @@ async function check(width, height, noGags = false, lifetime = false) {
     assert.match(text, /Juniper/);
     const wary = (await note.getAttribute('data-wary')) === 'true';
     if (wary) {
-      assert.ok(unlocked);
-      assert.match(text, /out of reach|boots|edge|fire/);
+      assert.ok(betrayed);
+      assert.match(text, /out of reach|boots|edge|fire|behind|wall|lift|steps back/);
     }
     assert.equal(await note.locator('svg').isVisible(), !wary);
     assert.equal(/two taps|taps the rail twice/i.test(text), touch && !unlocked);
@@ -143,7 +151,8 @@ async function check(width, height, noGags = false, lifetime = false) {
     const fixed = await note.boundingBox();
     const { heading, startX } = await page.evaluate(() => {
       const s = window.__acidMine, startX = s.pos.x;
-      s.pos.x += 1.5; // training shaft runs due east
+      // Clear the lift but stay below the first guide incident at 1.25.
+      s.pos.x += 1.15; // training shaft runs due east
       return { heading:s.yaw, startX };
     });
     for (const angle of [.25, Math.PI]) {
@@ -160,7 +169,7 @@ async function check(width, height, noGags = false, lifetime = false) {
     await page.waitForTimeout(150);
     if (touch && !wary) assert.equal(await note.locator('svg').evaluate(el => getComputedStyle(el).animationName), 'none');
     if (OUT) await page.screenshot({ path: path.join(OUT, 'friendship-' + viewport.width + '.png') });
-    if (unlocked) {
+    if (unlocked && !betrayed) {
       // The first training pool is two tiles straight ahead. Let the guide
       // wait there, then bring it back to the same spot at our boot.
       await note.waitFor({ state: 'hidden' });
@@ -203,6 +212,7 @@ try {
   await check(320, 568);
   await check(390, 780);
   await check(740, 360);
-  await check(390, 780, true);
+  await check(740, 360, false, false, true);
+  await check(390, 780, true, false, true);
   console.log('Guide friendship, rescue and offering memories, and menu suppression passed on desktop and touch.');
 } finally { await browser.close(); }

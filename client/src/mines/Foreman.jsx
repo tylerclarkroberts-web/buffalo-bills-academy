@@ -17,6 +17,7 @@ export default function Foreman({ pending, sound, onDone }) {
   const still = useRef(reducedMotion()).current;
   const [script] = useState(() => {
     if (farewell) return [pending.lines.join(' ')];
+    if (pending.mood) return typingTest ? [pending.lines[0], ''] : pending.lines;
     const count = 1 + Math.floor(Math.random() * 3);
     // Math boxes can hold two sayings. Split short lectures when the draw needs more cards.
     const lines = pending.lines.length > count
@@ -143,7 +144,7 @@ export default function Foreman({ pending, sound, onDone }) {
     } catch (err) { setFeedback(err.message); } finally { setBusy(false); }
   }
 
-  const who = typingTest ? 'THE FOREMAN  ·  EXTRA MAD' : 'THE FOREMAN';
+  const who = typingTest && !pending.mood ? 'THE FOREMAN  ·  EXTRA MAD' : 'THE FOREMAN';
   const promptChars = prompt.split('').map((ch, i) => {
     const got = typed[i];
     const cls = got == null ? 'wait' : got === ch ? 'ok' : 'bad';

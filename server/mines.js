@@ -464,11 +464,13 @@ export class Mines {
     const pending = this.foreman?.doc.lastMineShift?.[player.id] === receipt.shiftId ? this.foreman.view(player.id).pending : null;
     const gone = { ...(receipt.sick ? { sick: receipt.sick } : {}), ...(receipt.taken ? { taken: receipt.taken } : {}), ...(receipt.chimera ? { chimera: receipt.chimera } : {}), ...(receipt.fossilLost ? { fossilLost: receipt.fossilLost } : {}) };
     if (!receipt.result) return { pending, ...gone };
-    const heeshee = receipt.heeshee ? { id: `heeshee-${receipt.shiftId}`, reason: 'heeshee', lines: HEESHEE_RETURN } : null;
+    const story = this.barn?.shaftStory?.(player.id);
+    const heeshee = receipt.heeshee ? { id: `heeshee-${receipt.shiftId}`, reason: 'heeshee', lines: story?.mood === 'cold'
+      ? ['Got your bug back. It’s shaken up. Take it home.'] : HEESHEE_RETURN } : null;
     const foreman = heeshee || (receipt.reason === 'mud' && pending ? pending : null);
     // Only the miner needs the artwork. The accounting receipt keeps its
     // original credit fields even when this result is replayed after a restart.
-    const result = { ...receipt.result, bankroll: player.bankroll, ...(foreman ? { foreman } : {}), ...(receipt.heeshee ? { bugReturned: true, bugShaken: true } : {}) };
+    const result = { ...receipt.result, ...(story ? { shaftStory: story } : {}), bankroll: player.bankroll, ...(foreman ? { foreman } : {}), ...(receipt.heeshee ? { bugReturned: true, bugShaken: true } : {}) };
     if (result.guideTrip && receipt.guideLook?.id === result.guideTrip.id) {
       const { species, style } = receipt.guideLook;
       result.guideTrip = { ...structuredClone(result.guideTrip), species, style: structuredClone(style) };
@@ -696,7 +698,9 @@ export class Mines {
       // the Bug Gym: a tired guide walks slower; a juiced one balks and may go into a roid rage on a knocked-out wild bug
       const g = pen.gym, gym = g && (g.mineSpeed < 1 || g.balk > 0 || g.rage > 0) ? { mineSpeed: g.mineSpeed, balk: g.balk, rage: g.rage, roid: g.roid, energy: g.energy } : null;
       const hp = Number.isFinite(pen.hp) ? { health: pen.health, hp: pen.hp, maxHp: pen.maxHp } : {}; // what the HUD's heal button shows
+      const mood = this.barn.shaftStory?.(playerId)?.mood;
       return { id: pen.id, species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style,
+        ...(mood === 'warm' || (mood === 'cold' && pen.remembersShaft) ? { shaftMood: mood } : {}),
         ...(pen.remembersShaft ? { remembersShaft: true } : {}), ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
         ...(gym ? { gym } : {}), ...hp };
     } catch { return null; }

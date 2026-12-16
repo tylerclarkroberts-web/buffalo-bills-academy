@@ -1044,6 +1044,7 @@ function BarnHome({ me }) {
   // changing stalls must never make another bug react to this one’s meal.
   function bond(bug, action, delay = 0) {
     if (shop?.noGags || (action !== 'feed' && action !== 'play')) return;
+    if (bug.shaftMood === 'cold' && Math.random() < .6) { setThought(null); return; }
     const line = careThought(bug, action, lastThought.current[action]);
     lastThought.current[action] = line;
     setThought({ id:bug.id, name:bug.name, key:mutation.current, action, line, delay });
@@ -1098,7 +1099,7 @@ function BarnHome({ me }) {
         const wary = r.serverNow >= waryUntil.current && waryCareLine(cared, action, shop);
         if (wary) { waryUntil.current = r.serverNow + 60000; setThought(null); }
         else bond(cared, action);
-        if (!wary) setTimeout(() => voice(BY_ID[cared.species]?.voice, cared.needs.mood / 100), 700);
+        if (!wary && cared.shaftMood !== 'cold') setTimeout(() => voice(BY_ID[cared.species]?.voice, cared.needs.mood / 100), 700);
         setMsg(wary || steezeCareLine(action, cared.species) || {
           feed: `${cared.name} tucks in.`, play: `${cared.name} explores the twig you offered, end to end.`, clean: `A fine mist. ${cared.name} grooms its antennae.`,
         }[action]);

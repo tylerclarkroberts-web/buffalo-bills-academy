@@ -94,5 +94,34 @@ export const PAID_RANTS = [
 // Paid departures are flavor only; never create a server-held math problem.
 export function paidFarewell(result, random = Math.random) {
   if (!result || result.outcome === 'dud' || !(result.amount > 0)) return null;
-  return { id: 'paid', reason: 'paid', lines: PAID_RANTS[Math.floor(random() * PAID_RANTS.length)] };
+  const story = result.shaftStory;
+  const pick = lines => lines[Math.floor(random() * lines.length)];
+  const say = line => ({ id: 'paid', reason: 'paid', lines: [line] });
+  if (story?.mood === 'cold') return say(pick([
+    'Paid. Next.',
+    'Sign there. Leave the pencil.',
+    'You’ve got your envelope. We’re done.',
+    'Put the bucket down. Other window.',
+    'I’ve got your hours. That’s all I need from you.',
+    'Leave it on the scale. Shut the door.',
+  ]));
+  if (story?.mood === 'warm') {
+    if (story.name && random() < .35) return say(pick([
+      `How’s ${story.name} doin’, kid? Still takin’ water outta that saucer?`,
+      `You bringin’ ${story.name} by for breakfast? I got a peach big enough for three.`,
+      `How’s ${story.name}? I fixed that wobble in the saucer. Little bit of folded paper.`,
+    ]));
+    return say(pick([
+      'That’ll do, kid. Leave the bucket. I’m goin’ that way anyhow.',
+      'Go on home. I’ll tell Earl the lift was slow.',
+      'I saved you the heel of the bread. Best part if you got gravy.',
+      'Good work, kid. Don’t tell Earl I said so. He’ll want it in writin’.',
+    ]));
+  }
+  if (story?.mood === 'sad' && (story.shifts === 1 || random() < .22)) return say(pick([
+    `I still put water out for ${story.name} some mornings. …Here’s your pay.`,
+    `Heard two taps on the lift. Thought it was ${story.name} for a second.`,
+    `Found a little print in the dust where ${story.name} used to sit. Swept around it.`,
+  ]));
+  return { id: 'paid', reason: 'paid', lines: pick(PAID_RANTS) };
 }

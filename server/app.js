@@ -101,7 +101,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const barn = new Barn({ store: service.store, accounts, now: service.now, incubateMs: barnTest ? env.BARN_INCUBATE_MS : undefined, forceEgg: barnTest && env.BARN_TEST_EGG === '1', startXp: barnTest ? env.BARN_TEST_XP : 0, starveMs: barnTest ? env.BARN_TEST_STARVE_MS : undefined, eggInt });
   barn.battleLog = new BattleLog({ store: service.store, now: service.now }); // every finished bug fight, for the leaderboard
   const circuit = new Circuit({ store: service.store, barn, accounts, now: service.now }); // its fights run on the Barn's ring clock (pvp's sweep)
-  const foreman = new Foreman({ store: service.store, accounts, now: service.now, randInt: foremanInt, mobileTypingUntil: env.MOBILE_TYPING_UNTIL });
+  const foreman = new Foreman({ store: service.store, barn, accounts, now: service.now, randInt: foremanInt, mobileTypingUntil: env.MOBILE_TYPING_UNTIL });
   // v79 test hook (dev login only): MINE_TEST_TIER=1..5 makes every day that tier, for screenshots of each difficulty.
   const mineTier = barnTest && Number(env.MINE_TEST_TIER) >= 1 && Number(env.MINE_TEST_TIER) <= 5 ? Number(env.MINE_TEST_TIER) : null;
   const mines = new Mines({ store: service.store, accounts, now: service.now, randInt, scareInt, poolInt, vein, barn, foreman,
@@ -530,14 +530,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/fawn/claim', needPlayer, wrap((req) => fawn.claim(accounts.ensure(req.player))));
   const mineOffice = req => ({ ...mines.office(req.player), valley: valley.office(req.player) });
   api.get('/mines/office', needPlayer, wrap(mineOffice));
-  api.post('/valley/unlock', needPlayer, wrap(req => {
-    valley.unlock(req);
-    return mineOffice(req);
-  }));
   api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
   api.post('/valley/guide-care', needPlayer, wrap(req => mines.treatGuide(req.player, req.body)));
   api.get('/valley/scouts', needPlayer, wrap(req => valley.scouts(req.player)));
-  api.get('/valley/offering', needPlayer, wrap(req => valley.offering(req.player)));
+  api.get('/valley/offering', needPlayer, wrap(req => valley.offering(req.player, req.query.scout)));
   api.post('/valley/refuse', needPlayer, wrap(req => valley.refuse(req.player, req.body)));
   api.post('/valley/offering', needPlayer, wrap(req => valley.offer(req.player, req.body)));
   api.post('/valley/enter', needPlayer, wrap(req => valley.ticket(req)));

@@ -6,8 +6,8 @@ import PixelHearts from '../PixelHearts.jsx';
 
 export default function BugFriendship({ sceneRef, miner, bug, blocked, still, trip }) {
   const thought = useRef(null), caption = useRef(null), greeting = useRef(null);
-  const story = useMemo(() => new GuideStory(bug.name, hasSavedYou(miner, bug.id), Math.random, trip, bug.remembersShaft),
-    [miner, bug.id, bug.name, bug.remembersShaft, trip]);
+  const story = useMemo(() => new GuideStory(bug.name, hasSavedYou(miner, bug.id), Math.random, trip, bug.shaftMood),
+    [miner, bug.id, bug.name, bug.shaftMood, trip]);
   useEffect(() => {
     const note = thought.current, hearts = greeting.current;
     let frame, timer;
@@ -30,7 +30,7 @@ export default function BugFriendship({ sceneRef, miner, bug, blocked, still, tr
       const line = story.sample(now, sight?.moment, sight?.distance);
       if (line) {
         caption.current.textContent = line;
-        note.dataset.wary = String(story.wary);
+        note.dataset.wary = String(story.mood === 'cold');
       }
       note.hidden = !line;
       hearts.hidden = !story.heart;

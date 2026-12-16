@@ -8,6 +8,8 @@ import { Accounts } from '../server/accounts.js';
 import { Barn, idOf } from '../server/barn.js';
 import { GUIDE_TRIPS } from '../server/valley/offering.js';
 import { Trades } from '../server/trades.js';
+import { Foreman } from '../server/foreman.js';
+import { paidFarewell, PAID_RANTS } from '../client/src/mines/paidFarewell.js';
 import { Mines } from '../server/mines.js';
 import { startBout, odds } from '../server/engine/bout.js';
 import { earnShaft } from './support/shaft.js';
@@ -54,10 +56,10 @@ test('the pyramid counts modern level 10+ bugs at home and on the farm, includin
   const farm = add('brachinus', 10, { shiny: true, name: 'Friday' });
   const q = quote();
   assert.equal(q.reason, '');
-  assert.deepEqual([q.eligible, q.count, q.rareCount], [2, 1, 0]);
+  assert.deepEqual([q.eligible, q.count], [2, 1]);
   assert.deepEqual(q.bugs.map((b) => b.where), ['partner', 'farm']);
   assert.ok(q.bugs[0].blocked);
-  assert.equal(q.bugs[1].required, true);
+  assert.equal(q.bugs[1].blocked, '');
   assert.equal(q.bugs[1].name, 'Friday');
   assert.equal(q.bugs[1].shiny, true);
   assert.ok(q.bugs[1].style.variety);
@@ -69,31 +71,23 @@ test('the pyramid counts modern level 10+ bugs at home and on the farm, includin
   assert.equal(barn.farmBugs('ann').length, 3);
 });
 
-test('a lone Rare never fills the minimum, even if the partner is under level 10', (t) => {
-  const { add, quote, offer, barn } = fixture(t);
-  add('lamprima', 9);
+test('a lone Rare can be the guide while the active partner stays home', t => {
+  const { add, quote, offer } = fixture(t);
+  add('lamprima', 10);
   const rare = add('halobates', 16);
-  add('phloeodes', 9);
-  const q = quote();
-  assert.deepEqual([q.eligible, q.count, q.rareCount], [1, 1, 0]);
-  assert.match(q.reason, /last .*Rare.*spare/);
-  assert.throws(() => offer(q, idOf(rare)), /last .*Rare/);
-  const ordinary = add('sagra');
-  offer(quote(), idOf(ordinary));
-  assert.deepEqual(barn.penOf('ann', idOf(rare)), { ...rare, remembersShaft: true });
+  assert.equal(offer(quote(), idOf(rare)).scout, idOf(rare));
 });
 
-test('half rounds down, surplus Rares go first, and players pick which Rares to keep', (t) => {
+test('half rounds down and the additional choices must be distinct owned spares', (t) => {
   const { add, quote, offer, barn } = fixture(t);
   add('lamprima');
   const a = add('phloeodes', 11), b = add('halobates', 12);
   assert.equal(quote().count, 1);
-  const high = add('sagra', 30);
+  add('sagra', 30);
   assert.equal(quote().count, 2);
   const c = add('brevisana', 10);
   const q = quote();
-  assert.deepEqual([q.eligible, q.count, q.rareCount], [5, 2, 2]);
-  assert.throws(() => offer(q, idOf(a), idOf(high)), /cannot be offered/);
+  assert.deepEqual([q.eligible, q.count], [5, 2]);
   assert.throws(() => offer(q, idOf(a), idOf(a)), /exactly/);
   assert.throws(() => offer(q, idOf(b)), /exactly/);
   assert.throws(() => offer(q, idOf(b), String(idOf(c))), /exactly/);
@@ -103,7 +97,7 @@ test('half rounds down, surplus Rares go first, and players pick which Rares to 
   assert.deepEqual(barn.penOf('ann', idOf(b)), { ...b, remembersShaft: true });
 });
 
-test('eight qualifying bugs cost four, including every surplus Rare before the highest other spares', (t) => {
+test('eight qualifying bugs cost four, with free choice across levels and rarity', (t) => {
   const { add, quote, offer, barn } = fixture(t);
   const partner = add('lamprima', 20);
   const first = add('phloeodes', 10), second = add('halobates', 12);
@@ -112,8 +106,7 @@ test('eight qualifying bugs cost four, including every surplus Rare before the h
   add('brachinus', 10);
   add('pyrops', 11);
   const q = quote();
-  assert.deepEqual([q.eligible, q.count, q.rareCount], [8, 4, 2]);
-  assert.deepEqual(q.bugs.filter(b => b.required).map(b => b.id), [idOf(high), idOf(next)]);
+  assert.deepEqual([q.eligible, q.count], [8, 4]);
   offer(q, ...[first, second, high, next].map(idOf));
   const left = [...barn.bugs('ann'), ...barn.farmBugs('ann')];
   assert.equal(left.length, 4);
@@ -121,18 +114,17 @@ test('eight qualifying bugs cost four, including every surplus Rare before the h
   assert.ok(left.some(pen => idOf(pen) === idOf(kept)));
 });
 
-test('the Rare partner counts, lower levels are protected and ties at the cutoff are a choice', (t) => {
-  const { add, quote, offer } = fixture(t);
+test('four bugs cost the chosen guide and any one free spare, even below a higher Rare', t => {
+  const { add, quote, barn, store } = fixture(t);
   add('phloeodes');
-  const rare = add('halobates'), high = add('sagra', 25);
-  const tie1 = add('bocydium', 15), tie2 = add('brachinus', 15), low = add('lamprima', 14);
-  const q = quote();
-  assert.deepEqual([q.eligible, q.count, q.rareCount], [6, 3, 1]);
-  assert.deepEqual(q.bugs.filter((b) => b.required).map((b) => b.id), [idOf(rare), idOf(high)]);
-  assert.throws(() => offer(q, idOf(rare), idOf(tie1), idOf(tie2)), /highest-level/);
-  assert.throws(() => offer(q, idOf(high), idOf(tie1), idOf(tie2)), /Rares/);
-  assert.throws(() => offer(q, idOf(high), idOf(rare), idOf(low)), /cannot be offered/);
-  offer(q, idOf(high), idOf(rare), idOf(tie2));
+  const guide = idOf(add('lamprima')), rare = idOf(add('halobates', 25)), low = idOf(add('sagra'));
+  store.players.ann.mining.guideTrips[low] = 0;
+  const { token, count } = quote();
+  assert.equal(count, 2);
+  const pay = bugs => barn.offerShaft('ann', { token, scout: guide, bugs });
+  assert.throws(() => pay([rare, low]), /Include the scout/);
+  assert.deepEqual(pay([low, guide]).bugs.map(b => b.id), [low, guide]);
+  assert.ok(barn.penOf('ann', rare));
 });
 
 test('an old or forged quote, a fight, an unhealthy partner, or a trade posting never charges a substitute', (t) => {
@@ -151,10 +143,10 @@ test('an old or forged quote, a fight, an unhealthy partner, or a trade posting 
   assert.throws(() => offer(q, idOf(spare)), /posting/);
   delete store.players.ann.barnBouts;
   spare.sick = true;
-  assert.throws(() => offer(quote(), idOf(low)), /Bug Center/);
+  assert.throws(() => offer(quote(), idOf(spare)), /cannot be offered/);
   delete spare.sick;
   trades.propose('ann', { to: 'bob', give: [idOf(spare)], want: [] });
-  assert.throws(() => offer(q, idOf(low)), /trade/);
+  assert.throws(() => offer(q, idOf(low)), /changed/);
   trades.cancel('ann', trades.list()[0].id);
   barn.setPartner('ann', idOf(low));
   assert.throws(() => offer(q, idOf(spare)), /changed/);
@@ -259,6 +251,58 @@ test('memories stay out of trade cards and do not follow a bug to another miner,
   assert.ok(!after.penOf('ann').remembersShaft && !after.penOf('bob').remembersShaft);
 });
 
+test('a rescue softens the Foreman and other bugs, betrayal follows the receipt across restarts', t => {
+  const { barn, store, add, quote, open, offer } = fixture(t);
+  add('lamprima');
+  const scout = idOf(add('sagra', 10, { name: 'Pip' }));
+  store.savePlayers();
+  const shift = { amount: 10, outcome: 'normal' };
+  const farewell = b => paidFarewell({ ...shift, shaftStory: b.shaftStory('ann') }, () => 0).lines.join(' ');
+  assert.equal(barn.shaftStory('ann'), null);
+  barn.refuseShaft('ann', { scout, token: quote().token });
+  assert.equal(open().view('ann').pen.shaftMood, 'warm');
+  assert.match(farewell(open()), /How’s Pip/);
+  const foreman = new Foreman({ store, barn, accounts: barn.accounts, now: barn.now });
+  const quiz = foreman.scold('ann', 'quit').pending;
+  assert.equal(quiz.mood, 'warm');
+  assert.equal(quiz.lines.length, 2);
+  const answer = () => foreman.pending('ann').problem.answer;
+  const player = store.players.ann;
+  assert.match(foreman.answer(player, quiz.id, answer() + 1).jab, /Take your time/);
+  assert.match(foreman.answer(player, quiz.id, answer()).line, /kid/);
+  offer(quote(), scout);
+  const loaded = open();
+  assert.equal(loaded.view('ann').pen.shaftMood, 'cold');
+  assert.equal(new Mines({ store, barn: loaded, now: loaded.now }).guideBug('ann').shaftMood, 'cold');
+  assert.equal(farewell(loaded), 'Paid. Next.');
+  const cold = foreman.scold('ann', 'mud').pending;
+  assert.equal(cold.mood, 'cold');
+  assert.equal(foreman.answer(player, cold.id, answer() + 1).jab, 'Wrong. Again.');
+  assert.equal(foreman.answer(player, cold.id, answer()).line, 'Correct. Go.');
+  assert.deepEqual(foreman.scoldTyping('ann', 'cold').pending.lines, ['You left the shift. File the report.']);
+  assert.equal(loaded.shaftStory('bob'), null);
+  loaded.forget('ann');
+  assert.equal(loaded.shaftStory('ann'), null);
+});
+
+test('ordinary loss leaves affection alone and the Foreman moves on after six paid shifts', t => {
+  const { barn, store, add, quote, offer } = fixture(t);
+  add('lamprima');
+  const guide = idOf(add('sagra', 10, { name: 'Pip' }));
+  const receipt = offer(quote(), guide);
+  assert.equal(barn.view('ann').pen.shaftMood, undefined);
+  const history = store.players.ann.mining.history = [{ t: receipt.at - 1 }];
+  const bye = roll => paidFarewell({ amount: 1, shaftStory: barn.shaftStory('ann') }, () => roll).lines;
+  for (let i = 1; i <= 6; i++) {
+    history.push({ t: receipt.at + i });
+    assert.match(bye(0)[0], /Pip/);
+    if (i > 1) assert.ok(PAID_RANTS.includes(bye(.8)));
+  }
+  history.push({ t: receipt.at + 7 });
+  assert.equal(barn.shaftStory('ann'), null);
+  assert.ok(PAID_RANTS.includes(bye(0)));
+});
+
 test('a refusal is atomic, changes no price, and follows just that bug between farm, stall and partner', t => {
   const { add, quote, barn, store, open } = fixture(t);
   const home = idOf(add('lamprima')), other = idOf(add('sagra'));
@@ -344,7 +388,7 @@ test('a second spared bug lost alongside the selected scout also counts as a bet
   add('lamprima');
   const first = idOf(add('sagra', 15)), second = idOf(add('brachinus', 12)), low = idOf(add('bocydium', 10));
   const q = quote();
-  assert.throws(() => barn.refuseShaft('ann', { scout: low, token: q.token }), /scout/);
+  assert.equal(barn.refuseShaft('ann', { scout: low, token: q.token }).scout, low);
   barn.refuseShaft('ann', { scout: second, token: q.token });
   const receipt = offer(quote(), first, second);
   assert.ok(receipt.betrayed && !receipt.bugs[0].spared && receipt.bugs[1].spared);
