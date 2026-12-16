@@ -100,7 +100,8 @@ export function makePyramidWalk(scene,press) {
     if (spent && press && press.parent!==wall) deploy(press);
     const distance=Math.abs(z-passage);
     shutter.position.set(0,-stairs.rise+(spent ? 4.38*(1-smoothstep(distance,1.8,4.5)) : 0),courtZ);
-    gate.position.y=4.324*(1-smoothstep(local,.65,4.75));
+    r.opening=1-smoothstep(local,.65,4.75);
+    gate.position.y=4.324*r.opening;
     dial.rotation.z=-Math.floor(t*1.33)*2*PI/13;
     leaves[0].position.x=-1.51*r.gap;
     leaves[1].position.x=1.51*r.gap;

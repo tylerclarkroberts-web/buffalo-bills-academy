@@ -4,6 +4,11 @@ export const RUN = 4.6;
 export const CHAMBER = 80;
 export const clip = (n, min, max) => Math.min(max, Math.max(min, n));
 
+// The cart can reverse before the portal takes over. Keep the sliding
+// doors and their sound on the same clock as the light inside the bore.
+export const cartCharge = distance => clip((distance - 75) / 36, 0, 1);
+export const doorOpening = charge => clip(charge * 1.6, 0, 1);
+
 // Track station in metres, looking down -Z. The two bends hide the
 // machinery until the last timber brace. Everything beyond it is level.
 export function track(d) {

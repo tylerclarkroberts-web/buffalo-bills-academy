@@ -16,6 +16,7 @@ import { renderBudget } from './renderBudget.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { makeDescent } from '../mines/descentScene.js';
+import { cartCharge } from '../mines/earlyShift.js';
 import { sentryCurl } from './inspector.js';
 import { inspector, burrow } from '../../../server/valley/mystery.js';
 import { makeArrival } from './arrival.js';
@@ -597,7 +598,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
     const film = view.film;
     if (film?.shot === 'tunnel') {
       descent ??= makeDescent(canvas, reduced, renderer);
-      descent.draw(film.distance, 0, 0, film.t, min(1, max(0, (film.distance - 75) / 36)), 0, film);
+      descent.draw(film.distance, 0, 0, film.t, cartCharge(film.distance), 0, film);
       return;
     }
     if (descent) {

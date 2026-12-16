@@ -1,5 +1,6 @@
 import { shaftSound } from './shaftSound.js';
 import { interceptAt, strikes } from './guideTiming.js';
+import { gateCatch, guideCall, movingGate } from './shaftEffects.js';
 import { sfxBank, fieldClips } from '../valley/sfxBank.js';
 
 const names = ['volcanoRumble', 'punchClock', 'mineGate', 'clothDash0', 'bugTrill', 'chitinClick', 'bootStep0', 'lavaSizzle',
@@ -20,8 +21,13 @@ export function ritualAudio(ctx, options, still) {
     n.connect(dest);
     return n;
   };
-  const main = bus(ctx.destination, .8);
+  const master = bus(ctx.destination, document.hidden ? 0 : .8);
+  const main = bus(master, 1);
+  // Leave the bug audible when the rest of the room goes silent.
+  const voice = bus(master, options.effects / 100);
   const music = bus(main, options.music / 100), effects = bus(main, options.effects / 100);
+  const pyramidGate = movingGate(ctx, effects, foley);
+  const cage = movingGate(ctx, effects, foley);
   const air = bus(main, options.ambient / 100);
   const track = shaftSound(ctx, music, effects);
   let distance = 0;
@@ -83,7 +89,10 @@ export function ritualAudio(ctx, options, still) {
       clip('railJoint0', .52, 1.31);
       ring(effects, 1374, .068, .12, 911);
     });
-    beatAt(1.21, .61, () => clip('clothDash0', .44, 1.19));
+    beatAt(1.21, .61, () => {
+      guideCall(ctx, voice, 'alarm');
+      clip('clothDash0', .34, 1.19);
+    });
     beatAt(1.65, .85, () => {
       track.fx('clasp', .49);
       clip('chitinClick', .25, 1.39);
@@ -91,6 +100,11 @@ export function ritualAudio(ctx, options, still) {
     beatAt(1.95, 1.7, () => {
       clip('cartBrake', .12, 1.68);
       clip('clothDash1', .55, .79);
+    });
+    // The weight drops just after the guide gets a grip on the cuff.
+    beatAt(2.14, 2.09, () => {
+      clip('clothDash0', .36, .68, machine);
+      ring(machine, 315, .084, .49, 57, .28);
     });
     beatAt(2.6, 2.55, () => {
       const force = still ? .63 : 1;
@@ -108,14 +122,14 @@ export function ritualAudio(ctx, options, still) {
       clip('railJoint1', .24, .78, machine);
       ring(machine, 83, .054, .47, 154, .13);
     });
-    beatAt(3.61, 3.17, () => clip('mineGate', .26, 1.14, machine));
+    beatAt(3.61, 3.17, () => clip('mineGate', .32, 1.25, machine));
     beatAt(4.1, 3.4, () => {
       machine.gain.setTargetAtTime(0, ctx.currentTime, .105);
       note(50, .062, 2.1);
       note(57, .045, 1.8, false, 0, .14);
       clip('bugTrill', .13, 1.12);
     });
-    beatAt(4.62, 3.72, () => taps(false, 0, .31));
+    beatAt(4.51, 3.72, () => taps(false, 0, .31));
   }
 
   // A helmet has a bright metallic ring. The miner answers with a
@@ -139,10 +153,12 @@ export function ritualAudio(ctx, options, still) {
 
   let step = 0, phase, next = 0, rumble = 0, cueIndex = 0, cues = [];
   function tick({ elapsed, sprinting }) {
+    // Match the 14% hold and 1.65 s lift in rite-raise.
+    if (phase === 'explore' && !still) cage(Math.min(1, Math.max(0, (elapsed - .231) / 1.419)));
     while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) {
       const [at, play] = cues[cueIndex++];
-      // Enabling audio halfway through the rescue must not replay the crash.
-      if (!['trap', 'ambush', 'unlock'].includes(phase) || elapsed - at < .2) play();
+      // Unmuting halfway through a scene must not replay missed one-shots.
+      if (elapsed - at < .2) play();
     }
     if (['ambush','hurt','bandage','cavein','pinned','lever','loose'].includes(phase)) return;
     if (['trap', 'fall', 'saving', 'unlock', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
@@ -195,7 +211,6 @@ export function ritualAudio(ctx, options, still) {
       : hush ? null : quiet ? 'silence' : 'undertow');
     track.speech(shot.voice);
     if (phase === 'block') track.fx('threads', .65);
-    if (phase === 'explore') clip('mineGate', .32, .78);
     if (phase === 'chamber' && previous === 'corridor') clip('mineGate', .35, .82);
     cues = [];
     cueIndex = 0;
@@ -203,7 +218,7 @@ export function ritualAudio(ctx, options, still) {
     const at = (s, fn) => cues.push([short ? s * .15 : still && phase === 'unlock' ? s * .56 : s, fn]);
     const t = ctx.currentTime;
     main.gain.cancelScheduledValues(t);
-    main.gain.setTargetAtTime(document.hidden ? 0 : .8, t, .03);
+    main.gain.setTargetAtTime(1, t, .03);
     // Leave room for the last hiss without bringing the strings back up.
     music.gain.setTargetAtTime(['fall', 'saving'].includes(phase) ? 0 : options.music / 100, t, .04);
     if (phase === 'trap') trap(at);
@@ -330,16 +345,20 @@ export function ritualAudio(ctx, options, still) {
     }
     if (phase === 'fall' || phase === 'saving') {
       main.gain.setTargetAtTime(0, t, .027);
-      if (phase === 'fall') at(2.4, () => {
-        main.gain.setTargetAtTime(document.hidden ? 0 : .48, ctx.currentTime, .08);
-        clip('lavaSizzle', .58, .71);
-      });
+      if (phase === 'fall') {
+        // Only a confirmed receipt reaches the fall. Finish before the hiss.
+        at(still ? 0 : 1.31, () => guideCall(ctx, voice, 'fall', still));
+        at(2.4, () => {
+          main.gain.setTargetAtTime(.6, ctx.currentTime, .08);
+          clip('lavaSizzle', .58, .71);
+        });
+      }
     }
     if (phase === 'rescue') {
       at(.77, () => clip('clothDash0', .42, .8));
       at(1.18, () => { note(50,.08,3); note(57,.07,3,false,0,.13); note(65,.08,2.8,false,0,.25); });
       if (shot.savedMe) at(1.48, () => taps());
-      at(2.13, () => clip('bugTrill', .38, 1.05));
+      at(2.13, () => clip('bugTrill', .19, 1.05));
     }
     if (phase === 'unlock') {
       // The clock is a lock. Let the bolts, runners and boots fill the room.
@@ -350,18 +369,18 @@ export function ritualAudio(ctx, options, still) {
       at(3.6, () => clip('mineGate', .47, .59));
       at(4.72, () => clip('bootStep0', .29, .72));
       at(5.34, () => clip('bootStep0', .22, .77));
-      at(5.98, () => clip('fieldHit', .38, .58));
+      at(6, () => gateCatch(ctx, effects, false));
     }
   }
   function visibility() {
-    main.gain.cancelScheduledValues(ctx.currentTime);
-    main.gain.setTargetAtTime(document.hidden || ['fall','saving'].includes(phase) ? 0 : .8, ctx.currentTime, .035);
+    master.gain.setTargetAtTime(document.hidden ? 0 : .8, ctx.currentTime, .035);
   }
   document.addEventListener('visibilitychange', visibility);
   return {
     cue, tick,
     get speechLevel() { return track.speechLevel; },
-    walk({ walked }) {
+    walk({ walked, opening }) {
+      if (opening != null) pyramidGate(opening);
       distance += walked;
       if (distance > 1.33) {
         distance %= 1.33;
@@ -372,7 +391,7 @@ export function ritualAudio(ctx, options, still) {
     dispose() {
       document.removeEventListener('visibilitychange', visibility);
       track.dispose();
-      main.disconnect();
+      master.disconnect();
     },
   };
 }

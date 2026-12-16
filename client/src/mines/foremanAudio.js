@@ -1,4 +1,5 @@
 import { shaftSound } from './shaftSound.js';
+import { gateCatch, guideCall } from './shaftEffects.js';
 // v45: the Foreman's sound. A happy, annoying 8-bit loop (square lead + triangle bass + noise hat, scheduled ahead on
 // the Web Audio clock) and synthesized grunts (a sawtooth "hrm" with a falling pitch through a vowel-ish bandpass)
 // in place of a voice. No speech, no samples. Nothing is created until the mines ♪ toggle is on; turning it off
@@ -62,11 +63,16 @@ export function foremanStoryAudio(shared, levels) {
     node.connect(master);
     return node;
   };
-  const track = shaftSound(ctx, channel(levels.music), channel(levels.effects));
+  const effects = channel(levels.effects);
+  const track = shaftSound(ctx, channel(levels.music), effects);
   function visibility() { master.gain.setTargetAtTime(document.hidden ? 0 : 1,ctx.currentTime,.04); }
   document.addEventListener('visibilitychange',visibility);
   visibility();
   return {
+    arrive(together) {
+      gateCatch(ctx, effects, true);
+      if (together) guideCall(ctx, effects, 'home');
+    },
     speak(mood,voice) {
       track.music(mood === 'proud' ? 'exhale' : ['grieving','disappointed','afraid'].includes(mood) ? 'falling' : 'fifth');
       track.speech(voice);

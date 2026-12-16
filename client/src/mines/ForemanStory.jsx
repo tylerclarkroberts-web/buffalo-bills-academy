@@ -6,7 +6,7 @@ import ForemanPortrait from './ForemanPortrait.jsx';
 import { foremanStoryAudio } from './foremanAudio.js';
 import './foremanStory.css';
 
-export default function ForemanStory({ pages, note, sound, toggleSound, ctx, accept = 'Go on', decline = 'Go back', onAccept, onDecline }) {
+export default function ForemanStory({ pages, note, sound, toggleSound, ctx, accept = 'Go on', decline = 'Go back', onAccept, onDecline, together }) {
   const [index, setIndex] = useState(0);
   const [armed, setArmed] = useState(false);
   const [still] = useState(() => reducedMotion() || preferences().still);
@@ -26,6 +26,10 @@ export default function ForemanStory({ pages, note, sound, toggleSound, ctx, acc
     try { audio.current = foremanStoryAudio(ctx, preferences()); } catch { /* Silent captions are enough. */ }
     return () => { audio.current?.dispose(); audio.current = null; };
   }, [sound, ctx]);
+  // The ride ends once, even if the miner toggles sound during the reply.
+  useEffect(() => {
+    if (together != null && !document.hidden) audio.current?.arrive(together);
+  }, []);
   useEffect(() => { audio.current?.speak(mood, voice); }, [index, mood, voice, sound, ctx]);
   useLayoutEffect(() => {
     line.current.scrollTop = 0;
