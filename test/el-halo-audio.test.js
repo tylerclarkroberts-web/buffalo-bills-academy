@@ -44,6 +44,7 @@ function mockWebAudio() {
       panners.push(p);
       return p;
     }
+    createWaveShaper() { return node({ curve: null }); }
     createConvolver() { return node({ buffer: null }); }
     createBuffer(_ch, len, sr) {
       const data = new Float32Array(len);
@@ -54,7 +55,7 @@ function mockWebAudio() {
         type: 'sine',
         frequency: param(440),
         detune: param(0),
-        start(t) { oscStarted.push({ t, type: this.type, f: this.frequency.value }); },
+        start(t) { oscStarted.push({ t, type: this.type, f: this.frequency.value, osc: this }); },
         stop() {},
       });
       return o;
@@ -276,6 +277,62 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     audio.close();
     assert.ok([wind, night, creekVoice].every(({ src }) => src.stopped), 'all three loops stop on exit');
     assert.equal(mock.isClosed(), true);
+  } finally {
+    mock.restore();
+  }
+});
+
+test('El Halo laser winds down on cancel and rocket and beam have a local punch without decoded audio', async () => {
+  const mock = mockWebAudio();
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    audio.charge();
+    assert.equal(mock.oscStarted.length, 2);
+    const bus = mock.oscStarted[0].osc.next.next;
+    audio.stopCharge();
+    assert.equal(bus.gain.value, 0);
+    audio.charge();
+    assert.equal(mock.oscStarted.at(-1).osc.next.next.gain.value, 1);
+    audio.stopCharge();
+    for (const id of ['laser', 'cohetes']) {
+      const start = mock.oscStarted.length;
+      audio.gun(id, 0.8);
+      const remote = mock.oscStarted.length - start;
+      audio.gun(id);
+      assert.ok(remote > 0 && mock.oscStarted.length - start > 2 * remote, id);
+    }
+    audio.close();
+  } finally {
+    mock.restore();
+  }
+});
+
+test('El Halo gives local shotguns and sniper a slower body and three fading reflections', async (t) => {
+  const mock = mockWebAudio();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', async url => new Response(String(url)));
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    t.mock.timers.tick(1500);
+    await new Promise(setImmediate);
+    const shots = (id, vol) => {
+      const start = mock.started.length;
+      audio.gun(id, vol);
+      return mock.started.slice(start).filter(s => s.buf.bytes).sort((a, b) => a.args[0] - b.args[0]);
+    };
+    const tails = [];
+    for (const id of ['escopetita', 'escopeta', 'francotirador']) {
+      const layers = shots(id, 1);
+      assert.equal(layers.length, 5);
+      assert.ok(layers[1].src.playbackRate.value < layers[0].src.playbackRate.value);
+      tails.push(layers.at(-1).args[0] - layers[0].args[0]);
+      assert.equal(shots(id, 0.8).length, 1, 'remote players keep their distance mix');
+    }
+    assert.ok(tails[0] < tails[1] && tails[1] < tails[2]);
+    assert.equal(shots('rifle', 1).length, 1);
+    audio.close();
   } finally {
     mock.restore();
   }

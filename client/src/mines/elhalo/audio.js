@@ -118,6 +118,47 @@ export function createAudio() {
   const clip = (dest, name, t, v = 1, rate = 1, cut = 0) => playEntry(dest, clips[name], t, v, rate, cut);
   const fclip = (dest, name, t, v = 1, rate = 1, cut = 0) => playEntry(dest, foley[name], t, v, rate, cut);
 
+  // Raise the body of a heavy shot while rounding off just the loudest peaks.
+  // Keep this on the shooter's own channel so a whole squad can't swamp the mix.
+  let blastCurve;
+  function driveShot(shot, dest, gain) {
+    const drive = ctx.createGain();
+    drive.gain.value = gain;
+    const shape = ctx.createWaveShaper();
+    blastCurve ??= Float32Array.from({ length: 2049 }, (_, i) => 1.85 * Math.tanh((i - 1024) / 900));
+    shape.curve = blastCurve;
+    shape.oversample = '2x';
+    shot.connect(drive).connect(shape).connect(dest);
+  }
+
+  function heavyShot(shot, dest, id, name, t) {
+    const sniper = id === 'francotirador', short = id === 'escopetita';
+    driveShot(shot, dest, short ? 1.65 : 2.25);
+    // The blast swells behind the crack. A slower copy gives the roar the same texture as the original.
+    const body = ctx.createBiquadFilter();
+    body.type = 'lowpass'; body.frequency.value = sniper ? 2600 : 1450;
+    body.connect(shot);
+    clip(body, name, t + 0.024, 0.82, sniper ? 0.68 : 0.56, 1.2);
+    nz(shot, t + 0.012, short ? 0.46 : 0.8, { type: 'lowpass', f: sniper ? 3800 : 2300, f2: 220, v: 0.84 });
+    nz(shot, t + 0.04, sniper ? 1.95 : 1.55, { type: 'lowpass', f: 740, f2: 120, v: short ? 0.62 : 1.15 });
+    if (sniper) {
+      nz(shot, t + 0.022, 0.46, { f: 5200, f2: 420, q: 6, v: 0.88 });
+      nz(shot, t + 0.06, 0.66, { f: 1850, f2: 590, q: 15, v: 0.65 });
+    }
+
+    // Stagger the reflections and progressively lose the top end down the canyon.
+    const span = sniper ? 1.3 : short ? 0.72 : 1;
+    for (const [delay, level, hz] of [[0.12, 0.29, 2800], [0.29, 0.16, 1700], [0.54, 0.08, 950]]) {
+      const echo = ctx.createBiquadFilter();
+      echo.type = 'lowpass'; echo.frequency.value = hz;
+      const cut = ctx.createBiquadFilter();
+      cut.type = 'highpass'; cut.frequency.value = 270;
+      echo.connect(cut).connect(shot);
+      nz(echo, t + delay * span, span * 1.25, { f: hz / 2, q: 0.55, v: level * 1.5 });
+      clip(echo, name, t + delay * span, level, 0.78 - delay * 0.36, 1.2);
+    }
+  }
+
   // The canyon: one wall throws a round back after about a fifth of a second, the far one after twice that, and the
   // rest rolls away down the gorge. Built the first time somebody fires.
   let canyon = null;
@@ -221,6 +262,7 @@ export function createAudio() {
     const want = playing && !muted && MUSIC_LEVELS[level][1] > 0;
     if (want) { ensureEl(); el.play().catch(() => {}); } else if (el) el.pause();
   }
+  let chargeBus = null;
   const api = {
     ctx,
     hasFoley(name) { return !!foley[name]; },
@@ -477,11 +519,33 @@ export function createAudio() {
       if (id === 'martillo') return api.slam(vol, far, pan);
       const t = ctx.currentTime, d = bus(vol, far, pan), j = 0.95 + Math.random() * 0.1, mine = vol >= 0.99 && far <= 0;
       if (low > 0 && mine) tone(d, t, 0.03, 2100 + low * 900, { type: 'square', v: 0.045 });
-      const rec = SHOTS[id], shot = ctx.createGain(); shot.connect(d);
+      const rec = SHOTS[id], shot = ctx.createGain();
+      if (mine && (id === 'escopeta' || id === 'escopetita' || id === 'francotirador')) heavyShot(shot, d, id, rec[0], t);
+      else if (mine && id === 'cohetes') {
+        driveShot(shot, d, 1.18);
+        // The motor catches just after the launch and recedes past the end of the recording.
+        tone(shot, t, 0.47, 135, { f2: 36, v: 0.62 });
+        nz(shot, t + 0.015, 0.44, { f: 2100, f2: 360, q: 0.55, v: 0.95 });
+        nz(shot, t + 0.075, 1.85, { type: 'lowpass', f: 720, f2: 105, v: 1.1 });
+        nz(shot, t + 0.32, 2.1, { f: 1250, f2: 135, q: 0.8, v: 0.44 });
+      } else if (mine && id === 'laser') {
+        driveShot(shot, d, 1.55);
+        // A low pulse under the beam and two descending harmonics ringing out behind it.
+        tone(shot, t, 0.52, 148, { f2: 39, v: 0.61 });
+        for (const f of [440, 665]) tone(shot, t + 0.018, 0.74, f, { f2: f * 0.29, type: 'triangle', v: 0.22 });
+        nz(shot, t + 0.035, 1.05, { f: 3100, f2: 240, q: 2, v: 0.55 });
+        clip(shot, rec[0], t + 0.19, 0.21, 0.52, 1.1);
+      } else {
+        shot.connect(d);
+        if (mine && rec) {
+          shot.gain.value = 1.16;
+          if (id === 'chispas' || id === 'agujas') tone(shot, t, 0.14, id === 'chispas' ? 240 : 340, { f2: 85, v: 0.22 });
+        }
+      }
       const wet = (rec ? rec[4] : 0.16) * (mine ? 1 : vol * (0.7 + far)); // the send skips the bus, so it takes the distance itself
       { const s = ctx.createGain(); s.gain.value = wet; shot.connect(s).connect(canyonIn()); }
       const space = id === 'laser' || id === 'chispas' || id === 'agujas';
-      if (mine && !space) { // your own round pushes the music back for a beat
+      if (mine && (!space || id === 'laser')) { // your own round pushes the music back for a beat
         const g = duck.gain; g.cancelScheduledValues?.(t); g.setValueAtTime(g.value, t);
         g.linearRampToValueAtTime(0.6, t + 0.01); g.setTargetAtTime?.(1, t + 0.09, 0.25);
       }
@@ -494,7 +558,7 @@ export function createAudio() {
       }
       const taped = !!rec && clip(tape, rec[0], t, rec[1], rec[2] * (0.955 + Math.random() * 0.09), rec[3]);
       if (taped) {
-        if (id === 'cohetes') fclip(shot, 'rocketLaunch', t, 0.85, 0.96 + Math.random() * 0.08, 1.05);
+        if (id === 'cohetes') fclip(shot, 'rocketLaunch', t, 0.85, 0.96 + Math.random() * 0.08, mine ? 0.76 : 1.05);
         // the recordings are only the crack: a sub sweep, a punch small speakers can play, a body and a rolling boom go under it
         const w = WEIGHT[id];
         if (w) {
@@ -576,7 +640,28 @@ export function createAudio() {
       const f = 4600 + Math.random() * 1400; [0, 0.07, 0.12].forEach((dt, k) => tone(d, t + dt, 0.05, f * (1 + k * 0.04), { v: 0.035 / (k + 1) }));
     },
     kill() { const t = ctx.currentTime; tone(sfx, t, 0.06, 620, { type: 'triangle', v: 0.13 }); tone(sfx, t + 0.055, 0.12, 930, { type: 'triangle', v: 0.12 }); },
-    charge() { tone(sfx, ctx.currentTime, 0.8, 200, { f2: 1600, type: 'square', v: 0.05, a: 0.05 }); },
+    charge() {
+      api.stopCharge();
+      const t = ctx.currentTime, dur = WEAPONS.laser.charge;
+      chargeBus = ctx.createGain();
+      chargeBus.connect(sfx);
+      for (const f of [110, 221]) {
+        const osc = ctx.createOscillator(), envelope = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        osc.frequency.exponentialRampToValueAtTime(f * 5, t + dur);
+        envelope.gain.setValueAtTime(0, t);
+        envelope.gain.linearRampToValueAtTime(0.14, t + dur - 0.04);
+        envelope.gain.linearRampToValueAtTime(0, t + dur);
+        osc.connect(envelope).connect(chargeBus);
+        osc.start(t); osc.stop(t + dur);
+      }
+    },
+    stopCharge() {
+      if (!chargeBus) return;
+      chargeBus.gain.setTargetAtTime(0, ctx.currentTime, 0.012);
+      chargeBus = null;
+    },
     lunge(pan = 0, vol = 1) {
       const t = ctx.currentTime, d = bus(vol, 0, pan);
       if (fclip(d, 'meleeSwing0', t, 0.72, 1.12)) return;
