@@ -1044,7 +1044,11 @@ async function play(width, height) {
     await sleep(4200);
     await shot('mining');
     await until(() => p().acid, 'canister filled', 35000);
+    // Simulate lifting the finger after the control has already disappeared.
+    await mine.waitFor({ state: 'detached', timeout: 4500 });
     await press(false);
+    await sleep(350);
+    assert.ok(!(p().timers.dodge > world.t), 'the finishing touch must not trigger a dodge');
     assert.equal(p().acid.value, marker.value);
     await page.waitForSelector('.ev-status:has-text("acid")');
     await shot('canister');

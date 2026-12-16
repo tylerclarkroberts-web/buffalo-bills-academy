@@ -192,6 +192,15 @@ function fieldHint(s, guide, jar, outOfJars) {
   return null;
 }
 
+// The pick can disappear under a held finger. Stop the browser's synthetic
+// tap from hitting the action that moved into its place (usually Dodge).
+// A native, non-passive listener keeps the pointer hold and cancels only the tap.
+function pickTouch(button) {
+  const preventTap = event => event.preventDefault();
+  button.addEventListener('touchstart', preventTap, { passive: false });
+  return () => button.removeEventListener('touchstart', preventTap);
+}
+
 function Joystick({ input }) {
   const [pos, set] = useState([0, 0]);
   function drag(e) {
@@ -954,7 +963,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     const percent = Math.min(99, Math.floor((cut?.progress || 0) * 100));
     return (
       <button
-        key="mine" data-act="mine" className="ev-bright ev-mine"
+        key="mine" ref={pickTouch} data-act="mine" className="ev-bright ev-mine"
         disabled={!canMine}
         onPointerDown={e => {
           if (e.button !== 0) return;
