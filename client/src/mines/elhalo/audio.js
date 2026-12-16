@@ -786,6 +786,20 @@ export function createAudio() {
       for (let k = 0; k < 8; k++) tone(d, t + 0.15 + k * 0.18, 0.3, 180 + (k % 3) * 40, { f2: 70, type: 'sine', v: 0.1 });
       horn(t + 0.2, 62, 0.8, 0.18); horn(t + 0.7, 67, 1.1, 0.2);
     },
+    // La Presa: the floodgate siren, the wall of water, and the bunker keypad's beep, buzz and clunk
+    siren(vol = 1) {
+      const t = ctx.currentTime, d = canyonSend(0.45, 0, vol);
+      for (let k = 0; k < 3; k++) { tone(d, t + k * 0.9, 0.85, 480, { f2: 900, type: 'sawtooth', v: 0.1, a: 0.2 }); tone(d, t + k * 0.9, 0.85, 483, { f2: 905, type: 'square', v: 0.04, a: 0.2 }); }
+    },
+    floodRoar(vol = 1) {
+      const t = ctx.currentTime, d = canyonSend(0.35, 0, vol);
+      nz(d, t, 7, { type: 'lowpass', f: 300, f2: 900, v: 0.9 });
+      nz(d, t + 0.4, 6.4, { type: 'bandpass', f: 1300, f2: 600, q: 0.7, v: 0.45 });
+      tone(d, t, 6, 42, { f2: 30, v: 0.55, a: 0.6 });
+    },
+    beep() { const t = ctx.currentTime; tone(bus(0.5, 0, 0), t, 0.07, 1250, { type: 'sine', v: 0.12 }); },
+    buzz() { const t = ctx.currentTime; tone(bus(0.6, 0, 0), t, 0.4, 110, { type: 'square', v: 0.14 }); },
+    unlock() { const t = ctx.currentTime, d = bus(0.7, 0, 0); tone(d, t, 0.12, 660, { type: 'square', v: 0.08 }); tone(d, t + 0.12, 0.2, 990, { type: 'square', v: 0.08 }); nz(d, t + 0.32, 0.3, { type: 'lowpass', f: 400, f2: 150, v: 0.5 }); },
     waterSplash(pan = 0, vol = 1) {
       const t = ctx.currentTime;
       if (t - lastSplashAt < 0.18) return;

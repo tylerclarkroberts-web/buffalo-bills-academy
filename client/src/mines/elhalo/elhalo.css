@@ -422,3 +422,15 @@
   .m-elh.elh-inline .elh-sel span { font-size: 14px; }
   .m-elh.elh-inline .elh-sel small { font-size: 10px; }
 }
+
+/* La Presa: the bunker keypad */
+.elh-keypad { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: rgba(10, 6, 4, .45); pointer-events: auto; font-family: 'VT323', monospace; color: #e8f5e0; z-index: 30; }
+.elh-keypad .kp-title { font-size: 22px; letter-spacing: .2em; color: #ffc23a; }
+.elh-keypad .kp-screen { min-width: 180px; padding: 6px 12px; background: #0e2a16; border: 2px solid #3a5a3a; color: #6dff8f; font-size: 40px; text-align: center; letter-spacing: .1em; }
+.elh-keypad .kp-keys { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; }
+.elh-keypad button { min-height: 56px; font: inherit; font-size: 28px; color: #2a2a2a; background: #d8d2c0; border: 0; border-radius: 6px; box-shadow: 0 3px 0 #8a8270; cursor: pointer; }
+.elh-keypad button:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a8270; }
+.elh-keypad .kp-hint { font-size: 16px; opacity: .8; }
+.elh-keypad.wrong .kp-screen { animation: elh-kp-wrong .35s; color: #ff6060; }
+@keyframes elh-kp-wrong { 0%, 100% { transform: none; } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+@media (prefers-reduced-motion: reduce) { .elh-keypad.wrong .kp-screen { animation: none; } }

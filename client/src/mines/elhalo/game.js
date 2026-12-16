@@ -10,7 +10,8 @@ import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, waterAt, waterHit, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, waterAt, waterHit, canyonSpanX, sealIndoors,
+  SECRET, MINIGUN, CRACK, FLOOD, floodFront, floodLevel } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -363,6 +364,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (eloteBubblesEn) eloteBubblesEn.forEach((b, i) => { b.visible = englishOn && i === eloteSay; });
   }
   let eloteSay = -1, steamT = 0, spillT = 0;
+  let floodAt = 0, abuelaBy = null, draftT = 0, roared = false, keypad = null; // La Presa's secrets: the flood's clock, who is on LA ABUELA, the keypad when it is up
   let chileMesh = null, chilePower = null, earSteam = 0, schnuttinUntil = 0, mazoOn = false;
   const horses = [];
   let river = null, riverT = 0, worldMazo = new Map();
@@ -544,6 +546,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const [id, o] of ents.eq) if (!seenEq.has(id)) { scene.remove(o.m); disposeTree(o.m); ents.eq.delete(id); }
     syncChile(s);
     if (caveCamo) {
+      if (Array.isArray(s.sc)) {
+        SECRET.crack = !!s.sc[0]; SECRET.bunker = !!s.sc[1]; SECRET.key = !!s.sc[2];
+        if (s.sc[3] >= 0) { if (!floodAt) floodAt = performance.now() / 1000 - s.sc[3]; SECRET.flood = 1; } else { floodAt = 0; roared = false; SECRET.flood = 0; }
+        abuelaBy = s.sc[4] || null;
+      }
       caveCamo.item.visible = !!s.cm;
       caveCamo.pad.material.opacity = s.cm ? 0.56 : 0.14;
       if (Array.isArray(s.cm)) { caveCamo.baseY = s.cm[1]; caveCamo.item.position.x = s.cm[0]; caveCamo.item.position.z = s.cm[2]; }
@@ -668,7 +675,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (hadWv && P.current !== prevCur && (!me.seat || me.seat === 'p')) beginSwap();
       charging = null; burstQ = 0;
     }
-    if (me.seat === 'g') { if (!P.weapons.torreta) P.weapons.torreta = L.loadout('torreta'); if (P.current !== 'torreta') { P.current = 'torreta'; zoom = false; } }
+    if (me.seat === 'g' || me.seat === 'm') { if (!P.weapons.torreta) P.weapons.torreta = L.loadout('torreta'); if (P.current !== 'torreta') { P.current = 'torreta'; zoom = false; } }
     else if (P.weapons.torreta) { delete P.weapons.torreta; if (P.current === 'torreta') { P.current = ws[0]; P.other = ws[1] || ws[0]; } }
     P.nades = { frag: me.nd ? me.nd[0] : 0, sticky: me.nd ? me.nd[1] : 0 };
     return syncedFromWa;
@@ -737,8 +744,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (e[7] === 'jeep') sfx('roadkill', dPan, dVol);
       }
       if (e[6] === myId) { sfx('kill'); hitMark = Math.max(hitMark, 0.28); medalFor(); } // yours: the reticle holds its flash a beat longer
-      const how = e[7] === 'melee' ? ' (¡ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (¡TEPACHE!)' : e[7] === 'salsa' ? ' (¡ENCHILADO!)' : e[7] === 'head' ? ' (¡CABEZA!)' : e[7] === 'jeep' ? ' (¡ATROPELLADO!)' : '';
-      const howEn = e[7] === 'melee' ? ' (ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (TEPACHE!)' : e[7] === 'salsa' ? ' (ENCHILADO!)' : e[7] === 'head' ? ' (HEAD!)' : e[7] === 'jeep' ? ' (RUN OVER!)' : '';
+      const how = e[7] === 'melee' ? ' (¡ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (¡TEPACHE!)' : e[7] === 'salsa' ? ' (¡ENCHILADO!)' : e[7] === 'head' ? ' (¡CABEZA!)' : e[7] === 'jeep' ? ' (¡ATROPELLADO!)' : e[7] === 'agua' ? ' (¡AGUAS!)' : '';
+      const howEn = e[7] === 'melee' ? ' (ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (TEPACHE!)' : e[7] === 'salsa' ? ' (ENCHILADO!)' : e[7] === 'head' ? ' (HEAD!)' : e[7] === 'jeep' ? ' (RUN OVER!)' : e[7] === 'agua' ? ' (WASHED AWAY!)' : '';
       if (e[6]) feed(`${e[6] === myId ? 'TÚ' : nameOf(e[6])} ✶ ${NAME[type]}${how}`, e[6] === myId, '', `${whoEn(e[6])} ✶ ${NAME_EN[type] || L.ENEMIES[type]?.en || NAME[type]}${howEn}`);
     }
     else if (k === 'x') explode(e[1], e[2], e[3], e[4] || 0);
@@ -844,6 +851,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'new') { big('OTRA RONDA', 2); }
     else if (k === 'go') { big('¡VÁMONOS!', 2); sfx('beep', true); }
     else if (k === 'bel') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} TOCÓ LA CAMPANA`, e[1] === myId, '', `${whoEn(e[1])} RANG THE BELL`); sfxAt('bell', START_BELL.x, START_BELL.z, 120); }
+    else if (k === 'sc') { // a secret opens
+      const who = e[2] ? nameOf(e[2]) : '';
+      if (e[1] === 'crack') {
+        big('¡SE ABRIÓ LA GRIETA!', 3, 'THE CRACK GAVE WAY!', 'EL PASO ALTO', 'EL PASO ALTO');
+        if (near(CRACK.x, CRACK.z, 60)) { emit(CRACK.x + 0.4, CRACK.y + 1.5, CRACK.z, 40, DUST, { speed: 4, up: 3, life: 1.6, g: 6, drag: 1.4 }); emit(CRACK.x + 0.4, CRACK.y + 1, CRACK.z, 18, SMOKE, { speed: 1.5, up: 1.4, life: 2.4, g: -0.4, look: 'puff' }); }
+      } else if (e[1] === 'bunker') { closeKeypad(); sfx('unlock'); big('¡EL BÚNKER!', 3, 'THE BUNKER!', who ? `${who} SE SUPO EL CÓDIGO` : 'LA CUEVA DEL ECO', who ? `${who} KNEW THE CODE` : 'THE ECHO CAVE'); }
+      else if (e[1] === 'key') { sfx('unlock'); big('LA LLAVE DEL INGENIERO', 3, "THE ENGINEER'S KEY", 'SE ABRIÓ EL CUARTO DE CONTROL', 'THE CONTROL ROOM IS OPEN'); }
+    }
+    else if (k === 'cx') { if (e[1] === myId) { sfx('buzz'); if (keypad) { keypad.code = ''; keypad.el.classList.remove('wrong'); void keypad.el.offsetWidth; keypad.el.classList.add('wrong'); paintKeypad(); } } }
+    else if (k === 'fl') { sfx('siren'); big('¡AGUAS!', 3.5, 'WATCH OUT! WATER!', `${e[1] ? nameOf(e[1]) + ' ' : ''}ABRIÓ LAS COMPUERTAS · ¡A LO ALTO!`, `${e[1] ? nameOf(e[1]) + ' ' : ''}OPENED THE FLOODGATES · GET TO HIGH GROUND!`); }
+    else if (k === 'sw8') { if (e[1] === myId) say('¡TE LLEVÓ EL AGUA!', t + 2.5, 'THE WATER TOOK YOU!'); }
     else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfxAt('honk', ...TRUCK_PATH[0], 200); }
     else if (k === 'tg') {
       if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
@@ -1240,6 +1258,23 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     spent[kind]++; sfx('throw'); gf.throwT = 0.3; spr.dip.v -= 0.35;
     const o = eye(); pending.push(['g', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), kind]);
   }
+  // ---- the bunker's keypad: four digits, typed or tapped; the server says whether they were right
+  function openKeypad() {
+    if (keypad || !root) return;
+    const el = document.createElement('div'); el.className = 'elh-keypad';
+    el.innerHTML = `<div class="kp-title">${englishOn ? 'CODE' : 'CÓDIGO'}</div><div class="kp-screen"></div><div class="kp-keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map((k) => `<button type="button" data-k="${k}">${k}</button>`).join('')}</div><div class="kp-hint">${PAD ? (englishOn ? 'TAP OUTSIDE TO LEAVE' : 'TOCA AFUERA PARA SALIR') : englishOn ? 'TYPE IT · ENTER · ESC TO LEAVE' : 'TECLÉALO · ENTER · ESC PARA SALIR'}</div>`;
+    el.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); const b = ev.target.closest('button'); if (b) { ev.preventDefault(); keypadKey(b.dataset.k); } else if (ev.target === el) closeKeypad(); });
+    root.appendChild(el); keypad = { el, code: '' }; paintKeypad();
+  }
+  function closeKeypad() { if (!keypad) return; keypad.el.remove(); keypad = null; }
+  function paintKeypad() { if (keypad) keypad.el.querySelector('.kp-screen').textContent = (keypad.code + '____').slice(0, 4).split('').join(' '); }
+  function keypadKey(k) {
+    if (!keypad) return;
+    if (k === 'OK') { if (keypad.code.length === 4) { pending.push(['code', keypad.code]); keypad.sent = keypad.code; } return; }
+    if (k === '⌫') keypad.code = keypad.code.slice(0, -1);
+    else if (/^\d$/.test(k) && keypad.code.length < 4) { keypad.code += k; keypad.el.classList.remove('wrong'); sfx('beep'); }
+    paintKeypad();
+  }
   function explode(x, y, z, kind = 0) {
     const dd = Math.hypot(x - pos.x, z - pos.z);
     if (dd < 55) {
@@ -1336,6 +1371,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (mode === 'playing' && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(k)) e.preventDefault();
     padOn = false;
     if (mode !== 'playing') { if (k === 'Enter' && mode === 'title') api.start(); return; }
+    if (keypad) { // digits, rub out, enter; escape walks away from it
+      e.preventDefault();
+      const dg = /^(Digit|Numpad)(\d)$/.exec(k);
+      if (dg) keypadKey(dg[2]); else if (k === 'Backspace') keypadKey('⌫'); else if (k === 'Enter' || k === 'NumpadEnter') keypadKey('OK'); else if (k === 'Escape' || k === 'KeyE') closeKeypad();
+      return;
+    }
     if (!input.keys.has(k)) { input.edges.add(k); if (k === 'KeyE') actTap = true; }
     input.keys.add(k);
   };
@@ -1907,6 +1948,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     if (seat === 'd' && veh) drive(dt, mz, mx);
+    else if (seat === 'm') { pos.x = MINIGUN.sx; pos.y = MINIGUN.y; pos.z = MINIGUN.sz; vy = 0; onGround = true; }
     else if (seat) { const j = jeepNow(performance.now()); if (j) { const s = seatAt(j, seat); pos.x = s.x; pos.y = s.y; pos.z = s.z; } vy = 0; onGround = true; }
     const tb = seat ? null : truckNow(performance.now());
     if (!seat) {
@@ -1982,7 +2024,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     if (alive && s && seat !== 'd') {
       if (input.edges.has('KeyR') || input.edges.has('reload')) { if (L.startReload(P, t, reloadK)) { charging = null; burstQ = 0; } }
-      if (seat !== 'g' && (input.edges.has('KeyQ') || input.edges.has('Digit1') || input.edges.has('Digit2') || input.edges.has('Swap') || input.edges.has('swap'))) {
+      if (seat !== 'g' && seat !== 'm' && (input.edges.has('KeyQ') || input.edges.has('Digit1') || input.edges.has('Digit2') || input.edges.has('Swap') || input.edges.has('swap'))) {
         const ws = me?.ws || [], want = input.edges.has('Digit1') ? ws[0] : input.edges.has('Digit2') ? ws[1] : null;
         if ((!want || want !== P.current) && P.other && P.weapons[P.other]) { L.swapWeapon(P); beginSwap(); sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; aimS.heat = 0; aimS.run = 0; gf.firedId = null; gf.ejectAt = -1; }
       }
@@ -2051,6 +2093,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function sendInput(now) {
     if (!joined || now - sendT < SEND_MS) return;
     sendT = now;
+    if (actTap && me?.pr?.k === 'code' && !keypad) openKeypad();
+    if (keypad && (me?.pr?.k !== 'code' || me?.st !== 'alive')) closeKeypad();
     const act = input.act || input.keys.has('KeyE') || actTap; // a quick tap still reaches the server once
     const msg = { p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)], yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), w: P.current, wv: wvSeen, act, ev: pending }; // wv: which weapon list our pick refers to
     const curSlot = P.weapons[P.current];
@@ -2162,7 +2206,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const faded = pw === 'invis' || !!(f & 256);
       const camoVis = !!(f & 512), hasOs = !!(f & 1024);
       const downed = !!(f & 2), seated = !!p.seat;
-      const pPos = (seated && jNow) ? seatAt(jNow, p.seat === 1 ? 'd' : p.seat === 2 ? 'g' : 'p') : c;
+      const pPos = p.seat === 4 ? { ...c, x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz } : (seated && jNow) ? seatAt(jNow, p.seat === 1 ? 'd' : p.seat === 2 ? 'g' : 'p') : c;
       m.root.visible = !(f & 4);
       m.lod?.(!near(pPos.x, pPos.z, zoom ? 44 : 22));
       m.root.position.set(pPos.x, pPos.y, pPos.z); m.root.rotation.y = c.yaw;
@@ -2306,6 +2350,26 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     pots.tick(dt,j,pos);
     tracks?.tick(dt);
+    if (world.secrets) {
+      const fSince = floodAt ? performance.now() / 1000 - floodAt : -1, sec = world.secrets;
+      sec.set(fSince);
+      if (fSince > FLOOD.delay) {
+        const front = floodFront(fSince);
+        if (!roared) { roared = true; sfx('floodRoar', 1); }
+        if (front < 78) {
+          const [xa, xb] = canyonSpanX(Math.max(-75.9, Math.min(75.9, front))), lvl = floodLevel(front), dz = Math.abs(front - pos.z);
+          if (dz < 70) for (let i = 0; i < (touch ? 3 : 6); i++) emit(xa + R() * (xb - xa), lvl + 0.6, front + R() * 1.5, 1, i % 2 ? MIST : WATER, { speed: 2.5, up: 6, life: 1.2, g: i % 2 ? -0.3 : 10, drag: 0.8, look: i % 2 ? 'puff' : 'spark' });
+          if (dz < 30 && !reduceMotion) shake = Math.max(shake, 0.45 * (1 - dz / 30));
+        }
+      }
+      if (!SECRET.crack && near(CRACK.x, CRACK.z, 14) && (draftT -= dt) <= 0) { // a draught breathes out of the cracks
+        draftT = 0.35; emit(CRACK.x + 0.2, CRACK.y + 0.8 + R() * 2.2, CRACK.z + (R() - 0.5) * 1.4, 1, DUST, { speed: 0.4, up: 0.15, life: 1.8, g: -0.05, drag: 0.5, look: 'puff' });
+      }
+      const gun = abuelaBy === myId ? { yaw, pitch } : abuelaBy ? ents.pl.get(abuelaBy) : null;
+      sec.abuela.visible = abuelaBy !== myId;
+      sec.abuela.rotation.y = gun ? (gun === ents.pl.get(abuelaBy) ? cur(gun, performance.now()).yaw : gun.yaw) : Math.PI - MINIGUN.a;
+      sec.abuelaGun.rotation.x = gun ? Math.max(-0.6, Math.min(0.5, gun.pitch || 0)) : 0;
+    }
     if (world.bellRing) {
       world.bellRing.visible = snap?.ph === 'lobby';
       if (world.bellRing.visible) {
