@@ -54,6 +54,8 @@ import { diveAction, diveStep } from './diving.js';
 import { NaturalHistory } from './naturalHistory.js';
 import { Ecology } from './ecology.js';
 import { herdSite } from './territories.js';
+import { fieldGrass } from './dinosaurField.js';
+import { contacts, hitsBody } from './dinosaurBodies.js';
 import { DinosaurVisits } from './dinosaurs.js';
 import { haunts } from './haunts.js';
 import { lampSeconds, switchLamp, drainLamp, restoreSites, leaveSite, preyFor, carrion, TimeSlips } from './nightShift.js';
@@ -200,17 +202,19 @@ function say(p, text, t) {
 // Check the whole path, including knockbacks, rushes and dodge rolls. Sliding along
 // the tangent helps the miner follow a bank without hopping a narrow channel.
 function move(a, dx, dz, sea, swim = false) {
+  const bodies = contacts.get(a);
+  const solid = (x, z) => blocked(x, z, swim, sea) || hitsBody(bodies, x, z);
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.28));
   dx /= steps;
   dz /= steps;
   for (let i = 0; i < steps; i++) {
-    if (!blocked(a.x + dx, a.z + dz, swim, sea)) {
+    if (!solid(a.x + dx, a.z + dz)) {
       a.x += dx;
       a.z += dz;
       continue;
     }
-    if (dx && !blocked(a.x + dx, a.z, swim, sea)) a.x += dx;
-    else if (dz && !blocked(a.x, a.z + dz, swim, sea)) a.z += dz;
+    if (dx && !solid(a.x + dx, a.z)) a.x += dx;
+    else if (dz && !solid(a.x, a.z + dz)) a.z += dz;
     else break;
   }
 }
@@ -281,6 +285,7 @@ function stride(p, t, rough, sea, chased) {
     const rise = height(x + input.x, z + input.z) - height(x, z);
     pace *= clamp(1 - 0.42 * rise, 0.64, 1.06);
   }
+  if (p.acidSlow > t) pace *= .75;
   if (dash) pace = depth > 0.08 ? 8 : 18;
   const targetX = moving ? input.x * pace : 0,
     targetZ = moving ? input.z * pace : 0;
@@ -697,6 +702,9 @@ export class World {
             lava: 'I CAN STILL SMELL YOUR SOLES MELTING.',
             venom: 'I ASKED WHAT BIT YOU. YOU SAID A COLOR.',
             bug: 'YOUR BUG BIT ME WHEN I TRIED TO BANDAGE YOU. GOOD BUG.',
+            dilophosaurus: 'YOU WERE SUPPOSED TO BRING IT BACK IN A CAN.',
+            allosaurus: 'HE KNEW THE SHORTCUT. HE PUT IT IN.',
+            herd: 'I HAVE RECEIVED A COMPLAINT FROM THE HERD.',
             rex: 'NEXT TIME YOU GET SPAT OUT, KEEP THE TOOTH.',
             raptor: 'THREE OF THEM SIGNED FOR ONE LUNCH. I’M LOOKING INTO IT.',
             spino: 'THEY PUMPED YOUR LUNGS. THE FISH MADE IT.',
@@ -1033,10 +1041,26 @@ export class World {
         p.evaded = { id: threat.id, at: threat.at };
       p.dodge = 0.32;
       timers.dodge = t + 1.45;
-      p.dash =
-        p.input && p.input.until >= t && Math.hypot(p.input.x, p.input.z) > 0.1
-          ? point(p.input)
-          : { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+      if (p.input && p.input.until >= t && Math.hypot(p.input.x, p.input.z) > 0.1) p.dash = point(p.input);
+      else {
+        p.dash = { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+        if (this.dinosaurs.hunting(p)) {
+          for (const angle of [Math.PI / 2, -Math.PI / 2, Math.PI, 0]) {
+            const x = Math.sin(p.yaw + angle),
+              z = -Math.cos(p.yaw + angle);
+            if (
+              [1, 2, 3, 4, 5].some(
+                (d) =>
+                  hitsBody(contacts.get(p), p.x + x * d, p.z + z * d) ||
+                  blocked(p.x + x * d, p.z + z * d, true, this.sky.sea)
+              )
+            )
+              continue;
+            p.dash = { x, z };
+            break;
+          }
+        }
+      }
       return;
     }
     if (m.act === 'chooseJar') {
@@ -1905,11 +1929,35 @@ export class World {
       if (this.online.has(p.id)) this.lessons.check(p, this.profile(p), this.t);
     }
     this.ecology.finish(this.t, field, this.sky.sea);
+    this.dinosaurs.seeps(this.doc.nodes, field, this.t, this.sky.sea, (n, spot) => {
+      // Borrow a roaming local stalker, never a den, a claimed specimen or a visible animal.
+      if (blocked(spot.x, spot.z, false, this.sky.sea) || lavaDistance(spot.x, spot.z) < 3) return false;
+      const wild = this.wilds.find(
+        (w) =>
+          w.home &&
+          !w.hidden &&
+          !w.owner &&
+          !w.aggro &&
+          !w.aim &&
+          !w.ready &&
+          !w.county &&
+          !fixed[w.id] &&
+          !burrows(w.species) &&
+          !flightProfile(w.species) &&
+          species[w.species].area === n.area &&
+          species[w.species].rank < 3 &&
+          temperament(w.species) === 'stalker' &&
+          field.every((p) => distance(p, w) > 190 && p.target !== w.id)
+      );
+      if (!wild) return false;
+      Object.assign(wild, spot, { home: point(spot), dest: null, refuge: null });
+      return true;
+    });
     this.dinosaurs.tick(
       field.filter((p) => this.players[p.id] === p), this.t, STEP, this.sky.sea,
       (p) => this.profile(p),
       (p, attacker, animal) => {
-        const cause = animal === 'velociraptor' ? 'raptor' : animal === 'spinosaurus' ? 'spino' : 'rex';
+        const cause = animal === 'velociraptor' ? 'raptor' : animal === 'spinosaurus' ? 'spino' : animal === 'tyrannosaurus' ? 'rex' : animal;
         p.hp = 0;
         this.leave(p, true, cause, attacker);
       },
@@ -1973,6 +2021,7 @@ export class World {
           speed: q.speed,
           running: q.running,
           sneaking: q.sneaking,
+          grass: q === p ? fieldGrass.get(q) : undefined,
           lamp: q.lamp || undefined,
           battery: q === p ? Math.ceil(q.battery ?? lampSeconds) : undefined,
           depth: q.depth,
@@ -2139,6 +2188,7 @@ export class World {
       instinct: this.dinosaurs.instinct(p, this.t),
       remains: this.doc.sites.filter((v) => v.until > this.t && distance(v, p) < 75),
       dinosaurs: this.dinosaurs.view(p, this.t),
+      spit: this.dinosaurs.effects(p,this.t),
       habitats,
       broods: this.ecology.sightings.broods.filter(near).map(({ x, z, start }) => ({
         kind: 'eggs', x, z, progress: (this.t - start) / sightingDuration.eggs,

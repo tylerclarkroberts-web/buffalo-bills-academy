@@ -156,18 +156,22 @@ export function drawRescue(death, meal, hunter, me, actors, camera, center, glow
   const { cause, t } = death;
   const miner = actors.get(me.id);
   const attacker = hunter?.mesh.position || actors.get(death.attacker)?.mesh.position;
-  const tint = { lava: 0xff6118, venom: 0xace65e, shark: 0xa4f4ff, bug: 0xffbc73 }[cause] || 0xffdfab;
+  const tint = { dilophosaurus: 0xbaff25, herd: 0xd39b53, lava: 0xff6118, venom: 0xace65e, shark: 0xa4f4ff, bug: 0xffbc73 }[cause] || 0xffdfab;
   if (hunter && cause === 'raptor') {
     collapse({ cause, t: max(0, t - 0.18) }, miner, me, attacker, center, camera, sea);
   } else if (hunter) feed(meal, hunter, miner, center, camera, sea);
   else collapse(death, miner, me, attacker, center, camera, sea);
+  if(cause==='dilophosaurus'){
+    miner.mesh.scale.y=1-.9*ease(t,.38,1.95);
+    center.y-=.52*ease(t,.38,1.8);
+  }
   const eye = camera.position;
   eye.y = max(eye.y, height(eye.x, eye.z) + 0.45);
   glow.color.setHex(tint);
   glow.position.copy(eye).lerp(center, 0.39);
   glow.position.y += 0.88;
   glow.intensity = (cause === 'lava' ? 20 : 7) * (1 - ease(t, 1.9, 3.55));
-  miner.mesh.material.emissive.setHex(cause === 'lava' ? 0x852502 : 0);
+  miner.mesh.material.emissive.setHex(cause === 'lava' ? 0x852502 : cause==='dilophosaurus'?0x537815:0);
   if (!death.burst && t >= 0.16) {
     death.burst = true;
     fx.burst(center, hunter ? 8 : 29, tint, cause === 'lava' ? 5.3 : 2.64, cause === 'shark' && !me.dive);

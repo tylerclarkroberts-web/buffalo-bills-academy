@@ -133,7 +133,7 @@ const controls = [
   ['Water & wildlife', [
     ['N', 'Dive or surface. Swimming ends a hunt. Dodge the fin and watch your air.'],
     ['E', 'Record a glowing fossil underwater.'],
-    ['Y', 'Look at a dinosaur. Break sight and sneak in gold ferns to hide.'],
+    ['Y', 'Look at a dinosaur. Break sight and sneak in long grass or gold ferns to hide.'],
   ]],
 ];
 

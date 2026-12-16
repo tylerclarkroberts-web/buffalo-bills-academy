@@ -58,6 +58,7 @@ test('a quiet observer gets a private stalk, then a full warning before the rex 
 test('at night a lamp must shine on the animal, and never gives away a hidden miner', () => {
   const { a, p, tick } = passage();
   p.sneaking = p.lamp = true;
+  a.yaw+=Math.PI; // A crouched miner in front would now be plainly visible.
   tick(1, { night: false });
   assert.equal(a.mode, 'walk');
   p.yaw += Math.PI;
@@ -69,7 +70,7 @@ test('at night a lamp must shine on the animal, and never gives away a hidden mi
   const cover = passage();
   const fern = hides[0];
   Object.assign(cover.p, fern, { sneaking: true, lamp: true, yaw: 0 });
-  Object.assign(cover.a, { x: fern.x, z: fern.z - 5, yaw: Math.PI });
+  Object.assign(cover.a, { x: fern.x, z: fern.z - 9, yaw: Math.PI });
   cover.tick();
   assert.equal(cover.a.mode, 'walk');
 });

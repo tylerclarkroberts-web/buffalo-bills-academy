@@ -4,6 +4,9 @@ import { preferences } from './preferences.js';
 import './rescue.css';
 
 const captions = {
+  allosaurus: 'Run down by Allosaurus',
+  dilophosaurus: 'Dissolved by Dilophosaurus',
+  herd: 'Flattened by the herd',
   rex: 'Caught in the jaws of a T. rex',
   raptor: 'Overrun by Velociraptors',
   spino: 'Taken by Spinosaurus',
@@ -19,7 +22,7 @@ const captions = {
 export function Rescue({ cause, onDone, live = false, still = reducedMotion() || preferences().still, children }) {
   const done = useRef();
   done.current = onDone;
-  const seconds = still ? 1.15 : !live ? 1.75 : { rex: 3.8, spino: 3.3, raptor: 2.9 }[cause] || 2.35;
+  const seconds = still ? 1.15 : !live ? 1.75 : { rex: 3.8, allosaurus: 3.8, spino: 3.3, raptor: 2.9 }[cause] || 2.35;
   const finished = useRef(false);
   function finish() {
     if (finished.current) return;

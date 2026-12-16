@@ -11,7 +11,7 @@ import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { individual } from '../server/valley/expedition.js';
 import { riverTrails } from '../server/valley/dinosaurTrails.js';
-import { crossings, hides } from '../server/valley/dinosaurField.js';
+import { crossings, hides, trailGrass } from '../server/valley/dinosaurField.js';
 import { traces } from '../server/valley/traces.js';
 import { haunts } from '../server/valley/haunts.js';
 import { lampSeconds, leaveSite } from '../server/valley/nightShift.js';
@@ -1441,6 +1441,9 @@ async function dinosaurTrip({ p, page, click, phone, shot, expectField }) {
     Object.assign(me.partner, { x: x + 1, z });
   };
   const { dinosaurs } = world;
+  const seepVisits=dinosaurs.seeps;
+  dinosaurs.seeps=()=>{};
+  dinosaurs.visits.clear();
   const wilds = world.doc.wilds;
   world.doc.wilds = [];
   try {
@@ -1454,6 +1457,8 @@ async function dinosaurTrip({ p, page, click, phone, shot, expectField }) {
     await until(() => h.waypoint?.x === Math.round(crossings[0].x), 'mark crossing');
     const c = crossings[0];
     for (const [species, angle, reach] of [
+      ['stegosaurus',2,18],['ankylosaurus',2,18],['pachycephalosaurus',2,18],
+      ['allosaurus',2,21],['dilophosaurus',2,21],
       ['brontosaurus', 2, 27],
       ['brachiosaurus', 2, 20],
       ['triceratops', 3, 13],
@@ -1468,6 +1473,24 @@ async function dinosaurTrip({ p, page, click, phone, shot, expectField }) {
       assert.equal(me.hp, 100);
       await shot(species);
     }
+    dinosaurs.visits.clear();
+    moveTo(trailGrass[0]);
+    await click('[data-act=sneak]');
+    await wait('.ev-toast:has-text("Hidden in long grass")');
+    await shot('long-grass');
+    await click('[data-act=sneak]');
+    await until(()=>!me.sneaking,'stand in grass');
+    const spit=dinosaurs.arrive(0,'dilophosaurus',world.t-5);
+    Object.assign(spit,c,{herd:[],yaw:Math.atan2(me.x-c.x,c.z-me.z)});
+    await wait('[data-act=look][data-danger=true]');
+    await look();
+    await wait('.ev-toast:has-text("Acid spit")');
+    await shot('spit');
+    await until(()=>me.hp===75,'direct acid hit');
+    await shot('acid-pool');
+    dinosaurs.visits.clear();
+    dinosaurs.shots=[];
+    me.hp=100;
     // Stepping into cover alone isn't enough. Wait for a roar, then
     // crouch in the ferns with the same controls used for bug research.
     const f = hides.filter((h) => h.area === 0)[1];
@@ -1559,9 +1582,10 @@ async function dinosaurTrip({ p, page, click, phone, shot, expectField }) {
       await click('[data-test=fm-done]');
       await until(() => !world.doc.rescues[me.id], 'acknowledge ' + species);
     }
-    assert.equal(h.dinosaurLog.length, 7);
+    assert.equal(h.dinosaurLog.length, 12);
   } finally {
     world.doc.wilds = wilds;
+    dinosaurs.seeps=seepVisits;
     dinosaurs.visits.clear();
   }
 }

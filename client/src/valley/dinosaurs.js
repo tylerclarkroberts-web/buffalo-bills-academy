@@ -1,7 +1,7 @@
 import { travelFraction, turnRate } from './motion.js';
 import * as T from 'three';
 import { height, distance, waterLevel } from '../../../server/valley/land.js';
-import { hides, isPredator, shelterRadius } from '../../../server/valley/dinosaurField.js';
+import { trailGrass, hides, isPredator, shelterRadius } from '../../../server/valley/dinosaurField.js';
 import { animalHide } from './animalHide.js';
 import { Facets, disposeTree } from './facets.js';
 import { fern } from './landscape.js';
@@ -45,6 +45,11 @@ function cover(scene) {
 // The county hard hat appears only for the miner who spotted it.
 // Local offsets sit between the horns or just ahead of a crest.
 const crowns = {
+  stegosaurus: [0.44, 0.36],
+  ankylosaurus: [0.52, 0.38],
+  pachycephalosaurus: [0.69, 0.22],
+  allosaurus: [0.68, 0.4],
+  dilophosaurus: [0.57, 0.31],
   triceratops: [0.38, 0.695],
   brachiosaurus: [0.607, 0.563],
   parasaurolophus: [0.397, 0.524],
@@ -112,9 +117,77 @@ function create(scene, d, me) {
   return { rig, mesh, fade, dive: d.submerged || 0, x: d.x, z: d.z, yaw: d.yaw };
 }
 
+function grassAndSpit(scene) {
+  const f = new Facets();
+  for (let i = 0; i < 19; i++) {
+    const a = i * 2.4,
+      r = 0.43 * Math.sqrt(i / 19),
+      x = r * Math.sin(a),
+      z = r * Math.cos(a);
+    const h = 1.1 + 0.56 * Math.sin(23 * i) ** 2;
+    const tip = new T.Vector3(x + 0.26 * Math.sin(a), h, z + 0.26 * Math.cos(a));
+    const side = 0.11 * Math.cos(a),
+      front = 0.11 * Math.sin(a);
+    f.tri(
+      new T.Vector3(x - side, -0.29, z + front),
+      new T.Vector3(x + side, -0.29, z - front),
+      tip,
+      [0x589133, 0x39662c, 0x95aa40, 0x798d2c][i % 4]
+    );
+    if (i % 5 === 0) f.rod(tip.toArray(), [tip.x + 0.08, h + 0.21, tip.z], 0.045, 0.012, 0xf8c550, 4);
+  }
+  const grass = new T.InstancedMesh(
+    f.geometry(),
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
+    4096
+  );
+  const acid = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshBasicMaterial({ color: 0xbfff1d }), 32);
+  grass.name = 'Long grass';
+  acid.name = 'Acid spit';
+  grass.frustumCulled = acid.frustumCulled = false;
+  scene.add(grass, acid);
+  const obj = new T.Object3D();
+  return (s, me, time, reduced, marks, hide) => {
+    grass.count = acid.count = 0;
+    for (const patch of [...trailGrass, ...(me.grass || [])]) {
+      const gap = distance(patch, me);
+      if (gap > 90) continue;
+      const n = Math.ceil(patch.r ** 2 * 5);
+      for (let i = 0; i < n && grass.count < 4096; i++) {
+        const a = i * 2.4,
+          r = patch.r * Math.sqrt(i / n);
+        const x = patch.x + Math.sin(a) * r,
+          z = patch.z + Math.cos(a) * r;
+        const dx = x - me.x,
+          dz = z - me.z;
+        const cut = Math.min(1, 0.18 + Math.hypot(dx, dz) * 0.24);
+        obj.position.set(x, height(x, z), z);
+        obj.scale.set(1, cut * Math.min(1, (90 - gap) / 9), 1);
+        obj.rotation.set(0, a, reduced ? 0 : 0.067 * Math.sin(time * 2 + x));
+        obj.updateMatrix();
+        grass.setMatrixAt(grass.count++, obj.matrix);
+      }
+    }
+    if (!hide)
+      for (const drop of s.spit || []) {
+        const { x, z, pool, flight } = drop;
+        obj.position.set(x, height(x, z) + (pool ? 0.09 : 2.34 * (1 - flight) + 2.1 * Math.sin(Math.PI * flight)), z);
+        obj.rotation.set(0, 0, 0);
+        if (pool) {
+          obj.scale.set(2.2, 0.12, 2.2);
+          marks.ring(x, z, 2.2, 0.14, 0xd4ff39);
+        } else obj.scale.setScalar(0.32);
+        obj.updateMatrix();
+        acid.setMatrixAt(acid.count++, obj.matrix);
+      }
+    grass.instanceMatrix.needsUpdate = acid.instanceMatrix.needsUpdate = true;
+  };
+}
+
 export function makeVisitors(scene, shadow, miner) {
   const animals = new Map(),
     plants = cover(scene),
+    field = grassAndSpit(scene),
     blob = new T.Object3D();
   let loading = false,
     detail;
@@ -133,6 +206,7 @@ export function makeVisitors(scene, shadow, miner) {
         })
         .catch(() => {});
     }
+    field(s, me, now, reduced, marks, hide);
     plants(me, !hide && guests.some((d) => d.targeting), marks);
     for (const [id, a] of animals)
       if (!guests.some((d) => d.id === id)) {
@@ -179,7 +253,7 @@ export function makeVisitors(scene, shadow, miner) {
       const rotation = Math.atan2(Math.sin(delta), Math.cos(delta)) * fraction;
       a.yaw += rotation;
       const steer = turnRate(a, -rotation, dt);
-      if (!closing && gap <= 6) pace = Math.min(19, gap * fraction / dt);
+      if (!closing && gap <= 6) pace = Math.min(19, (gap * fraction) / dt);
       const { x, z, yaw } = a,
         dx = Math.sin(yaw),
         dz = -Math.cos(yaw);
@@ -236,7 +310,7 @@ export function makeVisitors(scene, shadow, miner) {
         blob.updateMatrix();
         shadow.setMatrixAt(shadow.count++, blob.matrix);
       }
-      if (!meal && isPredator(d.species) && d.targeting && d.aim) {
+      if (!meal && d.targeting && d.aim) {
         const { x, z, r } = d.aim;
         marks.ring(x, z, r, 0.21, 0xff4026);
         marks.ring(x, z, r * d.wind, 0.1, 0xffb749);

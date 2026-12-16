@@ -15,6 +15,140 @@ const clamp = (x) => min(1, max(0, x));
 // Each ring gives forward position, elevation, width radius and depth radius.
 // Limb measurements give hip, knee and ankle pivots in the sagittal plane.
 const forms = {
+  stegosaurus: {
+    height: 3.72,
+    length: 8.2,
+    color: [0x344544, 0x63815b, 0xf5c877, 0xa53b28],
+    body: [
+      [-4.7, 0.929, 0.02, 0.026],
+      [-4, 1.075, 0.14, 0.163],
+      [-3.25, 1.264, 0.27, 0.284],
+      [-2.6, 1.479, 0.4, 0.396],
+      [-1.92, 1.677, 0.67, 0.645],
+      [-1.23, 1.711, 0.91, 0.903],
+      [-0.6, 1.66, 1.11, 0.998],
+      [0.4, 1.574, 1.16, 1.041],
+      [1.2, 1.608, 0.98, 0.903],
+      [1.78, 1.476, 0.76, 0.662],
+      [2.21, 1.317, 0.62, 0.55],
+      [2.53, 1.056, 0.48, 0.482],
+    ],
+    neck: 8,
+    head: 0.58,
+    legs: [
+      [0.72, 1.703, -1.24, 0.946, -0.83, 0.189, -1.4, 0.48],
+      [0.77, 1.6, 1.38, 0.869, 0.94, 0.172, 1.55, 0.38],
+    ],
+  },
+  ankylosaurus: {
+    height: 2.37,
+    length: 7.5,
+    color: [0x433044, 0x875846, 0xdba863, 0x302934],
+    body: [
+      [-4.042, 0.756, 0.017, 0.021],
+      [-3.44, 0.875, 0.12, 0.133],
+      [-2.795, 1.029, 0.232, 0.231],
+      [-2.236, 1.204, 0.344, 0.322],
+      [-1.651, 1.365, 0.576, 0.525],
+      [-1.058, 1.393, 0.783, 0.735],
+      [-0.516, 1.351, 0.955, 0.812],
+      [0.344, 1.281, 0.998, 0.847],
+      [1.032, 1.309, 0.843, 0.735],
+      [1.531, 1.372, 0.654, 0.539],
+      [1.901, 1.414, 0.533, 0.448],
+      [2.176, 1.372, 0.413, 0.392],
+    ],
+    neck: 8,
+    head: 0.78,
+    legs: [
+      [0.619, 1.386, -1.066, 0.77, -0.714, 0.154, -1.204, 0.413],
+      [0.662, 1.302, 1.187, 0.707, 0.808, 0.14, 1.333, 0.327],
+    ],
+  },
+  pachycephalosaurus: {
+    height: 2.91,
+    length: 6.05,
+    color: [0x48324f, 0x965040, 0xe1aa56, 0x292137],
+    body: [
+      [-3.315, 2.03, 0.021, 0.025],
+      [-2.768, 2.0, 0.056, 0.056],
+      [-2.235, 1.922, 0.083, 0.087],
+      [-1.761, 1.845, 0.123, 0.141],
+      [-1.288, 1.751, 0.181, 0.209],
+      [-0.77, 1.659, 0.277, 0.281],
+      [-0.266, 1.581, 0.401, 0.465],
+      [0.192, 1.566, 0.392, 0.477],
+      [0.636, 1.643, 0.324, 0.403],
+      [1.038, 1.767, 0.256, 0.279],
+      [1.35, 2.0, 0.221, 0.237],
+      [1.663, 2.216, 0.197, 0.217],
+      [2.094, 2.263, 0.218, 0.251],
+    ],
+    neck: 8,
+    head: 0.65,
+    legs: [[0.329, 1.597, -0.266, 1.039, 0.265, 0.132, -0.281, 0.265]],
+    arm: [
+      [0.253, 1.659, 0.622, 0.121],
+      [0.579, 1.26, 0.406, 0.11],
+      [0.599, 1.37, 0.956, 0.081],
+    ],
+  },
+  dilophosaurus: {
+    height: 3.23,
+    length: 6.95,
+    color: [0x183939, 0x45815c, 0xccec62, 0x153044],
+    body: [
+      [-3.696, 2.135, 0.023, 0.026],
+      [-3.086, 2.103, 0.063, 0.059],
+      [-2.491, 2.021, 0.092, 0.091],
+      [-1.963, 1.94, 0.137, 0.148],
+      [-1.435, 1.842, 0.201, 0.22],
+      [-0.858, 1.744, 0.309, 0.295],
+      [-0.297, 1.663, 0.447, 0.489],
+      [0.214, 1.646, 0.437, 0.502],
+      [0.709, 1.728, 0.361, 0.424],
+      [1.141, 1.858, 0.285, 0.293],
+      [1.474, 2.103, 0.246, 0.249],
+      [1.807, 2.331, 0.219, 0.228],
+      [2.272, 2.38, 0.243, 0.264],
+    ],
+    neck: 8,
+    head: 0.61,
+    legs: [[0.366, 1.679, -0.297, 1.092, 0.295, 0.139, -0.314, 0.295]],
+    arm: [
+      [0.282, 1.744, 0.693, 0.127],
+      [0.645, 1.325, 0.452, 0.116],
+      [0.668, 1.441, 1.066, 0.085],
+    ],
+  },
+  allosaurus: {
+    height: 3.99,
+    length: 10.15,
+    color: [0x342e3c, 0x995638, 0xf6c56a, 0x1c2032],
+    body: [
+      [-6.273, 1.792, 0.025, 0.036],
+      [-5.42, 1.968, 0.139, 0.168],
+      [-4.444, 2.096, 0.213, 0.272],
+      [-3.551, 2.232, 0.344, 0.424],
+      [-2.542, 2.36, 0.5, 0.608],
+      [-1.492, 2.456, 0.672, 0.776],
+      [-0.656, 2.432, 0.836, 0.96],
+      [0.164, 2.432, 0.861, 0.976],
+      [0.82, 2.464, 0.697, 0.848],
+      [1.476, 2.576, 0.508, 0.616],
+      [1.894, 2.896, 0.459, 0.576],
+      [2.222, 3.152, 0.435, 0.52],
+      [2.493, 3.2, 0.41, 0.464],
+    ],
+    neck: 8,
+    head: 0.8,
+    legs: [[0.64, 2.448, -0.672, 1.512, 0.066, 0.184, -0.648, 0.533]],
+    arm: [
+      [0.48, 2.47, 1.25, 0.18],
+      [0.67, 1.85, 1.15, 0.14],
+      [0.61, 1.75, 1.86, 0.1],
+    ],
+  },
   triceratops: {
     height: 3.4,
     length: 9.2,
@@ -581,6 +715,11 @@ export async function loadDinosaurModels(load = (url) => new GLTFLoader().loadAs
 // Iris centres in skull-local coordinates from valley-dinosaur-heads.py.
 // Each pair of eyelids uses a single scale joint, including after refinement.
 const eyes = {
+  stegosaurus: [0.442, 0.176, 0.421],
+  ankylosaurus: [0.442, 0.176, 0.421],
+  pachycephalosaurus: [0.442, 0.176, 0.421],
+  dilophosaurus: [0.391, 0.189, 0.418],
+  allosaurus: [0.531, 0.29, 0.559],
   tyrannosaurus: [0.531, 0.29, 0.559],
   spinosaurus: [0.433, 0.216, 0.414],
   velociraptor: [0.391, 0.189, 0.418],
@@ -589,7 +728,7 @@ const eyes = {
   parasaurolophus: [0.349, 0.196, 0.439],
   brontosaurus: [0.461, 0.207, 0.45],
 };
-function details(f, species, head, jaw, root) {
+function details(f, species, head, jaw, root, bones) {
   const form = forms[species],
     size = form.head;
   const { y, z } = head.userData.pivot;
@@ -600,7 +739,66 @@ function details(f, species, head, jaw, root) {
     f.joint(0, jaw.userData.pivot.y - 0.16 * size, z + (species === 'spinosaurus' ? 1.75 : 1.19) * size, jaw);
   lids.name = 'Eyelids';
   if (saliva) saliva.name = 'Saliva';
+  const fan = species === 'dilophosaurus' && f.joint(0, y, z, head);
   const paint = (geo) => {
+    // Keep the silhouettes on the same joints in both levels of detail.
+    geo.bind(head);
+    if (species === 'pachycephalosaurus') {
+      geo.oval(0, y + 0.29, z + 0.16, 0.37, 0.34, 0.43, 0xffdc9b, 14, 8);
+      for (let i = -4; i <= 4; i++) {
+        const x = 0.34 * sin(i * 0.45),
+          back = 0.32 * cos(i * 0.45);
+        geo.rod([x, y + 0.19, z - back], [x * 1.34, y + 0.31, z - back * 1.6], 0.091, 0.009, horn);
+      }
+    }
+    if (species === 'allosaurus' || fan)
+      for (const side of sides) {
+        geo.oval(side * size * 0.32, y + 0.51 * size, z + 0.61 * size, 0.085, 0.32, 0.46, fan ? 0xff9636 : 0xda4023);
+        geo.rod(
+          [side * size * 0.29, y + 0.53 * size, z + 0.8 * size],
+          [side * 0.35, y + 0.84 * size, z + 0.27 * size],
+          0.118,
+          0.015,
+          horn
+        );
+      }
+    if (fan) {
+      geo.bind(fan);
+      for (const side of sides)
+        for (let i = -6; i <= 6; i++) {
+          const angle = i * 0.214,
+            dx = side * cos(angle),
+            dy = sin(angle);
+          const r = 0.85 + 0.09 * cos(i * 2);
+          geo.rod([0, y, z], [dx * r, y + dy * r, z - 0.21], 0.16, 0.085, i % 2 ? 0xb72e19 : 0xee6324, 6);
+          geo.oval(dx * r, y + dy * r, z - 0.21, 0.084, 0.085, 0.04, 0xffd84c, 6, 4);
+        }
+    }
+    if (species === 'stegosaurus' || species === 'ankylosaurus') {
+      const plates = species === 'stegosaurus';
+      form.body.slice(2, 11).forEach(([pos, h, w, d], j) => {
+        geo.bind(bones[j + 2]);
+        if (plates) {
+          const rise = 0.23 + 0.63 * sin(j * 0.394);
+          geo.oval((j % 2 ? 1 : -1) * 0.14, h + d + rise * 0.29, pos, 0.13, rise, 0.35, 0xc04a28, 8, 5);
+          geo.oval((j % 2 ? 1 : -1) * 0.14, h + d + rise * 0.97, pos, 0.09, rise * 0.35, 0.21, 0xf3a13c, 7, 4);
+        } else
+          for (let i = -3; i <= 3; i++) {
+            const x = w * sin(i * 0.44),
+              top = h + d * cos(i * 0.44);
+            geo.oval(x, top, pos, 0.225, 0.195, 0.27, i % 2 ? 0x603e38 : 0x986241, 5, 3);
+            if (Math.abs(i) === 3) geo.rod([x, top, pos], [1.47 * x, top + 0.25, pos - 0.13], 0.144, 0.01, horn);
+          }
+      });
+      geo.bind(bones[0]);
+      const [tip, h] = form.body[0];
+      for (const side of sides) {
+        if (plates)
+          for (const offset of [0.26, 0.77])
+            geo.rod([0, h + 0.1, tip + offset], [side * 1.04, h + 0.64, tip + offset - 0.33], 0.14, 0.009, horn);
+        else geo.oval(side * 0.24, h, tip + 0.17, 0.42, 0.32, 0.51, 0xc18d58, 10, 6);
+      }
+    }
     geo.bind(lids);
     const eye = lids.userData.pivot;
     for (const side of sides)
@@ -629,6 +827,7 @@ function details(f, species, head, jaw, root) {
   paint(f);
   const joints = f.bones;
   return {
+    fan,
     refine(geo) {
       geo.bones = joints;
       paint(geo);
@@ -710,7 +909,7 @@ export function makeDinosaur(species) {
   f.oval(0, body[0][1], body[0][0], 0.047, 0.051, 0.07, form.color[0], 6, 4);
   const { head, jaw } = skull(f, bones.at(-1), species, form);
   const { legs, arms } = limbs(f, root, form);
-  const detailPose = details(f, species, head, jaw, root);
+  const detailPose = details(f, species, head, jaw, root, bones);
   const mesh = f.rig();
   mesh.name = species;
   mesh.castShadow = mesh.receiveShadow = true;
@@ -754,6 +953,10 @@ export function makeDinosaur(species) {
     },
     pose(time, dt, speed, state, reduced, meal, steer = 0) {
       const { mode, wind = 0 } = state;
+      if (species === 'dilophosaurus') {
+        const spread = mode === 'spit' ? 0.45 + 0.55 * wind : mode === 'alert' ? 0.58 : 0.14;
+        detailPose.fan.scale.set(spread, spread, 1);
+      }
       const ease = 1 - Math.exp(-dt * 8);
       drive += (clamp(speed / 0.94) - drive) * ease;
       run += ((hunter ? clamp((speed - 4) / 6) : 0) - run) * ease;
@@ -808,7 +1011,8 @@ export function makeDinosaur(species) {
       root.position.y = root.userData.pivot.y + bob + 0.61 * leap;
       root.position.x = height * (0.005 * moving * sin(phase) - 0.008 * limp);
       const idle = reduced ? 0 : 1;
-      const turn = 0.19 * curve + idle * ((0.12 + 0.17 * smelling) * sin(time * 1.42) * (1 - drive) + 0.13 * tug * sin(time * 8));
+      const turn =
+        0.19 * curve + idle * ((0.12 + 0.17 * smelling) * sin(time * 1.42) * (1 - drive) + 0.13 * tug * sin(time * 8));
       for (const leg of legs) {
         stride(leg, cycle, pace * (1 - leg.s * curve * 0.18), drive, run, bob, !leg.front && leg.s > 0 ? limp : 0);
         leg.hip.rotation.x -= lean;
@@ -831,10 +1035,13 @@ export function makeDinosaur(species) {
         bone.rotation.y = swim
           ? 0.22 * sin(paddle - 0.75 * i) * idle
           : 0.085 * sin(phase - 0.88 * i) * moving + 0.072 * sin(time * 1.46 - 0.7 * i) * idle;
+        if (mode === 'sweep') bone.rotation.y += 0.39 * sin(6.28 * wind);
         bone.rotation.y -= curve * (0.055 + 0.014 * i);
         bone.rotation.x = 0.037 * sin(phase * 2 - i) * moving + 0.023 * idle * sin(time * 1.31 - i) + 0.023 * run;
       });
-      const lowering = (bronto ? 0.71 : giant ? 0.32 : species === 'triceratops' ? 0.45 : 1.44) * graze;
+      const lowering =
+        (mode === 'charge' ? 0.9 : 0) +
+        (bronto ? 0.71 : giant ? 0.32 : species === 'triceratops' ? 0.45 : 1.44) * graze;
       const sway = 0.032 * idle * sin(time * 1.87) + 0.072 * moving * nod;
       const bend = spino ? (swim ? 0.12 : 0.41) : raptor ? 0.29 : 0.61;
       const scent = smelling * (0.62 + 0.08 * idle * sin(time * 6.3));
@@ -856,6 +1063,7 @@ export function makeDinosaur(species) {
         ? 0.11 + 0.67 * alert + 0.12 * run + 0.59 * snap + 0.041 * idle * sin(time * 5)
         : 0.028 + 0.079 * graze * (0.5 + 0.5 * idle * sin(time * 5.7));
       jaw.rotation.x += feeding * (0.21 + 0.17 * idle * sin(time * 7.6)) - 0.088 * tug;
+      if (mode === 'spit') jaw.rotation.x += 0.66 * wind;
       if (mode === 'listen') head.rotation.z += 0.17;
       detailPose.pose(time, state, reduced, feeding);
       if (meal) {
