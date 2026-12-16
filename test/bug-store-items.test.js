@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Barn, CARE, BOUT_LEVEL, BOUT_XP, BOUT_WIN_XP, MAX_BOUT_STAKE, BENCH_SLOW, idOf } from '../server/barn.js';
+import { Barn, CARE, BOUT_LEVEL, BOUT_XP, BOUT_WIN_XP, MAX_BOUT_STAKE, idOf } from '../server/barn.js';
 import { Shop, USE_COOLDOWN_MS, BUG_COPIES } from '../server/shop.js';
 import { BUG_ITEMS } from '../server/catalog/bug.js';
 import { LUNCH_CAP } from '../server/engine/bout.js';
@@ -175,16 +175,16 @@ test('with several bugs: food, feeders, and toys work on any bug (including stal
     { name: 'Bug Banquet', heal: LUNCH_CAP },
     { name: 'Bug Banquet', heal: LUNCH_CAP },
   ]);
-  // neglected, so there is no day bonus: over five days the partner gets five disco checkpoints and the stalled bug gets one twig checkpoint
+  // neglected, so there is no day bonus: a day gives each bug its toy's checkpoint
   own('toy-disco'); own('toy-twig');
   shop.equip(player, { id: 'toy-disco', bug: partnerId });
   shop.equip(player, { id: 'toy-twig', bug: stalledId });
-  setNeeds(0); for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 0, at: barn.own(stalled, clock.now) };
+  setNeeds(0); for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 0, at: clock.now };
   barn.care(player.id, 'play', stalledId);
   assert.equal(barn.needs(stalled, clock.now).mood, CARE.play.gain + 4, 'stalled bug gets its toy Play mood bonus');
-  stalled.stats.mood = { v: 0, at: barn.own(stalled, clock.now) };
-  const before = barn.view(player.id).stable.bugs.map((b) => b.xp); clock.now += BENCH_SLOW * DAY;
-  assert.deepEqual(barn.view(player.id).stable.bugs.map((b, i) => b.xp - before[i]), [BENCH_SLOW * 15, 2]);
+  stalled.stats.mood = { v: 0, at: clock.now };
+  const before = barn.view(player.id).stable.bugs.map((b) => b.xp); clock.now += DAY;
+  assert.deepEqual(barn.view(player.id).stable.bugs.map((b, i) => b.xp - before[i]), [15, 2]);
   // swapping partner preserves each bug's lunch and feeder time; eating the lunch only removes that bug's
   own('food-leaf'); clock.now += 20 * 60e3; barn.refresh(player.id, partnerId);
   barn.lunchEaten(player.id, pen.bornAt);
@@ -336,10 +336,9 @@ test('food and feeders can target any stalled bug without disturbing the partner
   barn.adopt(player.id, { wildId: 'wild-stall', battleId: 'catch-stall', species: pen.species, level: 1 });
   const stalled = barn.doc.bench[player.id][0];
   const stalledId = idOf(stalled);
-  // advance time so the stalled bug's slow clock diverges from wall clock
   clock.now += 5 * DAY;
   barn.refresh(player.id, stalledId);
-  for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 10, at: barn.own(stalled, clock.now) };
+  for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 10, at: clock.now };
   own('food-banquet'); own('feeder', 2);
   shop.use(player, 'food-banquet', { bug: stalledId });
   assert.equal(barn.needs(stalled, clock.now).hunger, 100);

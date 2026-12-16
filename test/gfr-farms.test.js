@@ -56,13 +56,14 @@ test('a farm bug is frozen: no XP, no needs lost, no starving, and it comes back
   const before = f.barn.view(ann).stable.bugs.find((b) => b.id === id);
   f.barn.toFarm(ann, id);
   assert.equal(f.barn.whereIs(ann, id), 'farm');
-  f.clock.now += STARVE_MS * 3; // two months: anything in a stall would have starved
+  const kept = idOf(f.barn.doc.bench[ann][0]); // a stall bug someone keeps feeding
+  for (let i = 0; i < 4; i++) { f.clock.now += 0.75 * STARVE_MS; f.barn.care(ann, 'feed', kept); } // two months: anything left unfed has starved
   const farmed = f.barn.view(ann).stable.farm.find((b) => b.id === id);
   assert.equal(farmed.level, before.level, 'no XP at the farm');
   assert.equal(f.barn.farmBugs(ann)[0].stage, 'creature', 'alive');
-  // the partner starved meanwhile; it is a grave now, still in its stall, so bring the farm bug back in place of a stall bug
+  // the partner starved meanwhile; it is a grave now, still in its stall, so bring the farm bug back in place of the fed one
   const swap = f.barn.view(ann).stable.bugs.find((b) => b.farmable);
-  assert.ok(swap, 'a stall bug (on the slow stall clock) is still alive to swap out');
+  assert.ok(swap, 'the fed stall bug is still alive to swap out');
   const back = f.barn.fromFarm(ann, id, swap.id).stable.bugs.find((b) => b.id === id);
   assert.deepEqual(back.needs, before.needs, 'hunger, mood and cleanliness exactly as they were');
   assert.equal(back.level, before.level); assert.equal(back.starving, 0);
