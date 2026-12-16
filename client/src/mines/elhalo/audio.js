@@ -4,6 +4,7 @@
 // (see client/public/credits/El-Halo-Sounds-LICENSE.txt). Until clips arrive (or if offline), procedural synths carry on.
 import { FOLEY_URL, ELHALO_FOLEY, FOLEY_CLIPS } from './foleyBank.js';
 import { ELHALO_LYRIA_URL, ELHALO_LYRIA, LYRIA_CLIPS } from './lyriaBank.js';
+import { WEAPONS } from '../../../../server/elhalo/rules.js';
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 export const MUSIC_URL = '/elhalo/musica.mp3';
@@ -24,6 +25,17 @@ export const SHOTS = {
   chispas: ['chispas', 0.55, 1, 0.3, 0.18],
   agujas: ['agujas', 0.4, 1.25, 0.2, 0.1],
 };
+// the weight under a recorded firearm: [sub from Hz, sub to Hz, sub decay s, sub vol, body decay s, body vol, boom tail s]
+export const WEIGHT = {
+  pistol: [120, 46, 0.16, 0.9, 0.12, 0.4, 0.45],
+  rifle: [110, 45, 0.12, 0.8, 0.1, 0.35, 0.4],
+  rafaga: [100, 42, 0.13, 0.85, 0.1, 0.38, 0.45],
+  torreta: [95, 40, 0.14, 0.85, 0.1, 0.35, 0.45],
+  escopeta: [82, 32, 0.26, 1, 0.22, 0.55, 0.9],
+  escopetita: [92, 36, 0.21, 0.95, 0.18, 0.5, 0.75],
+  francotirador: [78, 30, 0.3, 1, 0.24, 0.55, 1.2],
+  cohetes: [70, 30, 0.3, 0.9, 0.2, 0.45, 0.9],
+};
 export const CLIPS = [...new Set(Object.values(SHOTS).map((c) => c[0]))];
 
 export function createAudio() {
@@ -31,11 +43,12 @@ export function createAudio() {
   if (!AC) return null;
   const ctx = new AC();
   const master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
-  const music = ctx.createGain(); music.gain.value = 0.22; music.connect(master);
+  const duck = ctx.createGain(); duck.connect(master); // dips the music under your own shots; applyMusic owns music.gain
+  const music = ctx.createGain(); music.gain.value = 0.22; music.connect(duck);
   const sfx = ctx.createGain(); sfx.gain.value = 0.55; sfx.connect(master);
-  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const nz = (dest, t, dur, { type = 'bandpass', f = 1200, q = 1, v = 0.5, f2 } = {}) => {
-    const s = ctx.createBufferSource(); s.buffer = noise; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur); fl.Q.value = q;
+    const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur); fl.Q.value = q;
     const g = ctx.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(fl).connect(g).connect(dest); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
   };
@@ -114,9 +127,9 @@ export function createAudio() {
     for (let ch = 0; ch < 2; ch++) {
       const d = ir.getChannelData(ch); let lp = 0;
       for (let i = 0; i < n; i++) { const s = i / sr; lp += (Math.random() * 2 - 1 - lp) * (0.55 - 0.4 * Math.min(1, s / 1.2)); d[i] = lp * Math.exp(-s * 3.6) * Math.min(1, s / 0.03) * 0.35; }
-      for (const [at, k] of [[0.19, 1.6], [0.42, 0.8], [0.66, 0.35]]) {
+      for (const [at, k] of [[0.19, 1.1], [0.42, 0.55], [0.66, 0.25]]) { // longer taps: echoes roll back as thumps, not clicks
         const i0 = Math.floor((at + ch * 0.011) * sr);
-        for (let j = 0; j < 600 && i0 + j < n; j++) d[i0 + j] += (Math.random() * 2 - 1) * k * Math.exp(-j / 140);
+        for (let j = 0; j < 2400 && i0 + j < n; j++) d[i0 + j] += (Math.random() * 2 - 1) * k * Math.exp(-j / 900);
       }
     }
     const cv = ctx.createConvolver(); cv.buffer = ir;
@@ -458,7 +471,7 @@ export function createAudio() {
       return false;
     },
     // ---- the guns. vol: 0..1 (how near), far: 0..1 (how muffled by the distance), low: 0..1 as the magazine runs dry.
-    // Recorded shots drive the round with subtle pitch/filter variation and canyon slapback; procedural synthesis is fallback only.
+    // Recorded shots drive the round with subtle pitch/filter variation and canyon slapback; synthesis adds weight and covers missing clips.
     gun(id, vol = 1, far = 0, low = 0, pan = 0) {
       if (id === 'machete') return api.slash(vol, far, pan);
       if (id === 'martillo') return api.slam(vol, far, pan);
@@ -468,16 +481,29 @@ export function createAudio() {
       const wet = (rec ? rec[4] : 0.16) * (mine ? 1 : vol * (0.7 + far)); // the send skips the bus, so it takes the distance itself
       { const s = ctx.createGain(); s.gain.value = wet; shot.connect(s).connect(canyonIn()); }
       const space = id === 'laser' || id === 'chispas' || id === 'agujas';
+      if (mine && !space) { // your own round pushes the music back for a beat
+        const g = duck.gain; g.cancelScheduledValues?.(t); g.setValueAtTime(g.value, t);
+        g.linearRampToValueAtTime(0.6, t + 0.01); g.setTargetAtTime?.(1, t + 0.09, 0.25);
+      }
       let tape = shot;
       if (rec && !space && clips[rec[0]]) {
-        const shelf = ctx.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 155; shelf.gain.value = 5.5;
-        const warmth = ctx.createBiquadFilter(); warmth.type = 'lowpass'; warmth.frequency.value = 8200 + Math.random() * 4400;
+        const shelf = ctx.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 170; shelf.gain.value = 7;
+        const warmth = ctx.createBiquadFilter(); warmth.type = 'lowpass'; warmth.frequency.value = 11000 + Math.random() * 5000;
         shelf.connect(warmth).connect(shot);
         tape = shelf;
       }
       const taped = !!rec && clip(tape, rec[0], t, rec[1], rec[2] * (0.955 + Math.random() * 0.09), rec[3]);
       if (taped) {
         if (id === 'cohetes') fclip(shot, 'rocketLaunch', t, 0.85, 0.96 + Math.random() * 0.08, 1.05);
+        // the recordings are only the crack: a sub sweep, a punch small speakers can play, a body and a rolling boom go under it
+        const w = WEIGHT[id];
+        if (w) {
+          const k = mine ? 1 : 0.55, rapid = (WEAPONS[id]?.rate || 0) >= 9; // fast guns' tails would pile into mud
+          tone(shot, t, w[2], w[0] * j, { f2: w[1], v: 0.55 * w[3] * k, a: 0.002 });
+          tone(shot, t, w[2] * 0.6, w[0] * 2.2 * j, { f2: w[1] * 2.5, type: 'triangle', v: 0.22 * k, a: 0.002 });
+          nz(shot, t + 0.004, w[4], { type: 'lowpass', f: 2400, f2: 260, v: 1.2 * w[5] * k });
+          nz(shot, t + 0.03, w[6], { type: 'lowpass', f: 420, f2: 60, v: 0.16 * k * (rapid ? 0.5 : 1) });
+        }
         return;
       }
       switch (id) {

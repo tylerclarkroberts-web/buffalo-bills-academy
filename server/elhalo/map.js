@@ -14,7 +14,7 @@ export const CANYON_Y0 = -20;
 export const CANYON_Y1 = 42;
 
 // Clockwise canyon perimeter polygon in (x, z), viewed from above (+x right, +z south/down).
-// North/south headwalls span around the creek mouths and truck tunnels; west bulges to El Paso Alto (-36),
+// North/south headwalls span around the creek mouths and the truck tunnel; west bulges to El Paso Alto (-36),
 // east bulges around La Cueva del Eco (+38), and widened amphitheatres frame both forts.
 export const CANYON_POLY = [
   [-19, -76], [20, -76],
@@ -121,10 +121,12 @@ export const CAVE = {
 export const CAMO_SPOT = { x: CAVE.mid.x, z: CAVE.mid.z };
 export const OVERSHIELD_SPOT = { x: -32.2, z: 0.0 };
 export const RIDGE_PASS = { x0: -36, x1: -25.4, z0: -18, z1: 18, lift: 3.3 };
+// its canyon-side face: sheer rock, taller than a jump off the canyon floor. Up only by the ramps at either end.
+export const RIDGE_FACE = { x0: -28.8, x1: -27.4, z0: -16.5, z1: 16.5, h: 2.6 };
 
 function ridgeLift(x, z) {
   if (x > -24.5 || Math.abs(z) > 19.5) return 0;
-  const wx = 1 - smooth((x - (-28.6)) / 3.8); // full lift west of -28.6, sloped down toward -24.8
+  const wx = 1 - smooth((x - (-28.6)) / 0.9); // full lift west of -28.6, a sheer drop inside RIDGE_FACE
   let wz = 1;
   if (z < -10) wz = smooth((z - (-19.2)) / 9.0);
   else if (z > 10) wz = smooth((19.2 - z) / 9.0);
@@ -142,10 +144,7 @@ function hills(x, z) {
   const rim = Math.max(0, 3.2 - wallD) ** 2 * 0.08 * (1 - caveW);
   const creekFade = smooth((Math.abs(x - creekX(z)) - 2.6) / 4.2);
   const endD = Math.max(0, Math.abs(z) - 67);
-  const tunnelFade = Math.min(
-    smooth((Math.hypot(x - 12.5, z + 76) - 2.6) / 3.8),
-    smooth((Math.hypot(x + 14.5, z - 76) - 2.6) / 3.8),
-  );
+  const tunnelFade = smooth((Math.hypot(x - 12.5, z + 76) - 2.6) / 3.8); // the truck tunnel's mouth (TRUCK_TUNNELS)
   const endBank = endD * endD * 0.025 * creekFade * tunnelFade;
   let h = grade + wave * (1 - 0.75 * caveW) + rim + endBank + ridgeLift(x, z);
   h = Math.max(creekWaterY(z) + 0.22, h);
@@ -229,18 +228,19 @@ export const BUFADORA = ((z = 45.5) => {
   return { x, z, r: 2.2, rockR: 3.15 };
 })();
 
-// ---- the supply truck's drive through the canyon: in from the north tunnel, two stops, out the south tunnel
+// ---- the supply truck's run: out of the big north tunnel (a spawn tunnel too), a stop on the west bank, a stop at
+// the south fort, a turn in front of it and back the way it came
 export const TRUCK_TUNNELS = [
   { id: 'norte', x: 12.5, z: BOUNDS.z0, nz: -1, width: 4.4, height: 4.6, depth: 9 },
-  { id: 'sur', x: -14.5, z: BOUNDS.z1, nz: 1, width: 4.4, height: 4.6, depth: 9 },
 ];
-export const TRUCK_PATH = [[12.5, -82], [12.5, -62], [9.5, -36], [7.5, -18], [3, -4], [-1, 10], [-1, 22], [-4.5, 44], [-14.5, 62], [-14.5, 82]];
+export const TRUCK_PATH = [[12.5, -82], [12.5, -62], [9.5, -36], [7.5, -18], [-9, -8], [-8.5, 2], [-7, 14], [-3, 22], [-3, 33], [-6, 40],
+  [-9, 43], [-13, 43], [-14, 40], [-12, 37.5], [-5, 36.5], [-3, 22], [-7, 14], [-8.5, 2], [-9, -8], [7.5, -18], [9.5, -36], [12.5, -62], [12.5, -82]];
 
 // Cliff-wall spawn alcoves: each sits on the rock face itself (the nearest point of CANYON_POLY), facing out along
 // that face's normal, so the stone portal is set into the cliff rather than standing in front of it.
 export const SPAWN_ALCOVES = [
   [-24.5, -41], [26.2, -38], [26.2, 36], [-26.2, 42],
-  [-28.0, -56], [28.0, -56], [-27.5, 56], [27.5, 56],
+  [-28.0, -56], [-27.5, 56], [27.5, 56],
 ].map(([x, z]) => {
   const { w, cx, cz } = closestEdge(x, z);
   return { x: cx, z: cz, nx: w.nx, nz: w.nz };
@@ -415,6 +415,17 @@ function buildStatic() {
   circles.push({ x: 28.2, z: 12.2, r: 2.4, y0: -6, y1: 28, k: 'cave_rock', noStand: true });
   add({ x0: CAVE.roof.x0, x1: CAVE.roof.x1, z0: CAVE.roof.z0, z1: CAVE.roof.z1, y0: caveFloorY + CAVE.roof.clearH, y1: 28 }, 'cave_roof', 'cueva', true, { noStand: true });
 
+  // ---- El Paso Alto's face: flush with the top (you can stand on its lip), never lower than RIDGE_FACE.h off the floor
+  {
+    const F = RIDGE_FACE, top = (z) => Math.max(terrain(F.x0, z), terrain(-28.6, z)), foot = (z) => terrain(F.x1 + 0.3, z);
+    const cuts = [F.z0]; for (let z = F.z0 + 0.5; z < -10 - 1e-6; z += 0.5) cuts.push(z); cuts.push(-10, 10); for (let z = 10.5; z < F.z1 - 1e-6; z += 0.5) cuts.push(z); cuts.push(F.z1);
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const z0 = cuts[i], z1 = cuts[i + 1]; let y1 = -Infinity, y0 = Infinity;
+      for (let z = z0; z <= z1 + 1e-6; z += 0.25) { y1 = Math.max(y1, top(z), foot(z) + F.h); y0 = Math.min(y0, foot(z)); }
+      add({ x0: F.x0, x1: F.x1, z0, z1, y0: y0 - 0.6, y1 }, 'ridge_face', 'paso_alto');
+    }
+  }
+
   // ---- boulders (circle colliders): strictly clear of all buildings/towers/forts (5.8m+ edge gap), doors/stairs, cave & creek
   const ENTRY_SPOTS = [
     ...openings.filter((o) => o.door).map((o) => o.out),
@@ -430,6 +441,7 @@ function buildStatic() {
     const r = 0.8 + R() * 0.85;
     if (!inCanyon(x, z, r + 3.4)) continue;
     if (x > 24 && z > -21 && z < 24) continue; // keep East Cave loop open
+    if (x > RIDGE_FACE.x0 - 2.6 - r && x < RIDGE_FACE.x1 + 1.5 + r && Math.abs(z) < RIDGE_FACE.z1 + 2) continue; // keep El Paso Alto's face and ramps clear
     if (Math.abs(x - creekX(z)) < 4.2 + r) continue;
     if (nearPad(x, z, 5.8 + r)) continue;
     if (ENTRY_SPOTS.some((e) => Math.hypot(e.x - x, e.z - z) < 6.5)) continue;
@@ -456,6 +468,7 @@ function buildStatic() {
     const x = BOUNDS.x0 + 2 + P() * (BOUNDS.x1 - BOUNDS.x0 - 4), z = BOUNDS.z0 + 4 + P() * (BOUNDS.z1 - BOUNDS.z0 - 8);
     if (!inCanyon(x, z, 2.2)) continue;
     if (x > 24.5 && z > -20 && z < 23) continue;
+    if (x > RIDGE_FACE.x0 - 1.2 && x < RIDGE_FACE.x1 + 1.2 && Math.abs(z) < RIDGE_FACE.z1 + 1.2) continue;
     if (Math.abs(x - creekX(z)) < 3.6 || nearPad(x, z, 4.8) || !free(x, z, 0.9)) continue;
     if (ENTRY_SPOTS.some((e) => Math.hypot(e.x - x, e.z - z) < 4.8)) continue;
     const y = terrain(x, z), k = P(); i++; taken.push({ x, z, r: 0.9 });
@@ -521,9 +534,13 @@ export function onBuildingRoof(x, z, y) {
 // floor (the roof is solid now, and nothing put indoors should end up on it)
 export const floorAt = (x, z) => groundAt(x, z, buildingAt(x, z) ? terrain(x, z) + 1 : 50);
 export const fortAt = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && (y === undefined || y < f.y + 2.4)) || null;
+const FACE_BOXES = MAP.boxes.filter((b) => b.k === 'ridge_face');
+// up on El Paso Alto, high enough to step onto the face's lip (and so off it)
+export const overRidgeFace = (x, z, y) => x < RIDGE_FACE.x1 && FACE_BOXES.some((b) => z >= b.z0 && z <= b.z1 && y + STEP >= b.y1);
 export const OBSTACLES = [
   ...BUILDINGS.map((b) => ({ id: b.id, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
   { id: 'mision_tower', x0: -16.5, x1: -7.3, z0: -37.8, z1: -29.8 },
+  { id: 'paso_alto', x0: RIDGE_FACE.x0, x1: RIDGE_FACE.x1, z0: RIDGE_FACE.z0, z1: RIDGE_FACE.z1 },
   { id: 'cueva_pillar', x0: CAVE.pillar.x0, x1: CAVE.pillar.x1, z0: CAVE.pillar.z0, z1: CAVE.pillar.z1 },
   ...fortRects.map((f) => (f.id === 'norte' ? { id: f.id, x0: f.x0, x1: f.x1 + 2.4, z0: f.z0 - 0.4, z1: f.z1 } : { id: f.id, x0: f.x0 - 2.4, x1: f.x1, z0: f.z0, z1: f.z1 + 0.4 })),
 ];
@@ -564,8 +581,8 @@ export const CHOKE_SPOTS = [
   }),
 ];
 
-export const TRUCK_STOPS = [{ at: 4, secs: 7 }, { at: 7, secs: 7 }];
-export const TRUCK_SPEED = 13.8;
+export const TRUCK_STOPS = [{ at: 5, secs: 7 }, { at: 9, secs: 7 }];
+export const TRUCK_SPEED = 16;
 function truckPlan() {
   const legs = []; let t = 0;
   for (let i = 0; i < TRUCK_PATH.length - 1; i++) {
@@ -577,13 +594,71 @@ function truckPlan() {
   return { legs, secs: t };
 }
 export const TRUCK = truckPlan();
+const legYaw = (l) => (l.stop ? l.yaw : Math.atan2(-(l.b[0] - l.a[0]), -(l.b[1] - l.a[1])));
+const angLerp = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
+const TURN = 0.25; // it swings round a corner over this long (less on a short leg) instead of snapping
 export function truckAt(t) {
   const L = TRUCK.legs;
-  if (t >= TRUCK.secs) { const l = L[L.length - 1]; return { x: l.b[0], z: l.b[1], yaw: Math.atan2(-(l.b[0] - l.a[0]), -(l.b[1] - l.a[1])), stopped: false, done: true }; }
-  const l = L.find((q) => t <= q.t1) || L[0];
-  if (l.stop) return { x: l.a[0], z: l.a[1], yaw: l.yaw, stopped: true, done: false };
+  if (t >= TRUCK.secs) { const l = L[L.length - 1]; return { x: l.b[0], z: l.b[1], yaw: legYaw(l), stopped: false, done: true }; }
+  const i = Math.max(0, L.findIndex((q) => t <= q.t1)), l = L[i], pv = L[i - 1], nx = L[i + 1];
+  const turn = (q) => Math.min(TURN, (l.t1 - l.t0) / 2, (q.t1 - q.t0) / 2);
+  let yaw = legYaw(l);
+  if (pv && t - l.t0 < turn(pv)) yaw = angLerp(legYaw(pv), yaw, 0.5 + (t - l.t0) / (2 * turn(pv)));
+  else if (nx && l.t1 - t < turn(nx)) yaw = angLerp(yaw, legYaw(nx), 0.5 - (l.t1 - t) / (2 * turn(nx)));
+  if (l.stop) return { x: l.a[0], z: l.a[1], yaw, stopped: true, done: false };
   const k = Math.max(0, Math.min(1, (t - l.t0) / (l.t1 - l.t0)));
-  return { x: l.a[0] + (l.b[0] - l.a[0]) * k, z: l.a[1] + (l.b[1] - l.a[1]) * k, yaw: Math.atan2(-(l.b[0] - l.a[0]), -(l.b[1] - l.a[1])), stopped: false, done: false };
+  return { x: l.a[0] + (l.b[0] - l.a[0]) * k, z: l.a[1] + (l.b[1] - l.a[1]) * k, yaw, stopped: false, done: false };
+}
+
+// ---- the truck is solid. Its frame: u across, v along (the nose is at -v, as in makeTruck); tops over its ground.
+export const TRUCK_HALF = 1.1;
+export const TRUCK_PARTS = [
+  { v0: -2.85, v1: -1.35, top: 1.25 }, // hood
+  { v0: -1.35, v1: -0.4, top: 2.05 }, // cab roof
+  { v0: -0.4, v1: 1.8, top: 2.85 }, // the mattress on the rack
+  { v0: 1.8, v1: 2.65, top: 2.58 }, // leaning mattress and rack
+  { v0: 2.65, v1: 3.55, top: 1.77 }, // tailgate and washer
+];
+export function truckBody(tk) {
+  if (!tk || tk.done) return null;
+  const { x, z, yaw, stopped } = tk;
+  const b = { x, z, yaw, stopped, y: truckGround(x, z), c: Math.cos(yaw), s: Math.sin(yaw) };
+  // Support the wheels and bumpers even when the centre is still in the creek.
+  for (const u of [-TRUCK_HALF, TRUCK_HALF]) {
+    for (const v of [-2.85, -1.85, 1.6, 3.55]) {
+      const p = fromTruck(b, u, v);
+      b.y = Math.max(b.y, truckGround(p.x, p.z) - (Math.abs(v) > 2 ? 0.4 : 0.08));
+    }
+  }
+  return b;
+}
+const toTruck = (b, x, z) => { const dx = x - b.x, dz = z - b.z; return { u: dx * b.c - dz * b.s, v: dx * b.s + dz * b.c }; };
+const fromTruck = (b, u, v) => ({ x: b.x + u * b.c + v * b.s, z: b.z - u * b.s + v * b.c });
+// the highest part under (x, z) you could stand on from these feet, or -Infinity
+export function truckTop(b, x, z, feet, pad = 0) {
+  let h = -Infinity; if (!b) return h;
+  const { u, v } = toTruck(b, x, z); if (Math.abs(u) > TRUCK_HALF + pad) return h;
+  for (const q of TRUCK_PARTS) { const y = b.y + q.top; if (v >= q.v0 - pad && v <= q.v1 + pad && y <= feet + STEP && y > h) h = y; }
+  return h;
+}
+// shove a body out of the sides and ends of the parts too tall to step onto; true if it moved
+export function truckPush(b, o, r, feet, height) {
+  if (!b || feet + height <= b.y) return false;
+  const { u, v } = toTruck(b, o.x, o.z); let moved = false, q = { u, v };
+  for (let i = 0; i < TRUCK_PARTS.length;) {
+    if (b.y + TRUCK_PARTS[i].top <= feet + STEP) { i++; continue; }
+    const v0 = TRUCK_PARTS[i].v0; while (i < TRUCK_PARTS.length && b.y + TRUCK_PARTS[i].top > feet + STEP) i++; // a run of tall parts
+    const p = pushOut(q.u, q.v, r, { x0: -TRUCK_HALF, x1: TRUCK_HALF, z0: v0, z1: TRUCK_PARTS[i - 1].v1 });
+    if (p) { q = { u: p.x, v: p.z }; moved = true; }
+  }
+  if (moved) { const w = fromTruck(b, q.u, q.v); o.x = w.x; o.z = w.z; }
+  return moved;
+}
+// a rider keeps their spot on the truck as it moves and turns
+export function truckCarry(from, to, o) {
+  const { u, v } = toTruck(from, o.x, o.z), w = fromTruck(to, u, v);
+  o.x = w.x; o.z = w.z; if (o.y !== undefined) o.y += to.y - from.y;
+  return o;
 }
 
 // ---- queries

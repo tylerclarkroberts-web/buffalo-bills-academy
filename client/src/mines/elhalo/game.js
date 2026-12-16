@@ -10,7 +10,7 @@ import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -375,7 +375,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const dying = [];
   const sender = inputSender();
   const truck = makeTruck(); truck.root.visible = false; scene.add(truck.root);
-  let truckObj = null, truckGun = null, truckGunIdx = -1;
+  let truckObj = null, truckGun = null, truckGunIdx = -1, truckStart = null, truckWas = null, onTruck = false; // truckStart: the match time its clock read 0
   const pots = pottery(scene,world.lighting,(x,y,z)=>{
     sfxAt('potBreak', x, z, 36);
     if (!reduceMotion) emit(x,y,z,9,[[.7,.18,.04],[.06,.55,.48],[.98,.53,.14]],{speed:2,up:2.6,life:.52,g:8});
@@ -428,6 +428,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const cur = (o, now, lag = LAG) => sampleAt(o.buf, now / 1000 - drawOff - lag, COAST);
   const seatAt = (j, seat) => { const fx = -Math.sin(j.yaw), fz = -Math.cos(j.yaw), rx = Math.cos(j.yaw), rz = -Math.sin(j.yaw); return seat === 'd' ? { x: j.x + fx * 0.25 - rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 - rz * 0.45 } : (seat === 'p' || seat === 3) ? { x: j.x + fx * 0.25 + rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 + rz * 0.45 } : { x: j.x - fx * 1.15, y: j.y + 0.85, z: j.z - fz * 1.15 }; };
   const jeepNow = (now) => (veh ? veh : jeepObj ? cur(jeepObj, now) : null);
+  // the truck right now (not a tick and a half ago like the rest): solid, so you bump into what you see
+  const truckNow = (now) => (truckObj && truckStart !== null && Number.isFinite(drawOff) ? truckBody(truckAt(now / 1000 - drawOff - truckStart)) : null);
 
   function onSnap(msg) {
     const s = msg.s, now = performance.now();
@@ -531,9 +533,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const [x, z, yw, wi] = s.tk;
       if (!truckObj) { truckObj = {}; truck.root.visible = true; }
       lerpTo(truckObj, x, truckGround(x, z), z, yw, s.t);
+      const st = s.t - s.tk[5]; if (truckStart === null || Math.abs(st - truckStart) > 0.05) truckStart = Number.isFinite(st) ? st : null;
       if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi]); truck.show.add(truckGun); truckGunIdx = wi; }
       truckObj.stopped = !!s.tk[4];
-    } else if (truckObj) { truckObj = null; truck.root.visible = false; }
+    } else if (truckObj) { truckObj = null; truckStart = null; onTruck = false; truckWas = null; truck.root.visible = false; }
     // the jeep
     if (s.jp) {
       const [x, y, z, yw, driver, gunner, ty, tp, passenger = null] = s.jp;
@@ -571,7 +574,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         lastAg = me.ag;
         if (gained > 0) ammoToast = { n: gained, until: t + 1.8 };
       }
-      if (me.corr) { pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
+      if (me.corr) { onTruck = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
       // the jeep: get in, drive, get out
       if (me.seat === 'd' && !veh && jeepObj) { const j = cur(jeepObj, now); veh = { x: j.x, y: j.y, z: j.z, yaw: j.yaw, spd: 0 }; yaw = j.yaw; pitch = -0.12; }
       if (me.seat !== 'd') veh = null;
@@ -1862,7 +1865,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     if (seat === 'd' && veh) drive(dt, mz, mx);
     else if (seat) { const j = jeepNow(performance.now()); if (j) { const s = seatAt(j, seat); pos.x = s.x; pos.y = s.y; pos.z = s.z; } vy = 0; onGround = true; }
-    else {
+    const tb = seat ? null : truckNow(performance.now());
+    if (!seat) {
+      if (onTruck && truckWas && tb) { // riding: keep your spot on it as it drives and turns
+        const q = truckCarry(truckWas, tb, { x: pos.x, z: pos.z, y: pos.y }), turn = Math.atan2(Math.sin(tb.yaw - truckWas.yaw), Math.cos(tb.yaw - truckWas.yaw));
+        pos.y = q.y; stepBody(pos, q.x - pos.x, q.z - pos.z, RADIUS, pos.y, 1.8); yaw += turn; gf.lastY += turn;
+      }
       const x0 = pos.x, z0 = pos.z, y0 = pos.y;
       const bulky = myPower() === 'gigante';
       const rad = bulky ? RADIUS * L.CHILE.giganteRadius : RADIUS;
@@ -1883,6 +1891,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const now = performance.now();
         for (const e of ents.en.values()) { const c = cur(e, now), dx = (pos.x + px) - c.x, dz = (pos.z + pz) - c.z, d = Math.hypot(dx, dz), m = RADIUS + L.ENEMIES[e.type].radius * 0.9; if (d < m && d > 1e-4 && Math.abs(c.y - pos.y) < 1.5) { px += dx / d * (m - d); pz += dz / d * (m - d); } }
         if (jeepObj && !veh) { const j = cur(jeepObj, now), dx = (pos.x + px) - j.x, dz = (pos.z + pz) - j.z, d = Math.hypot(dx, dz); if (d < 2 && d > 1e-4 && Math.abs(j.y - pos.y) < 1.6) { px += dx / d * (2 - d); pz += dz / d * (2 - d); } }
+        if (tb) { const q = { x: pos.x + px, z: pos.z + pz }; if (truckPush(tb, q, rad, pos.y, tall)) { px = q.x - pos.x; pz = q.z - pos.z; } }
         if (px || pz) stepBody(pos, px, pz, rad, pos.y, tall);
         if (bulky) sealIndoors(pos, rad, pos.y, tall);
         if (input.edges.has('KeyC') || input.edges.has('crouch')) crouched = !crouched;
@@ -1895,8 +1904,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (pos.y > ceil) { pos.y = Math.max(y0, ceil); vy = 0; }
       }
       if (alive) fortStairOnly(pos, x0, z0, y0, rad, pos.y);
-      const gy = groundAt(pos.x, pos.z, pos.y), wasAir = !onGround, impactSpeed = -vy;
+      const gTruck = truckTop(tb, pos.x, pos.z, pos.y), gy = Math.max(groundAt(pos.x, pos.z, pos.y), gTruck), wasAir = !onGround, impactSpeed = -vy;
       if (pos.y <= gy) { pos.y = gy; vy = 0; onGround = true; } else if (pos.y - gy > 0.05) onGround = false;
+      onTruck = onGround ? gTruck >= gy : onTruck && Number.isFinite(gTruck); // carry a jump only while still over the truck
       const inCreek = Math.abs(pos.x - creekX(pos.z)) < 2.8 && pos.y <= creekWaterY(pos.z) + 0.22;
       if (alive && wasAir && onGround && impactSpeed > 2.2) sfx('land', Math.min(1, (impactSpeed - 2) / 9), inCreek);
       if (alive && onGround && !wasAir && ml > 0.12) {
@@ -1904,7 +1914,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         stepDist += Math.hypot(pos.x - x0, pos.z - z0) / (crouched ? 1.9 : 2.1);
         if (stepDist >= 1) { stepDist %= 1; sfx('footstep', inCreek, crouched ? 0.45 : Math.min(1, ml)); }
       } else stepDist = 0.65;
-    }
+    } else onTruck = false;
+    truckWas = tb;
     if (alive && onGround && ml > 0.1 && !seat && !reduceMotion) bob += dt * 9; else bob *= 0.9;
     // weapons
     L.tickReload(P, t);
@@ -1987,6 +1998,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const q = { x: Math.max(BOUNDS.x0 + 1, Math.min(BOUNDS.x1 - 1, nx)), z: Math.max(BOUNDS.z0 + 1, Math.min(BOUNDS.z1 - 1, nz)) };
     const gy = groundAt(q.x, q.z, v.y + 0.6);
     collide(q, 1.0, gy, 1.6);
+    if (truckPush(truckNow(performance.now()), q, 1.0, gy, 1.6)) collide(q, 1.0, gy, 1.6); // the truck is solid too
     if (Math.hypot(q.x - nx, q.z - nz) > 0.05) v.spd *= 0.5; // scraped a wall
     if (Math.abs(gy - v.y) > 1.1) { v.spd = 0; } else { v.x = q.x; v.z = q.z; v.y = gy; }
     const s = seatAt(v, 'd'); pos.x = s.x; pos.y = s.y; pos.z = s.z;
@@ -2228,7 +2240,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     // the truck rolls through, the gun on offer spins over the bed
     if (truckObj) {
-      const c = cur(truckObj, now); truck.root.position.set(c.x, c.y + (truckObj.stopped ? 0 : Math.abs(Math.sin(tt * 9)) * 0.04), c.z); truck.root.rotation.y = c.yaw;
+      const c = truckNow(now) || cur(truckObj, now); truck.root.position.set(c.x, c.y + (truckObj.stopped ? 0 : Math.abs(Math.sin(tt * 9)) * 0.04), c.z); truck.root.rotation.y = c.yaw;
       truck.show.rotation.y += dt * 1.8; truck.show.position.y = 3.6 + Math.sin(tt * 2) * 0.12;
       if (!truckObj.stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
     }
@@ -2503,7 +2515,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // measured in real time: the scale governor has to be able to see a slow machine (a clamped step can never read under 20)
     fpsT += raw; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
     pollPad(dt);
-    if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = groundAt(pos.x, pos.z, pos.y); if (pos.y <= gy) { pos.y = gy; vy = 0; } } sendInput(now); }
+    if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = Math.max(groundAt(pos.x, pos.z, pos.y), truckTop(truckNow(now), pos.x, pos.z, pos.y)); if (pos.y <= gy) { pos.y = gy; vy = 0; } onTruck = false; } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);
     animate(dt, now);
     effects(dt);
@@ -2637,7 +2649,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       castReady: !!cast.luchador, detailedEnemies: [...ents.en.values()].filter(e => e.m.mesh).length,
       enemies: ents.en.size, enemyTypes: [...ents.en.values()].map((e) => e.type), others: [...ents.pl.values()].map((p) => p.name), othersAt: [...ents.pl.values()].map((p) => ({ name: p.name, ...cur(p, performance.now()), flags: p.flags, look: p.look })),
       prompt: me?.pr || null, fps: Math.round(fps), frames, status, audio: audio ? audio.ctx.state : 'none', music: !!audio?.musicPlaying,
-      truck: truckObj ? { ...cur(truckObj, performance.now()), weapon: WIDS[truckGunIdx] } : null, jeep: jeepObj ? { ...jeepNow(performance.now()), driver: jeepObj.driver, gunner: jeepObj.gunner, passenger: jeepObj.passenger } : null, seat: me?.seat || null, equip: me?.eq || null,
+      truck: truckObj ? (({ x, y, z, yaw }) => ({ x, y, z, yaw, weapon: WIDS[truckGunIdx], riding: onTruck }))(truckNow(performance.now()) || cur(truckObj, performance.now())) : null, jeep: jeepObj ? { ...jeepNow(performance.now()), driver: jeepObj.driver, gunner: jeepObj.gunner, passenger: jeepObj.passenger } : null, seat: me?.seat || null, equip: me?.eq || null,
       night: nightK, nightOn: !!snap?.nt, ready: !!me?.ready, host: !!me?.host, look: me?.look || null, roster: roster(), zoom, headMark: headMark > 0, hitMark: hitMark > 0, lunging: !!lunge,
       pickups: [...ents.pk.values()].length, projectiles: ents.pr.size, nadesLive: ents.gr.size, salsa: me?.sl || 0, salsas: ents.sa.size, equips: ents.eq.size, barrelsReady: snap?.br?.[0] ?? 3, barrelsRolling: ents.br.size, bestWave: me?.bw || 0, streak: me?.sk || 0,
       foes: [...ents.en.values()].map((e) => { const c = cur(e, performance.now()); return { id: e.id, type: e.type, st: e.st, hp: e.hp, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; }), rings: rings.length,

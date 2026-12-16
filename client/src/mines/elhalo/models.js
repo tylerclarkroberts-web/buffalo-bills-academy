@@ -516,9 +516,9 @@ export function makeViewModels({ display = false } = {}) {
     rafaga: [ // RIFLE DE RÁFAGA: bone-white tactical bullpup with prominent 2x optic on raised rail
       gunModel('rafaga', muzzle.rafaga, 1.16, 1.5, { Main: [0.9, 0.88, 0.8], MainLight: red, MainDark: iron }),
       B(0.038, 0.026, 0.28, 0, 0.092, -0.18, dark),
-      gunModel('scope', [0, 0.122, -0.18], 0.48, 1.48, { Black: iron, DarkMetal: iron, Glass: teal }),
-      ring(0.036, 0.007, 0, 0.126, -0.41, teal),
-      ring(0.031, 0.006, 0, 0.126, 0.05, steel),
+      gunModel('scope', [0, 0.122, -0.42], 0.48, 1.15, { Black: iron, DarkMetal: iron, Glass: teal }), // the mesh runs back from its front end: seated on the rail
+      painted(new THREE.TorusGeometry(0.031, 0.005, 5, 16).scale(1.15, 1, 1).translate(0, 0.122, -0.418), teal), // objective bezel
+      painted(new THREE.TorusGeometry(0.031, 0.005, 5, 16).scale(1.15, 1, 1).translate(0, 0.122, 0.055), steel), // eyepiece trim
     ],
     escopeta: [ // ESCOPETA: clean tactical pump gun with under-barrel tube & front bead
       gunModel('escopeta', muzzle.escopeta, 1.22, 1.85, { LightMetal: steel, Metal: dark, DarkMetal: iron }),

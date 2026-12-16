@@ -21,7 +21,7 @@ export function bakeProbes() {
   // Include thin lintels and floor slabs even when between sample centres.
   for (const b of MAP.boxes) {
     if (!b.solid) continue;
-    const c = b.k?.startsWith('cave') ? stone : b.x0>=9 && b.z0>=-2 && b.z1<=8 ? pink : adobe;
+    const c = b.k?.startsWith('cave') || b.k === 'ridge_face' ? stone : b.x0>=9 && b.z0>=-2 && b.z1<=8 ? pink : adobe;
     for (let z=clamp(Math.floor(b.z0+80),D); z<Math.min(D,b.z1+80); z++)
       for (let x=clamp(Math.floor(b.x0+40),W); x<Math.min(W,b.x1+40); x++)
         for (let y=clamp(Math.floor(b.y0+4),H); y<Math.min(H,b.y1+4); y++) cells[index(x,y,z)]=c;

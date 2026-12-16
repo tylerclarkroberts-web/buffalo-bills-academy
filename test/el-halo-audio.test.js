@@ -281,7 +281,7 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
   }
 });
 
-test('El Halo uses only the recorded shot when available and falls back per missing clip', async (t) => {
+test('El Halo plays the recorded shot with weight under it and falls back per missing clip', async (t) => {
   const mock = mockWebAudio();
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(globalThis, 'fetch', async (url) =>
@@ -292,9 +292,10 @@ test('El Halo uses only the recorded shot when available and falls back per miss
     t.mock.timers.tick(1500);
     await new Promise(setImmediate);
     audio.gun('rifle', 0.6, 0.4, 0, -0.65);
-    assert.equal(mock.started.length, 1, 'no noise layer over the recording');
-    assert.equal(Buffer.from(mock.started[0].buf.bytes).toString(), '/elhalo/sfx/rifle.mp3');
-    assert.equal(mock.oscStarted.length, 0);
+    assert.equal(Buffer.from(mock.started[0].buf.bytes).toString(), '/elhalo/sfx/rifle.mp3', 'the recording leads');
+    assert.deepEqual(mock.oscStarted.map((o) => o.type), ['sine', 'triangle'], 'sub sweep and punch under it');
+    const body = mock.started.slice(1);
+    assert.ok(body.length === 2 && body.every((s) => !s.buf.bytes && s.loop), 'body and boom tail are looped noise');
     assert.equal(mock.panners[0].pan.value, -0.65);
     audio.gun('pistol', 0.6, 0, 0, 0.5);
     assert.ok(mock.oscStarted.length > 0, 'missing clip still has a synthesized cue');
