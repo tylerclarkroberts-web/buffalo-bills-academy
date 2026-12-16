@@ -151,13 +151,16 @@ const WPOS_V = ['#include <common>', '#include <common>\nvarying vec3 vWPos;'], 
 
 // The ground: baked earth by default; `splat` on each vertex says how much scrub, sand and bare rock shows there.
 // Each surface's own grain decides who wins along an edge, so a patch of scrub ends raggedly, not in a blur.
-export function groundMaterial(tex) {
+// road: segments [ax, az, bx, bz] of a dirt road worn paler than the ground round it, with two wheel ruts
+export function groundMaterial(tex, road = []) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const segs = (road.length ? road : [[1e4, 1e4, 1e4, 1e4]]).map(([a, b, c, d]) => new THREE.Vector4(a, b, c, d));
+  m.customProgramCacheKey = () => `ground-road-${segs.length}`; // its own program: the road's length is compiled in
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { tGrass: { value: tex.scrub }, tDirt: { value: tex.earth }, tSand: { value: tex.sand }, tRock: { value: tex.rock } });
+    Object.assign(sh.uniforms, { tGrass: { value: tex.scrub }, tDirt: { value: tex.earth }, tSand: { value: tex.sand }, tRock: { value: tex.rock }, uRoad: { value: segs } });
     sh.vertexShader = sh.vertexShader.replace(WPOS_V[0], `${WPOS_V[1]}\nattribute vec3 splat;\nvarying vec3 vSplat;`).replace(WPOS_V2[0], `${WPOS_V2[1]}\nvSplat = splat;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass;\nuniform sampler2D tDirt;\nuniform sampler2D tSand;\nuniform sampler2D tRock;\nvarying vec3 vWPos;\nvarying vec3 vSplat;')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D tGrass;\nuniform sampler2D tDirt;\nuniform sampler2D tSand;\nuniform sampler2D tRock;\nuniform vec4 uRoad[${segs.length}];\nvarying vec3 vWPos;\nvarying vec3 vSplat;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 gu = vWPos.xz;
         vec3 cg = texture2D(tGrass, gu * 0.29).rgb, cd = texture2D(tDirt, gu * 0.21).rgb;
@@ -165,7 +168,15 @@ export function groundMaterial(tex) {
         float wg = vSplat.x, ws = vSplat.y, wr = vSplat.z, wd = max(0.0, 1.0 - wg - ws - wr);
         vec4 w = vec4(wg * (0.3 + cg.g * 3.4), wd * (0.4 + cd.r * 1.5), ws * (0.5 + cs.g * 1.2), wr * (0.6 + cr.r * 2.0));
         w = w * w * w; w /= max(1e-4, w.x + w.y + w.z + w.w);
-        diffuseColor.rgb *= cg * w.x + cd * w.y + cs * w.z + cr * w.w;`);
+        float rd = 1e3;
+        for (int i = 0; i < ${segs.length}; i++) {
+          vec2 a = uRoad[i].xy, ab = uRoad[i].zw - a, pa = gu - a;
+          rd = min(rd, length(pa - ab * clamp(dot(pa, ab) / max(dot(ab, ab), 1e-4), 0., 1.)));
+        }
+        float onRoad = 1. - smoothstep(1.3, 1.85, rd + (cd.g - .5) * .5); // a ragged edge where the scrub starts
+        float rut = 1. - .14 * (1. - smoothstep(.1, .28, abs(rd - .74)));
+        vec3 dirt = vec3(.78, .58, .4) * (.8 + .4 * cd.r) * (.94 + .12 * cs.g) * rut; // pale packed dirt, a shade lighter than the earth round it
+        diffuseColor.rgb *= mix(cg * w.x + cd * w.y + cs * w.z + cr * w.w, dirt, onRoad);`);
   };
   return m;
 }

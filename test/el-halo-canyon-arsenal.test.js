@@ -77,7 +77,7 @@ test('papel picado spans anchor cleanly to canyon buildings, bell finial, and fo
 });
 
 test('enemies always spawn from cliff or road tunnels, never in open mid-canyon', () => {
-  assert.ok(ENEMY_TUNNELS.length === 8 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);
+  assert.ok(ENEMY_TUNNELS.length === 4 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);
   const m = setup(['a', 'b']);
   put(m, 'a', 0, 0);
   put(m, 'b', 18, -34);

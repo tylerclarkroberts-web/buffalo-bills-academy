@@ -249,9 +249,9 @@ export class Match {
     const boost = p.power?.id === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1;
     const top = (nowMs < p.lungeMs ? LUNGE_SPEED : MAX_SPEED) * boost; // a sword or hammer lunge covers ground fast
     const tb = this.phase === 'truck' ? this.truckBody : null; // the truck carries its riders and shoves whoever it meets
-    const ride = tb && !tb.stopped && Math.hypot(p.x - tb.x, p.z - tb.z) < 7 ? TRUCK_SPEED * Math.max(0.1, dt) + 1 : 0;
+    const poses = this.nearbyTruck(x, z); // judged by the truck the client saw (it lags ours, and swings its tail on a turn)
+    const ride = poses.some((b) => b && !b.stopped && Math.hypot(p.x - b.x, p.z - b.z) < 7) ? TRUCK_SPEED * Math.max(0.1, dt) + 1 : 0;
     if (dist > top * Math.max(0.1, dt) + MOVE_SLACK + ride) return reject();
-    const poses = this.nearbyTruck(x, z);
     const topAt = (x, z) => poses.reduce((h, b) => Math.max(h, truckTop(b, x, z, y, 0.6)), -Infinity);
     const g = Math.max(groundAt(x, z, y), topAt(x, z));
     if (y < terrain(x, z) - 0.6) return reject();

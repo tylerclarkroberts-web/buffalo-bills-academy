@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, SPAWN_ALCOVES, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, DAM_WALLS, damBack, damPoint, wallAt, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { portal, sandstone } from './scenery.js';
@@ -391,30 +391,31 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(-1.62, -1.26, f.y - 0.7, curbTop, f.z0 + 0.5, f.z1 - 0.5, archTrim);
     box(1.26, 1.62, f.y - 0.7, curbTop, f.z0 + 0.5, f.z1 - 0.5, archTrim);
   }
-  // spawn tunnels set into the cliff face: deep stone-framed mouth opening into dark rock bore
-  for (const a of SPAWN_ALCOVES) {
-    const y = terrain(a.x, a.z), yaw = Math.atan2(a.nx, a.nz);
-    const local = (u0, u1, y0, y1, d0, d1, col) => { const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, d1 - d0); g.translate((u0 + u1) / 2, (y0 + y1) / 2, (d0 + d1) / 2); g.rotateY(yaw); g.translate(a.x, 0, a.z); parts.push(paint(g, col)); };
-    portal(masonry, a.x - 0.4 * a.nx, y, a.z - 0.4 * a.nz, yaw + Math.PI, 1.6, 3.2);
-    local(-1.55, 1.55, y - 0.5, y + 3.15, -0.05, 3.6, [0.05, 0.025, 0.03]);
-    local(-2.25, 2.25, y + 3.18, y + 3.75, -0.35, 1.2, C.rock3);
-    for (const s of [-1, 1]) local(s < 0 ? -2.25 : 1.55, s < 0 ? -1.55 : 2.25, y - 0.5, y + 3.18, -0.35, 1.2, C.rock3);
-  }
-  // the supply truck's tunnel in the north canyon wall: separated portal arch + rear bore liner (no coplanar overlap, zero flicker)
-  for (const tn of TRUCK_TUNNELS) {
-    const y = terrain(tn.x, tn.z), hw = tn.width / 2, H = tn.height, s = tn.nz;
-    portal(masonry, tn.x, y, tn.z-s*.73, s<0 ? 0 : Math.PI, hw, H, tn.depth);
-    const zf0 = s < 0 ? tn.z - 0.36 : tn.z - 0.65, zf1 = s < 0 ? tn.z + 0.65 : tn.z + 0.36;
-    const zb0 = s < 0 ? tn.z - tn.depth : tn.z + 0.40, zb1 = s < 0 ? tn.z - 0.40 : tn.z + tn.depth;
-    box(tn.x - hw - 0.75, tn.x - hw, y - 0.5, y + H + 0.6, zf0, zf1, C.rock3);
-    box(tn.x + hw, tn.x + hw + 0.75, y - 0.5, y + H + 0.6, zf0, zf1, C.rock3);
-    box(tn.x - hw - 0.85, tn.x + hw + 0.85, y + H, y + H + 0.52, Math.min(zf0, zf1) - 0.06, Math.max(zf0, zf1) + 0.06, C.wood);
-    box(tn.x - hw - 0.85, tn.x + hw + 0.85, y + H + 0.52, y + H + 0.88, Math.min(zf0, zf1) - 0.04, Math.max(zf0, zf1) + 0.04, C.rock2);
-    box(tn.x - hw - 0.45, tn.x - hw - 0.05, y - 0.4, y + H + 0.16, zb0, zb1, [0.05, 0.03, 0.035]);
-    box(tn.x + hw + 0.05, tn.x + hw + 0.45, y - 0.4, y + H + 0.16, zb0, zb1, [0.05, 0.03, 0.035]);
-    box(tn.x - hw - 0.45, tn.x + hw + 0.45, y + H + 0.16, y + H + 0.58, zb0, zb1, [0.04, 0.025, 0.03]);
-    box(tn.x - hw - 0.15, tn.x + hw + 0.15, y - 0.35, y - 0.02, Math.min(zf0, zb0), Math.max(zf1, zb1), [0.14, 0.09, 0.07]);
-    box(tn.x - hw - 0.45, tn.x + hw + 0.45, y - 0.4, y + H + 0.58, s < 0 ? zb0 - 0.5 : zb1, s < 0 ? zb0 : zb1 + 0.5, [0.02, 0.01, 0.015]);
+  // the four corner tunnels, square to their rock face: a stone portal arch, jambs and a lintel, and a dark lined bore
+  // behind (separated from the portal, nothing coplanar, so nothing flickers). u runs across the mouth, d back into the rock.
+  for (const tn of TUNNELS) {
+    const y = terrain(tn.x, tn.z), hw = tn.width / 2, H = tn.height, D = tn.depth, yaw = Math.atan2(tn.nx, tn.nz);
+    const L = (u0, u1, y0, y1, d0, d1, col) => { const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, d1 - d0); g.translate((u0 + u1) / 2, (y0 + y1) / 2, (d0 + d1) / 2); g.rotateY(yaw); g.translate(tn.x, 0, tn.z); parts.push(paint(g, col)); };
+    portal(masonry, tn.x - tn.nx * 0.73, y, tn.z - tn.nz * 0.73, Math.atan2(-tn.nx, -tn.nz), hw, H, D);
+    for (const s of [-1, 1]) {
+      L(s < 0 ? -hw - 0.75 : hw, s < 0 ? -hw : hw + 0.75, y - 0.5, y + H + 0.6, -0.65, 0.36, C.rock3); // jambs
+      L(s < 0 ? -hw - 0.45 : hw + 0.05, s < 0 ? -hw - 0.05 : hw + 0.45, y - 0.4, y + H + 0.16, 0.4, D, [0.05, 0.03, 0.035]); // the bore's walls
+    }
+    // Riveted steel sets recede into the bore. Keep the truck's full clearance.
+    for (let d = 1; d < D; d += 2.65) {
+      for (const side of [-1, 1]) {
+        const u = side * hw;
+        L(u - .085, u + .085, y, y + H, d, d + .18, C.dark);
+        L(u - .115, u + .115, y, y + .72, d - .04, d + .22, C.rock3);
+        for (const h of [.17, .44]) L(u - .12, u + .12, y + h, y + h + .12, d - .05, d + .23, [.85,.49,.08]);
+      }
+      L(-hw, hw, y + H - .12, y + H + .18, d, d + .18, C.dark);
+    }
+    L(-hw - 0.85, hw + 0.85, y + H, y + H + 0.52, -0.71, 0.42, C.wood);
+    L(-hw - 0.85, hw + 0.85, y + H + 0.52, y + H + 0.88, -0.69, 0.4, C.rock2);
+    L(-hw - 0.45, hw + 0.45, y + H + 0.16, y + H + 0.58, 0.4, D, [0.04, 0.025, 0.03]);
+    L(-hw - 0.15, hw + 0.15, y - 0.35, y - 0.02, -0.65, D, [0.14, 0.09, 0.07]);
+    L(-hw - 0.45, hw + 0.45, y - 0.4, y + H + 0.58, D, D + 0.5, [0.02, 0.01, 0.015]);
   }
   // La Boca del Río: South River Cavern outlet arch + recessed drainage bore & iron grate bars at (0, BOUNDS.z1)
   {
@@ -487,16 +488,59 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
   }
 
-  // A cut-stone spillway in the cliff above the spring.
+  // La Presa El Tapón, the blocks on it (the curved face itself is drawn further down, with its own material): along
+  // the crest a road between two parapets, corbels under the downstream one, tall pillars standing out of the face,
+  // lamps; over the spillway a bridge and the gatehouse; out in the reservoir, two intake towers. r is measured from
+  // the dam's plan centre, a is the plan angle (0 = its middle).
   {
-    const lip = creekWaterY(BOUNDS.z0)+6.8, z = BOUNDS.z0;
-    box(-1.32,1.32,lip+.08,lip+.49,z-3,z+.02,C.stoneA);
-    box(-1.48,1.48,lip+.49,lip+.67,z-3,z+.14,C.stoneD);
-    box(-.65,.65,lip-.42,lip+.09,z-3,z-.56,C.dark);
-    for (const s of [-1,1]) {
-      const x = s*.91;
-      box(x-.29,x+.29,lip-.62,lip+.08,z-3,z-.05,C.stoneB);
-      box(x-.34,x+.34,lip-.78,lip-.62,z-3,z+.02,C.stoneC);
+    const { r: R, cx: CX, cz: CZ, th: TH, crest: Yc, road, chute: A0 } = DAM, rf = R - 0.15 + damBack(Yc), CW = 0.066;
+    const CON = [0.8, 0.74, 0.64], CON2 = [0.7, 0.65, 0.56], CREAM = [0.9, 0.86, 0.76];
+    // an annular-sector block: radii r0..r1, angles a0..a1, heights y0..y1, cut into straight pieces about a metre wide
+    const arcBox = (r0, r1, y0, y1, a0, a1, col, n = Math.max(1, Math.ceil(Math.abs(a1 - a0) * r1 / 1.1))) => {
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (a1 - a0) * (i + 0.5) / n, w = Math.abs(a1 - a0) / n * r1 * 1.02;
+        const g = new THREE.BoxGeometry(w, y1 - y0, r1 - r0); g.translate(0, (y0 + y1) / 2, (r0 + r1) / 2);
+        g.rotateY(Math.PI - a); g.translate(CX, 0, CZ); parts.push(paint(g, col));
+      }
+    };
+    const span = [[-TH - 0.012, A0 - CW], [A0 + CW, TH + 0.012]]; // either side of the spillway
+    arcBox(rf, rf + road, Yc - 0.8, Yc, -TH - 0.012, TH + 0.012, CON); // the crest road
+    for (const [a0, a1] of span) {
+      arcBox(rf - 0.3, rf + 0.3, Yc, Yc + 1.1, a0, a1, CON); // downstream parapet
+      arcBox(rf - 0.42, rf + 0.2, Yc - 0.45, Yc, a0, a1, CON2); // its cornice
+    }
+    arcBox(rf + road - 0.4, rf + road, Yc, Yc + 1, -TH - 0.012, TH + 0.012, CON); // upstream parapet
+    const PILLARS = [-0.4, -0.26, -0.12, 0.12, 0.26, 0.4];
+    for (let a = -TH + 0.03; a < TH - 0.02; a += 2.4 / rf) { // corbels under the cornice
+      if (Math.abs(a - A0) < CW + 0.02 || PILLARS.some((p) => Math.abs(a - p) < 0.03)) continue;
+      arcBox(rf - 0.6, rf + 0.3, Yc - 2.6, Yc - 0.45, a - 0.006, a + 0.006, CON2, 1);
+    }
+    for (const a of PILLARS) { // the pillars, out of the face from well down, up past the parapet
+      arcBox(rf - 1.3, rf + 1.2, Yc - 7.5, Yc + 3, a - 0.018, a + 0.018, CON, 1);
+      arcBox(rf - 1.45, rf + 1.35, Yc + 3, Yc + 3.35, a - 0.021, a + 0.021, CON2, 1);
+      for (const s of [-1, 1]) arcBox(rf - 1.31, rf - 1.25, Yc - 3, Yc + 2.4, a + s * 0.008 - 0.0015, a + s * 0.008 + 0.0015, CON2, 1); // fluting
+    }
+    for (const a of [-0.33, -0.19, 0.19, 0.33]) { // lamps along the parapet
+      const [x, z] = damPoint(a, Yc, 0);
+      cyl(x, z, 0.07, 0.05, Yc + 1.1, Yc + 3.2, C.dark, 6);
+      box(x - 0.2, x + 0.2, Yc + 3.2, Yc + 3.6, z - 0.2, z + 0.2, [1, 0.84, 0.45]);
+      box(x - 0.26, x + 0.26, Yc + 3.6, Yc + 3.72, z - 0.26, z + 0.26, C.dark);
+    }
+    // the spillway: training walls down both sides of the chute, piers, and the gatehouse on the bridge over it
+    for (const s of [-1, 1]) {
+      const a = A0 + s * (CW - 0.004);
+      for (let y = -1; y < Yc - 0.8; y += 0.5) { const r = R - 0.15 + damBack(y + 0.25); arcBox(r - 0.7, r + 0.4, y, y + 0.5, a - 0.004, a + 0.004, CON2, 1); }
+      arcBox(rf - 0.7, rf + road, Yc - 0.8, Yc + 1.4, a - 0.006, a + 0.006, CON, 1);
+    }
+    arcBox(rf + 0.7, rf + 5.4, Yc, Yc + 3.8, A0 - 0.055, A0 + 0.055, CREAM); // the gatehouse
+    for (const k of [-1, 0, 1]) arcBox(rf + 0.64, rf + 0.71, Yc + 1.5, Yc + 2.7, A0 + k * 0.03 - 0.008, A0 + k * 0.03 + 0.008, C.dark, 1);
+    arcBox(rf + 0.45, rf + 5.65, Yc + 3.8, Yc + 4.1, A0 - 0.061, A0 + 0.061, [0.62, 0.2, 0.12]);
+    for (const a of [-0.22, 0.22]) { // intake towers standing in the reservoir
+      const [x, z] = damPoint(a, Yc, -16);
+      cyl(x, z, 2.1, 1.9, Yc - 6, Yc + 4.5, CREAM, 14);
+      cyl(x, z, 2.3, 2.3, Yc + 4.5, Yc + 5, CON2, 14);
+      cyl(x, z, 1.5, 0.4, Yc + 5, Yc + 6.6, CREAM, 14);
+      for (let k = 0; k < 8; k++) { const t = k / 8 * Math.PI * 2; box(x + Math.cos(t) * 2.05 - 0.1, x + Math.cos(t) * 2.05 + 0.1, Yc - 1, Yc + 4.3, z + Math.sin(t) * 2.05 - 0.1, z + Math.sin(t) * 2.05 + 0.1, CON2); }
     }
   }
 
@@ -538,11 +582,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const gp = gg.attributes.position;
   const inside = (x, z) => [Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z))];
   for (let i = 0; i < gp.count; i++) {
-    const gx = gp.getX(i), gz = gp.getZ(i);
+    let gx = gp.getX(i); const gz = gp.getZ(i);
+    // El Paso Alto: the columns at its face move out to its top and foot edges, so the ground's drop stays inside the stone
+    if (gx >= RIDGE_FACE.x0 && gx < RIDGE_FACE.x1 + step && Math.abs(gz) < RIDGE_FACE.z1 + step) gp.setX(i, gx = gx > RIDGE_FACE.x1 ? RIDGE_FACE.x1 + 0.02 : RIDGE_FACE.x0 - 0.02);
     const [x, z] = inside(gx, gz);
     let y = terrain(x, z);
     // keep terrain skirt below recessed tunnel & river-cavern floor slabs so nothing flickers
-    const inTun = TRUCK_TUNNELS.some((tn) => Math.abs(gx - tn.x) < tn.width * 0.5 + 1.2 && (tn.nz < 0 ? gz < tn.z + 0.45 : gz > tn.z - 0.45));
+    const inTun = TUNNELS.some((tn) => Math.abs((gx - tn.x) * tn.tx + (gz - tn.z) * tn.tz) < tn.width * 0.5 + 1.2 && (gx - tn.x) * tn.nx + (gz - tn.z) * tn.nz > -0.45);
     const inCav = Math.abs(gx) < 3.5 && gz > BOUNDS.z1 - 0.35;
     if (inTun || inCav) y -= 1.8;
     gp.setY(i, y);
@@ -570,7 +616,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     guv[i * 2] = gp.getX(i) / GW + 0.5; guv[i * 2 + 1] = 0.5 - gp.getZ(i) / GH;
   }
   gg.setAttribute('color', new THREE.BufferAttribute(gcol, 3)); gg.setAttribute('splat', new THREE.BufferAttribute(gsplat, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(guv, 2));
-  const groundMat = groundMaterial(tex);
+  // La Troca's dirt road, wherever it drives (its run doubles back on itself, so each stretch once)
+  const road = [];
+  for (let i = 1; i < TRUCK_PATH.length; i++) {
+    const [ax, az] = TRUCK_PATH[i - 1], [bx, bz] = TRUCK_PATH[i];
+    if (!road.some(([cx, cz, dx, dz]) => (cx === bx && cz === bz && dx === ax && dz === az) || (cx === ax && cz === az && dx === bx && dz === bz))) road.push([ax, az, bx, bz]);
+  }
+  const groundMat = groundMaterial(tex, road);
   const ground = new THREE.Mesh(gg, groundMat); scene.add(ground); solid.push(ground);
 
   // ---- canyon cliffs: one smooth skin of sandstone right round the canyon. Its foot stands on BOUNDS (the same
@@ -582,16 +634,18 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const ridgeOf = (x, z) => 14.5 + 5.2 * Math.sin(z * 0.10 + x * 0.08) + 3.1 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2 * Math.sin(x * 0.41 - z * 0.17 + 0.4)
     + Math.max(0, 3.6 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
   const rockMat = rockMaterial(tex);
-  let wfGeo = null; // the spring's fall, laid over the north headwall once its face is known
   {
-    // The holes the rock face opens for: the truck tunnels and La Boca del Río. Each is cut square, straight back to
-    // its depth and up to `top` (inside its liner's ceiling), between two columns set inside the portal's stone jambs,
-    // so neither the cut's sides nor its roof show round the portal.
+    // The holes the rock face opens for: the corner tunnels and La Boca del Río, each cut square, straight back to its
+    // depth and up to `top` (inside its liner's ceiling), between two columns set inside the portal's stone jambs, so
+    // neither the cut's sides nor its roof show round the portal. The dam's walls are pushed back whole, behind it.
+    // k: the wall it is in.
     const OPEN = [
-      ...TRUCK_TUNNELS.map((tn) => ({ x: tn.x, nz: tn.nz, hw: tn.width / 2, top: terrain(tn.x, tn.z) + tn.height + 0.4, depth: tn.depth + 1.4 })),
-      { x: 0, nz: 1, hw: 2.8, top: creekWaterY(BOUNDS.z1) + 3.2 + 0.35, depth: 8.5 },
+      ...TUNNELS.map((tn) => ({ k: tn.wall, x: tn.x, z: tn.z, hw: tn.width / 2, top: terrain(tn.x, tn.z) + tn.height + 0.4, depth: tn.depth + 1.4 })),
+      { k: wallAt(19, 76), x: 0, z: BOUNDS.z1, hw: 2.8, top: creekWaterY(BOUNDS.z1) + 3.2 + 0.35, depth: 8.5 },
+      ...DAM_WALLS.map((k) => { const w = CANYON_WALLS[k]; return { k, x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, hw: w.len / 2 + 1, top: 999, depth: 16 }; }),
     ];
     const segBase = lowEnd ? 3.2 : 2.0, FAN = lowEnd ? 3 : 4, cols = [];
+    const DAM_ENDS = [CANYON_WALLS[DAM_WALLS[0]], CANYON_WALLS[DAM_WALLS.at(-1)]].map((w, i) => (i ? [w.bx, w.bz] : [w.ax, w.az]));
     let run = 0;
     // how far back into the rock a column can lean before it would pass the line where the neighbouring face, leaning
     // back too, meets it (a rock corner jutting into the canyon): past that the two faces crossed and folded into a fin
@@ -603,11 +657,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (let lo = o, hi = o + 0.5, i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = o = m; else hi = m; }
       return o;
     };
-    const col = (bx, bz, nx, nz, s, wall) => {
+    const col = (bx, bz, nx, nz, s, wall, k = -1) => {
       const rc = reach(bx, bz, nx, nz), qx = bx + nx * 5, qz = bz + nz * 5, yb = terrain(bx - nx * 0.25, bz - nz * 0.25);
-      const H = (ridgeOf(qx, qz) + 2.4 * (fbm2(qx * 0.11, qz * 0.11) - 0.5)) * (0.55 + 0.45 * smooth(rc / 7)); // a narrow nose of rock stands lower than the walls behind it
-      const cave = wall ? Math.max(0, ...SPAWN_ALCOVES.map((a) => (a.nx * nx + a.nz * nz > 0.7 ? 1 - smooth((Math.hypot(bx - a.x, bz - a.z) - 2.4) / 2.2) : 0))) : 0;
-      const open = Math.abs(nz) > 0.85 ? OPEN.find((p) => Math.sign(nz) === p.nz && Math.abs(bx - p.x) <= p.hw + 0.12) || null : null;
+      let H = (ridgeOf(qx, qz) + 2.4 * (fbm2(qx * 0.11, qz * 0.11) - 0.5)) * (0.55 + 0.45 * smooth(rc / 7)); // a narrow nose of rock stands lower than the walls behind it
+      const nearEnd = Math.min(...DAM_ENDS.map(([ex, ez]) => Math.hypot(bx - ex, bz - ez))); // the rock the dam's ends are keyed into stands over its crest
+      if (k < 0 || !DAM_WALLS.includes(k)) H += Math.max(0, DAM.crest + 2.5 - (yb + H)) * smooth((11 - nearEnd) / 6);
+      const cave = 0;
+      const open = k < 0 ? null : OPEN.find((p) => p.k === k && Math.abs((bx - p.x) * CANYON_WALLS[k].tx + (bz - p.z) * CANYON_WALLS[k].tz) <= p.hw + 0.12) || null;
       cols.push({ bx, bz, nx, nz, s, qx, qz, yb, H, cave, open, reach: rc, flute: smooth((fbm2(qx * 0.05 + 1, qz * 0.05) - 0.28) / 0.44),
         L1: yb + H * (0.34 + 0.1 * fbm2(qx * 0.03 + 5, qz * 0.03)), L2: yb + H * (0.66 + 0.08 * fbm2(qx * 0.03, qz * 0.03 + 7)) });
     };
@@ -617,14 +673,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       // Round every corner (concave and convex) with smooth normal interpolation so crests never fold into sky fins
       for (let f = 0; f < FAN; f++) {
         const a = f / FAN, mx = prev.nx + (w.nx - prev.nx) * a, mz = prev.nz + (w.nz - prev.nz) * a, l = Math.hypot(mx, mz) || 1;
-        col(w.ax, w.az, mx / l, mz / l, run + f * 0.35, false);
+        col(w.ax, w.az, mx / l, mz / l, run + f * 0.35, false, DAM_WALLS.includes(k) && DAM_WALLS.includes((k + N - 1) % N) ? k : -1); // between two of the dam's walls: behind it too
       }
       run += FAN * 0.35;
-      const headwall = Math.abs(w.nz) > 0.85;
-      const n = Math.max(2, Math.ceil(w.len / (headwall && !lowEnd ? 0.8 : segBase)));
-      const cut = headwall ? OPEN.filter((p) => Math.sign(w.nz) === p.nz).flatMap((p) => [-0.55, -0.1, 0.1, 0.55].map((e) => (p.x + Math.sign(e) * p.hw + e - w.ax) / w.tx)) : [];
+      const holes = OPEN.filter((p) => p.k === k), fine = Math.abs(w.nz) > 0.85 || holes.length > 0;
+      const n = Math.max(2, Math.ceil(w.len / (fine && !lowEnd ? 0.8 : segBase)));
+      const cut = holes.flatMap((p) => { const uc = (p.x - w.ax) * w.tx + (p.z - w.az) * w.tz; return [-0.55, -0.1, 0.1, 0.55].map((e) => uc + Math.sign(e) * p.hw + e); });
       const us = [...cut, ...Array.from({ length: n }, (_, i) => w.len * (i + 0.5) / n).filter((u) => cut.every((q) => Math.abs(q - u) > 0.25))].filter((u) => u > 0.12 && u < w.len).sort((a, b) => a - b);
-      for (const u of us) col(w.ax + w.tx * u, w.az + w.tz * u, w.nx, w.nz, run + u, true);
+      for (const u of us) col(w.ax + w.tx * u, w.az + w.tz * u, w.nx, w.nz, run + u, true, k);
       run += w.len;
     }
     // Smooth rim normals & reach across neighbouring columns so corners round back smoothly at height
@@ -662,7 +718,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     cols.forEach((c, i) => {
       const yTop = c.yb + c.H, dTop = back(c, yTop);
       const rowY = (j) => c.yb - 1.5 + (c.H + 1.5) * j / (NF - 1);
-      let jo = -1; if (c.open) for (let j = 0; j < NF - 1; j++) if (rowY(j) <= c.open.top) jo = j;
+      let jo = -1; if (c.open && c.open.top < c.yb + c.H) for (let j = 0; j < NF - 1; j++) if (rowY(j) <= c.open.top) jo = j;
       for (let j = 0; j < RN; j++) {
         let y, o;
         if (j < NF) { y = !c.open ? rowY(j) : j === jo ? c.open.top : j === jo + 1 ? c.open.top + 0.3 : rowY(j); o = back(c, y); }
@@ -706,20 +762,6 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const rn = rg.attributes.normal, last = (M - 1) * RN, va = new THREE.Vector3(), vb = new THREE.Vector3(); // the join: both ends share one shading
     for (let j = 0; j < RN; j++) { va.fromBufferAttribute(rn, j).add(vb.fromBufferAttribute(rn, last + j)).normalize(); rn.setXYZ(j, va.x, va.y, va.z); rn.setXYZ(last + j, va.x, va.y, va.z); }
     const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs);
-    {
-      const north = cols.filter((c) => c.nz < -0.85 && Math.abs(c.bx) < 4).sort((a, b) => a.bx - b.bx), nwy = creekWaterY(BOUNDS.z0);
-      const at = (x, y) => { // a point on the face, a hand out from it
-        const k = north.findIndex((c) => c.bx > x), b = north[Math.max(1, k) - 1], a = north[Math.max(1, k)] || b, t = a === b ? 0 : (x - b.bx) / (a.bx - b.bx);
-        const o = back(b, y) + (back(a, y) - back(b, y)) * t - 0.18;
-        // Let the stream clear protruding ledges on its way down.
-        const fall = Math.max(0, (nwy + 6.8 - y) / 7.1);
-        return [x, y, BOUNDS.z0 + Math.max(-o, 1.5*Math.sqrt(fall)-.53)];
-      };
-      const XS = 8, YS = 16, top = nwy + 6.8, p = [], ix = [];
-      for (let j = 0; j <= YS; j++) for (let i = 0; i <= XS; i++) p.push(...at((-1.2 + 2.4 * i / XS) * (1 - 0.6 * j / YS), nwy - 0.3 + (top - nwy + 0.3) * j / YS)); // out of a crack, spreading as it falls
-      for (let j = 0; j < YS; j++) for (let i = 0; i < XS; i++) { const q = j * (XS + 1) + i; ix.push(q, q + 1, q + XS + 1, q + 1, q + XS + 2, q + XS + 1); }
-      wfGeo = new THREE.BufferGeometry(); wfGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); wfGeo.setIndex(ix); wfGeo.computeVertexNormals();
-    }
   }
 
   // Hard cover reaches the server's top plane. Loose fragments stay small.
@@ -739,10 +781,10 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const x = RIDGE_FACE.x1 + 0.12 + fall() * 0.2, r = 0.32 + fall() * 0.26;
     rockParts.push(sandstone(x, terrain(x, z) - 0.08, z, r, r * (0.7 + fall() * 0.5), fall() < 0.5 ? C.scree : C.stoneA, fall, false));
   }
-  // The spring spills out of a cleft and divides around the wet stones.
+  // wet boulders either side of the spillway's foot
   const spring = rng(381), wy = creekWaterY(BOUNDS.z0);
   for (const s of [-1,1]) {
-    for (const [x,z,r,h] of [[1.68,.4,1.14,1.97],[2.15,1.58,.82,1.07],[1.03,1.86,.54,.66]]) {
+    for (const [x,z,r,h] of [[3.7,.5,1.14,1.7],[4.3,1.7,.82,1.07],[3.2,2.2,.54,.66]]) {
       rockParts.push(sandstone(s*x,wy-.31,BOUNDS.z0+z,r,h,tint(C.rock,.75),spring,!lowEnd));
     }
   }
@@ -873,11 +915,74 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
 
   const current = { value: 0 };
-  // ---- El Manantial: North Waterfall splash cascade feeding the downhill creek at (0, BOUNDS.z0)
+  // ---- La Presa El Tapón's face: one curved sheet of concrete, wall to wall and from the creek bed to the crest,
+  // leaning back as it climbs. Its pour blocks, joints and the seep streaks under the crest are painted on in its shader.
   {
-    const nwy = creekWaterY(BOUNDS.z0);
-    const wf = new THREE.Mesh(wfGeo, new THREE.MeshLambertMaterial({ color: 0x62dce8, emissive: 0x165564, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
-    // Vertical ribbons split into white threads and spray at the bottom.
+    const { r: R, cx: CX, cz: CZ, th: TH, crest: Yc } = DAM, NA = lowEnd ? 40 : 64, NY = lowEnd ? 18 : 30, a0 = -TH - 0.012, a1 = TH + 0.012, p = [], col = [], ix = [];
+    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NA; i++) {
+      const a = a0 + (a1 - a0) * i / NA, y = -1.5 + (Yc + 1.5) * j / NY, [x, z] = damPoint(a, y);
+      p.push(x, y, z);
+      const k = 0.95 + 0.1 * fbm2(x * 0.05, y * 0.08) - 0.12 * (1 - smooth((y - 1) / 3)); // darker where the creek splashes it
+      col.push(0.8 * k, 0.74 * k, 0.64 * k);
+    }
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NA; i++) { const q = j * (NA + 1) + i; ix.push(q, q + 1, q + NA + 2, q, q + NA + 2, q + NA + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals();
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.tGrain = { value: tex.plaster };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDam;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDam = (modelMatrix * vec4(transformed, 1.)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrain;\nvarying vec3 vDam;').replace('#include <color_fragment>', `#include <color_fragment>
+        float u = atan(vDam.x - ${CX.toFixed(3)}, ${CZ.toFixed(3)} - vDam.z) * ${R.toFixed(2)}; // metres along the arc
+        diffuseColor.rgb *= texture2D(tGrain, vec2(u, vDam.y) * .42).rgb * 1.16;
+        vec2 cell = vec2(u / 2.4, vDam.y / 1.5), e = abs(fract(cell) - .5), fw = fwidth(cell) * 1.3; // pour blocks
+        diffuseColor.rgb *= 1. - .17 * max(smoothstep(.5 - fw.x, .5, e.x), smoothstep(.5 - fw.y, .5, e.y));
+        float c = floor(u / 1.3), h = fract(sin(c * 12.9898) * 43758.5453), len = 3. + 15. * fract(h * 7.13);
+        float streak = step(.6, h) * smoothstep(${Yc.toFixed(1)} - len, ${(Yc - 1).toFixed(1)}, vDam.y) * (1. - smoothstep(.12, .45, abs(fract(u / 1.3) - .5)));
+        // Rust washes out of the joints. Damp concrete darkens near the splash line.
+        float grit = texture2D(tGrain, vec2(u * .73, vDam.y * .075)).g;
+        float runoff = smoothstep(.04, .27, 1. - grit);
+        float wet = 1. - smoothstep(.0, 4.5, vDam.y - runoff * 1.6);
+        diffuseColor.rgb *= 1. - vec3(.22,.36,.43) * streak * (.5 + runoff);
+        diffuseColor.rgb *= 1. - vec3(.43,.35,.32) * wet;
+        diffuseColor.rgb *= .96 + .08 * fract(sin(dot(floor(cell), vec2(13.3,78.1))) * 4123.);`);
+    };
+    const face = new THREE.Mesh(g, m); scene.add(face); solid.push(face);
+    // the reservoir behind, only ever seen from up high
+    const lake = new THREE.PlaneGeometry(130, 64).rotateX(-Math.PI / 2).translate(CX, Yc - 1, CZ - R - 38);
+    scene.add(new THREE.Mesh(lake, new THREE.MeshLambertMaterial({ color: 0x2c7480, emissive: 0x0a2a30 })));
+    // its name, painted on letter by letter so each one lies on the curve and leans with the face
+    const paintOn = (text, aMid, y, h) => {
+      const font = 'bold 120px "Arial Black", Impact, sans-serif', cv = document.createElement('canvas'), g2 = cv.getContext('2d'); g2.font = font;
+      const W = Math.ceil(g2.measureText(text).width) + 20; cv.width = W; cv.height = 170;
+      g2.font = font; g2.fillStyle = '#f4efe2'; g2.textBaseline = 'alphabetic'; g2.fillText(text, 10, 150); // low in the canvas: room for the accent over the Ó
+      g2.globalCompositeOperation = 'destination-out'; // weathered: flecks gone from the paint
+      for (let i = 0; i < W; i++) { g2.globalAlpha = Math.random() * 0.8; g2.fillRect(Math.random() * W, Math.random() * 170, 1 + Math.random() * 5, 1 + Math.random() * 3); }
+      const mat = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, alphaTest: 0.35 });
+      const k = h / 170, rf = R - 0.15 + damBack(y), tilt = Math.atan(damBack(y + 0.5) - damBack(y - 0.5));
+      g2.font = font;
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === ' ') continue;
+        const x0 = 10 + g2.measureText(text.slice(0, i)).width, x1 = 10 + g2.measureText(text.slice(0, i + 1)).width, mid = ((x0 + x1) / 2 - W / 2) * k;
+        const pg = new THREE.PlaneGeometry((x1 - x0) * k, h), uv = pg.attributes.uv;
+        for (let v = 0; v < uv.count; v++) uv.setX(v, (x0 + uv.getX(v) * (x1 - x0)) / W);
+        const a = aMid + mid / rf, [x, z] = damPoint(a, y, 0.06), letter = new THREE.Mesh(pg, mat);
+        letter.position.set(x, y, z); letter.rotation.set(-tilt, -a, 0, 'YXZ'); scene.add(letter);
+      }
+    };
+    paintOn('PRESA EL TAPÓN', -0.215, Yc - 10, 1.6); // under the pillars' feet
+    paintOn('1962', 0.215, Yc - 10, 1.6);
+  }
+  // ---- the spillway: a sheet of water down the dam's face, white where it breaks, into a churning pool at its foot
+  {
+    const nwy = creekWaterY(BOUNDS.z0), AW = 0.058, XS = 12, YS = 32, p = [], ix = [];
+    for (let j = 0; j <= YS; j++) for (let i = 0; i <= XS; i++) {
+      const y = nwy - 0.3 + (DAM.lip + 0.1 - nwy + 0.3) * j / YS, over = smooth((y - DAM.lip + 0.5) / 0.6); // shooting out of the outlet at the top
+      p.push(...(([x, z]) => [x, y, z])(damPoint(DAM.chute - AW + 2 * AW * i / XS, y, 0.14 + 0.35 * over)));
+    }
+    for (let j = 0; j < YS; j++) for (let i = 0; i < XS; i++) { const q = j * (XS + 1) + i; ix.push(q, q + 1, q + XS + 1, q + 1, q + XS + 2, q + XS + 1); }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); sg.setIndex(ix); sg.computeVertexNormals();
+    const S = DAM.r * AW;
+    const wf = new THREE.Mesh(sg, new THREE.MeshLambertMaterial({ color: 0x62dce8, emissive: 0x165564, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
     wf.material.onBeforeCompile = shader => {
       shader.uniforms.flow = current;
       const varying = 'varying vec2 fall;\n';
@@ -887,19 +992,20 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       `);
       shader.fragmentShader = 'uniform float flow;\n' + varying + shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
-        float x = fall.x/(1. - .084*fall.y);
-        float drift = fall.y*2.8 + flow*6.5;
-        float strand = sin(x*31. + 2.*sin(x*8. + drift*.4)) + .54*sin(x*74. + drift);
-        strand += .45*sin(x*12. + drift*.81) + .21*sin(x*43.-drift);
-        float spray = 1. - smoothstep(.1,1.6,fall.y + .2*strand);
-        float white = smoothstep(-.12,1.38,strand + .35*sin(drift));
-        diffuseColor.rgb = mix(vec3(.036,.4,.57), vec3(.82,1.,1.), .16+.64*white+.2*spray);
-        diffuseColor.a = (.59 + .34*white + .07*spray) * (1.-smoothstep(.96,1.19,abs(x)));
+        float x = fall.x / ${S.toFixed(2)};
+        float drift = fall.y*1.5 + flow*10.;
+        float strand = sin(x*38. + 2.*sin(x*9. + drift*.4)) + .54*sin(x*83. + drift);
+        strand += .45*sin(x*15. + drift*.81) + .21*sin(x*51.-drift);
+        float rough = smoothstep(.5, 1., sin(fall.y*3.1 - flow*7. + .6*strand)); // white water bunching as it races down
+        float spray = 1. - smoothstep(.1,2.6,fall.y + .2*strand);
+        float white = smoothstep(-.3,1.3,strand + .35*sin(drift));
+        diffuseColor.rgb = mix(vec3(.05,.42,.56), vec3(.86,1.,1.), min(1., .2+.5*white+.3*rough+.3*spray));
+        diffuseColor.a = (.66 + .26*white + .1*spray) * (1.-smoothstep(.95,1.02,abs(x)));
       `);
     };
     scene.add(wf);
-    const foam = new THREE.Mesh(new THREE.CircleGeometry(2.6, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd8f8ff, transparent: true, opacity: 0.55, depthWrite: false }));
-    foam.position.set(0, nwy + 0.04, BOUNDS.z0 + 0.4);
+    const foam = new THREE.Mesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd8f8ff, transparent: true, opacity: 0.55, depthWrite: false }));
+    foam.scale.set(3.4, 1, 1.7); foam.position.set(0, nwy + 0.04, BOUNDS.z0 + 0.4);
     scene.add(foam);
   }
 
@@ -1359,7 +1465,7 @@ function buildBeyond(tex, lowEnd) {
   const out = (x, z) => canyonOutDist(x, z);
   const height = (x, z) => {
     // under the rim it tucks down out of sight; by the tunnels and La Boca del Río it dives steeply, or its slope showed in the bores
-    const o = out(x, z), bore = Math.min(...[...TRUCK_TUNNELS, { x: 0, z: BOUNDS.z1 }].map((t) => Math.hypot(x - t.x, z - t.z)));
+    const o = out(x, z), bore = Math.min(...[...TUNNELS, { x: 0, z: BOUNDS.z1 }].map((t) => Math.hypot(x - t.x, z - t.z)));
     if (o < 10) return -9 - (bore < 30 ? 10 * (10 - o) : 0);
     const cx = Math.max(BOUNDS.x0 * 0.7, Math.min(BOUNDS.x1 * 0.7, x)), cz = Math.max(BOUNDS.z0 + 2, Math.min(BOUNDS.z1 - 2, z));
     const rim = 15 + 5.5 * Math.sin(z * 0.10 + x * 0.08) + 3.2 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2.2 * Math.sin(x * 0.41 - z * 0.17 + 0.4) + Math.max(0, 4.2 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
@@ -1450,7 +1556,7 @@ function buildCreek(scene, { lowEnd, current }) {
         foam = max(spray, foam);
         float drift = sin(vWater.x*14. + sin(run*.57) + 2.5*ripple.x);
         float lace = smoothstep(.72,1.,drift)*smoothstep(.22,.97,ripple.y)*detail;
-        float pool = length(vWater.xz - vec2(0., ${(BOUNDS.z0+1).toFixed(1)}));
+        float pool = length((vWater.xz - vec2(0., ${(BOUNDS.z0+0.6).toFixed(1)})) * vec2(.6, 1.));
         float froth = sin(pool*11.-uTime*3.8 + 1.5*ripple.x);
         foam = max(foam, (1.-smoothstep(.45,2.88,pool))*(.73+.26*froth));
         diffuseColor.rgb *= .91 + .09*ripple.y*detail + lace*.48;
