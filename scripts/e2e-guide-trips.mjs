@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
-import { crossPassage, walkTo } from './shaft-passage.mjs';
+import { crossPassage } from './shaft-passage.mjs';
 import { cents } from '../server/accounts.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
@@ -320,17 +320,16 @@ async function check(width, height) {
     await control('ritual').waitFor();
     checkBarn(blue, 3);
     assert.equal(await control('guide-walk').count(), 0);
+    await crossPassage(page, {
+      touch, stopInChamber: !onlyRare, unchanged: () => checkBarn(blue, 3),
+      shot: OUT ? shot : undefined,
+    });
     if (onlyRare) {
       // One required Rare. The return journey never replays at the pyramid.
-      await crossPassage(page, { touch, unchanged: () => checkBarn(blue, 3) });
       for (let n = 0; n < 12; n++) await use(control('ritual-next'));
       await use(control('ritual-review'));
       assert.deepEqual(await page.locator('.rite-names b').allTextContents(), ['Pip']);
       await shot('last-rare');
-    } else {
-      await walkTo(page, 'explore', { touch });
-      await page.locator('[data-test=ritual][data-phase=bait]').waitFor();
-      await shot('refuse-passage');
     }
     await use(control('ritual-leave'));
     await control('ritual').waitFor({ state: 'detached' });
@@ -354,5 +353,5 @@ try {
   await check(1200, 720);
   await check(390, 780);
   await check(740, 360);
-  console.log('Three paid Shaft 7 trips, pickaxe, pit, taps, partner return and pyramid passed on desktop and touch.');
+  console.log('Three paid Shaft 7 trips, pickaxe, pit, taps, partner return and automatic trap passed on desktop and touch.');
 } finally { await browser.close(); }

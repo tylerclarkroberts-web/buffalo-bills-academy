@@ -8,10 +8,10 @@ import { GuidePortrait } from './GuideGift.jsx';
 import PyramidControls from './PyramidControls.jsx';
 import ForemanStory from './ForemanStory.jsx';
 import { scoutsFor, testimony, voices, lastWarning, homecoming } from './returnLine.js';
-import { enterPress, movePress, pressTiming, seals } from './timePress.js';
+import { trapFrame, trapDuration } from './timePress.js';
 import './ritual.css';
 
-const duration = { ...pressTiming, throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
+const duration = { throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
 const place = { partner: 'Partner', stall: 'Barn', farm: 'GFR Farms' };
 const detail = b => (b.rare ? 'Rare · ' : '') + 'Lv ' + b.level + ' · ' + place[b.where];
 const price = n => n === 1 ? 'one bug' : n + ' bugs';
@@ -33,12 +33,12 @@ function Names({ bugs }) {
 
 // One continuous clock for camera movement, impact sounds and the hit target.
 // Pausing a tab must never skip a shot or advance a choice for the player.
-function Stage({ shot, still, onReady, onError, finish, claw, score, stones, controller }) {
+function Stage({ shot, still, onReady, onError, finish, claw, score, setBeat, controller }) {
   const canvas = useRef(), state = useRef(), clock = useRef(0);
   useLayoutEffect(() => {
     state.current = { ...shot, elapsed: 0, finish };
     score.current?.cue(shot);
-  }, [shot.phase, shot.stomps, shot.bug?.id, shot.speaker, shot.cue, shot.line, shot.press]);
+  }, [shot.phase, shot.stomps, shot.bug?.id, shot.speaker, shot.cue, shot.line]);
   useLayoutEffect(() => { state.current.finish = finish; });
   useEffect(() => {
     let scene, frame, last, dead = false;
@@ -50,23 +50,22 @@ function Stage({ shot, still, onReady, onError, finish, claw, score, stones, con
         clock.current += dt;
         s.elapsed += dt;
         try {
+          if (s.phase === 'trap') {
+            const { beat, pose } = trapFrame(s.elapsed, still);
+            s.trapTime = pose;
+            if (beat !== s.beat) { s.beat = beat; setBeat(beat); }
+          }
           const targets = scene.draw({ ...s, time: clock.current, input:controller?.current?.read() });
           if (targets?.route) { controller?.current?.update(targets.route); score.current?.walk?.(targets.route); }
           const hit = targets?.claw;
-          if (targets?.stones && s.projected !== targets.stones) {
-            s.projected = targets.stones;
-            targets.stones.forEach((area, i) => {
-              if (stones.current[i]) Object.assign(stones.current[i].style, area);
-            });
-          }
           if (claw.current && hit) {
             claw.current.style.left = hit.x * 100 + '%';
             claw.current.style.top = hit.y * 100 + '%';
           }
           score.current?.tick(s);
         } catch { onError(); return; }
-        const seconds = duration[s.phase];
-        if (!s.done && seconds && s.elapsed >= (still && s.phase !== 'knock' ? (s.phase === 'stamp' ? 1.8 : .55) : seconds)) {
+        const seconds = s.phase === 'trap' ? trapDuration(still) : duration[s.phase] && (still ? .55 : duration[s.phase]);
+        if (!s.done && seconds && s.elapsed >= seconds) {
           s.done = true;
           s.finish();
         }
@@ -84,30 +83,6 @@ function Stage({ shot, still, onReady, onError, finish, claw, score, stones, con
     return () => { dead = true; cancelAnimationFrame(frame); scene?.dispose(); };
   }, []);
   return <canvas ref={canvas} aria-hidden="true" />;
-}
-
-function PressScript({ press, name, step }) {
-  const { phase, echoes, voided, lane, row } = press;
-  const hint = voided.length ? 'Tap a seal first. Step on the one that echoes twice.' : [
-    name + ' taps twice. Find the seal that answers twice.',
-    'Different seals. Same two knocks.',
-    'One last row. Listen for two.',
-  ][row];
-  if (phase === 'hall') return <><small>County payroll · The Time Press</small><p>{name} taps your wrist. Twice.</p></>;
-  if (phase === 'bait') return <><small>The Time Press</small><p>Choose a stone to step onto.</p><span>Tap a seal or press 1–3</span></>;
-  if (phase === 'stamp') return <p>{name} grabs your glove and pulls you back!</p>;
-  if (phase === 'unseal') return <p>The gate lifts. You both made it.</p>;
-  if (phase === 'crossing') return null;
-  return <>
-    <small>The Time Press · {row+1} / 3</small>
-    {phase === 'checked' ? <>
-      <p data-test="press-echoes" data-count={echoes}>{['','One knock.', 'Two knocks.', 'Three knocks.'][echoes]} <span>Try another seal or step.</span></p>
-      <button data-test="press-step" onClick={step}>Step on the {seals[lane]}</button>
-    </> : phase === 'knock' ? <p>Listening…</p> : <>
-      <p>{hint}</p>
-      <span>Tap a seal or press 1–3</span>
-    </>}
-  </>;
 }
 
 // Release the pyramid renderer and score before the lift meets the Foreman.
@@ -130,8 +105,9 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   const [index, setIndex] = useState(0), [picked, setPicked] = useState([]);
   const [switching, setSwitching] = useState(false);
   const [companion, setCompanion] = useState(0);
-  const [press, setPress] = useState(null);
-  const stones = useRef([]), controller = useRef(null);
+  const [beat, setBeat] = useState('step');
+  const controller = useRef(null);
+  const trapped = phase === 'trap';
   const walking = phase === 'explore' || phase === 'chamber';
   const [turn, setTurn] = useState(0), [stomps, setStomps] = useState(0);
   const [armed, setArmed] = useState(false);
@@ -146,12 +122,12 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   const script = testimony(scout?.name, count);
   const [speaker, text, cue] = phase === 'demand' ? script[line] : [];
   const recognition = cue === 'remember';
-  const bug = walking || press || phase === 'approach' || recognition ? scout
+  const bug = walking || trapped || phase === 'approach' || recognition ? scout
     : phase === 'choose' ? bugs[index]
     : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
   const savedMe = !!bug && bug.id === scout?.id;
   const last = turn === count - 1;
-  const shot = { phase: phase === 'error' ? 'arrival' : recognition ? 'remember' : phase, press, stomps, speaker, cue, line, bug, savedMe: phase === 'open' || savedMe };
+  const shot = { phase: phase === 'error' ? 'arrival' : recognition ? 'remember' : phase, stomps, speaker, cue, line, bug, savedMe: phase === 'open' || savedMe };
 
   async function read() {
     setError('');
@@ -212,10 +188,6 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     } else onReturn(scout.name, false);
   }
 
-  function passage(next) {
-    setPress(next);
-    setPhase(next?.phase || 'chamber');
-  }
   const browse = step => {
     if (switching) return;
     if (phase === 'approach') setCompanion((companion + step + scouts.length) % scouts.length);
@@ -225,17 +197,6 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     function key(e) {
       if (warning || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') { e.preventDefault(); leave(); }
-      if (press) {
-        if (['1','2','3'].includes(e.key)) {
-          e.preventDefault();
-          e.target.blur?.();
-          passage(movePress(press, 'knock', Number(e.key)-1));
-        } else if (e.key === 'Enter' && phase === 'checked' && !e.target.closest?.('button')) {
-          e.preventDefault();
-          passage(movePress(press, 'step'));
-        }
-        return;
-      }
       if ((phase === 'choose' && bugs.length > 1) || (phase === 'approach' && scouts.length > 1)) {
         if (e.key === 'ArrowRight') browse(1);
         if (e.key === 'ArrowLeft') browse(-1);
@@ -254,7 +215,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   }, [phase]);
 
   function finish() {
-    if (press) { passage(movePress(press, 'finish')); return; }
+    if (trapped) setPhase('chamber');
     if (phase === 'throw') setPhase('ledge');
     if (phase === 'rescue') onReturn(scout.name, false);
     if (phase === 'stomp') {
@@ -336,29 +297,23 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
 
   const hitAction = phase === 'ledge' ? stomp : null;
 
-  return <main className="rite" data-test="ritual" data-row={press ? press.row+1 : undefined} data-phase={loading && !done ? 'loading' : phase}
+  return <main className="rite" data-test="ritual" data-beat={trapped ? beat : undefined} data-phase={loading && !done ? 'loading' : phase}
     aria-label="Shaft 13 · The pyramid" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
     {warning && <ForemanStory pages={lastWarning(scout.name)} sound={sound} toggleSound={toggleSound} ctx={ctx}
       accept={'Ride down with ' + scout.name} decline="Stay here" onDecline={() => setWarning(false)}
       onAccept={() => { setWarning(false); setPhase('explore'); }} />}
     {phase === 'approach' && scout && <div className="rite-portrait"><GuidePortrait bug={scout} /></div>}
     {phase === 'explore' && ready && !still && <div className="rite-grille" aria-hidden="true" />}
-    {phase !== 'approach' && !sceneError && <Stage {...{ shot, still, finish, claw, score, stones, controller }} onReady={() => setReady(true)} onError={() => setSceneError(true)} />}
+    {phase !== 'approach' && !sceneError && <Stage {...{ shot, still, finish, claw, score, setBeat, controller }} onReady={() => setReady(true)} onError={() => setSceneError(true)} />}
     {walking && !loading && !done && !sceneError && <PyramidControls key={phase} name={scout.name} controller={controller}
-      onEnter={target=>target === 'press' ? passage(enterPress()) : setPhase('arrival')} />}
+      onEnter={target=>setPhase(target === 'press' ? 'trap' : 'arrival')} />}
     <header>
       <span>SHAFT 13</span>
       <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
       {(done || !committed.current) && <button className="rite-exit" disabled={switching} onClick={leave} data-test="ritual-leave">
-        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : walking || press ? 'Leave pyramid' : 'Say no & leave'}
+        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : walking || trapped ? 'Leave pyramid' : 'Say no & leave'}
       </button>}
     </header>
-    {press && !sceneError && seals.map((seal,i) =>
-      <button key={seal} className="rite-stone" data-test={'press-stone-'+i} ref={el => { stones.current[i] = el; }}
-        disabled={!['bait','listen','checked'].includes(phase) || press.voided.includes(i)}
-        aria-label={(phase === 'bait' ? 'Step on the ' : 'Knock on the ') + seal + (press.heard[i] ? ', ' + press.heard[i] + ' knocks' : '')}
-        aria-pressed={press.lane === i} onClick={() => passage(movePress(press, 'knock', i))} />
-    )}
     {phase === 'farewell' && !sceneError && <div className="rite-flick" aria-hidden="true"
       onPointerDown={startThrow} onPointerUp={releaseThrow} onPointerCancel={() => { flick.current = null; }} />}
     {hitAction && !sceneError &&
@@ -378,7 +333,13 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
               <button data-test="ritual-guide" disabled={switching} onClick={takeGuide}>{switching ? 'Switching…' : 'Make ' + scout.name + ' my Shaft 7 guide'}</button>
             </> : <button data-test="ritual-cross" onClick={() => setWarning(true)}>Talk to the Foreman</button>}
           </> : <><p>{guides.reason || 'Find a healthy level 10+ guide in the Barn.'}</p><button onClick={onExit}>Back to office</button></>}
-        </> : press ? <PressScript press={press} name={scout.name} step={() => passage(movePress(press, 'step'))} />
+        </> : trapped ? <p className="rite-trap-caption">
+          {beat === 'safe' ? scout.name + ' is still holding on.'
+            : still && beat === 'catch' ? scout.name + ' grabs your wrist.'
+            : still && beat === 'pull' ? 'One hard pull and you’re off the plate.'
+            : still && beat === 'impact' ? 'The press hits where you stood.'
+            : null}
+        </p>
         : phase === 'arrival' ? <>
           <small>The buried pyramid · Furnace room</small>
           <h1>The Unfinished Shift</h1>

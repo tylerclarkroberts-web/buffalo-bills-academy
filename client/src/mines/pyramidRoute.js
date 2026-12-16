@@ -97,11 +97,12 @@ export function makePyramidRoute() {
     const floor = chamber ? 0 : elevation(x,z);
     const zone = chamber ? 'chamber' : !floor ? 'cavern' : z > stairs.end ? 'stairs' : z < -16.82 ? 'press' : 'inside';
     const [tx,tz] = chamber ? chamberGoal(x,z) : approachGoal(x,z);
-    let near = null, best = Infinity;
-    for (const [name,cx,cz] of chamber ? crew : [['press',0,pressDoor]]) {
+    // The entire threshold gives way, even when crossed sideways or backwards.
+    let near = !chamber && z <= pressDoor + 1.45 ? 'press' : null, best = Infinity;
+    for (const [name,cx,cz] of chamber ? crew : []) {
       const d = hypot(cx-x,cz-z);
       const angle = abs(wrap(atan2(cx-x,z-cz)-yaw));
-      if (d > (chamber ? 2.49 : 2.2) || angle > 1.14) continue;
+      if (d > 2.49 || angle > 1.14) continue;
       const score = d + angle*1.68;
       if (score < best) { best = score; near = name; }
     }

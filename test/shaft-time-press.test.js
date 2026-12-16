@@ -1,93 +1,82 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enterPress, movePress } from '../client/src/mines/timePress.js';
+import { Group, Vector3 } from 'three';
+import { makePressScene } from '../client/src/mines/pressScene.js';
+import { trapDuration, trapFrame } from '../client/src/mines/timePress.js';
 
-const finish = p => movePress(p, 'finish');
-const rescued = p => finish(movePress(finish(p),'knock',p.route[0].indexOf(1)));
-
-test('every first step springs the trap before any echoes, leaving the route solvable', () => {
-  for (const lane of [0,1,2]) {
-    const start = finish(enterPress(()=>0));
-    assert.equal(start.phase,'bait');
-    assert.equal(movePress(start,'step'),start);
-    const fall = movePress(start,'knock',lane);
-    assert.equal(fall.phase,'stamp');
-    assert.equal(fall.lane,lane);
-    assert.deepEqual(start.route[0],[2,1,3]);
-    const saved = finish(fall);
-    assert.deepEqual(saved.voided,[lane]);
-    assert.equal(movePress(saved,'knock',lane),saved);
-    const solution = saved.route.map(row=>row.indexOf(2));
-    assert.notEqual(solution[0],lane);
-    assert.deepEqual(solution.sort(),[0,1,2]);
-  }
-});
-
-test('all 48 arrangements have one two-tap answer per row and visit every lane', () => {
-  const routes = new Set();
-  for (let i=0; i<6; i++) for (let mask=0; mask<8; mask++) {
-    const rolls = [(i+.5)/6,...[1,2,4].map(n=>mask&n ? .9 : .1)];
-    let p = enterPress(()=>rolls.shift());
-    routes.add(JSON.stringify(p.route));
-    assert.equal(p.phase,'hall');
-    p = rescued(p);
-    for (let row=0; row<3; row++) {
-      assert.equal(p.phase,'listen');
-      assert.equal(p.row,row);
-      assert.deepEqual(p.heard,[0,0,0]);
-      assert.deepEqual([...p.route[row]].sort(),[1,2,3]);
-      const lane = p.route[row].indexOf(2);
-      p = movePress(p,'knock',lane);
-      assert.equal(p.phase,'knock');
-      p = finish(p);
-      assert.equal(p.echoes,2);
-      assert.equal(p.heard[lane],2);
-      p = movePress(p,'step');
-      assert.equal(p.phase,'crossing');
-      p = finish(p);
+for (const still of [false,true]) {
+  test('a single walk-in plays the complete rescue without input' + (still ? ' (reduced motion)' : ''), () => {
+    const beats = new Map();
+    for (let t=0; t<trapDuration(still); t+=.12) {
+      const { beat, pose } = trapFrame(t,still);
+      if (!beats.has(beat)) beats.set(beat,{start:t,pose});
+      assert.equal(pose,still ? beats.get(beat).pose : t);
     }
-    assert.equal(p.phase,'unseal');
-    assert.equal(new Set(p.trail).size,3);
-    assert.equal(finish(p),null);
-  }
-  assert.equal(routes.size,48);
+    assert.deepEqual([...beats.keys()],['step','catch','pull','impact','safe']);
+    assert.ok(beats.get('impact').pose >= 2.6);
+    assert.ok(trapDuration(still) - beats.get('safe').start > .8);
+  });
+}
+
+// Use the actual miner rig, camera and press animation without a GPU.
+// Capture what the guide receives from the moving wrist on each frame.
+function passage(t) {
+  const Press = new Group(), Door = new Group();
+  const root = new Group();
+  root.add(Press,Door);
+  const hall = makePressScene({root,joints:{Press,Door}},null);
+  t.after(() => hall.dispose());
+  let bug;
+  const hero = {
+    group:new Group(), height:.35,
+    pose(time,dt,pose) { bug = {...pose, anchor:pose.anchor.clone()}; },
+  };
+  return (at,aspect=16/9,still=false) => {
+    hall.draw(aspect,hero,at,1/60,still);
+    const guide = new Vector3(bug.x,bug.y,bug.z);
+    return { guide, grip:bug.anchor, reach:bug.reach, knock:bug.knock,
+      camera:hall.camera, ram:Press.position.y, door:Door.position.y };
+  };
+}
+
+test('the guide leaps, catches the cuff and pulls first, then both clear the descending press', t => {
+  const draw = passage(t);
+  const step = draw(1.1), leap = draw(1.38), caught = draw(1.65), brace = draw(1.94);
+  assert.equal(step.reach,0);
+  assert.ok(step.guide.distanceTo(step.grip)>1);
+  assert.ok(leap.guide.y > step.guide.y + .4);
+  assert.equal(caught.reach,1);
+  assert.ok(caught.guide.distanceTo(caught.grip)<.4);
+  assert.ok(brace.guide.z-caught.guide.z > .25);
+  assert.ok(brace.grip.distanceTo(caught.grip)<.12);
+  const yank = draw(2.35), clear = draw(2.5), slam = draw(2.6);
+  assert.ok(yank.grip.z > brace.grip.z+1);
+  assert.ok(brace.ram > yank.ram && yank.ram > clear.ram && clear.ram > .4);
+  assert.ok(clear.grip.z>2.4 && clear.guide.z>clear.grip.z);
+  assert.ok(slam.ram < .01);
+  assert.equal(slam.door,0);
+  assert.ok(draw(4.7).door>4);
+  assert.equal(draw(4.51).knock,1);
+  assert.equal(draw(4.82).knock,1);
 });
 
-test('a near miss leaves the row and earlier progress intact, even after both false seals', () => {
-  let p = rescued(enterPress(()=>0));
-  p = finish(movePress(finish(movePress(p,'knock',0)),'step'));
-  assert.deepEqual(p.trail,[0]);
-  for (const lane of [2,0]) {
-    p = finish(movePress(p,'knock',lane));
-    assert.notEqual(p.echoes,2);
-    p = movePress(p,'step');
-    assert.equal(p.phase,'stamp');
-    p = finish(p);
-    assert.equal(p.phase,'listen');
-    assert.equal(p.row,1);
-    assert.deepEqual(p.trail,[0]);
-    assert.equal(movePress(p,'knock',lane),p);
+test('the guide and cuff stay connected and visible across the pull, fall and recovery', t => {
+  const draw = passage(t);
+  for (const aspect of [390/844,16/9,844/390]) {
+    for (let i=165; i<=560; i+=5) {
+      const { guide, grip, reach, camera } = draw(i/100,aspect);
+      assert.equal(reach,1);
+      assert.ok(guide.distanceTo(grip)<.8);
+      for (const point of [guide,grip]) {
+        point.project(camera);
+        assert.ok(Math.abs(point.x)<.88 && Math.abs(point.y)<.9 && Math.abs(point.z)<1,
+          'out of frame at ' + i/100 + 's on aspect ' + aspect);
+      }
+    }
   }
-  assert.deepEqual(p.voided,[2,0]);
-  p = finish(movePress(finish(movePress(p,'knock',1)),'step'));
-  assert.equal(p.row,2);
-  assert.deepEqual(p.voided,[]);
-});
-
-test('no step before listening, no double action, and a new knock replaces the old answer', () => {
-  const hall = enterPress(()=>0);
-  const ready = rescued(hall);
-  for (const choice of [-1,3,'1',null,1.6]) assert.equal(movePress(ready,'knock',choice),ready);
-  assert.equal(movePress(ready,'step'),ready);
-  const knock = movePress(ready,'knock',2);
-  const checked = finish(knock);
-  const step = movePress(checked,'step');
-  const safe = finish(movePress(checked,'knock',0));
-  const crossing = movePress(safe,'step');
-  assert.equal(crossing.phase,'crossing');
-  assert.deepEqual(safe.heard,[2,0,3]);
-  for (const p of [hall,knock,step,crossing]) {
-    assert.equal(movePress(p,'step'),p);
-    assert.equal(movePress(p,'knock',1),p);
+  for (const t of [2.83,1.84,2.32,4.78]) {
+    const { guide, grip, reach } = draw(t,.5,true);
+    assert.equal(reach,1);
+    assert.ok(guide.z > grip.z);
   }
 });

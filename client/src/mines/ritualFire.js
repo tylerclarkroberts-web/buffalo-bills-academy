@@ -175,12 +175,6 @@ function torches(scene, fires, uniforms, eruption) {
 
 export function pressFire(scene, bowls) {
   const uniforms = { t:{value:0}, impact:{value:-10} };
-  const lava = new T.Mesh(new T.PlaneGeometry(10,12), new T.ShaderMaterial({
-    uniforms, vertexShader:vertex, fragmentShader:pool,
-  }));
-  lava.rotation.x = -Math.PI/2;
-  lava.position.set(0,-2.6,-1.8);
-  scene.add(lava);
   const flicker = torches(scene, bowls, uniforms, false);
   const beacon = halo(0xffbd72);
   beacon.position.set(0,1.3,-5.9);

@@ -54,11 +54,6 @@ export function ritualAudio(ctx, options, still) {
     osc.connect(env); osc.start(t); osc.stop(t + duration);
   }
 
-  // Dry, inharmonic stone strikes live on their own effects fader. Recorded
-  // Foley can arrive late or contain extra clicks, so it never carries a count.
-  const stones = bus(main, options.effects / 100);
-  const ear = ctx.createStereoPanner?.();
-  ear?.connect(stones);
   function ring(channel, hz, volume, length, end = hz, attack = .003) {
     const t = ctx.currentTime;
     const osc = ctx.createOscillator(), env = bus(channel, .0001);
@@ -69,29 +64,64 @@ export function ritualAudio(ctx, options, still) {
     env.gain.exponentialRampToValueAtTime(.0001, t + length);
     osc.connect(env); osc.start(t); osc.stop(t + length);
   }
-  function stoneTap(index) {
-    const hz = [392, 466.16, 587.33][index], out = ear || stones;
-    ring(out, hz, .175, .24);
-    ring(out, hz * 2.71, .069, .11);
-    ring(out, hz * 5.38, .038, .036);
-  }
-  function slam(force) {
-    clip('titanSlam', .46 * force, .79);
-    clip('punchClock', .37 * force, .71);
-    ring(effects, 126, .21 * force, .35, 41);
-    ring(effects, 732, .047 * force, .49, 714);
-  }
-  function wind(speed) {
-    clip('cartBrake', .16, speed);
-    clip('railJoint1', .22, speed * .81);
-    ring(effects, 83 * speed, .062, .47, 154 * speed, .13);
+  // One rescue, with its own timing for the five reduced-motion stills.
+  // The press and gate share a fader so their long tails fall away before
+  // the little helmet taps. Keep them on the effects volume throughout.
+  function trap(at) {
+    const machine = bus(effects, 1);
+    const beatAt = (normal, reduced, play) => at(still ? reduced : normal, play);
+    at(0, () => {
+      clip('bootStep0', .33, .86);
+      note(38, .044, 2.3, true);
+    });
+    if (!still) {
+      at(.42, () => clip('bootStep0', .28, 1.07));
+      at(.93, () => clip('bootStep0', .46, .8));
+    }
+    beatAt(1.1, .49, () => {
+      clip('railJoint0', .52, 1.31);
+      ring(effects, 1374, .068, .12, 911);
+    });
+    beatAt(1.21, .61, () => clip('clothDash0', .44, 1.19));
+    beatAt(1.65, .85, () => {
+      track.fx('clasp', .49);
+      clip('chitinClick', .25, 1.39);
+    });
+    beatAt(1.95, 1.7, () => {
+      clip('cartBrake', .12, 1.68);
+      clip('clothDash1', .55, .79);
+    });
+    beatAt(2.6, 2.55, () => {
+      const force = still ? .63 : 1;
+      clip('titanSlam', .46 * force, .79, machine);
+      clip('punchClock', .37 * force, .71, machine);
+      ring(machine, 126, .21 * force, .35, 41);
+      ring(machine, 732, .047 * force, .49, 714);
+    });
+    beatAt(2.85, 2.8, () => {
+      clip('fieldHit', .52, .8);
+      clip('clothDash0', .38, .73);
+    });
+    beatAt(3.35, 3, () => {
+      clip('cartBrake', .13, 1.07, machine);
+      clip('railJoint1', .24, .78, machine);
+      ring(machine, 83, .054, .47, 154, .13);
+    });
+    beatAt(3.61, 3.17, () => clip('mineGate', .26, 1.14, machine));
+    beatAt(4.1, 3.4, () => {
+      machine.gain.setTargetAtTime(0, ctx.currentTime, .105);
+      note(50, .062, 2.1);
+      note(57, .045, 1.8, false, 0, .14);
+      clip('bugTrill', .13, 1.12);
+    });
+    beatAt(4.62, 3.72, () => taps(false, 0, .31));
   }
 
   // A helmet has a bright metallic ring. The miner answers with a
   // lower, gloved knock. Keep the spacing identical down by the furnace.
-  function taps(glove = false, delay = 0) {
+  function taps(glove = false, delay = 0, spacing = .26) {
     const start = ctx.currentTime + delay;
-    for (const gap of [0, .26]) {
+    for (const gap of [0, spacing]) {
       const t = start + gap;
       for (const harmonic of [1, 2.37, 3.81]) {
         const ring = ctx.createOscillator();
@@ -108,24 +138,13 @@ export function ritualAudio(ctx, options, still) {
 
   let step = 0, phase, next = 0, rumble = 0, cueIndex = 0, cues = [];
   function tick({ elapsed }) {
-    while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) cues[cueIndex++][1]();
-    if (['fall', 'saving', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
-    const t = ctx.currentTime;
-    if (['hall', 'knock', 'stamp', 'crossing', 'unseal'].includes(phase)) return;
-    if (phase === 'listen' || phase === 'checked') {
-      // No ticking clock over an untimed choice. Hold the fifth open under
-      // the changing upper voice until the gate resolves it into D minor.
-      if (t >= rumble) {
-        clip('volcanoRumble', .067, .75, air);
-        rumble = t + 11;
-      }
-      if (t >= next) {
-        note(38, .036, 6.8, true);
-        note([57, 58, 64, 57][step++ % 4], .022, 5.8, true, -3, .29);
-        next = t + 6 * beat;
-      }
-      return;
+    while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) {
+      const [at, play] = cues[cueIndex++];
+      // Enabling audio halfway through the rescue must not replay the crash.
+      if (phase !== 'trap' || elapsed - at < .2) play();
     }
+    if (['trap', 'fall', 'saving', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
+    const t = ctx.currentTime;
     if (['reach', 'collapse', 'pull', 'safe'].includes(phase)) {
       if (t >= rumble) {
         clip('waterDrip0', .21, .81, air);
@@ -159,7 +178,7 @@ export function ritualAudio(ctx, options, still) {
   }
   function cue(shot) {
     phase = shot.phase;
-    const quiet = shot.press || ['arrival','chamber'].includes(phase);
+    const quiet = ['trap','arrival','chamber'].includes(phase);
     track.music(shot.shaft7 ? (shot.bug.trips === 2 ? 'pursuit' : 'fifth')
       : phase === 'explore' ? 'stairs'
       : ['open','rescue'].includes(phase) ? 'exhale'
@@ -170,68 +189,14 @@ export function ritualAudio(ctx, options, still) {
     if (phase === 'open') track.fx('ward', .7);
     cues = [];
     cueIndex = 0;
-    // A still frame can be brief, but the three knocks keep their full spacing.
-    const testing = phase === 'knock';
-    const short = still && !testing && phase !== 'stamp';
+    const short = still && phase !== 'trap';
     const at = (s, fn) => cues.push([short ? s * .15 : s, fn]);
     const t = ctx.currentTime;
     main.gain.cancelScheduledValues(t);
     main.gain.setTargetAtTime(document.hidden ? 0 : .8, t, .03);
     // Leave room for the last hiss without bringing the strings back up.
-    music.gain.setTargetAtTime(testing || ['fall', 'saving'].includes(phase) ? 0 : options.music / 100, t, testing ? .012 : .04);
-    air.gain.setTargetAtTime(testing ? 0 : options.ambient / 100, t, testing ? .012 : .09);
-    effects.gain.setTargetAtTime(testing ? 0 : options.effects / 100, t, testing ? .012 : .04);
-    if (phase === 'hall') {
-      step = 0; next = rumble = t + (still ? .7 : 3);
-      at(0, () => {
-        clip('clothDash1', .3, .63, air);
-        note(38, .051, 3.2, true);
-        note(45, .03, 2.6, true, -5, .11);
-      });
-      if (!still) at(1.11, () => wind(1.22));
-      at(1.63, () => taps());
-    }
-    if (phase === 'knock') {
-      if (ear) ear.pan.value = ((shot.press.lane ?? 1) - 1) * .25;
-      [.20, .56, .92].forEach((s, i) => {
-        if (i < shot.press.echoes) at(s, () => stoneTap(i));
-      });
-    }
-    if (phase === 'stamp') {
-      at(.43, () => {
-        track.fx('clasp', .64);
-        clip('clothDash0', .56, 1.17);
-        clip('bugTrill', .21, 1.43);
-      });
-      at(.83, () => slam(still ? .63 : 1));
-      if (!still) at(1.07, () => clip('clothDash1', .25, .57, air));
-      at(1.54, () => wind(.87));
-    }
-    if (phase === 'crossing') {
-      at(.73, () => {
-        clip('bootStep0', .43, .88);
-        const hz = [146.83, 174.61, 220][shot.press.row];
-        ring(effects, hz, .13, .68);
-        ring(effects, hz * 2.03, .05, .24);
-      });
-      at(1.1, () => wind(1.31));
-    }
-    if (phase === 'unseal') {
-      at(0, () => {
-        clip('railJoint0', .42, .68);
-        clip('mineGate', .45, .96);
-        clip('volcanoRumble', .17, .87, air);
-        note(38, .052, 4.5, true);
-        note(57, .063, 3.7, false, 0, .23);
-        note(53, .061, 3.1, false, 0, .82);
-        note(50, .075, 2.8, false, 0, 1.46);
-      });
-      if (!still) {
-        at(1.82, () => clip('fieldHit', .38, .64));
-        at(2.04, () => clip('bootStep0', .52, .83));
-        at(2.33, () => clip('bootStep0', .31, 1.12));
-      }
-    }
+    music.gain.setTargetAtTime(['fall', 'saving'].includes(phase) ? 0 : options.music / 100, t, .04);
+    if (phase === 'trap') trap(at);
     if (phase === 'block') {
       at(0, () => note(32, .089, 3.5, true));
       for (let i = 0; i < 3; i++) at(.06 + .19*i, () => clip('bootStep0', .29 + i*.12, .9 - i*.08));

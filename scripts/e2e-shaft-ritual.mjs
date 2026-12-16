@@ -91,8 +91,9 @@ async function check(width, height) {
       await talk(page,{touch, warning:true});
       assert.equal(await button('guide-walk').count(), 0);
       await crossPassage(page, {
-        touch, keyboard: rescue && !touch, mistake: rescue && width === 390,
-        unchanged, shot: rescue && OUT ? shot : undefined,
+        touch, keyboard: rescue && !touch,
+        unchanged: () => { unchanged(); assert.equal(prices.length, beforePrice); },
+        shot: rescue && OUT ? shot : undefined,
       });
       if (rescue && OUT) await shot('arrival');
       await press('ritual-next');
@@ -224,5 +225,5 @@ try {
   await check(1200, 720);
   await check(390, 780);
   await check(740, 360);
-  console.log('Shaft 13 stone passage, refusal, offering and locker return passed on desktop and touch.');
+  console.log('Shaft 13 automatic trap, rescue, refusal, offering and locker return passed on desktop and touch.');
 } finally { await browser.close(); }

@@ -4,11 +4,11 @@ import './pyramidControls.css';
 
 const places = {
   cavern:'The buried pyramid', stairs:'The long stair', inside:'The pendulum',
-  press:'The Time Press', chamber:'The furnace',
+  press:'The inner passage', chamber:'The furnace',
 };
 const hints = {
   cavern:'Climb the stairs.', stairs:'Go through the arch.', inside:'Take either passage around the pendulum.',
-  press:'Find the seals.', chamber:'Walk around the fire to the miners.',
+  press:'Keep walking.', chamber:'Walk around the fire to the miners.',
 };
 
 export default function PyramidControls({ controller, name, onEnter }) {
@@ -39,6 +39,10 @@ export default function PyramidControls({ controller, name, onEnter }) {
         };
       },
       update(pos) {
+        if (pos.near === 'press') {
+          if (target !== 'press') { target = 'press'; action.current(target); }
+          return;
+        }
         if (pos.zone !== place) { place = pos.zone; setZone(place); }
         if (pos.near !== target) { target = pos.near; setNear(target); }
         if (target && input.follow) stop();
@@ -109,7 +113,7 @@ export default function PyramidControls({ controller, name, onEnter }) {
     <div className="py-stick" data-test="py-stick" aria-hidden="true" onPointerDown={e=>capture(e,'stick')} {...events}><b ref={move}/></div>
     <div className="py-go">
       {near ? <button key="use" data-test="py-interact" onClick={() => action.current(near)}>
-        {near==='press'?'Examine the seals':'Talk to '+voices[near]} <kbd>E</kbd></button>
+        {'Talk to '+voices[near]} <kbd>E</kbd></button>
         : <button key="follow" data-test="py-follow" aria-pressed={guided}
           onClick={()=>{ input.follow=!guided; setGuided(!guided); }}>{guided ? 'Stop following' : 'Follow '+name}</button>}
     </div>

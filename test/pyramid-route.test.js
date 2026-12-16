@@ -43,11 +43,12 @@ test('the survey road climbs the stairs, blocks the clock and rejoins the press 
     go(3.43,-6.97);
     go(3.43,-15.4);
     go(0,-15.4);
-    const door = go(0,pressDoor);
+    assert.equal(go(0,pressDoor+1.8).near,null, 'stop short and look around');
+    const door = go(1.28,pressDoor);
     assert.ok(door.z > pressDoor);
     assert.equal(door.zone,'press');
     assert.equal(door.near,'press');
-    assert.equal(face(move,'explore',Math.PI).near,null);
+    assert.equal(face(move,'explore',Math.PI).near,'press','a pressure plate cannot depend on gaze');
   }
 });
 

@@ -246,26 +246,26 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
       disposeTree(pressStage.root);
       return loaded?.dispose();
     }
-    hall = makePressScene(pressStage);
+    hall = makePressScene(pressStage,library.miner);
     stage = loaded;
     models = library;
     scene.add(stage.root);
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
-  function draw({phase,press,cue,input,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
+  function draw({phase,trapTime,cue,input,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
     if (done || !models) return;
     if (phase === 'review') phase = 'choose';
     if (phase === 'confirm') phase = 'ledge';
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     const dpr = min(1.6,window.devicePixelRatio||1,1680/max(w,h));
-    const walking=phase==='explore'||phase==='chamber';
-    const id = bug && (walking || press ? 'travel:' : 'model:') + (bug.id ?? bug.species);
+    const walking=phase==='explore'||phase==='chamber', trap=phase==='trap';
+    const id = bug && (walking || trap ? 'travel:' : 'model:') + (bug.id ?? bug.species);
     if (still && !walking) {
       // Keep the screen and the projected target between stills. The UI's
       // animation loop continues to advance the sound and decision timers.
-      const key = [phase,id,stomps,speaker,cue,press?.row,press?.lane,w,h,dpr].join('/');
+      const key = [phase,id,stomps,speaker,cue,trapTime,w,h,dpr].join('/');
       if (key === stillFrame) return hit;
       stillFrame = key;
     }
@@ -283,13 +283,12 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     lastTime=time;
     // Fixed shots for reduced motion. All choices and server waits remain.
     const e = still ? ({
-      hall:.86, knock:1.25, stamp:1.15, crossing:.91, unseal:1.84,
       arrival:5, demand:2, remember:2, farewell:2, throw:2.4, stomp:.4,
       fall:3.5, rescue:2.8, open:4,
     }[phase] || 0) : elapsed;
     if (currentId !== id) {
       hero?.dispose();
-      hero = !bug ? null : ritualBug(scene, bug, models.bugs, walking || press ? .78 : 1);
+      hero = !bug ? null : ritualBug(scene, bug, models.bugs, walking || trap ? .78 : 1);
       currentId = id;
     }
     if (walking) {
@@ -307,11 +306,10 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
       return {route};
     }
     walk?.hide();
-    if (press) {
-      const stones = hall.draw(camera,hero,press,e,t,dt,still);
-      renderer.render(hall.scene,camera);
-      hit = { stones };
-      return hit;
+    if (trap) {
+      hall.draw(camera.aspect,hero,trapTime,dt,still);
+      renderer.render(hall.scene,hall.camera);
+      return;
     }
     if (hall && phase === 'arrival') { hall.dispose(); hall = null; }
     const active = hero && (held.includes(phase) || hanging.includes(phase) || phase==='throw');

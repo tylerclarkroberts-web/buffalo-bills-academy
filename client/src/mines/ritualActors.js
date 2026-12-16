@@ -213,13 +213,18 @@ function reachingLeg(parent, bug, head, legs, arms) {
     wrist.lerpVectors(arm, wrist, reach);
     joint.lerpVectors(arm, wrist, .52);
     joint.x += reach * (.21 - .087 * slip);
+    if (anchor) joint.y -= .15*reach;
     joint.z += reach * (.091 + .042 * flinch);
     connect(a, arm, joint);
     connect(b, joint, wrist);
     hand.position.set(wrist.x, .006+knock*.088, wrist.z - .117);
     hand.rotation.x = knock*.32;
     if (reach < 1 || anchor) hand.position.y = wrist.y - .039;
-    if (anchor) hand.position.z = wrist.z + .075;
+    if (anchor) {
+      // Curl over the brass cuff on the camera side of the wrist.
+      hand.position.set(wrist.x+.046,wrist.y-.084,wrist.z+.012);
+      hand.rotation.x -= .41;
+    }
     hand.scale.set(reach, reach * (1 - flinch * .56), reach);
     hand.rotation.y = anchor ? Math.PI : -.18 + slip * .096;
   };
@@ -249,7 +254,7 @@ export function ritualBug(scene, data, models, size = 1) {
     pose(t, dt, { x, y, z, yaw, pitch, roll, gazeUp, hang, reach, flinch, slip, plead, scramble, reduced, anchor, tap, knock=0, tears=false, faceMiner=0 }) {
       bug.pose(t, dt, scramble, state, reduced, 0);
       mesh.rotation.set(pitch + lean * hang, yaw - 2.92*faceMiner, roll, 'YXZ');
-      head.rotation.set(-gazeUp - lean * hang + flinch * .28, -.64 * yaw + .045 * sin(1.6 * t), .074 * cos(1.7 * t));
+      head.rotation.set(-gazeUp - lean * hang + flinch * .28, (anchor ? -.17 : -.64) * yaw + .045 * sin(1.6 * t), .074 * cos(1.7 * t));
       // Direct the shot around the eyes, whatever the partner's proportions.
       mesh.position.set(0, 0, 0);
       head.getWorldPosition(tmp);
