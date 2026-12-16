@@ -131,16 +131,34 @@ async function check(width, height) {
     await duty(0);
     await shot('assigned');
 
-    async function walk(phase) {
-      const view = control('guide-walk');
-      await page.locator('[data-test=guide-walk]:is([data-phase=' + phase + '],[data-phase=failed])').waitFor();
-      assert.equal(await view.getAttribute('data-phase'), phase, await view.innerText());
+    const cdp = touch ? await ctx.newCDPSession(page) : null;
+    const moment = control('guide-walk');
+    const phase = name => page.locator('[data-test=guide-walk][data-phase=' + name + ']').waitFor();
+    const mine = page.locator('.m-mine button');
+    // The first three training shifts face straight down the tunnel. Use
+    // actual controls until the encounter begins at its randomized distance.
+    async function hold(action, until) {
+      const walking = action === 'walk';
+      if (touch) {
+        const target = walking ? page.locator('.m-stick') : mine;
+        await target.waitFor();
+        const box = await target.boundingBox();
+        const point = { x: box.x + box.width / 2, y: box.y + box.height * (walking ? .1 : .5) };
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      } else if (walking) await page.keyboard.down('w');
+      else { await mine.hover(); await page.mouse.down(); }
+      try { return await until(); }
+      finally {
+        if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        else if (walking) await page.keyboard.up('w');
+        else await page.mouse.up();
+      }
     }
     async function sceneTarget() {
-      const target = page.locator('.rite-claw');
+      const target = page.locator('.m-moment-target');
       await page.waitForFunction(() => {
-        const el = document.querySelector('.rite-claw');
-        if (!el?.style.left) return false;
+        const el = document.querySelector('.m-moment-target');
+        if (!el) return false;
         const r = el.getBoundingClientRect();
         return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
       }, null, { timeout: 5000 });
@@ -148,22 +166,115 @@ async function check(width, height) {
       if (touch) await page.touchscreen.tap(x, y);
       else await page.mouse.click(x, y);
     }
+    async function playMoment(trip) {
+      await phase(['block', 'snatch', 'collapse'][trip - 1]);
+      assert.match(await moment.innerText(), /SHAFT 7/i);
+      if (trip === 1) {
+        assert.match(await moment.innerText(), /reach for your geiger/i);
+        if (touch) await shot('block');
+      }
+      await phase(['check', 'thief', 'reach'][trip - 1]);
+      await moment.locator('.m-moment-script').waitFor();
+      assert.doesNotMatch(await moment.innerText(), hiddenUntilChamber);
+      if (trip === 1) {
+        await shot('guard');
+        if (onFarm) return use(control('walk-skip'));
+        if (touch) await use(control('walk-comfort'));
+        else await sceneTarget();
+        await phase('trust');
+      } else if (trip === 2) {
+        await shot('thief');
+        if (onFarm) return; // Reload with the pickaxe still missing.
+        if (touch) await use(control('walk-signal'));
+        else await sceneTarget();
+      } else {
+        await shot('reach');
+        await sceneTarget();
+        for (let i = 0; i < 2; i++) {
+          await phase('reach');
+          if (touch) await use(control('walk-pull'));
+          else await control('walk-pull').press('Enter');
+        }
+        await phase('safe');
+        await page.locator('[data-test=walk-answer]:enabled').waitFor();
+        await shot('safe');
+        await use(control('walk-answer'));
+        assert.ok(await page.evaluate(([miner, guide]) =>
+          JSON.parse(localStorage.getItem('acidMine.returnLine.' + miner) || '[]').includes(guide), [id, pip]));
+      }
+      await control('walk-lift').waitFor();
+      if (trip < 3) await shot(trip === 1 ? 'trust' : 'pick-returned');
+      assert.match(await control('walk-lift').innerText(), /keep mining/i);
+      await use(control('walk-lift'));
+    }
+
     for (let trip = 1; trip <= 3; trip++) {
       const start = await shiftAction(control('mine-clock-in'), 'start');
       assert.equal(start.shaft, '7');
+      assert.equal(start.training, trip);
       assert.equal(start.bug.id, pip);
       assert.equal(start.guideTripNumber, trip);
-      await control('bug-btn').waitFor();
-      const active = mines.doc.active[id];
-      assert.equal(active.id, start.shiftId);
-      assert.equal(active.guideId, pip);
-      checkBarn(pip, trip - 1);
+      function unpaid() {
+        const active = mines.doc.active[id];
+        assert.equal(active?.id, start.shiftId);
+        assert.equal(active.guideId, pip);
+        assert.ok(!active.settlement);
+        assert.notEqual(player().mining.lastSettlement?.shiftId, start.shiftId);
+        checkBarn(pip, trip - 1);
+      }
+      unpaid();
+      await page.waitForFunction(() => !!window.__acidMine?.bugGuide);
+      const before = await page.evaluateHandle(() => {
+        const scene = window.__acidMine;
+        return { scene, guide: scene.bugGuide, canvas: document.querySelector('.m-canvas'), x: scene.pos.x };
+      });
+      await hold('walk', () => moment.waitFor({ state: 'attached' }));
+      const position = await page.evaluate(s => {
+        const { x, y } = s.scene.pos;
+        return { x, y, walked: x - s.x, id: s.guide.bug.id };
+      }, before);
+      assert.ok(position.walked >= 1.25);
+      assert.equal(position.id, pip);
+      await playMoment(trip);
+      unpaid();
+      assert.equal(await control('guide-trip').count() + await control('ritual').count(), 0);
+      assert.equal(mines.doc.active[id].collected, 0);
+      if (onFarm && trip === 2) {
+        await page.reload();
+        await duty(trip - 1);
+        const resumed = await shiftAction(control('mine-clock-in'), 'start');
+        assert.ok(resumed.resumed);
+        assert.equal(resumed.shiftId, start.shiftId);
+        assert.equal(resumed.guideTripNumber, trip);
+        assert.equal(resumed.bug.id, pip);
+        await page.waitForFunction(() => !!window.__acidMine?.bugGuide);
+      } else {
+        await moment.waitFor({ state: 'detached' });
+        assert.ok(await page.evaluate(({ s, position }) => {
+          const live = window.__acidMine;
+          return live === s.scene && live.bugGuide === s.guide && document.querySelector('.m-canvas') === s.canvas &&
+            Math.hypot(live.pos.x - position.x, live.pos.y - position.y) < .01;
+        }, { s: before, position }), 'the same mine, canvas, guide and position survive the encounter');
+      }
+      await before.dispose();
+      unpaid();
 
-      // Seed one unit of ordinary acid, leaving clock-out, settlement and
-      // the guide's trip credit to the real training shift and its receipt.
-      active.collected = active.worth = 1000;
+      // Continue on foot, hold the real mine button for one extraction
+      // pulse and bank that partial haul at the clock.
+      const approach = () => hold('walk', () => page.waitForFunction(() =>
+        window.__acidMine.distanceToPool() < 1.2 || document.querySelector('[data-test=guide-walk]')));
+      await approach();
+      assert.equal(await moment.count(), 0, 'reloading a shift cannot replay a rescue');
+      await mine.waitFor();
+      const pulse = await hold('mine', () => page.waitForResponse(r => r.url().endsWith('/api/mines/extract') &&
+        r.request().postDataJSON().action === 'continue'));
+      assert.ok(pulse.ok());
+      assert.ok((await pulse.json()).collected > 0);
+      unpaid();
       const { result } = await shiftAction(page.getByRole('button', { name: 'CLOCK OUT', exact: true }), 'quit');
+      assert.equal(mines.doc.active[id], undefined);
       assert.equal(result.shiftId, start.shiftId);
+      assert.ok(result.collected > 0 && result.collected < result.capacity);
       assert.deepEqual(result.guideTrip.gift, { acid: 5, amount: 5 });
       assert.ok(result.amount > result.guideTrip.gift.amount);
       assert.equal(result.guideTrip.id, pip);
@@ -171,66 +282,8 @@ async function check(width, height) {
       balance = cents(balance + result.amount);
       assert.equal(result.guideTrip.species, start.bug.species);
       assert.deepEqual(result.guideTrip.style, start.bug.style);
-      if (trip === 1) {
-        await walk('block');
-        assert.match(await control('guide-walk').innerText(), /Osama Kash.*Jafar.*Heeshee/i);
-        if (touch) await shot('block');
-        await walk('check');
-        await shot('guard');
-        if (touch) await use(control('walk-comfort'));
-        else await sceneTarget();
-        await walk('trust');
-        await control('walk-lift').waitFor();
-        await shot('trust');
-        await use(control('walk-lift'));
-        checkBarn(pip, trip);
-      } else {
-        assert.equal(mines.doc.active[id], undefined);
-        await walk(trip === 2 ? 'thief' : 'reach');
-        assert.match(await control('guide-walk').innerText(), /SHAFT 7/);
-        assert.match(await page.locator('.rite-script').innerText(), /Pip/);
-        assert.equal(await control('guide-trip').count(), 0);
-        assert.equal(await control('ritual').count(), 0);
-        checkBarn(pip, trip);
-        if (trip === 2) {
-          await shot('thief');
-          // Losing the page on the walk must recover the same settled haul.
-          if (onFarm) {
-            await page.locator('[data-test=guide-walk] canvas').dispatchEvent('webglcontextlost');
-            await walk('failed');
-            assert.match(await control('guide-walk').innerText(), /haul is safe/);
-            await page.reload();
-            await duty(trip);
-            const recovered = await shiftAction(control('mine-clock-in'), 'start');
-            assert.equal(recovered.result.shiftId, start.shiftId);
-            assert.deepEqual(recovered.result.guideTrip.gift, result.guideTrip.gift);
-            await walk('thief');
-            checkBarn(pip, trip);
-          }
-          if (touch) await use(control('walk-signal'));
-          else await sceneTarget();
-          await control('walk-lift').waitFor();
-          await shot('pick-returned');
-        } else {
-          if (!touch) await page.waitForTimeout(930);
-          await shot('reach');
-          await sceneTarget();
-          for (let i = 0; i < 2; i++) {
-            await walk('reach');
-            if (touch) await use(control('walk-pull'));
-            else await control('walk-pull').press('Enter');
-          }
-          await walk('safe');
-          await page.waitForTimeout(touch ? 150 : 1160);
-          await shot('safe');
-          await use(control('walk-answer'));
-          assert.match(await page.locator('.rite-script').innerText(), /Two little taps/);
-          assert.ok(await page.evaluate(([miner, guide]) =>
-            JSON.parse(localStorage.getItem('acidMine.returnLine.' + miner)).includes(guide), [id, pip]));
-        }
-        await use(control('walk-lift'));
-        checkBarn(pip, trip);
-      }
+      checkBarn(pip, trip);
+      assert.equal(await moment.count(), 0);
       const receipt = control('guide-trip');
       await receipt.waitFor();
       assert.match(await control('guide-gift').innerText(), /\+5 acid.*\+\$5/i);

@@ -1,11 +1,9 @@
 import * as T from 'three';
 import { makePyramidWalk } from './pyramidWalk.js';
-import { shiftScout } from './shiftScout.js';
-import { loadMiner, loadModels } from '../valley/models.js';
+import { loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
 import { makePressScene } from './pressScene.js';
-import { loadRitualStage, loadPressStage, loadLiftCrew } from './ritualStage.js';
-import { makePitScene, pitPhases } from './pitScene.js';
+import { loadRitualStage, loadPressStage } from './ritualStage.js';
 import { ritualBug, workBoot, gauntlet } from './ritualActors.js';
 import { ritualFire, IMPACT, MOLTEN } from './ritualFire.js';
 
@@ -219,11 +217,11 @@ function gloveView() {
 
 // React owns the ceremony clock and the only animation loop. Leaving during a
 // GLB download or switching specimens releases the now-unused meshes.
-export function makeRitualScene(canvas,{ still=false, shaft7=false, firstTrip=false, onReady, onError }={}) {
-  const renderer = new T.WebGLRenderer({canvas,antialias:!shaft7,alpha:false});
+export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
+  const renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false});
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
-  renderer.toneMapping = shaft7 ? T.NoToneMapping : T.ACESFilmicToneMapping;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   const scene = new T.Scene();
   scene.background = new T.Color(0x160f1e);
@@ -232,30 +230,26 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, firstTrip=fa
   const direct = cameraRig(camera);
   const target = new T.Vector3();
   const hand = gauntlet();
-  const boot = shaft7 ? null : workBoot();
-  if (boot) scene.add(hand.mesh, boot);
-  const lights = shaft7 ? null : lighting(scene);
-  const fire = shaft7 ? null : ritualFire(scene);
-  let stage, models, pit, hall, walk, glove, lastTime=0, hero, currentId;
+  const boot = workBoot();
+  scene.add(hand.mesh, boot);
+  const lights = lighting(scene);
+  const fire = ritualFire(scene);
+  let stage, models, hall, walk, glove, lastTime=0, hero, currentId;
   let stillFrame, hit;
   let done = false;
   const lost = () => { if (!done) onError?.(new Error('The furnace went dark.')); };
   canvas.addEventListener('webglcontextlost',lost);
 
-  // A missed load always leaves the settled receipt available.
-  const assets = shaft7
-    ? Promise.all([loadMiner(), firstTrip && loadLiftCrew()]).then(([miner, crew]) => [null,{miner, crew}])
-    : Promise.all([loadRitualStage(),loadModels(),loadPressStage()]);
+  const assets = Promise.all([loadRitualStage(),loadModels(),loadPressStage()]);
   assets.then(([loaded,library,pressStage]) => {
     if (done) {
-      if (pressStage) disposeTree(pressStage.root);
-      if (library.crew) disposeTree(library.crew.root);
+      disposeTree(pressStage.root);
       return loaded?.dispose();
     }
-    if (pressStage) hall = makePressScene(pressStage);
+    hall = makePressScene(pressStage);
     stage = loaded;
     models = library;
-    if (stage) scene.add(stage.root);
+    scene.add(stage.root);
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
@@ -265,10 +259,9 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, firstTrip=fa
     if (phase === 'confirm') phase = 'ledge';
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = shaft7 ? max(.34,148/min(w,h)) : min(1.6,window.devicePixelRatio||1,1680/max(w,h));
-    const passage = pitPhases.includes(phase);
+    const dpr = min(1.6,window.devicePixelRatio||1,1680/max(w,h));
     const walking=phase==='explore'||phase==='chamber';
-    const id = bug && (passage ? 'sprite:' : walking || press ? 'travel:' : 'model:') + (bug.id ?? bug.species);
+    const id = bug && (walking || press ? 'travel:' : 'model:') + (bug.id ?? bug.species);
     if (still && !walking) {
       // Keep the screen and the projected target between stills. The UI's
       // animation loop continues to advance the sound and decision timers.
@@ -290,35 +283,14 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, firstTrip=fa
     lastTime=time;
     // Fixed shots for reduced motion. All choices and server waits remain.
     const e = still ? ({
-      approach:3, block:1.56, check:3.6, trust:1.22, collapse:2.1, reach:1, pull:1.3, safe:2.5,
-      snatch:2.3, thief:1, pursuit:3.2, fetch:2.2,
       hall:.86, knock:1.25, stamp:1.15, crossing:.91, unseal:1.84,
       arrival:5, demand:2, remember:2, farewell:2, throw:2.4, stomp:.4,
       fall:3.5, rescue:2.8, open:4,
     }[phase] || 0) : elapsed;
     if (currentId !== id) {
       hero?.dispose();
-      hero = !bug ? null : passage ? shiftScout(scene, bug) : ritualBug(scene, bug, models.bugs, walking || press ? .78 : 1);
+      hero = !bug ? null : ritualBug(scene, bug, models.bugs, walking || press ? .78 : 1);
       currentId = id;
-    }
-    if (passage) {
-      pit ??= makePitScene(models.miner,{shaft7, crew:models.crew});
-      if (hand.mesh.parent !== pit.scene) pit.scene.add(hand.mesh);
-      if (hero && hero.group.parent !== pit.scene) pit.scene.add(hero.group);
-      const interaction = pit.draw(camera, hero, hand, {phase,elapsed:e,time:t,dt,stomps,bug,still});
-      renderer.render(pit.scene,camera);
-      hit = undefined;
-      if (interaction) {
-        interaction.project(camera);
-        hit = { claw:{x:.5+.5*interaction.x,y:.5-.5*interaction.y} };
-      }
-      return hit;
-    }
-    if (pit) {
-      scene.add(hand.mesh);
-      if (hero) scene.add(hero.group);
-      pit.dispose();
-      pit = null;
     }
     if (walking) {
       walk ??= makePyramidWalk(scene);
@@ -369,8 +341,6 @@ export function makeRitualScene(canvas,{ still=false, shaft7=false, firstTrip=fa
     glove?.dispose();
     stage?.dispose();
     hall?.dispose();
-    if (!pit && models?.crew) disposeTree(models.crew.root);
-    pit?.dispose();
     lights?.dispose();
     disposeTree(scene);
     renderer.dispose();

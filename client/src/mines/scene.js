@@ -994,6 +994,14 @@ export class MineScene {
     if (this.paused) return;
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     if (now - (this.sizeCheckAt || 0) > 400) this.resize(); // belt and braces: if no resize event ever came, the next look at the box still fixes the aspect
+    // The guide borrows the live camera and sprites. Leave movement, NPCs
+    // and the first-person hand pass alone until the shot releases them.
+    if (this.momentFrame) {
+      this.momentFrame(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.raf = requestAnimationFrame(this.loop);
+      return;
+    }
     const startX = this.pos.x, startY = this.pos.y;
     if (!this.dance && !this.tamperer?.holding) this.yaw -= this.input.t * TURN * dt; // held by the tamperers: they turn you
     if (this.dash) { // the lunge: a straight line, eased out, and it never goes into rock

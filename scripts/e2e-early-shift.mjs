@@ -99,6 +99,12 @@ try {
   await page.locator('.sh13-story strong').getByText('THE EARLY SHIFT').waitFor({ timeout: 125000 });
   await page.waitForTimeout(2600);
   await shot('chamber');
+  await page.locator('.sh13-story strong').getByText('THE NURSERY').waitFor();
+  assert.match(await page.locator('.sh13-story span').textContent(), /Not one hatched/);
+  if (OUT) {
+    await page.waitForTimeout(670);
+    await shot('nursery');
+  }
   await button('shaft-punch').waitFor();
   if (mobile) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.keyboard.up('w');

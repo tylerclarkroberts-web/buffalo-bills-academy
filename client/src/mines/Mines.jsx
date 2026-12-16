@@ -40,6 +40,8 @@ import { Rescue } from '../valley/Rescue.jsx';
 import MinerLocker from '../valley/MinerLocker.jsx';
 import { soundscape } from '../valley/audio.js';
 import GuideGift from './GuideGift.jsx';
+import GuideEncounter from './GuideEncounter.jsx';
+import { planGuideMoment } from './guideTiming.js';
 import BugFriendship from './bugFriendship.jsx';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
@@ -71,13 +73,6 @@ import { MazodeChase } from './MazodeChase.jsx';
 import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
 
 const Ritual = React.lazy(() => import('./Ritual.jsx'));
-const GuideReturn = React.lazy(() => import('./Ritual.jsx')
-  .then(module => ({ default: module.GuideReturn }))
-  .catch(() => ({ default: ({ onDone }) => <main className="mines m-result">
-    <p>The lift camera lost power. Your haul is safe.</p>
-    <button className="m-btn" onClick={onDone}>Finish the shift</button>
-  </main> })));
-
 const Shaft13 = React.lazy(() => import('./Shaft13.jsx'));
 const Valley = React.lazy(() => import('../valley/Valley.jsx'));
 
@@ -283,7 +278,6 @@ export default function Mines() {
   const [phase, setPhase] = useState('intro');
   const [shift, setShift] = useState(null);
   const [result, setResult] = useState(null);
-  const returnToSurface = useRef(false);
   const [sick, setSick] = useState(null); // the partner drank purple acid: its name and what the shift still paid
   const [fused, setFused] = useState(null); // ...on a Heeshee shift: it went into the pick (the Chimera Pickaxe)
   const [err, setErr] = useState('');
@@ -365,17 +359,6 @@ export default function Mines() {
       rememberMineReceipt(me?.id, v.result?.shiftId);
       setSick({ name: v.sick || v.taken, taken: !!v.taken, result: v.result || null }); setPhase('sick'); refreshSession(); return;
     }
-    // Clock-out freezes the bucket first. Keep this receipt unacknowledged
-    // until the walk ends, so a reload can recover it without a second payout.
-    const trip = v.result?.guideTrip;
-    if (trip?.species && [1, 2, 3].includes(trip.trips) && readMineReceipt(me?.id) !== v.result.shiftId) {
-      returnToSurface.current = toSurface;
-      setResult(v.result);
-      audio.current.stop();
-      setPhase('walk');
-      refreshSession();
-      return;
-    }
     if (toSurface && (v.result || Object.hasOwn(v, 'pending'))) {
       rememberMineReceipt(me?.id, v.result?.shiftId);
       refreshSession(); navigate('/'); return;
@@ -390,16 +373,6 @@ export default function Mines() {
         setLecture(lostLine ? { ...v.pending, lostLine } : v.pending);
       }
     }
-  }
-  function finishWalk() {
-    if (returnToSurface.current) {
-      rememberMineReceipt(me?.id, result.shiftId);
-      navigate('/');
-      return;
-    }
-    if (sound) audio.current.start();
-    if (result.foreman) setLecture(result.foreman);
-    setPhase('result');
   }
   async function quit(toSurface = false) {
     if (leaving) return;
@@ -420,7 +393,7 @@ export default function Mines() {
   function startSound(expedition = false) {
     try {
       if (!audio.current.start()) return false;
-      if (phase === 'valley' || phase === 'ritual' || phase === 'walk' || talking) audio.current.stop(); // leave the mine hum underground
+      if (phase === 'valley' || phase === 'ritual' || talking) audio.current.stop(); // leave the mine hum underground
       if (expedition) score.current.enable(audio.current.ctx);
       setSound(true);
       return true;
@@ -546,14 +519,8 @@ export default function Mines() {
     onDecline={() => { setRetell(false); setShaft('7'); }} />;
   if (sendOff) return <ForemanStory key="send-off" pages={lastWarning(office.partner.name, duty.homeName)}
     sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx}
-    accept={'Go in with ' + office.partner.name} decline="Stay here"
+    accept={'Ride down with ' + office.partner.name} decline="Stay here"
     onAccept={() => returnGuide(true)} onDecline={() => setPostponed(true)} />;
-  if (phase === 'walk') return (
-    <React.Suspense fallback={<main className="mines m-result"><p role="status">BACK TO THE LIFT…</p><button className="m-btn" onClick={finishWalk}>Skip</button></main>}>
-      <GuideReturn key={result.shiftId} miner={me?.id} trip={result.guideTrip} sound={sound}
-        toggleSound={toggleSound} ctx={audio.current.ctx} onDone={finishWalk} />
-    </React.Suspense>
-  );
   if (phase === 'ritual') return (
     <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE PASSAGE…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
       <Ritual escort={escort} onDuty={() => { setShaft('7'); returnToOffice(); }} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
@@ -962,6 +929,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const bucketShift = shift.rulesVersion === 2;
   const canvas = useRef(null);
   const sceneRef = useRef(null);
+  const [moment, setMoment] = useState(false);
+  const momentBlocked = useRef(false);
   const client = useRef(null);
   const [bucket, setBucket] = useState(shift);
   const bucketRef = useRef(shift);
@@ -1400,7 +1369,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   };
   const move = (f, t) => {
     const s = sceneRef.current;
-    if (!s || doomRef.current || battleRef.current || mapRef.current || duelPickerRef.current) return;
+    if (!s || s.momentFrame || doomRef.current || battleRef.current || mapRef.current || duelPickerRef.current) return;
     if (danceRef.current) { if (!f && !t) return; stopDance(); } // moving ends the dance
     s.input.f = f; s.input.t = t; s.input.s = 0; s.input.run = false;
   };
@@ -1495,8 +1464,18 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (v.flowing) { setStatus('FIND THE ACID POOL'); setLine('FILL THE BUCKET.'); }
       } catch { v.fail(Date.now()); } finally { v.asking = false; }
     };
+    let encounter = bondingGuide(shift) ? planGuideMoment(shift, me?.id, TILE) : null;
     const scene = new MineScene(canvas.current, maze, {
       onNear: (d, path, facing) => {
+        if (encounter && encounter(scene, d, path, momentBlocked.current || document.hidden || done.current ||
+          closing.current || holdingRef.current || tamperHeld.current || scene.dash || scene.paused ||
+          !scene.defense?.ready || scene.defense.queue.length)) {
+          encounter = null;
+          drag = tap = null;
+          freeze(false);
+          setMoment(true);
+          return;
+        }
         const v = vein.current; v.reach(d);
         // Bucket shifts only ask at the pool: there a probe is the look that reveals the deposit.
         if (v.wantProbe(Date.now())) askVein();
@@ -1835,14 +1814,14 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
 
     window.__acidWorms = { spawn: () => { const w = swarm.current.spawn(); setWorms([...swarm.current.worms]); return w; }, cut: (id) => cutWorm.current(id ?? null), get count() { return swarm.current.worms.length; }, get sucking() { return swarm.current.worms.some((w) => w.sucking); } };
     const sync = () => {
-      if (tiltActiveRef.current || mapRef.current) return;
+      if (scene.momentFrame || tiltActiveRef.current || mapRef.current) return;
       scene.input.f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
       scene.input.s = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
       scene.input.t = (keys.has('arrowright') || keys.has('e') ? 1 : 0) - (keys.has('arrowleft') || keys.has('q') ? 1 : 0);
       scene.input.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
     };
     const down = (e) => {
-      if (battleRef.current || duelPickerRef.current) return;
+      if (scene.momentFrame || battleRef.current || duelPickerRef.current) return;
       if (doomRef.current || closing.current || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       const k = e.key.toLowerCase();
       if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!e.repeat) showMap(!mapRef.current); return; }
@@ -1896,9 +1875,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     let drag = null;
     const c = canvas.current;
     let tap = null;
-    const pd = (e) => { if (mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); };
-    const pm = (e) => { if (mapRef.current) { drag = tap = null; return; } if (!drag) return; if (scene.dance) { scene.danceOrbit = (scene.danceOrbit || 0) - (e.clientX - drag.x) * 0.006; drag = { x: e.clientX, y: e.clientY }; return; } scene.yaw -= (e.clientX - drag.x) * 0.006; scene.pitch = Math.max(-0.6, Math.min(0.6, scene.pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; };
-    const pu = (e) => { drag = null; if (!mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); } tap = null; };
+    const pd = (e) => { if (scene.momentFrame || mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); };
+    const pm = (e) => { if (scene.momentFrame || mapRef.current) { drag = tap = null; return; } if (!drag) return; if (scene.dance) { scene.danceOrbit = (scene.danceOrbit || 0) - (e.clientX - drag.x) * 0.006; drag = { x: e.clientX, y: e.clientY }; return; } scene.yaw -= (e.clientX - drag.x) * 0.006; scene.pitch = Math.max(-0.6, Math.min(0.6, scene.pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; };
+    const pu = (e) => { drag = null; if (!scene.momentFrame && !mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); } tap = null; };
     c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
     let lastTick = Date.now();
     const caveSeen = new Set(); let caveHold = 0; // the cave-in line stays up a few seconds before the chatter returns
@@ -2047,7 +2026,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const mean = 1400 * (60 / 1400) ** ((bars - 1) / 9) / (1 + 0.2 * facing);
       return Math.max(12, -Math.log(1 - Math.random()) * mean);
     };
-    let id = setTimeout(function click() { if (!doomRef.current) audio.tick(geiger.current.bars === 10 ? 1.3 : 1); id = setTimeout(click, wait()); }, wait());
+    let id = setTimeout(function click() { if (!doomRef.current && !sceneRef.current?.momentFrame) audio.tick(geiger.current.bars === 10 ? 1.3 : 1); id = setTimeout(click, wait()); }, wait());
     return () => clearTimeout(id);
   }, [audio]);
 
@@ -2091,14 +2070,21 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     duelOffer || wildAsk || stickIntro || npcAt || liftNear || doorNear || eggNear || near || holding || progress >= 1);
   const danger = !!(visitor || prey || lungeTarget || doom || purple || mazode || stolen || guideOut || scare ||
     ambushFlash || tamperFx || wrecked || worms.length || cutting.length);
+  // A live battle, rescue or server event always takes priority. The shift
+  // clock, check-ins and settlement keep running under the short camera cut.
+  const interrupted = !!(danger || dark || mineError || clockingOut || mapOpen || dance || picker || bugMenu ||
+    healMenu || battle || duelPicker || duel.invite || wildAsk || stickIntro || holding || progress >= 1);
+  momentBlocked.current = interrupted;
+  const inMoment = moment && !interrupted;
+  useEffect(() => { if (moment && interrupted) setMoment(false); }, [moment, interrupted]);
   return (
-    <><div className={`m-play${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
+    <><div className={`m-play${inMoment ? ' is-bonding' : ''}${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
       {tamperFx && <div className="m-tamper-vignette" data-test="tamper-hold" aria-hidden="true" />}
       {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       {friendshipOn && shift.shaft === '7' && !horror && shift.bug?.name && (
-        <BugFriendship sceneRef={sceneRef} miner={me?.id} bug={shift.bug} trip={shift.guideTripNumber} blocked={busy || danger} still={lowFlash} />
+        <BugFriendship sceneRef={sceneRef} miner={me?.id} bug={shift.bug} trip={shift.guideTripNumber} blocked={inMoment || busy || danger} still={lowFlash} />
       )}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
       <div className="m-hud tl">{training ? <span className="m-tier m-training-chip" data-test="mine-training-chip">TRAINING · {shift.training}/{shift.trainingOf}</span> : tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
@@ -2202,9 +2188,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           onPointerDown={(e) => { e.preventDefault(); npcActs.current?.swing(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); npcActs.current?.swing(); } }}>⛏<span>SWING</span></button>
       )}
       <div className="m-movement" inert={doom || battle || mazode?.phase === 'caught' ? '' : undefined} aria-hidden={doom || battle || mazode?.phase === 'caught' || undefined} style={mazode?.phase === 'caught' ? { visibility: 'hidden' } : undefined}>
-        <TiltControls onInput={move} onActiveChange={setTiltMode} paused={holding || doom || !!battle || mapOpen || !!duelPicker} />
+        <TiltControls onInput={move} onActiveChange={setTiltMode} paused={inMoment || holding || doom || !!battle || mapOpen || !!duelPicker} />
         {!tiltActive && <MovePad apply={move} />}
       </div>
+      {inMoment && <GuideEncounter mine={sceneRef.current} miner={me?.id}
+        trip={{ ...shift.bug, trips: shift.guideTripNumber }} ctx={audio?.ctx} sound={sound} onDone={() => setMoment(false)} />}
     </div>
     {showDuel && duelPicker && <DuelPicker key={duelPicker.id} match={duelPicker} party={duel.party}
       available={duelPicker.incoming ? duel.invite?.id === duelPicker.id : duel.target?.id === duelPicker.id} maxSize={duel.target?.maxSize || 0}

@@ -51,9 +51,6 @@
   background: linear-gradient(transparent, #0b060783 20%, #090508dc 63%, #090508f0);
 }
 .rite-script:empty { display: none; }
-/* The line can swing under the caption on a short phone. Leave the 3D
-   target tappable behind the gradient without swallowing the fallback. */
-.rite-walk:is([data-phase="check"], [data-phase="reach"], [data-phase="thief"]) .rite-script { pointer-events: none; }
 .rite .rite-script button { pointer-events: auto; }
 .rite-script > * { margin: 0; max-width: min(100%, 670px); flex-shrink: 0; overflow-wrap: anywhere; }
 .rite h1 { font-size: clamp(32px, 5vw, 62px); line-height: 1; font-weight: normal; letter-spacing: .025em; margin-bottom: 10px; }
@@ -89,23 +86,40 @@
   .rite[data-phase="choose"] .rite-script, .rite[data-phase="review"] .rite-script { gap: 4px; }
 }
 
-/* The green glass and type belong to Shaft 7. The gold clock stays below. */
-.rite-walk { --gold: #b6ff7a; color: #f0ffe5; background: #020402; }
-.rite-walk canvas { image-rendering: pixelated; filter: contrast(1.1) saturate(1.2); }
-.rite-walk::after {
-  background: repeating-linear-gradient(0deg, #0004 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse at center, transparent 55%, #000b 100%),
-    linear-gradient(#020402a3, transparent 15%, transparent 66%, #020402d9);
+/* This is a roster choice at the office. The only walk starts below. */
+.rite[data-phase="approach"] {
+  --gold: #b2fa68; color: #ecffd4; display: grid; grid-template-rows: minmax(0, 1fr) auto;
+  padding-top: 64px; box-sizing: border-box; background: radial-gradient(ellipse at center, #143213, #020502 68%);
+  font: 23px/1.05 'VT323', monospace;
 }
-.rite-walk .rite-script { background: linear-gradient(transparent, #020402aa 30%, #020402f0); }
-.rite-walk p { font-family: 'VT323', monospace; font-size: clamp(23px, 3vw, 34px); line-height: 1.03; }
-.rite-walk button:not(.rite-claw) { border-color: #89b466; background: #07140eee; color: var(--gold); box-shadow: none; }
-.rite-walk .rite-script button { font: 23px/1 'VT323', monospace; letter-spacing: .02em; }
-.rite-walk .rite-script button:is(:hover, :focus-visible):enabled { background: var(--gold); color: #09180b; }
-@media (max-height: 450px) {
-  .rite-walk p { font-size: 20px; }
-  .rite-walk .rite-script button { font-size: 20px; }
+.rite[data-phase="approach"]::after {
+  background: repeating-linear-gradient(0deg, #0004 0 1px, transparent 1px 3px);
 }
+.rite-portrait { min-height: 0; display: grid; place-items: center; }
+.rite .rite-portrait canvas {
+  position: static; z-index: auto; width: min(72vw, 41vh, 320px); height: auto;
+  max-height: 100%; object-fit: contain; image-rendering: pixelated;
+}
+.rite[data-phase="approach"] .rite-script {
+  position: relative; grid-row: 2; padding-top: 12px; max-height: calc(100dvh - 80px);
+  box-sizing: border-box; background: none;
+}
+.rite[data-phase="approach"] .rite-script p { font: inherit; font-size: clamp(23px, 2.3vw, 31px); }
+.rite[data-phase="approach"] button { background: #061503; color: var(--gold); border-color: #7bb345; font: 21px/1 'VT323', monospace; box-shadow: none; }
+.rite[data-phase="approach"] button:is(:hover,:focus-visible):enabled { background: var(--gold); color: #031302; }
+@media (max-height: 480px) and (min-width: 580px) {
+  .rite[data-phase="approach"] { grid-template-columns: 30% 1fr; grid-template-rows: minmax(0,1fr); padding-top: 50px; }
+  .rite[data-phase="approach"] .rite-script { grid-row: 1; grid-column: 2; max-height: 100%; }
+}
+/* The cage rises out of the first live view of the pyramid. */
+.rite-grille {
+  position: absolute; inset: -2% 0 0; z-index: 1; pointer-events: none;
+  background: repeating-linear-gradient(90deg, #110f0d 0 9px, #453527 10px, #050403 13px, transparent 15px 10vw),
+    linear-gradient(#020202 1%, #07040433 46%, #4c3825 46.2%, #160f09 47%, #040301 51%, #03020133 51.1%);
+  border-bottom: 5vh solid #15100c; animation: rite-raise 1.65s cubic-bezier(.55,.06,.26,1) both;
+}
+@keyframes rite-raise { 0%, 14% { transform: translateY(0); } 100% { transform: translateY(-105%); } }
+@media (prefers-reduced-motion: reduce) { .rite-grille { display: none; } }
 
 /* The targets sit on the three projected seals, including after rotation. */
 .rite button.rite-stone {

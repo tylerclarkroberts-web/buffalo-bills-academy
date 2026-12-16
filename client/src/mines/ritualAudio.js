@@ -126,18 +126,14 @@ export function ritualAudio(ctx, options, still) {
       }
       return;
     }
-    if (['approach', 'reach', 'collapse', 'pull', 'safe'].includes(phase)) {
+    if (['reach', 'collapse', 'pull', 'safe'].includes(phase)) {
       if (t >= rumble) {
         clip('waterDrip0', .21, .81, air);
         rumble = t + 5;
       }
       if (t < next || ['collapse', 'pull', 'safe'].includes(phase)) return;
       next = t + beat;
-      if (phase === 'approach') {
-        const pitch = [74, null, 69, 66, null, 64, 62, null][step % 8];
-        if (pitch) note(pitch - 12, .082, 3.4);
-        if (step % 4 === 0) note(38, .042, 4.5, true);
-      } else note(38 + (step % 2 ? 7 : 0), .071, .83);
+      note(38 + (step % 2 ? 7 : 0), .071, .83);
       step++;
       return;
     }
@@ -163,13 +159,14 @@ export function ritualAudio(ctx, options, still) {
   }
   function cue(shot) {
     phase = shot.phase;
-    const quiet = shot.press || ['arrival','chamber','approach'].includes(phase);
+    const quiet = shot.press || ['arrival','chamber'].includes(phase);
     track.music(shot.shaft7 ? (shot.bug.trips === 2 ? 'pursuit' : 'fifth')
       : phase === 'explore' ? 'stairs'
       : ['open','rescue'].includes(phase) ? 'exhale'
       : quiet ? 'silence' : 'falling');
     track.speech(phase === 'demand' && ![7,9].includes(shot.line) ? 'voice' + shot.line : null);
     if (shot.cue === 'bound' || phase === 'block') track.fx('threads', .65);
+    if (phase === 'explore') clip('mineGate', .32, .78);
     if (phase === 'open') track.fx('ward', .7);
     cues = [];
     cueIndex = 0;

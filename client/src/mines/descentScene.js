@@ -1,3 +1,4 @@
+import { ruinedNursery } from './ruinedNursery.js';
 import { timeMachine, tram } from '../valley/timeMachine.js';
 import * as T from 'three';
 import { buildMineHands, stepMineHands, drawMineHands, resizeMineHands } from './hands.js';
@@ -99,11 +100,11 @@ function buildShaft(scene) {
     fog.scale.setScalar(size); scene.add(fog);
     return fog;
   }
-  function board(map, d, x, y, w, h, yaw) {
+  function board(map, d, x, y, w, h, yaw, parent = scene) {
     const panel = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map }));
     const p = track(d);
     panel.position.set(p.x + x * Math.cos(p.yaw), p.y + y, p.z - x * Math.sin(p.yaw));
-    panel.rotation.y = p.yaw + yaw; scene.add(panel);
+    panel.rotation.y = p.yaw + yaw; parent.add(panel);
     if (yaw === 0 && d < CHAMBER) {
       for (const s of [-1, 1]) {
         bar(iron, d + .03, x + s * w * .39, (y + 4.2) / 2, .038, 4.2 - y, .038);
@@ -365,12 +366,21 @@ function buildShaft(scene) {
   const hand = new T.Mesh(new T.BoxGeometry(.02, .21, .01).translate(0, .105, 0), new T.MeshBasicMaterial({ color: 0x722020 }));
   hand.position.set(x, 1.84, -lift + 3.08); scene.add(hand);
 
-  for (const { geo, material, items } of batches.values()) {
-    const mesh = new T.InstancedMesh(geo, material, items.length);
-    items.forEach(([matrix, color], index) => { mesh.setMatrixAt(index, matrix); mesh.setColorAt(index, new T.Color(color)); });
-    scene.add(mesh);
+  function assemble(parent) {
+    for (const { geo, material, items } of batches.values()) {
+      const mesh = new T.InstancedMesh(geo, material, items.length);
+      items.forEach(([matrix, color], index) => { mesh.setMatrixAt(index, matrix); mesh.setColorAt(index, new T.Color(color)); });
+      parent.add(mesh);
+    }
+    batches.clear();
   }
-  return { lamps, hoops, hand, drip, machine };
+  assemble(scene);
+  // Keep the entire nursery out of the draw list until the final bend.
+  const nursery = new T.Group();
+  scene.add(nursery);
+  ruinedNursery(nursery, { piece, bar, block, lit, board, texture });
+  assemble(nursery);
+  return { lamps, hoops, hand, drip, machine, nursery };
 }
 
 export function makeDescent(canvas, still, shared) {
@@ -401,7 +411,7 @@ export function makeDescent(canvas, still, shared) {
     const light = new T.PointLight(color, power, radius, 1.7);
     scene.add(light); return light;
   };
-  const { lamps, hoops, hand, drip, machine } = buildShaft(scene);
+  const { lamps, hoops, hand, drip, machine, nursery } = buildShaft(scene);
   const head = lamp(0xd9ffc2, 16, 11);
   const work = [lamp(amber, 20, 11), lamp(amber, 20, 11)];
   lamp(ice, 260, 27).position.set(-5, 5, -109);
@@ -418,6 +428,7 @@ export function makeDescent(canvas, still, shared) {
       const d = ride ? distance : distance + (115 - distance) * film ** 3;
       const p = track(d);
       const reveal = clip((d - 71) / 13, 0, 1);
+      nursery.visible = d >= CHAMBER - 10;
       const tunnel = clip((d - 44) / 31, 0, 1);
       scene.fog.density = .087 - tunnel * .026 - reveal * .034;
       scene.fog.color.copy(shaftAir).lerp(chamberAir, tunnel);
@@ -456,7 +467,13 @@ export function makeDescent(canvas, still, shared) {
         camera.lookAt(ahead.x, ahead.y + 2.07 + reveal * .48, ahead.z);
         if (!still) camera.rotation.z += cartBank * .45;
       } else {
-        camera.rotation.y -= .38 * clip((distance - 103) / 7, 0, 1) * (1-film);
+        // The bridge runs between the clutches. Follow the broken heat
+        // line to the left, then return to the punch clock on the right.
+        const { smoothstep } = T.MathUtils;
+        const glance = smoothstep(d, 91.5, 98.5) * (1 - smoothstep(d, 100.5, 106.5));
+        const clock = camera.aspect < 1 ? .56 : .38;
+        camera.rotation.y += (.99 * glance - clock * smoothstep(distance, 103, PLATFORM)) * (1-film);
+        camera.rotation.x -= .14 * glance * (1-film);
       }
       head.position.copy(camera.position);
       head.color.copy(shaftLight).lerp(chamberLight, tunnel);
@@ -464,6 +481,13 @@ export function makeDescent(canvas, still, shared) {
       if (!still && d < 61) drip(t);
       for (let i = 0; i < work.length; i++) {
         const light = work[i];
+        // Reuse the two tunnel lights after the last lamp passes.
+        if (d > CHAMBER + 2) {
+          light.position.set(i ? 2.79 : -2.86, 3.21, i ? -104.8 : -101);
+          light.color.setHex(i ? 0x70deef : 0xffbe73);
+          light.intensity = T.MathUtils.smoothstep(d, 82, 90) * (i ? 7 : 12);
+          continue;
+        }
         const at = lamps[Math.max(0, Math.floor((d - 1) / 8) + i)];
         if (!at) { light.intensity = 0; continue; }
         light.position.set(at.p.x, at.p.y + 3.1, at.p.z);

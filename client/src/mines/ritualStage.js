@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { ritualCast, ritualMagic, wardBeast } from './ritualCast.js';
+import { ritualCast, ritualMagic } from './ritualCast.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // The export keeps all hinge positions relative to their parent. Each load owns
@@ -24,21 +24,6 @@ async function paintedStage(url) {
 
 export function loadPressStage() {
   return paintedStage(new URL('./assets/press.glb', import.meta.url));
-}
-
-// On the first walk only, three familiar coats come out of the rock.
-// Use the same bodies, masks and joints that the miner will see again.
-export async function loadLiftCrew() {
-  const { root, joints } = await paintedStage(new URL('./assets/ritual.glb', import.meta.url));
-  const actors = ['Osama', 'Jafar'].map((name, i) =>
-    ({ body: joints[name], head: joints[name+'Head'], arm: joints[name+'Arm'],
-      start: new T.Vector3((i-1)*1.72, 3.7, -3.1), end: new T.Vector3(), side: i-1, talk: 0 }));
-  for (const child of root.children) child.visible = actors.some(a => a.body === child);
-  const beast = wardBeast(root);
-  actors.push({ body: beast.group, head: beast.head, arm: beast.leftArm,
-    start: new T.Vector3(1.72,3.7,-3.1), end:new T.Vector3(), side:1, talk:0 });
-  root.visible = false;
-  return { root, actors, threads: ritualMagic(root) };
 }
 
 export async function loadRitualStage() {

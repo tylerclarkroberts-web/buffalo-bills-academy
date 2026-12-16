@@ -24,7 +24,8 @@ export const story = [
   [61, 'NIGHT CREW', 'They heard his pencil scratching on the other side of the brick.'],
   [74, 'PAYROLL', 'Thirty-two years later, his timecard turned up.'],
   [85, 'THE EARLY SHIFT', 'He still hasn’t punched out.'],
-  [100, 'EMPLOYEE ENTRANCE', 'One card left in the rack.'],
+  [97, 'THE NURSERY', 'Thousands of eggs went cold. Not one hatched.'],
+  [104, 'EMPLOYEE ENTRANCE', 'One card left in the rack.'],
 ];
 export function marker(d) {
   return story.findLastIndex(([at]) => d >= at);

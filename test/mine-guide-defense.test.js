@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { MineScene, TILE, EYE } from '../client/src/mines/scene.js';
 import { bondingGuide, GuideDefense } from '../client/src/mines/guideDefense.js';
+import { planGuideMoment } from '../client/src/mines/guideTiming.js';
 import { BugGuide } from '../client/src/mines/bugGuide.js';
 import { Stalker } from '../client/src/mines/stalker.js';
 import { buildVisitor } from '../client/src/mines/visitorMesh.js';
@@ -11,6 +12,40 @@ import { HeesheeMazode } from '../client/src/mines/heeshee.js';
 import { buildHeeshee } from '../client/src/mines/heesheeMesh.js';
 
 const scout = { shaft:'7', bug:{ name:'Pip', species:'sagra', level:16 } };
+
+test('an assigned guide can intervene at different points on the same daily route', () => {
+  const shift = { ...scout, shiftId: 'route', bug: { ...scout.bug, id: 8 }, guideTripNumber: 1 };
+  const mine = { maze: { start: { x: 1, y: 1 } }, pos: { x: TILE, y: TILE } };
+  function start(roll) {
+    const trigger = planGuideMoment(shift, 7, TILE, roll);
+    return (x, busy = false) => {
+      mine.pos.x = TILE + x;
+      return trigger(mine, 10 * TILE - x, 10 - x / TILE, busy);
+    };
+  }
+  const early = start(.05), late = start(.85);
+  for (const visit of [early, late]) {
+    assert.equal(visit(0), false);
+    assert.equal(visit(0), false);
+    assert.equal(visit(1), false);
+  }
+  assert.equal(early(6), true);
+  assert.equal(late(6), false);
+  assert.equal(late(19, true), false, 'do not interrupt an active encounter or held mine input');
+  assert.equal(late(19), false, 'waiting in place cannot start the scene');
+  assert.equal(late(19.1), true);
+});
+
+test('the training alcove leaves room to move before the scene and mine afterwards', () => {
+  const shift = { ...scout, shiftId: 'training', guideTripNumber: 2, training: 1 };
+  const visit = planGuideMoment(shift, 7, TILE, .999);
+  const mine = { maze: { start: { x: 0, y: 0 } }, pos: { x: 0, y: 0 } };
+  assert.equal(visit(mine, 4.4, 2), false);
+  mine.pos.x = 1.24;
+  assert.equal(visit(mine, 3.16, 1.44), false);
+  mine.pos.x = 2.26;
+  assert.equal(visit(mine, 2.14, .97), true);
+});
 
 test('only the three numbered Shaft 7 shifts with a live scout get a defense', () => {
   for (const guideTripNumber of [1,2,3]) assert.equal(bondingGuide({ ...scout, guideTripNumber }), true);

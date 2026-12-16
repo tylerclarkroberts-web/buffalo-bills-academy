@@ -1,0 +1,38 @@
+/* Same glass, canvas and room as the rest of the shift. Leave Surface,
+   the sound toggle and the existing CRT overlay in place. */
+.m-play.is-bonding > :not(.m-canvas, .m-dark, .m-moment) { visibility: hidden; pointer-events: none; }
+.m-moment { position: absolute; inset: 0; z-index: 16; text-shadow: 1px 2px 2px #000, 0 0 4px #000; }
+.m-moment-top {
+  position: absolute; top: calc(54px + env(safe-area-inset-top)); left: 4%; right: 4%;
+  display: flex; align-items: center; justify-content: space-between;
+  color: #acff75; font-size: clamp(18px, 2vw, 23px); letter-spacing: .08em;
+}
+.m-moment-top .m-link { min-height: 44px; padding-inline: 12px; text-shadow: inherit; color: inherit; background: #0009; }
+.m-moment-target {
+  position: absolute; transform: translate(-50%, -50%); width: clamp(70px, 10vw, 118px);
+  height: clamp(58px, 12vh, 90px); background: transparent; border: none; cursor: pointer;
+}
+.m-moment-script {
+  position: absolute; inset: auto 0 0; padding: 36px 5% max(5vh, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center;
+  background: linear-gradient(transparent, #000b 25%, #010800ee);
+  color: #ecffd4; font: 26px/1.04 'VT323', monospace; pointer-events: none;
+}
+.m-moment-script:empty { display: none; }
+.m-moment-script small { font-size: .8em; letter-spacing: .07em; color: var(--g); }
+.m-moment-script p { margin: 0; max-width: 34em; text-wrap: balance; overflow-wrap: anywhere; }
+.m-moment-script button {
+  pointer-events: auto; cursor: pointer; padding: 6px 20px; min-height: 44px;
+  font: inherit; border: 2px solid var(--g); background: #061103; color: var(--g);
+}
+.m-moment-script button:is(:hover,:focus-visible):enabled { background: var(--g); color: #010800; }
+.m-moment-script button:disabled { opacity: .55; }
+@media (max-width: 520px) {
+  .m-moment-script { font-size: 22px; }
+}
+@media (max-height: 475px) {
+  .m-moment-top { top: 56px; left: 2%; right: 2%; }
+  .m-moment-script { font-size: 20px; gap: 3px; padding: 18px 3% max(5px, env(safe-area-inset-bottom)); }
+  .m-moment-script small { position: absolute; top: 0; }
+  .m-moment-script p { max-width: none; }
+}

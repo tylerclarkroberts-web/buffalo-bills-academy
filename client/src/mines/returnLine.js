@@ -45,15 +45,15 @@ export const foremanAccount = [
   { mood: 'quiet', text: 'I gave the order. The Follower told me I could reopen Thirteen if I proved I could be trusted with that power. I refused.' },
   { mood: 'sad', text: 'My bug rode home in this pocket. Lived another eleven years. I still cup my hand over it when I bend down.' },
   { mood: 'sad', text: 'I laid the last brick myself. Thirty-two years, and every now and then I hear those boys on the other side.' },
-  { mood: 'warning', text: 'The riches down there could buy this whole county. The power’s what scares me. You’ll need a strong bug that’ll come back for you.' },
-  { mood: 'quiet', text: 'Pick a level ten or stronger guide. Finish three paid shifts together in Shaft Seven. Do you think the risk is worth it?' },
+  { mood: 'warning', text: 'The riches down there could buy this whole county. The power’s what scares me. To make it to Thirteen, you’ll need a good strong bug that’s bonded to you.' },
+  { mood: 'quiet', text: 'Pick a level ten bug or better. Go back to Shaft Seven. Clock in together, bring home three paid shifts, then come see me.' },
 ];
 
 export function lastWarning(name, partner) {
   return [
     { mood: 'quiet', text: 'Three shifts. I heard about the pit. ' + name + ' had a clear run to the lift and came back for you.' },
-    { mood: 'sad', text: 'Mine used to come back for me, too. Even when I told him to run.' },
-    { mood: 'warning', text: (partner ? 'I’ll put ' + partner + ' back on the roster. ' : '') + name + ' goes in with you. Once you see what’s behind those bricks, you can’t unsee it. You sure?' },
+    { mood: 'sad', text: 'I can take you down in the lift. Getting inside is another matter. I made it all the way to that door once.' },
+    { mood: 'warning', text: (partner ? 'I’ll put ' + partner + ' back on the roster. ' : '') + name + ' rides down with you. You sure you want me to pull that lever?' },
   ];
 }
 
