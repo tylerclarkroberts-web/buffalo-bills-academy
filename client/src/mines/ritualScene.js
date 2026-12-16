@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { makePyramidWalk } from './pyramidWalk.js';
-import { marks } from './pyramidRoute.js';
+import { marks, passage } from './pyramidRoute.js';
 import { loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
 import { makePressScene } from './pressScene.js';
@@ -27,14 +27,16 @@ function lighting(scene) {
   key.shadow.bias = -.0003;
   key.shadow.normalBias = .013;
   const rim = light(new T.DirectionalLight(0x87bfff,1.66), 3,3,-5);
-  scene.add(new T.HemisphereLight(0xffeddf,0xff5a36,.71));
+  const fill = light(new T.HemisphereLight(0xffeddf,0xff5a36,.71),0,1,0);
   const fire = light(new T.PointLight(0xff591d,7,8), 0,-1.5,1.93);
   const lamps = [-3,3].map(x => light(new T.PointLight(0xff7a28,10,5.5),x,1.47,-.62));
   const dial = light(new T.PointLight(0xffb363,3,6),0,3,-3.54);
   return {
-    tick(t, open, impact) {
+    tick(t, open, impact, strength=1) {
+      key.intensity = 1.95*strength;
+      fill.intensity = .71*strength;
       const flicker = sin(t*10.7)*.42 + cos(t*16.4)*.58;
-      rim.intensity = 1.66 + .57*open;
+      rim.intensity = (1.66 + .57*open)*strength;
       fire.intensity = 7+flicker+max(0,1-Math.abs(impact)*1.72)*19;
       lamps[0].intensity = 9+flicker*1.63;
       lamps[1].intensity = 8.5+sin(t*13.13)*1.41;
@@ -249,8 +251,10 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
   keepsake.position.set(.075,.158,.32);
   keepsake.scale.set(1,.72,1.1);
   hand.mesh.add(keepsake);
-  const lights = lighting(scene);
-  const fire = ritualFire(scene);
+  const furnace = new T.Group();
+  scene.add(furnace);
+  const lights = lighting(furnace);
+  const fire = ritualFire(furnace);
   let stage, models, hall, walk, glove, lastTime=0, hero, currentId;
   let stillFrame, hit;
   let done = false;
@@ -266,7 +270,7 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     hall = makePressScene(pressStage,library.miner);
     stage = loaded;
     models = library;
-    scene.add(stage.root);
+    furnace.add(stage.root);
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
@@ -277,7 +281,7 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     const dpr = min(1.6,window.devicePixelRatio||1,1680/max(w,h));
-    const walking=phase==='explore'||phase==='corridor'||phase==='chamber', trap=phase==='trap';
+    const walking=phase==='explore'||phase==='corridor'||phase==='chamber'||phase==='return', trap=phase==='trap';
     const id = bug && (walking || trap ? 'travel:' : 'model:') + (bug.id ?? bug.species);
     if (still && !walking) {
       // Keep the screen and the projected target between stills. The UI's
@@ -309,22 +313,28 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
       currentId = id;
     }
     if (walking) {
+      stillFrame = null; // Stepping back and resuming the same line needs a fresh still.
       walk ??= makePyramidWalk(scene,hall.press);
       const route=walk.draw(camera,{phase,time:t,dt:frameDelta,still,input});
-      if (phase!=='explore') {
-        // Looking back, keep the fallen press in view through the doorway.
-        scene.fog.density=.046-.023*max(smoothstep(route.z,10,20),smoothstep(-cos(route.yaw),.8,1));
-        hand.mesh.visible=boot.visible=false;
-        stage.tick(t,{phase,reduced:still,elapsed:e,gaze:camera.position});
-        lights.tick(t,0,-10);
-        fire(t,-10,0,camera);
+      const alone=phase==='return';
+      scene.fog.density=.046-.023*max(smoothstep(route.z,10,20),smoothstep(-cos(route.yaw),.8,1));
+      hand.mesh.visible=boot.visible=false;
+      furnace.visible=route.z<passage+5;
+      if (furnace.visible) {
+        stage.tick(t,{phase:alone?'open':phase,reduced:still,elapsed:e,gaze:camera.position,watch:alone?camera.position:null});
+        const open=alone?1:0;
+        lights.tick(t,open,-10,1-smoothstep(route.z,passage-4,passage+4));
+        fire(t,-10,open,camera);
       }
-      renderer.render(phase==='explore' ? walk.scene : scene,camera);
-      glove ??= gloveView();
-      glove.draw(renderer,hero,camera.aspect,route,t,dt,still);
+      renderer.render(scene,camera);
+      if (hero) {
+        glove ??= gloveView();
+        glove.draw(renderer,hero,camera.aspect,route,t,dt,still);
+      }
       return {route};
     }
     walk?.hide();
+    furnace.visible=true;
     if (trap) {
       hall.draw(camera.aspect,hero,trapTime,dt,still);
       renderer.render(hall.scene,hall.camera);

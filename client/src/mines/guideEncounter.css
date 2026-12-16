@@ -30,6 +30,9 @@
   font: inherit; border: 2px solid var(--g); background: #061103; color: var(--g);
 }
 .m-moment-script button:is(:hover,:focus-visible):enabled { background: var(--g); color: #010800; }
+.m-moment-script [data-test=walk-run] { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.m-moment-script kbd { margin-left: .45em; font-size: .76em; }
+@media (pointer: coarse) { .m-moment-script kbd { display: none; } }
 .m-moment-script button:disabled { opacity: .55; }
 @media (max-width: 520px) {
   .m-moment-script { font-size: 22px; }

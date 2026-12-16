@@ -132,7 +132,7 @@ export function makePressScene({root,joints:{Press,Door}},minerModels) {
     plate(latch);
     const drop = clamp((t-1.95)/.65,0,1);
     Press.position.y = (4.5-2.28*smoothstep(t,1.08,1.58))*(1-drop*drop)
-      -.052*latch+.18*shock*Math.abs(sin(31*impact))+4.5*lift;
+      -.052*latch+.18*shock*Math.abs(sin(31*impact));
     Door.position.y = 4.4*lift;
     dust(t,impact,0,0);
     ember.position.set(1.2,.48,.01);

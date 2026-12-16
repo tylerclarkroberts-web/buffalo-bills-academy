@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { disposeTree, randomStream } from '../valley/facets.js';
 import { buildPyramid, chamberBack } from './pyramidCourt.js';
-import { makePyramidRoute } from './pyramidRoute.js';
+import { makePyramidRoute, passage, courtZ, stairs } from './pyramidRoute.js';
 import { pyramidFire } from './ritualFire.js';
 
 const { sin, cos, PI } = Math;
@@ -46,14 +46,15 @@ function lighting(scene) {
   const lamps=[-1,1].map(() => new T.PointLight(0xff712b,14,8));
   const lamp=new T.PointLight(0xffdfac,4.21,8);
   const fill=new T.HemisphereLight(0xb5d3ff,0xf07549,1.11);
-  scene.add(sun,sun.target,rim,beacon,lamp,fill,...lamps);
+  scene.add(sun,sun.target,rim,rim.target,beacon,lamp,fill,...lamps);
   return {
-    tick(camera,t) {
-      const {x,y,z} = camera.position;
+    tick(x,y,z,t,strength) {
+      sun.intensity=2.28*strength;
+      rim.intensity=1.49*strength;
       lamp.position.set(x,y+.28,z);
       const inside=smoothstep(-z,1,4);
-      fill.intensity=1.11-inside*.51;
-      lamp.intensity=4.88+inside*3.32;
+      fill.intensity=(1.11-inside*.51)*strength;
+      lamp.intensity=(4.88+inside*3.32)*strength;
       for (const [i,L] of lamps.entries()) {
         const s=i?1:-1;
         const fireZ = z>18 ? 21.55 : z>11.9 ? 14.57 : z>0 ? 9.29 : z>-11 ? -5.813 : -16.63;
@@ -66,15 +67,20 @@ function lighting(scene) {
   };
 }
 
-export function makePyramidWalk(chamberScene,press) {
-  const scene=new T.Scene();
-  scene.background=new T.Color(0x180e24);
-  scene.fog=new T.FogExp2(0x362344,.022);
-  const {gate,dial,lights}=buildPyramid(scene);
-  const fire=pyramidFire(scene,lights);
-  const dust=motes(scene);
-  const light=lighting(scene);
-  const {back:wall,leaves,closeBehind}=chamberBack(chamberScene);
+export function makePyramidWalk(scene,press) {
+  // One set of floor coordinates from the cage to the furnace. The stored
+  // stair geometry is measured from the bridge, 5.4 m below the gallery.
+  const world=new T.Group(), road=new T.Group();
+  scene.add(world);
+  world.add(road);
+  road.position.set(0,-stairs.rise,courtZ);
+  const {court,gate,dial,shutter,lights}=buildPyramid(road);
+  // The shutter faces both ways. Keep it in view when the court is culled.
+  world.add(shutter);
+  const fire=pyramidFire(road,lights);
+  const dust=motes(road);
+  const light=lighting(road);
+  const {back:wall,leaves,deploy}=chamberBack(world);
   const lantern=new T.PointLight(0xffce92,8,6);
   wall.add(lantern);
   const move=makePyramidRoute();
@@ -83,33 +89,36 @@ export function makePyramidWalk(chamberScene,press) {
   function draw(camera,{phase,input,dt=0,time=0,still=false}) {
     const r=move(phase,input,dt,still);
     const {x,y,z,yaw,pitch}=r;
-    const chamber = phase !== 'explore';
+    const local=z-courtZ, spent=phase!=='explore';
     const t=still ? 0 : time;
-    wall.visible=chamber;
-    if (chamber) {
-      if (press && press.parent!==wall) closeBehind(gate,press);
-      leaves[0].position.x=-1.51*r.gap;
-      leaves[1].position.x=1.51*r.gap;
-      lantern.position.set(x,y+.3,z);
-      lantern.intensity=9*smoothstep(z,9,14);
-    }
+    world.visible=true;
+    // The gallery bends around a solid clock. Cull the distant cavern
+    // while it is occluded, without moving the stairs or entrance gate.
+    court.visible=local>-16.7;
+    road.visible=z>passage-5;
+    wall.visible=spent && z<passage+6;
+    if (spent && press && press.parent!==wall) deploy(press);
+    const distance=Math.abs(z-passage);
+    shutter.position.set(0,-stairs.rise+(spent ? 4.38*(1-smoothstep(distance,1.8,4.5)) : 0),courtZ);
+    gate.position.y=4.324*(1-smoothstep(local,.65,4.75));
+    dial.rotation.z=-Math.floor(t*1.33)*2*PI/13;
+    leaves[0].position.x=-1.51*r.gap;
+    leaves[1].position.x=1.51*r.gap;
+    lantern.position.set(x,y+.3,z);
+    lantern.intensity=9*smoothstep(z,9,14)*(1-smoothstep(z,passage,passage+5));
+
     stride+=r.walked*3.86;
     const bob=still || !r.moving ? 0 : .019*sin(stride);
-    // Keep the top landing visible on the incline. Facing the other way
-    // tips the view down the stairs instead of into the ceiling.
-    const slope = smoothstep(z,-1.29,2.97) * (1-smoothstep(z,8,15.6));
-    const rise = chamber ? .139*cos(yaw)*(1-smoothstep(z,0,3.6))
-      : cos(yaw)*(.405*slope+.211*smoothstep(z,10.9,17));
-    camera.fov = 66 + 11*clamp((1-camera.aspect)*2,0,1);
-    camera.far = chamber ? 62 : 118;
+    const slope=smoothstep(local,-1.29,2.97)*(1-smoothstep(local,8,15.6));
+    const rise=cos(yaw)*(.139*(1-smoothstep(z,0,3.6))+.405*slope+.211*smoothstep(local,10.9,17));
+    camera.fov=66+11*clamp((1-camera.aspect)*2,0,1);
+    camera.far=118;
     camera.position.set(x,y+bob,z);
     camera.rotation.set(clamp(pitch+rise,-1.13,1.15),-yaw,0,'YXZ');
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    if (!chamber) {
-      gate.position.y=4.324*(1-smoothstep(z, .65, 4.75));
-      dial.rotation.z=-Math.floor(t*1.33)*2*PI/13;
-      light.tick(camera,t);
+    if (road.visible) {
+      light.tick(x,y+stairs.rise,local,t,smoothstep(z,passage-4,passage+4));
       fire(t,camera);
       dust(t);
     }
@@ -117,12 +126,12 @@ export function makePyramidWalk(chamberScene,press) {
   }
 
   return {
-    scene,draw,
-    hide() { wall.visible=false; },
+    draw,
+    hide() { world.visible=false; },
     dispose() {
       light.dispose();
-      disposeTree(wall);
-      disposeTree(scene);
+      world.removeFromParent();
+      disposeTree(world);
     },
   };
 }

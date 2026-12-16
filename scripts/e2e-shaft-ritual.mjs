@@ -99,6 +99,15 @@ async function check(width, height, { refuseFirst = true } = {}) {
       });
       assert.equal(speech.length, beforeSpeech, 'no crew lectures or speech in the corridor');
       if (withPip && OUT) await shot('arrival');
+      if (withPip) {
+        await press('ritual-step-back');
+        await phase('chamber');
+        await button('py-return').waitFor();
+        unchanged();
+        assert.equal(prices.length, beforePrice);
+        await press('py-interact');
+        await phase('arrival');
+      }
       await press('ritual-next');
       await phase('demand');
       const speakers = ['Heeshee Mazode','Osama Kash','Jafar','Heeshee Mazode','Osama Kash','Jafar','Heeshee Mazode',
@@ -217,7 +226,24 @@ async function check(width, height, { refuseFirst = true } = {}) {
     const paid = barn.shaftOffering(id);
     assert.equal(paid.paid, true);
     assert.deepEqual(new Set(paid.receipt.bugs.map((b) => b.id)), new Set([firstRare, highest]));
-    if (touch) await press('ritual-leave');
+    if (!refuseFirst) {
+      await press('ritual-walk-out');
+      await phase('return');
+      await press('py-return');
+      for (const zone of ['threshold', 'corridor', 'press', 'inside', 'stairs', 'cavern']) {
+        await page.locator('[data-zone=' + zone + ']').waitFor({ timeout: 60000 });
+        if (zone === 'corridor') {
+          await press('py-stop');
+          await shot('back-corridor');
+          await press('py-return');
+        }
+        if (zone === 'stairs') await shot('back-stairs');
+      }
+      await button('py-interact').waitFor();
+      assert.match(await button('py-interact').innerText(), /ride up/i);
+      await shot('lift');
+      await press('py-interact');
+    } else if (touch) await press('ritual-leave');
     else await page.getByRole('button', { name: 'Return to Shaft 13' }).click();
     await exited();
     assert.equal(!!paid.receipt.betrayed, refuseFirst);

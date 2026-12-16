@@ -77,6 +77,22 @@ const Ritual = React.lazy(() => import('./Ritual.jsx'));
 const Shaft13 = React.lazy(() => import('./Shaft13.jsx'));
 const Valley = React.lazy(() => import('../valley/Valley.jsx'));
 
+// A cached scene may only need a frame. Stay dark during the cut and
+// offer the way back if the lift is waiting on the network.
+function ShaftLoading({ phase, onExit }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 1600);
+    return () => clearTimeout(timer);
+  }, []);
+  return <main className="shaft-loading" data-test="shaft-loading">
+    <span className={slow ? undefined : 'sr-only'} role="status">
+      {phase === 'valley' ? 'Checking the date…' : phase === 'descent' ? 'Lowering the lift…' : 'Lighting the passage…'}
+    </span>
+    {slow && <button onClick={onExit}>Back to office</button>}
+  </main>;
+}
+
 const LINES = [
   'FOREMAN: "THE ACID WON\'T MINE ITSELF."',
   'TIP: WALKING IS FASTER THAN NOT WALKING.',
@@ -456,16 +472,21 @@ export default function Mines() {
     const duty = office.valley.duty;
     if (!duty || starting) return;
     setPostponed(true);
-    if (enter) prepareExpedition(true);
+    if (enter) {
+      prepareExpedition(true);
+      setEscort(duty.guide);
+      setPhase('boarding');
+    }
     setStarting(true);
     try {
       await api('POST', '/valley/guide', { partner: duty.guide, bug: duty.home, where: duty.where });
-      if (enter) {
-        setEscort(duty.guide);
-        setPhase('ritual');
-      } else visitOffice('13');
-    } catch (e) { setErr(e.message); }
-    finally { setReload(n => n + 1); setStarting(false); }
+      // A late roster receipt must not pull a player back out of the office.
+      if (enter) setPhase(current => current === 'boarding' ? 'ritual' : current);
+      else visitOffice('13');
+    } catch (e) {
+      if (enter) setPhase(current => current === 'boarding' ? 'intro' : current);
+      setErr(e.message);
+    } finally { setReload(n => n + 1); setStarting(false); }
   }
   function descend() {
     prepareExpedition();
@@ -523,13 +544,14 @@ export default function Mines() {
     sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx}
     accept={'Ride down with ' + office.partner.name} decline="Stay here" note={duty.homeName + ' returns to the roster.'}
     onAccept={() => returnGuide(true)} onDecline={() => setPostponed(true)} />;
+  if (phase === 'boarding') return <ShaftLoading phase={phase} onExit={returnToOffice} />;
   if (phase === 'ritual') return (
-    <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE PASSAGE…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
+    <React.Suspense fallback={<ShaftLoading phase={phase} onExit={returnToOffice} />}>
       <Ritual escort={escort} onDuty={() => { setShaft('7'); returnToOffice(); }} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
     </React.Suspense>
   );
   if (phase === 'descent' || phase === 'valley') return (
-    <React.Suspense fallback={<div className="mines m-result"><p role="status">{phase === 'valley' ? 'CHECKING THE DATE…' : 'LOWERING THE LIFT…'}</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
+    <React.Suspense fallback={<ShaftLoading phase={phase} onExit={returnToOffice} />}>
       {phase === 'descent'
         ? <Shaft13 valley={office.valley} audio={audio.current} score={score.current} sound={sound} toggleSound={toggleSound} onExit={returnToOffice} onTravel={leaveTunnel} />
         : <Valley arrival={showArrival.current} onExit={returnToOffice} sound={sound} audio={score.current} toggleSound={toggleSound} />}

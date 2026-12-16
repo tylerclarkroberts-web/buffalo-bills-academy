@@ -1,5 +1,5 @@
 // Brief, local choreography. All coordinates below are metres relative to
-// the miner's current corridor, looking down -Z. No route or shift state moves.
+// the miner’s current corridor, looking down -Z. The chase follows live tunnels.
 import * as T from 'three';
 import { fendOff, liftBeam } from './guideIncidents.js';
 import { TILE } from './stalker.js';
@@ -88,6 +88,25 @@ function effects(root) {
         h.rotation.z=(1-i)*.23;
         h.scale.setScalar(a*(1+.34*sin(a*PI)));
       }
+    },
+    // The stolen pick skids along the ground. Short-lived flecks follow
+    // the actual tunnel bends, even when the thief has just rounded one.
+    skid(route,trail,turn) {
+      if (turn<.02) return;
+      const tip=trail.distance+trail.lead-.66;
+      for (let i=0;i<14;i++) {
+        const n=Math.floor(tip/.38)-i, age=tip-n*.38;
+        const {x,z}=route.at(n*.38);
+        const hop=.19*abs(sin(age*2.3))*(1-i/14);
+        mote.position.set(x+.17*sin(31*n),.043+hop,z+.16*cos(11*n));
+        root.worldToLocal(mote.position);
+        mote.rotation.z=sin(n*42);
+        mote.scale.set(.034,.064,.036).multiplyScalar(turn*(1-i/18));
+        mote.updateMatrix();
+        flecks.setMatrixAt(i,mote.matrix);
+      }
+      flecks.instanceMatrix.needsUpdate=true;
+      flecks.visible=true;
     },
     sparks(at,t) {
       if (t<0 || t>.38) return;
@@ -204,21 +223,30 @@ function carryLeg(root) {
 
 // The real grip detaches from the hands overlay, Chimera details included.
 // Solve its release position from the joint pose, even if a frame is skipped.
-function chase({mine,root,far,still,shot,guide,hand,fx}) {
+function chase({mine,root,far,still,shot,guide,hand,fx,route}) {
   const pick=mine.hands?.pickaxe;
   const restore=pick && savePose(pick);
   if (pick) root.add(pick);
   const h=beast(root);
+  const steel=mine.hands?.steel?.emissive, original=steel?.clone();
   const hold=carryLeg(root);
-  const room=ease(far,2.91,4.25), range=min(3.58,far), hit=1.84;
-  function thief(t,attack,back,run,fall) {
-    const effort=pulse(back,0,1)+pulse(run,0,1);
+  const hit=1.84;
+  let room=ease(far,2.91,4.25), range=min(3.58,far);
+  function thief(t,attack,back,run,fall,trail,turn) {
+    const effort=trail ? turn : pulse(back,0,1)+pulse(run,0,1);
     const gait=still?0:sin(t*14)*effort;
     const knock=sin(PI*fall);
     poseHeeshee(h,t*1000,{reduce:still,fan:1,snap:knock});
     h.group.position.set(-.11-.14*back+.19*run+.34*fall,.055*abs(gait)+.43*knock,
       -lerp(far,1.971,attack)-(range-1.971)*back-(far-range)*run);
     h.group.rotation.set(-.98*fall,-.19*run,.05*gait-.66*fall);
+    if (trail) {
+      const { player, thief } = trail;
+      const local=root.worldToLocal(new V(thief.x,h.group.position.y,thief.z));
+      h.group.position.copy(local);
+      h.group.position.x-=.25*(1-turn);
+      h.group.rotation.y=thief.yaw-player.yaw+PI*turn;
+    }
     h.group.scale.setScalar(1-.74*fall);
     h.group.visible=fall<1;
     h.torso.rotation.x=.29;
@@ -227,12 +255,40 @@ function chase({mine,root,far,still,shot,guide,hand,fx}) {
     h.rightLeg.rotation.x=.69*gait;
     h.leftArm.rotation.set(.49*gait-.5*attack,-.24,.22+.78*knock);
     h.rightArm.rotation.set(-1.186*attack-(.16+.18*room)*back-.07*gait+.44*fall,0,.03);
+    if (trail) h.rightArm.rotation.x=lerp(h.rightArm.rotation.x,.27+.047*gait,turn);
     return root.worldToLocal(h.rightHand.localToWorld(new V(0,-.055,.052)));
   }
-  const release=thief(0,1,1,1,0);
+  let release;
   return {
-    draw(phase,e) {
+    draw(phase,e,stomps,trail) {
       const snatch=phase==='snatch', give=phase==='fetch';
+      if (!release && (phase==='pursuit' || give)) {
+        far=route?.finalFar ?? far;
+        room=ease(far,2.91,4.25);
+        range=min(3.58,far);
+        release=thief(0,1,1,1,0);
+      }
+      if (trail) {
+        const {progress,distance}=trail;
+        const stride=distance*3.97;
+        const swing=still ? 0 : sin(stride);
+        const running=ease(progress,0,.08)*(1-ease(progress,.9,1));
+        const turn=ease(progress,0,.13)*(1-ease(progress,.81,1));
+        const held=thief(stride/14,1,1,0,0,trail,turn);
+        if (!still) fx.skid(route,trail,turn);
+        steel?.setRGB(.72*turn,.39*turn,.12*turn);
+        if (pick) {
+          pick.position.copy(held);
+          pick.scale.setScalar(.86);
+          pick.rotation.set(-.09-2.91*turn,h.group.rotation.y-.46,-.15-.19*swing,'YXZ');
+        }
+        shot(.028*swing,1.26+(.18+.048*abs(swing))*running,.21-.21*running,
+          0,1.07,-2.05,64+10*running,1.019,.019*swing);
+        const edge=.47*min(1,mine.camera.aspect*1.27);
+        guide(-.231-edge*running,1.099-.32*running+.043*swing,-1.034,1.09,.147-.13*swing);
+        hand(.43+.048*swing,.77+.098*swing-.71*(1-running),-.72-.12*swing,-.42,.89,.42);
+        return;
+      }
       const attack=snatch?ease(e,0,.78):1, back=snatch?ease(e,.91,2.24):1;
       const t=give?3.2:phase==='pursuit'?e:0, home=give?ease(e,0,1.33):0;
       const run=ease(t,.27,hit), fall=ease(t,hit,2.53);
@@ -266,12 +322,13 @@ function chase({mine,root,far,still,shot,guide,hand,fx}) {
 
       const waiting=still?0:.027*sin(e*3);
       const bob=.086*pulse(t,2.44,2.8)+.105*pulse(t,2.92,3.2);
-      const x=lerp(lerp(-.231,release.x,run),-.146,dive);
-      const y=lerp(lerp(1.099+waiting,release.y,run),.343+bob,dive)+.372*flight+.637*carry;
-      const z=lerp(lerp(-1.034,release.z+.139,run),distance+.063,dive)+(abs(distance)-1.057)*carry;
+      const aim=release ?? held;
+      const x=lerp(lerp(-.231,aim.x,run),-.146,dive);
+      const y=lerp(lerp(1.099+waiting,aim.y,run),.343+bob,dive)+.372*flight+.637*carry;
+      const z=lerp(lerp(-1.034,aim.z+.139,run),distance+.063,dive)+(abs(distance)-1.057)*carry;
       const at=guide(x,y,z,1.09+.16*carry,.147*back-.49*flight+.29*snag-.461*carry);
       hold(at,handle,snag*(1-take));
-      if (!still) fx.sparks(release,t-hit);
+      if (!still && release) fx.sparks(release,t-hit);
       if (give) {
         const extend=ease(e,.55,1.31);
         hand(.287+.78*(1-extend)+.062*take,.837-.009*take,-.92+.073*take,-.25,.18+.67*take,.46);
@@ -279,7 +336,7 @@ function chase({mine,root,far,still,shot,guide,hand,fx}) {
       }
       if (phase==='thief') return at;
     },
-    dispose() { restore?.(); },
+    dispose() { restore?.(); steel?.copy(original); route?.rejoin(); },
   };
 }
 
@@ -434,12 +491,18 @@ function rescue({mine,root,still,shot,guide,hand,fx}) {
   return { draw,dispose:restore };
 }
 
-export function guideMoment(mine, still) {
+export function guideMoment(mine, still, route) {
   const {scene,camera,bugMesh:bug,lamp}=mine;
   const root=new T.Group();
   root.name='mine-guide-moment';
   scene.add(root);
-  const far=corridor(mine,root);
+  const far=route?.firstFar ?? corridor(mine,root);
+  function follow({x,z,yaw}) {
+    root.position.set(x,0,z);
+    root.rotation.y=yaw;
+    root.updateMatrixWorld();
+    reverse.copy(root.quaternion).invert();
+  }
   const restore=[savePose(camera),savePose(bug.group),savePose(bug.mesh)];
   const fov=camera.fov, aspect=camera.aspect, intensity=lamp.intensity;
   const glow=bug.glow?.intensity;
@@ -491,7 +554,8 @@ export function guideMoment(mine, still) {
   }
 
   let event,pit=false,boards=false;
-  function draw(phase,elapsed,stomps=0) {
+  function draw(phase,elapsed,stomps=0,trail) {
+    if (route && (!event || trail)) follow(route.player);
     if (!event) {
       pit=['collapse','reach','pull','safe'].includes(phase);
       const build = pit ? rescue
@@ -512,12 +576,12 @@ export function guideMoment(mine, still) {
         hidden.push(node);
         node.visible=false;
       }
-      event=build({mine,root,far,still,shot,guide,hand,fx});
+      event=build({mine,root,far,still,shot,guide,hand,fx,route});
     }
     fx.reset();
     glove.mesh.visible=false;
     lamp.intensity=min(intensity,5.4);
-    const local=event.draw(phase,elapsed,stomps);
+    const local=event.draw(phase,elapsed,stomps,trail);
     if (local) return local.clone().applyMatrix4(root.matrixWorld);
   }
 

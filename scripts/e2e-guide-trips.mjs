@@ -184,9 +184,28 @@ async function check(width, height) {
         await phase('trust');
       } else if (trip === 2) {
         await shot('thief');
-        if (onFarm) return; // Reload with the pickaxe still missing.
+        const where = () => page.evaluate(() => window.__acidMine.pos.x);
+        const start = await where();
         if (touch) await use(control('walk-signal'));
-        else await sceneTarget();
+        else await page.keyboard.down('w');
+        await phase('run');
+        const sprint = control('walk-run');
+        if (touch) {
+          const box = await sprint.boundingBox();
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart',
+            touchPoints: [{ x:box.x+box.width/2, y:box.y+box.height/2 }] });
+        }
+        try {
+          await moment.getByText('He’s getting away!').waitFor();
+          await shot('chase');
+          assert.ok(await where() > start+.35, 'the chase moves the miner in the live shaft');
+          if (onFarm) return; // Reload while running, with the pick still missing.
+          await phase('pursuit');
+          await shot('pounce');
+        } finally {
+          if (touch) await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd',touchPoints:[] });
+          else await page.keyboard.up('w');
+        }
       } else if (trip === 3) {
         await shot('hurt');
         if (touch) await use(control('walk-wrap'));
@@ -274,18 +293,19 @@ async function check(width, height) {
         await page.waitForFunction(() => !!window.__acidMine?.bugGuide);
       } else {
         await moment.waitFor({ state: 'detached' });
-        assert.ok(await page.evaluate(({ s, position }) => {
+        assert.ok(await page.evaluate(({ s, position, trip }) => {
           const live = window.__acidMine;
           return live === s.scene && live.bugGuide === s.guide && document.querySelector('.m-canvas') === s.canvas &&
-            Math.hypot(live.pos.x - position.x, live.pos.y - position.y) < .01;
-        }, { s: before, position }), 'the same mine, canvas, guide and position survive the encounter');
+            (trip === 2 ? live.pos.x > position.x && live.distanceToPool() < 1.2
+              : Math.hypot(live.pos.x - position.x, live.pos.y - position.y) < .01);
+        }, { s: before, position, trip }), 'only the pick chase moves the miner, preserving mine, canvas and guide');
       }
       await before.dispose();
       unpaid();
 
       // The training pool holds a full bucket. Bank it through the normal
       // automatic clock-out, including a fresh press after an interrupted hold.
-      if (trip <= 2) await approach();
+      if (trip === 1 || (trip === 2 && onFarm)) await approach();
       assert.equal(await moment.count(), 0, 'reloading a shift cannot replay a rescue');
       await hold('mine', () => control('guide-trip').waitFor({timeout:30000}));
       const { result } = mines.completionView(player(), mines.doc.completed[id]);

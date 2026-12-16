@@ -138,7 +138,7 @@ export function ritualAudio(ctx, options, still) {
   }
 
   let step = 0, phase, next = 0, rumble = 0, cueIndex = 0, cues = [];
-  function tick({ elapsed }) {
+  function tick({ elapsed, sprinting }) {
     while (cueIndex < cues.length && elapsed >= cues[cueIndex][0]) {
       const [at, play] = cues[cueIndex++];
       // Enabling audio halfway through the rescue must not replay the crash.
@@ -147,6 +147,13 @@ export function ritualAudio(ctx, options, still) {
     if (['ambush','hurt','bandage','cavein','pinned','lever','loose'].includes(phase)) return;
     if (['trap', 'fall', 'saving', 'unlock', 'open', 'rescue', 'block', 'check', 'trust', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase)) return;
     const t = ctx.currentTime;
+    if (phase === 'run') {
+      if (t < next) return;
+      next = t + (sprinting ? .216 : .316);
+      clip('bootStep0', .37, (step++ % 2 ? .92 : 1.05)*(sprinting ? 1.12 : 1));
+      if (step % 5 === 2) clip('railJoint0', .17, 1.24);
+      return;
+    }
     if (['reach', 'collapse', 'pull', 'safe'].includes(phase)) {
       if (t >= rumble) {
         clip('waterDrip0', .21, .81, air);
@@ -179,16 +186,17 @@ export function ritualAudio(ctx, options, still) {
     step++;
   }
   function cue(shot) {
+    const previous = phase;
     phase = shot.phase;
     const quiet = ['trap','arrival','corridor','chamber','demand','remember','choose'].includes(phase);
-    const hush = ['fall', 'saving', 'unlock', 'open'].includes(phase);
+    const hush = ['fall', 'saving', 'unlock', 'open', 'return'].includes(phase);
     track.music(shot.shaft7 ? (shot.bug.trips === 2 ? 'pursuit' : 'fifth')
       : phase === 'explore' ? 'stairs' : phase === 'rescue' ? 'exhale'
       : hush ? null : quiet ? 'silence' : 'undertow');
     track.speech(shot.voice);
     if (phase === 'block') track.fx('threads', .65);
     if (phase === 'explore') clip('mineGate', .32, .78);
-    if (phase === 'chamber') clip('mineGate', .35, .82);
+    if (phase === 'chamber' && previous === 'corridor') clip('mineGate', .35, .82);
     cues = [];
     cueIndex = 0;
     const short = still && phase !== 'unlock' && phase !== 'trap' && phase !== 'ambush';
@@ -275,6 +283,7 @@ export function ritualAudio(ctx, options, still) {
       at(1.42, () => clip('bootStep0', .34, 1.22));
       at(1.66, () => clip('bootStep0', .26, 1.35));
     }
+    if (phase === 'run') { step = 0; next = t; }
     if (phase === 'pursuit') {
       at(0, () => clip('bugTrill', .38, 1.42));
       at(.3, () => clip('clothDash0', .6, 1.13));

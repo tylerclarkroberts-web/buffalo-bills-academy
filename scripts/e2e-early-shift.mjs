@@ -92,6 +92,28 @@ try {
   assert.equal(await button('story-decline').innerText(), 'Go back');
   if (OUT && !mobile) await page.waitForTimeout(2000);
   await shot('foreman');
+  // Hold the first descent long enough to test both a fast scene cut and
+  // the escape route on a stalled download.
+  const { promise: held, resolve: release } = Promise.withResolvers();
+  await page.route('**/assets/Shaft13-*.js', async route => {
+    await held;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await press('story-accept');
+    const lift = button('shaft-loading');
+    await lift.waitFor();
+    assert.equal(await lift.locator('button').count(), 0, 'no green exit between scenes');
+    const back = lift.getByRole('button', { name: 'Back to office' });
+    await back.waitFor();
+    const { height } = await back.boundingBox();
+    assert.ok(height >= 44 && height <= 72, 'the exit stays compact and tappable');
+    await shot('slow-lift');
+    if (mobile) await back.tap();
+    else await back.press('Enter');
+    await button('mine-shaft-13').waitFor();
+  } finally { release(); }
+  await press('mine-shaft-13');
   await press('story-accept');
   await button('shaft-walk').waitFor();
   await page.waitForTimeout(700);

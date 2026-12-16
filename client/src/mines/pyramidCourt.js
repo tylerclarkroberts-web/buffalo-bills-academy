@@ -2,7 +2,7 @@
 // the masonry together so the stairs, tiles, chains and ribs batch by paint.
 import * as T from 'three';
 import { Facets, randomStream } from '../valley/facets.js';
-import { stairs, pressDoor, furnaceDoor, corridorStart } from './pyramidRoute.js';
+import { stairs, pressDoor, furnaceDoor, passage, dieZ } from './pyramidRoute.js';
 
 const { sin, cos, PI } = Math;
 const tau = PI * 2;
@@ -395,24 +395,39 @@ function gallery(scene,rand,lights) {
   hand.box(-.179,0,.025,.59,.122,.065,0xff6951);
   coin(hand,0,0,.091,.118,gold);
 
-  f.box(0,7.598,pressDoor-.191,4.12,4.778,.358,bronze);
-  for (let i=-3;i<=3;i++) f.box(.508*i,7.359,pressDoor,.484,3.946,.187,i%2 ? black:soot);
-  for (const h of [5.666,7.807,8.805]) f.box(0,h,pressDoor+.113,3.78,.151,.16,gold);
-  wings(f,lit,0,6.808,pressDoor+.141,.671);
+  // The far side of the time press has the same jade and gold ribs.
+  // This shutter rides up to let the player walk back into the gallery.
+  const panel=new Facets();
+  panel.box(0,7.598,pressDoor-.191,4.12,4.778,.358,bronze);
+  for (let i=-3;i<=3;i++) {
+    panel.box(.508*i,7.359,pressDoor,.484,3.946,.187,i%2 ? black:soot);
+    panel.box(.508*i,7.42,pressDoor-.39,.464,4.03,.11,i%2 ? jade:iron);
+  }
+  for (const h of [5.666,7.807,8.805]) {
+    panel.box(0,h,pressDoor+.113,3.78,.151,.16,gold);
+    panel.box(0,h,pressDoor-.47,3.78,.126,.108,brass);
+  }
+  coin(panel,0,7.47,pressDoor-.518,.88,brass);
+  coin(panel,0,7.47,pressDoor-.61,.787,black);
+  mark(panel,0,7.47,pressDoor-.74,.94,gold);
+  wings(panel,panel,0,6.808,pressDoor+.141,.671);
+  const shutter=bake(scene,panel);
+  shutter.name='TimePressShutter';
   timecard(scene);
   bake(scene,f);
   bake(scene,lit,true);
   const dial = bake(scene,hand,true);
   dial.position.set(0,7.433,-8.466);
-  return dial;
+  return {dial,shutter};
 }
 
 export function buildPyramid(scene) {
   const rand = randomStream(19940713), lights=[];
-  cavern(scene,rand);
-  const gate = exterior(scene,rand,lights);
-  const dial = gallery(scene,rand,lights);
-  return { gate,dial,lights };
+  const court=new T.Group();
+  scene.add(court);
+  cavern(court,rand);
+  const gate = exterior(court,rand,lights);
+  return { court,gate,lights,...gallery(scene,rand,lights) };
 }
 
 // Old stone underfoot. The work site lies beyond the locked gate.
@@ -453,8 +468,8 @@ export function chamberBack(scene) {
   // The corridor extends behind the chamber. A real opening between the
   // two jambs lets the player turn around and look back down its length.
   f.box(0,6.227,11.54,10.2,4.11,.41,soot);
-  const end=corridorStart+6.6, mid=(end+furnaceDoor)/2, length=end-furnaceDoor;
-  f.box(0,1.91,end,6.1,4.46,.44,iron);
+  const end=passage, mid=(end+furnaceDoor)/2, length=end-furnaceDoor;
+  for (const side of [-1,1]) f.box(side*2.51,1.91,end,1.32,4.46,.44,iron);
   f.box(0,4.236,mid,5.62,.44,length,soot);
   f.box(0,-.092,mid,5.62,.25,length+3.19,slate);
   for(const s of [-1,1]) {
@@ -477,9 +492,8 @@ export function chamberBack(scene) {
     f.box(1.287*s,.047,mid,.043,.019,length,brass);
   }
   flagstones(f,lit,rand);
-  // The entrance has dropped shut again. Frame its jade and brass slats
-  // behind the die and leave a hot seam around the struck pressure plate.
-  const stamp = end-2.18;
+  // Leave a hot seam around the struck pressure plate.
+  const stamp = dieZ;
   post(f,0,3.553,stamp,.322,.413,brass);
   post(f,0,3.639,stamp,.376,.262,iron);
   post(f,0,3.904,stamp,.481,.122,bronze);
@@ -534,14 +548,10 @@ export function chamberBack(scene) {
   bake(back,lit,true);
   back.visible=false;
   scene.add(back);
-  // Once across, reuse the actual entrance and the Blender ram, including
-  // its suspension. The gate was baked at the top of the outer stairs.
-  function closeBehind(gate,press) {
-    gate.rotation.y=PI;
-    gate.position.set(0,-stairs.rise,end-1.59);
+  function deploy(press) {
     press.rotation.y=PI;
     press.position.set(0,.08,stamp);
-    back.add(gate,press);
+    back.add(press);
   }
-  return {back,leaves,closeBehind};
+  return {back,leaves,deploy};
 }

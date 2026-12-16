@@ -115,7 +115,9 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
   const [beat, setBeat] = useState('step');
   const controller = useRef(null);
   const trapped = phase === 'trap';
-  const walking = ['explore', 'corridor', 'chamber'].includes(phase);
+  const alone = phase === 'return';
+  const walking = alone || ['explore', 'corridor', 'chamber'].includes(phase);
+  const conversation = useRef('arrival');
   const [turn, setTurn] = useState(0), [stomps, setStomps] = useState(0);
   const [armed, setArmed] = useState(false);
   const flick = useRef(), claw = useRef(), committed = useRef(false), panel = useRef();
@@ -139,7 +141,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     return () => clearTimeout(id);
   }, [pause, line]);
   const recognition = cue === 'remember';
-  const bug = walking || trapped || phase === 'approach' || recognition ? scout
+  const bug = alone ? null : walking || trapped || phase === 'approach' || recognition ? scout
     : phase === 'choose' ? bugs[index]
     : ['arrival', 'demand', 'unlock', 'open'].includes(phase) ? null : chosen[turn];
   const savedMe = !!bug && bug.id === scout?.id;
@@ -214,7 +216,7 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
 
   function leave() {
     if (switching || refusing.current) return;
-    if (phase === 'open' || (sceneError && result?.ok)) return onReturn(result.betrayedName || scout.name, true, result.betrayed);
+    if (alone || phase === 'open' || (sceneError && result?.ok)) return onReturn(result.betrayedName || scout.name, true, result.betrayed);
     if (sceneError || error || guides?.paid || !quote) return onExit();
     if (committed.current) return;
     if (['ledge', 'confirm', 'stomp', 'throw'].includes(phase)) setPhase('rescue');
@@ -331,6 +333,17 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     else setPhase('choose');
   };
 
+  // Keep the walker's exact position, the open door and any quote while
+  // away from the fire. Walking out before the demand is still a plain exit.
+  function stepBack() {
+    conversation.current = phase;
+    setPhase('chamber');
+  }
+  function interact(target) {
+    if (refusing.current) return;
+    if (target === 'lift') return leave();
+    setPhase(target === 'press' ? 'trap' : target === 'door' ? 'chamber' : conversation.current);
+  }
   const hitAction = phase === 'ledge' ? stomp : null;
 
   return <main className="rite" data-test="ritual" data-beat={trapped ? beat : undefined} data-phase={loading && !done ? 'loading' : phase}
@@ -341,20 +354,22 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
     {phase === 'approach' && scout && <div className="rite-portrait"><GuidePortrait bug={scout} /></div>}
     {phase === 'explore' && ready && !still && <div className="rite-grille" aria-hidden="true" />}
     {phase !== 'approach' && !sceneError && <Stage {...{ shot, still, finish, claw, score, setBeat, controller }} onReady={() => setReady(true)} onError={() => setSceneError(true)} />}
-    {walking && !loading && !done && !sceneError && <PyramidControls key={phase} name={scout.name} controller={controller}
-      onEnter={target=>setPhase(target === 'press' ? 'trap' : target === 'door' ? 'chamber' : 'arrival')} />}
+    {walking && !loading && !done && !sceneError && !returning && <PyramidControls key={phase} phase={phase} name={scout.name} controller={controller}
+      onEnter={interact} />}
     <header>
       <span>SHAFT 13</span>
       <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
-      {(done || !committed.current) && <button className="rite-exit" disabled={switching || returning} onClick={leave} data-test="ritual-leave">
-        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : !quote ? 'Leave pyramid' : 'Say no & leave'}
+      {!done && ['arrival','demand','choose'].includes(phase) &&
+        <button data-test="ritual-step-back" disabled={asking || returning} onClick={stepBack}>Step back</button>}
+      {(done || alone || !committed.current) && <button className="rite-exit" disabled={switching || returning} onClick={leave} data-test="ritual-leave">
+        {done || alone || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : !quote ? 'Leave pyramid' : 'Say no & leave'}
       </button>}
     </header>
     {phase === 'farewell' && !sceneError && <div className="rite-flick" aria-hidden="true"
       onPointerDown={startThrow} onPointerUp={releaseThrow} onPointerCancel={() => { flick.current = null; }} />}
     {hitAction && !sceneError &&
       <button ref={claw} tabIndex={-1} aria-hidden="true" className="rite-claw" onClick={hitAction} />}
-    <section hidden={walking && !loading && !done && !sceneError} ref={panel} className="rite-script" aria-live="polite" aria-atomic="true">
+    <section hidden={walking && !loading && !done && !sceneError && !returning} ref={panel} className="rite-script" aria-live="polite" aria-atomic="true">
       {sceneError ? <p>{committed.current ? 'The picture went out. Check the office for your receipt.' : 'The pyramid could not load. Return to the office to try again.'}</p>
         : returning ? <p role="status">Heading back up together…</p>
         : error ? <><p role="alert">{error}</p>{!committed.current && <button onClick={quote ? savePartner : phase === 'demand' ? reveal : read}>Try again</button>}</>
@@ -423,7 +438,10 @@ function Pyramid({ sound, toggleSound, ctx, onExit, onDuty, escort, onReturn }) 
         : phase === 'fall' ? <small>{bug.name}</small>
         : phase === 'open' ? <>
           <small>Shaft 13 · Gate unlocked</small>
-          <button onClick={leave}>Return to Shaft 13</button>
+          <div className="rite-actions">
+            <button data-test="ritual-walk-out" onClick={() => setPhase('return')}>Walk back</button>
+            <button onClick={leave}>Return to Shaft 13</button>
+          </div>
         </> : null}
     </section>
   </main>;

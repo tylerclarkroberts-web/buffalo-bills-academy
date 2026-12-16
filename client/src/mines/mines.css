@@ -1,5 +1,14 @@
 /* The Acid Mines: a different world from the card room. Toxic green on black, CRT, hazard tape. */
 body.in-mines { background: #020402; }
+.shaft-loading {
+  position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px;
+  background: #090707; color: #efc487; font: 18px/1.4 Georgia, serif;
+}
+.shaft-loading button {
+  padding: 8px 16px; min-height: 44px; border: 1px solid #bd925a; border-radius: 2px;
+  background: transparent; color: inherit; font: 600 15px/1.3 Georgia, serif; cursor: pointer;
+}
+.shaft-loading button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
 .mines {
   --g: #7dff3a; --g2: #3fbf12; --g3: #1c4a0c; --y: #e6ff00; --bg: #020402;
   position: fixed; inset: 0; overflow: auto; background: radial-gradient(ellipse at 50% 30%, #0a1a06 0%, #020402 70%);

@@ -126,3 +126,8 @@
 }
 .rite[data-phase="trap"] .rite-script:has(.rite-trap-caption:empty) { display: none; }
 .rite[data-phase="trap"] .rite-trap-caption { font-size: clamp(17px, 3.2vh, 26px); }
+
+@media (max-width: 475px) {
+  .rite header:has([data-test=ritual-step-back]) span { display: none; }
+  .rite header:has([data-test=ritual-step-back]) { justify-content: space-between; }
+}

@@ -11,14 +11,20 @@ const hints = {
   press:'Keep walking.', threshold:'Go through the door.', chamber:'Walk around the fire to the miners.',
 };
 
-export default function PyramidControls({ controller, name, onEnter }) {
+export default function PyramidControls({ controller, phase, name, onEnter }) {
   const [near, setNear] = useState(null);
   const [zone, setZone] = useState(null);
   const [guided, setGuided] = useState(false);
+  const alone = phase === 'return';
   const compass = useRef(), move = useRef(), action = useRef();
   const keys = useRef(new Set()).current;
   const input = useRef({ dx:0, dy:0, x:0, z:0 }).current;
   const stop = () => { input.follow = false; setGuided(false); };
+  function follow(toLift) {
+    input.toLift = toLift;
+    input.follow = true;
+    setGuided(true);
+  }
   action.current = onEnter;
 
   useLayoutEffect(() => {
@@ -35,7 +41,7 @@ export default function PyramidControls({ controller, name, onEnter }) {
           strafe:input.x + axis('KeyD','KeyA'),
           turn:follow ? Math.max(-1,Math.min(1,bearing*4)) : axis('ArrowRight','ArrowLeft'),
           look:axis('PageUp','PageDown'), run:keys.has('ShiftLeft') || keys.has('ShiftRight'),
-          dx, dy,
+          dx, dy, toLift:alone || input.toLift,
         };
       },
       update(pos) {
@@ -45,7 +51,7 @@ export default function PyramidControls({ controller, name, onEnter }) {
         }
         if (pos.zone !== place) { place = pos.zone; setZone(place); }
         if (pos.near !== target) { target = pos.near; setNear(target); }
-        if (target && input.follow) stop();
+        if (target && input.follow && (!input.toLift || target === 'lift')) stop();
         bearing = pos.bearing;
         compass.current.style.transform = 'rotate(' + bearing + 'rad)';
       },
@@ -75,7 +81,7 @@ export default function PyramidControls({ controller, name, onEnter }) {
       window.removeEventListener('blur',clear);
       document.removeEventListener('visibilitychange',clear);
     };
-  }, [controller]);
+  }, [controller, alone]);
 
   function drag(e) {
     if (input.stick === e.pointerId) {
@@ -107,17 +113,23 @@ export default function PyramidControls({ controller, name, onEnter }) {
     if (input.look === e.pointerId) input.look=null;
   }
   const events = {onPointerMove:drag, onLostPointerCapture:release};
+  const home = alone || input.toLift;
+  const actionLabel = near === 'lift' ? 'Ride up to the office' : near === 'door' ? 'Open the door' : 'Talk to '+voices[near];
+  const hint = zone === 'press' && phase !== 'explore' ? 'Go around the press.'
+    : zone === 'threshold' && phase === 'chamber' ? null : hints[zone];
   return <div className="pyramid-walk" data-test="pyramid-walk" data-zone={zone}>
     <div className="py-look" data-test="py-look" aria-hidden="true" onPointerDown={e=>capture(e,'look')} {...events}/>
-    <div className="py-compass"><i ref={compass} aria-hidden="true"/><span>{places[zone]}</span></div>
+    <div className="py-compass"><i ref={compass} aria-hidden="true"/><span>{home ? 'The lift' : places[zone]}</span></div>
     <div className="py-stick" data-test="py-stick" aria-hidden="true" onPointerDown={e=>capture(e,'stick')} {...events}><b ref={move}/></div>
     <div className="py-go">
-      {near ? <button key="use" data-test="py-interact" onClick={() => action.current(near)}>
-        {near === 'door' ? 'Open the door' : 'Talk to '+voices[near]} <kbd>E</kbd></button>
-        : <button key="follow" data-test="py-follow" aria-pressed={guided}
-          onClick={()=>{ input.follow=!guided; setGuided(!guided); }}>{guided ? 'Stop following' : 'Follow '+name}</button>}
+      {guided ? <button data-test="py-stop" onClick={stop}>Stop walking</button>
+        : near ? <button key="use" data-test="py-interact" onClick={()=>action.current(near)}>
+          {actionLabel} <kbd>E</kbd></button>
+        : !alone && <button key="follow" data-test="py-follow" onClick={()=>follow(false)}>Follow {name}</button>}
+      {!guided && near !== 'lift' && phase !== 'explore' &&
+        <button data-test="py-return" onClick={()=>follow(true)}>Walk to lift</button>}
     </div>
-    <div className="py-help">{!near && hints[zone] && <span>{hints[zone]}</span>}
+    <div className="py-help">{!near && !home && hint && <span>{hint}</span>}
       <span className="py-keys">WASD to move · Drag or use arrows to look</span>
       <span className="py-touch">Stick to move · Swipe to look</span>
     </div>

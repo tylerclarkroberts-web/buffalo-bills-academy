@@ -60,6 +60,7 @@ test('the guide leaps, catches the cuff and pulls first, then both clear the des
   assert.ok(slam.ram < .01);
   assert.equal(slam.door,0);
   assert.ok(draw(4.7).door>4);
+  assert.ok(draw(5.6).ram<.01, 'the press stays down when the shutter lifts');
   assert.equal(draw(4.51).knock,1);
   assert.equal(draw(4.82).knock,1);
 });
@@ -96,20 +97,22 @@ test('looking back down the hall reveals the deployed press and the original pyr
   t.after(() => { if (original) globalThis.document = original; else delete globalThis.document; });
   const walk = makePyramidWalk(room,press);
   t.after(walk.dispose);
-  const outside = new Set(walk.scene.children);
+
   for (const phase of ['corridor','chamber']) {
     walk.draw(camera,{phase,still:true});
     room.updateMatrixWorld();
     const z = phase==='corridor' ? corridorStart+.78 : furnaceDoor-.8;
     const eye = new Vector3(0,1.56,z);
+    const visible = [];
+    room.traverseVisible(node => { if (node.isMesh) visible.push(node); });
     function first(target) {
-      return new Raycaster(eye,target.sub(eye).normalize()).intersectObject(room)[0]?.object;
+      return new Raycaster(eye,target.sub(eye).normalize()).intersectObjects(visible,false)[0]?.object;
     }
     assert.ok(press.position.y < .1);
     assert.ok(first(new Vector3(0,.9,press.position.z))===press, 'the die is down on the plate');
     for (const side of [-1,1]) {
       const hit = first(new Vector3(side*1.64,1.56,press.position.z+1.5));
-      assert.ok(outside.has(hit), 'see both sides of the entrance behind the press');
+      assert.equal(hit?.name,'TimePressShutter', 'see both sides of the entrance behind the press');
     }
   }
 });

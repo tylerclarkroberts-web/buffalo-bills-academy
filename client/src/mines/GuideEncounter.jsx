@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { preferences } from '../valley/preferences.js';
 import { rememberRescue } from './returnLine.js';
+import { pickChase } from './guideChase.js';
 import { guideMoment } from './guideMoment.js';
 import { ambushDuration, ambushFrame } from './guideTiming.js';
 import useScore from './useScore.js';
@@ -17,6 +18,8 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
   const [still] = useState(() => mine.reduce || mine.lowFlash || preferences().still);
   const [phase, setPhase] = useState(['', 'block', 'snatch', 'ambush', 'cavein', 'collapse'][trip.trips]);
   const frame = useRef();
+  const [route] = useState(() => trip.trips === 2 ? pickChase(mine) : null);
+  const sprint = useRef(new Set()).current;
   const [pulls, setPulls] = useState(0);
   const [landed, setLanded] = useState(false), [answered, setAnswered] = useState(false);
   const targetButton = useRef(), vignette = useRef();
@@ -28,9 +31,26 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
   useEffect(() => {
     function key(e) {
       if (e.key === 'Escape' && !e.repeat) { e.preventDefault(); exit.current(); }
+      if (!route || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+      if (!['KeyW','ArrowUp','ShiftLeft','ShiftRight'].includes(e.code)) return;
+      const state = frame.current.phase;
+      if (state !== 'thief' && state !== 'run') return;
+      e.preventDefault();
+      sprint.add(e.code);
+      if (state === 'thief') setPhase('run');
     }
+    const release = e => sprint.delete(e.code);
+    const stop = () => sprint.clear();
     window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('keyup', release);
+    window.addEventListener('blur', stop);
+    document.addEventListener('visibilitychange', stop);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('keyup', release);
+      window.removeEventListener('blur', stop);
+      document.removeEventListener('visibilitychange', stop);
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -39,10 +59,10 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
   }, [phase, pulls]);
 
   // MineScene owns the canvas, WebGL context and animation frame throughout.
-  // A skip, interruption or unmount restores the exact guide, tool and pose.
+  // A skip or interruption returns the guide and tool wherever we stopped.
   useLayoutEffect(() => {
     let moment;
-    try { moment = guideMoment(mine, still); }
+    try { moment = guideMoment(mine, still, route); }
     catch { exit.current(); return; }
     mine.momentFrame = dt => {
       if (document.hidden) return;
@@ -59,7 +79,17 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
           if (vignette.current) vignette.current.style.opacity = beat.red;
           if (s.caption !== beat.caption) { s.caption = beat.caption; setThought(beat.caption); }
         }
-        const target = moment.draw(s.phase, pose, s.stomps);
+        let trail;
+        if (s.phase === 'run') {
+          s.sprinting = sprint.size > 0;
+          trail = route.advance(dt, s.sprinting);
+          if (trail.progress >= .44 && !s.losing) {
+            s.losing = true;
+            setThought('He’s getting away!');
+          }
+          if (trail.progress >= 1 && !s.done) { s.done = true; setPhase('pursuit'); }
+        }
+        const target = moment.draw(s.phase, pose, s.stomps, trail);
         if (target && targetButton.current) {
           const p = target.project(mine.camera);
           targetButton.current.style.left = (50 + 50 * p.x) + '%';
@@ -96,7 +126,7 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
     hurt: () => setPhase('bandage'),
     pinned: () => { setPulls(n => n + 1); setPhase('lever'); },
     check: () => setPhase('trust'),
-    thief: () => setPhase('pursuit'),
+    thief: () => setPhase(route ? 'run' : 'pursuit'),
     reach: () => { setPulls(n => n + 1); setPhase('pull'); },
   }[phase];
   const resume = <button data-test="walk-lift" onClick={onDone}>Keep mining</button>;
@@ -138,8 +168,15 @@ export default function GuideEncounter({ mine, miner, trip, sound, ctx, onDone }
         <p>Your hands stop shaking when {trip.name} takes your thumb.</p>
         {resume}
       </> : phase === 'thief' ? <>
-        <p>That’s your pickaxe. {trip.name} is waiting for a sign.</p>
-        <button data-test="walk-signal" onClick={act}>Point down the tunnel</button>
+        <p>Heeshee’s got your pick!</p>
+        <button data-test="walk-signal" onClick={act}>{route ? 'Chase him' : 'Send ' + trip.name}</button>
+      </> : phase === 'run' ? <>
+        <p>{thought || 'Stay on his heels.'}</p>
+        <button data-test="walk-run" aria-keyshortcuts="w ArrowUp"
+          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); sprint.add(e.pointerId); }}
+          onLostPointerCapture={e => sprint.delete(e.pointerId)}
+          onKeyDown={e => { if (e.code === 'Space' || e.code === 'Enter') sprint.add(e.code); }}
+          onBlur={() => sprint.clear()}>Hold to sprint <kbd>W / ↑</kbd></button>
       </> : phase === 'fetch' && landed ? <>
         <p>{trip.name} brings it back, handle first.</p>
         {resume}
