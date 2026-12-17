@@ -1,0 +1,52 @@
+/* The Chamber of Mazarbul (MoriaChamber.jsx). Moonlight blue against the mine's acid green. */
+.m-moria { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #000; animation: m-moria-in .9s ease-out both; }
+@keyframes m-moria-in { from { opacity: 0; } to { opacity: 1; } }
+.m-moria-bar { border-bottom-color: #1d2a38; background: #04070b; color: #a9d4ff; }
+.m-moria-bar .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.4), inset 0 -4px 0 rgba(0,0,0,.25); }
+.m-moria-bar .m-btn:hover, .m-moria-bar .m-btn:focus-visible { background: #e6f4ff; }
+.m-moria-barred { font-size: 16px; letter-spacing: .12em; color: #ff8a7a; padding: 6px 4px; }
+.m-moria-view { position: relative; flex: 1; overflow: hidden; }
+.m-moria-canvas { filter: contrast(1.12) saturate(1.1); }
+.m-moria-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.55) 100%), radial-gradient(ellipse at center, transparent calc(70% - var(--hurt, 0) * 45%), rgba(150,0,0,calc(var(--hurt, 0) * .75)) 100%); }
+.m-moria-hit { position: absolute; inset: 0; pointer-events: none; background: rgba(200,10,0,.45); animation: m-moria-hit .32s ease-out both; }
+.m-moria.calm .m-moria-hit { background: rgba(200,10,0,.16); }
+@keyframes m-moria-hit { from { opacity: 1; } to { opacity: 0; } }
+.m-moria-card { position: absolute; top: 12%; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; animation: m-moria-card 3.6s ease-in-out both; width: max-content; max-width: 92vw; }
+.m-moria-card p { margin: 0; }
+.m-moria-card-title { font-size: clamp(26px, 5vw, 46px); letter-spacing: .18em; color: #d8eeff; text-shadow: 0 0 18px rgba(140,200,255,.65), 0 2px 0 #000; }
+.m-moria-card .m-dim { color: #8fb3d4; font-size: 18px; letter-spacing: .14em; }
+@keyframes m-moria-card { 0% { opacity: 0; } 18%, 72% { opacity: 1; } 100% { opacity: 0; } }
+.m-moria-aim { position: absolute; left: 50%; bottom: 20%; transform: translateX(-50%); pointer-events: none; color: #d8eeff; font-size: 18px; letter-spacing: .1em; text-shadow: 0 0 10px rgba(140,200,255,.6), 0 2px 0 #000; white-space: nowrap; animation: m-moria-breathe 1.8s ease-in-out infinite; }
+@keyframes m-moria-breathe { 50% { opacity: .55; } }
+.m-moria-line { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); margin: 0; pointer-events: none; font-size: clamp(30px, 6vw, 60px); letter-spacing: .2em; color: #f2e6d0; text-shadow: 0 0 24px rgba(255,90,40,.55), 0 3px 0 #000; white-space: nowrap; animation: m-moria-in .5s ease-out both; }
+.m-moria-line.swarm { color: #ff7a5a; }
+.m-moria-pad { z-index: 26; }
+.m-moria-dead { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; background: radial-gradient(ellipse at center, rgba(40,0,0,.72), rgba(0,0,0,.94)); animation: m-moria-in 1.2s ease-out both; }
+.m-moria-dead-title { margin: 0; font-size: clamp(44px, 10vw, 104px); letter-spacing: .08em; line-height: 1; color: #ff5a3a; text-shadow: 0 0 30px rgba(255,60,20,.6), 0 4px 0 #000; }
+.m-moria-dead-line { margin: 0; max-width: 34ch; font-size: clamp(18px, 3vw, 26px); letter-spacing: .1em; color: #f2e6d0; }
+.m-moria-dead-small { margin: 4px 0 10px; max-width: 46ch; font-size: 17px; color: #9aa7b3; }
+.m-moria-dead .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.4), inset 0 -4px 0 rgba(0,0,0,.25); font-size: 22px; }
+.m-moria-dead .m-btn:hover, .m-moria-dead .m-btn:focus-visible { background: #e6f4ff; }
+/* the riddle at the Doors, out in the mine */
+.m-moria-ask { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); z-index: 22; width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 14px 16px 12px; background: rgba(3,6,10,.86); box-shadow: inset 0 0 0 1px rgba(159,212,255,.35), 0 0 40px rgba(80,150,255,.18); color: #cfe7ff; }
+.m-moria-ask p { margin: 0; }
+.m-moria-elvish { font-size: 15px; letter-spacing: .16em; color: #7fa6cc; }
+.m-moria-speak { font-size: clamp(24px, 4vw, 32px); letter-spacing: .16em; color: #e6f4ff; text-shadow: 0 0 14px rgba(140,200,255,.6); }
+.m-moria-fine { font-size: 14px; color: #6f879e; }
+.m-moria-form { display: flex; gap: 8px; width: 100%; margin-top: 4px; }
+.m-moria-form input { flex: 1; min-width: 0; font: inherit; font-size: 24px; letter-spacing: .1em; padding: 6px 10px; color: #e6f4ff; background: #000; border: 1px solid rgba(159,212,255,.55); outline: none; text-transform: uppercase; }
+.m-moria-form input:focus { border-color: #cfe7ff; box-shadow: 0 0 12px rgba(140,200,255,.4); }
+.m-moria-form .m-btn { font-size: 22px; padding: 6px 14px; background: #9fd4ff; box-shadow: 0 0 14px rgba(159,212,255,.4), inset 0 -4px 0 rgba(0,0,0,.25); }
+.m-moria-wrong { min-height: 1.3em; font-size: 17px; color: #ff9c86; }
+.m-moria-wrong.hint { color: #e6f4ff; }
+.m-moria-ask.shake { animation: m-moria-shake .3s; }
+@keyframes m-moria-shake { 25% { transform: translateX(calc(-50% - 6px)); } 75% { transform: translateX(calc(-50% + 6px)); } }
+.m-door-prompt.m-moria-prompt .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.45), inset 0 -4px 0 rgba(0,0,0,.25); }
+.m-door-prompt.m-moria-prompt .m-btn:hover, .m-door-prompt.m-moria-prompt .m-btn:focus-visible { background: #e6f4ff; }
+.m-door-prompt.m-moria-prompt .m-dim { color: #9fc4e6; }
+@media (max-height: 460px) { .m-moria-ask { bottom: 6%; padding: 8px 12px; gap: 3px; } .m-moria-fine { display: none; } .m-moria-card { top: 6%; } }
+@media (prefers-reduced-motion: reduce) { .m-moria, .m-moria-card, .m-moria-line, .m-moria-dead, .m-moria-aim, .m-moria-ask.shake { animation: none; } }
+/* while the riddle is up, the walking pad and the pick step aside so the box and the keyboard have the room */
+.m-moria-ask { z-index: 30; }
+.mines:has(.m-moria-ask) .m-movement, .mines:has(.m-moria-ask) .m-swing { visibility: hidden; }
+@media (pointer: coarse), (max-width: 800px) { .m-moria-aim { bottom: 34%; } .m-moria-line { bottom: 42%; } }

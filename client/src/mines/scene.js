@@ -29,6 +29,8 @@ import { buildNpc, poseNpc, showSmokes, stumbleNpc } from './npcMesh.js';
 import { buildMineEntrance } from './entrance.js';
 import { WALK_SPEED, RUN_SPEED } from './controls.js';
 import { wildAt } from '../../../server/engine/wild-roam.js';
+import { placeMoriaDoor } from './moria.js';
+import { buildMoriaDoor, stepMoriaDoor } from './moriaDoor.js';
 
 export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
 const BUG_GLOW = 1.6; // a bug billboard's own light at rest
@@ -165,7 +167,10 @@ export class MineScene {
     const { grid, size } = maze;
     const wallMat = new THREE.MeshLambertMaterial({ map: rockTexture(r, look, acid) });
     this.wallMaterial = wallMat;
-    const faces = wallFaces(grid, TILE, WALL_H);
+    // The Doors of Durin (moria.js): Shaft 7 only, on a rock face 10-20 seconds in. Their face drops its plain rock plane.
+    const moriaAt = !depth ? placeMoriaDoor(maze) : null;
+    const moriaFace = moriaAt && [(moriaAt.x + moriaAt.dx / 2) * TILE, (moriaAt.y + moriaAt.dy / 2) * TILE];
+    const faces = wallFaces(grid, TILE, WALL_H).filter((m) => !moriaFace || Math.abs(m.elements[12] - moriaFace[0]) > 0.01 || Math.abs(m.elements[14] - moriaFace[1]) > 0.01);
     const walls = new THREE.InstancedMesh(new THREE.PlaneGeometry(TILE, WALL_H), wallMat, faces.length);
     faces.forEach((matrix, i) => walls.setMatrixAt(i, matrix));
     this.scene.add(walls);
@@ -187,13 +192,15 @@ export class MineScene {
       if (grid[y][x]) continue;
       const horiz = !grid[y][x - 1] && !grid[y][x + 1] && grid[y - 1][x] && grid[y + 1][x];
       const vert = !grid[y - 1][x] && !grid[y + 1][x] && grid[y][x - 1] && grid[y][x + 1];
-      if ((horiz || vert) && r() < 0.45) {
+      const moriaTile = moriaAt && x === moriaAt.x && y === moriaAt.y;
+      if ((horiz || vert) && r() < 0.45 && !moriaTile) {
         supports.push(new THREE.Matrix4().makeRotationY(horiz ? Math.PI / 2 : 0).setPosition(x * TILE, 0, y * TILE));
       }
       if (r() < 0.07) {
         const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => grid[y + dy][x + dx]);
         if (dirs.length) {
           const [dx, dy] = dirs[Math.floor(r() * dirs.length)];
+          if (moriaTile && dx === moriaAt.dx && dy === moriaAt.dy) continue; // no hazard sign on the Doors
           const s = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.7), hazMat);
           s.position.set(x * TILE + dx * (TILE / 2 - 0.01), 1.5, y * TILE + dy * (TILE / 2 - 0.01));
           s.lookAt(x * TILE, 1.5, y * TILE); this.scene.add(s);
@@ -230,6 +237,8 @@ export class MineScene {
       this.doorLight = new THREE.PointLight('#ff5a1f', 1.6, 2.2, 2); this.doorLight.position.set(p.x + this.door.normal.x * .3, .3, p.z + this.door.normal.y * .3); this.scene.add(this.doorLight);
       this.raycaster = new THREE.Raycaster();
     }
+    this.moria = null;
+    if (moriaAt) { this.moria = buildMoriaDoor(moriaAt, { tile: TILE, wallH: WALL_H, wallMat }); this.scene.add(this.moria.group); }
 
     // Dripping acid: small glowing drops that fall from the ceiling and respawn.
     this.drops = [];
@@ -912,6 +921,33 @@ export class MineScene {
     return { dist: d, facing: (fx * dx + fz * dz) / d };
   }
   doorView() { return this.entranceView(this.door); }
+  /** The Doors of Durin, if this shaft has them: same rules as the mine door (this side, clear tunnel, within reach). */
+  moriaView() { return this.entranceView(this.moria); }
+  hitsMoria(clientX, clientY) { return !!this.moria && this.hitsEntrance(this.moria, clientX, clientY); }
+  /** Mellon: the lines flare and the leaves grind open. Walking into the doorway then fires onEvent('moria-enter'). */
+  openMoria() {
+    const m = this.moria; if (!m || m.state !== 'closed') return false;
+    m.state = 'open'; m.flare = 1; m.opening = performance.now();
+    if (!this.reduce) this.shake = Math.max(this.shake || 0, 0.6);
+    return true;
+  }
+  /** Back out of the chamber: stand on the tunnel tile facing away from the Doors, which are shut again. */
+  moriaReturn() {
+    const m = this.moria; if (!m) return;
+    m.state = 'closed'; m.opening = null; m.open = 0; m.flare = 0;
+    this.pos.set(m.at.x * TILE, m.at.y * TILE);
+    this.yaw = Math.atan2(m.at.dx, m.at.dy); this.pitch = 0; // facing back down the tunnel
+    this.input.f = this.input.s = this.input.t = 0; this.input.run = false; this.dash = null;
+  }
+  /** One frame of the Doors, and whether you have just walked into them while they stand open. */
+  stepMoria(now, dt) {
+    const m = this.moria; stepMoriaDoor(m, now, dt, this.reduce);
+    if (m.state !== 'open' || m.open < 0.6) return;
+    const p = m.group.position, vx = p.x - this.pos.x, vz = p.z - this.pos.y;
+    const away = -(vx * m.normal.x + vz * m.normal.y), across = Math.abs(vx * m.normal.y - vz * m.normal.x);
+    const view = this.entranceView(m);
+    if (away < RADIUS + 0.25 && across < 0.62 && this.input.f > 0 && view.facing > 0.45) { m.state = 'entered'; this.onEvent?.('moria-enter'); }
+  }
   liftView() { return this.entranceView(this.lift); }
   hitsEntrance(target, clientX, clientY) {
     const view = this.entranceView(target);
@@ -1103,6 +1139,7 @@ export class MineScene {
     if (night?.target) this.poolLight.intensity *= 1 - night.dark * 0.35;
     if (this.acidIn && !this.reduce) this.poolTex.offset.set(now / 9000, now / 13000);
     if (this.door) { const k = this.reduce ? 0.7 : 0.55 + 0.25 * Math.sin(now / 700); this.door.seamMat.opacity = k; this.doorLight.intensity = 1.2 + k; }
+    if (this.moria) this.stepMoria(now, dt);
     for (const d of this.drops) {
       if (d.wait > 0) { d.wait -= dt; d.y = WALL_H - .02; }
       else {
