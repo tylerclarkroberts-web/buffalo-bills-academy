@@ -74,7 +74,7 @@ import { MazodeChase } from './MazodeChase.jsx';
 import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
 import MoriaChamber from './MoriaChamber.jsx';
 import { MoriaAudio } from './moriaAudio.js';
-import { DEATH as MORIA_DEATH, createMellonListener, resetMellon, hearLetter } from './moria.js';
+import { DEATH as MORIA_DEATH, createMellonListener, resetMellon, hearLetter, matchesMellonInput, isTouchMoriaEnv } from './moria.js';
 
 const Ritual = React.lazy(() => import('./Ritual.jsx'));
 const Shaft13 = React.lazy(() => import('./Shaft13.jsx'));
@@ -1116,9 +1116,14 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   // nothing: stand close and type the word straight on the keyboard.
   const [moriaNear, setMoriaNear] = useState(false);
   const moriaNearRef = useRef(false);
+  const [moriaHear, setMoriaHear] = useState(false);
   const moriaHearRef = useRef(false); // close enough to the closed Doors that they hear the keyboard
+  const [moriaTouch, setMoriaTouch] = useState(() => isTouchMoriaEnv());
+  const [moriaSpeakOpen, setMoriaSpeakOpen] = useState(false);
+  const [moriaWord, setMoriaWord] = useState('');
+  const [moriaKb, setMoriaKb] = useState(0);
   const moriaKeys = useRef(null); if (!moriaKeys.current) moriaKeys.current = createMellonListener();
-  const moriaTyped = useRef(null); // the phone keyboard's hidden box
+  const moriaTyped = useRef(null); // touch-only input for speaking the password on mobile
   const moriaAudio = useRef(null);
   const [moriaBugGone, setMoriaBugGone] = useState(false); // the goblins took it down the well; it stays gone
   const moriaBugGoneRef = useRef(false);
@@ -1450,7 +1455,12 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     try { moriaAudio.current.setMuted(localStorage.getItem('bba.moria.muted') === '1'); } catch { /* private mode */ }
     resetMellon(moriaKeys.current);
     moriaHearRef.current = false;
+    setMoriaHear(false);
+    setMoriaSpeakOpen(false);
+    setMoriaWord('');
+    setMoriaKb(0);
     moriaTyped.current?.blur();
+    try { window.scrollTo(0, 0); } catch { /* ignore */ }
     sceneRef.current?.openMoria(); moriaAudio.current.mellon();
     setLine('THE RUNES BLAZE. THE DOORS GRIND OPEN.');
   };
@@ -1460,13 +1470,41 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     openMoriaByWord.current();
     return true;
   };
-  /** Phones have no keyboard until something is focused: a tap on the glowing Doors quietly brings it up. */
+  /** Touch devices: synchronously focus the mobile password input inside the user's tap gesture so iOS Safari opens the keyboard. */
   const moriaPhoneKeys = useRef(null);
   moriaPhoneKeys.current = () => {
-    const el = moriaTyped.current; if (!el || !moriaHearRef.current) return;
-    el.value = '';
-    el.focus({ preventScroll: true });
+    if (!moriaHearRef.current) return;
+    setMoriaTouch(true);
+    const el = moriaTyped.current;
+    if (el && document.activeElement !== el) {
+      el.focus({ preventScroll: true });
+    }
+    setMoriaSpeakOpen(true);
   };
+  useEffect(() => {
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    if (!mq?.addEventListener) return;
+    const onChange = () => setMoriaTouch(isTouchMoriaEnv());
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  useEffect(() => {
+    if (!moriaSpeakOpen) { setMoriaKb(0); return; }
+    const vv = window.visualViewport;
+    const syncKb = () => {
+      const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+      setMoriaKb(kb);
+    };
+    syncKb();
+    vv?.addEventListener('resize', syncKb);
+    vv?.addEventListener('scroll', syncKb);
+    window.addEventListener('resize', syncKb);
+    return () => {
+      vv?.removeEventListener('resize', syncKb);
+      vv?.removeEventListener('scroll', syncKb);
+      window.removeEventListener('resize', syncKb);
+    };
+  }, [moriaSpeakOpen]);
   // Through the Doors: like the Hall of Doors, only this page changes. The shift clock is the server's and keeps going.
   const enterMoria = useRef(null);
   enterMoria.current = () => {
@@ -1979,9 +2017,27 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     let drag = null;
     const c = canvas.current;
     let tap = null;
-    const pd = (e) => { if (scene.momentFrame || mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); if (e.pointerType === 'touch' && scene.moria?.state === 'closed' && moriaHearRef.current && scene.hitsMoria(e.clientX, e.clientY)) e.preventDefault(); };
+    let touchTap = null;
+    const ts = (e) => {
+      if (scene.momentFrame || mapRef.current || e.touches.length !== 1) { touchTap = null; return; }
+      const t = e.touches[0];
+      touchTap = { x: t.clientX, y: t.clientY };
+    };
+    const te = (e) => {
+      const start = touchTap; touchTap = null;
+      if (!start || scene.momentFrame || mapRef.current || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      if (Math.hypot(t.clientX - start.x, t.clientY - start.y) >= 16) return;
+      if (scene.moria?.state === 'closed' && moriaHearRef.current && scene.hitsMoria(t.clientX, t.clientY)) {
+        e.preventDefault();
+        moriaPhoneKeys.current?.();
+      }
+    };
+    const tc = () => { touchTap = null; };
+    const pd = (e) => { if (scene.momentFrame || mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); };
     const pm = (e) => { if (scene.momentFrame || mapRef.current) { drag = tap = null; return; } if (!drag) return; if (scene.dance) { scene.danceOrbit = (scene.danceOrbit || 0) - (e.clientX - drag.x) * 0.006; drag = { x: e.clientX, y: e.clientY }; return; } scene.yaw -= (e.clientX - drag.x) * 0.006; scene.pitch = Math.max(-0.6, Math.min(0.6, scene.pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; };
-    const pu = (e) => { drag = null; if (!scene.momentFrame && !mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); else if (scene.hitsMoria(e.clientX, e.clientY)) { if (scene.moria.state === 'closed') { if (e.pointerType === 'touch') moriaPhoneKeys.current?.(); } else enterMoria.current(); } } tap = null; };
+    const pu = (e) => { drag = null; const tol = e.pointerType === 'touch' ? 16 : 8; if (!scene.momentFrame && !mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < tol) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); else if (scene.hitsMoria(e.clientX, e.clientY)) { if (scene.moria.state === 'closed') { if (e.pointerType === 'touch') moriaPhoneKeys.current?.(); } else enterMoria.current(); } } tap = null; };
+    c.addEventListener('touchstart', ts, { passive: true }); c.addEventListener('touchend', te); c.addEventListener('touchcancel', tc, { passive: true });
     c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
     let lastTick = Date.now();
     const caveSeen = new Set(); let caveHold = 0; // the cave-in line stays up a few seconds before the chatter returns
@@ -2030,8 +2086,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const mn = !l && !n && mv && mv.dist < 2.1 && mv.facing > 0.6 && (ms === 'closed' || ms === 'open') ? ms : false;
       if (mn !== moriaNearRef.current) { moriaNearRef.current = mn; setMoriaNear(mn); }
       const mh = !doomRef.current && !mapRef.current && scene.moriaHears();
-      if (!mh && moriaHearRef.current) { resetMellon(moriaKeys.current); if (document.activeElement === moriaTyped.current) moriaTyped.current?.blur(); }
-      moriaHearRef.current = mh;
+      if (!mh && moriaHearRef.current) { resetMellon(moriaKeys.current); setMoriaSpeakOpen(false); setMoriaWord(''); if (document.activeElement === moriaTyped.current) moriaTyped.current?.blur(); }
+      if (mh !== moriaHearRef.current) { moriaHearRef.current = mh; setMoriaHear(mh); }
       const closest = scene.nearestWild();
       if (closest && !battleRef.current && !doomRef.current && !mapRef.current && !scareRef.current && !done.current && !document.hidden) {
         const { wild, tiles } = closest;
@@ -2077,6 +2133,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onPageHide);
       window.removeEventListener('keydown', down); window.removeEventListener('keyup', up);
+      c.removeEventListener('touchstart', ts); c.removeEventListener('touchend', te); c.removeEventListener('touchcancel', tc);
+      c.removeEventListener('pointerdown', pd); c.removeEventListener('pointermove', pm); c.removeEventListener('pointerup', pu); c.removeEventListener('pointercancel', pu);
       window.removeEventListener('blur', stopInput); document.removeEventListener('visibilitychange', hidden);
       clearInterval(tick); clearInterval(flavor); clearTimeout(lightsTimer); delete window.__acidHorror; audio?.danceBeat(false);
       audio?.dread(false); audio?.leave(); // clocking out: the normal music comes back
@@ -2293,11 +2351,66 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <span className="m-dim small">or walk in · F</span>
         </div>
       )}
-      {/* phones: an invisible box a tap on the closed Doors focuses, so the phone keyboard comes up with nothing on screen */}
-      <input ref={moriaTyped} className="m-moria-typed" type="text" inputMode="text" tabIndex={-1} aria-hidden="true"
-        autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} data-test="moria-typed"
-        onInput={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; for (const ch of v) if (moriaHearRef.current) moriaLetter(ch); }}
-        onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur(); e.stopPropagation(); }} />
+      {/* Touch/coarse-pointer devices only (desktop never renders this): native label tap + compact iOS-keyboard input bar */}
+      {moriaTouch && moriaHear && moriaNear !== 'open' && !doom && !battle && !near && !eggNear && !liftNear && !doorNear && !prey && !dance && mazode?.phase !== 'caught' && (
+        <>
+          {!moriaSpeakOpen && (
+            <label htmlFor="moria-speak-input" className="m-moria-speak-pill" data-test="moria-speak">[ SPEAK ]</label>
+          )}
+          <form
+            className={`m-moria-speak-bar${moriaSpeakOpen ? ' is-open' : ''}${moriaKb > 40 ? ' has-kb' : ''}`}
+            style={{ '--moria-kb': `${moriaKb}px` }}
+            data-test="moria-speak-bar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!moriaHearRef.current) return;
+              if (matchesMellonInput(moriaWord)) openMoriaByWord.current();
+              else setMoriaWord('');
+            }}
+          >
+            <input
+              id="moria-speak-input"
+              ref={moriaTyped}
+              className="m-moria-typed"
+              type="text"
+              inputMode="text"
+              enterKeyHint="go"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="Speak, friend..."
+              value={moriaWord}
+              data-test="moria-typed"
+              aria-label="Speak the password to open the Doors"
+              onFocus={() => setMoriaSpeakOpen(true)}
+              onBlur={() => {
+                setMoriaSpeakOpen(false);
+                setMoriaKb(0);
+                try { window.scrollTo(0, 0); } catch { /* ignore */ }
+              }}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                setMoriaWord(v);
+                if (moriaHearRef.current && matchesMellonInput(v)) openMoriaByWord.current();
+              }}
+              onCompositionEnd={(e) => {
+                const v = e.currentTarget.value;
+                setMoriaWord(v);
+                if (moriaHearRef.current && matchesMellonInput(v)) openMoriaByWord.current();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') { e.currentTarget.blur(); }
+                e.stopPropagation();
+              }}
+            />
+            <button type="submit" className="m-moria-speak-go" data-test="moria-speak-go" onPointerDown={(e) => e.preventDefault()}>GO</button>
+            <button type="button" className="m-moria-speak-close" data-test="moria-speak-close" aria-label="Close keyboard"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => { setMoriaWord(''); setMoriaSpeakOpen(false); moriaTyped.current?.blur(); }}>×</button>
+          </form>
+        </>
+      )}
       {npcAt && !doom && !battle && !near && !eggNear && !liftNear && !doorNear && !moriaNear && !prey && !dance && !wildAsk && mazode?.phase !== 'caught' && (
         <NpcPrompt npc={npcAt} smokes={smokes} onTalk={() => npcActs.current?.talk()} onPickup={() => npcActs.current?.pickup()} />
       )}

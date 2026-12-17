@@ -32,5 +32,58 @@
 .m-door-prompt.m-moria-prompt .m-dim { color: #9fc4e6; }
 @media (pointer: coarse), (max-width: 800px) { .m-moria-aim { bottom: 34%; } .m-moria-line { bottom: 42%; } }
 
-/* phones: the invisible box that brings up the keyboard when you tap the closed Doors. Nothing shows. */
-.m-moria-typed { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; background: none; color: transparent; caret-color: transparent; font-size: 16px; pointer-events: none; z-index: -1; }
+/* Touch/coarse-pointer devices only (never rendered on desktop): subtle [ SPEAK ] pill and compact iOS-keyboard bar. */
+.m-moria-speak-pill {
+  position: absolute; left: 50%; bottom: calc(196px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 28; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 6px 20px; border: 1.5px solid rgba(159,212,255,.75); border-radius: 999px;
+  background: rgba(4, 10, 18, .78); color: #d8eeff;
+  font: inherit; font-size: 22px; letter-spacing: .14em; line-height: 1;
+  text-shadow: 0 0 10px rgba(159,212,255,.75);
+  box-shadow: 0 0 18px rgba(140,200,255,.32), inset 0 0 12px rgba(140,200,255,.14);
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+  animation: m-moria-in .28s ease-out both;
+}
+.m-moria-speak-pill:active { background: rgba(159,212,255,.26); transform: translateX(-50%) scale(.96); }
+@media (min-width: 761px) {
+  .m-moria-speak-pill { bottom: calc(68px + env(safe-area-inset-bottom)); }
+}
+
+.m-moria-speak-bar {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--moria-kb, 0px) + 12px + env(safe-area-inset-bottom));
+  z-index: 35; width: min(360px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px;
+  border: 1.5px solid rgba(159,212,255,.85); border-radius: 10px;
+  background: rgba(4, 9, 16, .92);
+  box-shadow: 0 6px 26px rgba(0,0,0,.7), 0 0 18px rgba(140,200,255,.32);
+  pointer-events: auto; touch-action: manipulation;
+}
+.m-moria-speak-bar.has-kb { bottom: calc(var(--moria-kb, 0px) + 8px); }
+.m-moria-speak-bar:not(.is-open) {
+  left: 50%; top: 42%; bottom: auto; width: 180px; height: 44px; padding: 0; border-color: transparent;
+  background: transparent; box-shadow: none; overflow: hidden; opacity: 1; pointer-events: none;
+}
+
+.m-moria-typed {
+  flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 4px; border: 0; outline: none;
+  background: transparent; color: #e8f5ff; caret-color: #9fd4ff;
+  font-family: 'JetBrains Mono', monospace; font-size: 16px; line-height: 1.25; letter-spacing: .04em;
+  user-select: text; -webkit-user-select: text; -webkit-appearance: none; appearance: none;
+}
+.m-moria-typed::placeholder { color: rgba(159,212,255,.55); }
+.m-moria-speak-bar:not(.is-open) .m-moria-typed { color: transparent; caret-color: transparent; }
+.m-moria-speak-bar:not(.is-open) .m-moria-typed::placeholder { color: transparent; }
+
+.m-moria-speak-go, .m-moria-speak-close {
+  flex: none; min-height: 36px; min-width: 40px; padding: 0 10px; border: 0; border-radius: 6px;
+  font: inherit; font-size: 18px; letter-spacing: .08em; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.m-moria-speak-go { background: #9fd4ff; color: #04070b; box-shadow: 0 0 10px rgba(159,212,255,.4); }
+.m-moria-speak-go:active { background: #e6f4ff; }
+.m-moria-speak-close { background: rgba(159,212,255,.14); color: #b8dcfa; min-width: 36px; padding: 0 8px; }
+.m-moria-speak-close:active { background: rgba(159,212,255,.3); }
+.m-moria-speak-bar:not(.is-open) .m-moria-speak-go,
+.m-moria-speak-bar:not(.is-open) .m-moria-speak-close { display: none; }
