@@ -3,7 +3,7 @@ import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { entryTarget, nextTarget, restCount, shouldOfferAdvance } from './queue.js';
 
-let state = { turns: [] };
+let state = { turns: [], partyMinigames: [] };
 const subs = new Set();
 const emit = () => subs.forEach((f) => f(state));
 let inFlight = false;
@@ -13,7 +13,7 @@ export async function refreshTurns() {
   inFlight = true;
   try {
     const r = await api('GET', '/turns');
-    state = { turns: (r.turns || []).filter((t) => t.game !== 'blackjack') };
+    state = { turns: (r.turns || []).filter((t) => t.game !== 'blackjack'), partyMinigames: r.partyMinigames || [] };
     emit();
   } catch { /* keep the last good list */ }
   finally { inFlight = false; }
@@ -28,7 +28,7 @@ export function useTurns() {
     return () => subs.delete(set);
   }, []);
   useEffect(() => {
-    if (!me?.id) { state = { turns: [] }; emit(); return undefined; }
+    if (!me?.id) { state = { turns: [], partyMinigames: [] }; emit(); return undefined; }
     refreshTurns();
     const tick = () => { if (!document.hidden) refreshTurns(); };
     const id = setInterval(tick, 10000);
@@ -42,7 +42,7 @@ export function useTurns() {
       window.removeEventListener('bba:turns-refresh', tick);
     };
   }, [me?.id]);
-  return { turns: s.turns, count: s.turns.length, refresh: refreshTurns };
+  return { turns: s.turns, count: s.turns.length, partyMinigames: s.partyMinigames || [], refresh: refreshTurns };
 }
 
 export function jumpToTurns(turns, currentPath = window.location.pathname) {

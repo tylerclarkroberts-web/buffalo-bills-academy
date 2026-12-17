@@ -132,7 +132,8 @@ export class TurnNudges {
     // GFR Party: the same rows as the other games, for anyone the party gate lets in. A table with CPUs never nudges.
     for (const t of (this.partyOk && !this.partyOk.can(viewer)) ? [] : (this.partyTables() || [])) {
       if (t.status !== 'playing' || !(t.seats || []).some((s) => s && !s.bot && !s.left && s.id === viewer.id)) continue;
-      const waiting = partyTurns(t, now);
+      // Mini games (live lobbies and play-anytime rounds) get their own floating banner, not a Whose turn row.
+      const waiting = partyTurns(t, now).filter((x) => x.phase === 'turn');
       if (!waiting.length) continue;
       const f = waiting.find((x) => x.playerId === viewer.id) || waiting[0];
       out.push({ game: 'party', code: t.code, name: t.name, path: '/party/' + t.code, actorId: f.playerId, actorName: t.seats[f.seat]?.name || 'Someone',

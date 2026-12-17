@@ -34,3 +34,8 @@ export function restCount(turns, currentPath) {
 export function shouldOfferAdvance({ hadAction, hasAction, blocked } = {}) {
   return !!hadAction && !hasAction && !blocked;
 }
+
+/** The GFR Party mini game banner's count: "2/4 ready" in a live lobby, "1/4 played" in a play-anytime round. */
+export function readyLabel(m) {
+  return `${m.ready}/${m.of} ${m.mode === 'live' ? 'ready' : 'played'}`;
+}
