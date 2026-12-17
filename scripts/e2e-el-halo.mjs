@@ -179,7 +179,12 @@ async function main() {
     }, start);
     check(arrived, `Tyler: starts outside the ${side} door of La Michoacana`);
     await T.evaluate(({ x, z }) => window.__elHalo.walkTo(x, z), door.in);
-    check(await until(T, () => { const p = window.__elHalo.state().pos; return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5; }, null, 30000),
+    // Finish the walk before placing Tyler elsewhere. Crossing the threshold
+    // alone can leave him walking back to the shop during the rifle test.
+    check(await until(T, ({ x, z }) => {
+      const p = window.__elHalo.state().pos;
+      return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5 && Math.hypot(p.x-x,p.z-z) <= .4;
+    }, door.in, 30000),
       `Tyler: walks through the ${side} door of La Michoacana, nothing boarded (${JSON.stringify((await st(T)).pos)})`);
   }
   a = await st(T);

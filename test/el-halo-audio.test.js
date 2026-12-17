@@ -427,7 +427,7 @@ test('Match keeps rocket fire on rk and emits rkl when the butler hangs dropped 
   t.w = 'cohetes';
   m.launch(t, { x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: -1 }, 'rocket');
   const rk = m.snapshot().ev.filter((e) => e[0] === 'rk');
-  assert.deepEqual(rk, [['rk', 't']]);
+  assert.deepEqual(rk, [['rk', 't', m.shots[0].id]]);
 
   t.w = 'escopeta';
   assert.ok(m.dropWeapon(t));

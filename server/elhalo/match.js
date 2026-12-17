@@ -168,7 +168,9 @@ export class Match {
     // Entering free-roam (`ready`) lets players walk/practice until the host clicks Start or someone rings the bell.
   }
   countdown() {
-    this.shutSecrets();
+    // Free roam and wave one share a map. A teammate may already be inside
+    // the passage when the bell rings. A full match restart still seals it.
+    if (this.phase !== 'lobby') this.shutSecrets();
     this.phase = 'break'; this.wave = 0; this.phaseUntil = this.t + MATCH.lobbyCountdown;
     this.nades = []; this.shots = []; this.equips = [];
     this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
@@ -322,7 +324,10 @@ export class Match {
     }
     const pushed = Math.hypot(q.x - x, q.z - z);
     if (pushed > 1.2) return reject();
-    if (pushed > 1e-4) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
+    // Inputs round each axis to centimetres. Keep the collision result on
+    // the server, but don't rewind a moving client for rounding at a curve.
+    if (pushed > 1e-4) { x = q.x; z = q.z; }
+    if (pushed > .008) p.corr = [r2(x), r2(y), r2(z)];
     const gNow = Math.max(groundAt(x, z, y), topAt(x, z));
     p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
     const air = y - gNow;
@@ -539,7 +544,7 @@ export class Match {
       for (const q of this.players.values()) if (q !== p && q.joined && q.online && q.state === 'alive') consider({ q }, { x: q.x, y: q.y + 1, z: q.z });
       s.tgt = best;
     }
-    this.shots.push(s); this.ev(kind === 'rocket' ? 'rk' : 'nd', p.id);
+    this.shots.push(s); this.ev(kind === 'rocket' ? 'rk' : 'nd', p.id, s.id);
   }
   throwNade(p, o, kind = 'frag') {
     const cp = Math.cos(p.pitch), f = { x: -Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: -Math.cos(p.yaw) * cp };

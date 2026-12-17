@@ -482,8 +482,8 @@ export function makeViewModels({ display = false } = {}) {
     return g;
   };
 
-  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.34], agujas: [0, 0.01, -0.34], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
-    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [0.03, 0.03, -0.64], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.86] };
+  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.29], agujas: [0, 0.006, -0.30], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
+    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [-0.068, 0.03, -0.616], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.84] };
 
   const G = {
     rifle: [ // RIFLE DE ASALTO: bullpup workhorse with gold trim & lit counter
@@ -783,13 +783,14 @@ export function makeViewModels({ display = false } = {}) {
     addPart(id, 'leftHand', handPart(-1, hp.l.slice(0, 3), hp.l[3] || [0, 0, 0], !!hp.l[4]));
   }
 
-  // Enhanced multi-plane muzzle flash: forward plasma cone + crisp 6-point star + light
-  const fm = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
+  // Thin tapered sparks leave the edge of the barrel and the tracer visible.
+  const fm = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: .62, depthWrite: false, blending: THREE.AdditiveBlending });
   const flash = new THREE.Group();
-  const fCone = new THREE.ConeGeometry(0.062, 0.22, 6); fCone.rotateX(-Math.PI / 2); fCone.translate(0, 0, -0.10);
-  flash.add(new THREE.Mesh(fCone, fm));
-  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), fm); core.scale.set(1, 1, 2.2); flash.add(core);
-  for (const a of [0, Math.PI / 3, (Math.PI * 2) / 3]) { const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.045), fm); ray.rotation.z = a; flash.add(ray); }
+  const flame = new THREE.ConeGeometry(.034, .17, 7).rotateX(-Math.PI / 2).translate(0, 0, -.085);
+  const core = new THREE.OctahedronGeometry(.025).scale(1, 1, 1.7);
+  const sparks = [.095,.061,.079].map((length,i) =>
+    new THREE.OctahedronGeometry(1).scale(length,.008,.008).rotateZ(i*Math.PI/3));
+  flash.add(new THREE.Mesh(mergeGeometries([flame.toNonIndexed(), core, ...sparks]), fm));
   flash.visible = false; out.flash = flash; out.flashMat = fm;
   out.glow = new THREE.PointLight(0xffd060, 0, 1.8, 1.4);
 
@@ -841,7 +842,23 @@ export function makeThirdPersonGun(id = 'rifle') {
   const g = cloneCleanGun(id);
   const [sc, [x, y, z]] = TP_CFG[id] || TP_CFG.rifle;
   g.scale.setScalar(sc); g.position.set(x, y, z);
-  const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
+  const o = new THREE.Group(); o.add(g); o.userData.shared = true;
+  o.userData.muzzle = (displayKit.muzzle[id] || displayKit.muzzle.rifle).clone().multiplyScalar(sc).add(g.position);
+  return o;
+}
+
+// The hands and the world use different lenses. Match the screen position of
+// the animated barrel, keeping its view-space depth in the world camera.
+export function viewMuzzle(gun, tip, hands, camera) {
+  camera.updateWorldMatrix(true, false);
+  if (!gun) return camera.localToWorld(new THREE.Vector3(0, 0, -0.5)); // scoped
+  hands.updateWorldMatrix(true, false);
+  const p = gun.localToWorld(tip.clone()).applyMatrix4(hands.matrixWorldInverse);
+  const depth = Math.max(camera.near + 0.01, -p.z);
+  p.applyMatrix4(hands.projectionMatrix);
+  p.z = 0;
+  p.applyMatrix4(camera.projectionMatrixInverse);
+  return p.multiplyScalar(-depth / p.z).applyMatrix4(camera.matrixWorld);
 }
 
 export function makePinata(color) { // the grenade: a little star piñata with points
@@ -1345,6 +1362,7 @@ export function makeJeep() {
   }
   tj.push(painted(new THREE.CylinderGeometry(0.072, 0.072, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0.02, -1.1), black));
   turret.add(new THREE.Mesh(mergeGeometries(tj), mat()));
+  turret.userData.muzzle = new THREE.Vector3(0, 0.02, -1.205);
   return { root, turret, ride: suspension(root.children[0]) };
 }
 

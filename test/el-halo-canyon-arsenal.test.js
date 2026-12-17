@@ -269,7 +269,8 @@ test('needles shoot straight out of the barrel with snapshot velocity before hom
   const foe = m.spawn('granjero');
   foe.x = 2.0; foe.z = -5; foe.y = groundAt(foe.x, foe.z, 50); foe.hp = 9999; foe.hist = [];
   m.input('a', { yaw: 0, ev: [['s', p.x, p.y + 1.62, p.z, 0, 0, -1]] }, (clock += 100));
-  const row = m.snapshot().pr[0];
+  const snap = m.snapshot(), row = snap.pr[0];
+  assert.ok(snap.ev.some(([k, by, shot]) => k === 'nd' && by === 'a' && shot === row[0]), 'launch identifies the needle to draw from the shooter’s gun');
   assert.equal(row.length, 8, 'snapshot projectile entry includes velocity [id, kind, x, y, z, vx, vy, vz]');
   assert.equal(Math.abs(row[5]), 0, 'needle leaves barrel straight with zero sideways velocity');
   assert.ok(row[7] < -20, 'needle velocity points downrange along aim vector');
