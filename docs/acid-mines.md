@@ -185,6 +185,9 @@ All endpoints require the signed-in player. New shifts use `rulesVersion: 2`; ex
 | `POST /api/valley/guide` | Choose a scout or restore the original partner using the pair and location shown in the office. |
 | `GET /api/valley/offering` | Inspect the current price, roster, holds and selection token, or recover an existing receipt. |
 | `POST /api/valley/offering` | Confirm the final stomp with `token`, `scout` and `bugs`, an array of distinct owned bug IDs including the scout. A changed roster requires a fresh review. |
+| `POST /api/valley/refuse` | Turn the price down: send the scout ID and the current offering token. The server rechecks eligibility; repeating it does not stack. |
+| `POST /api/valley/guide-care` | Send `{"action":"medicine","id":<bug id>}` to pay the nurse and start the vigil, or `{"action":"home","id":...}` to take the guide home once it ends. The bill and the vigil share one write, so a lost response can be retried; 409 during a shift or while the nurse is still watching, 422 if the bug would starve before the vigil ends. |
+| `POST /api/valley/locker` | Save cosmetic overrides under `mining.locker`; an empty object accepts the defaults. |
 | `POST /api/valley/enter` | Request a short-lived ticket to enter or resume through the `/api/valley/live` WebSocket. The server rechecks eligibility. |
 | `POST /api/valley/evacuate` | Cancel a stranded expedition, forfeiting the entire unbanked pack. |
 | `POST /api/valley/rescue` | Acknowledge the matching office rescue `id` after the Foreman's dialogue. This produces no shift quiz or payout. |
