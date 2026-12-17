@@ -831,6 +831,41 @@ export function createAudio() {
     beep() { const t = ctx.currentTime; tone(bus(0.5, 0, 0), t, 0.07, 1250, { type: 'sine', v: 0.12 }); },
     buzz() { const t = ctx.currentTime; tone(bus(0.6, 0, 0), t, 0.4, 110, { type: 'square', v: 0.14 }); },
     unlock() { const t = ctx.currentTime, d = bus(0.7, 0, 0); tone(d, t, 0.12, 660, { type: 'square', v: 0.08 }); tone(d, t + 0.12, 0.2, 990, { type: 'square', v: 0.08 }); nz(d, t + 0.32, 0.3, { type: 'lowpass', f: 400, f2: 150, v: 0.5 }); },
+    // El Pilar de Otoño: radio squelch + massive cruiser horn echoing down the canyon, and giant orbital impacts
+    orbitalCall(vol = 1) {
+      const t = ctx.currentTime, b = bus(0.85 * vol, 0, 0), d = canyonSend(0.58, 0, vol);
+      // Radio squelch + lock confirmation
+      nz(b, t, 0.12, { type: 'bandpass', f: 2200, f2: 1600, q: 2.2, v: 0.26 });
+      tone(b, t + 0.08, 0.09, 880, { type: 'square', v: 0.09 });
+      tone(b, t + 0.19, 0.14, 1320, { type: 'square', v: 0.1 });
+      // Massive low cruiser foghorn chord rolling through the canyon
+      tone(d, t + 0.35, 3.6, 55, { f2: 49, type: 'sawtooth', v: 0.28, a: 0.35 });
+      tone(d, t + 0.35, 3.6, 82.4, { f2: 74, type: 'sawtooth', v: 0.18, a: 0.4 });
+      tone(d, t + 0.35, 3.8, 110, { f2: 98, type: 'triangle', v: 0.22, a: 0.45 });
+      nz(d, t + 0.4, 3.2, { type: 'lowpass', f: 340, f2: 120, v: 0.42 });
+      // Warning klaxon pulses
+      for (let k = 0; k < 3; k++) {
+        tone(d, t + 1.1 + k * 1.15, 0.45, 520, { f2: 390, type: 'sawtooth', v: 0.11, a: 0.04 });
+      }
+    },
+    orbitalBoom(pan = 0, vol = 1, far = 0, muffled = false, big = false) {
+      const t = ctx.currentTime, v = Math.max(0.25, Math.min(1.2, vol * (big ? 1.15 : 1)));
+      if (muffled) {
+        const d = bus(v * 0.9, 0.85, pan);
+        tone(d, t, big ? 1.6 : 1.2, big ? 68 : 60, { f2: 18, type: 'sine', v: big ? 0.95 : 0.78 });
+        nz(d, t, big ? 1.8 : 1.35, { type: 'lowpass', f: 240, f2: 65, v: big ? 0.88 : 0.72 });
+        // Faint metallic pipe/concrete rattle inside the bunker
+        nz(d, t + 0.05, 0.35, { type: 'bandpass', f: 520, f2: 280, q: 3, v: 0.12 });
+        return;
+      }
+      const d = canyonSend(0.55, pan, v, far);
+      // Incoming crack + pitched-down recorded boom layered with sub-bass shockwave
+      tone(d, t, 0.14, 980, { f2: 180, type: 'sawtooth', v: 0.14 });
+      fclip(d, 'boom', t + 0.03, big ? 1.25 : 1.05, (big ? 0.62 : 0.72) + Math.random() * 0.08);
+      tone(d, t + 0.02, big ? 1.55 : 1.2, big ? 82 : 74, { f2: 20, type: 'sine', v: big ? 1.0 : 0.88 });
+      tone(d, t + 0.04, 0.75, 130, { f2: 34, type: 'triangle', v: 0.42 });
+      nz(d, t + 0.02, big ? 2.1 : 1.6, { type: 'lowpass', f: big ? 2200 : 1700, f2: 110, v: big ? 0.95 : 0.82 });
+    },
     railClack(up, pan = 0, vol = 1) {
       const t = ctx.currentTime, d = canyonSend(.16, pan, vol);
       for (const dt of [0,up ? .18 : .052]) {

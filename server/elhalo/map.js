@@ -76,7 +76,7 @@ export const TRUCK_TUNNEL = TUNNELS[0];
 // the back of La Cueva del Eco opens El Búnker (the dam's year backwards), where the guns are, and the engineer's key
 // that unlocks the gatehouse on the crest: its lever opens the floodgates. SECRET is this match's state: the server
 // sets it, the client copies it from each snapshot, so walking is predicted the same on both.
-export const SECRET = { crack: false, bunker: false, key: false, flood: 0, parked: null };
+export const SECRET = { crack: false, bunker: false, key: false, flood: 0, orbital: 0, parked: null };
 export const BUNKER_CODE = '2691'; // EL AÑO DE LA PRESA… AL REVÉS (it says 1962 on the dam)
 const damAt = (a, r) => [+(DAM.cx + r * Math.sin(a)).toFixed(3), +(DAM.cz - r * Math.cos(a)).toFixed(3)];
 DAM.rf = DAM.r - 0.15 + damBack(DAM.crest); // the face's line at the crest: the downstream parapet stands on it
@@ -115,6 +115,8 @@ export const SECRET_HOLES = [
 export const CRACK = { x: -35.6, z: -4, y: 4.75, blast: 3.6 }; // a blast this near opens it
 export const KEYPAD = { x: 37.3, z: 8.1, y: 0.58, range: 1.5, panel: { x: 37.9, y: 1.95, z: 8.1 } };
 export const KEY_SPOT = { x: 53.4, z: 6.5, y: -1.4, range: 1.5, hook: { x: 54.35, y: -0.1, z: 6.5 } };
+export const ORBITAL_CONSOLE = { x: 50.9, z: 4.35, y: -1.4, range: 1.65, panel: { x: 50.9, y: -0.05, z: 3.68 } };
+export const ORBITAL = { warn: 7.5, barrage: 6.5, duration: 16.5, impacts: 28, blastRadius: 14, damage: 900, bigDamage: 1400 };
 export const BUNKER_RACK = [{ w: 'francotirador', x: 48.6, z: 8.7 }, { w: 'laser', x: 50.0, z: 8.95 }, { w: 'cohetes', x: 51.4, z: 8.7 }].map((g) => ({ ...g, y: -1.4 }));
 // the gatehouse on the crest over the spillway: the control room. Its door, on the west, is locked until the key turns up.
 export const GATEHOUSE = { x0: -3.2, x1: 3.0, z0: -87.9, z1: -83.3, y: CREST_Y, h: 3.6, wall: 0.25, door: { z0: -86.25, z1: -84.95 } };
@@ -152,6 +154,11 @@ function voidsAt(x, z, feet, out = []) {
   return out;
 }
 const isOpen = (q) => !q.gate || SECRET[q.gate];
+// Safe underground shelter from El Pilar de Otoño: inside El Búnker or the roofed segments of El Pasadizo.
+export function inOrbitalShelter(x, y, z) {
+  for (const q of voidsAt(x, z, y)) if (q.enclosed && isOpen(q) && Number.isFinite(q.ceil)) return true;
+  return false;
+}
 // Air between the sloping downstream face and its footprint. Clear the parapet
 // first. Once over the edge, sliding down the concrete returns you to the canyon.
 function damAir(x, z, feet) {
@@ -408,6 +415,14 @@ const PADS = [
 ].map((p) => ({ ...p, y: Math.max(p.minY ?? -Infinity, Math.round(hills((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2) * 4) / 4) }));
 for (const p of PADS) if (p.follow) { const m = PADS.find((q) => q.x0 === -20 && q.z0 === -31); if (m) p.y = m.y; }
 const padOf = (r) => PADS.find((p) => !p.follow && p.x0 <= r.x0 && p.x1 >= r.x1 && p.z0 <= r.z0 && p.z1 >= r.z1);
+
+// 4 canyon stencil spots carrying the per-match orbital bombardment code for El Pilar de Otoño.
+export const ORBITAL_CLUES = [
+  { id: 'torre', slot: 1, x: -11.9, y: padOf(BUILDINGS[0]).y + TOWER_DECK + 0.52, z: -34.96, ry: 0 },
+  { id: 'mansion', slot: 2, x: -20.53, y: padOf(BUILDINGS[2]).y + BUILDINGS[2].floor + 1.55, z: 28.0, ry: Math.PI / 2 },
+  { id: 'michoacana', slot: 3, x: 11.8, y: padOf(BUILDINGS[1]).y + 1.85, z: -1.53, ry: 0 },
+  { id: 'fortin_sur', slot: 4, x: 5.48, y: padOf(fortRect(FORTS[1])).y + 1.65, z: 53.0, ry: -Math.PI / 2 },
+];
 
 export function terrain(x, z) {
   let h = hills(x, z);
