@@ -1,6 +1,7 @@
 // EL HALO surfaces, painted at load: desert earth, dry scrub, sand, sandstone and plaster. No image files: each is a small
 // canvas grown from noise that repeats without a seam, so the canyon has blades, grit and bedding up close with
 // nothing to download. world.js lays them over the ground, the cliffs and the town.
+import { surfaceShader } from './townSurfaces.js';
 import * as THREE from 'three';
 import { rng } from '../../../../server/elhalo/map.js';
 
@@ -215,8 +216,14 @@ export function groundMaterial(tex, road = [], current) {
 
 // The town and anything else built from plain coloured boxes: its own colours, with plaster grain laid on from
 // whichever side each face looks out of.
-export function grainMaterial(base, tex, dam) {
+export function grainMaterial(base, tex, dam, detailed = false) {
+  if (detailed) base.defines = { TOWN_FINISH:1 };
   base.onBeforeCompile = (sh) => {
+    if (detailed) {
+      sh.vertexShader = 'attribute vec3 surface; varying vec3 vSurface;\n'+sh.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface=surface;');
+      sh.fragmentShader = 'varying vec3 vSurface;\n'+sh.fragmentShader;
+    }
     sh.uniforms.tGrain = { value: tex.plaster };
     sh.uniforms.tPour = { value: tex.concrete };
     sh.uniforms.crest = { value: new THREE.Vector4(dam.cx,dam.cz,dam.rf,dam.crest) };
@@ -254,6 +261,7 @@ export function grainMaterial(base, tex, dam) {
           }
         }
         float ridges = grain.g;
+        ${surfaceShader}
         normal = normalize(normal - vec3(dFdx(ridges),dFdy(ridges),0.)*1.65);`);
   };
   return base;

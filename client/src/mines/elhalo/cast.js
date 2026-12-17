@@ -1,6 +1,7 @@
 // One indexed Blender mesh per character, shared across the wave. Only the
 // bones, dye uniforms and hit flashes belong to the individual actor.
 import * as T from 'three';
+import { fieldSuit } from './fieldSuit.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 function unpack(node) {
@@ -78,7 +79,13 @@ export async function loadCast(load = url => new GLTFLoader().loadAsync(url)) {
   const materials = new Set();
   for (const node of scene.children) {
     materials.add(node.material);
-    cast[node.name] = unpack(node);
+    const shape = unpack(node);
+    if (node.name === 'player') {
+      // Retain the exported bind pose and pivots, replacing only the skin.
+      cast.player = fieldSuit(shape);
+      shape.near.dispose();
+      shape.far.dispose();
+    } else cast[node.name] = shape;
   }
   for (const m of materials) m.dispose();
   return cast;

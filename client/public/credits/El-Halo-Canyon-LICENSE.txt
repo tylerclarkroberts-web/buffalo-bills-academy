@@ -1,0 +1,16 @@
+El Halo canyon materials from Poly Haven, licensed under CC0 1.0
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Marble Cliff 03 by Amal Kumar
+https://polyhaven.com/a/marble_cliff_03
+
+Sand 01 and Terrain Red 01 by Rob Tuytel
+https://polyhaven.com/a/sand_01
+https://polyhaven.com/a/terrain_red_01
+
+Kloofendal 48d Partly Cloudy (Pure Sky) by Greg Zaal with sky edits by Jarod Guest
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+
+The three surface maps pack OpenGL normal X and Y in red and green and
+diffuse brightness in blue. The sky uses a resized tonemapped panorama.
