@@ -617,12 +617,71 @@ const PART_BLURB = {
   drill: '🛠️ DRILL ARM (+10% ACID PAY)',
 };
 
+function ShaftCode({ onClose, onUnlock }) {
+  const dialog = useRef(null), field = useRef(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  function close() {
+    field.current.value = '';
+    dialog.current.close();
+    onClose();
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    const input = field.current;
+    if (!input.value.trim()) { input.value = ''; setError('Enter a codeword.'); input.focus(); return; }
+    setBusy(true);
+    setError('');
+    try {
+      // Keep the word out of component state, URLs, saved preferences and error text.
+      const request = api('POST', '/valley/unlock', { codeword: input.value });
+      input.value = '';
+      const office = await request;
+      if (!dialog.current?.open) return;
+      close();
+      onUnlock(office);
+    } catch (e) {
+      if (!dialog.current?.open) return;
+      setBusy(false);
+      setError(e.status === 401 ? 'Sign in to your Academy account first.'
+        : e.status === 403 ? 'Wrong word. The tape stays on.'
+        : e.status === 429 ? 'Give the latch a rest. Try again later.'
+          : 'The office didn’t answer. Try again.');
+      input.focus();
+    }
+  }
+  return (
+    <dialog ref={dialog} className="m-latch" aria-labelledby="m-latch-title" data-test="mine-shaft-code"
+      onCancel={(e) => { e.preventDefault(); close(); }}>
+      <form onSubmit={submit} autoComplete="off">
+        <label id="m-latch-title" htmlFor="m-latch-word">SHAFT 13 · CODEWORD</label>
+        <input id="m-latch-word" ref={field} type="password" autoComplete="one-time-code" enterKeyHint="go"
+          autoCapitalize="none" spellCheck={false} autoCorrect="off" readOnly={busy} required
+          aria-invalid={!!error} aria-describedby={error ? 'm-latch-error' : undefined}
+          onInput={() => { if (error) setError(''); }} />
+        {error && <p id="m-latch-error" role="alert">{error}</p>}
+        <div>
+          <button type="button" className="m-link" onClick={close}>CANCEL</button>
+          <button type="submit" className="m-btn" disabled={busy}>{busy ? 'CHECKING…' : 'UNLOCK'}</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onOffice, onReturnGuide, onRetell, onReadyGuide, onRitual, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
   const [brief, setBrief] = useState('orientation');
   const [sealedTap, setSealedTap] = useState(0);
+  const [codePrompt, setCodePrompt] = useState(false);
+  const lift = useRef(null);
   const [locker, setLocker] = useState(null);
   const allShafts = office?.shafts || [];
   const shaft13 = allShafts.find((s) => s.id === '13');
@@ -632,7 +691,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
   const owes = shaft13Open && !valley.paid;
   const closed = valley?.open === false;
   const sealed = closed && !valley.resume;
-  const showPayroll = sealed && !loading && !covered && !starting;
+  const showPayroll = sealed && !loading && !covered && !starting && !codePrompt;
   const signal = usePayrollSignal(showPayroll ? me?.id : null, is13, audio);
   const training = office?.training, trainingStep = training && trainingTier(training.trip);
   if (signing && !me) {
@@ -667,7 +726,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
     </div>
   );
   const shaft7Sub = valley?.resume ? 'PAUSED · EXPEDITION ACTIVE' : 'ACID SHIFT · FREE';
-  const shaft13Sub = closed ? shaft13?.status || SHAFT_13_SEALED_TAG
+  const shaft13Sub = valley?.locked ? "SEALED '94 · CODEWORD" : closed ? shaft13?.status || SHAFT_13_SEALED_TAG
     : owes ? 'THE PYRAMID · SEALED' : valley?.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK';
   return (
     <main className={`m-intro${office?.today && !is13 && !training ? ' has-today' : ''}${is13 ? ' is-13' : ''}`} data-test="mine-intro">
@@ -786,25 +845,27 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   </>
                 ) : owes ? (
                   <>
-                    <button type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ CHOOSE A GUIDE ]</button>
+                    <button ref={lift} type="button" className="m-btn" data-test="mine-pyramid" onClick={onRitual}>[ CHOOSE A GUIDE ]</button>
                     {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : shaft13Open && valley.resume ? (
                   <>
-                    <button className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
+                    <button ref={lift} className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
                     {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
                     <button className="m-link" onClick={onEvacuate}>Evacuate · lose unbanked haul</button>
                   </>
                 ) : shaft13Open ? (
                   <>
-                    <button type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13"
+                    <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13"
                       onClick={() => valley.locker.saved ? onDescend() : setLocker('enter')}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
                     {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.surveyJar ? 'Survey jar included' : valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : (
                   <>
-                    <button type="button" className="m-btn m-btn-sealed" data-test="mine-shaft-13-sealed" disabled>[ SHAFT 13 SEALED ]</button>
+                    {valley?.locked
+                      ? <button type="button" className="m-btn m-btn-13" data-test="mine-shaft-13-sealed" disabled={starting} aria-haspopup="dialog" onClick={() => setCodePrompt(true)}>[ ENTER CODEWORD ]</button>
+                      : <button type="button" className="m-btn m-btn-sealed" data-test="mine-shaft-13-sealed" disabled>[ SHAFT 13 SEALED ]</button>}
                     <button type="button" className="m-btn ghost m-btn-knock" data-test="mine-shaft-13-knock" onClick={() => setSealedTap((n) => n + 1)}>[ KNOCK ON THE MASONRY ]</button>
                     {valley?.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
                   </>
@@ -816,6 +877,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
           )}
         </div>
       </section>
+      {me && valley?.locked && codePrompt && <ShaftCode key={me.id} onClose={() => setCodePrompt(false)}
+        onUnlock={next => { onOffice(next); requestAnimationFrame(() => lift.current?.focus()); }} />}
       {me && shaft13Open && locker && <MinerLocker key={me.id} id={me.id} locker={valley.locker}
         onUpdate={updated => onOffice({ ...office, valley: { ...valley, locker: updated } })}
         entering={locker === 'enter'} onCancel={() => setLocker(null)} onDone={(updated) => {
