@@ -277,7 +277,10 @@ export class Match {
     const top = (nowMs < p.lungeMs ? LUNGE_SPEED : MAX_SPEED) * boost; // a sword or hammer lunge covers ground fast
     const tb = this.phase === 'truck' ? this.truckBody : null; // the truck carries its riders and shoves whoever it meets
     const poses = this.nearbyTruck(x, z); // judged by the truck the client saw (it lags ours, and swings its tail on a turn)
-    const ride = poses.some((b) => b && !b.stopped && Math.hypot(p.x - b.x, p.z - b.z) < 7) ? TRUCK_SPEED * Math.max(0.1, dt) + 1 : 0;
+    // Only someone standing on the moving truck is carried by it, and only as far as it really moved since their last message.
+    // Either end of the message counts, so a gap between messages never drops a rider who is still on the mattress.
+    const onTruck = poses.some((b) => truckTop(b, p.x, p.z, p.y, 0.6) > -Infinity || truckTop(b, x, z, y, 0.6) > -Infinity);
+    const ride = tb && !tb.stopped && onTruck ? TRUCK_SPEED * dt + 1 : 0;
     if (dist > top * Math.max(0.1, dt) + MOVE_SLACK + ride) return reject();
     const topAt = (x, z) => poses.reduce((h, b) => Math.max(h, truckTop(b, x, z, y, 0.6)), -Infinity);
     const g = Math.max(groundAt(x, z, y), topAt(x, z));
@@ -430,15 +433,9 @@ export class Match {
     for (const f of this.equips) {
       if (f.kind !== 'burbuja') continue;
       const r = L.EQUIP.burbuja.radius, c = { x: f.x, y: f.y + 0.6, z: f.z };
+      // raySphere answers 0 for a ray that starts inside the dome, so a shot from within it is stopped at once.
       const tEnter = L.raySphere(o, d, c, r);
       if (tEnter < wd) wd = tEnter;
-      else {
-        const ocx = o.x - c.x, ocy = o.y - c.y, ocz = o.z - c.z, c2 = ocx * ocx + ocy * ocy + ocz * ocz;
-        if (c2 < r * r) {
-          const b = ocx * d.x + ocy * d.y + ocz * d.z, disc = b * b - (c2 - r * r);
-          if (disc > 0) { const tExit = -b + Math.sqrt(disc); if (tExit > 0.01 && tExit < wd) wd = tExit; }
-        }
-      }
     }
     const hits = [];
     for (const e of this.enemies) {
@@ -2637,7 +2634,8 @@ export class Match {
     this.revealCamo(p);
     let vx = 0, vy = 0, vz = 0, grounded = true;
     const x = p.x, z = p.z;
-    let y = floorAt(x, z);
+    // The field lands on whatever the caster stands on: an upper floor or a roof, not the ground floor under them.
+    let y = groundAt(x, z, p.y + 0.4);
     if (kind === 'drenaje') {
       const f = fwdOf(p.yaw);
       const dx = finite(dir[0]) ? dir[0] : f.x, dy = finite(dir[1]) ? dir[1] : 0.12, dz = finite(dir[2]) ? dir[2] : f.z;
