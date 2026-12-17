@@ -144,6 +144,35 @@ test('the truck blocks walking through its hood and carries a rider around the b
   assert.ok(p.z > 40);
 });
 
+test('the truck only carries riders: someone on the road beside it is held to their own speed', () => {
+  const m = at();
+  m.startTruck({ skipExternal: true });
+  const first = TRUCK.legs.find(l => l.stop);
+  m.truck.t = first.t1 + 0.5; // rolling again after its first stop
+  m.tick(0.2);
+  const b = m.truckBody;
+  assert.equal(b.stopped, false, 'the truck is moving');
+  const along = (v) => ({ x: b.x + v * b.s, z: b.z + v * b.c }); // down the road the truck is driving
+  // Six metres from the truck's centre, on the road: near enough to be carried under the old seven-metre rule, but not on it.
+  const p = put(m, 't', along(6).x, along(6).z);
+  const walk = along(7);
+  m.move(p, walk.x, floorAt(walk.x, walk.z), walk.z, 0.2);
+  assert.equal(p.corr, null, 'a legal walk on the road is accepted');
+  put(m, 't', along(6).x, along(6).z);
+  const dash = along(9.5); // 3.5 m in one 0.2 s message: faster than anyone runs, slower than the truck
+  m.move(p, dash.x, floorAt(dash.x, dash.z), dash.z, 0.2);
+  assert.ok(p.corr, 'a dash beside the truck is corrected: it is not carried');
+  // A rider the truck moved 3.2 m in the same 0.2 s is not corrected.
+  const rider = { x: b.x - 2 * b.s, z: b.z - 2 * b.c, y: b.y + 1.25 };
+  put(m, 't', rider.x, rider.z, rider.y);
+  const prev = m.truckBody;
+  m.tick(0.2);
+  truckCarry(prev, m.truckBody, rider);
+  m.move(p, rider.x, rider.y, rider.z, 0.2);
+  assert.equal(p.corr, null, 'the rider is carried as far as the truck moved');
+  assert.ok(Math.abs(p.y - truckTop(m.truckBody, p.x, p.z, p.y)) < 1e-6, 'and is still standing on it');
+});
+
 test('the supply truck: comes out of the north-east tunnel, stops twice and goes back in the same tunnel', () => {
   assert.ok(TRUCK.secs > 24 && TRUCK.secs < 34, `truck takes ${TRUCK.secs.toFixed(1)}s`);
   assert.ok(TRUCK_STOPS.every((s) => s.secs === 7), '7s stops (+3s)');
