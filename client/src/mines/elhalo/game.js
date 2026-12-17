@@ -18,6 +18,7 @@ import { createAudio } from './audio.js';
 import { connect, join, leave, inputSender, post } from './net.js';
 import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from './smooth.js';
 import { pottery } from './weather.js';
+import { driveJeep, resetDrive } from './drive.js';
 import { tyrePrints } from './ride.js';
 import { animateBody, fallPose } from './motion.js';
 import { activeCamo } from './camo.js';
@@ -51,7 +52,6 @@ const hexOf = (c) => (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) <<
 const TRACER = { chispas: 0x7dff5a, francotirador: 0xffffff, torreta: 0xffc04a, rafaga: 0xfff0b0, laser: 0xff3040 };
 const FLASH = { chispas: 0x7dff5a, agujas: 0xff4fc0, laser: 0xff3040, cohetes: 0xffa040 };
 const SEND_MS = 100;
-const JEEP = { accel: 14, brake: 22, top: 17, rev: 7, steer: 1.9, drag: 1.6 };
 const lookArr = (s) => (typeof s === 'string' ? s.split('').map((c) => c.charCodeAt(0) - 48) : Array.isArray(s) ? s : L.DEFAULT_LOOK.slice());
 // the English behind a line of Spanish: the dictionary is a fixed table, so one lookup per string and then it is free
 const enCache = new Map();
@@ -640,9 +640,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (me.corr) { onTruck = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
       // the jeep: get in, drive, get out
-      if (me.seat === 'd' && !veh && jeepObj) { const j = cur(jeepObj, now); veh = { x: j.x, y: j.y, z: j.z, yaw: j.yaw, spd: 0 }; yaw = j.yaw; pitch = -0.12; }
+      if (me.seat === 'd' && !veh && jeepObj) { const j = cur(jeepObj, now); veh = { x: j.x, y: j.y, z: j.z, yaw: j.yaw }; resetDrive(veh); yaw = j.yaw; pitch = -0.12; }
       if (me.seat !== 'd') veh = null;
-      if (me.vc && veh) { veh.x = me.vc[0]; veh.y = me.vc[1]; veh.z = me.vc[2]; veh.yaw = me.vc[3]; veh.spd = 0; }
+      if (me.vc && veh) { veh.x = me.vc[0]; veh.y = me.vc[1]; veh.z = me.vc[2]; veh.yaw = me.vc[3]; resetDrive(veh); }
       if (prevSt && prevSt !== me.st) {
         if (me.st === 'downed') { sfx('shieldDown'); say('¡CAÍSTE!', t + 2); zoom = false; }
         if (me.st === 'dead') say('TE DESANGRASTE', t + 2.5);
@@ -974,7 +974,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'bfb') {
       say('¡LA BUFADORA!', t + 1.8);
       if (near(BUFADORA.x, BUFADORA.z, 55)) { sfx('blow', panTo(BUFADORA.x, BUFADORA.z), volTo(BUFADORA.x, BUFADORA.z, 55)); shake = Math.max(shake, 0.7); }
-      emit(BUFADORA.x, world.bufadora.y + 1, BUFADORA.z, touch ? 40 : 90, [...BLUE, ...STEAM], { speed: 6, up: 14, life: 1.6, g: 8, drag: 1.1 });
+      if (!reduceMotion) emit(BUFADORA.x, world.bufadora.y + 1, BUFADORA.z, touch ? 40 : 90, [...BLUE, ...STEAM], { speed: 6, up: 14, life: 1.6, g: 8, drag: 1.1 });
     }
     else if (k === 'bfl') { if (e[1] === myId) { vy = e[2] || 28; onGround = false; shake = Math.max(shake, 0.85); } }
     else if (k === 'bfe') { const en = ents.en.get(e[1]); if (en) { sfxAt('waterSplash', en.to.x, en.to.z, 40); emit(en.to.x, en.to.y + 0.4, en.to.z, 18, BLUE, { speed: 3, up: 8, life: 1.1, g: 6 }); } }
@@ -2115,7 +2115,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const dx = autopilot.x - pos.x, dz = autopilot.z - pos.z, d = Math.hypot(dx, dz);
       if (d < 0.4) autopilot = null; else { const lx = dx / d, lz = dz / d; mz = -(lx * Math.sin(yaw) + lz * Math.cos(yaw)); mx = lx * Math.cos(yaw) - lz * Math.sin(yaw); }
     }
-    const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    const ml = Math.hypot(mx, mz); if (seat === 'd') { mx = Math.max(-1, Math.min(1, mx)); mz = Math.max(-1, Math.min(1, mz)); }
+    else if (ml > 1) { mx /= ml; mz /= ml; }
     if (seat !== 'c') cartYaw = null;
     if (seat === 'c' && snap.cart) {
       const d = cartNow(performance.now()), q = railAt(d), dir = snap.cart[1];
@@ -2261,19 +2262,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // EL TORO, from the driver's seat: arcade handling, checked by the server like your feet are
   function drive(dt, throttle, steer) {
     const v = veh;
-    if (throttle > 0.05) v.spd += (v.spd < 0 ? JEEP.brake : JEEP.accel) * throttle * dt;
-    else if (throttle < -0.05) v.spd += (v.spd > 0 ? -JEEP.brake : -JEEP.accel * 0.7) * -throttle * dt;
-    else v.spd -= Math.sign(v.spd) * Math.min(Math.abs(v.spd), JEEP.drag * 3 * dt);
-    v.spd = Math.max(-JEEP.rev, Math.min(JEEP.top, v.spd));
-    const grip = Math.min(1, Math.abs(v.spd) / 4) * Math.sign(v.spd || 1);
-    v.yaw -= steer * JEEP.steer * grip * dt;
-    const nx = v.x - Math.sin(v.yaw) * v.spd * dt, nz = v.z - Math.cos(v.yaw) * v.spd * dt;
-    const q = { x: Math.max(BOUNDS.x0 + 1, Math.min(BOUNDS.x1 - 1, nx)), z: Math.max(BOUNDS.z0 + 1, Math.min(BOUNDS.z1 - 1, nz)) };
-    const gy = groundAt(q.x, q.z, v.y + 0.6);
-    collide(q, 1.0, gy, 1.6);
-    if (truckPush(truckNow(performance.now()), q, 1.0, gy, 1.6)) collide(q, 1.0, gy, 1.6); // the truck is solid too
-    if (Math.hypot(q.x - nx, q.z - nz) > 0.05) v.spd *= 0.5; // scraped a wall
-    if (Math.abs(gy - v.y) > 1.1) { v.spd = 0; } else { v.x = q.x; v.z = q.z; v.y = gy; }
+    driveJeep(v, dt, throttle, steer, waterAt, truckNow(performance.now()));
     const s = seatAt(v, 'd'); pos.x = s.x; pos.y = s.y; pos.z = s.z;
     if (Math.abs(v.spd) > 2 && t > engineT) { sfx('engine'); engineT = t + 0.45; }
   }
@@ -2495,9 +2484,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     // the truck rolls through, the gun on offer spins over the bed
     if (truckObj) {
-      const c = truckNow(now) || cur(truckObj, now); truck.root.position.set(c.x, c.y + (truckObj.stopped ? 0 : Math.abs(Math.sin(tt * 9)) * 0.04), c.z); truck.root.rotation.y = c.yaw;
+      const c = truckNow(now) || cur(truckObj, now);
+      truck.ride(c, truck.root.position, dt, reduceMotion, wheelContact, wheelSplash, waterAt);
+      truck.root.position.set(c.x, c.y, c.z); truck.root.rotation.y = c.yaw;
       truck.show.rotation.y += dt * 1.8; truck.show.position.y = 3.6 + Math.sin(tt * 2) * 0.12;
-      if (!truckObj.stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
+      if (!(c.stopped ?? truckObj.stopped) && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
     }
     const j = jeepNow(now);
     world.wake.w = 0;
@@ -2609,7 +2600,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if ((steamT -= dt) <= 0 && near(ELOTE.x, ELOTE.z, 35)) { steamT = touch ? 0.25 : 0.12; const c = cart.root; emit(c.position.x + Math.sin(ELOTE.yaw) * 0.3, c.position.y + 1.75, c.position.z + Math.cos(ELOTE.yaw) * 0.3, 1, STEAM, { speed: 0.3, up: 1.2, life: 1.4, g: -0.6, drag: 1 }); }
   }
 
-  function effects(dt) {
+  function effects(dt, now) {
     if ((spillT -= dt) <= 0 && near(0, BOUNDS.z0, 70)) { // spray off the foot of the dam's spillway
       spillT = touch ? 0.1 : 0.05;
       emit((R() - 0.5) * 5, creekWaterY(BOUNDS.z0) + river.foot.value + 0.3, BOUNDS.z0 + 0.3 + R() * 0.8, 1, MIST, { speed: 1.4, up: 2.6, life: 1.8, g: -0.15, drag: 1.1, look: 'puff' });
@@ -2644,13 +2635,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     world.water.material.emissive.setRGB(0.04, 0.2 + Math.sin(performance.now() / 400) * 0.04, 0.25);
     const bf = snap?.bf;
     const bfPh = !bf ? 'idle' : (bf[0] ? 'blow' : 'warn');
-    const bfLeft = !bf ? 0 : bf[1];
-    world.bufadora?.tick(bfPh, bfLeft);
+    const matchTime = Number.isFinite(drawOff) ? now / 1000 - drawOff : snap?.t ?? 0;
+    const bfLeft = bf ? Math.max(0, bf[1] - Math.max(0, matchTime - snap.t)) : 0;
+    world.bufadora.tick(bfPh, bfLeft, matchTime, waterAt(BUFADORA.x, BUFADORA.z));
     if (bfPh === 'warn' && near(BUFADORA.x, BUFADORA.z, 28)) shake = Math.max(shake, 0.08);
-    if (bfPh === 'blow' && world.bufadora) {
-      const n = touch ? 2 : 5;
-      emit(BUFADORA.x, world.bufadora.y + 1.2 + Math.random() * 8, BUFADORA.z, n, [...BLUE, ...STEAM, ...WISP], { speed: 3.5, up: 9, life: 1.1, g: 7, drag: 1.2 });
-    }
     // night falls (or lifts) over a few seconds
     if (Math.abs(nightK - nightTarget) > 0.001) { nightK += Math.sign(nightTarget - nightK) * Math.min(Math.abs(nightTarget - nightK), dt / 3.5); world.night?.set(nightK); }
   }
@@ -2869,7 +2857,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = Math.max(groundAt(pos.x, pos.z, pos.y), truckTop(truckNow(now), pos.x, pos.z, pos.y)); if (pos.y <= gy) { pos.y = gy; vy = 0; } onTruck = false; } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);
     animate(dt, now);
-    effects(dt);
+    effects(dt, now);
     placeCamera(dt);
     resize();
     drawBursts();

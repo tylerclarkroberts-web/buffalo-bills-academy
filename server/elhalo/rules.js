@@ -137,7 +137,7 @@ export function headOf(type, x, y, z, yaw = 0) {
 
 // La Bufadora: a shared, server-timed geyser. Everyone sees the same rumble, then the same blast.
 // period is seconds between blows (from the moment the match leaves the lobby); warn is the gurgle lead-in.
-export const BUFADORA_RULES = { period: 60, warn: 4, blast: 2.4, launchVy: 28, enemyVy: 24 };
+export const BUFADORA_RULES = { period: 60, warn: 4, blast: 2.4, fade: .65, launchVy: 28, enemyVy: 24 };
 
 // Cave invisibility power-up: lasts 30 s, respawns every 180 s (3 min), reveals briefly on firing.
 export const CAVE_CAMO = { duration: 30, respawn: 180, reveal: 1.75, radius: 1.35 };
