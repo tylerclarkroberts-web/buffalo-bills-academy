@@ -29,7 +29,7 @@ import { buildNpc, poseNpc, showSmokes, stumbleNpc } from './npcMesh.js';
 import { buildMineEntrance } from './entrance.js';
 import { WALK_SPEED, RUN_SPEED } from './controls.js';
 import { wildAt } from '../../../server/engine/wild-roam.js';
-import { placeMoriaDoor, hearsWord } from './moria.js';
+import { placeMoriaDoor, hearsWord, MORIA_HEAR } from './moria.js';
 import { buildMoriaDoor, stepMoriaDoor } from './moriaDoor.js';
 
 export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
@@ -930,7 +930,7 @@ export class MineScene {
     if (!hearsWord(Math.hypot(dx, dz)) || dx * m.normal.x + dz * m.normal.y >= 0) return false;
     return lineOfSight(this.maze.grid, this.pos.x, this.pos.y, p.x, p.z);
   }
-  hitsMoria(clientX, clientY) { return !!this.moria && this.hitsEntrance(this.moria, clientX, clientY); }
+  hitsMoria(clientX, clientY) { return !!this.moria && this.hitsEntrance(this.moria, clientX, clientY, this.moria.state === 'closed' ? MORIA_HEAR : 2.1); }
   /** Mellon: the lines flare and the leaves grind open. Walking into the doorway then fires onEvent('moria-enter'). */
   openMoria() {
     const m = this.moria; if (!m || m.state !== 'closed') return false;
@@ -960,9 +960,9 @@ export class MineScene {
     if (away < RADIUS + 0.25 && across < 0.62 && this.input.f > 0 && view.facing > 0.45) { m.state = 'entered'; this.onEvent?.('moria-enter'); }
   }
   liftView() { return this.entranceView(this.lift); }
-  hitsEntrance(target, clientX, clientY) {
+  hitsEntrance(target, clientX, clientY, maxDist = 2.1) {
     const view = this.entranceView(target);
-    if (view.dist >= 2.1 || view.facing <= 0) return false;
+    if (view.dist >= maxDist || view.facing <= 0) return false;
     const r = this.renderer.domElement.getBoundingClientRect();
     const v = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(v, this.camera);

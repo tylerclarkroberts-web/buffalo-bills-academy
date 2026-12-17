@@ -5,7 +5,7 @@ import { shiftMaze } from '../server/engine/mine-tiers.js';
 import { trainingMaze } from '../server/engine/training-shaft.js';
 import { WALK_SPEED } from '../server/engine/mine-movement.js';
 import {
-  placeMoriaDoor, walkSeconds, isMellon, CHAMBER, RADIUS, chamberBlocked, chamberExit,
+  placeMoriaDoor, walkSeconds, isMellon, matchesMellonInput, isTouchMoriaEnv, CHAMBER, RADIUS, chamberBlocked, chamberExit,
   doorReveal, MORIA_FADE, hearsWord, MORIA_HEAR, createMellonListener, resetMellon, hearLetter, MELLON_IDLE_MS,
   skeletonInReach, skeletonAimed, createAmbush, knockSkeleton, stepAmbush, swingAtGoblins, ambushLine,
   AMBUSH_AT, DRUMS, GOBLINS, OVERWHELM_S, DEATH, BUG_AT, goblinLift,
@@ -16,6 +16,28 @@ test('the Doors of Durin open to "Mellon", however you say it, and nothing else'
   for (const w of ['', '   ', 'melon', 'mellon friend', 'friend', 'mel lon', 'mellons', 'open sesame', null, undefined, 42]) assert.equal(isMellon(w), false, String(w));
 
 
+});
+
+test('mobile input matching handles swipe-typing, capitals, punctuation, and rolling words', () => {
+  for (const w of ['mellon', 'Mellon', 'Mellon ', 'mellon ', 'MELLON!', '"mellon"', 'friend mellon', 'friend mellon ', 'friendmElLoN', 'ｍｅｌｌｏｎ ']) {
+    assert.equal(matchesMellonInput(w), true, w);
+  }
+  for (const w of ['', '   ', 'melon', 'melon ', 'mel lon', 'mellons', 'mellon friend', 'friend', null, undefined, 42]) {
+    assert.equal(matchesMellonInput(w), false, String(w));
+  }
+});
+
+test('touch/coarse-pointer detection includes iPhone Duo folded & unfolded while excluding desktop', () => {
+  const mkWin = (matches) => ({ matchMedia: (q) => ({ matches: !!matches[q] }) });
+  // iPhone / iPhone Duo folded (466x678) and unfolded (951x669 / 669x951): coarse pointer regardless of width
+  assert.equal(isTouchMoriaEnv(mkWin({ '(pointer: coarse)': true, '(hover: none)': true }), { maxTouchPoints: 5 }), true);
+  // Touch device where only hover:none + maxTouchPoints is reported
+  assert.equal(isTouchMoriaEnv(mkWin({ '(pointer: coarse)': false, '(hover: none)': true }), { maxTouchPoints: 5 }), true);
+  // Desktop mouse/keyboard (even on narrow window): fine pointer, hover: hover
+  assert.equal(isTouchMoriaEnv(mkWin({ '(pointer: coarse)': false, '(hover: none)': false }), { maxTouchPoints: 0 }), false);
+  // Desktop touchscreen laptop with mouse (fine pointer + hover: hover): still desktop
+  assert.equal(isTouchMoriaEnv(mkWin({ '(pointer: coarse)': false, '(hover: none)': false }), { maxTouchPoints: 10 }), false);
+  assert.equal(isTouchMoriaEnv(null, null), false);
 });
 
 test('the Doors sit on plain rock 10-20 seconds into a Shaft 7 tunnel, the same place every time for a maze', () => {

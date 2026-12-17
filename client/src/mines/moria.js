@@ -59,6 +59,36 @@ export function isMellon(text) {
   return t === 'mellon';
 }
 
+/**
+ * Mobile / touch input match for "mellon": accepts exact isMellon(text), swipe-typed trailing spaces
+ * ("Mellon "), punctuation ("mellon!"), and rolling multi-word input where the final word ends in "mellon"
+ * (e.g. "friend mellon" or "friendmElLoN"), while rejecting "melon", "mel lon", "mellons", and "mellon friend".
+ */
+export function matchesMellonInput(text) {
+  if (isMellon(text)) return true;
+  const raw = String(text ?? '').normalize('NFKC').trim();
+  if (!raw) return false;
+  const parts = raw.split(/\s+/);
+  const last = parts[parts.length - 1].toLowerCase().replace(/[^a-z]/g, '');
+  return last.endsWith('mellon');
+}
+
+/**
+ * Detect touch / coarse-pointer devices (iPhone, iPhone Duo folded & unfolded, iPad, Android)
+ * without gating on viewport width so wide unfolded foldables (e.g. 951x669) still get touch UI
+ * and desktop fine-pointer mice/keyboards remain 100% untouched.
+ */
+export function isTouchMoriaEnv(
+  win = typeof window !== 'undefined' ? window : null,
+  nav = typeof navigator !== 'undefined' ? navigator : null,
+) {
+  if (!win) return false;
+  const mm = typeof win.matchMedia === 'function' ? (q) => !!win.matchMedia(q)?.matches : () => false;
+  if (mm('(pointer: coarse)')) return true;
+  const touchPoints = Number(nav?.maxTouchPoints || 0);
+  return touchPoints > 0 && mm('(hover: none)');
+}
+
 export const MORIA_INSCRIPTION = 'ENNYN DURIN ARAN MORIA. PEDO MELLON A MINNO.';
 
 /*

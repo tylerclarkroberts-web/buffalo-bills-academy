@@ -85,6 +85,8 @@ async function run(browser, sid, s) {
   }), metres);
   const ui = () => p.evaluate(() => ({
     prompt: !!document.querySelector('[data-test=moria-prompt]:not(:has([data-test=moria-enter])), [data-test=moria-read], [data-test=moria-ask], [data-test=moria-word]'),
+    speak: !!document.querySelector('[data-test=moria-speak]'),
+    barOpen: !!document.querySelector('[data-test=moria-speak-bar].is-open'),
     text: /READ THE ARCH|CARVED INTO THE ROCK|SPEAK, FRIEND|MELLON|ELVISH/i.test(document.querySelector('.mines')?.innerText || ''),
     map: !!document.querySelector('[data-test=mine-map][open]'),
     state: window.__acidMine.moria.state, shown: +(window.__acidMine.moria.shown ?? 1).toFixed(3), veil: window.__acidMine.moria.veilMat ? +window.__acidMine.moria.veilMat.opacity.toFixed(3) : null,
@@ -99,7 +101,7 @@ async function run(browser, sid, s) {
   await wait(p, 600);
   let u = await ui();
   check(u.shown <= 0.01 && u.veil >= 0.99 && u.glow < 0.05 && u.state === 'closed', s.n + ': ' + farBack + ' m back the Doors are faded out into plain rock ' + JSON.stringify(u));
-  check(!u.prompt && !u.text, s.n + ': no prompt, button or hint from far away');
+  check(!u.prompt && !u.speak && !u.text, s.n + ': no prompt, button or hint from far away');
   await shot(p, s.n + '-0-far-wall');
   // walk close: they fade in smoothly
   const approach = await walkAlong(-(farBack - 1.3));
@@ -107,7 +109,8 @@ async function run(browser, sid, s) {
   u = await ui();
   check(u.shown >= 0.99 && u.state === 'closed', s.n + ': up close the Doors have faded in on the wall ' + JSON.stringify(u));
   check(mids >= 3, s.n + ': the fade-in is smooth (' + mids + ' in-between frames: ' + approach.map((x) => x.shown).join(',') + ')');
-  check(!u.prompt && !u.text, s.n + ': up close there is still no prompt, modal, button or hint');
+  if (s.m) check(u.speak && !u.prompt, s.n + ': up close on touch devices the subtle [ SPEAK ] pill appears');
+  else check(!u.prompt && !u.speak && !u.text, s.n + ': up close on desktop there is still no prompt, modal, button or hint');
   await wait(p, 300);
   await shot(p, s.n + '-1-door-close');
   await shot(p, s.n + '-1-door');
@@ -123,16 +126,17 @@ async function run(browser, sid, s) {
   u = await ui();
   check(u.shown >= 0.99 && u.hears === true, s.n + ': back close, the Doors are showing and listening ' + JSON.stringify(u));
   if (s.m) {
-    // phones: tap the glowing Doors to bring up the keyboard, with nothing showing on screen
+    // touch devices: tapping the glowing Doors opens the compact input bar and focuses it for iOS Safari
     const pt = await p.evaluate(() => { const m = window.__acidMine, q = m.moria.group.position.clone(); q.y = 1.2; q.project(m.camera); const r = m.renderer.domElement.getBoundingClientRect(); return { x: r.left + (q.x + 1) / 2 * r.width, y: r.top + (1 - q.y) / 2 * r.height }; });
     await p.touchscreen.tap(pt.x, pt.y); await wait(p, 300);
     const focused = await p.evaluate(() => document.activeElement?.getAttribute('data-test'));
-    check(focused === 'moria-typed', s.n + ': tapping the Doors focuses the hidden keyboard box (' + focused + ')');
+    check(focused === 'moria-typed', s.n + ': tapping the Doors focuses the mobile input (' + focused + ')');
     u = await ui();
-    check(!u.prompt && !u.text, s.n + ': the phone keyboard comes up with nothing on screen');
-    await p.keyboard.type('friend', { delay: 80 }); await wait(p, 200);
+    check(u.barOpen && !u.prompt, s.n + ': compact mobile speak bar is open while typing');
+    await shot(p, s.n + '-1b-speak-open');
+    await p.keyboard.type('friend ', { delay: 60 }); await wait(p, 200);
     check(await p.evaluate(() => window.__acidMine.moria.state) === 'closed', s.n + ': a wrong word does nothing');
-    await p.keyboard.type('mElLoN', { delay: 80 });
+    await p.keyboard.type('Mellon ', { delay: 60 });
   } else {
     await p.keyboard.press('x'); await p.keyboard.press('q'); // stray keys first
     await p.keyboard.press('m'); await wait(p, 250);
@@ -286,7 +290,7 @@ async function runNoBug(browser, sid) {
 async function main() {
   for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/health'); break; } catch { await new Promise((r) => setTimeout(r, 200)); } }
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required'] });
-  let SIZES = [{ w: 1280, h: 720, n: '1280x720' }, { w: 390, h: 844, m: true, n: '390x844m' }];
+  let SIZES = [{ w: 1280, h: 720, n: '1280x720' }, { w: 390, h: 844, m: true, n: '390x844m' }, { w: 466, h: 678, m: true, n: '466x678m' }, { w: 951, h: 669, m: true, n: '951x669m' }];
   if (SIZES_ENV) SIZES = SIZES.filter((s) => SIZES_ENV.split(',').includes(s.n));
   const sid = await login('Tyler', 'tyler.moria@example.com', true);
   const sidM = await login('TylerM', 'tyler.moriam@example.com', true);
