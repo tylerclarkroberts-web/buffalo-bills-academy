@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import cart from './assets/cart.json' with { type: 'json' };
-import { CART, railAt } from '../../../../server/elhalo/minecart.js';
+import { CART, CALL_BOXES, railAt, stationState } from '../../../../server/elhalo/minecart.js';
 
 // Blender pieces use the passage's warm local light, even at night.
 function casting(finishes,map) {
@@ -26,7 +26,53 @@ function casting(finishes,map) {
   return new THREE.Mesh(mergeGeometries(pieces),new THREE.MeshBasicMaterial({map,vertexColors:true,fog:false}));
 }
 
+// Enamel call box. The cart pictogram is readable from either approach,
+// and the recessed switch stays down until the car reaches the platform.
+function callBox(tunnel,map,box) {
+  const mount = new THREE.Group(), pieces = [];
+  mount.position.set(box.x,box.y,box.z);
+  mount.rotation.y = box.yaw;
+  tunnel.add(mount);
+  function part(geometry,x,y,z,hex) {
+    const g = geometry.translate(x,y,z), c = new THREE.Color(hex);
+    const n = g.attributes.normal, colors = new THREE.BufferAttribute(new Float32Array(n.count*3),3);
+    for (let i=0;i<n.count;i++) {
+      const light = .7+.25*n.getZ(i)+.27*n.getY(i);
+      colors.setXYZ(i,c.r*light,c.g*light,c.b*light);
+    }
+    g.setAttribute('color',colors);
+    pieces.push(g);
+  }
+  const block = (w,h,d,...args) => part(new THREE.BoxGeometry(w,h,d),...args);
+  const disk = (r,d,...args) => part(new THREE.CylinderGeometry(r,r,d,16).rotateX(Math.PI/2),...args);
+  block(.065,1.88,.08,0,1.04,-.23,0x332821);
+  block(.41,.66,.42,0,.08,-.24,0x593725);
+  block(.39,.64,.04,0,.08,-.02,0xe2a13f);
+  block(.34,.59,.015,0,.08,.003,0x342d25);
+  block(.47,.045,.55,0,.42,-.18,0x814128);
+  disk(.134,.04,0,0,.026,0xc7803f);
+  disk(.112,.03,0,0,.054,0x261817);
+  for (const side of [-1,1]) {
+    for (const y of [-.18,.34]) disk(.014,.016,side*.14,y,.014,0xb18a60);
+    disk(.023,.012,side*.057,.171,.015,0xffe9ad);
+  }
+  block(.172,.066,.012,0,.234,.016,0xffe9ad);
+  block(.21,.018,.014,0,.272,.016,0xffe9ad);
+  mount.add(new THREE.Mesh(mergeGeometries(pieces),new THREE.MeshBasicMaterial({map,vertexColors:true,fog:false})));
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(.083,.096,.057,24).rotateX(Math.PI/2),
+    new THREE.MeshBasicMaterial({color:0xe94322,map,fog:false}));
+  const pilot = new THREE.Mesh(new THREE.BoxGeometry(.15,.032,.014),new THREE.MeshBasicMaterial({fog:false}));
+  pilot.position.set(0,.33,.018);
+  mount.add(button,pilot);
+  return (d,dir) => {
+    const state = stationState(box.stop,d,dir);
+    button.position.z = state === 'arriving' ? .052 : .088;
+    pilot.material.color.set({call:0x71ffae,arriving:0xffbe32,busy:0xef4821,parked:0x544637}[state]);
+  };
+}
+
 export function buildRailway(tunnel,map) {
+  const stations = CALL_BOXES.map(box => callBox(tunnel,map,box));
   const car = casting({iron:0x52423b, strap:0x6e5141, rivet:0xd79449, ochre:0xc07737, rust:0x983d20, brass:0xe2ad5d},map);
   const wheel = casting({tread:0x493a32, hub:0xb06638},map), wheels=[];
   // A small soft shadow rides on the grade with the undercarriage.
@@ -88,9 +134,13 @@ export function buildRailway(tunnel,map) {
     new THREE.Vector3(-.075,.21,.18),new THREE.Vector3(-1.16,1.27,.36),
   ]);
   winch.add(new THREE.Mesh(new THREE.TubeGeometry(lead,16,.023,6),hemp));
-  let last;
-  return (d, time) => {
+  let last, lastDir;
+  return (d, time, dir) => {
     tunnel.userData.flicker(time);
+    if (lastDir !== dir || (!dir && last !== d)) {
+      for (const update of stations) update(d,dir);
+      lastDir = dir;
+    }
     if (last === d) return;
     last = d;
     const p=railAt(d);

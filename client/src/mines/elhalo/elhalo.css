@@ -87,6 +87,7 @@
 .elh-medal.on { opacity: 1; }
 @media (max-height: 480px) { .elh-announce { top: 58%; } } /* a phone held sideways: under the reticle, clear of the first-run card and the HUD */
 .elh-vig { position: absolute; inset: 0; opacity: 0; transition: opacity .15s; }
+.elh-vig.submerged { opacity: 1; background: linear-gradient(rgba(18,145,153,.16),rgba(3,53,67,.52)); }
 .elh-vig.shield { opacity: 1; box-shadow: inset 0 0 60px rgba(31,199,192,.55); }
 .elh-vig.hurt { opacity: 1; box-shadow: inset 0 0 90px rgba(255,30,60,.7); }
 .elh-vig.pink { opacity: 1; box-shadow: inset 0 0 80px rgba(255,80,180,.45); }

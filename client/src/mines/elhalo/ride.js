@@ -1,7 +1,7 @@
 // El Toro stays one draw. The chassis, wheel tread and hubs share the
 // same transform in the colour and shadow passes, even before the GLB loads.
 import * as T from 'three';
-import { groundAt, creekX, creekWaterY } from '../../../../server/elhalo/map.js';
+import { groundAt, waterAt } from '../../../../server/elhalo/map.js';
 
 const clamp=(x,k)=>Math.min(k,Math.max(-k,x));
 export function suspension(body) {
@@ -39,7 +39,7 @@ export function suspension(body) {
 
   let lastYaw, distance=0;
   const points=Array.from({length:4},()=>new T.Vector3());
-  return function ride(j,old,dt,calm,print,splash) {
+  return function ride(j,old,dt,calm,print,splash,water=waterAt) {
     const dx=j.x-old.x, dz=j.z-old.z, delta=Math.hypot(dx,dz);
     const reset=lastYaw==null || delta>2 || dt<=0;
     const sin=Math.sin(j.yaw), cos=Math.cos(j.yaw);
@@ -64,9 +64,9 @@ export function suspension(body) {
       bank+=h*x*.25;
       pitch-=h*z*.16;
       if (mark && i>=2 && Math.abs(p.y-j.y)<.45) {
-        const wet=Math.abs(p.x-creekX(p.z))<2.9 && p.y<creekWaterY(p.z)+.1;
+        const y=water(p.x,p.z), wet=y!=null && p.y<y+.1;
         if (wet) splash?.(p); // Reduced motion only suppresses the visual marks.
-        if (!calm) print(p,j.yaw,wet);
+        if (!calm) print(p,j.yaw,wet,y);
       }
     }
     if (!calm) bank+=clamp(-velocity*corner*.003,.085);

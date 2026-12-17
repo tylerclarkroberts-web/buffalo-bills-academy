@@ -1,94 +1,114 @@
 import * as THREE from 'three';
-import { FLOOD, canyonSpanX, creekWaterY, terrain } from '../../../../server/elhalo/map.js';
+import { BOUNDS, FLOOD, canyonSpanX, creekX, creekWaterY, terrain, pointInPoly } from '../../../../server/elhalo/map.js';
 import { arrival, floodHeight } from '../../../../server/elhalo/flood.js';
 
-// One moving surface, including the inclined face of the surge. The shared
-// travel times let the centre channel outrun the banks and split around piers.
-export function buildFlood(scene, lowEnd, reduced, currents) {
-  const step = lowEnd ? 2 : 1;
-  const g = new THREE.PlaneGeometry(80, 156, 80/step, 156/step).rotateX(-Math.PI/2);
-  const p = g.attributes.position, n = p.count;
-  const flow = new THREE.BufferAttribute(new Float32Array(n*3),3);
-  const times = new Float32Array(n), ground = new Float32Array(n);
-  const active = [], breaks = new Uint16Array(n);
-  g.setAttribute('flow',flow);
-  let left, right;
-  for (let i=0; i<n; i++) {
-    const x = p.getX(i), z = p.getZ(i);
-    p.setY(i,creekWaterY(z)-.55);
-    if (x === -40) [left,right] = canyonSpanX(Math.max(-75.9,Math.min(75.9,z)));
-    if (x < left-step || x > right+step || (z>76 && Math.abs(x)>3)) continue;
-    times[i] = arrival(x,z);
-    ground[i] = terrain(x,z);
-    active.push(i);
+// Sample the shallows on the existing ground vertices. Water darkens the
+// exposed sand for a few seconds behind the retreating edge.
+function riverBed(geometry) {
+  const p = geometry.attributes.position, samples = [];
+  const wet = new THREE.BufferAttribute(new Float32Array(p.count*2),2);
+  geometry.setAttribute('wet',wet);
+  for (let i=0;i<p.count;i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), base = creekWaterY(z);
+    if (y > base+FLOOD.depth+.4 || !pointInPoly(x,z)) continue;
+    const rest = Math.abs(x-creekX(z))<4.8 ? Math.max(0,base-y) : 0;
+    wet.setXY(i,rest,0);
+    samples.push({i,x,y,z,rest,at:arrival(x,z),last:-Infinity});
   }
-  const clock = {value:0};
-  const material = new THREE.MeshLambertMaterial({
-    color:0xffffff, transparent:true, depthWrite:false, side:THREE.DoubleSide, forceSinglePass:true,
-  });
-  material.onBeforeCompile = sh => {
-    sh.uniforms.flowTime = clock;
-    sh.uniforms.currents = {value: currents};
-    sh.vertexShader = 'attribute vec3 flow; varying vec3 vFlow; varying vec2 vRiver;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRiver = position.xz;
-        vFlow = flow;`);
-    sh.fragmentShader = 'uniform sampler2D currents; uniform float flowTime; varying vec3 vFlow; varying vec2 vRiver;\n' +
-      sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        float depth = vFlow.x;
-        if (vFlow.z < .01) discard;
-        vec2 q = vRiver - vec2(0.,76.);
-        float radius = length(q);
-        // Current lines converge at the grate as the valley drains.
-        float pull = (1.-smoothstep(2.,20.,radius)) * smoothstep(15.,24.,flowTime);
-        float run = mix(vRiver.y-76.,-radius,pull) - flowTime*2.8;
-        float across = mix(vRiver.x, q.x*5./max(1.,radius),pull);
-        vec2 uv = vec2(across,run);
-        vec3 swells = texture2D(currents,uv*vec2(.046,.024)).rgb - .5;
-        vec3 bubbles = texture2D(currents,uv*vec2(.17,.074)+swells.xy*.21+flowTime*.026).rgb;
-        float chop = 3.*swells.r + 2.*bubbles.r-1.;
-        float threads = bubbles.g;
-        float lace = smoothstep(.55,.8,bubbles.b+.42*swells.g);
-        float foam = max(1.-smoothstep(.03,.38,depth), vFlow.y);
-        foam = max(foam, pull*(.22+.58*lace));
-        foam = clamp(foam*(.68+.44*chop)+(.24+.52*foam)*lace,0.,1.);
-        vec3 water = mix(vec3(.10,.39,.38),vec3(.017,.15,.21),smoothstep(.1,3.2,depth));
-        water *= 1.+.11*chop;
-        diffuseColor.rgb = mix(water,vec3(.79,.93,.91),foam);
-        diffuseColor.a = min(1.,.52+.35*smoothstep(.05,1.6,depth)+.25*foam)*vFlow.z*smoothstep(-.24,.08,depth);
-      `).replace('#include <opaque_fragment>', `
-        vec3 eye = normalize(vViewPosition);
-        vec3 tilt = normalize(normal + vec3(.16*chop,.35*(threads-.5),0.));
-        float grazing = pow(1.-clamp(dot(tilt,eye),0.,1.),3.);
-        outgoingLight += vec3(.12,.18,.20)*grazing*(1.-foam);
-        #if NUM_DIR_LIGHTS > 0
-          float flash = max(0.,dot(reflect(-eye,tilt),directionalLights[0].direction));
-          outgoingLight += directionalLights[0].color * pow(flash,44.) * .26;
-        #endif
-        #include <opaque_fragment>`);
+  let previous = -1;
+  return t => {
+    if (t<FLOOD.delay || t>=FLOOD.duration+9) t=-1;
+    if (Math.abs(t-previous)<.08) return;
+    for (const s of samples) {
+      if (t<previous) s.last=-Infinity;
+      const depth = t<0 ? s.rest : Math.max(s.rest,floodHeight(s.x,s.z,t,s.at)-s.y);
+      if (depth>s.rest+.02) s.last=t;
+      wet.setXY(s.i,depth,1-THREE.MathUtils.smoothstep(t-s.last,0,9));
+    }
+    wet.needsUpdate=true;
+    previous=t;
   };
-  const sheet = new THREE.Mesh(g,material);
-  material.addEventListener('dispose', () => currents.dispose());
-  sheet.visible = false;
-  scene.add(sheet);
+}
+
+// One continuous bed from canyon wall to canyon wall. Put the channel's
+// triangles first so only the creek is drawn between releases. Both banks
+// share their innermost vertices with it, even across the fast moving bore.
+export function buildFlood(lowEnd, reduced, groundGeometry) {
+  const updateBed = groundGeometry && riverBed(groundGeometry);
+  const step = lowEnd ? 2 : 1, sides = 38/step;
+  const cols = [-1, -.8, -.6, -.35, 0, .35, .6, .8, 1], width = 2*sides + cols.length;
+  const channel = [], banks = [], pos = [], col = [], edge = [], active = [], times = [], ground = [];
+  const deep = [.013,.205,.26], shallow = [.085,.4,.36];
+  const reach = (x,z,y,s) => {
+    let d = 1.6;
+    while (d < 4.6 && terrain(x+s*d,z) < y+.06) d += .1;
+    return d+.2;
+  };
+  for (let z=BOUNDS.z0-2; z<=BOUNDS.z1+8; z+=step) {
+    const x = creekX(z), y = creekWaterY(z), fort = Math.abs(Math.abs(z)-53) <= 5.6;
+    const fixed = fort || z < BOUNDS.z0+1 || z > BOUNDS.z1-1;
+    const half = fort ? 1.52 : 2.65 + .18*Math.sin(z*.31);
+    const hl = fixed ? half : reach(x,z,y,-1), hr = fixed ? half : reach(x,z,y,1);
+    const [left,right] = canyonSpanX(Math.max(-75.9,Math.min(75.9,z)));
+    const dark = THREE.MathUtils.smoothstep(z,BOUNDS.z1,BOUNDS.z1+2);
+    for (let c=0;c<width;c++) {
+      const k = c-sides, u = cols[k], i = edge.length;
+      const px = k<0 ? x-hl+k*(40+x-hl)/sides
+        : k>=cols.length ? x+hr+(k-cols.length+1)*(40-x-hr)/sides
+        : x+u*(u<0 ? hl : hr);
+      const bed = terrain(px,z);
+      const e = u == null ? 0 : fixed ? 1-Math.abs(u) : THREE.MathUtils.clamp((y-bed)/.42,0,1);
+      pos.push(px,y,z);
+      edge.push(u == null ? -1 : Math.max(e,dark));
+      for (let j=0;j<3;j++) col.push((shallow[j]+(deep[j]-shallow[j])*e)*(1-.85*dark));
+      if (i>=width && c>0) {
+        const indices = k>0 && k<cols.length ? channel : banks;
+        indices.push(i-width-1,i-1,i, i-width-1,i,i-width);
+      }
+      if (px<left-step || px>right+step || (z>76 && (Math.abs(px)>3 || z>78))) continue;
+      active.push(i);
+      times[i] = arrival(px,z);
+      ground[i] = bed;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  const p = new THREE.Float32BufferAttribute(pos,3);
+  // Depth, local turbulence and height above the undisturbed river.
+  const flow = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+  g.setAttribute('position',p);
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  g.setAttribute('aEdge',new THREE.Float32BufferAttribute(edge,1));
+  g.setAttribute('flow',flow);
+  g.setIndex(channel.concat(banks));
+  g.setDrawRange(0,channel.length);
+  g.computeVertexNormals();
+  const breaks = new Uint16Array(p.count), age = {value:-1}, foot = {value:0};
   let count = 0;
   function set(t) {
+    updateBed?.(t);
+    const wet = t>=FLOOD.delay && t<FLOOD.duration;
+    if (!wet && age.value<0) return;
+    age.value = wet ? t : -1;
     count = 0;
-    sheet.visible = t >= FLOOD.delay && t < FLOOD.duration;
-    if (!sheet.visible) return;
-    clock.value = reduced ? 0 : t;
+    g.setDrawRange(0,wet ? g.index.count : channel.length);
+    foot.value = wet ? Math.max(0,floodHeight(0,BOUNDS.z0,t)-creekWaterY(BOUNDS.z0)) : 0;
     for (const i of active) {
-      const x = p.getX(i), z = p.getZ(i), age = t-times[i];
-      const y = floodHeight(x,z,t,times[i]);
-      const wet = THREE.MathUtils.smoothstep(y-creekWaterY(z),-.06,.3);
-      const crest = Math.max(0,1-Math.abs(age-.72)/.83);
-      const eddy = Math.max(0,1-Math.abs(age-1.7)/1.25);
-      const drain = Math.max(0,1-(x*x+(76-z)**2)/34);
-      const ripple = reduced ? 0 : wet*(.06+.23*crest+.09*eddy+.14*drain)
-        * (Math.sin(x*1.9+age*5)+.54*Math.cos(z*1.7-t*4.2+x*.7));
+      const x = p.getX(i), z = p.getZ(i), base = creekWaterY(z);
+      const rise = wet ? Math.max(0,floodHeight(x,z,t,times[i])-base) : 0;
+      if (!rise) {
+        p.setY(i,base);
+        flow.setXYZ(i,base-ground[i],0,0);
+        continue;
+      }
+      const local = t-times[i], y = base+rise;
+      const crest = Math.max(0,1-Math.abs(local-.72)/.83);
+      const eddy = Math.max(0,1-Math.abs(local-1.7)/1.25);
+      const drain = Math.max(0,1-(x*x+(76-z)**2)/34)*THREE.MathUtils.smoothstep(t,15,24);
+      const ripple = reduced ? 0 : THREE.MathUtils.smoothstep(rise,0,.4)*(.045+.17*crest+.08*eddy+.11*drain)
+        * (Math.sin(x*1.9+local*5)+.54*Math.cos(z*1.7-t*4.2+x*.7));
       p.setY(i,y+ripple);
-      flow.setXYZ(i,y-ground[i],Math.max(crest,eddy*.52,drain),wet);
-      if (y>ground[i] && wet>.4 && (crest>.42 || drain>.45 || (eddy>.4 && y-ground[i]<.9))) breaks[count++] = i;
+      flow.setXYZ(i,y-ground[i],Math.max(crest,eddy*.52,drain),rise);
+      if (y>ground[i] && rise>.1 && (crest>.42 || drain>.45 || (eddy>.4 && y-ground[i]<.9))) breaks[count++] = i;
     }
     p.needsUpdate = flow.needsUpdate = true;
     g.computeVertexNormals();
@@ -98,5 +118,5 @@ export function buildFlood(scene, lowEnd, reduced, currents) {
     const i = breaks[Math.floor(random()*count)];
     splash(p.getX(i),p.getY(i),p.getZ(i));
   }
-  return {set, sheet, spray};
+  return {geometry:g, age, foot, swell:{value:0}, set, spray};
 }

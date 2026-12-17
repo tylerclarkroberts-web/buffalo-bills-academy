@@ -1,6 +1,6 @@
 // The server and renderer share a one-metre travel-time grid. Work out the
 // fastest route from the spillway once, so joining mid-surge needs only its age.
-import { FLOOD, MAP, creekWaterY, terrain, pointInPoly } from './map.js';
+import { FLOOD, MAP, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
 
 const W = 81, H = 157;
 const index = (x,z) => (z+78)*W+x+40;
@@ -56,4 +56,40 @@ export function floodHeight(x,z,t,at = arrival(x,z)) {
   const bore = Math.sin(age*4.8 + x*.47) * .35 * Math.max(0,1-age/3);
   const draw = .85*smooth((t-19)/6)*Math.max(0,1-(x*x+(z-76)**2)/24);
   return base + fill*(FLOOD.depth+.55 + bore - draw);
+}
+
+// Mean waterline for splashes and immersion. The trailing surge recedes
+// below the original bed, but the spring-fed creek never runs dry.
+export function surfaceAt(x,z,t) {
+  if (t >= FLOOD.delay && t < FLOOD.duration && pointInPoly(x,z)) {
+    const y = floodHeight(x,z,t);
+    if (y > creekWaterY(z) && y > terrain(x,z)+.02) return y;
+  }
+  return waterAt(x,z);
+}
+
+// Water effects use the sloping creek between floods. During a release
+// search only the few metres of elevation that can contain the moving front.
+export function surfaceHit(o,d,dist,t) {
+  if (!(t>=FLOOD.delay && t<FLOOD.duration)) return waterHit(o,d,dist);
+  const fall = -d.y-.014*d.z;
+  if (fall <= .0001) return null;
+  const above = o.y-creekWaterY(o.z);
+  const start = Math.max(0,(above-FLOOD.depth-.4)/fall), end = Math.min(dist+.05,above/fall);
+  const depth = s => o.y+s*d.y-(surfaceAt(o.x+s*d.x,o.z+s*d.z,t) ?? -Infinity);
+  let last = start;
+  for (let s=start;s<=end;s=Math.min(end,s+.75)) {
+    if (depth(s)<=1e-6) {
+      if (s===0 && depth(s)<0) return null;
+      for (let i=0;i<6;i++) {
+        const mid = (last+s)/2;
+        if (depth(mid)>0) last=mid;
+        else s=mid;
+      }
+      return { x:o.x+d.x*s, y:o.y+d.y*s, z:o.z+d.z*s, s };
+    }
+    if (s===end) break;
+    last=s;
+  }
+  return null;
 }

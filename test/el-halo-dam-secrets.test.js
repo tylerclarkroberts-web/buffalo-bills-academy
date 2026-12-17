@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Match } from '../server/elhalo/match.js';
 import { arrival, floodHeight } from '../server/elhalo/flood.js';
-import { CART, railAt } from '../server/elhalo/minecart.js';
+import { CART, CALL_BOXES, railAt } from '../server/elhalo/minecart.js';
 import { SECRET, VOIDS, CREST, CRACK, KEYPAD, KEY_SPOT, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 function setup(ids = ['a']) {
@@ -307,6 +307,51 @@ test('one shared cart sweeps bends downhill, then winches up slowly and nudges e
   assert.ok(Math.abs(up.x-x) > .65);
   assert.equal(m.cart.d,CART.top);
   assert.ok(p.x > top.x && p.x < VOIDS[0].nodes.at(-2)[0]);
+});
+
+test('both station calls send the empty cart, never reverse it or steal a ride', () => {
+  const m = setup(['a','b']);
+  const [bottom,top] = CALL_BOXES.map((box,i) =>
+    put(m,i ? 'b':'a',box.x,box.z+1.05,box.y-1.18));
+  press(m,bottom);
+  assert.equal(m.cart.dir,0,'closed passage');
+  m.openSecret('crack',bottom);
+  const foe = Object.assign(m.spawn('luchador'),railAt(51));
+  const arrive = stop => {
+    m.t+=30;
+    m.tickCart();
+    assert.equal(m.cart.d,stop);
+    assert.equal(m.cart.dir,0);
+    assert.ok(SECRET.parked);
+  };
+  for (const [caller,other,dir,stop] of [[bottom,top,-1,CART.bottom],[top,bottom,1,CART.top]]) {
+    m.action(caller,.1);
+    assert.equal(caller.prompt.k,'cartCall');
+    assert.equal(caller.prompt.ready,true);
+    press(m,caller);
+    assert.equal(caller.prompt.label,'VAGONETA EN CAMINO');
+    const started = m.cart.at;
+    m.t+=1;
+    m.tickCart();
+    press(m,other);
+    press(m,caller);
+    assert.equal(other.prompt.label,'VAGONETA EN USO');
+    assert.equal(m.cart.at,started);
+    assert.equal(m.cart.dir,dir);
+    assert.equal(m.cart.rider,null);
+    assert.equal(SECRET.parked,null);
+    arrive(stop);
+    assert.equal(caller.seat,null);
+    m.action(caller,.1);
+    assert.equal(caller.prompt.k,'cart');
+  }
+  assert.ok(foe.dead,'an empty downhill cart still sweeps the line');
+  press(m,top);
+  press(m,bottom);
+  assert.equal(m.cart.rider,top.id);
+  assert.equal(bottom.prompt.ready,false);
+  arrive(CART.bottom);
+  assert.equal(top.seat,null);
 });
 
 test('disconnect releases the seat, the empty cart reaches the stop and a new match resets it', () => {

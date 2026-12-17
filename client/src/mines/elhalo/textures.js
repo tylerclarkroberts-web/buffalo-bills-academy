@@ -167,10 +167,10 @@ const WPOS_V = ['#include <common>', '#include <common>\nvarying vec3 vWPos;'], 
 // The ground: baked earth by default; `splat` on each vertex says how much scrub, sand and bare rock shows there.
 // Each surface's own grain decides who wins along an edge, so a patch of scrub ends raggedly, not in a blur.
 // road: segments [ax, az, bx, bz] of a dirt road worn paler than the ground round it, with two wheel ruts
-export function groundMaterial(tex, road = []) {
+export function groundMaterial(tex, road = [], current) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   const segs = (road.length ? road : [[1e4, 1e4, 1e4, 1e4]]).map(([a, b, c, d]) => new THREE.Vector4(a, b, c, d));
-  m.customProgramCacheKey = () => `ground-road-${segs.length}`; // its own program: the road's length is compiled in
+  m.customProgramCacheKey = () => `ground-road-${segs.length}-${!!current}`;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { tGrass: { value: tex.scrub }, tDirt: { value: tex.earth }, tSand: { value: tex.sand }, tRock: { value: tex.rock }, uRoad: { value: segs } });
     sh.vertexShader = sh.vertexShader.replace(WPOS_V[0], `${WPOS_V[1]}\nattribute vec3 splat;\nvarying vec3 vSplat;`).replace(WPOS_V2[0], `${WPOS_V2[1]}\nvSplat = splat;`);
@@ -192,6 +192,23 @@ export function groundMaterial(tex, road = []) {
         float rut = 1. - .14 * (1. - smoothstep(.1, .28, abs(rd - .74)));
         vec3 dirt = vec3(.78, .58, .4) * (.8 + .4 * cd.r) * (.94 + .12 * cs.g) * rut; // pale packed dirt, a shade lighter than the earth round it
         diffuseColor.rgb *= mix(cg * w.x + cd * w.y + cs * w.z + cr * w.w, dirt, onRoad);`);
+    if (current) {
+      sh.uniforms.waterTime = current;
+      sh.uniforms.currents = {value:tex.currents};
+      sh.vertexShader = 'attribute vec2 wet; varying vec2 vWet;\n'+sh.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\nvWet = wet;');
+      sh.fragmentShader = 'uniform float waterTime; uniform sampler2D currents; varying vec2 vWet;\n'
+        +sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          diffuseColor.rgb *= 1.-.31*vWet.y;
+          if (vWet.x>.01) {
+            vec2 uv = vWPos.xz*.23;
+            vec3 bend = texture2D(currents,uv + waterTime*vec2(.022,-.052)).rgb-.5;
+            float light = texture2D(currents,uv*1.5 + bend.xy*.23 + waterTime*vec2(-.061,.03)).g;
+            float caustic = 1.-smoothstep(.0,.115,abs(light-.5+bend.b*.33));
+            float depth = smoothstep(.01,.55,vWet.x);
+            diffuseColor.rgb *= mix(vec3(1.),vec3(.53,.87,.98)+caustic*vec3(.27,.47,.48),depth);
+          }`);
+    }
   };
   return m;
 }

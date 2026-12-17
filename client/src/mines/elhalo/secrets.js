@@ -9,7 +9,6 @@ import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, GATEHOUSE, LEVER, MIN
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
 import { buildRailway } from './railway.js';
 import { reservoir } from './reservoir.js';
-import { buildFlood } from './flood.js';
 
 function paint(g, c) {
   g = g.index ? g.toNonIndexed() : g;
@@ -484,7 +483,7 @@ export function buildLeaks(bunker, random = rng(2701)) {
 
 // ---- the pieces that change: the slab (or its rubble), the bunker's door, the key, the control room's door and lever,
 // LA ABUELA (who turns with her gunner), the lake and the flood
-export function buildSecrets(scene, { mat, tex, setPassageOpen, lowEnd = false, reduceMotion = false }) {
+export function buildSecrets(scene, { mat, tex, flood, setPassageOpen, lowEnd = false, reduceMotion = false }) {
   const { crest: Yc } = DAM, group = (parts) => { const m = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(m); return m; };
   // Only the chalk sits on top. The removable stone is part of the canyon mesh.
   const fy = CRACK.y;
@@ -547,7 +546,6 @@ export function buildSecrets(scene, { mat, tex, setPassageOpen, lowEnd = false, 
   const leaks = buildLeaks(bunker);
   scene.add(passage, bunker, switchboard(tex.plaster));
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
-  const flood = buildFlood(scene, lowEnd, reduceMotion, tex.currents);
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(g.x1-g.x0,1.78),
     new THREE.MeshBasicMaterial({ color: 0x8ec4ce, transparent: true, opacity: .075, depthWrite: false, side: THREE.DoubleSide }));
   glass.position.set((g.x0+g.x1)/2,g.y+1.81,g.z1-g.wall/2); scene.add(glass);
@@ -565,7 +563,8 @@ export function buildSecrets(scene, { mat, tex, setPassageOpen, lowEnd = false, 
       bunkerDoor.visible = !SECRET.bunker; key.visible = !SECRET.key; gateDoor.visible = !SECRET.key;
       lever.rotation.x = SECRET.flood ? -0.55 : 0.55;
     }
-    const drained = SECRET.flood ? Math.min(1, Math.max(0, since - FLOOD.delay) / 17) : 0;
+    const drained = SECRET.flood ? THREE.MathUtils.smoothstep(since,FLOOD.delay,19)
+      * (1-THREE.MathUtils.smoothstep(since,24,FLOOD.duration+18)) : 0;
     lake.position.y = Yc - 1 - 4.5 * drained; // the reservoir goes down as it empties into the canyon
     flood.set(SECRET.flood ? since : -1);
   }
