@@ -204,7 +204,8 @@ test('HTTP: a real Barn bout lands on the battle board; details need a signed-in
   const barn = running.service.barn;
   assert.ok(barn.battleLog.doc.backfill, 'the backfill ran on boot');
   for (const id of [owner.id, other.id]) { barn.layEgg(id); clock.now += 1; barn.view(id); barn.doc.pens[id].xp = xpFor(6); barn.save(); }
-  assert.deepEqual((await anon('GET', '/api/battles')).body.rows, [], 'nobody has fought');
+  const before = (await anon('GET', '/api/battles')).body.rows;
+  assert.deepEqual(before.map((r) => [r.total.n, r.stats.bugs, r.stats.level]), [[0, 1, 6], [0, 1, 6]], 'bug owners are listed before they have fought');
   const posted = await owner.api('POST', '/api/barn/bouts', { stake: 20 });
   assert.equal(posted.status, 200);
   const joined = await other.api('POST', `/api/barn/bouts/${posted.body.openBout.id}/join`, {});
@@ -212,7 +213,7 @@ test('HTTP: a real Barn bout lands on the battle board; details need a signed-in
   for (let beat = 0; beat < 200 && !fight.over; beat++) { clock.now = Math.max(clock.now, fight.nextAt); barn.fights.view(fight, other.id); barn.fights.sweep(); }
   const board = (await anon('GET', '/api/battles')).body;
   assert.equal(board.rows.length, 2);
-  for (const row of board.rows) { assert.equal(row.by.bout.n, 1); assert.equal(row.total.n, 1); assert.equal('history' in row, false); }
+  for (const row of board.rows) { assert.equal(row.by.bout.n, 1); assert.equal(row.total.n, 1); assert.equal(row.stats.bugs, 1); assert.equal('history' in row, false); }
   assert.equal(board.rows.reduce((sum, r) => sum + r.total.w, 0), fight.over.winner === null ? 0 : 1);
   assert.equal((await anon('GET', `/api/battles/${owner.id}`)).status, 401);
   const mine = await owner.api('GET', `/api/battles/${owner.id}`);

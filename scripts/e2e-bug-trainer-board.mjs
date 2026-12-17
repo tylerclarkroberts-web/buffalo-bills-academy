@@ -1,4 +1,4 @@
-// Stills of the strongest-bug-trainer highlight on the leaderboard.
+// Stills of the strongest-bug-trainer highlight on the bug board (/leaderboard/bugs).
 // OUT=/workspace/bba-t451-shots/bug-leader
 import fs from 'node:fs';
 import os from 'os';
@@ -79,10 +79,11 @@ async function shot(browser, name, vp) {
     document.documentElement.appendChild(s);
   });
   const p = await ctx.newPage();
-  await p.goto(`${B}/leaderboard`);
+  await p.goto(`${B}/leaderboard/bugs`);
   await skipGate(p);
   await shooFaun(p);
   await p.waitForSelector('[data-test=bug-trainers]', { timeout: 15000 });
+  check(p.url().endsWith('/leaderboard/bugs'), `${name}: the highlight sits on the bug board`);
   const champ = p.locator('[data-test=bug-trainer-0]');
   await champ.waitFor({ state: 'visible' });
   const text = await champ.innerText();

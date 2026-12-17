@@ -1,14 +1,17 @@
-// Bug battles on the leaderboard: everyone's win % (all fights, or one kind), and one player's fights in detail.
-// Totals come from server/battles.js: older records frozen at the first boot plus every fight logged since.
+// Bugs on the leaderboard: everyone's fights by kind and every bug number on file in one sortable table, with the
+// strongest bug trainer on top, and one player's fights in detail. Fight totals come from server/battles.js (older
+// records frozen at the first boot plus every fight logged since); the barn numbers from server/gameBoards.js.
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { navigate } from './App.jsx';
 import { Bust } from './avatar/Bust.jsx';
-import { Paged, Tabs, useWide, useMedia } from './ui.jsx';
+import { Paged, useWide } from './ui.jsx';
 import { money } from './util.js';
 import { useModes } from './modes/Modes.jsx';
 import { familyHandle } from './modes/family.js';
-import { rankBattles, RANK_MIN } from './battleRank.js';
+import { compareBattles } from './battleRank.js';
+import { BoardTabs, BoardTable, cash, plain, words } from './BoardTable.jsx';
+import { boardOrder, nextSort } from './boardOrder.js';
 
 export const BATTLE_KINDS = [['bout', 'Bouts', 'Barn bout'], ['wild', 'Wild', 'Wild bug'], ['raid', 'Raids', 'Mine battle'], ['circuit', 'Circuit', 'Circuit']];
 const KIND = Object.fromEntries(BATTLE_KINDS.map(([k, , one]) => [k, one]));
@@ -17,9 +20,20 @@ const wl = (r) => `${r.w}–${r.l}${r.d ? `–${r.d}` : ''}`;
 const day = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const dayOnly = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
-export function BoardTabs({ value }) {
-  return <Tabs label="Leaderboard" value={value} onChange={(k) => navigate(k === 'battles' ? '/leaderboard/battles' : k === 'poker' ? '/leaderboard/poker' : '/leaderboard')} tabs={[['money', 'Money'], ['poker', 'Poker'], ['battles', 'Bug battles']]} />;
-}
+/** A win-loss record, sorted by wins and then by how many fights it took. */
+const record = (key, label, get) => ({ key, label, get: (r) => get(r).n, show: (r) => (get(r).n ? wl(get(r)) : '—'), compare: (a, b) => get(b).w - get(a).w || get(b).n - get(a).n });
+const stat = (key, label) => plain(key, label, (r) => r.stats[key]);
+const BUG_COLS = [
+  { key: 'pct', label: 'Win %', get: (r) => r.total.pct, show: (r) => pctOf(r.total), compare: (a, b) => compareBattles(a, b) },
+  record('fights', 'Fights', (r) => r.total),
+  ...BATTLE_KINDS.map(([k, label]) => record(k, label, (r) => r.by[k])),
+  words('level', 'Best bug', (r) => r.stats.level, (r) => (r.stats.bug ? `${r.stats.bug.name} · Lv ${r.stats.level}` : '—')),
+  stat('bugs', 'Bugs'), stat('eggs', 'Eggs'), stat('graves', 'Graves'), stat('dex', 'Bugdex'), stat('gym', 'Gym'), stat('trades', 'Trades'),
+  stat('stops', 'Stops'), stat('ribbons', 'Ribbons'), stat('cards', 'Cards'),
+  words('champion', 'Rosette', (r) => (r.stats.champion ? 1 : 0), (r) => (r.stats.champion ? 'Holds it' : '—')),
+  cash('net', 'Bug money', (r) => r.stats.net), cash('bouts', 'Bout money', (r) => r.stats.bouts), cash('bounties', 'Bounties', (r) => r.stats.bounties),
+  cash('tradeNet', 'Trade money', (r) => r.stats.tradeNet), cash('circuitNet', 'Circuit money', (r) => r.stats.circuitNet), cash('pvpNet', 'Mine battle money', (r) => r.stats.pvpNet),
+];
 
 function Coverage({ coverage }) {
   return (
@@ -28,6 +42,7 @@ function Coverage({ coverage }) {
       <div>
         <p>Every finished bug fight: Barn bouts, wild bugs and other miners down the mine, and the Bug Circuit. Win % leaves out draws. A circuit draw goes to the home corner, so it is a loss.</p>
         <p>Fight-by-fight logging began {coverage?.liveSince ? dayOnly(coverage.liveSince) : 'with this update'}. Older totals come from each bug's own record: Barn bouts and mine fights for bugs still kept (a traded bug took its record with it; graves keep none), and every mine battle against another miner. Circuit fights were never counted before, so they start then.</p>
+        <p>The table adds every other bug number on file: the barn, the Bugdex, the Circuit, trades and bug money. Tap a row for that player's fights.</p>
         <p>The strongest bug trainer owns the living hatched bug with the highest level, the same level that sets a bug's combat strength. Ties go to more training, then more wins. Eggs and dead bugs do not count.</p>
         <p>Older fights with details: the last 20 Barn bouts and mine battles against miners{coverage?.oldestDetail ? ` since ${dayOnly(coverage.oldestDetail)}` : ''}. Older wild-bug fights have totals only.</p>
       </div>
@@ -35,46 +50,34 @@ function Coverage({ coverage }) {
   );
 }
 
-export function BattleBoard() {
+export function BugsBoard() {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const wide = useWide();
-  const shortLand = useMedia('(orientation: landscape) and (max-height: 520px) and (min-width: 600px)');
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
-  const [kind, setKind] = useState('all');
+  const [sort, setSort] = useState({ key: 'pct', dir: 'desc' });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    document.title = "Bug battles · Buffalo Bill's Academy";
+    document.title = "Bugs · Buffalo Bill's Academy";
     let current = true;
     setErr('');
     api('GET', '/battles').then((data) => { if (current) setD(data); }).catch((e) => { if (current) setErr(e.message); });
     return () => { current = false; };
   }, [retry]);
-  const rows = d ? rankBattles(d.rows, kind) : [];
+  const col = BUG_COLS.find((c) => c.key === sort.key) || BUG_COLS[0];
+  const rows = d ? boardOrder(d.rows, col, sort.dir) : [];
   return (
-    <div className="screen leaderboard battles" data-test="battle-board">
-      <div className="page-head battle-head"><h1 className="display h2">Leader<span className="script neon-pink">board</span></h1><Coverage coverage={d?.coverage} /></div>
-      <BoardTabs value="battles" />
-      {d?.bugTrainers?.length ? <BugTrainers trainers={d.bugTrainers} me={d.me} handle={handle} wide={wide} /> : null}
-      <div className="seg battle-kinds" role="tablist" aria-label="Kind of fight">
-        {[['all', 'All'], ...BATTLE_KINDS].map(([k, label]) => <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''} data-test={`battle-kind-${k}`} onClick={() => setKind(k)}>{label}</button>)}
-      </div>
-      {err ? <div className="row wrap"><p className="error" role="alert">{err}</p><button className="btn small" onClick={() => setRetry((n) => n + 1)}>Retry</button></div> : !d ? <p className="muted" role="status">Loading…</p> : (
-        <Paged items={rows} rowH={wide || shortLand ? 58 : 60} gap={4} className="board-list battle-list" resetKey={kind}
-          empty={<p className="muted" data-test="battle-board-empty">No bug fights {kind === 'all' ? 'yet' : `of this kind yet`}.</p>}
-          render={(r, i) => {
-            const rec = kind === 'all' ? r.total : r.by[kind];
-            const sub = kind === 'all'
-              ? BATTLE_KINDS.filter(([k]) => r.by[k].n).map(([k, label]) => `${label} ${wl(r.by[k])}`).join(' · ')
-              : `${rec.n} fight${rec.n === 1 ? '' : 's'}${rec.w + rec.l < RANK_MIN ? ' · not ranked yet' : ''}`;
-            return <button className={`brow battle-row ${r.id === d.me ? 'me' : ''}`} data-test={`battle-row-${i}`} onClick={() => navigate(`/leaderboard/battles/${r.id}`)}>
-              <span className="rank">{String(i + 1).padStart(2, '0')}</span>
-              <Bust id={r.id} avatar={r.avatar} size={wide ? 44 : 32} still={!wide} />
-              <span className="who-cell"><span className="nm">{handle(r.name)}</span><span className="brk">{sub}</span></span>
-              <span className="battle-score"><span className="worth">{pctOf(rec)}</span><span className="battle-wl">{wl(rec)}</span></span>
-            </button>;
-          }} />
+    <div className="screen leaderboard bugs" data-test="bugs-board">
+      <div className="page-head board-head"><h1 className="display h2">Leader<span className="script neon-pink">board</span></h1><Coverage coverage={d?.coverage} /></div>
+      <BoardTabs value="bugs" />
+      {err ? <div className="row wrap"><p className="error" role="alert">{err}</p><button className="btn small" onClick={() => setRetry((n) => n + 1)}>Retry</button></div>
+        : !d ? <p className="muted" role="status">Loading…</p> : (
+        <div className="board-scroll">
+          {d.bugTrainers?.length ? <BugTrainers trainers={d.bugTrainers} me={d.me} handle={handle} wide={wide} /> : null}
+          <BoardTable rows={rows} cols={BUG_COLS} sort={sort} onSort={(key) => setSort((s) => nextSort(s, key))} me={d.me} wide={wide} handle={handle}
+            onOpen={(r) => navigate(`/leaderboard/bugs/${r.id}`)} empty="Nobody has a bug to their name yet." test="bugs-table" />
+        </div>
       )}
     </div>
   );
@@ -134,7 +137,7 @@ export function BattleDetail({ id }) {
   return (
     <div className="screen leaderboard battles battle-detail" data-test="battle-detail">
       <div className="bd-head">
-        <button className="linkish bd-back" onClick={() => navigate('/leaderboard/battles')}>‹ Bug battles</button>
+        <button className="linkish bd-back" onClick={() => navigate('/leaderboard/bugs')}>‹ Bugs</button>
         {d && <button className="linkish bd-profile" onClick={() => navigate(d.self ? '/profile' : `/players/${d.id}`)}>Profile ›</button>}
       </div>
       {err ? <p className="error" role="alert">{err}</p> : !d ? <p className="muted" role="status">Loading…</p> : (

@@ -274,9 +274,9 @@ test('assists, end-of-round gains board, and furthest wave + difficulty on site 
   assert.equal(look.body.bestWave, 6);
   assert.equal(look.body.bestDiff, 'heroico');
 
-  const lb = await client(base, hero.token).get('/leaderboard');
+  const lb = await client(base, hero.token).get('/games/elhalo');
   assert.equal(lb.status, 200);
-  const el = lb.body.elHalo;
+  const el = lb.body.status.leaders;
   assert.equal(el.length, 3);
   assert.deepEqual(
     el.map((r) => [r.name, r.wave, r.difficulty, r.difficultyLabel]),
