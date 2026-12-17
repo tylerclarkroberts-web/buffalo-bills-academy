@@ -454,6 +454,26 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
     );
   }
   if (myTurn && view.legal && liveDealt) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
+  const canCheckFold = !!(view.status === 'playing' && !offerShow && hand && !myTurn && liveDealt
+    && myP && myP.inHand && !myP.folded && !myP.allIn && !myP.sittingOut && !myP.leaving && !myP.bot);
+  if (canCheckFold) {
+    const armed = !!view.me.checkFold;
+    out.push(
+      <div key="cf" className={`preactionbar ${armed ? 'armed' : ''}`} data-test="preaction-bar">
+        <button
+          type="button"
+          className={`btn preaction-btn ${armed ? 'armed' : ''}`}
+          aria-pressed={armed}
+          data-test="my-checkfold"
+          onClick={() => post('checkfold', { on: !armed, handNumber: hand.number, street: hand.street })}
+        >
+          <span className="pa-box" aria-hidden="true">{armed ? '✓' : ''}</span>
+          <span>{armed ? 'Check / Fold armed' : 'Check / Fold'}</span>
+        </button>
+        <span className="pa-note small muted">{armed ? 'Checks if free, folds to a bet' : 'Auto-check if free, auto-fold to a bet'}</span>
+      </div>,
+    );
+  }
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
   if (view.me.canRebuy) {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-rebuy-bar"><button className="btn primary" onClick={() => post('rebuy')} data-test="table-rebuy">Buy back in {money(view.settings.buyIn)}</button></div>);
@@ -493,9 +513,9 @@ export function TableFelt({ code, highFive, view, now, onSit, onSay, onCalhoun, 
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const bubble = (t) => (family ? familyMask(t) : t);
-  // v42: a quick "✓ auto-check" pop over a seat for checks the table made in the last few seconds
+  // v42: a quick "✓ auto-check" / "auto-fold" pop over a seat for pre-actions the table made in the last few seconds
   const autoPops = {};
-  for (const e of view.log || []) { const m = / checks \(auto-check\)$/.exec(e.text); if (m && e.t > (view.serverNow || 0) - 3000) autoPops[e.text.slice(0, m.index)] = e.t; }
+  for (const e of view.log || []) { const m = / (checks \(auto-check\)|folds \(auto-fold\))$/.exec(e.text); if (m && e.t > (view.serverNow || 0) - 3000) autoPops[e.text.slice(0, m.index)] = { t: e.t, text: m[1].startsWith('folds') ? 'auto-fold' : '✓ auto-check' }; }
   const N = view.settings.maxPlayers;
   const hand = view.hand;
   const mySeat = view.me.seat ?? 0;
@@ -684,7 +704,7 @@ export function TableFelt({ code, highFive, view, now, onSit, onSay, onCalhoun, 
                   <div className="seat-name">{view.here?.includes(s.playerId) && <HereDot />}{view.avatars?.[s.playerId]?.watch && (() => { const w = view.avatars[s.playerId].watch; const cicada = w === 'cicada', roach = w === 'roach'; const Watch = cicada ? GrandCicada : roach ? CasiRoach : RolyPolyex; return <span className={cicada ? 'seat-watch seat-watch-cicada' : roach ? 'seat-watch seat-watch-roach' : 'seat-watch'} title={cicada ? 'Wearing the Grand Cicada' : roach ? 'Wearing the Casi-roach' : 'Wearing the Roly Polyex'} data-test={cicada ? 'seat-cicada' : roach ? 'seat-roach' : 'seat-watch'}><Watch size={14} strap={false} glint={false} mini /></span>; })()}{handle(s.name)}{isMe && !crowd ? ' · you' : ''}</div>
                   <div className="seat-stack">{s.bot && <span className="bot-tag" title="A bot (always plays strong)">BOT</span>}{chips(s.stack)}</div>
                 </div>
-                {autoPops[s.name] && <span key={autoPops[s.name]} className="auto-pop" data-test="auto-pop">✓ auto-check</span>}
+                {autoPops[s.name] && <span key={autoPops[s.name].t} className="auto-pop" data-test="auto-pop">{autoPops[s.name].text}</span>}
                 <div className="seat-tags">
                   {s.allIn && <span className="tag hot">All-in</span>}
                   {s.folded && <span className="tag fold">Folded</span>}

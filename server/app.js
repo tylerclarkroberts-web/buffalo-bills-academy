@@ -397,6 +397,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   tableAction('rebuy', (c, p) => service.rebuy(c, accounts.ensure(p)));
   tableAction('sitout', (c, p, b) => service.sitOut(c, p, b.sitOut !== false));
   tableAction('autocheck', (c, p, b) => service.autoCheck(c, p, b.on !== false)); // v42
+  tableAction('checkfold', (c, p, b) => service.checkFold(c, p, b.on !== false, { handNumber: b.handNumber, street: b.street }));
   tableAction('leave', (c, p) => service.leave(c, p));
   tableAction('show', (c, p, b) => service.show(c, p, b.which, b.handNumber));
   tableAction('showdown-seen', (c, p, b) => service.showdownSeen(c, p, b.number)); // v49
