@@ -1,0 +1,59 @@
+// The server and renderer share a one-metre travel-time grid. Work out the
+// fastest route from the spillway once, so joining mid-surge needs only its age.
+import { FLOOD, MAP, creekWaterY, terrain, pointInPoly } from './map.js';
+
+const W = 81, H = 157;
+const index = (x,z) => (z+78)*W+x+40;
+const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
+let field;
+function travelTimes() {
+  const time = new Float32Array(W*H).fill(1000), cost = new Float32Array(W*H);
+  for (let z = -78; z <= 78; z++) for (let x = -40; x <= 40; x++) {
+    const i = index(x,z), depth = creekWaterY(z) + FLOOD.depth - terrain(x,z);
+    // Shallow-water speed scales with sqrt(depth). Shoals slow the wave.
+    cost[i] = Math.sqrt(3.6 / Math.max(.4, depth)) / FLOOD.speed;
+    if (!pointInPoly(x,z)) cost[i] *= 3;
+    if (z === FLOOD.z0 && Math.abs(x) <= 2) time[i] = FLOOD.delay;
+  }
+  // Let water wrap around masonry and boulders, then spill into their wakes.
+  for (const b of MAP.boxes) {
+    if (!b.solid || b.y0 > creekWaterY(b.z0)+1.8 || b.y1 < creekWaterY(b.z0)+1) continue;
+    for (let z = Math.max(-77,Math.round(b.z0)); z <= Math.min(77,Math.round(b.z1)); z++)
+      for (let x = Math.max(-39,Math.round(b.x0)); x <= Math.min(39,Math.round(b.x1)); x++)
+        cost[index(x,z)] = Math.max(.56, cost[index(x,z)]);
+  }
+  for (const b of MAP.circles) {
+    for (let z = Math.ceil(b.z-b.r); z <= b.z+b.r; z++)
+      for (let x = Math.ceil(b.x-b.r); x <= b.x+b.r; x++)
+        if ((x-b.x)**2+(z-b.z)**2 < b.r*b.r) cost[index(x,z)] = .55;
+  }
+  // Relax from each direction to pick up paths that bend back around cover.
+  for (let pass = 0; pass < 2; pass++) for (const dz of [1,-1]) for (const dx of [1,-1]) {
+    for (let z = -77*dz; Math.abs(z) <= 77; z += dz) for (let x = -39*dx; Math.abs(x) <= 39; x += dx) {
+      const i = index(x,z), j = i-W*dz;
+      time[i] = Math.min(time[i], Math.min(time[i-dx],time[j])+cost[i],
+        Math.min(time[j-dx],time[j+dx])+cost[i]*Math.SQRT2);
+    }
+  }
+  return time;
+}
+
+export function arrival(x,z) {
+  field ??= travelTimes();
+  x = Math.max(-38,Math.min(38,x)); z = Math.max(-77,Math.min(76,z));
+  const i = index(Math.floor(x), Math.floor(z)), u = x-Math.floor(x), v = z-Math.floor(z);
+  return (field[i]*(1-u)+field[i+1]*u)*(1-v) + (field[i+W]*(1-u)+field[i+W+1]*u)*v;
+}
+
+// The leading bore breaks, rebounds and settles. Upstream shallows empty
+// first, leaving a narrowing tongue of moving water at the south grate.
+export function floodHeight(x,z,t,at = arrival(x,z)) {
+  const age = t-at, base = creekWaterY(z)-.55;
+  if (age <= 0 || t >= FLOOD.duration) return base;
+  const tail = Math.max(0,Math.min(1,(76-z)/150));
+  const end = FLOOD.duration - 12*tail - Math.min(6,Math.abs(x)*.24);
+  const fill = smooth(age/.85) * (1-smooth((t-end+14)/14));
+  const bore = Math.sin(age*4.8 + x*.47) * .35 * Math.max(0,1-age/3);
+  const draw = .85*smooth((t-19)/6)*Math.max(0,1-(x*x+(z-76)**2)/24);
+  return base + fill*(FLOOD.depth+.55 + bore - draw);
+}

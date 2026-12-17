@@ -76,7 +76,7 @@ export const TRUCK_TUNNEL = TUNNELS[0];
 // the back of La Cueva del Eco opens El Búnker (the dam's year backwards), where the guns are, and the engineer's key
 // that unlocks the gatehouse on the crest: its lever opens the floodgates. SECRET is this match's state: the server
 // sets it, the client copies it from each snapshot, so walking is predicted the same on both.
-export const SECRET = { crack: false, bunker: false, key: false, flood: 0 };
+export const SECRET = { crack: false, bunker: false, key: false, flood: 0, parked: null };
 export const BUNKER_CODE = '2691'; // EL AÑO DE LA PRESA… AL REVÉS (it says 1962 on the dam)
 const damAt = (a, r) => [+(DAM.cx + r * Math.sin(a)).toFixed(3), +(DAM.cz - r * Math.cos(a)).toFixed(3)];
 DAM.rf = DAM.r - 0.15 + damBack(DAM.crest); // the face's line at the crest: the downstream parapet stands on it
@@ -100,7 +100,7 @@ export const VOIDS = [
     let run = 0; const len = [0]; for (let i = 2; i < pts.length; i++) { run += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); len.push(run); }
     const nodes = pts.map(([x, z], i) => [x, z, i < 2 ? lo : lo + (top - lo) * len[i - 1] / run]);
     nodes.push([...HATCH[1], CREST_Y]);
-    return chain('pasadizo', 'crack', nodes, [1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2], [3, 3, 3, 3, 3, 3, 0]);
+    return chain('pasadizo', 'crack', nodes, [1.58, 1.58, 1.58, 1.58, 1.58, 1.58, 1.2], [3, 3, 3, 3, 3, 3, 0]);
   })(),
   // El Búnker: through the steel door at the back of the cave, a corridor, a stair down and a concrete room
   chain('bunker', 'bunker', [[36.6, 6.5, 0.58], [43, 6.5, 0.58], [46.6, 6.5, -1.4], [49.4, 6.5, -1.4], [51.6, 6.5, -1.4]], [0.8, 0.8, 0.8, 2.9], [2.4, 2.6, 2.8, 2.8]),
@@ -109,7 +109,7 @@ export const VOIDS = [
 export const CREST = { r0: DAM.rf + 0.45, r1: DAM.rf + DAM.road - 0.5, a0: -DAM.th + 0.004, a1: DAM.th - 0.004, y: CREST_Y };
 // the holes the cliff face opens for the two ways in (world.js cuts them like the tunnels)
 export const SECRET_HOLES = [
-  { id: 'crack', x: -36, z: -4, wall: [-36, 8], hw: 1.35, floor: 4.75, height: 3.2, depth: 10 },
+  { id: 'crack', x: -36, z: -4, wall: [-36, 8], hw: 1.62, floor: 4.75, height: 3.2, depth: 10 },
   { id: 'bunker', x: 38, z: 6.5, wall: [38, -9], hw: 0.95, floor: 0.58, height: 2.6, depth: 17.5 }, // back past the whole bunker, so the rock face never crosses it
 ];
 export const CRACK = { x: -35.6, z: -4, y: 4.75, blast: 3.6 }; // a blast this near opens it
@@ -121,9 +121,8 @@ export const GATEHOUSE = { x0: -3.2, x1: 3.0, z0: -87.9, z1: -83.3, y: CREST_Y, 
 export const LEVER = { x: -0.1, z: -87.2, y: CREST_Y, range: 1.5 };
 // LA ABUELA: the minigun on the crest, east of the gatehouse, looking down the canyon. sx, sz: where its gunner stands.
 export const MINIGUN = (() => { const a = 0.075, [x, z] = damAt(a, DAM.rf + 0.75), [sx, sz] = damAt(a, DAM.rf + 1.75); return { x, z, sx, sz, y: CREST_Y, a, yaw: Math.PI - a, range: 1.6 }; })();
-// the siren, then the wall of water down the canyon (metres a second), standing `depth` over the creek: whoever's feet
-// are below that is swept away. El Paso Alto, the roofs, the fort decks, the bell tower and the dam are high ground.
-export const FLOOD = { delay: 2.6, speed: 26, depth: 3.2, z0: -74, end: 66 };
+// The front knocks players downstream once. Only continuous submersion costs health.
+export const FLOOD = { delay: 2.6, speed: 10.5, depth: 3.2, z0: -74, duration: 41, shove: 2.4, drownSecs: 3 };
 export const floodFront = (since) => FLOOD.z0 + Math.max(0, since - FLOOD.delay) * FLOOD.speed;
 export const floodLevel = (z) => creekWaterY(z) + FLOOD.depth;
 // the gatehouse's walls and roof, and its door (solid while there is no key)
@@ -153,8 +152,32 @@ function voidsAt(x, z, feet, out = []) {
   return out;
 }
 const isOpen = (q) => !q.gate || SECRET[q.gate];
-// inside a carved place that is open: for the move check, spawns and the like
-export function inVoid(x, z, feet) { return voidsAt(x, z, feet).some(isOpen); }
+// Air between the sloping downstream face and its footprint. Clear the parapet
+// first. Once over the edge, sliding down the concrete returns you to the canyon.
+function damAir(x, z, feet) {
+  if (feet < 5 || z > -68) return null; // leave the canyon floor and its collision radius intact
+  const p = crestPolar(x, z);
+  if (Math.abs(p.a) > DAM.th - .025 || p.r < DAM.r - 1) return null;
+  const lip = feet >= CREST.y + 1.1;
+  const limit = lip ? CREST.r0 + 1 : slideRadius(feet);
+  return p.r <= limit ? { ...p, limit, lip } : null;
+}
+// A chord just in front of the curved concrete. Apply gravity's sideways
+// displacement once per fall step, even after the player releases forward.
+function slideRadius(y) {
+  const t = Math.max(0, Math.min(1, (y-5)/(CREST.y-5)));
+  return DAM.r - .2 + (DAM.rf - DAM.r - .1)*t;
+}
+export function slideDam(o, r, from, to) {
+  if (to >= from) return false;
+  const air = damAir(o.x, o.z, from);
+  if (!air || air.r > DAM.rf - .3 || to >= CREST.y + 1.1) return false;
+  const radius = Math.min(air.r,slideRadius(to)-r);
+  o.x = DAM.cx + radius*Math.sin(air.a);
+  o.z = DAM.cz - radius*Math.cos(air.a);
+  return true;
+}
+export function inVoid(x, z, feet) { return voidsAt(x, z, feet).some(isOpen) || !!damAir(x, z, feet); }
 // the floor of the open carved place under (x, z), the highest one you could be standing on; null where there is none
 export function voidFloor(x, z, feet) {
   let h = null;
@@ -179,6 +202,14 @@ function voidPush(v, o, r) {
   return best;
 }
 export function boundsCollide(o, r, feet) {
+  const air = feet === undefined ? null : damAir(o.x, o.z, feet);
+  if (air) {
+    if (!air.lip && air.r > air.limit - r) {
+      o.x = DAM.cx + (air.limit - r) * Math.sin(air.a);
+      o.z = DAM.cz - (air.limit - r) * Math.cos(air.a);
+    }
+    return o;
+  }
   const was = { x: o.x, z: o.z };
   canyonCollide(o, r);
   const moved = Math.hypot(o.x - was.x, o.z - was.z);
@@ -821,6 +852,8 @@ export function truckCarry(from, to, o) {
 export function groundAt(x, z, feet) {
   let h = terrain(x, z);
   if (!pointInPoly(x, z)) { const v = voidFloor(x, z, feet); if (v !== null) h = v; }
+  const cart = SECRET.parked;
+  if (cart && x >= cart.x0 && x <= cart.x1 && z >= cart.z0 && z <= cart.z1 && cart.y1 <= feet + STEP) h = Math.max(h, cart.y1);
   for (const c of SOLIDS) {
     if (c.noStand) continue;
     if (c.r) { if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r && c.y1 <= feet + STEP && c.y1 > h) h = c.y1; }
@@ -849,6 +882,11 @@ export function collide(o, r, feet, height, enemy = false) {
       else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
     }
     for (const c of GATED) { if (!gateShut(c) || c.y1 <= feet + STEP || c.y0 >= feet + h) continue; const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
+    const cart = SECRET.parked;
+    if (cart && !enemy && cart.y1 > feet + STEP && cart.y0 < feet + h) {
+      const q = pushOut(o.x, o.z, r, cart);
+      if (q) { o.x = q.x; o.z = q.z; }
+    }
     boundsCollide(o, r, feet);
   }
 }

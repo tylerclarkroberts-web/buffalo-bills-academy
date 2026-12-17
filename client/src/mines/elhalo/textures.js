@@ -152,7 +152,12 @@ export function buildTextures(size = 512) {
       return [255 * k, 255 * (k - .09 * rust), 255 * (k - .16 * rust)];
     };
   }, cracks(8, 'rgba(42,32,26,.32)', false));
-  return { earth, scrub, sand, rock, plaster, concrete, tiles };
+  const currents = make(Math.min(S,256), 541, R => {
+    const swell = tiling(R, 4, 4), froth = tiling(R, 11, 4);
+    return (u,v) => [255*swell(u,v), 255*swell(u+.35,v+.52), 255*froth(u,v)];
+  });
+  currents.colorSpace = THREE.NoColorSpace;
+  return { earth, scrub, sand, rock, plaster, concrete, tiles, currents };
 }
 
 // ---- the three ways world.js wears them. All are ordinary lit materials with a few lines added to their shaders, so
@@ -193,17 +198,44 @@ export function groundMaterial(tex, road = []) {
 
 // The town and anything else built from plain coloured boxes: its own colours, with plaster grain laid on from
 // whichever side each face looks out of.
-export function grainMaterial(base, tex) {
+export function grainMaterial(base, tex, dam) {
   base.onBeforeCompile = (sh) => {
     sh.uniforms.tGrain = { value: tex.plaster };
+    sh.uniforms.tPour = { value: tex.concrete };
+    sh.uniforms.crest = { value: new THREE.Vector4(dam.cx,dam.cz,dam.rf,dam.crest) };
     sh.vertexShader = sh.vertexShader.replace(...WPOS_V).replace(...WPOS_V2);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrain;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrain, tPour; uniform vec4 crest;\nvarying vec3 vWPos;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec3 gn = abs(inverseTransformDirection(normal, viewMatrix));
         vec2 guv = gn.y > 0.6 ? vWPos.xz : (gn.x > gn.z ? vWPos.zy : vWPos.xy);
         vec3 grain = texture2D(tGrain, guv * .42).rgb;
         diffuseColor.rgb *= grain * 1.16;
+        // Damp joints, worn paint and two tracks left by the maintenance truck.
+        if (vWPos.y >= crest.w-.9 && vWPos.z < -74.) {
+          vec2 offset = vWPos.xz-crest.xy;
+          float u = atan(offset.x,-offset.y)*crest.z, v = length(offset)-crest.z;
+          vec3 pour = texture2D(tPour,guv*.31).rgb;
+          float dirt = smoothstep(.05,.31,1.-pour.g);
+          diffuseColor.rgb *= pour * (1.05-.16*dirt);
+          if (abs(vWPos.y-crest.w)<.01 && gn.y>.95) {
+            float side = min(v-.3,6.6-v);
+            float joint = abs(fract(u/3.5+.5)-.5)*3.5;
+            float band = abs(side-.61);
+            float worn = smoothstep(.74,.94,pour.g*grain.g);
+            float paint = (1.-smoothstep(.045,.065,band))*worn;
+            vec3 tar = vec3(.39,.385,.36);
+            tar *= .57+.43*smoothstep(.0,.8,side);
+            tar *= 1.-.19*(1.-smoothstep(.08,.39,abs(abs(v-3.4)-.86)));
+            tar *= .6+.4*smoothstep(.01,.032+fwidth(u),joint);
+            tar *= .93+.13*fract(sin(floor(u/3.5+.5)*51.)*437.);
+            diffuseColor.rgb *= mix(tar,vec3(1.33,.87,.21),paint);
+          } else if(gn.y<.5) {
+            float streaks = texture2D(tPour,vec2(u*.52,vWPos.y*.07)).g;
+            diffuseColor.rgb *= 1. - vec3(.22,.41,.51)*smoothstep(.11,.34,1.-streaks);
+            diffuseColor.rgb *= .6+.4*smoothstep(.0,.45,vWPos.y-crest.w);
+          }
+        }
         float ridges = grain.g;
         normal = normalize(normal - vec3(dFdx(ridges),dFdy(ridges),0.)*1.65);`);
   };

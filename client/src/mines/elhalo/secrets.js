@@ -4,7 +4,12 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, GATEHOUSE, LEVER, MINIGUN, FLOOD, floodFront, floodLevel, creekWaterY, canyonSpanX, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, GATEHOUSE, LEVER, MINIGUN, FLOOD, damPoint } from '../../../../server/elhalo/map.js';
+
+import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
+import { buildRailway } from './railway.js';
+import { reservoir } from './reservoir.js';
+import { buildFlood } from './flood.js';
 
 function paint(g, c) {
   g = g.index ? g.toNonIndexed() : g;
@@ -32,8 +37,9 @@ export function secretParts({ box, cyl, arcBox }) {
   const { crest: Yc } = DAM;
   // El Paso Alto: a timber portal just inside the crack (you see it once the slab is gone)
   const fy = CRACK.y;
-  for (const z of [-5.15, -2.85]) box(-37.6, -36.3, fy - 0.1, fy + 2.9, z - 0.13, z + 0.13, WOOD);
-  box(-37.6, -36.3, fy + 2.75, fy + 3.05, -5.35, -2.65, WOOD);
+  const hw = VOIDS[0].segs[0].hw;
+  for (const z of [CRACK.z-hw, CRACK.z+hw]) box(-37.6, -36.3, fy - 0.1, fy + 2.9, z - 0.13, z + 0.13, WOOD);
+  box(-37.6, -36.3, fy + 2.75, fy + 3.05, CRACK.z-hw-.13, CRACK.z+hw+.13, WOOD);
   // the hatch at the top of the stair: a railing round three sides (the stair's own end is open)
   const [h0, h1] = [-0.425, -0.325], r0 = DAM.rf + 3.1, r1 = DAM.rf + 5.6;
   for (const r of [r0, r1]) { arcBox(r - 0.04, r + 0.04, Yc, Yc + 1, h0, h1, STEEL, 4); for (const a of [h0, (h0 + h1) / 2, h1]) arcBox(r - 0.05, r + 0.05, Yc, Yc + 1, a - 0.001, a + 0.001, STEEL, 1); }
@@ -42,11 +48,24 @@ export function secretParts({ box, cyl, arcBox }) {
   cyl(MINIGUN.x, MINIGUN.z, 0.45, 0.3, Yc, Yc + 0.9, STEEL, 10);
   // the gatehouse: walls (a door gap on the west), windows over the canyon, roof
   const g = GATEHOUSE, top = g.y + g.h, w = g.wall;
-  box(g.x0, g.x1, g.y - 0.2, top, g.z1 - w, g.z1, CREAM); box(g.x0, g.x1, g.y - 0.2, top, g.z0, g.z0 + w, CREAM);
+  box(g.x0, g.x1, g.y - .2, g.y + .86, g.z1 - w, g.z1, CREAM);
+  box(g.x0, g.x1, g.y + 2.7, top, g.z1 - w, g.z1, CREAM); box(g.x0, g.x1, g.y - 0.2, top, g.z0, g.z0 + w, CREAM);
   box(g.x1 - w, g.x1, g.y - 0.2, top, g.z0, g.z1, CREAM);
   box(g.x0, g.x0 + w, g.y - 0.2, top, g.z0, g.door.z0, CREAM); box(g.x0, g.x0 + w, g.y - 0.2, top, g.door.z1, g.z1, CREAM);
   box(g.x0, g.x0 + w, g.y + 2.3, top, g.door.z0, g.door.z1, CREAM);
-  for (const x of [-1.9, -0.1, 1.7]) { box(x - 0.6, x + 0.6, g.y + 1.4, g.y + 2.6, g.z1 - 0.02, g.z1 + 0.03, [0.12, 0.16, 0.2]); box(x - 0.6, x + 0.6, g.y + 1.4, g.y + 2.6, g.z1 - w - 0.03, g.z1 - w + 0.02, [0.12, 0.16, 0.2]); }
+  // Recessed west entry, drip hood, conduit and a louvred service vent.
+  for (const z of [g.door.z0-.09,g.door.z1]) box(g.x0-.1,g.x0,g.y,g.y+2.38,z,z+.09,STEEL);
+  box(g.x0-.1,g.x0,g.y+2.3,g.y+2.4,g.door.z0,g.door.z1,STEEL);
+  box(g.x0-.6,g.x0,g.y+2.74,g.y+2.84,g.door.z0-.32,g.door.z1+.32,[.42,.18,.11]);
+  box(g.x0-.21,g.x0,g.y+2.51,g.y+2.62,-85.92,-85.28,[1.8,1.29,.63]);
+  box(g.x0-.06,g.x0,g.y+.55,g.y+1.42,-84.46,-83.58,[.09,.11,.1]);
+  for (let j=0;j<9;j++) box(g.x0-.11,g.x0-.05,g.y+.61+j*.09,g.y+.655+j*.09,-84.45,-83.59,STEEL);
+  for (const z of [-87.57,-87.43]) cyl(g.x0-.05,z,.04,.04,g.y,g.y+3.63,STEEL,7);
+  box(g.x0-.18,g.x0,g.y+1.18,g.y+1.77,-87.73,-87.1,[.17,.27,.24]);
+  box(g.x0-.2,g.x0-.18,g.y+1.47,g.y+1.6,-87.64,-87.22,[.9,.53,.15]);
+  // Fixed observation glass. Keep collision intact and the sightline down to the spillway clear.
+  for (const x of [-2.9, -1.52, 1.32, 2.7]) box(x-.065,x+.065,g.y+.86,g.y+2.7,g.z1-w,g.z1,STEEL);
+  box(g.x0,g.x1,g.y+.86,g.y+.92,g.z1-w-.1,g.z1+.06,STEEL);
   box(g.x0 - 0.25, g.x1 + 0.25, top, top + 0.3, g.z0 - 0.25, g.z1 + 0.25, [0.62, 0.2, 0.12]);
   // inside: the lever's panel, a desk and the dials
   box(LEVER.x - 0.7, LEVER.x + 0.7, g.y, g.y + 1.5, g.z0 + w, g.z0 + w + 0.4, [0.38, 0.42, 0.4]);
@@ -68,12 +87,17 @@ export function secretParts({ box, cyl, arcBox }) {
   }
   cyl(1.86,-86.28,.071,.08,g.y+.8,g.y+.97,CREAM);
   cyl(1.86,-86.28,.068,.068,g.y+.97,g.y+.974,[.12,.05,.02]);
-  // the bunker's steel door frame and its keypad, set into the cave's back wall
-  box(37.8, 38.1, 0.4, 3.45, 5.25, 5.55, CONC); box(37.8, 38.1, 0.4, 3.45, 7.45, 7.75, CONC); box(37.8, 38.1, 3.18, 3.45, 5.25, 7.75, CONC);
+  // A shallow stone reveal returns into the corridor. The latch side carries the keypad.
+  for (const z of [5.58, 7.3]) box(38.006, 38.36, .34, 3.1, z, z + .12, ROCKD);
+  box(38.006, 38.36, 2.98, 3.14, 5.7, 7.3, ROCKD);
+  box(38, 38.36, .32, .58, 5.7, 7.3, ROCKD);
   const k = KEYPAD.panel;
-  box(k.x - 0.06, k.x + 0.04, k.y - 0.28, k.y + 0.22, k.z - 0.16, k.z + 0.16, STEEL);
-  box(k.x - 0.08, k.x - 0.05, k.y + 0.05, k.y + 0.17, k.z - 0.11, k.z + 0.11, [0.2, 0.7, 0.35]);
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) box(k.x - 0.08, k.x - 0.05, k.y - 0.22 + i * 0.065, k.y - 0.17 + i * 0.065, k.z - 0.09 + j * 0.065, k.z - 0.04 + j * 0.065, [0.75, 0.72, 0.62]);
+  box(37.94, 38.02, k.y - .19, k.y + .16, k.z - .113, k.z + .113, [.24,.18,.14]);
+  box(37.933, 37.95, k.y + .06, k.y + .125, k.z - .08, k.z + .08, [.27,.42,.29]);
+  for (let i = 0; i < 4; i++) for (let j = -1; j <= 1; j++) {
+    const y = k.y - .155 + i * .05, z = k.z + j * .053;
+    box(37.93, 37.95, y, y + .033, z - .02, z + .02, [.61,.52,.4]);
+  }
 }
 // Recessed instruments face the player. The work light stays on after sundown.
 function switchboard(map) {
@@ -152,25 +176,98 @@ function along(s, u0, u1, v0, v1, y0, y1, col, segs = 1, flat = false) {
   const m = new THREE.Matrix4().makeRotationY(Math.atan2(s.tx, s.tz)).multiply(slope);
   return g.applyMatrix4(m).translate(s.ax, s.ay, s.az);
 }
-export function buildPassage(map) {
-  const random = rng(1962);
-  const pieces = [], lights = [], v = VOIDS[0];
-  v.segs.forEach((s0, i) => {
-    let s = s0;
-    if (i === 0) { const cut = Math.max(0, (-36.1 - s.ax) / s.tx); s = { ...s, ax: s.ax + s.tx * cut, az: s.az + s.tz * cut, len: s.len - cut }; } // from the rock face in
-    const L = Math.hypot(s.len, s.by - s.ay), hw = s.hw, open = !s.ceil, H = open ? DAM.crest - s.ay + 0.2 : s.ceil, segs = Math.max(1, Math.ceil(L / .55));
-    const ext = i === v.segs.length - 1 || i === 0 ? 0 : 0.7; // overlap at the bends
-    pieces.push(along(s, -hw - 0.2, hw + 0.2, -ext, L + ext, -0.4, 0, ROCKD, segs)); // floor
-    if (!open) {
-      for (const sd of [-1, 1]) pieces.push(along(s, sd < 0 ? -hw - 0.6 : hw, sd < 0 ? -hw : hw + 0.6, -ext, L + ext, -0.4, H + 0.4, SAND, segs));
-      pieces.push(along(s, -hw - 0.6, hw + 0.6, -ext, L + ext, H, H + 0.5, ROCKD, segs));
-    } else { // the stairwell: level-topped walls up to the crest road, and level treads
-      const run = s.len;
-      for (const sd of [-1, 1]) pieces.push(along(s, sd < 0 ? -hw - 0.6 : hw, sd < 0 ? -hw : hw + 0.6, -0.6, run + 0.3, -0.6, DAM.crest - s.ay, CONC_D, segs, true));
-      pieces.push(along(s, -hw - 0.6, hw + 0.6, -0.9, -0.6, -0.6, DAM.crest - s.ay - 0.8, CONC_D, 1, true));
-      for (let st = 0; st < run; st += 0.3) pieces.push(along(s, -hw, hw, st, st + 0.3, -0.6, (s.by - s.ay) * Math.min(1, (st + 0.3) / run), [0.5, 0.48, 0.44], 1, true));
+// Cut adjacent stretches on the same angle bisector. This keeps the floor and
+// headroom continuous without putting the end of a wall across the next run.
+function mitre(s, other) {
+  if (!other) return 0;
+  return (s.tx * other.tz - s.tz * other.tx) / (1 + s.tx * other.tx + s.tz * other.tz);
+}
+function tunnelBox(s, u0, u1, y0, y1, color, level = false) {
+  const g = along(s, u0,u1,0,s.len,y0,y1,color,Math.ceil(s.len/.45),true);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i)-s.ax, z = p.getZ(i)-s.az;
+    const u = x*s.tz - z*s.tx, f = (x*s.tx + z*s.tz)/s.len;
+    const offset = u * (s.start*(1-f) + s.end*f);
+    p.setXYZ(i,p.getX(i)+s.tx*offset, p.getY(i)+(level ? 0 : f*(s.by-s.ay)),p.getZ(i)+s.tz*offset);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// Round only the track at the bends. Project each rail onto the same sloping
+// floor as the lining, including the longer outside of each turn.
+function mineTrack(pieces, runs) {
+
+  function bed(x,z) {
+    for (const s of runs) {
+      const u = (x-s.ax)*s.tz - (z-s.az)*s.tx;
+      if (Math.abs(u) > s.hw) continue;
+      const v = (x-s.ax)*s.tx + (z-s.az)*s.tz;
+      const f = (v-u*s.start)/(s.len+u*(s.end-s.start));
+      if (f >= -.001 && f <= 1.001) return s.ay + f*(s.by-s.ay);
     }
-    if (!open) {
+    return runs.at(-1).by;
+  }
+  const count = Math.ceil(RAIL_LENGTH/.23);
+  const rails = [[],[]];
+  for (let i = 0; i <= count; i++) {
+    const p = railAt(i/count * RAIL_LENGTH,.05), dir = { x:p.tx, z:p.tz };
+    const point = u => {
+      const x = p.x + dir.z*u, z = p.z - dir.x*u;
+      return new THREE.Vector3(x,bed(x,z),z);
+    };
+    for (let j = 0; j < 2; j++) rails[j].push(point(j ? .46 : -.46));
+    if (i % 4 === 1) {
+      const a = point(-.68), b = point(.68);
+      const tie = new THREE.BoxGeometry(1.36,.085,.16).rotateZ(Math.atan2(b.y-a.y,1.36))
+        .rotateY(Math.atan2(dir.x,dir.z)).translate(p.x,(a.y+b.y)/2,p.z);
+      pieces.push(paint(tie,[.24,.125,.067]));
+    }
+  }
+  for (const points of rails) {
+    const profile = new THREE.Shape();
+    profile.moveTo(-.036,.029); profile.lineTo(.036,.029); profile.lineTo(.036,.105); profile.lineTo(-.036,.105); profile.closePath();
+    // Keep the section upright even on grades (a transported frame can roll).
+    const g = new THREE.ExtrudeGeometry(profile,{depth:1,steps:count,bevelEnabled:false});
+    const p = g.attributes.position;
+    for (let i=0;i<p.count;i++) {
+      const j = Math.round(p.getZ(i)*count), q = points[j];
+      const a = points[Math.max(0,j-1)], b = points[Math.min(count,j+1)];
+      const w = p.getX(i)/Math.hypot(b.x-a.x,b.z-a.z);
+      p.setXYZ(i,q.x+w*(b.z-a.z),q.y+p.getY(i),q.z-w*(b.x-a.x));
+    }
+    g.computeVertexNormals();
+    pieces.push(paint(g,[.46,.42,.35]));
+  }
+}
+
+export function buildPassage(map, gravel = map, concrete = map, reduceMotion = false) {
+  const random = rng(1962), pieces = [], ballast = [], stairs = [], lights = [];
+  const runs = VOIDS[0].segs.map((s,i,all) => ({
+    ...s, start: mitre(s,all[i-1]), end: mitre(s,all[i+1]),
+  }));
+  const first = runs[0];
+  first.ax = -36;
+  first.len = first.ax - first.bx;
+  mineTrack(pieces,runs.slice(0,-1));
+  runs.forEach(s => {
+    const L = Math.hypot(s.len, s.by - s.ay), hw = s.hw, open = !s.ceil, H = s.ceil;
+    if (!open) ballast.push(tunnelBox(s,-hw,hw,-.35,0,[.83,.77,.72]));
+    for (const side of [-1,1]) {
+      const outer = open ? hw+.65 : hw+.35; // overlap the wider platform at the stairwell
+      (open ? stairs : pieces).push(tunnelBox(s,side < 0 ? -outer : hw,side < 0 ? -hw : outer,
+        -.35,open ? DAM.crest-s.ay-.02 : H+.2,open ? CONC_D : SAND,open));
+    }
+    if (open) {
+      for (let st = 0; st < s.len; st += .3) {
+        const end = Math.min(st+.3,s.len);
+        const rise = (s.by-s.ay)*end/s.len;
+        stairs.push(along(s,-hw,hw,st,end,-.35,rise,CONC_D,1,true));
+        stairs.push(along(s,-hw,hw,st,st+.048,rise-.025,rise+.004,[.81,.49,.12],1,true));
+      }
+    } else {
+      pieces.push(tunnelBox(s,-hw,hw,H,H+.25,ROCKD));
       // Scree gathers against the sill timbers, away from the walking line.
       const pitch = Math.atan2(s.by - s.ay, s.len);
       for (let t = .3; t < L; t += .28 + random() * .8) {
@@ -179,11 +276,8 @@ export function buildPassage(map) {
         stone.translate(side * (hw - random() * .27), .01, t).rotateX(-pitch).rotateY(Math.atan2(s.tx,s.tz)).translate(s.ax,s.ay,s.az);
         pieces.push(paint(stone, random() < .5 ? ROCKD : SAND));
       }
-      for (const u of [-.46,.46]) pieces.push(along(s,u-.034,u+.034,0,L,0,.045,STEEL,segs));
-      for (let t = .22; t < L; t += .83 + random() * .18)
-        pieces.push(along(s,-.68,.68,t,t+.14,-.03,.022,WOOD));
     }
-    if (!open) for (let t = 1.5; t < L - 0.5; t += 3) { // mine timbers, and a lantern on every third
+    if (!open) for (let t = 1.75; t < L - 1.5; t += 3) { // mine timbers, and a lantern on every third
       for (const sd of [-1, 1]) pieces.push(along(s, sd * hw - 0.12, sd * hw + 0.12, t - 0.12, t + 0.12, 0, H, WOOD));
       pieces.push(along(s, -hw, hw, t - 0.12, t + 0.12, H - 0.25, H, WOOD));
       if (Math.round(t / 3) % 3 === 1) {
@@ -196,7 +290,36 @@ export function buildPassage(map) {
     }
   });
   const top = VOIDS[0].segs.at(-1); lights.push({ p: new THREE.Vector3(top.bx, DAM.crest + 1, top.bz), r: 11, k: 1.8, tint: COOL }); // daylight down the hatch
-  return interior(pieces, lights, map);
+  const tunnel = interior(pieces, lights, map);
+  tunnel.add(interior(ballast,lights,gravel),interior(stairs,lights,concrete));
+  // Only the first lamp on the long climb has a loose contact. Attenuate
+  // its baked light pool with the glass, keeping the cool ambient floor.
+  const lamp = lights[2].p;
+  const pools = [tunnel, tunnel.children[0]].map(mesh => {
+    const {position, color} = mesh.geometry.attributes, pool = [];
+    const v = new THREE.Vector3();
+    for (let i=0; i<position.count; i++) {
+      const d = v.fromBufferAttribute(position,i).distanceTo(lamp);
+      if (d < 5) pool.push([i, color.getX(i), color.getY(i), color.getZ(i), 1-d/5]);
+    }
+    return {pool,color};
+  });
+  let lastDim = 0;
+  tunnel.userData.flicker = time => {
+    if (reduceMotion) return;
+    const t = time % 13.7;
+    const dim = t < .48 ? .78*Math.sin(t/.48*Math.PI)**2 : 0;
+    if (dim === lastDim) return;
+    lastDim = dim;
+    for (const {pool,color} of pools) {
+      for (const [i,r,g,b,w] of pool) {
+        const k=1-w*dim;
+        color.setXYZ(i,r*k,g*k,b*k);
+      }
+      color.needsUpdate = true;
+    }
+  };
+  return tunnel;
 }
 export function buildBunker(map) {
   const pieces = [], lights = [], f = 0.58, lo = -1.4, ceil = 1.4;
@@ -205,13 +328,13 @@ export function buildBunker(map) {
   const [c1, c2] = VOIDS[1].segs;
   for (const s of [c1, c2]) {
     const L = Math.hypot(s.len, s.by - s.ay), segs = Math.ceil(L / .45);
-    pieces.push(along(s, -1.0, 1.0, s === c1 ? 1.3 : -0.4, L + 0.4, -0.3, 0, [0.42, 0.42, 0.4], segs));
-    for (const sd of [-1, 1]) pieces.push(along(s, sd < 0 ? -1.2 : 0.8, sd < 0 ? -0.8 : 1.2, s === c1 ? 1.3 : -0.4, L + 0.4, -0.3, 2.9, CONC, segs));
-    pieces.push(along(s, -1.2, 1.2, s === c1 ? 1.3 : -0.4, L + 0.4, 2.5, 2.8, CONC, segs));
+    pieces.push(along(s, -1.0, 1.0, s === c1 ? 1.7 : -0.4, L + 0.4, -0.3, 0, [0.42, 0.42, 0.4], segs));
+    for (const sd of [-1, 1]) pieces.push(along(s, sd < 0 ? -1.2 : 0.8, sd < 0 ? -0.8 : 1.2, s === c1 ? 1.7 : -0.4, L + 0.4, -0.3, 2.9, CONC, segs));
+    pieces.push(along(s, -1.2, 1.2, s === c1 ? 1.7 : -0.4, L + 0.4, 2.5, 2.8, CONC, segs));
     for (const side of [-1, 1]) {
       const u = side * .77;
-      pieces.push(along(s,u-.04,u+.04,s === c1 ? 1.3 : 0,L,.83,1.01,[.85,.37,.04],segs));
-      pieces.push(along(s,u-.045,u+.045,s === c1 ? 1.3 : 0,L,.1,.8,[.07,.23,.24],segs));
+      pieces.push(along(s,u-.04,u+.04,s === c1 ? 1.7 : 0,L,.83,1.01,[.85,.37,.04],segs));
+      pieces.push(along(s,u-.045,u+.045,s === c1 ? 1.7 : 0,L,.1,.8,[.07,.23,.24],segs));
     }
     if (s === c2) for (let i = 0; i < 12; i++) {
       const y = (s.by - s.ay) * i / 12;
@@ -361,30 +484,49 @@ export function buildLeaks(bunker, random = rng(2701)) {
 
 // ---- the pieces that change: the slab (or its rubble), the bunker's door, the key, the control room's door and lever,
 // LA ABUELA (who turns with her gunner), the lake and the flood
-export function buildSecrets(scene, { mat, tex, lowEnd = false }) {
+export function buildSecrets(scene, { mat, tex, setPassageOpen, lowEnd = false, reduceMotion = false }) {
   const { crest: Yc } = DAM, group = (parts) => { const m = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(m); return m; };
-  // the cracked slab, chalked with an X
-  const fy = CRACK.y, slabParts = [boxG(-36.3, -35.85, fy - 0.3, fy + 3.5, -5.6, -2.4, [0.71, 0.44, 0.29])];
-  for (const [y0, z0, y1, z1] of [[fy + 3.3, -4.2, fy + 2.4, -3.7], [fy + 2.4, -3.7, fy + 1.6, -4.5], [fy + 1.6, -4.5, fy + 0.5, -3.9], [fy + 2.4, -3.7, fy + 1.9, -2.9]]) {
-    const l = Math.hypot(y1 - y0, z1 - z0), g = new THREE.BoxGeometry(0.03, l, 0.05).rotateX(Math.atan2(z1 - z0, y1 - y0)).translate(-35.83, (y0 + y1) / 2, (z0 + z1) / 2);
-    slabParts.push(paint(g, [0.18, 0.1, 0.07]));
-  }
-  for (const s of [-1, 1]) slabParts.push(paint(new THREE.BoxGeometry(0.02, 1.0, 0.09).rotateX(s * 0.8).translate(-35.82, fy + 1.4, -4.6), [0.95, 0.93, 0.88]));
-  const slab = group(slabParts);
+  // Only the chalk sits on top. The removable stone is part of the canyon mesh.
+  const fy = CRACK.y;
+  // Two rusty ends run out of the sealed face and disappear into the dirt.
+  group([-1,1].map(side => {
+    const len = side < 0 ? 1.24 : .96;
+    const rail = { ax:-36, ay:fy, az:CRACK.z+.46*side, tx:1, tz:0, len, by:fy-len*.5 };
+    return along(rail,-.037,.037,0,Math.hypot(len,len*.5),.02,.105,[.34,.21,.14]);
+  }));
+  const chalk = group([-.73, .86].map((angle, i) => paint(
+    new THREE.BoxGeometry(.006, .31 + i * .04, .032).rotateX(angle).translate(-35.994, fy + 1.39, CRACK.z),
+    [.86,.76,.6])));
   const R = (() => { let s = 99; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })(), rubbleParts = [];
   for (let i = 0; i < 7; i++) { const r = 0.25 + R() * 0.35, g = new THREE.DodecahedronGeometry(r, 0); g.scale(1, 0.6, 1).rotateY(R() * 3).translate(-35.2 + R() * 1.4, fy + r * 0.3, -5.6 + R() * 1.0 + (i % 2) * 2.6); rubbleParts.push(paint(g, i % 2 ? SAND : [0.62, 0.38, 0.25])); }
   const rubble = group(rubbleParts);
-  // the bunker's steel door, hazard-striped
-  const doorParts = [boxG(37.9, 38.02, 0.58, 3.18, 5.55, 7.45, STEEL)];
-  for (let i = 0; i < 5; i++) doorParts.push(paint(new THREE.BoxGeometry(0.02, 0.18, 0.45).rotateX(0.7).translate(37.88, 0.9, 5.75 + i * 0.4), i % 2 ? [0.1, 0.1, 0.1] : [0.95, 0.75, 0.1]));
-  for (const y of [1.2, 2.6]) for (const z of [5.75, 7.25]) doorParts.push(paint(new THREE.SphereGeometry(0.035, 6, 4).translate(37.88, y, z), [0.5, 0.5, 0.5]));
+  // Dust-coated steel recessed into the cut, with a narrow gasket, strap hinges and a bent pull.
+  const iron = [.29,.2,.14], doorParts = [
+    boxG(38.18,38.29,.37,3,5.68,7.32,[.17,.12,.09]),
+    boxG(38.16,38.19,.61,2.95,5.73,7.27,[.48,.327,.225]),
+    boxG(38.135,38.165,1.46,1.83,7.01,7.14,iron),
+    boxG(38.055,38.08,1.51,1.78,7.06,7.09,iron),
+  ];
+  for (const y of [1.51,1.75]) doorParts.push(boxG(38.065,38.15,y,y+.03,7.06,7.09,iron));
+  for (const y of [.93,2.53]) {
+    doorParts.push(boxG(38.13,38.17,y,y+.075,5.71,5.96,iron));
+    for (const z of [5.77,5.92]) doorParts.push(paint(new THREE.SphereGeometry(.017,6,4).translate(38.13,y+.037,z), CONC_D));
+  }
   const bunkerDoor = group(doorParts);
-  const plaque = sign(['EL AÑO DE LA PRESA…', '…AL REVÉS'], 0.9, 0.36, { font: 'bold 30px VT323, monospace' });
-  plaque.position.set(KEYPAD.panel.x - 0.07, KEYPAD.panel.y - 0.6, KEYPAD.panel.z); plaque.rotation.y = -Math.PI / 2; scene.add(plaque);
+  const plaque = sign(['EL AÑO DE LA PRESA…', '…AL REVÉS'], .54, .18, { bg: '#42352a', fg: '#ccba99', font: 'bold 25px VT323, monospace' });
+  plaque.position.set(37.99, KEYPAD.panel.y - .34, KEYPAD.panel.z); plaque.rotation.y = -Math.PI / 2; scene.add(plaque);
   const key = new THREE.Mesh(mergeGeometries([paint(new THREE.TorusGeometry(0.07, 0.018, 6, 12), [1, 0.78, 0.25]).translate(0, 0, 0), paint(new THREE.BoxGeometry(0.03, 0.22, 0.03).translate(0, -0.17, 0), [1, 0.78, 0.25]), paint(new THREE.BoxGeometry(0.03, 0.03, 0.07).translate(0, -0.24, 0.04), [1, 0.78, 0.25])]), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
   key.position.set(KEY_SPOT.hook.x - 0.08, KEY_SPOT.hook.y - 0.08, KEY_SPOT.hook.z); key.rotation.y = Math.PI / 2; scene.add(key);
   // the control room: a steel door (gone once the key turns up), the lever, and a note from the engineer
-  const g = GATEHOUSE, gateDoor = group([boxG(g.x0 - 0.02, g.x0 + 0.08, g.y, g.y + 2.3, g.door.z0, g.door.z1, [0.42, 0.45, 0.4])]);
+  const g = GATEHOUSE, gateDoor = group([
+    boxG(g.x0-.02,g.x0+.08,g.y,g.y+2.3,g.door.z0,g.door.z1,[.1,.25,.22]),
+    boxG(g.x0-.05,g.x0,g.y+.05,g.y+.38,g.door.z0+.05,g.door.z1-.05,STEEL),
+    boxG(g.x0-.08,g.x0,g.y+.88,g.y+1.23,-85.18,-85.06,STEEL),
+    boxG(g.x0-.14,g.x0,g.y+1.1,g.y+1.15,-85.41,-85.1,CONC_D),
+    boxG(g.x0-.05,g.x0,g.y+1.57,g.y+1.87,-85.93,-85.27,[.07,.105,.11]),
+  ]);
+  const title = sign(['COMPUERTAS'],1.38,.22,{bg:'#203632',fg:'#ecd6a4',font:'bold 32px monospace'});
+  title.position.set(g.x0-.015,g.y+3.18,-85.6); title.rotation.y=-Math.PI/2; scene.add(title);
   const lever = new THREE.Group(); lever.position.set(LEVER.x, g.y + 1.1, g.z0 + g.wall + 0.45); scene.add(lever);
   lever.add(new THREE.Mesh(mergeGeometries([paint(new THREE.BoxGeometry(0.08, 0.75, 0.08).translate(0, 0.37, 0), STEEL), paint(new THREE.BoxGeometry(0.42, 0.12, 0.12).translate(0, 0.78, 0), [0.9, 0.12, 0.1])]), new THREE.MeshBasicMaterial({ vertexColors: true })));
   lever.rotation.x = 0.55;
@@ -400,14 +542,15 @@ export function buildSecrets(scene, { mat, tex, lowEnd = false }) {
   const abuelaGun = new THREE.Mesh(mergeGeometries(gun), mat); abuela.add(abuelaGun);
   nameplate.position.set(0, 0.17, 0.25); nameplate.rotation.x = -0.6; nameplate.rotation.y = Math.PI; abuela.add(nameplate);
   abuela.rotation.y = Math.PI - MINIGUN.a; // facing down the canyon
-  const passage = buildPassage(tex.rock), bunker = buildBunker(tex.concrete);
+  const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion), bunker = buildBunker(tex.concrete);
+  const railway = buildRailway(passage,tex.concrete);
   const leaks = buildLeaks(bunker);
   scene.add(passage, bunker, switchboard(tex.plaster));
-  // the lake behind the dam: a curve of water hugging its back, out to the far hills
-  const ring = new THREE.RingGeometry(DAM.rf + DAM.road - 0.3, DAM.rf + 70, lowEnd ? 24 : 48, 1, Math.PI / 2 - 0.95, 1.9).rotateX(-Math.PI / 2);
-  const lake = new THREE.Mesh(ring, new THREE.MeshLambertMaterial({ color: 0x2f7d8a, emissive: 0x0b2c33 }));
-  lake.position.set(DAM.cx, Yc - 1, DAM.cz); scene.add(lake);
-  const flood = buildFlood(scene, lowEnd);
+  const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
+  const flood = buildFlood(scene, lowEnd, reduceMotion, tex.currents);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(g.x1-g.x0,1.78),
+    new THREE.MeshBasicMaterial({ color: 0x8ec4ce, transparent: true, opacity: .075, depthWrite: false, side: THREE.DoubleSide }));
+  glass.position.set((g.x0+g.x1)/2,g.y+1.81,g.z1-g.wall/2); scene.add(glass);
   // what the match has open, and the flood's clock
   let seen = '';
   function set(since) {
@@ -417,62 +560,14 @@ export function buildSecrets(scene, { mat, tex, lowEnd = false }) {
       // The sealed interiors cannot be seen from the canyon.
       passage.visible = SECRET.crack;
       bunker.visible = SECRET.bunker;
-      slab.visible = !SECRET.crack; rubble.visible = SECRET.crack;
+      setPassageOpen(SECRET.crack);
+      chalk.visible = !SECRET.crack; rubble.visible = SECRET.crack;
       bunkerDoor.visible = !SECRET.bunker; key.visible = !SECRET.key; gateDoor.visible = !SECRET.key;
       lever.rotation.x = SECRET.flood ? -0.55 : 0.55;
     }
-    const drained = SECRET.flood ? Math.min(1, Math.max(0, since - FLOOD.delay) / 9) : 0;
+    const drained = SECRET.flood ? Math.min(1, Math.max(0, since - FLOOD.delay) / 17) : 0;
     lake.position.y = Yc - 1 - 4.5 * drained; // the reservoir goes down as it empties into the canyon
     flood.set(SECRET.flood ? since : -1);
   }
-  // deep in the passage or the bunker the world outside is put away: the rock it runs through is drawn as solid faces
-  // that would cut across the tunnel
-  const pv = VOIDS[0], total = pv.segs.reduce((a, s) => a + s.len, 0);
-  function deep(c) {
-    if (c.x > 39.4 && c.x < 56 && c.z > 3 && c.z < 10 && c.y < 3.4) return true; // in the bunker, a step past its door
-    let best = null, run = 0;
-    for (const s of pv.segs) {
-      const u = Math.max(0, Math.min(s.len, (c.x - s.ax) * s.tx + (c.z - s.az) * s.tz)), d = Math.hypot(c.x - (s.ax + s.tx * u), c.z - (s.az + s.tz * u));
-      if (!best || d < best.d) best = { d, at: run + u, y: s.ay + (s.by - s.ay) * u / s.len };
-      run += s.len;
-    }
-    return best.d < s0(pv) && c.y < best.y + 3.4 && best.at > 6 && best.at < total - 7;
-  }
-  const s0 = (v) => v.segs[0].hw + 0.5;
-  return { set, deep, leaks, abuela, abuelaGun, flood, lake, passage, bunker };
-}
-
-// ---- the flood: a sheet of water down the canyon behind a white wall at its front. Level with the water line (the
-// same height the server drowns you under), dropping back to the creek when it has passed.
-function buildFlood(scene, lowEnd) {
-  const dz = lowEnd ? 2 : 1, z0 = -78, rows = Math.ceil((80 - z0) / dz) + 1, pos = new Float32Array(rows * 2 * 3), idx = [];
-  for (let i = 0; i < rows; i++) {
-    const z = z0 + i * dz, [xa, xb] = canyonSpanX(Math.min(75.9, Math.max(-75.9, z)));
-    pos.set([xa - 3, -50, z, xb + 3, -50, z], i * 6);
-    if (i) idx.push((i - 1) * 2, i * 2, (i - 1) * 2 + 1, (i - 1) * 2 + 1, i * 2, i * 2 + 1);
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
-  const sheet = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x3f93a3, emissive: 0x0d343b, transparent: true, opacity: 0.88, side: THREE.DoubleSide }));
-  sheet.frustumCulled = false; sheet.visible = false; scene.add(sheet);
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 16, 1), new THREE.MeshBasicMaterial({ color: 0xeefcff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
-  wall.visible = false; scene.add(wall);
-  const t0 = performance.now();
-  function set(since) {
-    if (since < FLOOD.delay) { sheet.visible = wall.visible = false; return; }
-    const front = floodFront(since), passed = Math.max(0, since - FLOOD.delay - (80 - FLOOD.z0) / FLOOD.speed - 2.5), ebb = Math.min(1, passed / 5);
-    if (ebb >= 1) { sheet.visible = wall.visible = false; return; }
-    const tt = (performance.now() - t0) / 1000;
-    for (let i = 0; i < rows; i++) {
-      const z = pos[i * 6 + 2], behind = front - z;
-      let y = behind < 0 ? -50 : floodLevel(z) * (1 - ebb) + (creekWaterY(z) - 0.6) * ebb;
-      if (behind >= 0 && behind < 12) y += 0.5 * (1 - behind / 12) * Math.sin(tt * 6 + z) + 0.3 * (1 - behind / 12); // a hump of water behind the front
-      pos[i * 6 + 1] = pos[i * 6 + 4] = y;
-    }
-    g.attributes.position.needsUpdate = true; g.computeVertexNormals();
-    sheet.visible = true;
-    const [xa, xb] = canyonSpanX(Math.min(75.9, Math.max(-75.9, front))), h = floodLevel(front) - terrain((xa + xb) / 2, front) + 1.6;
-    wall.visible = front < 80 && ebb === 0;
-    wall.scale.set(xb - xa + 6, Math.max(0.5, h), 1); wall.position.set((xa + xb) / 2, floodLevel(front) + 0.8 - h / 2, front);
-  }
-  return { set, sheet, wall };
+  return { set, tickLake, leaks, abuela, abuelaGun, flood, lake, passage, bunker, railway };
 }

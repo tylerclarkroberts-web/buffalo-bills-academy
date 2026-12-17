@@ -2,6 +2,55 @@
 // and rocks each keep their existing batch and shadow pass.
 import * as THREE from 'three';
 
+// Continuous sandstone beds over the separate collision boxes. Recesses
+// under the harder layers catch shade, with scree collecting at their feet.
+export function ridgeStone(face, boxes, terrain, noise, lowEnd) {
+  const pos = [], rgb = [], uv = [], idx = [];
+  const beds = [
+    [-.4,-2,.45],[-.28,-.16,.58],[.14,.14,.78],[.29,.02,.96],
+    [.36,-.19,.59],[.4,.04,1.09],[.68,-.02,.99],[.71,-.17,.71],
+    [.77,.03,1.03],[.94,-.06,1.09],[1,-.33,1.24],[1,-1.38,1.09],[.8,-1.95,.82],
+  ];
+  const n = lowEnd ? 52 : 88;
+  for (let i=0;i<=n;i++) {
+    const z = face.z0 + (face.z1-face.z0)*i/n;
+    const cap = boxes.find(b => z <= b.z1).y1;
+    const foot = terrain(face.x1+.3,z);
+    const dip = .11*Math.sin(z*.63)+.055*Math.sin(z*2.7);
+    const recess = .25*Math.sin(z*.83)+.14*Math.cos(z*2.6);
+    const end = Math.max(0,1-Math.min(i,n-i)*.52);
+    beds.forEach(([t,dx,k],j) => {
+      const grit = noise(z*.76+35,j*.38);
+      const h = t + Math.sin(Math.PI*t)*(dip + (grit-.5)*.075);
+      const x = face.x1+dx+recess*.65+(grit-.5)*.39 - end*.38;
+      const y = foot + h*(cap-foot) + .13*(grit-.5);
+      const q = pos.length/3;
+      pos.push(x,y,z);
+      uv.push(z/4.7,(y-.4*dip-dx*.22)/4);
+      const shade = k*(.75+.44*grit);
+      rgb.push(.8*shade,(.4+.09*grit)*shade,.235*shade);
+      if (i<n && j+1<beds.length) {
+        const b = q+beds.length;
+        idx.push(q,q+1,b, b,q+1,b+1);
+      }
+    });
+  }
+  for (const start of [0,n*beds.length]) {
+    for (let j=1;j<beds.length-1;j++) {
+      if (start) idx.push(start,start+j+1,start+j);
+      else idx.push(start,start+j,start+j+1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
+}
+
+
 // Use the actual cover radius and crown height. Each column follows a fault
 // through successive sediment beds, with a shadow line under the ledge.
 export function sandstone(x, y, z, radius, height, col, random, detailed) {

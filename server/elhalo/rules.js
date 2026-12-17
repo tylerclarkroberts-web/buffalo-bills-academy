@@ -5,6 +5,9 @@
 export * from './chiles.js';
 export * from './badges.js';
 
+// The flood reaches the player's head at the same height as the first-person camera.
+export const EYE = 1.62, CROUCH_EYE = 1.05;
+
 export const SHIELD = { max: 100, delay: 2.8, rate: 55 };   // waits `delay` after the last hit, then refills at `rate`/s
 export const HEALTH = { max: 100, burst: 50, drain: 30 };   // health never refills by itself: drops, revives and new rounds do
 // The horde takes health only so fast: up to `burst` at once, then `drain` a second. Swarmed with no shield, the last

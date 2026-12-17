@@ -125,6 +125,12 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
       `+s.fragmentShader.replace('#include <lights_fragment_end>', `
         #include <lights_fragment_end>
         vec3 surface = cameraPosition - (vec4(vViewPosition,0.) * viewMatrix).xyz;
+        ${rock ? `
+          // Bore through the end of the abutment under the crest hatch.
+          // The lining overlaps the cut on all four sides.
+          if (surface.x < -21.8 && surface.x > -31. && abs(surface.z + 82.12) < 1.42
+              && surface.y > 19.8 && surface.y < 25.08) discard;
+        ` : ''}
         vec3 nWorld = inverseTransformDirection(normal,viewMatrix);
         vec4 room = indirectAt(surface+nWorld*${actor?'.12':'.64'});
         float day = 1.-moonK;
