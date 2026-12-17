@@ -58,3 +58,17 @@ export function parkedCart(d) {
   const {x,y,z}=railAt(d);
   return { x0:x-CART.halfLength, x1:x+CART.halfLength, z0:z-CART.halfWidth, z1:z+CART.halfWidth, y0:y, y1:y+1.02 };
 }
+
+// Wall-mounted call boxes, clear of the winch and the timbers. The switch
+// location used for ACTION is also the centre of the rendered button.
+export const CALL_BOXES = [CART.bottom, CART.top].map((stop,i) => {
+  const p = railAt(stop + (i ? .72 : .55));
+  const side = i ? 1 : -1;
+  return { stop, x:p.x+side*p.tz*1.41, z:p.z-side*p.tx*1.41, y:p.y+1.18,
+    yaw:Math.atan2(-side*p.tz,side*p.tx) };
+});
+
+export function stationState(stop, d, dir) {
+  if (!dir) return d === stop ? 'parked' : 'call';
+  return (dir > 0) === (stop === CART.top) ? 'arriving' : 'busy';
+}

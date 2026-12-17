@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { BOUNDS, creekWaterY, terrain, rng } from '../../../../server/elhalo/map.js';
 
-export function canyonAir(scene, plants, flags) {
+export function canyonAir(scene, plants, flags, rise) {
   const random=rng(1359);
   const wind={value:0}, sunlit={value:1};
   // Keep the cactus roots still. The upper pads take a slight bend.
@@ -41,9 +41,9 @@ export function canyonAir(scene, plants, flags) {
   g.setAttribute('position',new T.BufferAttribute(seeds,3));
   const flecks=new T.Points(g,new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    uniforms:{wind,sunlit,pool:{value:new T.Vector3(0,creekWaterY(BOUNDS.z0),BOUNDS.z0+.85)}},
+    uniforms:{wind,sunlit,rise,pool:{value:new T.Vector3(0,creekWaterY(BOUNDS.z0),BOUNDS.z0+.85)}},
     vertexShader:`
-      uniform float wind, sunlit;
+      uniform float wind, sunlit, rise;
       uniform vec3 pool;
       varying vec4 ink;
       void main() {
@@ -51,7 +51,7 @@ export function canyonAir(scene, plants, flags) {
         bool mist=gl_VertexID>=232;
         if(mist) {
           float life=fract(position.y+wind*.62);
-          p=pool+vec3((position.x-.5)*(3.+2.*life),.1+1.75*life,position.z*1.9+life);
+          p=pool+vec3((position.x-.5)*(3.+2.*life),rise+.1+1.75*life,position.z*1.9+life);
           ink=vec4(.56,.85,1.,.095*sin(life*3.14159));
         } else {
           vec3 travel=vec3(wind*.49,.39*sin(6.28*position.z+wind*.69),wind*.17);

@@ -1451,13 +1451,6 @@ export function makeWaterHorse() {
   return root;
 }
 
-export function makeRiverSwell(length = 80, width = 8) {
-  const geo = new THREE.BoxGeometry(width, 0.7, length);
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x2a88dd, transparent: true, opacity: 0.45, depthWrite: false }));
-  m.userData.shared = false;
-  return m;
-}
-
 // Oak tepache barrel lying sideways along X so rotating around X rolls it down the stairs along Z.
 export function makeBarrel() {
   const wood = [0.56, 0.34, 0.16], darkWood = [0.4, 0.22, 0.1], iron = [0.16, 0.16, 0.19], froth = [0.98, 0.8, 0.22], crown = [0.22, 0.65, 0.24];

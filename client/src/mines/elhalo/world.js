@@ -11,6 +11,7 @@ import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { portal, sandstone, ridgeStone } from './scenery.js';
 import { secretParts, buildSecrets } from './secrets.js';
+import { buildFlood } from './flood.js';
 import { GROUNDED } from './models.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
@@ -650,7 +651,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const [ax, az] = TRUCK_PATH[i - 1], [bx, bz] = TRUCK_PATH[i];
     if (!road.some(([cx, cz, dx, dz]) => (cx === bx && cz === bz && dx === ax && dz === az) || (cx === ax && cz === az && dx === bx && dz === bz))) road.push([ax, az, bx, bz]);
   }
-  const groundMat = groundMaterial(tex, road);
+  const current = { value: 0 };
+  const groundMat = groundMaterial(tex, road, current);
   const ground = new THREE.Mesh(gg, groundMat); scene.add(ground); solid.push(ground);
 
   // ---- canyon cliffs: one smooth skin of sandstone right round the canyon. Its foot stands on BOUNDS (the same
@@ -988,7 +990,6 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
   const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
 
-  const current = { value: 0 };
   // ---- La Presa El Tapón's face: one curved sheet of concrete, wall to wall and from the creek bed to the crest,
   // leaning back as it climbs. Its pour blocks, joints and the seep streaks under the crest are painted on in its shader.
   {
@@ -1043,6 +1044,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     paintOn('PRESA EL TAPÓN', -0.215, Yc - 10, 1.6); // under the pillars' feet
     paintOn('1962', 0.215, Yc - 10, 1.6);
   }
+  const creek = buildCreek(scene, { lowEnd, current, reduceMotion, currents: tex.currents, groundGeometry: gg });
+  const water = creek.mesh;
+
   // ---- the spillway: a sheet of water down the dam's face, white where it breaks, into a churning pool at its foot
   {
     const nwy = creekWaterY(BOUNDS.z0), AW = 0.058, XS = 12, YS = 32, p = [], ix = [];
@@ -1056,33 +1060,32 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const wf = new THREE.Mesh(sg, new THREE.MeshLambertMaterial({ color: 0x62dce8, emissive: 0x165564, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
     wf.material.onBeforeCompile = shader => {
       shader.uniforms.flow = current;
+      shader.uniforms.foot = creek.flood.foot;
+      shader.uniforms.currents = {value:tex.currents};
       const varying = 'varying vec2 fall;\n';
       shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         fall = vec2(position.x, position.y - ${nwy.toFixed(4)});
       `);
-      shader.fragmentShader = 'uniform float flow;\n' + varying + shader.fragmentShader.replace('#include <color_fragment>', `
+      shader.fragmentShader = 'uniform float flow, foot; uniform sampler2D currents;\n' + varying + shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
         float x = fall.x / ${S.toFixed(2)};
-        float drift = fall.y*1.5 + flow*10.;
-        float strand = sin(x*38. + 2.*sin(x*9. + drift*.4)) + .54*sin(x*83. + drift);
-        strand += .45*sin(x*15. + drift*.81) + .21*sin(x*51.-drift);
-        float rough = smoothstep(.5, 1., sin(fall.y*3.1 - flow*7. + .6*strand)); // white water bunching as it races down
-        float spray = 1. - smoothstep(.1,2.6,fall.y + .2*strand);
-        float white = smoothstep(-.3,1.3,strand + .35*sin(drift));
+        float h = fall.y-foot;
+        if (h < -.1) discard;
+        // Streaks stretch as the falling sheet accelerates toward the pool.
+        float run = sqrt(max(.1,${(DAM.lip-nwy+1).toFixed(2)}-fall.y));
+        vec2 uv = vec2(x*.92,run*.83-flow*.94);
+        vec3 jets = texture2D(currents,uv).rgb-.5;
+        vec3 lace = texture2D(currents,uv*vec2(2.1,1.47)+jets.xy*.21-vec2(0.,flow*.18)).rgb;
+        float rough = smoothstep(.35,.78,lace.b+jets.g);
+        float spray = 1. - smoothstep(.1,2.6,h + jets.r);
+        float white = smoothstep(-.23,.44,jets.r+.55*lace.g-.19);
         diffuseColor.rgb = mix(vec3(.05,.42,.56), vec3(.86,1.,1.), min(1., .2+.5*white+.3*rough+.3*spray));
         diffuseColor.a = (.66 + .26*white + .1*spray) * (1.-smoothstep(.95,1.02,abs(x)));
       `);
     };
     scene.add(wf);
-    const foam = new THREE.Mesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd8f8ff, transparent: true, opacity: 0.55, depthWrite: false }));
-    foam.scale.set(3.4, 1, 1.7); foam.position.set(0, nwy + 0.04, BOUNDS.z0 + 0.4);
-    scene.add(foam);
   }
-
-  // ---- the creek: faceted water that ripples, runs south and catches the sky
-  const creek = buildCreek(scene, { lowEnd, current });
-  const water = creek.mesh;
 
   // ---- La Bufadora: a rocky blowhole near the south mouth of the creek
   const bufadora = buildBufadora(scene);
@@ -1134,14 +1137,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const bounce = new THREE.DirectionalLight(0xffffff, 0); bounce.position.set(0.8, 0.25, -0.35); scene.add(bounce);
   const shade = sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, shadows });
   const lighting = canyonLight({shadows,reduceMotion,lamps:LANTERNS});
-  const air = reduceMotion || shadows==='baked' ? null : canyonAir(scene,nopales,picado);
+  const air = reduceMotion || shadows==='baked' ? null : canyonAir(scene,nopales,picado,creek.flood.foot);
   lighting.apply(nopales.material,'plant');
   lighting.apply(mat);
   lighting.apply(groundMat,'ground');
   lighting.apply(rockMat,'rock');
   const blobs = buildBlobs(scene, shadows, lighting);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek });
-  const secrets = buildSecrets(scene, { mat, tex, lowEnd, reduceMotion, setPassageOpen });
+  const secrets = buildSecrets(scene, { mat, tex, flood: creek.flood, lowEnd, reduceMotion, setPassageOpen });
 
   const bellRing = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.45, 24),
@@ -1577,39 +1580,22 @@ function buildBeyond(tex, lowEnd) {
 // ---- the creek. The surface ripples beneath the reflected sky, the current runs
 // south in pale streaks, foam hugs the banks, and seen at a low angle it mirrors the sky. The game still sets
 // material.emissive every frame; here that glow is turned well down so the creek can sit in shade like everything else.
-function buildCreek(scene, { lowEnd, current }) {
-  const dz = lowEnd ? 2.5 : 1.25, cols = [-1, -0.8, -0.6, -0.35, 0, 0.35, 0.6, 0.8, 1], pos = [], col = [], edge = [], idx = [];
-  // how far out the bank climbs back over the water on one side: the sheet reaches it, so water meets sand, not a slab edge
-  const reach = (x, z, y, s) => { let d = 1.6; while (d < 4.6 && terrain(x + s * d, z) < y + 0.06) d += 0.1; return d + 0.2; };
-  const deep = [0.02, 0.34, 0.46], shallow = [0.1, 0.62, 0.6];
-  let rows = 0;
-  for (let z = BOUNDS.z0 - 1.5; z <= BOUNDS.z1 + 7.5 + 1e-6; z += dz, rows++) {
-    const x = creekX(z), y = creekWaterY(z), inFort = Math.abs(Math.abs(z) - 53) <= 5.6;
-    const half = inFort ? 1.52 : 2.65 + 0.18 * Math.sin(z * 0.31);
-    const fixed = inFort || z < BOUNDS.z0 + 1 || z > BOUNDS.z1 - 1; // culverts, the falls and La Boca keep their set width
-    const hl = fixed ? half : reach(x, z, y, -1), hr = fixed ? half : reach(x, z, y, 1);
-    const dark = smooth((z - BOUNDS.z1) / 2); // running off into La Boca del Río: no foam, no light
-    for (const u of cols) {
-      const px = x + u * (u < 0 ? hl : hr);
-      const e = fixed ? 1 - Math.abs(u) : Math.min(1, Math.max(0, (y - terrain(px, z)) / 0.42)); // depth: foam at the real waterline
-      pos.push(px, y, z); edge.push(Math.max(e, dark)); for (let j = 0; j < 3; j++) col.push((shallow[j] + (deep[j] - shallow[j]) * e) * (1 - 0.85 * dark));
-    }
-  }
-  for (let r = 0; r + 1 < rows; r++) for (let c = 0; c < cols.length - 1; c++) { const a = r * cols.length + c, b = a + 1, d = a + cols.length, e = d + 1; idx.push(a, d, b, b, d, e); }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 1)); g.setIndex(idx); g.computeVertexNormals();
+function buildCreek(scene, { lowEnd, current, reduceMotion, currents, groundGeometry }) {
+  const flood = buildFlood(lowEnd,reduceMotion,groundGeometry), g = flood.geometry;
   const wake = new THREE.Vector4(0, 0, 0, 0);
-  const U = { uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44 });
+  const U = { uSwell: flood.swell, uCurrents: {value:currents}, uFloodAge: flood.age, uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44, side: THREE.DoubleSide, forceSinglePass: true });
+  m.addEventListener('dispose', () => currents.dispose());
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nattribute float aEdge;\nvarying float vEdge;\nvarying vec3 vWater;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uSwell;\nattribute float aEdge;\nattribute vec3 flow;\nvarying vec3 vFlow;\nvarying float vEdge;\nvarying vec3 vWater;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        transformed.y += min(1.0, aEdge * 2.5) * (sin(position.z * 1.9 - uTime * 2.3) * 0.07 + sin(position.x * 2.6 + position.z * 1.1 + uTime * 1.7) * 0.06);
-        vEdge = aEdge; vWater = transformed;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
+        transformed.y += clamp(aEdge * 2.5,0.,1.) * (1.-smoothstep(.0,.32,flow.z)) * .58 * (sin(position.z * 1.9 - uTime * 2.3) * 0.07 + sin(position.x * 2.6 + position.z * 1.1 + uTime * 1.7) * 0.06);
+        transformed.y += uSwell * max(0.,aEdge) * (.19+.12*sin(position.z*1.6-uTime*7.));
+        vEdge = aEdge; vWater = transformed; vFlow = flow;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow, uFloodAge, uSwell;\nuniform sampler2D uCurrents;\nvarying vec3 vFlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
       .replace('#include <color_fragment>', `#include <color_fragment>
+        if (vEdge < 0. && vFlow.z < .002) discard;
         // Break up the grid with fine cross-currents. Fade the fine detail
         // where individual ripples would be smaller than a pixel.
         float detail = 1. - smoothstep(6., 26., length(vViewPosition));
@@ -1638,7 +1624,36 @@ function buildCreek(scene, { lowEnd, current }) {
         float froth = sin(pool*11.-uTime*3.8 + 1.5*ripple.x);
         foam = max(foam, (1.-smoothstep(.45,2.88,pool))*(.73+.26*froth));
         diffuseColor.rgb *= .91 + .09*ripple.y*detail + lace*.48;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.97,.95), foam * .75);
+        // Fade out the old shoreline as the water spreads across the banks.
+        // The same current texture distorts highlights, foam and reflections.
+        float rise = smoothstep(.0,.32,vFlow.z);
+        vec2 q = vWater.xz - vec2(0.,76.);
+        float radius = length(q);
+        float pull = (1.-smoothstep(2.,20.,radius))*smoothstep(15.,24.,uFloodAge)*rise;
+        vec2 stream = mix(q,vec2(q.x*5./max(1.,radius),-radius),pull);
+        stream.y -= uTime*1.35;
+        vec3 swell = texture2D(uCurrents,stream*vec2(.046,.024)).rgb - .5;
+        vec3 chop = texture2D(uCurrents,stream*vec2(.17,.074)+swell.xy*.21-vec2(0.,uTime*.076)).rgb - .5;
+        vec2 runnel = stream*vec2(.41,.33) + chop.xy*.31 + vec2(.07,-.24)*uTime;
+        runnel.y += vWater.y*.28;
+        vec3 fizz = texture2D(uCurrents,runnel).rgb-.5;
+        float frothMask = smoothstep(.02,.24,chop.b+.42*swell.g+.68*fizz.b);
+        float wash = max(1.-smoothstep(.03,.42,vFlow.x),vFlow.y);
+        wash = max(wash,pull*(.22+.58*frothMask));
+        wash = clamp(wash*(.26+chop.r+swell.r+.81*fizz.g)+(.08+.66*wash)*frothMask,0.,1.);
+        wash = max(wash,max(spray,(1.-smoothstep(.45,3.45,pool))*(.72+.27*froth)));
+        vec3 body = mix(vec3(.095,.37,.36),vec3(.018,.14,.18),smoothstep(.1,3.2,vFlow.x));
+        body *= 1.+.37*swell.r+.28*chop.g+.18*fizz.r;
+        foam = mix(foam,wash,rise);
+        foam = max(foam,uSwell*max(0.,vEdge)*(.21+.79*frothMask));
+        diffuseColor.rgb = mix(diffuseColor.rgb,body,rise);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.81,.94,.91),foam*.87);
+        diffuseColor.a = mix(diffuseColor.a,min(1.,.62+.38*smoothstep(.03,1.3,vFlow.x)+.25*foam),rise);
+        if (vEdge < 0.) diffuseColor.a *= smoothstep(.0,.06,vFlow.z);
+        if (!gl_FrontFacing) {
+          diffuseColor.rgb = mix(vec3(.028,.22,.24),vec3(.28,.63,.63),foam);
+          diffuseColor.a = 1.;
+        }
         #ifdef USE_SHADE
           diffuseColor.rgb *= texture2D(uShade, vec2(vWater.x / 120.0 + 0.5, 0.5 - vWater.z / 196.0)).rgb;
         #endif`)
@@ -1647,17 +1662,18 @@ function buildCreek(scene, { lowEnd, current }) {
         #if NUM_DIR_LIGHTS > 0
           // Each ripple tilts the normal toward or away from the sun.
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-          vec3 wave = mat3(viewMatrix) * vec3(ripple.x, 0., ripple.y);
-          normal = normalize(normal + wave * (.074 + spray*.12) * detail);
+          vec2 slope = ripple * (.19-.12*rise) + swell.xy*2.6 + chop.xy*3.4 + fizz.xy*2.1;
+          vec3 wave = mat3(viewMatrix) * vec3(slope.x, 0., slope.y);
+          normal = normalize(normal + wave * (.092 + foam*.09) * (.32+.68*detail));
           float tip = dot(normal, directionalLights[0].direction) - dot(upV, directionalLights[0].direction);
-          outgoingLight *= 1.0 + clamp(tip * 4.0, -0.3, 0.45);
+          outgoingLight *= 1.0 + clamp(tip * 2.9, -0.3, 0.35);
         #endif
         float fres = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 5.0);
         // A cheap reflected sky gradient. No second camera or reflection map.
         vec3 ray = inverseTransformDirection(reflect(-toEye, normal), viewMatrix);
         float altitude = smoothstep(.04,.67,ray.y-.18*abs(ray.x));
         vec3 reflection = mix(uSky, vec3(.035,.23,.42)*uGlow*3., altitude);
-        outgoingLight = mix(outgoingLight, reflection, (.08+fres*.38)*(1.-foam));
+        outgoingLight = mix(outgoingLight, reflection, (.08+fres*.59)*(1.-foam));
         outgoingLight += uGlow * vec3(.32,.79,.84) * (lace*.18 + spray*.54);
         #if NUM_DIR_LIGHTS > 0
           float shine = max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.);
@@ -1668,7 +1684,7 @@ function buildCreek(scene, { lowEnd, current }) {
   };
   const mesh = new THREE.Mesh(g, m); scene.add(mesh);
   return {
-    mesh, wake, sky: U.uSky.value, glow: U.uGlow,
+    mesh, flood, wake, sky: U.uSky.value, glow: U.uGlow,
     tick(t) { U.uTime.value = t % 3600; },
     setShade(tex) { U.uShade.value = tex; m.defines = { USE_SHADE: '' }; m.needsUpdate = true; },
   };

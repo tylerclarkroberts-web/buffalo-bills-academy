@@ -7,10 +7,10 @@ import * as THREE from 'three';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadCast, disposeCast } from './cast.js';
 import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
-  makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
+  makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, waterAt, waterHit, canyonSpanX, sealIndoors,
+import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, MINIGUN, CRACK, FLOOD, floodFront, slideDam } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
@@ -21,7 +21,8 @@ import { pottery } from './weather.js';
 import { tyrePrints } from './ride.js';
 import { animateBody, fallPose } from './motion.js';
 import { activeCamo } from './camo.js';
-import { railAt, cartDistance, parkedCart } from '../../../../server/elhalo/minecart.js';
+import { surfaceAt, surfaceHit } from '../../../../server/elhalo/flood.js';
+import { railAt, cartDistance, parkedCart, CALL_BOXES } from '../../../../server/elhalo/minecart.js';
 import { optics } from './canyonLight.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
 
@@ -73,7 +74,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
   const CAM_NEAR = 0.15;
   const camera = new THREE.PerspectiveCamera(PAD ? 74 : 70, 1, CAM_NEAR, gfx0.far); camera.rotation.order = 'YXZ'; scene.add(camera);
+  const underwaterFog = new THREE.Fog(0x145668,.4,13);
   const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD, reduceMotion });
+  const river = world.secrets.flood;
+  const waterAt = (x,z) => surfaceAt(x,z,river.age.value);
+  const waterHit = (o,d,len) => surfaceHit(o,d,len,river.age.value);
   world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
   const lens = optics(renderer,world.lighting.live);
@@ -371,7 +376,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let floodAt = 0, abuelaBy = null, draftT = 0, roared = false, keypad = null; // La Presa's secrets: the flood's clock, who is on LA ABUELA, the keypad when it is up
   let chileMesh = null, chilePower = null, earSteam = 0, schnuttinUntil = 0, mazoOn = false;
   const horses = [];
-  let river = null, riverT = 0, worldMazo = new Map();
+  let riverT = 0, worldMazo = new Map();
   const mazoVm = makeFiestaMallet(); mazoVm.scale.setScalar(0.5); mazoVm.position.set(0.28, -0.35, -0.55); mazoVm.rotation.set(0.4, 0.15, 0.5); mazoVm.visible = false; vmRig.add(mazoVm);
   const myPower = () => me?.pw || null;
   const powerOf = (id) => (snap?.pw || []).find((r) => r[0] === id)?.[1] || null;
@@ -418,8 +423,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const wheelSplash = (p) => {
     if (near(p.x, p.z, 32)) sfx('waterSplash', panTo(p.x, p.z), 0.55 * volTo(p.x, p.z, 32));
   };
-  const wheelContact = (p,yaw,wet) => {
-    if (wet) emit(p.x,creekWaterY(p.z)+.05,p.z,2,BLUE,{speed:1.7,up:2.4,life:.48,g:6});
+  const wheelContact = (p,yaw,wet,y) => {
+    if (wet) emit(p.x,y+.05,p.z,2,BLUE,{speed:1.7,up:2.4,life:.48,g:6});
     else {
       tracks?.add(p,yaw);
       emit(p.x,p.y+.09,p.z,1,DUST,{speed:1,up:1,life:.7,g:1});
@@ -886,7 +891,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
     }
     else if (k === 'sw8') {
-      if (e[1] === myId && !reduceMotion) floodSplash(pos.x - Math.sin(yaw), pos.y, pos.z - Math.cos(yaw));
+      if (e[1] === myId && !reduceMotion) floodSplash(pos.x - Math.sin(yaw), waterAt(pos.x,pos.z) ?? pos.y, pos.z - Math.cos(yaw));
     }
     else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfxAt('honk', ...TRUCK_PATH[0], 200); }
     else if (k === 'tg') {
@@ -897,6 +902,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'jp') { big('¡LLEGÓ EL TORO!', 2.4); feed('EL TORO TE ESPERA EN EL CENTRO'); sfxAt('engine', JEEP_SPAWN.x, JEEP_SPAWN.z, 100); }
     else if (k === 'je') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ${e[2] === 'd' ? 'MANEJA EL TORO' : e[2] === 'p' ? 'VA DE COPILOTO' : 'A LA TORRETA'}`, e[1] === myId, '', `${whoEn(e[1])} ${e[2] === 'd' ? 'DRIVE EL TORO' : e[2] === 'p' ? 'RIDES SHOTGUN' : 'AT THE GUN'}`); if (e[1] === myId) { sfx('engine'); zoom = false; } }
     else if (k === 'jx') { if (e[1] === myId) sfx('swap'); }
+    else if (k === 'cartCall') {
+      const box = CALL_BOXES[e[1] > 0 ? 1 : 0];
+      if (near(box.x,box.z,5)) sfx('beep');
+    }
+    else if (k === 'cartStop') {
+      const q = railAt(e[1]);
+      sfxAt('railClack',q.x,q.z,15,false);
+    }
     else if (k === 'night') { big('CAE LA NOCHE…', 3); sfx('night'); }
     else if (k === 'sh') { const en = ents.en.get(e[1]); if (en) sfxAt(en.type === 'chupacabra' ? 'shriek' : en.type === 'lechuza' ? 'screech' : 'wail', en.to.x, en.to.z, 60); }
     else if (k === 'wl') { const en = ents.en.get(e[1]); if (en) { const c = en.to; if (near(c.x, c.z, 40)) { sfx('wail', panTo(c.x, c.z), volTo(c.x, c.z, 40)); if (near(c.x, c.z, 10)) shake = Math.max(shake, 0.25); } emit(c.x, c.y + 1.6, c.z, 24, WISP, { speed: 3, up: 1, life: 1.4, g: -1, drag: 2 }); } }
@@ -957,7 +970,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (k === 'schnuttin') { if (e[1] === myId) saySchnuttin(); }
     else if (k === 'caballos') { startCaballos(); if (e[1] === myId || near(0, 0, 80)) { sfx('caballos', panTo(0, 0), volTo(0, 0, 80)); shake = Math.max(shake, 0.85); } }
-    else if (k === 'wash') { const en = ents.en.get(e[1]); if (en) { const wx = e[2] ?? en.to.x, wz = e[4] ?? en.to.z; sfxAt('waterSplash', wx, wz, 40); emit(wx, e[3] ?? en.to.y, wz, 28, BLUE, { speed: 5, up: 3, life: 1.2, g: 2 }); } }
+    else if (k === 'wash') { const en = ents.en.get(e[1]); if (en) { const wx = e[2] ?? en.to.x, wz = e[4] ?? en.to.z; sfxAt('waterSplash', wx, wz, 40); emit(wx, waterAt(wx,wz) ?? e[3] ?? en.to.y, wz, 28, BLUE, { speed: 5, up: 3, life: 1.2, g: 2 }); } }
     else if (k === 'fling') { /* server carries the body; a little spray marks the hit */ const en = ents.en.get(e[1]); if (e[5] === myId || (en && near(en.to.x, en.to.z, 32))) sfx('mazoHit', true, en ? panTo(en.to.x, en.to.z) : 0, en ? volTo(en.to.x, en.to.z, 32) : 1); if (en) emit(en.to.x, en.to.y + 0.8, en.to.z, 10, GOLD, { speed: 4, up: 4, life: 0.7, g: 4 }); }
     else if (k === 'swing') { if (e[1] === myId || near(e[2], e[4], 22)) sfx('mazoHit', false, panTo(e[2], e[4]), volTo(e[2], e[4], 22)); }
     else if (k === 'pw0') { if (e[1] === myId) { if (e[2] === 'mazo') setMazo(false); if (e[2] === 'schnuttin') schnuttinUntil = 0; } }
@@ -1764,16 +1777,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function startCaballos() {
     riverT = L.CHILE.duration;
     say('¡CABALLOS DE AGUA!', t + 3.5);
-    if (!river) {
-      river = new THREE.Group();
-      for (let z = BOUNDS.z0 + 4; z <= BOUNDS.z1 - 4; z += 6) {
-        const slab = makeRiverSwell(7, 9);
-        slab.position.set(creekX(z), groundAt(creekX(z), z, 40) + 0.15, z);
-        river.add(slab);
-      }
-      scene.add(river);
-    }
-    river.visible = true;
     const n = touch ? 10 : 22;
     const spanZ = BOUNDS.z1 - BOUNDS.z0 - 16;
     for (let i = 0; i < n; i++) {
@@ -1791,24 +1794,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   function tickCaballos(dt, now) {
     if (riverT > 0) {
-      riverT -= dt;
-      if (river) {
-        river.visible = true;
-        const swell = Math.min(1, riverT, (L.CHILE.duration - riverT) * 2);
-        river.children.forEach((s, i) => { s.material.opacity = 0.25 + 0.35 * swell; s.position.y += Math.sin(now / 280 + i) * 0.01; s.scale.y = 0.7 + swell * 1.6; });
-      }
-      if (riverT <= 0 && river) river.visible = false;
+      riverT = Math.max(0,riverT-dt);
+      river.swell.value = Math.min(1,riverT,(L.CHILE.duration-riverT)*2);
     }
     for (let i = horses.length - 1; i >= 0; i--) {
       const h = horses[i], age = t - (h.userData.born || t);
       // pour down the canyon wall, then gallop along the swollen creek
       const fall = Math.min(1, age / 1.1);
-      const gy = groundAt(creekX(h.userData.z0), h.userData.z0, 40) + 0.5;
       const wallX = h.userData.wallX ?? (h.userData.side * 23.2);
-      const cx = creekX(h.userData.z0 + age * 14);
-      h.position.x = wallX + (cx - wallX) * Math.min(1, fall * 1.2);
-      h.position.y = 16 * (1 - fall) + gy * fall + Math.sin((now / 180) + h.userData.phase) * 0.25;
       h.position.z = h.userData.z0 + Math.max(0, age - 1.0) * 16;
+      const cx = creekX(h.position.z);
+      const gy = waterAt(cx,h.position.z) ?? creekWaterY(h.position.z);
+      h.position.x = wallX + (cx - wallX) * Math.min(1, fall * 1.2);
+      h.position.y = 16 * (1 - fall) + (gy+.22) * fall + Math.sin((now / 180) + h.userData.phase) * 0.25;
       h.rotation.y = Math.atan2(-h.userData.side, 1) + (fall > 0.85 ? Math.PI : 0);
       h.rotation.x = (1 - fall) * -0.7;
       if (h.userData.mesh) h.userData.mesh.material.opacity = age > 7 ? Math.max(0, 1 - (age - 7) / 1.5) * 0.78 : 0.78;
@@ -1904,6 +1902,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     set('schnuttin', 'text', t < schnuttinUntil ? 'LAST MAN SCHNUTTIN HIS PANTS' : '');
     set('schnuttin', '.on', t < schnuttinUntil);
+    set('vig', '.submerged', submerged);
     set('vig', '.pink', pw === 'schnuttin');
     const st = me?.st || 'alive';
     set('shieldalert', '--pop', (reduceMotion ? Math.min(0.4, shieldPop * 0.45) : shieldPop * 0.85).toFixed(3));
@@ -1941,7 +1940,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       pr.ready === false ? pr.label : `${E} · ${pr.label}`;
     set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
-    set('actbtn', '.ready', !!pr && st === 'alive');
+    set('actbtn', '.ready', !!pr && !(pr.k === 'cartCall' && pr.ready === false) && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
     const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
     set('down', 'text', downEs, TR(downEs));
@@ -2065,7 +2064,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const gTruck = truckTop(tb, pos.x, pos.z, pos.y), gy = Math.max(groundAt(pos.x, pos.z, pos.y), gTruck), wasAir = !onGround, impactSpeed = -vy;
       if (pos.y <= gy) { pos.y = gy; vy = 0; onGround = true; } else if (pos.y - gy > 0.05) onGround = false;
       onTruck = onGround ? gTruck >= gy : onTruck && Number.isFinite(gTruck); // carry a jump only while still over the truck
-      const inCreek = Math.abs(pos.x - creekX(pos.z)) < 2.8 && pos.y <= creekWaterY(pos.z) + 0.22;
+      const inCreek = pos.y <= (waterAt(pos.x,pos.z) ?? -Infinity) + .22;
       if (alive && wasAir && onGround && impactSpeed > 2.2) sfx('land', Math.min(1, (impactSpeed - 2) / 9), inCreek);
       if (alive && onGround && !wasAir && ml > 0.12) {
         // Count ground covered after collisions, including diagonal and analog movement.
@@ -2400,11 +2399,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const old = jeep.root.position;
       const travel = Math.hypot(j.x-old.x, j.z-old.z);
       // Local prediction carries only the transform. Occupancy comes from the snapshot.
-      if (!reduceMotion && jeepObj?.driver && dt > 0 && travel < 2 && Math.abs(j.x-creekX(j.z)) < 3.5 && j.y < creekWaterY(j.z)+.12) {
+      if (!reduceMotion && jeepObj?.driver && dt > 0 && travel < 2 && j.y < (waterAt(j.x,j.z) ?? -Infinity)+.12) {
         const sign = (j.x-old.x)*Math.sin(j.yaw) + (j.z-old.z)*Math.cos(j.yaw);
         world.wake.set(j.x, j.z, sign > 0 ? j.yaw+Math.PI : j.yaw, Math.min(1, travel/(dt*9)));
       }
-      jeep.ride(j,old,dt,reduceMotion || !jeepObj?.driver,wheelContact,jeepObj?.driver ? wheelSplash : null);
+      jeep.ride(j,old,dt,reduceMotion || !jeepObj?.driver,wheelContact,jeepObj?.driver ? wheelSplash : null,waterAt);
       jeep.root.position.set(j.x, j.y, j.z); jeep.root.rotation.y = j.yaw;
       const ty = me?.seat === 'g' ? yaw : jeepObj?.ty ?? j.yaw, tp = me?.seat === 'g' ? pitch : jeepObj?.tp ?? 0;
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
@@ -2417,7 +2416,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       sec.set(fSince);
       if (snap?.cart) {
         const d = cartNow(now), joint = Math.floor(d/1.86);
-        sec.railway(d,tt);
+        sec.railway(d,tt,snap.cart[1]);
         if (snap.cart[1] && lastJoint !== joint) {
           const q=railAt(d);
           sfxAt('railClack',q.x,q.z,15,snap.cart[1]>0);
@@ -2484,7 +2483,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function effects(dt) {
     if ((spillT -= dt) <= 0 && near(0, BOUNDS.z0, 70)) { // spray off the foot of the dam's spillway
       spillT = touch ? 0.1 : 0.05;
-      emit((R() - 0.5) * 5, creekWaterY(BOUNDS.z0) + 0.3, BOUNDS.z0 + 0.3 + R() * 0.8, 1, MIST, { speed: 1.4, up: 2.6, life: 1.8, g: -0.15, drag: 1.1, look: 'puff' });
+      emit((R() - 0.5) * 5, creekWaterY(BOUNDS.z0) + river.foot.value + 0.3, BOUNDS.z0 + 0.3 + R() * 0.8, 1, MIST, { speed: 1.4, up: 2.6, life: 1.8, g: -0.15, drag: 1.1, look: 'puff' });
     }
     for (let i = 0; i < PN; i++) {
       const p = parts[i]; if (p.life <= 0) continue;
@@ -2493,7 +2492,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       pPos[i * 3] += p.vx * dt; pPos[i * 3 + 1] += p.vy * dt; pPos[i * 3 + 2] += p.vz * dt;
       const x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, pPos[i * 3])), z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, pPos[i * 3 + 2]));
       const gy = terrain(x, z);
-      if (Math.abs(x - creekX(z)) < 4.8 && pPos[i * 3 + 1] < creekWaterY(z) && gy < creekWaterY(z) - 0.02) { p.life = 0; pPos[i * 3 + 1] = -999; continue; }
+      const highWater = creekWaterY(z)+(river.age.value >= 0 ? FLOOD.depth+.4 : 0);
+      if (pPos[i * 3 + 1] < highWater && pPos[i * 3 + 1] < (waterAt(x,z) ?? -Infinity)) { p.life = 0; pPos[i * 3 + 1] = -999; continue; }
       if (pPos[i * 3 + 1] < gy + 0.03) { pPos[i * 3 + 1] = gy + 0.03; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; pLook[i * 4 + 1] = -Math.abs(pLook[i * 4 + 1]); }
       pLook[i * 4] = p.life / p.span;
     }
@@ -2502,6 +2502,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const b of beams) if (b.visible) { b.life -= dt; b.material.opacity = Math.max(0, b.life / 0.3); const s = 0.4 + b.life * 3; b.scale.x = s; b.scale.y = s; if (b.life <= 0) b.visible = false; }
     for (let i = blasts.length - 1; i >= 0; i--) { // each flash swells and fades over its own short life (the fast ones ease out)
       const b = blasts[i]; b.life -= dt; const dur = b.dur || 0.3, q = Math.max(0, b.life / dur);
+      if (b.m.geometry === rippleGeo && river.age.value>=0) {
+        const at = b.m.position, level = waterAt(at.x,at.z);
+        if (level == null) b.life = 0;
+        else at.y = level+.09;
+      }
       b.m.scale.setScalar((b.s0 ?? 1) + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
       if (b.life <= 0) { b.m.visible = false; blastPool[b.m.userData.look].push(b.m); blasts.splice(i, 1); }
     }
@@ -2695,6 +2700,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     renderer.setScissorTest(false); renderer.setViewport(0, 0, cr.width, cr.height);
   }
 
+  let submerged = false;
   function frame(now) {
     raf = requestAnimationFrame(frame);
     const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now; // a long frame slows the game clock instead of tunnelling through walls
@@ -2713,7 +2719,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const p of ents.pl.values()) if (p.flags & 256) camo.apply(p.m.root, p.flags & 512, t);
     const cloaked = me?.cm > 0 || myPower() === 'invis';
     if (cloaked && localDriver) camo.apply(localDriver.root, me.cmr, t);
+    const atmosphere = scene.fog, eye = camera.position;
+    submerged = eye.y < (waterAt(eye.x,eye.z) ?? -Infinity);
+    if (submerged) scene.fog = underwaterFog;
     renderer.clear(); renderer.render(scene, camera);
+    scene.fog = atmosphere;
     camo.restore();
     if (vmRig.visible && (mode === 'playing' || mode === 'paused')) {
       // The view scene stays fixed to the screen. Turn the sun into camera space
@@ -2848,7 +2858,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       foes: [...ents.en.values()].map((e) => { const c = cur(e, performance.now()); return { id: e.id, type: e.type, st: e.st, hp: e.hp, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; }), rings: rings.length,
       dogs: dogs.map((d) => ({ i: d.i, x: +d.m.root.position.x.toFixed(2), z: +d.m.root.position.z.toFixed(2), yaw: +d.m.root.rotation.y.toFixed(2), pair: d.pair || null })), dogT: +dogT.toFixed(3), shop: world.shop?.children.length || 0,
       elote: { x: ELOTE.x, z: ELOTE.z, say: eloteSay, line: eloteSay >= 0 ? ELOTE_LINES[eloteSay] : null },
-      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, camo: me?.cm || 0, camoUp: !!snap?.cm, overshield: Math.max(0, Math.round(P.shield - (me?.shMax || L.SHIELD.max))), overshieldUp: !!snap?.os, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: !!(river && river.visible),
+      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, camo: me?.cm || 0, camoUp: !!snap?.cm, overshield: Math.max(0, Math.round(P.shield - (me?.shMax || L.SHIELD.max))), overshieldUp: !!snap?.os, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: riverT > 0,
       dmgEdges: (() => { const d = L.damageHudState(pos.x, pos.z, yaw, dmgHits); return { top: +d.top.toFixed(2), right: +d.right.toFixed(2), bottom: +d.bottom.toFixed(2), left: +d.left.toFixed(2), arcs: d.arcs.length }; })(),
       last: snap?.last || null }),
     aimAt(x, y, z) { const o = eye(); yaw = Math.atan2(-(x - o.x), -(z - o.z)); pitch = Math.atan2(y - o.y, Math.hypot(x - o.x, z - o.z)); },

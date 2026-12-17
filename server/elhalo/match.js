@@ -3,11 +3,11 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { arrival, floodHeight } from './flood.js';
-import { CART, cartDistance, parkedCart, railAt } from './minecart.js';
+import { arrival, floodHeight, surfaceAt } from './flood.js';
+import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt } from './minecart.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, BUNKER_RACK, LEVER, MINIGUN, CREST, FLOOD, inVoid, voidFloor, pointInPoly, slideDam, waterAt,
+  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, BUNKER_RACK, LEVER, MINIGUN, CREST, FLOOD, inVoid, voidFloor, pointInPoly, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -332,7 +332,7 @@ export class Match {
       // groundY stays at the takeoff point in flight, but follows the stairs on foot.
       if (p.groundY >= CREST.y - .25 && p.y < CREST.y - 6 && pointInPoly(x, z)) {
         this.breakShield(p);
-        const water = waterAt(x,z);
+        const water = surfaceAt(x,z,this.flood ? this.t-this.flood.at : -1);
         if (water !== null && p.y <= water + .15) this.ev('plunge', r2(x), r2(water), r2(z));
       }
       p.groundY = p.y; p.airT = 0;
@@ -2024,11 +2024,16 @@ export class Match {
     }
     if (since >= FLOOD.duration) this.flood = null;
   }
-  rideCart(p) {
+  dispatchCart(p = null) {
     const c = this.cart;
-    c.rider = p.id; c.at = this.t; c.dir = c.d === CART.top ? -1 : 1;
+    if (c.dir || !SECRET.crack) return;
+    c.rider = p?.id ?? null; c.at = this.t; c.dir = c.d === CART.top ? -1 : 1;
     c.hit.clear();
     SECRET.parked = null;
+    if (!p) {
+      this.ev('cartCall', c.dir);
+      return;
+    }
     p.seat = 'c'; p.hist = []; p.launched = false; p.airT = 0;
     const q = railAt(c.d);
     p.x = q.x; p.z = q.z; p.y = q.y + .2;
@@ -2068,13 +2073,23 @@ export class Match {
       c.dir = 0;
       SECRET.parked = parkedCart(c.d);
       if (rider) this.exitJeep(rider);
+      this.ev('cartStop', c.d);
     }
   }
   secretAction(p, edge) {
     const near = (q, r) => Math.hypot(q.x - p.x, q.z - p.z) < r && Math.abs(q.y - p.y) < 1.6;
     if (SECRET.crack && !this.cart.dir && near(railAt(this.cart.d), 1.65)) {
-      if (edge) this.rideCart(p);
+      if (edge) this.dispatchCart(p);
       else p.prompt = { k: 'cart', label: this.cart.d === CART.top ? 'BAJAR EN VAGONETA' : 'SUBIR EN VAGONETA' };
+      return true;
+    }
+    if (SECRET.crack) for (const box of CALL_BOXES) {
+      if (Math.hypot(box.x-p.x, box.z-p.z) > 1.94 || Math.abs(box.y-p.y-EYE) > 1.4) continue;
+      const state = stationState(box.stop, this.cart.d, this.cart.dir);
+      if (state === 'parked') continue;
+      if (edge && state === 'call') this.dispatchCart();
+      else p.prompt = { k:'cartCall', ready:state === 'call', label:state === 'call' ? 'LLAMAR VAGONETA'
+        : state === 'arriving' ? 'VAGONETA EN CAMINO' : 'VAGONETA EN USO' };
       return true;
     }
     if (!this.abuela && near({ x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz }, MINIGUN.range)) {
