@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Scene } from 'three';
+import { buildBufadora } from '../client/src/mines/elhalo/bufadora.js';
 import { Match } from '../server/elhalo/match.js';
 import { BUFADORA, groundAt, rng as seeded } from '../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../server/elhalo/rules.js';
@@ -193,4 +195,56 @@ test('the dev hook starts the warning immediately; production always 404s', { ti
   assert.equal(payload.ok, true);
   assert.equal(payload.in, BF.warn);
   assert.equal(dev.elhalo.match.bfPh, 'warn');
+});
+
+test('the lip, late arrivals and fading pressure give only one impulse per eruption', () => {
+  const m = setup(['t','j','k']);
+  const { x,z,r } = BUFADORA;
+  const p = put(m,'t',x+r,z);
+  put(m,'j',0,0);
+  put(m,'k',0,0);
+  m.triggerBufadora();
+  run(m,BF.warn+.05,.05);
+  const [edge] = evs(m,'bfl');
+  assert.ok(edge[2] > 0 && edge[2] < BF.launchVy);
+  m.move(p,p.x,p.y,p.z,.05);
+  assert.ok(p.launched, 'a stale grounded input cannot cancel liftoff');
+  put(m,'j',x,z);
+  run(m,.5,.05);
+  assert.deepEqual(evs(m,'bfl'), [['bfl','j',BF.launchVy]]);
+  run(m,1.55,.05);
+  put(m,'k',x,z);
+  run(m,.1,.05);
+  const [tail] = evs(m,'bfl');
+  assert.equal(tail[1], 'k');
+  assert.ok(tail[2] > 0 && tail[2] < BF.launchVy);
+  run(m,1);
+  for (const player of m.alive()) assert.equal(player.launches,1);
+  assert.equal(evs(m,'bfl').length,0);
+});
+
+test('the plume rises from water, breaks up and drains on the shared clock', () => {
+  for (const options of [{}, {lowEnd:true}, {reduceMotion:true}]) {
+    const vent = buildBufadora(new Scene(), options);
+    const {jet, spray, basin} = vent;
+    const height = () => {
+      jet.geometry.computeBoundingBox();
+      return jet.geometry.boundingBox.max.y;
+    };
+    assert.ok(!jet.visible && !spray.visible);
+    vent.tick('warn',1,3,vent.y+1);
+    assert.ok(!jet.visible && basin.position.y > 1);
+    assert.equal(spray.visible, !options.reduceMotion);
+    vent.tick('blow',BF.blast-.05,4.05);
+    assert.ok(jet.visible && height() < 2);
+    vent.tick('blow',1,5.4);
+    const peak = height();
+    assert.ok(peak > 16 && peak < 26);
+    vent.tick('blow',.05,6.35);
+    assert.ok(height() < 2);
+    vent.tick('blow',1,5.4);
+    assert.equal(height(),peak, 'joining mid-blast gives the same shape');
+    vent.tick('idle',0,7);
+    assert.ok(!jet.visible && !spray.visible);
+  }
 });

@@ -294,7 +294,8 @@ export class Match {
       const g2 = groundAt(x, z, y);
       p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
       const air = y - g2;
-      if (air < 0.3) { p.launched = false; p.groundY = y; p.airT = 0; }
+      // A ground packet sent before the blast can arrive before the launch event reaches the client.
+      if (air < 0.3 && (p.launchAt == null || this.t - p.launchAt >= .35)) { p.launched = false; p.groundY = y; p.airT = 0; }
       else p.airT = 0; // keep the launch until they land; the usual hover snap must not cancel it
       return;
     }
@@ -1133,11 +1134,12 @@ export class Match {
     for (const e of this.enemies) {
       if (e.dead) continue;
       if (e.fling) { this.tickFling(e, dt); continue; }
-      if (e.blowVy) {
+      if (e.blowVy != null) {
+        // Integrate constant gravity exactly, even if a tick ends at the apex.
+        e.y += (e.blowVy - 8 * dt) * dt;
         e.blowVy -= 16 * dt;
-        e.y += e.blowVy * dt;
         const floor = groundAt(e.x, e.z, e.y);
-        if (e.y <= floor) { e.y = floor; e.blowVy = 0; }
+        if (e.y <= floor) { e.y = floor; e.blowVy = null; }
         else continue; // in the air off La Bufadora: no walking or leaping this tick
       }
       const st = e.st;
@@ -2461,11 +2463,15 @@ export class Match {
   // ---- what every client sees (built once a tick) and the bit only you see
 
   // ---- La Bufadora: a shared blowhole. Everyone hears the same rumble, then the same geyser.
-  overBufadora(x, z, y = 0) {
-    const d = Math.hypot(x - BUFADORA.x, z - BUFADORA.z);
-    if (d > BUFADORA.r + 0.15) return false;
-    const g = groundAt(BUFADORA.x, BUFADORA.z, 50);
-    return y < g + 5; // standing on it, or just above it (a jump, a jeep, a floater)
+  ventSpeed(actor, speed) {
+    // The lip gets less lift. Arrivals in the last surge get the remaining
+    // pressure, and each body can only catch the jet once per eruption.
+    if (actor.blastUntil === this.bfUntil) return 0;
+    const d = Math.hypot(actor.x - BUFADORA.x, actor.z - BUFADORA.z) / (BUFADORA.r + .15);
+    if (d > 1 || actor.y >= groundAt(BUFADORA.x, BUFADORA.z, 50) + 5) return 0;
+    actor.blastUntil = this.bfUntil;
+    const pressure = this.bfPh === 'blow' ? Math.min(1, (this.bfUntil - this.t) / BF.fade) : 1;
+    return r2(speed * (1 - .36 * d * d) * Math.sqrt(pressure));
   }
   tickBufadora() {
     if (this.phase === 'idle' || this.phase === 'over' || (this.phase === 'lobby' && !this.online().some((p) => p.ready))) {
@@ -2479,25 +2485,28 @@ export class Match {
       this.bfPh = 'blow';
       this.bfUntil = this.t + BF.blast;
       this.ev('bfb');
-      this.launchBufadora();
       this.bufNext += BF.period;
     } else if (this.t >= warnAt && this.bfPh !== 'warn' && this.bfPh !== 'blow') {
       this.bfPh = 'warn';
       this.ev('bfw');
     }
+    if (this.bfPh === 'blow') this.launchBufadora();
   }
   launchBufadora() {
     for (const p of this.alive()) {
       if (p.seat) continue; // riding EL TORO: stay in the jeep
-      if (!this.overBufadora(p.x, p.z, p.y)) continue;
+      const lift = this.ventSpeed(p, BF.launchVy);
+      if (!lift) continue;
+      p.launchAt = this.t;
       p.launched = true; p.airT = 0; p.launches = (p.launches || 0) + 1;
-      this.ev('bfl', p.id, BF.launchVy);
+      this.ev('bfl', p.id, lift);
     }
     for (const e of this.enemies) {
       if (e.dead || e.st.fly) continue;
-      if (!this.overBufadora(e.x, e.z, e.y)) continue;
-      e.blowVy = BF.enemyVy;
-      this.ev('bfe', e.id, BF.enemyVy);
+      const lift = this.ventSpeed(e, BF.enemyVy);
+      if (!lift) continue;
+      e.blowVy = lift;
+      this.ev('bfe', e.id, lift);
     }
   }
   // dev / e2e: start the warning now so the blast lands in `warn` seconds (same path as the timer).
