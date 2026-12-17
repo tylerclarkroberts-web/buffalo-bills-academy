@@ -2,7 +2,7 @@ import { BoxGeometry } from 'three';
 import { finish, supplyCase, townGeometry } from '../client/src/mines/elhalo/townSurfaces.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pointInPoly, terrain, TRUCK_PATH } from '../server/elhalo/map.js';
+import { collide, MAP, pointInPoly, segHitsRect, terrain, TRUCK_PATH, wallDist } from '../server/elhalo/map.js';
 import { eastBluffs, roadShoulders } from '../client/src/mines/elhalo/showcase.js';
 
 function checkBatch(g, triangleBudget) {
@@ -65,4 +65,28 @@ test('town surface tags stay aligned across merged pieces and skip lower tiers',
   const crate = supplyCase(g => g, [1,1,1], true);
   checkBatch(crate, 300);
   assert.equal(crate.attributes.surface.getX(0), finish.enamel);
+});
+
+test('the broken wall stops players and shots but leaves a firing lane over the low end', () => {
+  const shoot = (x,height) => wallDist({x,y:terrain(x,-19.5)+height,z:-17},{x:0,y:0,z:-1},5);
+  assert.ok(shoot(14,1.55)<2.3);
+  assert.ok(shoot(15.8,.7)<2.3);
+  assert.equal(shoot(15.8,1.55),5);
+  for (const x of [14,15.8]) {
+    const player = {x,z:-19.1};
+    collide(player,.38,terrain(x,player.z),1.8);
+    assert.ok(player.z >= -18.87);
+  }
+});
+
+test('Joshua tree trunks block at chest height and leave the truck route clear', () => {
+  const trees = MAP.circles.filter(c => c.k === 'yucca');
+  assert.ok(trees.length >= 3);
+  for (const {x,z} of trees) {
+    assert.ok(wallDist({x,y:terrain(x,z)+1.3,z:z-1},{x:0,y:0,z:1},2)<1);
+    for (let i=1;i<TRUCK_PATH.length;i++) {
+      const [ax,az] = TRUCK_PATH[i-1], [bx,bz] = TRUCK_PATH[i];
+      assert.equal(segHitsRect({x:ax,z:az},{x:bx,z:bz},{x0:x,x1:x,z0:z,z1:z},2.3),false);
+    }
+  }
 });

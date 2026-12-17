@@ -755,6 +755,17 @@ function buildStatic() {
     talus.push({ x, z, y, r, sq });
     if (r >= 0.35) stops.push({ x, z, r, y0: y - 0.5, y1: y + r * (0.25 + sq), k: 'talus', over: r * (0.25 + sq) <= STEP });
   }
+  // Add landmarks after the seeded scatter so existing cover stays put.
+  for (const [x,z,h] of [[17.8,-20,2.35],[22.9,-36,1.84],[-15,-45,2.58],
+    [11,24,2.12],[14,42,2.64],[-20,36,1.86]]) {
+    const y = terrain(x,z);
+    circles.push({k:'yucca', x,z, r:.245, y0:y-.25, y1:y+h, noStand:true});
+  }
+  const base = terrain(14,-19.5);
+  for (const [x0,x1,h] of [[12,12.63,.8],[12.63,13.24,1.46],[13.24,14.72,2.12],
+    [14.72,15.24,1.74],[15.24,16.3,1.08]]) {
+    add({x0,x1,z0:-19.76,z1:-19.24,y0:base-.35,y1:base+h},'ruin','adobe');
+  }
   return { boxes, openings, circles, doors, plants, talus, stops };
 }
 export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -807,7 +818,9 @@ export const fortAt = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 &&
 const FACE_BOXES = MAP.boxes.filter((b) => b.k === 'ridge_face');
 // up on El Paso Alto, high enough to step onto the face's lip (and so off it)
 export const overRidgeFace = (x, z, y) => x < RIDGE_FACE.x1 && FACE_BOXES.some((b) => z >= b.z0 && z <= b.z1 && y + STEP >= b.y1);
+const ruin = MAP.boxes.filter(b => b.k === 'ruin');
 export const OBSTACLES = [
+  {id:'adobe', x0:ruin[0].x0, x1:ruin.at(-1).x1, z0:ruin[0].z0, z1:ruin[0].z1},
   ...BUILDINGS.map((b) => ({ id: b.id, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
   { id: 'mision_tower', x0: -16.5, x1: -7.3, z0: -37.8, z1: -29.8 },
   { id: 'paso_alto', x0: RIDGE_FACE.x0, x1: RIDGE_FACE.x1, z0: RIDGE_FACE.z0, z1: RIDGE_FACE.z1 },
