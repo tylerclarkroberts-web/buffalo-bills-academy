@@ -10,6 +10,7 @@ export function ridgeStone(face, boxes, terrain, noise, lowEnd) {
     [-.4,-2,.45],[-.28,-.16,.58],[.14,.14,.78],[.29,.02,.96],
     [.36,-.19,.59],[.4,.04,1.09],[.68,-.02,.99],[.71,-.17,.71],
     [.77,.03,1.03],[.94,-.06,1.09],[1,-.33,1.24],[1,-1.38,1.09],[.8,-1.95,.82],
+    [.18,-2.18,.61],
   ];
   const n = lowEnd ? 52 : 88;
   for (let i=0;i<=n;i++) {
@@ -18,7 +19,7 @@ export function ridgeStone(face, boxes, terrain, noise, lowEnd) {
     const foot = terrain(face.x1+.3,z);
     const dip = .11*Math.sin(z*.63)+.055*Math.sin(z*2.7);
     const recess = .25*Math.sin(z*.83)+.14*Math.cos(z*2.6);
-    const end = Math.max(0,1-Math.min(i,n-i)*.52);
+    const end = 1-THREE.MathUtils.smoothstep(Math.min(z-face.z0,face.z1-z),0,2.5);
     beds.forEach(([t,dx,k],j) => {
       const grit = noise(z*.76+35,j*.38);
       const h = t + Math.sin(Math.PI*t)*(dip + (grit-.5)*.075);
@@ -29,16 +30,19 @@ export function ridgeStone(face, boxes, terrain, noise, lowEnd) {
       uv.push(z/4.7,(y-.4*dip-dx*.22)/4);
       const shade = k*(.75+.44*grit);
       rgb.push(.8*shade,(.4+.09*grit)*shade,.235*shade);
-      if (i<n && j+1<beds.length) {
-        const b = q+beds.length;
-        idx.push(q,q+1,b, b,q+1,b+1);
+      if (i<n) {
+        const b = q+beds.length, next = i*beds.length+(j+1)%beds.length;
+        idx.push(q,next,b, b,next,next+beds.length);
       }
     });
   }
+  // The ledges make these outlines concave. A triangle fan cuts across
+  // the notches, and the two outward ends must wind in opposite directions.
   for (const start of [0,n*beds.length]) {
-    for (let j=1;j<beds.length-1;j++) {
-      if (start) idx.push(start,start+j+1,start+j);
-      else idx.push(start,start+j,start+j+1);
+    const rim = beds.map((_,j)=>new THREE.Vector2().fromArray(pos,(start+j)*3));
+    for (const [a,b,c] of THREE.ShapeUtils.triangulateShape(rim,[])) {
+      if (start) idx.push(start+a,start+b,start+c);
+      else idx.push(start+a,start+c,start+b);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -47,7 +51,11 @@ export function ridgeStone(face, boxes, terrain, noise, lowEnd) {
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return g.toNonIndexed();
+  const stone = g.toNonIndexed();
+  // Project the two end cuts in their own plane to avoid stretched streaks.
+  const p = stone.attributes.position;
+  for (let i=n*beds.length*6;i<p.count;i++) stone.attributes.uv.setX(i,p.getX(i)/4.7);
+  return stone;
 }
 
 
@@ -83,10 +91,14 @@ export function sandstone(x, y, z, radius, height, col, random, detailed) {
       faces.push(a+j,a+j+1,b+j, b+j,a+j+1,b+j+1);
     }
     faces.push(n*rows, b+rows-1, a+rows-1);
+    faces.push(n*rows+1,a,b);
   }
   pos.push(x,y+height,z);
   rgb.push(...col.map(v=>v*1.19));
   uv.push((x+z*.6)/3.5,(y+height)/3.5);
+  pos.push(x,y-height*.5,z);
+  rgb.push(...col.map(v=>v*.4));
+  uv.push((x+z*.6)/3.5,(y-height*.5)/3.5);
   const rock = new THREE.BufferGeometry();
   rock.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   rock.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
@@ -95,6 +107,49 @@ export function sandstone(x, y, z, radius, height, col, random, detailed) {
   const facets = rock.toNonIndexed();
   facets.computeVertexNormals();
   return facets;
+}
+
+// A buttress keyed into each end of the curved road. Each bed wraps all
+// the way around the headland, overlapping the edge of the concrete just
+// beyond the playable arc. The rock continues below the lowest lake level.
+export function abutment(dam,side,noise,lowEnd) {
+  const n = lowEnd ? 24 : 44, sin = Math.sin(dam.th), cos = Math.cos(dam.th);
+  const pos = [], rgb = [], uv = [], faces = [];
+  const beds = [[-3,0],[9,0],[14,.08],[20,.12],[24,.12],[25.8,.08],[27,.16],[27.4,.5],
+    [27.8,.32],[28.7,.68],[29.5,1.4],[30.1,2.9],[30.3,6],[29.9,9]];
+  for (let j=0;j<beds.length;j++) {
+    const [h,inset] = beds[j];
+    for (let i=0;i<n;i++) {
+      const a = i/n*2*Math.PI;
+      const u = Math.sign(Math.cos(a))*Math.abs(Math.cos(a))**.48;
+      const v = Math.sign(Math.sin(a))*Math.abs(Math.sin(a))**.27;
+      const grit = noise(u*5+side*7,v*5+h*.33);
+      const outward = 10.55+(11-inset)*v + .28*(grit-.55);
+      // Leave the full length of both truck bores clear below the lintels.
+      // Above them, follow the batter of the dam and taper into the skyline.
+      const batter = THREE.MathUtils.smoothstep(h,11,27);
+      const crown = THREE.MathUtils.smoothstep(h,27.6,30.3);
+      const toe = 58 - 11.5*THREE.MathUtils.smoothstep(h,9,14)
+        + 1.6*batter + THREE.MathUtils.smoothstep(h,27.8,30)*(1.7+2.8*grit);
+      const radial = toe + (68-toe)*(1+u)/2 - inset*.66*u;
+      const y = h + crown*(2.5*noise(u*2+side,v*1.8)+.65*u-1.15-.07*outward+side*.42);
+      pos.push(dam.cx+side*(radial*sin+outward*cos),y,dam.cz-radial*cos+outward*sin);
+      const k = (.72+.37*grit)*(j===7 ? .74 : j>=10 ? 1.11 : 1);
+      rgb.push(.74*k,.431*k,.25*k);
+      uv.push((radial+.6*outward)*.19,(y+.2*grit)*.17);
+      const b = j*n+i, c = j*n+(i+1)%n;
+      if (j) faces.push(b-n,b,c-n,c-n,b,c);
+      if (j===beds.length-1 && i>0 && i<n-1) faces.push(j*n,c,b);
+    }
+  }
+  if (side<0) faces.reverse();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(faces);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
 }
 
 // Face each entrance in local +Z. The recessed ribs stay inside the liner,

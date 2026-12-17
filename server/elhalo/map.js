@@ -116,7 +116,7 @@ export const CRACK = { x: -35.6, z: -4, y: 4.75, blast: 3.6 }; // a blast this n
 export const KEYPAD = { x: 37.3, z: 8.1, y: 0.58, range: 1.5, panel: { x: 37.9, y: 1.95, z: 8.1 } };
 export const KEY_SPOT = { x: 53.4, z: 6.5, y: -1.4, range: 1.5, hook: { x: 54.35, y: -0.1, z: 6.5 } };
 export const ORBITAL_CONSOLE = { x: 50.9, z: 4.35, y: -1.4, range: 1.65, panel: { x: 50.9, y: -0.05, z: 3.68 } };
-export const ORBITAL = { warn: 7.5, barrage: 6.5, duration: 16.5, impacts: 28, blastRadius: 18, damage: 900, bigDamage: 1400 };
+export const ORBITAL = { warn: 7.5, barrage: 6.5, duration: 16.5, impacts: 28, blastRadius: 14, damage: 900, bigDamage: 1400 };
 export const BUNKER_RACK = [{ w: 'francotirador', x: 48.6, z: 8.7 }, { w: 'laser', x: 50.0, z: 8.95 }, { w: 'cohetes', x: 51.4, z: 8.7 }].map((g) => ({ ...g, y: -1.4 }));
 // the gatehouse on the crest over the spillway: the control room. Its door, on the west, is locked until the key turns up.
 export const GATEHOUSE = { x0: -3.2, x1: 3.0, z0: -87.9, z1: -83.3, y: CREST_Y, h: 3.6, wall: 0.25, door: { z0: -86.25, z1: -84.95 } };

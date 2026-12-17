@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LEVER, MINIGUN, FLOOD, damPoint } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LEVER, MINIGUN, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { sandstone } from './scenery.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
 import { buildRailway } from './railway.js';
@@ -492,7 +493,7 @@ export function buildLeaks(bunker, random = rng(2701)) {
 
 // ---- the pieces that change: the slab (or its rubble), the bunker's door, the key, the control room's door and lever,
 // LA ABUELA (who turns with her gunner), the lake and the flood
-export function buildSecrets(scene, { mat, tex, flood, setPassageOpen, lowEnd = false, reduceMotion = false }) {
+export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, lowEnd = false, reduceMotion = false }) {
   const { crest: Yc } = DAM, group = (parts) => { const m = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(m); return m; };
   // Only the chalk sits on top. The removable stone is part of the canyon mesh.
   const fy = CRACK.y;
@@ -505,9 +506,16 @@ export function buildSecrets(scene, { mat, tex, flood, setPassageOpen, lowEnd = 
   const chalk = group([-.73, .86].map((angle, i) => paint(
     new THREE.BoxGeometry(.006, .31 + i * .04, .032).rotateX(angle).translate(-35.994, fy + 1.39, CRACK.z),
     [.86,.76,.6])));
-  const R = (() => { let s = 99; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })(), rubbleParts = [];
-  for (let i = 0; i < 7; i++) { const r = 0.25 + R() * 0.35, g = new THREE.DodecahedronGeometry(r, 0); g.scale(1, 0.6, 1).rotateY(R() * 3).translate(-35.2 + R() * 1.4, fy + r * 0.3, -5.6 + R() * 1.0 + (i % 2) * 2.6); rubbleParts.push(paint(g, i % 2 ? SAND : [0.62, 0.38, 0.25])); }
-  const rubble = group(rubbleParts);
+  const R = rng(99), rubbleParts = [];
+  for (let i=0;i<18;i++) {
+    const r = .13 + R()**2*.4, x = CRACK.x+.68+R()*1.8;
+    const z = CRACK.z+(i%2 ? 1 : -1)*(1.05+r+R()*.76);
+    const y = Math.min(terrain(x,z),terrain(x+r,z))-.065;
+    rubbleParts.push(sandstone(x,y,z,r,r*(.58+.5*R()),i%2 ? SAND : [.62,.38,.25],R,false));
+  }
+  const rubble = new THREE.Mesh(mergeGeometries(rubbleParts),rockMat);
+  rubble.castShadow = rubble.receiveShadow = true;
+  scene.add(rubble);
   // Dust-coated steel recessed into the cut, with a narrow gasket, strap hinges and a bent pull.
   const iron = [.29,.2,.14], doorParts = [
     boxG(38.18,38.29,.37,3,5.68,7.32,[.17,.12,.09]),
@@ -548,6 +556,7 @@ export function buildSecrets(scene, { mat, tex, flood, setPassageOpen, lowEnd = 
   gun.push(paint(new THREE.BoxGeometry(0.3, 0.26, 0.3).translate(0.32, -0.05, 0.05), [0.28, 0.32, 0.2]), paint(new THREE.CylinderGeometry(0.2, 0.22, 0.03, 12).translate(0.32, 0.1, 0.05), [0.98, 0.88, 0.92]));
   for (const s of [-1, 1]) gun.push(paint(new THREE.BoxGeometry(0.05, 0.05, 0.3).translate(s * 0.2, 0, 0.45), STEEL));
   const abuelaGun = new THREE.Mesh(mergeGeometries(gun), mat); abuela.add(abuelaGun);
+  abuelaGun.userData.muzzle = new THREE.Vector3(0, 0, -1.3);
   nameplate.position.set(0, 0.17, 0.25); nameplate.rotation.x = -0.6; nameplate.rotation.y = Math.PI; abuela.add(nameplate);
   abuela.rotation.y = Math.PI - MINIGUN.a; // facing down the canyon
   const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion), bunker = buildBunker(tex.concrete);

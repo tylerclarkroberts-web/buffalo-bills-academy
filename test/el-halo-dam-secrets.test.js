@@ -101,6 +101,44 @@ test('the downstream parapet stops walking, but jumping over it lands in the can
   }
 });
 
+test('a teammate starting waves does not wall a free-roaming player into the passage', () => {
+  const m = new Match({emptyWave:true,calm:true});
+  for (const id of ['host','miner']) m.join(id,{name:id,nowMs:0});
+  const p = put(m,'miner',-34,-4);
+  p.ready = true;
+  m.blast({x:CRACK.x+.6,y:CRACK.y+.3,z:CRACK.z},4,10,p,'frag');
+  assert.equal(SECRET.crack,true);
+  for (let i=1;i<=20;i++) m.move(p,-34-i*.4,4.75,-4,.1);
+  assert.equal(p.x,-42);
+  m.begin('host');
+  assert.equal(m.phase,'break');
+  assert.equal(SECRET.crack,true);
+  m.move(p,-42.3,4.75,-4,.1);
+  assert.equal(p.x,-42.3);
+  m.reset();
+  assert.equal(SECRET.crack,false);
+});
+
+test('centimetre inputs do not rewind a walk along either curved parapet', () => {
+  const m = setup();
+  for (const [r,side] of [[CREST.r0+.38,-1],[CREST.r1-.38,1]]) {
+    const q = {x:DAM.cx+r*Math.sin(.075),z:DAM.cz-r*Math.cos(.075)};
+    const p = put(m,'a',q.x,q.z,CREST.y);
+    p.corr = null;
+    for (let step=0;step<65;step++) {
+      const a = Math.atan2(q.x-DAM.cx,DAM.cz-q.z);
+      for (let j=0;j<3;j++) stepBody(q,.09*Math.cos(a)+side*.02*Math.sin(a),
+        .09*Math.sin(a)-side*.02*Math.cos(a),.38,CREST.y,1.8);
+      m.move(p,+q.x.toFixed(2),CREST.y,+q.z.toFixed(2),.05);
+      assert.equal(p.corr,null);
+      assert.ok(Math.abs(Math.hypot(p.x-DAM.cx,p.z-DAM.cz)-r)<.008);
+    }
+    const a = Math.atan2(q.x-DAM.cx,DAM.cz-q.z);
+    m.move(p,q.x+side*.2*Math.sin(a),CREST.y,q.z-side*.2*Math.cos(a),.05);
+    assert.ok(p.corr,'real collisions still correct the client');
+  }
+});
+
 test('a hop on the crest costs no shield', () => {
   const m = setup(), p = put(m, 'a', -10.34, -82.35, CREST.y);
   const shield = p.P.shield;

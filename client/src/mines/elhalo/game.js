@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadCast, disposeCast } from './cast.js';
 import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
-  makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
+  makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
@@ -176,7 +176,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   };
   const tracers = Array.from({ length: 24 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let trNext = 0;
-  const beams = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1), new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.9, depthWrite: false, fog: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
+  const beams = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.048, 1), new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.9, depthWrite: false, fog: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let bmNext = 0;
   const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24), rippleGeo = new THREE.RingGeometry(0.62, 1, 28), orbitalBeamGeo = new THREE.CylinderGeometry(0.45, 1.35, 85, 8);
   const blasts = [];
@@ -731,9 +731,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (e[1] === myId) return;
       const sh = ents.pl.get(e[1]); if (sh) sh.recoil = 1;
       const id = WIDS[e[9]] || 'rifle', F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, b = { x: e[5], y: e[6], z: e[7] };
-      const len = Math.hypot(b.x - o.x, b.y - o.y, b.z - o.z) || 1, d = { x: (b.x - o.x) / len, y: (b.y - o.y) / len, z: (b.z - o.z) / len }, mz = muzzleOf(o, d), seen = near(o.x, o.z, 60);
-      if (id === 'laser') beam(mz, b); else tracer(mz, b, TRACER[id], F.streak);
-      if (seen) pop(mz.x, mz.y, mz.z, FLASH[id], 0.16 * F.flash, 0.05);
+      const len = Math.hypot(b.x - o.x, b.y - o.y, b.z - o.z) || 1, d = { x: (b.x - o.x) / len, y: (b.y - o.y) / len, z: (b.z - o.z) / len }, seen = near(o.x, o.z, 60);
+      bursts.push({ by: e[1], id, F, targets: [b], seen, o });
       if (e[8]) { // it landed on somebody: a plasma burst in their own colour
         const foe = e[8] === 1 ? foeNear(b.x, b.y, b.z) : null;
         const col = foe ? gibColor(foe.type) : SHIELD_COL;
@@ -748,16 +747,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else if (k === 'sg') { // somebody else's shotgun: the server rolled the real pellets, these are for show
       if (e[1] === myId) return;
       const sh = ents.pl.get(e[1]); if (sh) sh.recoil = 1;
-      const id = WIDS[e[8]] || 'escopeta', w = L.WEAPONS[id] || L.WEAPONS.escopeta, F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, mz = muzzleOf(o, { x: e[5], y: e[6], z: e[7] }), seen = near(o.x, o.z, 60);
+      const id = WIDS[e[8]] || 'escopeta', w = L.WEAPONS[id] || L.WEAPONS.escopeta, F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, targets = [], seen = near(o.x, o.z, 60);
+      bursts.push({ by: e[1], id, F, targets, seen, o });
       for (let i = 0; i < Math.min(6, w.pellets || 6); i++) {
         const d = { x: e[5] + (R() - 0.5) * 2 * w.spread, y: e[6] + (R() - 0.5) * 2 * w.spread, z: e[7] + (R() - 0.5) * 2 * w.spread }, l = Math.hypot(d.x, d.y, d.z) || 1; d.x /= l; d.y /= l; d.z /= l;
         const reach = seen ? wallDist(o, d, w.range) : w.range;
-        tracer(mz, { x: o.x + d.x * reach, y: o.y + d.y * reach, z: o.z + d.z * reach }, undefined, F.streak);
+        targets.push({ x: o.x + d.x * reach, y: o.y + d.y * reach, z: o.z + d.z * reach });
         const wet = seen && reach < w.range - 0.05 ? waterHit(o, d, reach) : null;
         if (wet) splash(wet, 0.85); else if (seen && i < 3 && reach < w.range - 0.05) scuff(o, d, reach, 0.07, 2);
         if (i === 0 && seen && !wet) plasmaBurst(o.x + d.x * reach, o.y + d.y * reach, o.z + d.z * reach, 0xffc978, d, 0.6);
       }
-      if (seen) pop(mz.x, mz.y, mz.z, FLASH[id], 0.16 * F.flash, 0.05);
       heard(id, o.x, o.z);
     } else if (k === 'hm') { if (e[1] === myId) { if (e[2]) { headMark = 0.35; hitMark = 0.2; sfx('headshot'); } else { hitMark = 0.15; sfx('hitmark'); } if (e[3]) { say('¡POR LA ESPALDA!', t + 1.8); sfx('kill'); hitMark = Math.max(hitMark, 0.3); } } }
     else if (k === 'k') {
@@ -924,7 +923,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'bk') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 1, c.z, 30, WISP, { speed: 2, up: 2, life: 1, g: -2 }); sfxAt('wail', c.x, c.z, 20); } }
     else if (k === 'nh') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 0.8, c.z, 40, SMOKE, { speed: 3, up: 2, life: 1.2, g: -1 }); sfxAt(e[2] ? 'howl' : 'growl', c.x, c.z, 35); } }
     else if (k === 'cl') { const en = ents.en.get(e[1]); if (en) { en.atkT = 0.42; sfxAt('smack', en.to.x, en.to.z, 20); } }
-    else if (k === 'rk' || k === 'nd') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.recoil = 1; heard(k === 'rk' ? 'cohetes' : 'agujas', p.to.x, p.to.z); } } }
+    else if (k === 'rk' || k === 'nd') {
+      const q = ents.pr.get(e[2]);
+      if (q) q.launchBy = e[1];
+      if (e[1] !== myId) {
+        const p = ents.pl.get(e[1]);
+        if (p) { p.recoil = 1; heard(k === 'rk' ? 'cohetes' : 'agujas', p.to.x, p.to.z); }
+      }
+    }
     else if (k === 'cb') { if (e[1] === myId) { say('¡SUPERCOMBINADO!', t + 1.2); sfx('combine'); } }
     else if (k === 'st') { const g = ents.gr.get(e[1]); if (g) sfxAt('stick', g.to.x, g.to.z, 30); }
     else if (k === 'sw') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.42; p.swingKind = e[2] === 'martillo' ? 'slam' : 'slashR'; if (near(p.to.x, p.to.z, 15)) sfx(p.swingKind === 'slam' || WIDS[p.wIdx] === 'martillo' ? 'slam' : 'slash', volTo(p.to.x, p.to.z, 15), Math.max(0, (Math.hypot(p.to.x - pos.x, p.to.z - pos.z) - 4) / 14), panTo(p.to.x, p.to.z)); } } }
@@ -1093,7 +1099,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const fwd = () => new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
   const eyeH = () => { const base = (crouched && me?.st === 'alive' && !me?.seat) ? CROUCH_EYE : EYE; return myPower() === 'gigante' ? base * L.CHILE.giganteScale : base; };
   const eye = () => ({ x: pos.x, y: pos.y + eyeH(), z: pos.z });
-  function muzzleWorld() { const f = fwd(); const r = { x: Math.cos(yaw), z: -Math.sin(yaw) }; const o = eye(); return { x: o.x + f.x * 0.5 + r.x * 0.16, y: o.y + f.y * 0.5 - 0.14, z: o.z + f.z * 0.5 + r.z * 0.16 }; }
+  const bursts = [];
+  function muzzleOf(by) {
+    if (by === myId) return viewMuzzle(vmRig.visible && vm.guns[vmLast], vm.muzzle[vmLast], vmCam, camera);
+    const p = ents.pl.get(by);
+    const mount = p?.seat === 2 ? jeep.turret : p?.seat === 4 ? world.secrets.abuelaGun : p?.m.gunMount?.children[0];
+    return mount?.userData.muzzle && mount.localToWorld(mount.userData.muzzle.clone());
+  }
   const enemyCenter = (e, now) => { const c = cur(e, now); return { x: c.x, y: c.y + L.ENEMIES[e.type].height * 0.5, z: c.z }; };
   const enemyHead = (e, now) => { const c = cur(e, now); return L.headOf(e.type, c.x, c.y, c.z, c.yaw); };
   // what the crosshair is on: { d, head } (local guess; the server decides the real hits)
@@ -1121,7 +1133,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let popNext = 0;
   function pop(x, y, z, color = 0xffe9a0, size = 0.12, dur = 0.06) {
     const m = pops[popNext]; popNext = (popNext + 1) % pops.length;
-    m.material.color.setHex(color); m.position.set(x, y, z); m.rotation.set(R() * 3, R() * 3, R() * 3); m.size = size; m.dur = m.life = dur; m.scale.setScalar(size); m.visible = true;
+    m.material.color.setHex(color); m.position.set(x, y, z); m.rotation.set(R() * 3, R() * 3, R() * 3); m.size = size; m.dur = m.life = dur; m.scale.setScalar(size); m.material.opacity = 0.9; m.visible = true;
   }
   // marks: where rounds landed on the walls and the ground, all in one instanced mesh; the oldest gives way
   const MARKS = 48, markTmp = new THREE.Object3D(), markN = new THREE.Vector3(), Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -1201,8 +1213,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     c.vx = 0.5 + R() * 0.45; c.vy = 1 + R() * 0.45; c.vz = 0.1 + R() * 0.25; c.sx = 12 + R() * 10; c.sz = 8 + R() * 10;
     if (kind === 'shell' || L.WEAPONS[P.current].rate < 5 || (gf.tink = (gf.tink + 1) % 3) === 0) sfx('casing', kind, 0.32 + R() * 0.2);
   }
-  // where somebody else's muzzle is, near enough: ahead of the eye their round came from, low and to the right
-  const muzzleOf = (o, d) => ({ x: o.x + d.x * 0.9 - d.z * 0.22, y: o.y - 0.22 + d.y * 0.9, z: o.z + d.z * 0.9 + d.x * 0.22 });
+  // Resolve after recoil, body animation and both camera projections have
+  // settled for this frame. Hit tests still use the original aim ray.
+  function drawBursts() {
+    for (const { by, id, F, targets, seen, o } of bursts) {
+      const mz = muzzleOf(by) || o;
+      for (const b of targets) {
+        if (id === 'laser') beam(mz, b);
+        else tracer(mz, b, TRACER[id], F.streak);
+      }
+      if (seen) pop(mz.x, mz.y, mz.z, FLASH[id], 0.16 * F.flash, 0.05);
+    }
+    bursts.length = 0;
+  }
   // somebody else's gun: quieter and duller the farther off it is, and never a whole firing line in one frame
   function heard(id, x, z) {
     const dist = Math.hypot(x - pos.x, z - pos.z), now = performance.now();
@@ -1267,19 +1290,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (F.shake) shake = Math.max(shake, F.shake);
     if (F.eject) { if (F.ejectAt) gf.ejectAt = F.ejectAt; else eject(F.eject); }
     const aim = w.kind === 'pellets' || w.kind === 'rocket' || w.kind === 'needle' ? f.clone() : new THREE.Vector3(f.x + (R() - 0.5) * 2 * spread, f.y + (R() - 0.5) * 2 * spread, f.z + (R() - 0.5) * 2 * spread).normalize();
-    const mz = muzzleWorld();
+    const targets = [];
     if (w.kind === 'pellets') { // the server rolls the real spread; draw our own
       for (let i = 0; i < w.pellets; i++) {
         const d = new THREE.Vector3(f.x + (R() - 0.5) * 2 * w.spread, f.y + (R() - 0.5) * 2 * w.spread, f.z + (R() - 0.5) * 2 * w.spread).normalize();
-        tracer(mz, strike(o, d, aimRay(o, d, w.range * 1.6), id, w.range * 1.6, 1 / 3), undefined, F.streak);
+        targets.push(strike(o, d, aimRay(o, d, w.range * 1.6), id, w.range * 1.6, 1 / 3));
       }
     } else if (!w.kind || w.kind === 'beam') {
       const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
-      if (w.kind === 'beam') beam(mz, { x: o.x + aim.x * 160, y: o.y + aim.y * 160, z: o.z + aim.z * 160 });
-      else tracer(mz, hp, TRACER[id], F.streak);
-    } else if (w.kind === 'needle') {
-      tracer(mz, { x: mz.x + aim.x * 2.6, y: mz.y + aim.y * 2.6, z: mz.z + aim.z * 2.6 }, 0xff5ce0, 1.8);
-    } // rockets and needles are the server's to fly: here they are the kick, muzzle flash, and straight needle gleam
+      targets.push(w.kind === 'beam' ? { x: o.x + aim.x * 160, y: o.y + aim.y * 160, z: o.z + aim.z * 160 } : hp);
+    }
+    if (targets.length) bursts.push({ by: myId, id, F, targets, o });
     pending.push(['s', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +aim.x.toFixed(4), +aim.y.toFixed(4), +aim.z.toFixed(4)]);
   }
   // a streak that flies from the muzzle to where the round landed (gunFx moves it), in 60 to 120 ms whatever the
@@ -1291,12 +1312,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (!streak || len < 1.5) { m.fly = null; m.position.set(a.x + dx / 2, a.y + dy / 2, a.z + dz / 2); m.scale.set(wide, wide, Math.max(0.01, len)); m.lookAt(b.x, b.y, b.z); m.life = wide > 1 ? 0.18 : 0.05; return; }
     const run = Math.min(streak, len * 0.7);
     m.fly = { ax: a.x, ay: a.y, az: a.z, dx: dx / len, dy: dy / len, dz: dz / len, len, streak: run, head: run * 0.5, speed: len / Math.min(0.12, Math.max(0.06, len / 230)) };
-    m.position.set(a.x, a.y, a.z); m.lookAt(b.x, b.y, b.z); m.scale.set(1.4, 1.4, 0.01); m.life = 1;
+    // Show the first stretch touching the barrel even on slow frames.
+    const mid = m.fly.head / (2 * len);
+    m.position.set(a.x + dx * mid, a.y + dy * mid, a.z + dz * mid);
+    m.lookAt(b.x, b.y, b.z); m.scale.set(0.8, 0.8, m.fly.head); m.life = 1;
   }
   function beam(a, b) {
     const m = beams[bmNext]; bmNext = (bmNext + 1) % beams.length;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz);
-    m.position.set(a.x + dx / 2, a.y + dy / 2, a.z + dz / 2); m.scale.set(1, 1, Math.max(0.01, len)); m.lookAt(b.x, b.y, b.z); m.visible = true; m.life = 0.3;
+    m.position.set(a.x + dx / 2, a.y + dy / 2, a.z + dz / 2); m.scale.set(1, 1, Math.max(0.01, len)); m.lookAt(b.x, b.y, b.z); m.material.opacity = 1; m.visible = true; m.life = 0.3;
   }
   function throwNade() {
     const left = (k) => (P.nades[k] || 0) - spent[k];
@@ -2387,19 +2411,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const [id, mal] of worldMazo) if (!ents.pl.has(id) || powerOf(id) !== 'mazo') { scene.remove(mal); disposeTree(mal); worldMazo.delete(id); }
     for (const o of ents.pj.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind === 2) { o.m.rotation.x = 0; o.m.rotation.y += dt * 5; } else { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } }
     for (const o of ents.gr.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind !== 1) { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } else o.m.rotation.y += dt * 3; }
-    for (const o of ents.pr.values()) {
-      const age = Math.max(0, Math.min(0.14, (now - (o.at || now)) / 1000));
-      const px = o.to.x + (o.vx || 0) * age, py = o.to.y + (o.vy || 0) * age, pz = o.to.z + (o.vz || 0) * age;
-      o.m.position.set(px, py, pz);
-      const dx = o.vx || (o.to.x - o.from.x), dy = o.vy || (o.to.y - o.from.y), dz = o.vz || (o.to.z - o.from.z);
-      if (Math.hypot(dx, dy, dz) > 0.01) o.m.lookAt(px - dx, py - dy, pz - dz);
-      if (o.kind === 0) {
-        if (R() < dt * 55) emit(px, py, pz, 1, SMOKE, { speed: 0.45, up: 0.55, life: 0.9, g: -0.6, look: 'puff' });
-        if (!reduceMotion && R() < dt * 45) emit(px, py, pz, 1, [[1, 0.85, 0.35], [1, 0.45, 0.1]], { speed: 1.8, up: 0.3, life: 0.25, g: 4, look: 'spark' });
-      } else if (o.kind === 1 && !reduceMotion && R() < dt * 24) {
-        emit(px, py, pz, 1, PINK, { speed: 0.7, up: 0.2, life: 0.22, g: 0, look: 'spark' });
-      }
-    }
     let i = 0; for (const k of ents.pk.values()) { if (k.flat) { k.m.position.y = k.y + 0.05; continue; } k.m.rotation.y += dt * 1.6; k.m.position.y = k.y + 0.15 + Math.sin(now / 330 + i++) * 0.08; }
     if (caveCamo?.item.visible) {
       caveCamo.item.rotation.y += dt * 1.9;
@@ -2576,6 +2587,34 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     // night falls (or lifts) over a few seconds
     if (Math.abs(nightK - nightTarget) > 0.001) { nightK += Math.sign(nightTarget - nightK) * Math.min(Math.abs(nightTarget - nightK), dt / 3.5); world.night?.set(nightK); }
+  }
+
+  function drawProjectiles(dt, now) {
+    for (const o of ents.pr.values()) {
+      const age = Math.max(0, Math.min(0.14, (now - (o.at || now)) / 1000));
+      const point = o.m.position.set(o.to.x + o.vx * age, o.to.y + o.vy * age, o.to.z + o.vz * age);
+      // Only a live launch event starts at the barrel. A player joining
+      // mid-flight sees the projectile directly on its server trajectory.
+      if (o.launchBy != null) {
+        o.origin = muzzleOf(o.launchBy);
+        o.launchBy = null;
+        o.launched = now;
+      }
+      if (o.origin) {
+        const t = (now - o.launched) / 65;
+        if (t < 1) point.lerp(o.origin, (1 - t) ** 2);
+        else o.origin = null;
+      }
+      const { x: px, y: py, z: pz } = point;
+      const dx = o.vx || (o.to.x - o.from.x), dy = o.vy || (o.to.y - o.from.y), dz = o.vz || (o.to.z - o.from.z);
+      if (Math.hypot(dx, dy, dz) > 0.01) o.m.lookAt(px - dx, py - dy, pz - dz);
+      if (o.kind === 0) {
+        if (R() < dt * 55) emit(px, py, pz, 1, SMOKE, { speed: 0.45, up: 0.55, life: 0.9, g: -0.6, look: 'puff' });
+        if (!reduceMotion && R() < dt * 45) emit(px, py, pz, 1, [[1, 0.85, 0.35], [1, 0.45, 0.1]], { speed: 1.8, up: 0.3, life: 0.25, g: 4, look: 'spark' });
+      } else if (o.kind === 1 && !reduceMotion && R() < dt * 24) {
+        emit(px, py, pz, 1, PINK, { speed: 0.7, up: 0.2, life: 0.22, g: 0, look: 'spark' });
+      }
+    }
   }
 
   function placeCamera(dt) {
@@ -2766,6 +2805,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     effects(dt);
     placeCamera(dt);
     resize();
+    drawBursts();
+    drawProjectiles(dt, now);
     world.lighting.tick(t,nightK,camera.position,dt);
     lens?.start();
     for (const p of ents.pl.values()) if (p.flags & 256) camo.apply(p.m.root, p.flags & 512, t);
