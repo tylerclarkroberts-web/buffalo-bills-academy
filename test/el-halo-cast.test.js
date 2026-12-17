@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { holdLongGun, releaseGrip } from '../client/src/mines/elhalo/grip.js';
 import { animateBody } from '../client/src/mines/elhalo/motion.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MAP, rng } from '../server/elhalo/map.js';
@@ -9,7 +10,7 @@ import { Vector3 } from 'three';
 import { ENEMY_TYPES, LOOK, MATCH } from '../server/elhalo/rules.js';
 import { loadCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import {
-  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, fitSunCrest, makeViewModels, makeEloteCart,
+  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, poseWeapon, fitSunCrest, makeViewModels, makeEloteCart,
 } from '../client/src/mines/elhalo/models.js';
 
 const fixed = () => .35;
@@ -277,4 +278,71 @@ test('the tunnel stonework leaves the central road clear in either direction', (
       g.dispose();
     }, 0, 0, 0, yaw, 2.2, 4.6, 9);
   }
+});
+
+test('player armour shares a skin, shoulders lift independently and the gun follows aim', async () => {
+  const cast = await library();
+  try {
+    const a = makePlayerModel(0,null,undefined,cast,true);
+    const b = makePlayerModel(1,null,[5,1,2,1,1,1,1],cast,false);
+    assert.equal(a.mesh.geometry,cast.player.near);
+    assert.equal(b.mesh.geometry,cast.player.far);
+    assert.ok(cast.player.far.drawRange.count < cast.player.near.index.count);
+    assert.ok(cast.player.near.index.count < 18000);
+    const cloth = a.body.children.find(o=>o.morphTargetInfluences);
+    const offsets = cloth.geometry.morphAttributes.position;
+    assert.equal(offsets.length,2);
+    for (const [i,side] of offsets.entries()) {
+      assert.equal(side.count,cloth.geometry.attributes.position.count);
+      assert.ok(side.array.every(Number.isFinite));
+      assert.ok(side.array.some(n=>n>.1));
+      for(let j=0;j<side.count;j++) if(side.getY(j)) {
+        assert.equal(cloth.geometry.attributes.position.getX(j)>0,i===1);
+      }
+    }
+    a.arms[1].rotation.x=-1.5;
+    a.elbows[1].rotation.x=-.25;
+    cloth.onBeforeRender();
+    assert.deepEqual(cloth.morphTargetInfluences,[0,1]);
+    for(const pitch of [-.55,0,.38]) {
+      poseWeapon(a,pitch);
+      a.root.updateMatrixWorld(true);
+      const forward=new Vector3(0,0,-1).transformDirection(a.gunMount.matrixWorld);
+      assert.ok(forward.distanceTo(new Vector3(0,Math.sin(pitch),-Math.cos(pitch)))<1e-5);
+    }
+  } finally { disposeCast(cast); }
+});
+
+test('both gauntlets follow the rifle through recoil and let go for a throw', async () => {
+  const cast = await library();
+  try {
+    const hero = makePlayerModel(0,null,undefined,cast);
+    const rest = hero.arms.map(arm=>arm.position.clone());
+    const palm = new Vector3(0,-.302,.137);
+    const sockets = [new Vector3(-.041,-.073,-.316),new Vector3(0,-.085,-.055)];
+    for (const pitch of [-1.35,-.27,0,.34,1.35]) for(const aim of [0,.6,1]) {
+      assert.ok(holdLongGun(hero,'rifle',pitch,aim,.73));
+      hero.root.updateMatrixWorld(true);
+      for(const [i,elbow] of hero.elbows.entries()) {
+        const hand = elbow.localToWorld(palm.clone());
+        const grip = hero.gunMount.localToWorld(sockets[i].clone());
+        assert.ok(hand.distanceTo(grip)<1e-5);
+      }
+      if (aim===1) {
+        const forward = new Vector3(0,0,-1).transformDirection(hero.gunMount.matrixWorld);
+        assert.ok(forward.distanceTo(new Vector3(0,Math.sin(pitch),-Math.cos(pitch)))<1e-5);
+      }
+    }
+    for (const id of ['rafaga','cohetes','laser','escopeta','francotirador']) {
+      assert.ok(holdLongGun(hero,id,.12));
+      hero.root.updateMatrixWorld(true);
+      assert.ok(hero.gunMount.matrixWorld.elements.every(Number.isFinite));
+    }
+    releaseGrip(hero);
+    assert.equal(holdLongGun(hero,'pistol',0),false);
+    for(const [i,arm] of hero.arms.entries()) {
+      assert.deepEqual(arm.position,rest[i]);
+      assert.equal(arm.userData.lift,undefined);
+    }
+  } finally { disposeCast(cast); }
 });

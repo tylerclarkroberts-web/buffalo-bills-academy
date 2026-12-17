@@ -32,7 +32,17 @@ export function buildAbuela(paint, mat, nameplate) {
   const base = .19-MINIGUN.pivot;
   const column = (lo,hi,r0,r1,c) => paint(
     new T.CylinderGeometry(r1,r0,hi-lo,16).translate(0,(lo+hi)/2,0),c);
+  const legs = [];
+  for (let i=0;i<3;i++) {
+    const yaw = i*Math.PI*2/3;
+    legs.push(paint(new T.BoxGeometry(.17,.08,.32).translate(0,base-.15,.61).rotateY(yaw),iron));
+    for(const [h,z,w,c] of [[.87,.39,.083,steel],[.34,.51,.124,enamel]]) {
+      legs.push(paint(new T.BoxGeometry(w,h,w).rotateX(-.51)
+        .translate(0,base-.11+(.61-z)*1.79,z).rotateY(yaw),c));
+    }
+  }
   abuela.add(new T.Mesh(mergeGeometries([
+    ...legs,
     column(base,-.46,.29,.155,enamel), column(-.49,-.29,.21,.21,iron),
     column(-.41,-.37,.22,.22,brass), column(-.3,-.23,.27,.265,steel),
   ]),mat));
@@ -46,6 +56,10 @@ export function buildAbuela(paint, mat, nameplate) {
   parts.push(paint(tube(.18,.15,18).translate(0,0,-.397),iron),
     paint(tube(.187,.035,18).translate(0,0,-.443),brass));
   for (const s of [-1,1]) {
+    box(.282,.56,.051,s*.33,.03,-.324,enamel);
+    box(.267,.043,.06,s*.33,.296,-.324,steel);
+    for(const y of [-.196,.238]) parts.push(paint(tube(.021,.067,8).translate(s*.415,y,-.324),brass));
+    for(let i=0;i<3;i++) box(.124,.018,.062,s*.333,-.124+i*.044,-.324,iron);
     // Trunnions, slotted cooling jacket and wooden spade grips.
     parts.push(paint(tube(.109,.095).rotateY(Math.PI/2).translate(s*.231,0,0),steel),
       paint(tube(.065,.1,8).rotateY(Math.PI/2).translate(s*.243,0,0),brass));

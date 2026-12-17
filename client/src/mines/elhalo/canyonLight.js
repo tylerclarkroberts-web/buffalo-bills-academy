@@ -231,7 +231,7 @@ export function optics(renderer,live) {
   const camera = new T.OrthographicCamera(-1,1,1,-1,0,1), screen = new T.Scene();
   const uniforms = {
     image:{value:full.texture}, light:{value:bright.texture}, px:{value:new T.Vector2()},
-    ev:{value:1},
+    ev:{value:1}, immersed:{value:-1},
   };
   const pass = fragmentShader => new T.ShaderMaterial({
     depthTest:false,depthWrite:false,uniforms,
@@ -240,7 +240,7 @@ export function optics(renderer,live) {
       varying vec2 st;
       uniform sampler2D image, light;
       uniform vec2 px;
-      uniform float ev;
+      uniform float ev, immersed;
     `+fragmentShader,
   });
   const extract=pass(`
@@ -256,13 +256,18 @@ export function optics(renderer,live) {
   `);
   const grade=pass(`
     void main(){
-      vec3 rgb=texture2D(image,st).rgb;
-      vec3 bloom=vec3(0.);
-      for(int i=0;i<12;i++){
-        float a=float(i)*2.4;
-        bloom+=texture2D(light,st+px*vec2(cos(a),sin(a))*(3.+float(i)*1.64)).rgb;
+      vec2 uv = st;
+      if (immersed >= 0.) {
+        uv += .0026*sin(st.yx*vec2(37.,28.)+immersed*vec2(2.,-1.7));
       }
-      rgb=(rgb+.022*bloom)*ev;
+      vec3 rgb=texture2D(image,uv).rgb;
+      if (immersed >= 0.) rgb *= vec3(.59,.92,1.08);
+      vec3 bloom=vec3(0.);
+      for(int i=0;i<8;i++){
+        float a=float(i)*2.4;
+        bloom+=texture2D(light,st+px*vec2(cos(a),sin(a))*(3.+float(i)*2.55)).rgb;
+      }
+      rgb=(rgb+.033*bloom)*ev;
       // Soft shoulder retains colour in the sky and painted shop fronts.
       rgb*=.94+.06*smoothstep(.01,.11,max(rgb.r,max(rgb.g,rgb.b)));
       vec3 peak=max(rgb-.56,0.);
@@ -286,9 +291,10 @@ export function optics(renderer,live) {
       uniforms.px.value.set(1/w,1/h);
       renderer.setRenderTarget(full);
     },
-    finish(lighting){
+    finish(lighting, timeUnderwater = -1){
       if (!active) return;
       uniforms.ev.value=lighting.exposure;
+      uniforms.immersed.value=timeUnderwater;
       quad.material=extract;
       renderer.setRenderTarget(bright);
       renderer.render(screen,camera);
