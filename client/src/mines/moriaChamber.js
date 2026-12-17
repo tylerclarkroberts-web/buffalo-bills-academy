@@ -3,7 +3,9 @@
 // falling through a window high in the west wall onto Balin's tomb. Knock the skeleton into the well and the
 // ambush in moria.js runs; this file only draws it and moves you about. No mine API, no money, no shift.
 import * as THREE from 'three';
-import { CHAMBER, RADIUS, chamberBlocked, chamberExit, skeletonInReach, skeletonAimed, createAmbush, knockSkeleton, stepAmbush, swingAtGoblins } from './moria.js';
+import { CHAMBER, RADIUS, chamberBlocked, chamberExit, skeletonInReach, skeletonAimed, createAmbush, knockSkeleton, stepAmbush, swingAtGoblins, goblinLift } from './moria.js';
+import { BY_ID } from '../../../server/engine/creatures.js';
+import { bugTexture } from '../barn/sprite.js';
 import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands } from './hands.js';
 import { bufferSize, watchViewport } from './viewport.js';
 import { WALK_SPEED, RUN_SPEED } from './controls.js';
@@ -139,7 +141,7 @@ function buildGoblin(skin, stab, eyeMat) {
 }
 
 export class ChamberScene {
-  constructor(canvas, { reduceMotion = false, lowFlash = false, onEvent, seed = Date.now() } = {}) {
+  constructor(canvas, { reduceMotion = false, lowFlash = false, onEvent, seed = Date.now(), bug = null } = {}) {
     this.reduce = reduceMotion; this.lowFlash = lowFlash; this.onEvent = onEvent;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(1);
@@ -154,11 +156,13 @@ export class ChamberScene {
     const moon = new THREE.DirectionalLight('#a9d2ff', 0.9); moon.position.set(-6.6, 6.3, -4.2); moon.target.position.set(0, 0, 0); scene.add(moon); scene.add(moon.target); // the window's light, catching every edge
     this.pos = new THREE.Vector2(C.spawn.x, C.spawn.z); this.yaw = C.spawn.yaw; this.pitch = 0.04; this.bob = 0;
     this.input = { f: 0, s: 0, t: 0, run: false };
-    this.ambush = createAmbush(seed >>> 0);
+    this.bugLook = bug;
+    this.ambush = createAmbush(seed >>> 0, { bug: bug ? { name: bug.name || null } : null });
     this.goblins = new Map(); this.shake = 0; this.aimed = false; this.doorShut = 0; this.raycaster = new THREE.Raycaster();
     this.eyeMat = new THREE.MeshBasicMaterial({ color: '#ffd23a', fog: false });
     this.build(seeded(seed >>> 0 || 5));
     this.hands = buildMineHands();
+    if (this.ambush.bug) this.buildBug();
     this.last = performance.now();
     this.loop = this.loop.bind(this);
     this.resize();
@@ -337,7 +341,8 @@ export class ChamberScene {
     whackMineHands(this.hands);
     const a = this.ambush;
     if (a.phase === 'calm' && skeletonInReach(this.pos.x, this.pos.y, this.yaw)) { this.knock(); return 'skeleton'; }
-    if (swingAtGoblins(a, this.pos.x, this.pos.y, this.yaw)) { if (!this.reduce) this.shake = Math.max(this.shake, 0.4); return 'goblin'; }
+    const n = swingAtGoblins(a, this.pos.x, this.pos.y, this.yaw);
+    if (n) { if (!this.reduce) { this.shake = Math.max(this.shake, 0.9); this.hitStop = 0.07; } this.flashHit = performance.now(); return 'goblin'; }
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     return chamberBlocked(this.pos.x + fx * 1.2, this.pos.y + fz * 1.2, { r: 0.05 }) ? 'stone' : 'air';
   }
@@ -385,15 +390,50 @@ export class ChamberScene {
     if (k > 4) this.tumble.done = true;
   }
 
+  /** Your bug, the same floating pixel sprite that follows you through the tunnels. */
+  buildBug() {
+    const look = this.bugLook || {};
+    const g = new THREE.Group();
+    let m;
+    const species = BY_ID[look.species];
+    if (species) {
+      const tex = bugTexture(THREE, species, look.style || null);
+      m = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    } else {
+      m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: '#c8e06a' })); m.scale.set(1.4, 0.7, 1);
+    }
+    m.position.y = 0.55; g.add(m);
+    const glow = new THREE.PointLight('#b6ff7a', 4.2, 3.2); glow.position.set(0, 0.7, 0); g.add(glow);
+    this.scene.add(g);
+    this.bugMesh = { group: g, mesh: m, glow };
+  }
+  syncBug(now) {
+    const b = this.ambush.bug, bm = this.bugMesh; if (!b || !bm) return;
+    if (b.state === 'gone' || b.y < -5) { bm.group.visible = false; return; }
+    const t = now / 1000;
+    bm.group.position.set(b.x, b.y + (this.reduce ? 0 : Math.abs(Math.sin(t * (b.state === 'fight' ? 12 : 6))) * 0.08), b.z);
+    // the sprite turns to face the camera, like in the tunnels; it shakes when the pack has it
+    bm.mesh.rotation.z = (b.state === 'overpowered' || b.state === 'drag' || b.state === 'down') && !this.reduce ? Math.sin(t * 30) * 0.45 : (b.lunge > 0 ? -0.3 : 0);
+    bm.mesh.rotation.y = 0;
+    if (b.lunge > 0.2) bm.group.position.y += 0.25;
+  }
+
   syncGoblins(now, dt) {
     for (const g of this.ambush.goblins) {
       let m = this.goblins.get(g.id);
       if (!m) { m = buildGoblin(g.skin, g.stab, this.eyeMat); this.goblins.set(g.id, m); this.scene.add(m.group); m.seen = 0; }
       m.seen += dt;
       const t = now / 1000 + g.id, run = g.knocked > 0 ? 0 : 1, gr = m.group;
-      gr.position.set(g.x, (this.reduce ? 0 : Math.abs(Math.sin(t * 11)) * 0.06 * run), g.z);
-      gr.rotation.y = Math.atan2(this.pos.x - g.x, this.pos.y - g.z);
-      m.body.rotation.x = g.knocked > 0 ? -0.6 : 0.15 + g.lunge * 1.6;
+      const lift = this.reduce ? goblinLift(g) * 0.4 : goblinLift(g);
+      gr.position.set(g.x, lift + (this.reduce ? 0 : Math.abs(Math.sin(t * 11)) * 0.06 * run), g.z);
+      if (g.busy) gr.rotation.y = Math.atan2(this.ambush.bug.x - g.x, this.ambush.bug.z - g.z);
+      else gr.rotation.y = Math.atan2(this.pos.x - g.x, this.pos.y - g.z);
+      if (g.knocked > 0 && g.flung && !this.reduce) { // tumbling head over heels as it flies back
+        const u = 1 - g.knocked / (g.knockMax || 1);
+        m.body.rotation.x = -u * Math.PI * 2 * (u < 0.8 ? 1 : 1) ;
+        if (u > 0.8) m.body.rotation.x = -Math.PI * 1.6 * (1 - u) / 0.2 - 0.0;
+        m.body.rotation.z = (g.spin || 0) * u;
+      } else { m.body.rotation.x = g.knocked > 0 ? -0.6 : 0.15 + g.lunge * 1.6; m.body.rotation.z = 0; }
       for (const [i, l] of m.legs.entries()) l.rotation.x = this.reduce ? 0 : Math.sin(t * 14 + i * Math.PI) * 0.8 * run;
       m.arms[0].rotation.x = -0.4 + Math.sin(t * 9) * 0.4;
       m.arms[1].rotation.x = g.lunge > 0 ? -2.4 + (0.28 - g.lunge) * 9 : -1.2 + Math.sin(t * 7) * 0.3;
@@ -421,7 +461,8 @@ export class ChamberScene {
     if (this.dying == null) this.yaw -= this.input.t * TURN * dt;
     const moved = this.walk(dt);
     const a = this.ambush, phase0 = a.phase;
-    stepAmbush(a, dt, this.pos.x, this.pos.y);
+    let adt = dt; if (this.hitStop > 0) { this.hitStop -= dt; adt = dt * 0.08; }
+    stepAmbush(a, adt, this.pos.x, this.pos.y);
     while (a.events.length) {
       const e = a.events.shift();
       if (e === 'doors-slam') { this.doorShut = now; if (!this.reduce) this.shake = Math.max(this.shake, 1.2); }
@@ -434,6 +475,7 @@ export class ChamberScene {
     if (phase0 !== a.phase) this.onEvent?.('phase', a);
     this.stepTumble(dt);
     this.syncGoblins(now, dt);
+    this.syncBug(now);
     const aim = a.phase === 'calm' && skeletonAimed(this.pos.x, this.pos.y, this.yaw);
     if (aim !== this.aimed) { this.aimed = aim; this.onEvent?.('aim', aim); }
     // the Doors slam shut behind you when the drums start

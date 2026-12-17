@@ -60,18 +60,40 @@ export function isMellon(text) {
 }
 
 export const MORIA_INSCRIPTION = 'ENNYN DURIN ARAN MORIA. PEDO MELLON A MINNO.';
-export const MORIA_TRANSLATION = 'THE DOORS OF DURIN, LORD OF SHAFT 7. SPEAK, FRIEND, AND ENTER.';
-export const MORIA_SMALL_PRINT = 'I, NARVI, MADE THEM. THE FOREMAN DID NOT APPROVE THE OVERTIME.';
-export const MORIA_WRONG = [
-  'NOTHING. THE DOOR HAS HEARD WORSE.',
-  'THE RUNES DON’T EVEN FLICKER.',
-  '“OPEN SESAME” IS A DIFFERENT FRANCHISE.',
-  'YOU SAY IT LOUDER. THE ROCK IS UNIMPRESSED.',
-  'SOMETHING IN THE ACID BEHIND YOU STIRS. GUESS QUIETER.',
-  'IT’S A RIDDLE, NOT A PASSWORD RESET.',
-];
-export const MORIA_HINT = 'WHAT’S THE ELVISH WORD FOR FRIEND?';
-export const wrongLine = (tries) => MORIA_WRONG[Math.max(0, tries - 1) % MORIA_WRONG.length];
+
+/*
+ * The closed Doors hide in the rock: from a few paces off the wall is plain rock, and the carving and its blue glow
+ * come up as you walk close, then sink back into the rock as you walk away. Metres from the Doors' face.
+ */
+export const MORIA_FADE = { full: 2.3, gone: 5.2 };
+/** How much of the Doors shows at this distance: 0 (plain rock) from MORIA_FADE.gone, 1 within MORIA_FADE.full. */
+export function doorReveal(dist, { full = MORIA_FADE.full, gone = MORIA_FADE.gone } = {}) {
+  if (!Number.isFinite(dist) || dist >= gone) return 0;
+  if (dist <= full) return 1;
+  const t = (gone - dist) / (gone - full);
+  return t * t * (3 - 2 * t);
+}
+/** Close enough to the closed Doors that they are well out of the rock and will hear you type. */
+export const MORIA_HEAR = 3.2;
+export const hearsWord = (dist) => Number.isFinite(dist) && dist <= MORIA_HEAR;
+
+/*
+ * Typing the word straight on the keyboard while you stand at the closed Doors. No box, no prompt: the letters you
+ * press go into a rolling buffer, and when it ends in "mellon" the Doors open. A pause, or walking away, forgets it.
+ */
+export const MELLON_IDLE_MS = 2500;
+export function createMellonListener() { return { buf: '', at: -Infinity }; }
+export function resetMellon(listener) { listener.buf = ''; listener.at = -Infinity; return listener; }
+/** Feed one key (a KeyboardEvent.key). Returns true when the letters so far end in mellon. */
+export function hearLetter(listener, key, now, { idle = MELLON_IDLE_MS } = {}) {
+  if (typeof key !== 'string') return false;
+  const k = key.normalize('NFKC').toLowerCase();
+  if (k.length !== 1 || k < 'a' || k > 'z') return false;
+  if (now - listener.at > idle) listener.buf = '';
+  listener.at = now;
+  listener.buf = (listener.buf + k).slice(-12);
+  return listener.buf.endsWith('mellon');
+}
 
 /*
  * The Chamber of Mazarbul, in metres. x runs left to right as you come in, z runs toward you: you enter through the
@@ -141,8 +163,82 @@ export const ATTACK_RANGE = 1.05;
 export const OVERWHELM_S = 11; // nobody outlasts the swarm: this long after it starts, it's over regardless
 
 /** A fresh, calm chamber. The seed only varies goblin speeds, timings and doorways. */
-export function createAmbush(seed = 1) {
-  return { phase: 'calm', t: 0, hp: PLAYER_HP, goblins: [], spawned: 0, drumsPlayed: 0, nextDrum: 0, nextShriek: 0, events: [], r: rng(seed), seed, deadAt: null };
+export function createAmbush(seed = 1, { bug = null } = {}) {
+  const a = { phase: 'calm', t: 0, hp: PLAYER_HP, goblins: [], spawned: 0, drumsPlayed: 0, nextDrum: 0, nextShriek: 0, events: [], r: rng(seed), seed, deadAt: null, hits: 0, bug: null, px: CHAMBER.spawn.x, pz: CHAMBER.spawn.z };
+  if (bug) a.bug = { ...bug, state: 'with-you', x: CHAMBER.spawn.x + 0.9, z: CHAMBER.spawn.z - 0.4, y: 0, face: 0, lunge: 0, t: 0, target: null, scrapped: 0 };
+  return a;
+}
+
+/*
+ * Your bug, if you brought one into the chamber. It stays by your side until the goblins pour in, then rushes them
+ * and scraps with a few. A few seconds later a pack overpowers it, swarms it, and drags it to the well and down.
+ * Times in seconds from the swarm. It never comes back up (not in this build, anyway).
+ */
+export const BUG_AT = { overpower: 2.2, drag: 2.8, well: 4.1, down: 4.8 };
+function stepBug(a, dt, px, pz) {
+  const b = a.bug; if (!b || b.state === 'gone') return;
+  const since = a.t - AMBUSH_AT.swarm;
+  b.lunge = Math.max(0, b.lunge - dt);
+  if (b.state === 'with-you') {
+    // trots along at your side
+    const tx = px + 0.9, tz = pz - 0.3, dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz);
+    if (d > 0.15) { const k = Math.min(d, 3.2 * dt); b.x += dx / d * k; b.z += dz / d * k; b.face = Math.atan2(dx, dz); }
+    if (a.phase === 'swarm') { b.state = 'fight'; b.t = 0; say(a, 'bug-fight'); }
+    return;
+  }
+  b.t += dt;
+  const live = a.goblins.filter((g) => g.knocked <= 0 && !g.busy);
+  if (b.state === 'fight') {
+    let tgt = a.goblins.find((g) => g.id === b.target && g.knocked <= 0) || null;
+    if (!tgt && live.length) { tgt = live.reduce((m, g) => Math.hypot(g.x - b.x, g.z - b.z) < Math.hypot(m.x - b.x, m.z - b.z) ? g : m); b.target = tgt.id; }
+    if (tgt) {
+      const dx = tgt.x - b.x, dz = tgt.z - b.z, d = Math.hypot(dx, dz) || 1e-6;
+      b.face = Math.atan2(dx, dz);
+      if (d > 0.7) { const k = Math.min(d - 0.65, 4.2 * dt); b.x += dx / d * k; b.z += dz / d * k; }
+      else if (b.lunge <= 0) { // it scraps: the goblin goes flying, and gets right back up
+        b.lunge = 0.45; tgt.knocked = tgt.knockMax = 0.9; tgt.kx = dx / d * 6; tgt.kz = dz / d * 6; tgt.flung = true; b.scrapped++; say(a, 'bug-hit');
+        b.target = null;
+      }
+    }
+    if (since >= BUG_AT.overpower) {
+      b.state = 'overpowered'; b.t = 0; say(a, 'bug-overpowered');
+      // a pack piles onto it
+      const pack = a.goblins.filter((g) => !g.busy).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z)).slice(0, 4);
+      for (const g of pack) { g.busy = 'pile'; g.knocked = 0; }
+      b.pack = pack.map((g) => g.id);
+    }
+    return;
+  }
+  const pack = a.goblins.filter((g) => (b.pack || []).includes(g.id));
+  const ring = (cx, cz, spread) => pack.forEach((g, i) => { const ang = i / Math.max(1, pack.length) * Math.PI * 2 + b.t * 2; const tx = cx + Math.cos(ang) * spread, tz = cz + Math.sin(ang) * spread; g.x += (tx - g.x) * Math.min(1, dt * 6); g.z += (tz - g.z) * Math.min(1, dt * 6); });
+  if (b.state === 'overpowered') {
+    ring(b.x, b.z, 0.55);
+    b.y = Math.abs(Math.sin(b.t * 18)) * 0.08; // struggling
+    if (since >= BUG_AT.drag) { b.state = 'drag'; b.t = 0; for (const g of pack) g.busy = 'drag'; say(a, 'bug-drag'); }
+    return;
+  }
+  const w = CHAMBER.well;
+  if (b.state === 'drag') {
+    const dx = w.x - b.x, dz = (w.z + w.plinth + 0.3) - b.z, d = Math.hypot(dx, dz);
+    const k = Math.min(1, b.t / (BUG_AT.well - BUG_AT.drag));
+    if (d > 0.05) { const step = Math.min(d, 2.2 * dt); b.x += dx / d * step; b.z += dz / d * step; }
+    b.face = Math.atan2(dx, dz);
+    b.y = Math.abs(Math.sin(b.t * 16)) * 0.1;
+    ring(b.x, b.z, 0.5);
+    if (since >= BUG_AT.well || d < 0.08) { b.state = 'down'; b.t = 0; say(a, 'bug-well'); }
+    return;
+  }
+  if (b.state === 'down') {
+    // over the rim and down the shaft, squeaking
+    const k = Math.min(1, b.t / 0.75);
+    b.x += (w.x - b.x) * Math.min(1, dt * 5); b.z += (w.z - b.z) * Math.min(1, dt * 5);
+    b.y = 0.9 * Math.sin(k * Math.PI * 0.5) * (k < 0.35 ? 1 : 1) - Math.max(0, k - 0.3) * 9;
+    ring(w.x, w.z + w.plinth * 0.6, 0.9);
+    if (b.t >= 0.8) {
+      b.state = 'gone'; b.taken = true; say(a, 'bug-taken');
+      for (const g of pack) g.busy = null; // back to you
+    }
+  }
 }
 /** The pick connects with the skeleton. Only once: after that the chamber has other plans. */
 export function knockSkeleton(a) {
@@ -178,7 +274,8 @@ function pushOut(g) {
 
 /** Advance the ambush by dt seconds with the player at (px, pz). Events pile up in a.events for the page to play. */
 export function stepAmbush(a, dt, px, pz) {
-  if (a.phase === 'calm' || a.phase === 'dead') return a;
+  if (a.phase === 'calm') { if (a.bug) stepBug(a, dt, px, pz); return a; }
+  if (a.phase === 'dead') return a;
   const before = a.t; a.t += dt;
   const crossed = (at) => before < at && a.t >= at;
   if (crossed(AMBUSH_AT.bucket)) say(a, 'bucket');
@@ -194,17 +291,26 @@ export function stepAmbush(a, dt, px, pz) {
     }
   }
   if (a.t >= AMBUSH_AT.drums + 3.1 && a.t >= a.nextShriek) { say(a, 'shriek'); a.nextShriek = a.t + 0.35 + a.r() * (a.phase === 'swarm' ? 0.5 : 1.1); }
+  if (a.phase !== 'swarm') { if (a.bug) stepBug(a, dt, px, pz); }
   if (a.t >= AMBUSH_AT.swarm && a.phase !== 'swarm') { a.phase = 'swarm'; say(a, 'swarm'); }
+  a.px = px; a.pz = pz;
   if (a.phase === 'swarm') {
     const since = a.t - AMBUSH_AT.swarm;
     while (a.spawned < GOBLINS && since >= a.spawned * 0.16) { a.goblins.push(spawnGoblin(a, a.spawned)); a.spawned++; say(a, 'spawn'); }
     for (const g of a.goblins) {
       g.lunge = Math.max(0, g.lunge - dt); g.cool -= dt;
-      if (g.knocked > 0) { g.knocked -= dt; g.x += g.kx * dt; g.z += g.kz * dt; pushOut(g); continue; }
+      if (g.knocked > 0) {
+        g.knocked -= dt;
+        const k = g.knockMax ? Math.max(0, g.knocked / g.knockMax) : 0; // slows as it skids
+        g.x += g.kx * dt * (0.35 + 0.65 * k); g.z += g.kz * dt * (0.35 + 0.65 * k); pushOut(g);
+        if (g.knocked <= 0) { g.flung = false; g.knockMax = 0; }
+        continue;
+      }
+      if (g.busy) continue; // busy with your bug
       const dx = px - g.x, dz = pz - g.z, d = Math.hypot(dx, dz) || 1e-6;
       if (d > ATTACK_RANGE * 0.8) { const step = Math.min(d - ATTACK_RANGE * 0.75, g.speed * dt); g.x += dx / d * step; g.z += dz / d * step; }
       if (d <= ATTACK_RANGE && g.cool <= 0) {
-        const dmg = 8 + Math.floor(a.r() * 6);
+        const dmg = 2 + Math.floor(a.r() * 2); // a big battle, but you still go down quickly
         a.hp = Math.max(0, a.hp - dmg); g.cool = 0.75 + a.r() * 0.55; g.lunge = 0.28; say(a, 'hit');
       }
     }
@@ -214,24 +320,38 @@ export function stepAmbush(a, dt, px, pz) {
       if (d > 0 && d < 0.62) { const k = (0.62 - d) / 2 / d; p.x -= dx * k; p.z -= dz * k; q.x += dx * k; q.z += dz * k; }
     }
     for (const g of a.goblins) if (g.knocked <= 0) pushOut(g);
+    stepBug(a, dt, px, pz);
     if (since >= OVERWHELM_S) a.hp = 0;
     if (a.hp <= 0) { a.phase = 'dead'; a.deadAt = a.t; say(a, 'dead'); }
   }
   return a;
 }
 
-/** A pick swing during the swarm: every goblin in front of you and in reach is knocked back. Returns how many. */
+/**
+ * A pick swing during the swarm: every goblin in front of you and in reach (generous) is sent flying back across the
+ * room. They tumble, skid, get right back up and charge again. None of them ever dies. Returns how many were hit.
+ */
 export function swingAtGoblins(a, px, pz, yaw) {
   if (a.phase !== 'swarm') return 0;
   let n = 0;
   for (const g of a.goblins) {
     const { dist, facing } = facingTo(px, pz, yaw, g.x, g.z);
-    if (dist <= 1.9 && facing >= 0.45 && g.knocked <= 0) {
-      const d = dist || 1; g.knocked = 0.55; g.kx = (g.x - px) / d * 5.5; g.kz = (g.z - pz) / d * 5.5; g.cool = Math.max(g.cool, 0.7); n++;
+    if (dist <= 2.7 && (facing >= 0.3 || dist <= 1.0) && g.knocked <= 0) {
+      const d = dist || 1;
+      g.knocked = g.knockMax = 1.25; g.kx = (g.x - px) / d * 8.5; g.kz = (g.z - pz) / d * 8.5; g.cool = Math.max(g.cool, 1.4);
+      g.flung = true; g.spin = (a.r() - 0.5) * 2; g.busy = null;
+      if (a.bug?.pack?.includes(g.id) && a.bug.state !== 'gone') a.bug.pack = a.bug.pack.filter((id) => id !== g.id);
+      n++;
     }
   }
-  if (n) say(a, 'bonk');
+  if (n) { a.hits += n; say(a, 'bonk'); }
   return n;
+}
+/** How high a flung goblin is off the floor, for the tumble arc. */
+export function goblinLift(g) {
+  if (!(g.knocked > 0) || !g.knockMax || !g.flung) return 0;
+  const u = 1 - g.knocked / g.knockMax;
+  return Math.sin(Math.min(1, u / 0.75) * Math.PI) * 1.1 * (u < 0.75 ? 1 : 0) + (u >= 0.75 ? 0 : 0);
 }
 /** What the chamber says at the bottom of the screen right now. */
 export function ambushLine(a) {
@@ -243,7 +363,8 @@ export function ambushLine(a) {
 export const DEATH = {
   title: 'FOOL OF A TOOK!',
   line: 'THROW YOURSELF IN NEXT TIME AND RID US OF YOUR STUPIDITY.',
-  small: 'The goblins took nothing. Your bucket, your shift and your money are exactly where you left them.',
+  small: 'Your bucket, your shift and your money are exactly where you left them.',
+  smallBug: (name) => 'The goblins dragged ' + (name ? String(name) : 'your bug') + ' down the well, and it is not coming back up. Your bucket, your shift and your money are exactly where you left them.',
   wake: '[ WAKE UP IN THE TUNNEL ]',
   back: 'YOU WAKE UP OUTSIDE THE DOOR. YOUR HEAD HURTS. THE DOOR IS SHUT AGAIN.',
 };

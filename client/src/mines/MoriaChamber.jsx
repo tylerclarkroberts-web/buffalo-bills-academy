@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChamberScene } from './moriaChamber.js';
-import { DEATH, ambushLine, PLAYER_HP, MORIA_INSCRIPTION, MORIA_SMALL_PRINT, MORIA_HINT } from './moria.js';
+import { DEATH, ambushLine, PLAYER_HP } from './moria.js';
 import './moria.css';
 
 // Behind the Doors of Durin (moria.js): the Chamber of Mazarbul. Walk about, admire the tomb, leave the way you came
 // in. Or knock the skeleton into the well. The shift keeps running on the server the whole time and nothing in
 // here calls the mine API: the goblins kill you as a cutscene and you wake up outside the door.
-export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad }) {
+export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad, bug = null, onBugTaken }) {
   const canvas = useRef(null), sceneRef = useRef(null), wakeRef = useRef(null);
   const [aim, setAim] = useState(false);
   const [line, setLine] = useState('');
@@ -18,12 +18,14 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
   const [card, setCard] = useState(true);
   const [muted, setMuted] = useState(() => { try { return localStorage.getItem('bba.moria.muted') === '1'; } catch { return false; } });
   const exitRef = useRef(onExit); exitRef.current = onExit;
+  const bugTakenRef = useRef(onBugTaken); bugTakenRef.current = onBugTaken;
+  const [bugLost, setBugLost] = useState(false);
   useEffect(() => { audio?.setMuted(muted); try { localStorage.setItem('bba.moria.muted', muted ? '1' : '0'); } catch { /* private mode */ } }, [muted]);
   useEffect(() => {
     let drums = 0, left = false;
     const leave = (how) => { if (left) return; left = true; exitRef.current?.(how); };
     const scene = new ChamberScene(canvas.current, {
-      reduceMotion, lowFlash, seed: (Date.now() & 0xffff) + 1,
+      reduceMotion, lowFlash, seed: (Date.now() & 0xffff) + 1, bug,
       onEvent: (e, a) => {
         if (e === 'aim') setAim(!!a);
         else if (e === 'clatter') { audio?.fall(); setAim(false); setCard(false); }
@@ -33,6 +35,11 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         else if (e === 'hit') { audio?.hit(); setFlash((f) => f + 1); setHurt(1 - a.hp / PLAYER_HP); }
         else if (e === 'dead') { audio?.dead(); setHurt(1); setTimeout(() => setDead(true), reduceMotion ? 200 : 1400); }
         else if (e === 'exit') leave({ dead: false });
+        else if (e === 'bug-hit') audio?.bugHit();
+        else if (e === 'bug-overpowered') { audio?.bugStruggle(); setLine('YOUR BUG IS BEING OVERPOWERED.'); }
+        else if (e === 'bug-drag') setLine('THEY ARE DRAGGING YOUR BUG TO THE WELL.');
+        else if (e === 'bug-well') audio?.bugWell();
+        else if (e === 'bug-taken') { setBugLost(true); bugTakenRef.current?.(a?.bug?.name || bug?.name || null); }
         if (a && typeof a === 'object' && a.phase) setPhase(a.phase);
       },
     });
@@ -103,40 +110,13 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
           <div className="m-moria-dead" data-test="moria-dead">
             <h1 className="m-moria-dead-title">{DEATH.title}</h1>
             <p className="m-moria-dead-line">{DEATH.line}</p>
-            <p className="m-dim m-moria-dead-small">{DEATH.small}</p>
+            <p className="m-dim m-moria-dead-small" data-test="moria-dead-small">{bugLost ? DEATH.smallBug(bug?.name) : DEATH.small}</p>
             <button ref={wakeRef} className="m-btn" onClick={() => exitRef.current?.({ dead: true })} data-test="moria-wake">{DEATH.wake}</button>
           </div>
         )}
       </div>
     </div>,
     host,
-  );
-}
-
-/** The riddle at the Doors, out in the tunnel. Typing goes to the box, not your feet; Escape walks away. */
-export function MoriaAsk({ ask, onSpeak, onClose }) {
-  const [word, setWord] = useState('');
-  const [shake, setShake] = useState(false);
-  const input = useRef(null);
-  useEffect(() => { input.current?.focus(); }, []);
-  useEffect(() => { if (!ask.tries) return undefined; setShake(true); const t = setTimeout(() => setShake(false), 320); return () => clearTimeout(t); }, [ask.tries]);
-  const submit = (e) => { e.preventDefault(); if (!word.trim()) return; if (!onSpeak(word)) { setWord(''); input.current?.focus(); } };
-  return (
-    <div className={'m-moria-ask' + (shake ? ' shake' : '')} role="dialog" aria-label="The Doors of Durin" data-test="moria-ask">
-      <p className="m-moria-elvish">{MORIA_INSCRIPTION}</p>
-      <p className="m-moria-speak">SPEAK, FRIEND, AND ENTER.</p>
-      <p className="m-moria-fine">{MORIA_SMALL_PRINT}</p>
-      <form className="m-moria-form" onSubmit={submit}>
-        <input ref={input} value={word} onChange={(e) => setWord(e.target.value)} aria-label="Say the word" maxLength={40}
-          autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" data-test="moria-word"
-          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } }} />
-        <button className="m-btn" type="submit" data-test="moria-speak">SPEAK</button>
-      </form>
-      <p className={'m-moria-wrong' + (ask.tries >= 3 && !ask.msg ? ' hint' : '')} role="status" data-test="moria-wrong">
-        {ask.msg}{ask.tries >= 3 ? <><br /><span className="m-moria-wrong hint">{MORIA_HINT}</span></> : null}
-      </p>
-      <button type="button" className="m-link" onClick={onClose} data-test="moria-close">walk away · Esc</button>
-    </div>
   );
 }
 

@@ -29,7 +29,7 @@ import { buildNpc, poseNpc, showSmokes, stumbleNpc } from './npcMesh.js';
 import { buildMineEntrance } from './entrance.js';
 import { WALK_SPEED, RUN_SPEED } from './controls.js';
 import { wildAt } from '../../../server/engine/wild-roam.js';
-import { placeMoriaDoor } from './moria.js';
+import { placeMoriaDoor, hearsWord } from './moria.js';
 import { buildMoriaDoor, stepMoriaDoor } from './moriaDoor.js';
 
 export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
@@ -923,6 +923,13 @@ export class MineScene {
   doorView() { return this.entranceView(this.door); }
   /** The Doors of Durin, if this shaft has them: same rules as the mine door (this side, clear tunnel, within reach). */
   moriaView() { return this.entranceView(this.moria); }
+  /** Standing close to the closed Doors, on their side, with clear tunnel between: they hear what you type. */
+  moriaHears() {
+    const m = this.moria; if (!m || m.state !== 'closed') return false;
+    const p = m.group.position, dx = p.x - this.pos.x, dz = p.z - this.pos.y;
+    if (!hearsWord(Math.hypot(dx, dz)) || dx * m.normal.x + dz * m.normal.y >= 0) return false;
+    return lineOfSight(this.maze.grid, this.pos.x, this.pos.y, p.x, p.z);
+  }
   hitsMoria(clientX, clientY) { return !!this.moria && this.hitsEntrance(this.moria, clientX, clientY); }
   /** Mellon: the lines flare and the leaves grind open. Walking into the doorway then fires onEvent('moria-enter'). */
   openMoria() {
@@ -941,7 +948,11 @@ export class MineScene {
   }
   /** One frame of the Doors, and whether you have just walked into them while they stand open. */
   stepMoria(now, dt) {
-    const m = this.moria; stepMoriaDoor(m, now, dt, this.reduce);
+    const m = this.moria;
+    // How far you stand from the closed Doors, on their side of the wall: they fade in and out with it.
+    const q = m.group.position;
+    m.dist = Math.hypot(q.x - this.pos.x, q.z - this.pos.y);
+    stepMoriaDoor(m, now, dt, this.reduce);
     if (m.state !== 'open' || m.open < 0.6) return;
     const p = m.group.position, vx = p.x - this.pos.x, vz = p.z - this.pos.y;
     const away = -(vx * m.normal.x + vz * m.normal.y), across = Math.abs(vx * m.normal.y - vz * m.normal.x);

@@ -2,6 +2,7 @@
 // lie). Built from the placement in moria.js. Two layers: the dark stone leaves, and the moonlit lines on top, which
 // breathe until somebody says the word and then flare and swing open onto a stair going down.
 import * as THREE from 'three';
+import { doorReveal } from './moria.js';
 
 const W = 1.7, H = 2.4, TEX_W = 176, TEX_H = 248;
 
@@ -117,7 +118,8 @@ export function buildMoriaDoor(at, { tile = 2.2, wallH = 2.6, wallMat } = {}) {
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(W, wallH - H), rock); m.position.set(0, H + (wallH - H) / 2, 0); group.add(m); }
   // A carved stone frame standing proud of the wall: jambs, a lintel, a step.
   const frameMat = new THREE.MeshLambertMaterial({ color: '#5d6670', map: wallMat?.map || null, flatShading: true });
-  const box = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMat); m.position.set(x, y, z); group.add(m); return m; };
+  const frame = [];
+  const box = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMat); m.position.set(x, y, z); group.add(m); frame.push(m); return m; };
   for (const s of [-1, 1]) { box(0.16, H + 0.06, 0.16, s * (W / 2 + 0.06), (H + 0.06) / 2, 0.06); box(0.24, 0.12, 0.2, s * (W / 2 + 0.06), H + 0.06, 0.07); }
   box(W + 0.4, 0.1, 0.22, 0, H + 0.14, 0.06);
   box(W + 0.3, 0.06, 0.34, 0, 0.03, 0.12);
@@ -131,7 +133,8 @@ export function buildMoriaDoor(at, { tile = 2.2, wallH = 2.6, wallMat } = {}) {
   // The two leaves, hinged at the outside edges, each wearing its half of the carving.
   const leaves = [];
   const runeMat = new THREE.MeshBasicMaterial({ map: runes, transparent: true, opacity: 0.55, color: '#9fd4ff', blending: THREE.AdditiveBlending, depthWrite: false });
-  const stoneMat = new THREE.MeshLambertMaterial({ map: stone, color: '#9aa6b4', emissive: '#03070c' });
+  const fading = [runeMat];
+  const stoneMat = new THREE.MeshLambertMaterial({ map: stone, color: '#9aa6b4', emissive: '#03070c', transparent: true }); fading.push(stoneMat);
   for (const s of [-1, 1]) {
     const hinge = new THREE.Group(); hinge.position.set(s * W / 2, 0, 0.02); group.add(hinge);
     const half = (mat, z) => {
@@ -140,13 +143,18 @@ export function buildMoriaDoor(at, { tile = 2.2, wallH = 2.6, wallMat } = {}) {
       const m = new THREE.Mesh(geo, mat); m.position.set(-s * W / 4, H / 2, z); hinge.add(m); return m;
     };
     const slab = half(stoneMat, 0); half(runeMat, 0.004);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(W / 2, H, 0.08), new THREE.MeshLambertMaterial({ color: '#141a22' })); back.position.set(-s * W / 4, H / 2, -0.045); hinge.add(back);
+    const backMat = new THREE.MeshLambertMaterial({ color: '#141a22', transparent: true }); fading.push(backMat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(W / 2, H, 0.08), backMat); back.position.set(-s * W / 4, H / 2, -0.045); hinge.add(back);
     leaves.push({ hinge, side: s, slab });
   }
+  frameMat.transparent = true; fading.push(frameMat);
+  for (const m of frame) m.renderOrder = 1;
+  const veilMat = rock.clone(); veilMat.transparent = true; veilMat.depthWrite = false;
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(tile, wallH), veilMat); veil.position.set(0, wallH / 2, 0.012); veil.renderOrder = 3; group.add(veil);
   // A hit target covering the whole doorway (the leaves move; this does not).
   const target = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ visible: false })); target.position.set(0, H / 2, 0.03); group.add(target);
   const glow = new THREE.PointLight('#8fcaff', 2.2, 3.6, 2); glow.position.set(0, 1.5, 0.7); group.add(glow);
-  return { group, slab: target, normal, leaves, runeMat, glow, deep, at, state: 'closed', open: 0, flare: 0 };
+  return { group, slab: target, normal, leaves, runeMat, glow, deep, at, state: 'closed', open: 0, flare: 0, veil, veilMat, fading, reveal: 0, shown: 0 };
 }
 
 /** One frame of the door: the moonlight breathes; a flare fades; an opening door grinds round. */
@@ -154,15 +162,27 @@ export function stepMoriaDoor(door, now, dt, reduce = false) {
   if (!door) return;
   door.flare = Math.max(0, door.flare - dt * 0.35);
   const breathe = reduce ? 0 : 0.12 * Math.sin(now / 900) + 0.05 * Math.sin(now / 2300);
-  door.runeMat.opacity = Math.min(1, 0.55 + breathe + door.flare * 0.6);
+  const closed = door.state === 'closed';
+  // Closed, the Doors fade with distance; once they have opened they stay as they were.
+  const want = closed ? doorReveal(door.dist ?? Infinity) : 1;
+  door.reveal = want;
+  // ease toward it so a step never pops
+  const ease = reduce ? 1 : Math.min(1, dt * 6);
+  door.shown += (want - door.shown) * ease;
+  if (Math.abs(want - door.shown) < 0.004) door.shown = want;
+  const show = closed ? door.shown : 1;
+  door.veil.visible = closed && show < 0.999;
+  door.veilMat.opacity = 1 - show;
+  for (const mat of door.fading) mat.opacity = show;
+  door.runeMat.opacity = Math.min(1, 0.55 + breathe + door.flare * 0.6) * show;
   door.runeMat.color.setRGB(0.62 + door.flare * 0.38, 0.83 + door.flare * 0.17, 1);
-  door.glow.intensity = 2.2 + breathe * 4 + door.flare * 9;
-  const want = door.state === 'open' || door.state === 'entered' ? 1 : 0;
+  door.glow.intensity = (2.2 + breathe * 4 + door.flare * 9) * show;
+  const openWant = door.state === 'open' || door.state === 'entered' ? 1 : 0;
   if (door.opening != null) {
     const k = Math.min(1, (now - door.opening) / (reduce ? 300 : 3200));
-    door.open = want ? (k < 0.08 ? 0 : 1 - (1 - (k - 0.08) / 0.92) ** 2) : 1 - k;
+    door.open = openWant ? (k < 0.08 ? 0 : 1 - (1 - (k - 0.08) / 0.92) ** 2) : 1 - k;
     if (k >= 1) door.opening = null;
-  } else door.open = want;
+  } else door.open = openWant;
   const shudder = door.opening != null && !reduce ? Math.sin(now / 23) * 0.004 : 0;
   for (const l of door.leaves) l.hinge.rotation.y = -l.side * (door.open * 1.75 + shudder); // they swing in, away from you
   door.deep.intensity = door.open * (6 + (reduce ? 0 : 0.8 * Math.sin(now / 400)));

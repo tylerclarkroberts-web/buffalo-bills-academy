@@ -5,16 +5,17 @@ import { shiftMaze } from '../server/engine/mine-tiers.js';
 import { trainingMaze } from '../server/engine/training-shaft.js';
 import { WALK_SPEED } from '../server/engine/mine-movement.js';
 import {
-  placeMoriaDoor, walkSeconds, isMellon, wrongLine, MORIA_WRONG, CHAMBER, RADIUS, chamberBlocked, chamberExit,
+  placeMoriaDoor, walkSeconds, isMellon, CHAMBER, RADIUS, chamberBlocked, chamberExit,
+  doorReveal, MORIA_FADE, hearsWord, MORIA_HEAR, createMellonListener, resetMellon, hearLetter, MELLON_IDLE_MS,
   skeletonInReach, skeletonAimed, createAmbush, knockSkeleton, stepAmbush, swingAtGoblins, ambushLine,
-  AMBUSH_AT, DRUMS, GOBLINS, OVERWHELM_S, DEATH,
+  AMBUSH_AT, DRUMS, GOBLINS, OVERWHELM_S, DEATH, BUG_AT, goblinLift,
 } from '../client/src/mines/moria.js';
 
 test('the Doors of Durin open to "Mellon", however you say it, and nothing else', () => {
   for (const w of ['Mellon', 'mellon', 'MELLON', '  mElLoN ', '"Mellon"', 'mellon!', '“Mellon.”', 'ｍｅｌｌｏｎ']) assert.equal(isMellon(w), true, w);
   for (const w of ['', '   ', 'melon', 'mellon friend', 'friend', 'mel lon', 'mellons', 'open sesame', null, undefined, 42]) assert.equal(isMellon(w), false, String(w));
-  assert.equal(wrongLine(1), MORIA_WRONG[0]);
-  assert.equal(wrongLine(MORIA_WRONG.length + 1), MORIA_WRONG[0]);
+
+
 });
 
 test('the Doors sit on plain rock 10-20 seconds into a Shaft 7 tunnel, the same place every time for a maze', () => {
@@ -121,4 +122,129 @@ test('the Doors only get built into Shaft 7', async () => {
   assert.match(src, /const moriaAt = !depth \? placeMoriaDoor\(maze\) : null;/);
   const moria = fs.readFileSync(new URL('../client/src/mines/moria.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../client/src/mines/MoriaChamber.jsx', import.meta.url), 'utf8') + fs.readFileSync(new URL('../client/src/mines/moriaChamber.js', import.meta.url), 'utf8');
   assert.doesNotMatch(moria, /\bapi\(|fetch\(|\/mines\//, 'nothing behind the Doors talks to the server');
+});
+
+test('the closed Doors fade in as you come close and fade away as you leave', () => {
+  assert.equal(doorReveal(12), 0);
+  assert.equal(doorReveal(MORIA_FADE.gone), 0);
+  assert.equal(doorReveal(MORIA_FADE.gone + 0.01), 0);
+  assert.equal(doorReveal(MORIA_FADE.full), 1);
+  assert.equal(doorReveal(1.1), 1); // standing on the tunnel tile in front of them
+  assert.equal(doorReveal(Infinity), 0);
+  assert.equal(doorReveal(NaN), 0);
+  // walking in: never goes down
+  let prev = 0;
+  for (let d = 8; d >= 0.5; d -= 0.1) { const v = doorReveal(d); assert.ok(v >= prev - 1e-12, 'reveal dipped at ' + d); assert.ok(v >= 0 && v <= 1); prev = v; }
+  // walking away retraces the same curve back to 0
+  let last = 1;
+  for (let d = 0.5; d <= 8; d += 0.1) { const v = doorReveal(d); assert.ok(v <= last + 1e-12, 'reveal rose at ' + d); last = v; }
+  assert.equal(last, 0);
+  const mid = doorReveal((MORIA_FADE.full + MORIA_FADE.gone) / 2);
+  assert.ok(mid > 0.4 && mid < 0.6, 'halfway is half faded: ' + mid);
+  // they hear typing only when close
+  assert.equal(hearsWord(1.1), true);
+  assert.equal(hearsWord(MORIA_HEAR), true);
+  assert.equal(hearsWord(MORIA_HEAR + 0.1), false);
+  assert.ok(doorReveal(MORIA_HEAR) > 0.5, 'they are well out of the rock when they start listening');
+});
+
+test('typing mellon straight on the keyboard, case-insensitive, after stray keys; forgotten after a pause or walking away', () => {
+  const type = (l, str, t0 = 0, gap = 150) => { let hit = false, t = t0; for (const ch of str) { hit = hearLetter(l, ch, t) || hit; t += gap; } return hit; };
+  let l = createMellonListener();
+  assert.equal(type(l, 'mellon'), true);
+  l = createMellonListener();
+  assert.equal(type(l, 'mElLoN'), true);
+  l = createMellonListener();
+  assert.equal(type(l, 'MELLON'), true);
+  l = createMellonListener();
+  assert.equal(type(l, 'xqwmellon'), true, 'stray keys before the word do not matter');
+  l = createMellonListener();
+  assert.equal(type(l, 'melon'), false);
+  assert.equal(type(l, 'friend', 2000), false);
+  // keys that are not letters (Shift, arrows, Space) are ignored and do not break the word
+  l = createMellonListener();
+  let t = 0, hit = false;
+  for (const k of ['m', 'Shift', 'e', 'ArrowLeft', 'l', ' ', 'l', 'o', 'Enter', 'n']) { hit = hearLetter(l, k, t) || hit; t += 120; }
+  assert.equal(hit, true);
+  // a pause longer than the idle time forgets what came before
+  l = createMellonListener();
+  assert.equal(type(l, 'mel'), false);
+  assert.equal(hearLetter(l, 'l', 3 * 150 + MELLON_IDLE_MS + 1), false);
+  assert.equal(type(l, 'on', 3 * 150 + MELLON_IDLE_MS + 200), false, 'mel ... lon is not mellon');
+  assert.equal(type(l, 'mel', 9000), false);
+  assert.equal(type(l, 'lon', 9500), true, 'after the pause a fresh mellon still works');
+  // walking away clears it
+  l = createMellonListener();
+  assert.equal(type(l, 'mell'), false);
+  resetMellon(l);
+  assert.equal(type(l, 'on', 700), false);
+  assert.equal(type(l, 'mellon', 1200), true);
+});
+
+test('your bug fights the goblins, is overpowered, and is dragged down the well before you fall', () => {
+  const a = createAmbush(3, { bug: { name: 'Pip' } });
+  assert.equal(a.bug.state, 'with-you');
+  knockSkeleton(a);
+  const seen = [];
+  let takenAt = null;
+  for (let i = 0; i < 60 * 60 && a.phase !== 'dead'; i++) {
+    stepAmbush(a, 1 / 60, 0, 2);
+    for (const e of a.events) if (e.startsWith('bug-')) seen.push(e);
+    a.events.length = 0;
+    if (a.bug.state === 'gone' && takenAt == null) takenAt = a.t;
+  }
+  for (const e of ['bug-fight', 'bug-overpowered', 'bug-drag', 'bug-well', 'bug-taken']) assert.ok(seen.includes(e), e + ' happened: ' + seen.join(','));
+  assert.ok(seen.indexOf('bug-fight') < seen.indexOf('bug-overpowered') && seen.indexOf('bug-overpowered') < seen.indexOf('bug-drag') && seen.indexOf('bug-drag') < seen.indexOf('bug-taken'));
+  assert.ok(a.bug.scrapped >= 1, 'your bug sent goblins flying while it fought');
+  assert.equal(a.bug.state, 'gone');
+  assert.equal(a.bug.taken, true);
+  assert.equal(a.phase, 'dead');
+  assert.ok(takenAt < a.deadAt, 'the bug is down the well before you are overpowered');
+  assert.equal(a.goblins.length, GOBLINS, 'no goblin died');
+  assert.match(DEATH.smallBug('Pip'), /dragged Pip down the well/);
+  assert.doesNotMatch(DEATH.small, /took nothing/);
+});
+
+test('without a bug the battle skips the bug beat and you are still quickly overpowered', () => {
+  const a = createAmbush(3);
+  assert.equal(a.bug, null);
+  knockSkeleton(a);
+  const seen = [];
+  for (let i = 0; i < 60 * 60 && a.phase !== 'dead'; i++) { stepAmbush(a, 1 / 60, 0, 2); for (const e of a.events) seen.push(e); a.events.length = 0; }
+  assert.equal(a.phase, 'dead');
+  assert.ok(!seen.some((e) => e.startsWith('bug-')));
+  assert.ok(a.deadAt - AMBUSH_AT.swarm <= OVERWHELM_S);
+});
+
+test('pickaxe hits send goblins flying back, they get up and come again, and none of them ever dies', () => {
+  const a = createAmbush(5);
+  knockSkeleton(a);
+  while (a.phase !== 'swarm') stepAmbush(a, 1 / 60, 0, 7);
+  for (let i = 0; i < 60 * 4 && !a.goblins.some((g) => Math.hypot(g.x, g.z - 7) < 2.2); i++) stepAmbush(a, 1 / 60, 0, 7); // let them come close
+  assert.equal(a.phase, 'swarm', 'still standing when they arrive');
+  const before = a.goblins.map((g) => ({ id: g.id, x: g.x, z: g.z }));
+  // face the nearest goblin
+  const near = a.goblins.reduce((m, g) => Math.hypot(g.x - 0, g.z - 7) < Math.hypot(m.x - 0, m.z - 7) ? g : m);
+  const yaw = Math.atan2(-(near.x - 0), -(near.z - 7));
+  const n = swingAtGoblins(a, 0, 7, yaw);
+  assert.ok(n >= 1, 'landed a hit');
+  const flung = a.goblins.filter((g) => g.flung);
+  assert.ok(flung.length >= 1);
+  const id = flung[0].id;
+  const d0 = Math.hypot(flung[0].x - 0, flung[0].z - 7);
+  let maxLift = 0, maxD = d0;
+  for (let i = 0; i < 30; i++) { stepAmbush(a, 1 / 60, 0, 7); const g = a.goblins.find((q) => q.id === id); maxLift = Math.max(maxLift, goblinLift(g)); maxD = Math.max(maxD, Math.hypot(g.x - 0, g.z - 7)); }
+  assert.ok(maxD > d0 + 1.5, 'flew back across the room: ' + d0.toFixed(2) + ' -> ' + maxD.toFixed(2));
+  assert.ok(maxLift > 0.5, 'tumbled up in the air');
+  for (let i = 0; i < 120; i++) stepAmbush(a, 1 / 60, 0, 7);
+  const g = a.goblins.find((q) => q.id === id);
+  assert.equal(g.knocked <= 0, true, 'got back up');
+  assert.ok(Math.hypot(g.x - 0, g.z - 7) < maxD, 'and charged back in');
+  assert.equal(a.goblins.length, GOBLINS);
+  assert.ok(a.goblins.length >= before.length);
+  assert.ok(a.hits >= 1);
+  // keep swinging: still nobody dies, and you still fall
+  for (let i = 0; i < 60 * 30 && a.phase !== 'dead'; i++) { if (i % 20 === 0) swingAtGoblins(a, 0, 7, yaw); stepAmbush(a, 1 / 60, 0, 7); }
+  assert.equal(a.phase, 'dead');
+  assert.equal(a.goblins.length, GOBLINS, 'goblins never die');
 });

@@ -72,9 +72,9 @@ import { MINE_LORE } from '../../../server/engine/lore.js';
 import { GET_UP, HITS_TO_DROP, HIT_FORGET_MS } from '../../../server/engine/npc-miners.js';
 import { MazodeChase } from './MazodeChase.jsx';
 import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
-import MoriaChamber, { MoriaAsk } from './MoriaChamber.jsx';
+import MoriaChamber from './MoriaChamber.jsx';
 import { MoriaAudio } from './moriaAudio.js';
-import { isMellon, wrongLine, DEATH as MORIA_DEATH } from './moria.js';
+import { DEATH as MORIA_DEATH, createMellonListener, resetMellon, hearLetter } from './moria.js';
 
 const Ritual = React.lazy(() => import('./Ritual.jsx'));
 const Shaft13 = React.lazy(() => import('./Shaft13.jsx'));
@@ -1111,12 +1111,16 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [doom, setDoom] = useState(false);
   const doomRef = useRef(false);
   const soundWas = useRef(false);
-  // The Doors of Durin (moria.js): 'closed' or 'open' when you stand at them, the riddle while it's up, and their own sound.
+  // The Doors of Durin (moria.js): 'closed' or 'open' when you stand at them, and their own sound. Closed, they say
+  // nothing: stand close and type the word straight on the keyboard.
   const [moriaNear, setMoriaNear] = useState(false);
   const moriaNearRef = useRef(false);
-  const [moriaAsk, setMoriaAsk] = useState(null);
-  const moriaAskRef = useRef(false);
+  const moriaHearRef = useRef(false); // close enough to the closed Doors that they hear the keyboard
+  const moriaKeys = useRef(null); if (!moriaKeys.current) moriaKeys.current = createMellonListener();
+  const moriaTyped = useRef(null); // the phone keyboard's hidden box
   const moriaAudio = useRef(null);
+  const [moriaBugGone, setMoriaBugGone] = useState(false); // the goblins took it down the well; it stays gone
+  const moriaBugGoneRef = useRef(false);
   const [eggNear, setEggNear] = useState(false);
   const [carryingFossil, setCarryingFossil] = useState(shift.fossil?.carried ? shift.fossil.kind : null);
   // The old-timers (server/npcMiners.js): the one you're facing, what they last said, and the smokes you've pocketed.
@@ -1438,26 +1442,29 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (soundWas.current && sound) audio?.start();
     window.focus();
   };
-  // Read the arch: the riddle comes up and the controls go to it. Only a closed door asks.
-  const askMoria = useRef(null);
-  askMoria.current = () => {
-    if (doomRef.current || mapRef.current || battleRef.current || closing.current || done.current) return;
-    if (sceneRef.current?.moria?.state !== 'closed') return;
-    freeze(); moriaAskRef.current = true; setMoriaAsk({ tries: 0, msg: '' });
-  };
-  const closeMoriaAsk = () => { if (!moriaAskRef.current) return; moriaAskRef.current = false; setMoriaAsk(null); window.focus(); };
-  const speakMoria = (word) => {
+  // Mellon, typed straight on the keyboard while you stand close to the closed Doors: the lines flare and they grind open.
+  const openMoriaByWord = useRef(null);
+  openMoriaByWord.current = () => {
     if (!moriaAudio.current) moriaAudio.current = new MoriaAudio();
     try { moriaAudio.current.setMuted(localStorage.getItem('bba.moria.muted') === '1'); } catch { /* private mode */ }
-    if (isMellon(word)) {
-      moriaAskRef.current = false; setMoriaAsk(null); window.focus();
-      sceneRef.current?.openMoria(); moriaAudio.current.mellon();
-      setLine('THE RUNES BLAZE. THE DOORS GRIND OPEN.');
-      return true;
-    }
-    moriaAudio.current.wrong();
-    setMoriaAsk((a) => a && { tries: a.tries + 1, msg: wrongLine(a.tries + 1) });
-    return false;
+    resetMellon(moriaKeys.current);
+    moriaHearRef.current = false;
+    moriaTyped.current?.blur();
+    sceneRef.current?.openMoria(); moriaAudio.current.mellon();
+    setLine('THE RUNES BLAZE. THE DOORS GRIND OPEN.');
+  };
+  /** One typed letter while the closed Doors are listening. True when it completed the word. */
+  const moriaLetter = (key) => {
+    if (!hearLetter(moriaKeys.current, key, performance.now())) return false;
+    openMoriaByWord.current();
+    return true;
+  };
+  /** Phones have no keyboard until something is focused: a tap on the glowing Doors quietly brings it up. */
+  const moriaPhoneKeys = useRef(null);
+  moriaPhoneKeys.current = () => {
+    const el = moriaTyped.current; if (!el || !moriaHearRef.current) return;
+    el.value = '';
+    el.focus({ preventScroll: true });
   };
   // Through the Doors: like the Hall of Doors, only this page changes. The shift clock is the server's and keeps going.
   const enterMoria = useRef(null);
@@ -1470,7 +1477,24 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     sceneRef.current?.setPaused(true);
     soundWas.current = !!audio?.on; if (audio?.on) audio.stop();
   };
+  // The goblins dragged your bug down the well: the server archives it (gone from the barn and the mine, kept on record),
+  // and the mine shows it gone straight away, without waiting for a reload.
+  const moriaBugTaken = useRef(null);
+  moriaBugTaken.current = () => {
+    if (moriaBugGoneRef.current) return;
+    moriaBugGoneRef.current = true; setMoriaBugGone(true);
+    const sc = sceneRef.current;
+    if (sc?.bugMesh) sc.bugMesh.group.visible = false;
+    if (guideRef.current) guideRef.current.state = 'stolen';
+    canFightWild.current = false;
+    shift.bug = null; // the page's own shift object: the bug is gone for the rest of this shift
+    api('POST', '/mines/moria/bug-taken', { shiftId: shift.shiftId }).catch(() => {
+      // try once more; if it still fails the bug is still shown gone here, and the next visit will not bring it back into the chamber
+      api('POST', '/mines/moria/bug-taken', { shiftId: shift.shiftId }).catch(() => {});
+    });
+  };
   const leaveMoria = ({ dead } = {}) => {
+    if (moriaBugGoneRef.current && sceneRef.current?.bugMesh) sceneRef.current.bugMesh.group.visible = false;
     doomRef.current = false; setDoom(false);
     sceneRef.current?.moriaReturn(); sceneRef.current?.setPaused(false);
     if (soundWas.current && sound) audio?.start();
@@ -1902,13 +1926,12 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (scene.momentFrame || battleRef.current || duelPickerRef.current) return;
       if (doomRef.current || closing.current || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       const k = e.key.toLowerCase();
-      if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!e.repeat) showMap(!mapRef.current); return; }
+      if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey && !(moriaHearRef.current && !mapRef.current)) { e.preventDefault(); if (!e.repeat) showMap(!mapRef.current); return; }
       if (mapRef.current) return;
       if ((k === ' ' || k === 'enter') && e.target.closest?.('button, a')) return;
       if (k === 'f' && !e.repeat) {
         if (liftRef.current) { takeLift.current(); return; }
         if (doorRef.current) { openDoor.current(); return; }
-        if (moriaNearRef.current === 'closed') { askMoria.current(); return; }
         if (moriaNearRef.current === 'open') { enterMoria.current(); return; }
       }
       if (k === 'g' && eggRef.current === 'there') { grabEgg.current(); return; }
@@ -1945,6 +1968,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (k === ' ' || k === 'enter') { if (!errorRef.current) hold(true); e.preventDefault(); return; }
       if (k.startsWith('arrow')) e.preventDefault();
       keys.add(k === 'shift' ? e.code : k); sync();
+      if (moriaHearRef.current && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && k.length === 1) moriaLetter(k);
     };
     const up = (e) => { if (doomRef.current) return; const k = e.key.toLowerCase(); if (k === ' ' || k === 'enter') { release(); return; } keys.delete(k === 'shift' ? e.code : k); sync(); };
     const stopInput = () => { release(); keys.clear(); scene.input.f = scene.input.s = scene.input.t = 0; scene.input.run = false; };
@@ -1955,9 +1979,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     let drag = null;
     const c = canvas.current;
     let tap = null;
-    const pd = (e) => { if (scene.momentFrame || mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); };
+    const pd = (e) => { if (scene.momentFrame || mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); if (e.pointerType === 'touch' && scene.moria?.state === 'closed' && moriaHearRef.current && scene.hitsMoria(e.clientX, e.clientY)) e.preventDefault(); };
     const pm = (e) => { if (scene.momentFrame || mapRef.current) { drag = tap = null; return; } if (!drag) return; if (scene.dance) { scene.danceOrbit = (scene.danceOrbit || 0) - (e.clientX - drag.x) * 0.006; drag = { x: e.clientX, y: e.clientY }; return; } scene.yaw -= (e.clientX - drag.x) * 0.006; scene.pitch = Math.max(-0.6, Math.min(0.6, scene.pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; };
-    const pu = (e) => { drag = null; if (!scene.momentFrame && !mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); else if (scene.hitsMoria(e.clientX, e.clientY)) { if (scene.moria.state === 'closed') askMoria.current(); else enterMoria.current(); } } tap = null; };
+    const pu = (e) => { drag = null; if (!scene.momentFrame && !mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); else if (scene.hitsMoria(e.clientX, e.clientY)) { if (scene.moria.state === 'closed') { if (e.pointerType === 'touch') moriaPhoneKeys.current?.(); } else enterMoria.current(); } } tap = null; };
     c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
     let lastTick = Date.now();
     const caveSeen = new Set(); let caveHold = 0; // the cave-in line stays up a few seconds before the chatter returns
@@ -2005,6 +2029,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const mv = scene.moria ? scene.moriaView() : null, ms = scene.moria?.state;
       const mn = !l && !n && mv && mv.dist < 2.1 && mv.facing > 0.6 && (ms === 'closed' || ms === 'open') ? ms : false;
       if (mn !== moriaNearRef.current) { moriaNearRef.current = mn; setMoriaNear(mn); }
+      const mh = !doomRef.current && !mapRef.current && scene.moriaHears();
+      if (!mh && moriaHearRef.current) { resetMellon(moriaKeys.current); if (document.activeElement === moriaTyped.current) moriaTyped.current?.blur(); }
+      moriaHearRef.current = mh;
       const closest = scene.nearestWild();
       if (closest && !battleRef.current && !doomRef.current && !mapRef.current && !scareRef.current && !done.current && !document.hidden) {
         const { wild, tiles } = closest;
@@ -2200,7 +2227,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <button ref={mapButton} className="m-link" data-test="map-button" aria-haspopup="dialog" aria-expanded={mapOpen} disabled={clockingOut} onClick={() => showMap(true)}>MAP<span className="m-key"> M</span></button>
           <button className={`m-link m-dance-btn${dance ? ' on' : ''}`} data-test="dance-btn" aria-expanded={picker} aria-label={dance ? 'Stop dancing' : 'Dance'}
             onClick={() => (dance ? stopDance() : showPicker(!picker))}>{dance ? '■ STOP' : '♫ DANCE'}<span className="m-key"> B</span></button>
-          {shift.bug && !stolen && !guideOut && <button className={`m-link m-dance-btn${bugMenu ? ' on' : ''}`} data-test="bug-btn" aria-expanded={bugMenu} aria-label={`Tell your bug what to do${guideHp ? `, HP ${guideHp.hp} of ${guideHp.maxHp}` : ''}`}
+          {shift.bug && !stolen && !guideOut && !moriaBugGone && <button className={`m-link m-dance-btn${bugMenu ? ' on' : ''}`} data-test="bug-btn" aria-expanded={bugMenu} aria-label={`Tell your bug what to do${guideHp ? `, HP ${guideHp.hp} of ${guideHp.maxHp}` : ''}`}
             onClick={() => showBugMenu(!bugMenu)}>🐞 BUG{guideHp ? ` ${guideHp.hp}/${guideHp.maxHp}` : ''}<span className="m-key"> V</span></button>}
           {shift.bug && !stolen && !guideOut && kit.length > 0 && <button className={`m-link m-dance-btn${healMenu ? ' on' : ''}`} data-test="heal-btn" aria-expanded={healMenu}
             aria-label={`Heal your bug${guideHp ? `, HP ${guideHp.hp} of ${guideHp.maxHp}` : ''}`} onClick={() => { showBugMenu(false); showPicker(false); setHealMenu(!healMenu); }}>✚ {guideHp ? `${guideHp.hp}/${guideHp.maxHp}` : 'HEAL'}</button>}
@@ -2253,20 +2280,18 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <span className="m-dim small">or press F</span>
         </div>
       )}
-      {moriaNear && !moriaAsk && !doom && !battle && !near && !eggNear && !liftNear && !doorNear && !prey && !dance && mazode?.phase !== 'caught' && (
+      {moriaNear === 'open' && !doom && !battle && !near && !eggNear && !liftNear && !doorNear && !prey && !dance && mazode?.phase !== 'caught' && (
         <div className="m-door-prompt m-moria-prompt" data-test="moria-prompt">
-          {moriaNear === 'closed' ? <>
-            <span className="m-dim">SOMETHING IS CARVED INTO THE ROCK. IT GLOWS.</span>
-            <button className="m-btn" onClick={() => askMoria.current()} data-test="moria-read">[ READ THE ARCH ]</button>
-            <span className="m-dim small">or press F</span>
-          </> : <>
-            <span className="m-dim">STAIRS GO DOWN INTO THE DARK.</span>
-            <button className="m-btn" onClick={() => enterMoria.current()} data-test="moria-enter">[ GO IN ]</button>
-            <span className="m-dim small">or walk in · F</span>
-          </>}
+          <span className="m-dim">STAIRS GO DOWN INTO THE DARK.</span>
+          <button className="m-btn" onClick={() => enterMoria.current()} data-test="moria-enter">[ GO IN ]</button>
+          <span className="m-dim small">or walk in · F</span>
         </div>
       )}
-      {moriaAsk && !doom && <MoriaAsk ask={moriaAsk} onSpeak={speakMoria} onClose={closeMoriaAsk} />}
+      {/* phones: an invisible box a tap on the closed Doors focuses, so the phone keyboard comes up with nothing on screen */}
+      <input ref={moriaTyped} className="m-moria-typed" type="text" inputMode="text" tabIndex={-1} aria-hidden="true"
+        autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} data-test="moria-typed"
+        onInput={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; for (const ch of v) if (moriaHearRef.current) moriaLetter(ch); }}
+        onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur(); e.stopPropagation(); }} />
       {npcAt && !doom && !battle && !near && !eggNear && !liftNear && !doorNear && !moriaNear && !prey && !dance && !wildAsk && mazode?.phase !== 'caught' && (
         <NpcPrompt npc={npcAt} smokes={smokes} onTalk={() => npcActs.current?.talk()} onPickup={() => npcActs.current?.pickup()} />
       )}
@@ -2279,7 +2304,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {mapOpen && <MineMap maze={maze} explored={explored.current} pools={mapPools()} wilds={[...explored.current.wilds].map(id => sceneRef.current?.wilds.get(id)).filter(Boolean)}
         pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
       {doom === true && <DoorHall elapsedMs={elapsed} onExit={closeDoor} />}
-      {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria}
+      {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria} bug={shift.bug && !stolen && !guideOut && !moriaBugGone ? { species: shift.bug.species, style: shift.bug.style || null, name: shift.bug.name || null } : null} onBugTaken={() => moriaBugTaken.current?.()}
         reduceMotion={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} />}
       {battle && <Bout key={battle.id} bout={battle} reduced={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} onLine={battleMove} onForfeit={battleForfeit} onJar={battleJar} onClose={battleDone} closeLabel={battle.result === 'won' ? 'Back to mining' : 'Continue'} />}
       {!doom && !battle && (!near || mazode?.phase === 'chase' || (chimera && lungeTarget)) && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings

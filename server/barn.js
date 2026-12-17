@@ -768,6 +768,22 @@ export class Barn {
     return { pens: { ...this.doc.pens, [playerId]: pen } };
   }
   commitPen(playerId, pen) { this.commitDoc(this.slot(playerId, pen)); }
+  /**
+   * The goblins in the Chamber of Mazarbul dragged this player's partner bug down the well. It leaves the barn and
+   * the mine, and the whole record is kept in goblinTaken (additive; nothing else in the barn changes) so it can be
+   * brought back later. Returns the archived record, or null if there was no hatched partner to take.
+   */
+  takeByGoblins(playerId, { shiftId = null, at = this.now() } = {}) {
+    const pen = this.doc.pens[playerId];
+    if (!pen || pen.stage !== 'creature') return null;
+    const record = { pen: structuredClone(pen), takenByGoblinsAt: at, shiftId, where: 'partner' };
+    const pens = { ...this.doc.pens }; delete pens[playerId];
+    const goblinTaken = { ...(this.doc.goblinTaken || {}), [playerId]: [...(this.doc.goblinTaken?.[playerId] || []), record] };
+    this.commitDoc({ pens, goblinTaken });
+    return record;
+  }
+  /** The bugs the goblins have taken from this player, oldest first (kept for bringing them back later). */
+  goblinTakenOf(playerId) { return this.doc.goblinTaken?.[playerId] || []; }
   /** Written before it replaces what is in memory, so a failed write leaves the last saved barn in place. */
   commitDoc(changes) {
     const next = { ...this.doc, ...changes };

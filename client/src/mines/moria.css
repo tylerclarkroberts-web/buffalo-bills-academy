@@ -27,26 +27,10 @@
 .m-moria-dead-small { margin: 4px 0 10px; max-width: 46ch; font-size: 17px; color: #9aa7b3; }
 .m-moria-dead .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.4), inset 0 -4px 0 rgba(0,0,0,.25); font-size: 22px; }
 .m-moria-dead .m-btn:hover, .m-moria-dead .m-btn:focus-visible { background: #e6f4ff; }
-/* the riddle at the Doors, out in the mine */
-.m-moria-ask { position: absolute; left: 50%; bottom: 3%; transform: translateX(-50%); z-index: 22; width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 14px 16px 12px; background: rgba(3,6,10,.86); box-shadow: inset 0 0 0 1px rgba(159,212,255,.35), 0 0 40px rgba(80,150,255,.18); color: #cfe7ff; }
-.m-moria-ask p { margin: 0; }
-.m-moria-elvish { font-size: 15px; letter-spacing: .16em; color: #7fa6cc; }
-.m-moria-speak { font-size: clamp(24px, 4vw, 32px); letter-spacing: .16em; color: #e6f4ff; text-shadow: 0 0 14px rgba(140,200,255,.6); }
-.m-moria-fine { font-size: 14px; color: #6f879e; }
-.m-moria-form { display: flex; gap: 8px; width: 100%; margin-top: 4px; }
-.m-moria-form input { flex: 1; min-width: 0; font: inherit; font-size: 24px; letter-spacing: .1em; padding: 6px 10px; color: #e6f4ff; background: #000; border: 1px solid rgba(159,212,255,.55); outline: none; text-transform: uppercase; }
-.m-moria-form input:focus { border-color: #cfe7ff; box-shadow: 0 0 12px rgba(140,200,255,.4); }
-.m-moria-form .m-btn { font-size: 22px; padding: 6px 14px; background: #9fd4ff; box-shadow: 0 0 14px rgba(159,212,255,.4), inset 0 -4px 0 rgba(0,0,0,.25); }
-.m-moria-wrong { min-height: 1.3em; font-size: 17px; color: #ff9c86; }
-.m-moria-wrong.hint { color: #e6f4ff; }
-.m-moria-ask.shake { animation: m-moria-shake .3s; }
-@keyframes m-moria-shake { 25% { transform: translateX(calc(-50% - 6px)); } 75% { transform: translateX(calc(-50% + 6px)); } }
 .m-door-prompt.m-moria-prompt .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.45), inset 0 -4px 0 rgba(0,0,0,.25); }
 .m-door-prompt.m-moria-prompt .m-btn:hover, .m-door-prompt.m-moria-prompt .m-btn:focus-visible { background: #e6f4ff; }
 .m-door-prompt.m-moria-prompt .m-dim { color: #9fc4e6; }
-@media (max-height: 460px) { .m-moria-ask { bottom: 6%; padding: 8px 12px; gap: 3px; } .m-moria-fine { display: none; } .m-moria-card { top: 6%; } }
-@media (prefers-reduced-motion: reduce) { .m-moria, .m-moria-card, .m-moria-line, .m-moria-dead, .m-moria-aim, .m-moria-ask.shake { animation: none; } }
-/* while the riddle is up, the walking pad and the pick step aside so the box and the keyboard have the room */
-.m-moria-ask { z-index: 30; }
-.mines:has(.m-moria-ask) .m-movement, .mines:has(.m-moria-ask) .m-swing { visibility: hidden; }
 @media (pointer: coarse), (max-width: 800px) { .m-moria-aim { bottom: 34%; } .m-moria-line { bottom: 42%; } }
+
+/* phones: the invisible box that brings up the keyboard when you tap the closed Doors. Nothing shows. */
+.m-moria-typed { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; background: none; color: transparent; caret-color: transparent; font-size: 16px; pointer-events: none; z-index: -1; }

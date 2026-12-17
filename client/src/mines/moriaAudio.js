@@ -144,6 +144,16 @@ export class MoriaAudio {
     o.connect(f); f.connect(g); g.connect(this.out(1, { wet: 0.6, pan })); o.start(t); v.start(t); o.stop(t + len + 0.05); v.stop(t + len + 0.05);
   }
   hit() { const c = this.ensure(); if (!c) return; const t = c.currentTime; this.burst(t, { type: 'lowpass', freq: 380, gain: 1, decay: 0.16, wet: 0.3 }); this.burst(t + 0.01, { freq: 2600, q: 1.5, gain: 0.4, decay: 0.07 }); if (Math.random() < 0.6) this.shriek(t + 0.02, 0.3, 0.3); }
+  /** Your bug scrapping with a goblin: a quick chitter and a thump. */
+  bugHit() { const c = this.ensure(); if (!c) return; const t = c.currentTime; for (let i = 0; i < 3; i++) this.tone(t + i * 0.045, { freq: 2400 + i * 300, to: 1800, type: 'square', gain: 0.05, decay: 0.04, wet: 0.3 }); this.burst(t, { type: 'lowpass', freq: 700, gain: 0.35, decay: 0.08 }); }
+  /** The pack piles onto your bug: angry chittering. */
+  bugStruggle() { const c = this.ensure(); if (!c) return; const t = c.currentTime; for (let i = 0; i < 9; i++) this.tone(t + i * 0.07, { freq: 2800 - i * 90, to: 1500, type: 'square', gain: 0.06, decay: 0.05, wet: 0.4 }); }
+  /** Your bug squeaking and chittering as it is dragged over the rim and down the well, fading away below. */
+  bugWell() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    for (let i = 0; i < 12; i++) { const k = i / 12; this.tone(t + i * 0.11, { freq: 2600 - k * 900 + (i % 2) * 400, to: 1200 - k * 500, type: 'square', gain: 0.09 * (1 - k * 0.85), decay: 0.08, wet: 0.7, echo: 0.5 }); }
+    this.burst(t + 1.3, { type: 'lowpass', freq: 400, gain: 0.4, decay: 0.3, wet: 0.9, echo: 0.6 });
+  }
   dead() {
     const c = this.ensure(); if (!c) return; const t = c.currentTime;
     this.tone(t, { freq: 80, to: 30, gain: 1, decay: 1.4, wet: 0.8 }); this.burst(t, { type: 'lowpass', freq: 600, gain: 1, decay: 0.6, wet: 0.8 });

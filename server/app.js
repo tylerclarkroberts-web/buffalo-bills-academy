@@ -653,6 +653,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/evo-news/ack', needPlayer, wrap((req) => barn.ackEvoNews(req.player.id, req.body?.bug ?? null))); // one-time Stage II recap: stamps evoNewsSeen, charges nothing
   api.post('/barn/foreman-note/ack', needPlayer, wrap((req) => foreman.ackNote(req.player.id, req.body?.id))); // dismiss a Foreman note; no money moves
   api.post('/mines/quit', needPlayer, wrap((req) => { pvp.forfeit(req.player.id); return mines.quit(accounts.ensure(req.player), req.body?.shiftId, req.body); })); // clocking out mid-battle forfeits it
+  api.post('/mines/moria/bug-taken', needPlayer, wrap((req) => mines.moriaBugTaken(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/steal', needPlayer, wrap((req) => mines.stealBug(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/hit', needPlayer, wrap((req) => mazode.hit(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/answer', needPlayer, wrap((req) => mazode.answer(accounts.ensure(req.player), req.body?.shiftId, req.body?.n, req.body?.pick)));
