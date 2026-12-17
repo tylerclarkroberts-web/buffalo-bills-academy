@@ -4,7 +4,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Match } from '../server/elhalo/match.js';
 import {
-  BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  BUILDINGS, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
@@ -37,13 +37,12 @@ function aimAt(from, tx, ty, tz) {
   return ['s', ox, oy, oz, dx / l, dy / l, dz / l];
 }
 
-test('papel picado spans anchor cleanly to canyon buildings, bell finial, and forts', () => {
+test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   const spans = picadoSpans();
   assert.ok(spans.length >= 9, 'each structure keeps its anchored bunting spans');
   const boxes = new Map();
   for (const b of BUILDINGS) boxes.set(b.id, { x0: b.x0 - 1.2, x1: b.x1 + 1.2, z0: b.z0 - 1.2, z1: b.z1 + 1.2 });
   for (const f of fortRects) boxes.set(f.id, { x0: f.x0 - 1.5, x1: f.x1 + 1.5, z0: f.z0 - 1.5, z1: f.z1 + 1.5 });
-  const nearBell = (pt) => Math.hypot(pt[0] - START_BELL.x, pt[2] - START_BELL.z) < 0.6;
   const inBox = (pt, r) => pt[0] >= r.x0 && pt[0] <= r.x1 && pt[2] >= r.z0 && pt[2] <= r.z1;
 
   for (const sp of spans) {
@@ -51,8 +50,8 @@ test('papel picado spans anchor cleanly to canyon buildings, bell finial, and fo
     assert.ok(sp.a[1] > 2.2 && sp.end[1] > 2.2, `${sp.b} bunting sits overhead`);
     const b = boxes.get(sp.b);
     assert.ok(b, `span references real structure ${sp.b}`);
-    assert.ok(inBox(sp.a, b) || nearBell(sp.a), `${sp.b} start point attaches to structure or bell mast`);
-    assert.ok(inBox(sp.end, b) || nearBell(sp.end), `${sp.b} end point attaches to structure or bell mast`);
+    assert.ok(inBox(sp.a, b), `${sp.b} start point attaches to structure`);
+    assert.ok(inBox(sp.end, b), `${sp.b} end point attaches to structure`);
   }
 
   const worldSrc = fs.readFileSync(new URL('../client/src/mines/elhalo/world.js', import.meta.url), 'utf8');

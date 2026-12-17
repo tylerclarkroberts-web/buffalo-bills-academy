@@ -1,4 +1,4 @@
-import { BOUNDS, collide, groundAt, truckPush } from '../../../../server/elhalo/map.js';
+import { BOUNDS, collideJeep, jeepGround, truckPush } from '../../../../server/elhalo/map.js';
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const approach = (n, target, step) => n + clamp(target - n, -step, step);
@@ -48,11 +48,11 @@ export function driveJeep(v, dt, throttle, steer, waterAt, truck) {
     let vx = -sin * v.spd + cos * v.side, vz = -cos * v.spd - sin * v.side;
     const x = v.x + vx * h, z = v.z + vz * h;
     const q = { x: clamp(x, BOUNDS.x0 + 1, BOUNDS.x1 - 1), z: clamp(z, BOUNDS.z0 + 1, BOUNDS.z1 - 1) };
-    const floor = groundAt(q.x, q.z, v.y + .6);
-    collide(q, 1, floor, 1.6);
-    if (truckPush(truck, q, 1, floor, 1.6)) collide(q, 1, floor, 1.6);
+    const floor = jeepGround(q.x, q.z, v.y + .6);
+    collideJeep(q, floor);
+    if (truckPush(truck, q, 1, floor, 1.6)) collideJeep(q, floor);
     const nx = q.x - x, nz = q.z - z, lengthSq = nx * nx + nz * nz;
-    const y = lengthSq ? groundAt(q.x, q.z, v.y + .6) : floor;
+    const y = lengthSq ? jeepGround(q.x, q.z, v.y + .6) : floor;
     if (Math.abs(y - v.y) > 1.1) { v.spd = v.side = 0; break; }
     // Shed only the component heading into a wall, so glancing hits slide.
     if (lengthSq > 1e-10) {

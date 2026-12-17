@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BUILDINGS, OPENINGS, BOUNDS, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, floorAt, terrain, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
+import { BUILDINGS, OPENINGS, BOUNDS, canyonSpanX, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, floorAt, terrain, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
 import { HALL_DOORS } from '../client/src/mines/doorHall.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -284,8 +284,8 @@ test('match: inputs are checked: speed, bounds, walls, junk, fire rate and messa
   send({ p: [2, groundAt(2, -8.6, 50), -8.6] }); assert.ok(Math.abs(t.z - -8.6) < 1e-9); assert.equal(m.personal('t').corr, undefined);
   // teleporting is refused and corrected
   send({ p: [2, t.y, 10] }); assert.ok(Math.abs(t.z - -8.6) < 1e-9); assert.ok(m.personal('t').corr);
-  // out of the canyon (east canyon wall at z=0 sits at BOUNDS.x1)
-  put(m, 't', BOUNDS.x1 - 0.5, 0); send({ p: [BOUNDS.x1 + 2, t.y, 0] }); assert.equal(t.x, BOUNDS.x1 - 0.5);
+  const east = canyonSpanX(0)[1];
+  put(m, 't', east - 0.5, 0); send({ p: [east + 2, t.y, 0] }); assert.equal(t.x, east - 0.5);
   // through a mission wall (outside the west wall heading in, no opening there)
   const wallZ = -24, xOut = -20.8; put(m, 't', xOut, wallZ);
   send({ p: [xOut + 1.2, t.y + 0.1, wallZ] }); assert.equal(t.x, xOut, 'no walking through walls');

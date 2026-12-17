@@ -137,7 +137,7 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
           {joined && <button className={`m-btn${info?.ready ? ' on' : ''}`} onClick={() => act(() => game()?.enter())} data-test="elhalo-ready" data-en="ENTER">▸ {english ? 'ENTER' : 'ENTRAR'}</button>}
           {joined && info?.host && <button className="m-btn alt" onClick={() => act(() => game()?.begin())} data-test="elhalo-begin" data-en="START">▸ {english ? 'START' : 'EMPEZAR'}</button>}
         </div>
-        {joined && <p className="elh-keys" data-en="ENTER TO ROAM · RING THE BELL TO START">{english ? 'ENTER TO ROAM · RING THE BELL TO START' : 'ENTRA A PASEAR · LA CAMPANA EMPIEZA'}</p>}
+        {joined && <p className="elh-keys" data-en="ROAM · SHOOT THE TOWER BELL TO START">{english ? 'ROAM · SHOOT THE TOWER BELL TO START' : 'PASEO · DISPARA A LA CAMPANA DE LA TORRE'}</p>}
         {gpad && <p className="elh-keys" data-test="elhalo-gamepad-hint">{joined ? `A enter${info?.host ? ' · Menu start' : ''}` : GP_HINT}</p>}
         {!touch && !gpad && !joined && <p className="elh-keys">WASD · mouse · click fire · right-click zoom · E action / pickup · X drop · G grenade · T grenade type · F smack · R reload · Q swap · Tab scores</p>}
       </div>

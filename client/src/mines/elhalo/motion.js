@@ -96,7 +96,17 @@ export function animateBody(m,c,dt,time,state,active,detailed,calm) {
 export function fallPose(d,dt,calm) {
   d.age+=dt;
   const root=d.m.root, u=Math.min(1,d.age/d.duration);
-  if (!calm) {
+  if (d.launch && !calm) {
+    const {vx,vz,vy,spin,limit} = d.launch;
+    const t = Math.min(d.age, limit/Math.hypot(vx,vz));
+    const x = d.x+vx*t, z = d.z+vz*t;
+    const y = d.y + d.age*(vy-9*d.age);
+    const floor = terrain(x,z);
+    if (y < floor) d.duration = Math.min(d.duration,d.age+.2);
+    root.position.set(x, Math.max(floor+.28,y), z);
+    root.rotation.x += dt*spin;
+    root.rotation.z += dt*d.sign*4;
+  } else if (!calm) {
     const t=Math.min(1,u*1.5);
     const pitch=t*t*(3-2*t), bounce=Math.max(0,Math.sin((u-.66)*Math.PI*3))*(u>.66 ? .1:0);
     root.rotation.x=d.tilt+pitch*d.sign*1.47;

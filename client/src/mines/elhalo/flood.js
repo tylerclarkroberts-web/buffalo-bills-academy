@@ -35,7 +35,7 @@ function riverBed(geometry) {
 // share their innermost vertices with it, even across the fast moving bore.
 export function buildFlood(lowEnd, reduced, groundGeometry) {
   const updateBed = groundGeometry && riverBed(groundGeometry);
-  const step = lowEnd ? 2 : 1, sides = 38/step;
+  const step = lowEnd ? 2 : 1, sides = Math.ceil(Math.max(-BOUNDS.x0, BOUNDS.x1)/step);
   const cols = [-1, -.8, -.6, -.35, 0, .35, .6, .8, 1], width = 2*sides + cols.length;
   const channel = [], banks = [], pos = [], col = [], edge = [], active = [], times = [], ground = [];
   const deep = [.013,.205,.26], shallow = [.085,.4,.36];
