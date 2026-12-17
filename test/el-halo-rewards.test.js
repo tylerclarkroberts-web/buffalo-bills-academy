@@ -40,6 +40,42 @@ test('daily cash and bug XP scale up by wave, with modest bug XP and higher cash
   assert.deepEqual(classify('elhalo', 'El Halo: wave 3'), { source: 'elhalo', sub: 'Wave clear bonus' });
 });
 
+test('wave XP is not claimed until it is granted: no lead bug keeps it for later the same day, and a retry never pays twice', (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elhalo-xp-'));
+  const clock = Date.UTC(2026, 11, 5, 20, 0, 0); // 13:00 Denver on Dec 5
+  const app = createApp({ dataDir, env: { ...process.env, ELHALO_TICK_MS: '0', SLACK_BOT_TOKEN: '' }, now: () => clock });
+  t.after(() => { app.shutdown?.(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  const { store, accounts, barn } = app.service;
+  store.players.solo = { id: 'solo', name: 'Solo', kind: 'password', login: { username: 'solo' }, createdAt: clock - 86400e3 };
+  accounts.ensure(store.players.solo); store.savePlayers();
+  const bank0 = store.players.solo.bankroll;
+
+  const first = app.elhalo.claimWave('solo', 1);
+  assert.equal(first.cash, L.waveCash(1));
+  assert.equal(first.xp, 0, 'no lead bug to give it to');
+  const again = app.elhalo.claimWave('solo', 1);
+  assert.equal(again.already, false, 'the XP is still owed');
+  assert.equal(again.cash, 0);
+  assert.equal(store.players.solo.bankroll, bank0 + L.waveCash(1), 'and the cash is not paid twice');
+
+  barn.adopt('solo', { wildId: 'w-solo', battleId: 'b-solo', species: 'manticora', level: 2 });
+  barn.commitPen('solo', { ...structuredClone(barn.bugs('solo')[0]), xp: 10 });
+  const paid = app.elhalo.claimWave('solo', 1);
+  assert.equal(paid.xp, L.waveBugXp(1), 'the first bug collects what the wave owed');
+  assert.equal(barn.bugs('solo')[0].xp, 10 + L.waveBugXp(1));
+  assert.equal(app.elhalo.claimWave('solo', 1).already, true, 'and only once');
+
+  // A crash between the grant and the save: the reboot sees the claim as unpaid, and the receipt stops a second grant.
+  const save = app.elhalo.saveProg.bind(app.elhalo);
+  let saves = 0;
+  app.elhalo.saveProg = () => { if (++saves === 2) throw new Error('disk full'); save(); };
+  assert.throws(() => app.elhalo.claimWave('solo', 2), /disk full/);
+  const crashed = new ElHalo({ tickMs: 0, now: () => clock, store, accounts, barn });
+  assert.equal(crashed.claimWave('solo', 2).xp, L.waveBugXp(2), 'the retry records the XP that was already granted');
+  assert.equal(barn.bugs('solo')[0].xp, 10 + L.waveBugXp(1) + L.waveBugXp(2), 'granted once');
+  assert.equal(store.players.solo.bankroll, bank0 + L.waveCash(1) + L.waveCash(2), 'and the cash is reconciled, not paid twice');
+});
+
 test('in-match wave rewards: reserve top-up, RACHA SIN CAER perks (2/4/6), highlights, and reset when downed', () => {
   const m = new Match({ rnd: seeded(19) });
   m.join('t', { name: 'T', nowMs: 0 });

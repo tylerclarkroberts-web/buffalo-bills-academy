@@ -1178,7 +1178,7 @@ export class Barn {
     this.commitDoc({ stalls: { ...this.doc.stalls, [playerId]: built + 1 } });
     return this.view(playerId);
   }
-  /** Choose the bug that comes with you. The old partner takes its stall, and its clock slows from now. */
+  /** Choose the bug that comes with you. The old partner takes its stall, and keeps the partner's clock. */
   setPartner(playerId, bug, { guideDuty } = {}) {
     this.refresh(playerId);
     const pen = this.refresh(playerId, bug), partner = this.doc.pens[playerId];
@@ -1200,7 +1200,7 @@ export class Barn {
     }
     if (guideDuty) changes.guideDuty = guideDuty;
     this.commitDoc(changes);
-    if (!guideDuty) return this.view(playerId);
+    return this.view(playerId);
   }
   /** The partner's place is never left empty while a stall has someone in it: the first living bug steps up. */
   promote(playerId) {

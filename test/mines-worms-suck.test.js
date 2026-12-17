@@ -105,6 +105,22 @@ test('a latched worm starts drinking after 1 s at 2 drops a second, and the buck
   assert.equal(v.sucked, 10);
 });
 
+test('a full bucket is never drained: it is settled at 100%', (t) => {
+  const f = fixture(t);
+  const s = f.start(f.ann);
+  const capacity = s.capacity ?? 100; // units
+  f.fill(f.ann, capacity);
+  const pose = farPose(s);
+  f.clock.now += 8000;
+  f.mines.tickWorms(f.ann, { pose, spawn: true });
+  f.clock.now += WORM_SUCK_DELAY_MS + 2000; // well past the pause: a part-full bucket would lose 4 units here
+  const v = f.mines.tickWorms(f.ann, { pose });
+  assert.equal(v.worms.length, 1);
+  assert.equal(v.suckedJust, 0);
+  assert.equal(v.collected, capacity);
+  assert.equal(f.mines.doc.active.ann.collected, capacity * 1000);
+});
+
 test('two worms stack, a cut one stops, and a late heartbeat is only billed for two seconds', (t) => {
   const f = fixture(t);
   const s = f.start(f.ann);

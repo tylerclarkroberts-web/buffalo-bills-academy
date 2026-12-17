@@ -42,7 +42,7 @@ import { soundscape } from '../valley/audio.js';
 import GuideCare from './GuideCare.jsx';
 import GuideGift from './GuideGift.jsx';
 import GuideEncounter from './GuideEncounter.jsx';
-import { planGuideMoment } from './guideTiming.js';
+import { markGuideMoment, planGuideMoment } from './guideTiming.js';
 import BugFriendship from './bugFriendship.jsx';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
@@ -959,6 +959,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const sceneRef = useRef(null);
   const [moment, setMoment] = useState(false);
   const momentBlocked = useRef(false);
+  const momentSpent = useRef(false); // the moment has been on screen: this shift never plans it again
   const client = useRef(null);
   const [bucket, setBucket] = useState(shift);
   const bucketRef = useRef(shift);
@@ -1492,13 +1493,12 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (v.flowing) { setStatus('FIND THE ACID POOL'); setLine('FILL THE BUCKET.'); }
       } catch { v.fail(Date.now()); } finally { v.asking = false; }
     };
-    let encounter = bondingGuide(shift) ? planGuideMoment(shift, me?.id, TILE) : null;
+    const encounter = bondingGuide(shift) ? planGuideMoment(shift, me?.id, TILE) : null;
     const scene = new MineScene(canvas.current, maze, {
       onNear: (d, path, facing) => {
-        if (encounter && encounter(scene, d, path, momentBlocked.current || document.hidden || done.current ||
+        if (encounter && !momentSpent.current && encounter(scene, d, path, momentBlocked.current || document.hidden || done.current ||
           closing.current || tamperHeld.current || scene.dash || scene.paused ||
           !scene.defense?.ready || scene.defense.queue.length, bucketRef.current)) {
-          encounter = null;
           drag = tap = null;
           // Stop the active extraction now, before the guide takes the camera.
           freeze();
@@ -2106,6 +2106,12 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   momentBlocked.current = interrupted;
   const inMoment = moment && !interrupted;
   useEffect(() => { if (moment && interrupted) setMoment(false); }, [moment, interrupted]);
+  // Spent only once it is really on screen: a moment cancelled by a danger event stays armed for later in the shift.
+  useEffect(() => {
+    if (!inMoment) return;
+    momentSpent.current = true;
+    markGuideMoment(shift, me?.id);
+  }, [inMoment, shift, me?.id]);
   return (
     <><div className={`m-play${inMoment ? ' is-bonding' : ''}${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />

@@ -4,8 +4,8 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Match } from '../server/elhalo/match.js';
 import {
-  BUILDINGS, ENEMY_TUNNELS, ENEMY_SPAWNS,
-  OVERSHIELD_SPOT, fortRects, groundAt, insideSolid, inCanyon,
+  BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
@@ -223,6 +223,29 @@ test('one-shot equipment: bubble shield blocks shots, regenerator heals, power d
       makeEquipField(id, EQUIP[id].radius);
     }
   }, 'equipment pickups and field meshes build cleanly for every equipment kind');
+});
+
+test('equipment cast from an upper floor or a roof deploys where the caster stands', () => {
+  const m = setup(['a']);
+  const x = -15, z = 28; // inside La Mansión
+  const ground = floorAt(x, z), upstairs = groundAt(x, z, ground + BUILDINGS.find((b) => b.id === 'mansion').floor);
+  assert.ok(upstairs - ground > 2, 'La Mansión has a storey above its ground floor');
+
+  const a = put(m, 'a', x, z);
+  a.y = a.groundY = upstairs;
+  a.equip = 'burbuja';
+  m.input('a', { ev: [['eq', 0, 0, -1]] }, (clock += 100));
+  assert.equal(m.equips[0].y, upstairs, 'the dome sits on the floor the caster stands on, not the ground floor');
+
+  const roof = groundAt(x, z, 50);
+  assert.ok(roof - ground > 4, 'and the roof is higher still');
+  a.y = a.groundY = roof;
+  m.equips = [];
+  a.P.health = 40; a.P.shield = 20;
+  a.equip = 'regenerador';
+  m.input('a', { ev: [['eq', 0, 0, -1]] }, (clock += 100));
+  for (let i = 0; i < 4; i++) m.tick(0.3);
+  assert.ok(a.P.health > 45 && a.P.shield > 30, 'the regenerator reaches the caster on the roof');
 });
 
 test('street dogs occasionally bring health or ammo to needy nearby players while dogsAt stays deterministic', () => {

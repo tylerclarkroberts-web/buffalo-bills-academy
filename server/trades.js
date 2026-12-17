@@ -118,8 +118,8 @@ export class Trades {
     });
   }
   /**
-   * Room for what comes in. ONE place decides: the 6-stall / GFR Farms change (separate PR) will point this and
-   * `place` below at its barn.placeNewBug helper, after which overflow goes to the farm instead of refusing.
+   * Room for what comes in. ONE place decides: with GFR Farms (barn.placeNewBug) the overflow goes to the farm
+   * instead of refusing; without it, the receiver's stalls are the limit.
    */
   roomFor(playerId, incoming, outgoing) {
     if (typeof this.barn.placeNewBug === 'function') return true; // GFR Farms takes the overflow
@@ -187,7 +187,7 @@ export class Trades {
     const posted = body.listing ? this.listing(String(body.listing)) : null;
     if (body.listing && !posted) throw new GameError('That bug is not up on the board any more.', 409);
     if (posted && posted.owner === playerId) throw new GameError('That one is yours.', 400);
-    const trade = this.open(playerId, posted ? { give: body.give, money: body.money, to: posted.owner, want: [posted.bug], listing: posted.id } : body);
+    this.open(playerId, posted ? { give: body.give, money: body.money, to: posted.owner, want: [posted.bug], listing: posted.id } : body);
     return this.view(playerId);
   }
   /** Make and hold one open offer. `bought`: a buy at the asking price, which skips the open-offer limit (it closes at once). */
@@ -308,7 +308,7 @@ export class Trades {
     const arrive = (pens, toId, fromId) => {
       const used = new Set([...(changes.pens[toId] ? [changes.pens[toId]] : []), ...(changes.bench[toId] || [])].flatMap((pen) => [idOf(pen), pen.bornAt]));
       for (const pen of pens) {
-        let next = barn.unstall(pen); // its slow stall clock settled into its times
+        let next = barn.unstall(pen); // its stall marks come off; its needs carry on as they are
         next = structuredClone(next);
         delete next.lastBout; // fight receipts belong to the old owner's ledger
         while (used.has(idOf(next)) || used.has(next.bornAt)) { next.bornAt += 1; if (next.eggAt) next.eggAt += 1; } // ids are per owner

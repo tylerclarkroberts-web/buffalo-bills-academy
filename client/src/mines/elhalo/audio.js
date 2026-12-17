@@ -310,7 +310,9 @@ export function createAudio() {
         }
         creekSrc.start(t);
       }
-      creekGain.gain.setTargetAtTime?.(v, t, 0.35) ?? (creekGain.gain.value = v);
+      // setTargetAtTime returns undefined, so a `??` fallback would always run and step the gain over the ramp.
+      if (creekGain.gain.setTargetAtTime) creekGain.gain.setTargetAtTime(v, t, 0.35);
+      else creekGain.gain.value = v;
       if (creekPan) creekPan.pan.setTargetAtTime?.(Math.max(-0.85, Math.min(0.85, Number(pan) || 0)), t, 0.25);
     },
     pipeDrop(pan, vol) {
@@ -358,7 +360,10 @@ export function createAudio() {
         windSrc.connect(windGain).connect(sfx);
         windSrc.start(t);
       }
-      if (windGain) windGain.gain.setTargetAtTime?.(windV, t, 0.6) ?? (windGain.gain.value = windV);
+      if (windGain) {
+        if (windGain.gain.setTargetAtTime) windGain.gain.setTargetAtTime(windV, t, 0.6);
+        else windGain.gain.value = windV;
+      }
       if (!nightSrc && nightV > 0.004 && foley.canyonNightLoop) {
         nightSrc = ctx.createBufferSource();
         nightSrc.buffer = foley.canyonNightLoop.buf;
@@ -368,7 +373,10 @@ export function createAudio() {
         nightSrc.connect(nightGain).connect(sfx);
         nightSrc.start(t);
       }
-      if (nightGain) nightGain.gain.setTargetAtTime?.(nightV, t, 0.6) ?? (nightGain.gain.value = nightV);
+      if (nightGain) {
+        if (nightGain.gain.setTargetAtTime) nightGain.gain.setTargetAtTime(nightV, t, 0.6);
+        else nightGain.gain.value = nightV;
+      }
     },
     // the hammer falls on nothing: a dry mechanical click
     empty() {

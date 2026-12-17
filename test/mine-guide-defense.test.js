@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { MineScene, TILE, EYE } from '../client/src/mines/scene.js';
 import { bondingGuide, GuideDefense } from '../client/src/mines/guideDefense.js';
-import { planGuideMoment, strikes, interceptAt, ambushDuration, ambushFrame } from '../client/src/mines/guideTiming.js';
+import { planGuideMoment, markGuideMoment, strikes, interceptAt, ambushDuration, ambushFrame } from '../client/src/mines/guideTiming.js';
 import { guideMoment } from '../client/src/mines/guideMoment.js';
 import { BugGuide } from '../client/src/mines/bugGuide.js';
 import { Stalker } from '../client/src/mines/stalker.js';
@@ -35,6 +35,23 @@ test('an assigned guide can intervene at different points on the same daily rout
   assert.equal(late(19, true), false, 'do not interrupt another active encounter');
   assert.equal(late(19), false, 'waiting in place cannot start the scene');
   assert.equal(late(19.1), true);
+});
+
+test('a guide moment is only spent once Mines says it is on screen', () => {
+  const saved = new Map();
+  globalThis.localStorage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)) };
+  try {
+    const shift = { ...scout, shiftId: 'stamp', bug: { ...scout.bug, id: 8 }, guideTripNumber: 1 };
+    const mine = { maze: { start: { x: 1, y: 1 } }, pos: { x: TILE, y: TILE } };
+    const trigger = planGuideMoment(shift, 7, TILE, .05);
+    const visit = (x, busy = false) => { mine.pos.x = TILE + x; return trigger(mine, 10 * TILE - x, 10 - x / TILE, busy); };
+    visit(0); visit(0); visit(1);
+    assert.equal(visit(6), true, 'due');
+    assert.equal(saved.size, 0, 'deciding it is due does not spend it: a danger event may still cancel this frame');
+    assert.notEqual(planGuideMoment(shift, 7, TILE, .05), null, 'still armed for the same shift');
+    markGuideMoment(shift, 7);
+    assert.equal(planGuideMoment(shift, 7, TILE, .05), null, 'spent once it has been on screen');
+  } finally { delete globalThis.localStorage; }
 });
 
 test('the training alcove leaves room to move before the scene and mine afterwards', () => {

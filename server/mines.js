@@ -1319,6 +1319,7 @@ export class Mines {
    * Advance this miner's worms and drain the bucket they are carrying.
    * `pose` is in tiles (the PvP heartbeat). `slash` is one worm id or a list, applied before the drain.
    * `hold` (or acid in reach, or a bug battle) stops new landings; already-latched worms keep drinking.
+   * A full bucket is never drained: it settles at 100%.
    * A late or skipped heartbeat is billed for at most WORM_SUCK_MAX_GAP_MS.
    * Below Shaft 7 the same beat bills the miner's health: a worm that is drinking also bites, and standing in the pool burns.
    */
@@ -1346,8 +1347,11 @@ export class Mines {
     if (gap > 0) swarm.tick(gap, { hold: noLand || spawn, scale });
     if (spawn) swarm.spawn();
     row.lastAt = now;
-    row.frac = (row.frac || 0) + units * 1000;
-    const take = Math.min(cur.collected, Math.floor(row.frac));
+    // A full bucket is paid at 100%: no worm drinks from one. A bucket topped off by a raid, or left behind by a crash
+    // between the commit and the settle, used to be billed down to a partial before it was settled.
+    const full = cur.collected >= cap(cur);
+    row.frac = full ? 0 : (row.frac || 0) + units * 1000;
+    const take = full ? 0 : Math.min(cur.collected, Math.floor(row.frac));
     // Only the sub-thousandth remainder carries to the next beat. A worm that drinks more than the bucket holds (an empty
     // or nearly empty bucket) gets nothing for the rest: it must not run up a tab that eats the next acid you mine.
     row.frac = take < Math.floor(row.frac) ? 0 : row.frac - take;
