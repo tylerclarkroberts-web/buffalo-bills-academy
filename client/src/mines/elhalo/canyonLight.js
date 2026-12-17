@@ -1,7 +1,29 @@
 // A metre-spaced light probe grid for the town, canyon and gallery. Bake
 // once from the same solids as the match. No extra scene draws or downloads.
 import * as T from 'three';
-import { MAP, terrain, pointInPoly, creekX } from '../../../../server/elhalo/map.js';
+import { MAP, terrain, pointInPoly, creekX, VOIDS } from '../../../../server/elhalo/map.js';
+
+// Cut only the inside of the lined bore out of intersecting terrain and
+// dam concrete. The tunnel itself uses a separate baked material. Leave
+// the breakable plug on the canyon face intact.
+function boreCut(segments) {
+  const f = value => value.toFixed(5);
+  return `if (surface.x < -36.1 || (surface.z < -60. && surface.x < -21.8)) {
+    vec2 offset;
+    float along;
+    ${segments.map(s => {
+      const axis = `vec2(${f(s.tx)},${f(s.tz)})`;
+      return `
+        offset = surface.xz - vec2(${f(s.ax)},${f(s.az)});
+        along = clamp(dot(offset,${axis}),0.,${f(s.len)});
+        offset -= along * ${axis};
+        if (dot(offset,offset) < ${f((s.hw+.1)**2)}
+            && abs(surface.y - (${f(s.ay+s.ceil/2)} + along * ${f((s.by-s.ay)/s.len)})) < ${f(s.ceil/2+.15)}) discard;`;
+    }).join('')}
+  }`;
+}
+const runs = VOIDS[0].segs.filter(s => s.ceil);
+const rockCut = boreCut(runs), concreteCut = boreCut(runs.slice(-1));
 
 const W = 80, D = 160, H = 16, layer = W*D;
 const index = (x,y,z) => x + W*z + layer*y;
@@ -125,12 +147,7 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
       `+s.fragmentShader.replace('#include <lights_fragment_end>', `
         #include <lights_fragment_end>
         vec3 surface = cameraPosition - (vec4(vViewPosition,0.) * viewMatrix).xyz;
-        ${rock ? `
-          // Bore through the end of the abutment under the crest hatch.
-          // The lining overlaps the cut on all four sides.
-          if (surface.x < -21.8 && surface.x > -31. && abs(surface.z + 82.12) < 1.42
-              && surface.y > 19.8 && surface.y < 25.08) discard;
-        ` : ''}
+        ${rock ? rockCut : style==='town' ? concreteCut : ''}
         vec3 nWorld = inverseTransformDirection(normal,viewMatrix);
         vec4 room = indirectAt(surface+nWorld*${actor?'.12':'.64'});
         float day = 1.-moonK;

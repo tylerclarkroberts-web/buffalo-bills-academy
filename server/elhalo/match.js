@@ -3,8 +3,8 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { arrival, floodHeight, surfaceAt } from './flood.js';
-import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt } from './minecart.js';
+import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
+import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
@@ -2080,9 +2080,21 @@ export class Match {
       const at = arrival(q.x,q.z);
       return since > at && since < at+3 && q.y < floodHeight(q.x,q.z,since,at);
     };
-    for (const e of this.enemies) if (!e.dead && !e.st.fly && under(e)) this.hurtEnemy(e, e.hp + 1e6, 'agua', by, null, { quietHit: true });
+    const swept = q => {
+      if (!SECRET.crack) return false;
+      const d = railDistance(q);
+      return d !== null && tunnelDepth(d,since) > .22;
+    };
+    for (const e of this.enemies) if (!e.dead && (swept(e) || (!e.st.fly && under(e)))) {
+      this.hurtEnemy(e, e.hp + 1e6, 'agua', by, null, { quietHit: true });
+    }
     const { hit, submerged } = this.flood;
     for (const p of this.alive()) {
+      // In the confined passage there is no air gap to escape into.
+      if (swept(p)) {
+        this.hurtPlayer(p,p.P.shield+p.P.health,null,null,'agua');
+        continue;
+      }
       if (!hit.has(p.id) && under(p) && (p.seat || p.y <= groundAt(p.x, p.z, p.y) + .25)) {
         hit.add(p.id);
         this.shoveDownstream(p);

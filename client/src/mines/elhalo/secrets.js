@@ -4,11 +4,12 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LEVER, MINIGUN, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, MINIGUN, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
 import { sandstone } from './scenery.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
 import { buildRailway } from './railway.js';
+import { buildSluice } from './sluice.js';
 import { reservoir } from './reservoir.js';
 
 function paint(g, c) {
@@ -48,8 +49,8 @@ export function secretParts({ box, cyl, arcBox }) {
   cyl(MINIGUN.x, MINIGUN.z, 0.45, 0.3, Yc, Yc + 0.9, STEEL, 10);
   // the gatehouse: walls (a door gap on the west), windows over the canyon, roof
   const g = GATEHOUSE, top = g.y + g.h, w = g.wall;
-  box(g.x0, g.x1, g.y - .2, g.y + .86, g.z1 - w, g.z1, CREAM);
-  box(g.x0, g.x1, g.y + 2.7, top, g.z1 - w, g.z1, CREAM); box(g.x0, g.x1, g.y - 0.2, top, g.z0, g.z0 + w, CREAM);
+  box(g.x0, g.x1, g.y - .2, g.y + LOOKOUT.sill - .06, g.z1 - w, g.z1, CREAM);
+  box(g.x0, g.x1, g.y + LOOKOUT.lintel, top, g.z1 - w, g.z1, CREAM); box(g.x0, g.x1, g.y - 0.2, top, g.z0, g.z0 + w, CREAM);
   box(g.x1 - w, g.x1, g.y - 0.2, top, g.z0, g.z1, CREAM);
   box(g.x0, g.x0 + w, g.y - 0.2, top, g.z0, g.door.z0, CREAM); box(g.x0, g.x0 + w, g.y - 0.2, top, g.door.z1, g.z1, CREAM);
   box(g.x0, g.x0 + w, g.y + 2.3, top, g.door.z0, g.door.z1, CREAM);
@@ -63,9 +64,9 @@ export function secretParts({ box, cyl, arcBox }) {
   for (const z of [-87.57,-87.43]) cyl(g.x0-.05,z,.04,.04,g.y,g.y+3.63,STEEL,7);
   box(g.x0-.18,g.x0,g.y+1.18,g.y+1.77,-87.73,-87.1,[.17,.27,.24]);
   box(g.x0-.2,g.x0-.18,g.y+1.47,g.y+1.6,-87.64,-87.22,[.9,.53,.15]);
-  // Fixed observation glass. Keep collision intact and the sightline down to the spillway clear.
-  for (const x of [-2.9, -1.52, 1.32, 2.7]) box(x-.065,x+.065,g.y+.86,g.y+2.7,g.z1-w,g.z1,STEEL);
-  box(g.x0,g.x1,g.y+.86,g.y+.92,g.z1-w-.1,g.z1+.06,STEEL);
+  // Open observation slots share their steel frame with the firing model.
+  for (const x of LOOKOUT.posts) box(x-LOOKOUT.half,x+LOOKOUT.half,g.y+LOOKOUT.sill,g.y+LOOKOUT.lintel,g.z1-w,g.z1,STEEL);
+  box(g.x0,g.x1,g.y+LOOKOUT.sill-.06,g.y+LOOKOUT.sill,g.z1-w-.1,g.z1+.06,STEEL);
   box(g.x0 - 0.25, g.x1 + 0.25, top, top + 0.3, g.z0 - 0.25, g.z1 + 0.25, [0.62, 0.2, 0.12]);
   // inside: the lever's panel, a desk and the dials
   box(LEVER.x - 0.7, LEVER.x + 0.7, g.y, g.y + 1.5, g.z0 + w, g.z0 + w + 0.4, [0.38, 0.42, 0.4]);
@@ -73,8 +74,8 @@ export function secretParts({ box, cyl, arcBox }) {
   // Cable trays, service skirting and the engineer's desk.
   const enamel = [.08,.26,.23];
   for (const z of [g.z0 + w, g.z1 - w]) {
-    box(g.x0+w,g.x1-w,g.y,g.y+.96,z-.04,z+.04,enamel);
-    box(g.x0+w,g.x1-w,g.y+.96,g.y+1,z-.045,z+.045,[.82,.47,.1]);
+    box(g.x0+w,g.x1-w,g.y,g.y+LOOKOUT.sill,z-.04,z+.04,enamel);
+    box(g.x0+w,g.x1-w,g.y+LOOKOUT.sill-.04,g.y+LOOKOUT.sill,z-.045,z+.045,[.82,.47,.1]);
     for (const h of [2.88,3.02]) box(g.x0+w,g.x1-w,g.y+h,g.y+h+.06,z-.09,z+.09,STEEL);
   }
   box(g.x1-w-.04,g.x1-w,g.y,g.y+.96,g.z0+w,g.z1-w,enamel);
@@ -242,7 +243,7 @@ function mineTrack(pieces, runs) {
   }
 }
 
-export function buildPassage(map, gravel = map, concrete = map, reduceMotion = false) {
+export function buildPassage(map, gravel = map, concrete = map, reduceMotion = false, currents = null) {
   const random = rng(1962), pieces = [], ballast = [], stairs = [], lights = [];
   const runs = VOIDS[0].segs.map((s,i,all) => ({
     ...s, start: mitre(s,all[i-1]), end: mitre(s,all[i+1]),
@@ -285,40 +286,48 @@ export function buildPassage(map, gravel = map, concrete = map, reduceMotion = f
         pieces.push(paint(new THREE.BoxGeometry(0.18, 0.26, 0.18).translate(p.x, p.y, p.z), [1.6, 1.15, 0.5]));
         pieces.push(boxG(p.x-.02,p.x+.02,p.y+.13,p.y+.36,p.z-.02,p.z+.02,STEEL));
         for (const y of [-.15,.13]) pieces.push(boxG(p.x-.13,p.x+.13,p.y+y,p.y+y+.035,p.z-.13,p.z+.13,STEEL));
-        lights.push({ p, r: 6.7, k: 2.3, tint: AMBER });
+        lights.push({ p, r: 6.2, k: 2.05, tint: AMBER });
       }
     }
   });
   const top = VOIDS[0].segs.at(-1); lights.push({ p: new THREE.Vector3(top.bx, DAM.crest + 1, top.bz), r: 11, k: 1.8, tint: COOL }); // daylight down the hatch
-  const tunnel = interior(pieces, lights, map);
-  tunnel.add(interior(ballast,lights,gravel),interior(stairs,lights,concrete));
-  // Only the first lamp on the long climb has a loose contact. Attenuate
-  // its baked light pool with the glass, keeping the cool ambient floor.
-  const lamp = lights[2].p;
-  const pools = [tunnel, tunnel.children[0]].map(mesh => {
-    const {position, color} = mesh.geometry.attributes, pool = [];
+  const shade = () => .52;
+  const tunnel = interior(pieces, lights, map, shade);
+  tunnel.add(interior(ballast,lights,gravel,shade),interior(stairs,lights,concrete));
+  // Dim the baked pools with their own lantern, leaving daylight steady.
+  const lamps = lights.slice(0,-1);
+  const pools = [tunnel,tunnel.children[0]].map(mesh => {
+    const {position,color} = mesh.geometry.attributes;
     const v = new THREE.Vector3();
+    const groups = lamps.map(() => []);
     for (let i=0; i<position.count; i++) {
-      const d = v.fromBufferAttribute(position,i).distanceTo(lamp);
-      if (d < 5) pool.push([i, color.getX(i), color.getY(i), color.getZ(i), 1-d/5]);
-    }
-    return {pool,color};
-  });
-  let lastDim = 0;
-  tunnel.userData.flicker = time => {
-    if (reduceMotion) return;
-    const t = time % 13.7;
-    const dim = t < .48 ? .78*Math.sin(t/.48*Math.PI)**2 : 0;
-    if (dim === lastDim) return;
-    lastDim = dim;
-    for (const {pool,color} of pools) {
-      for (const [i,r,g,b,w] of pool) {
-        const k=1-w*dim;
-        color.setXYZ(i,r*k,g*k,b*k);
+      v.fromBufferAttribute(position,i);
+      let nearest = -1, distance = 5;
+      for (const [j,lamp] of lamps.entries()) {
+        const d = v.distanceTo(lamp.p);
+        if (d < distance) { nearest = j; distance = d; }
       }
+      if (nearest >= 0) groups[nearest].push([i,color.getX(i),color.getY(i),color.getZ(i),1-distance/5]);
+    }
+    return {groups,color};
+  });
+  let last = -1;
+  tunnel.userData.flicker = time => {
+    if (!tunnel.visible || reduceMotion || last === Math.floor(time*15)) return;
+    last = Math.floor(time*15);
+    for (const {groups,color} of pools) {
+      groups.forEach((group,j) => {
+        const t = time + j*3.81, dip = t % 13.7;
+        const dim = .065 + .035*Math.sin(9*t) + .03*Math.sin(17*t) + (dip < .41 ? .17*Math.sin(dip/.41*Math.PI)**2 : 0);
+        for (const [i,r,g,b,w] of group) {
+          const k=1-w*dim;
+          color.setXYZ(i,r*k,g*k,b*k);
+        }
+      });
       color.needsUpdate = true;
     }
   };
+  tunnel.userData.sluice = buildSluice(tunnel,runs.slice(0,-1),concrete,currents,reduceMotion);
   return tunnel;
 }
 export function buildBunker(map) {
@@ -328,13 +337,14 @@ export function buildBunker(map) {
   const [c1, c2] = VOIDS[1].segs;
   for (const s of [c1, c2]) {
     const L = Math.hypot(s.len, s.by - s.ay), segs = Math.ceil(L / .45);
-    pieces.push(along(s, -1.0, 1.0, s === c1 ? 1.7 : -0.4, L + 0.4, -0.3, 0, [0.42, 0.42, 0.4], segs));
-    for (const sd of [-1, 1]) pieces.push(along(s, sd < 0 ? -1.2 : 0.8, sd < 0 ? -0.8 : 1.2, s === c1 ? 1.7 : -0.4, L + 0.4, -0.3, 2.9, CONC, segs));
-    pieces.push(along(s, -1.2, 1.2, s === c1 ? 1.7 : -0.4, L + 0.4, 2.5, 2.8, CONC, segs));
+    const start = s === c1 ? 1.7 : 0;
+    pieces.push(along(s, -1.0, 1.0, start, L, -0.3, 0, [0.42, 0.42, 0.4], segs));
+    for (const sd of [-1, 1]) pieces.push(along(s, sd < 0 ? -1.2 : 0.8, sd < 0 ? -0.8 : 1.2, start, L, -0.3, 2.9, CONC, segs));
+    pieces.push(along(s, -1.2, 1.2, start, L, s.ceil, s.ceil+.3, CONC, segs));
     for (const side of [-1, 1]) {
       const u = side * .77;
-      pieces.push(along(s,u-.04,u+.04,s === c1 ? 1.7 : 0,L,.83,1.01,[.85,.37,.04],segs));
-      pieces.push(along(s,u-.045,u+.045,s === c1 ? 1.7 : 0,L,.1,.8,[.07,.23,.24],segs));
+      pieces.push(along(s,u-.04,u+.04,start,L,.83,1.01,[.85,.37,.04],segs));
+      pieces.push(along(s,u-.045,u+.045,start,L,.1,.8,[.07,.23,.24],segs));
     }
     if (s === c2) for (let i = 0; i < 12; i++) {
       const y = (s.by - s.ay) * i / 12;
@@ -348,6 +358,7 @@ export function buildBunker(map) {
   W(room.x0, room.x1, lo, ceil, room.z0 - 0.3, room.z0); W(room.x0, room.x1, lo, ceil, room.z1, room.z1 + 0.3);
   W(room.x1, room.x1 + 0.3, lo, ceil, room.z0, room.z1);
   W(room.x0 - 0.3, room.x0, lo, ceil, room.z0, 5.7); W(room.x0 - 0.3, room.x0, lo, ceil, 7.3, room.z1);
+  W(room.x0,room.x0+.12,c2.by+c2.ceil,ceil,5.7,7.3);
   // Two-tone wainscot, expansion joints and the water supply behind the cot.
   const teal = [.08,.29,.27], ochre = [.91,.46,.06];
   for (const [bottom, top, color] of [[lo,-.46,teal],[-.46,-.39,ochre]]) {
@@ -559,7 +570,7 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   abuelaGun.userData.muzzle = new THREE.Vector3(0, 0, -1.3);
   nameplate.position.set(0, 0.17, 0.25); nameplate.rotation.x = -0.6; nameplate.rotation.y = Math.PI; abuela.add(nameplate);
   abuela.rotation.y = Math.PI - MINIGUN.a; // facing down the canyon
-  const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion), bunker = buildBunker(tex.concrete);
+  const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion,tex.currents), bunker = buildBunker(tex.concrete);
   const railway = buildRailway(passage,tex.concrete);
   const leaks = buildLeaks(bunker);
   // Orbital radio plaque + status lamp inside the bunker
@@ -623,9 +634,6 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   scene.add(pillar);
   scene.add(passage, bunker, switchboard(tex.plaster));
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(g.x1-g.x0,1.78),
-    new THREE.MeshBasicMaterial({ color: 0x8ec4ce, transparent: true, opacity: .075, depthWrite: false, side: THREE.DoubleSide }));
-  glass.position.set((g.x0+g.x1)/2,g.y+1.81,g.z1-g.wall/2); scene.add(glass);
   // what the match has open, and the flood's clock
   let seen = '';
   function set(since, orbSince = -1) {
@@ -643,6 +651,7 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     const drained = SECRET.flood ? THREE.MathUtils.smoothstep(since,FLOOD.delay,19)
       * (1-THREE.MathUtils.smoothstep(since,24,FLOOD.duration+18)) : 0;
     lake.position.y = Yc - 1 - 4.5 * drained; // the reservoir goes down as it empties into the canyon
+    passage.userData.sluice.set(SECRET.crack && SECRET.flood ? since : -1);
     flood.set(SECRET.flood ? since : -1);
     const orbActive = SECRET.orbital > 0 && orbSince >= 0 && orbSince < ORBITAL.duration + 3.5;
     pillar.visible = orbActive;
@@ -653,5 +662,5 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     }
     orbitalLampMat.color.setHex(orbActive ? (Math.floor(orbSince * 6) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, flood, lake, passage, bunker, railway, pillar };
+  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, flood, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
 }

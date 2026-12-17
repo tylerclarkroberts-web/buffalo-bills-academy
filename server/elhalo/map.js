@@ -103,7 +103,7 @@ export const VOIDS = [
     return chain('pasadizo', 'crack', nodes, [1.58, 1.58, 1.58, 1.58, 1.58, 1.58, 1.2], [3, 3, 3, 3, 3, 3, 0]);
   })(),
   // El Búnker: through the steel door at the back of the cave, a corridor, a stair down and a concrete room
-  chain('bunker', 'bunker', [[36.6, 6.5, 0.58], [43, 6.5, 0.58], [46.6, 6.5, -1.4], [49.4, 6.5, -1.4], [51.6, 6.5, -1.4]], [0.8, 0.8, 0.8, 2.9], [2.4, 2.6, 2.8, 2.8]),
+  chain('bunker', 'bunker', [[36.6, 6.5, 0.58], [43, 6.5, 0.58], [46.6, 6.5, -1.4], [49.4, 6.5, -1.4], [51.6, 6.5, -1.4]], [0.8, 0.8, 0.8, 2.9], [2.5, 2.5, 2.8, 2.8]),
 ];
 // La Cresta: the road along the dam's top, between its two parapets, end to end
 export const CREST = { r0: DAM.rf + 0.45, r1: DAM.rf + DAM.road - 0.5, a0: -DAM.th + 0.004, a1: DAM.th - 0.004, y: CREST_Y };
@@ -120,6 +120,7 @@ export const ORBITAL = { warn: 7.5, barrage: 6.5, duration: 16.5, impacts: 28, b
 export const BUNKER_RACK = [{ w: 'francotirador', x: 48.6, z: 8.7 }, { w: 'laser', x: 50.0, z: 8.95 }, { w: 'cohetes', x: 51.4, z: 8.7 }].map((g) => ({ ...g, y: -1.4 }));
 // the gatehouse on the crest over the spillway: the control room. Its door, on the west, is locked until the key turns up.
 export const GATEHOUSE = { x0: -3.2, x1: 3.0, z0: -87.9, z1: -83.3, y: CREST_Y, h: 3.6, wall: 0.25, door: { z0: -86.25, z1: -84.95 } };
+export const LOOKOUT = { sill: .92, lintel: 2.7, posts: [-2.9, -1.52, 1.32, 2.7], half: .065 };
 export const LEVER = { x: -0.1, z: -87.2, y: CREST_Y, range: 1.5 };
 // LA ABUELA: the minigun on the crest, east of the gatehouse, looking down the canyon. sx, sz: where its gunner stands.
 export const MINIGUN = (() => { const a = 0.075, [x, z] = damAt(a, DAM.rf + 0.75), [sx, sz] = damAt(a, DAM.rf + 1.75); return { x, z, sx, sz, y: CREST_Y, a, yaw: Math.PI - a, range: 1.6 }; })();
@@ -130,7 +131,7 @@ export const floodLevel = (z) => creekWaterY(z) + FLOOD.depth;
 // the gatehouse's walls and roof, and its door (solid while there is no key)
 const gh = GATEHOUSE, ghTop = gh.y + gh.h;
 export const DAM_SOLIDS = [
-  { x0: gh.x0, x1: gh.x1, z0: gh.z0, z1: gh.z0 + gh.wall }, { x0: gh.x0, x1: gh.x1, z0: gh.z1 - gh.wall, z1: gh.z1 },
+  { x0: gh.x0, x1: gh.x1, z0: gh.z0, z1: gh.z0 + gh.wall }, { x0: gh.x0, x1: gh.x1, z0: gh.z1 - gh.wall, z1: gh.z1, lookout: true },
   { x0: gh.x1 - gh.wall, x1: gh.x1, z0: gh.z0, z1: gh.z1 },
   { x0: gh.x0, x1: gh.x0 + gh.wall, z0: gh.z0, z1: gh.door.z0 }, { x0: gh.x0, x1: gh.x0 + gh.wall, z0: gh.door.z1, z1: gh.z1 },
 ].map((b) => ({ ...b, y0: gh.y - 0.2, y1: ghTop, k: 'gatehouse', b: 'presa', solid: true }))
@@ -704,6 +705,13 @@ export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 
 export const MAP = buildStatic();
 export const OPENINGS = MAP.openings;
 export const SOLIDS = [...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS];
+// The waist-high sill still stops a player. Shots pass between the visible
+// steel mullions, in either direction, including physical projectiles.
+const shotSolids = SOLIDS.flatMap(b => b.lookout ? [
+  { ...b, y1: gh.y + LOOKOUT.sill },
+  { ...b, y0: gh.y + LOOKOUT.lintel },
+  ...LOOKOUT.posts.map(x => ({ ...b, x0: x - LOOKOUT.half, x1: x + LOOKOUT.half })),
+] : [b]);
 export const fortRects = FORTS.map((f) => ({ id: f.id, ...fortRect(f), y: padOf(fortRect(f)).y, h: FORT.h, doors: MAP.doors.filter((d) => d.f === f.id), arches: MAP.arches.filter((d) => d.f === f.id) }));
 const misionPadY = padOf(BUILDINGS[0]).y;
 export const towerRect = { id: 'tower', ...TOWER, y: misionPadY };
@@ -918,14 +926,30 @@ export function stepBody(o, dx, dz, r, feet, height, enemy = false) {
   return o;
 }
 
+// A descending roof can catch up to a jumping player even on the way
+// down. Never discard that roof just because the eye is already above it.
+export function passageRoof(x,z,feet) {
+  if (x > -17 && x < 37) return Infinity;
+  let roof = Infinity;
+  for (const v of VOIDS) {
+    if (!SECRET[v.gate]) continue;
+    for (const s of v.segs) {
+      if (!s.ceil) continue;
+      const u = (x-s.ax)*s.tx+(z-s.az)*s.tz;
+      if (u < -.24 || u > s.len+.24 || Math.abs((x-s.ax)*s.tz-(z-s.az)*s.tx) > s.hw+.12) continue;
+      const floor = s.ay+(s.by-s.ay)*Math.max(0,Math.min(1,u/s.len));
+      if (feet >= floor-1.3 && feet < floor+s.ceil+.1) roof = Math.min(roof,floor+s.ceil);
+    }
+  }
+  return roof;
+}
 export function ceilingAt(x, z, feet, height) {
   let ceil = Infinity;
   for (const c of SOLIDS) {
     if (c.r || c.over) continue;
     if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y0 >= feet + height - 0.15 && c.y0 < ceil) ceil = c.y0;
   }
-  if (!pointInPoly(x, z)) for (const q of voidsAt(x, z, feet)) if (isOpen(q) && q.ceil >= feet + height - 0.15 && q.ceil < ceil) ceil = q.ceil;
-  return ceil;
+  return Math.min(ceil,passageRoof(x,z,feet));
 }
 
 export const onFortDeck = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && y > f.y + 2.4) || null;
@@ -1002,7 +1026,7 @@ export function wallDist(o, d, max, noGround = false) {
   }
   let best = max;
   for (const c of GATED) if (gateShut(c)) { const h = rayBox(o, d, c); if (h < best) best = h; }
-  for (const c of SOLIDS) {
+  for (const c of shotSolids) {
     const b = c.r ? { x0: c.x - c.r * 0.8, x1: c.x + c.r * 0.8, z0: c.z - c.r * 0.8, z1: c.z + c.r * 0.8, y0: c.y0, y1: c.y1 } : c;
     const h = rayBox(o, d, b); if (h < best) best = h;
   }
@@ -1011,7 +1035,7 @@ export function wallDist(o, d, max, noGround = false) {
   return best;
 }
 const inBox = (p, c) => p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y > c.y0 && p.y < c.y1;
-export const insideSolid = (p) => SOLIDS.some((c) => (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c)))
+export const insideSolid = (p) => shotSolids.some((c) => (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c)))
   || (!pointInPoly(p.x, p.z) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && canyonOutDist(p.x, p.z) < CANYON_THICK && !inVoid(p.x, p.z, p.y - 1));
 
 export function indoorAt(x, z, y) {

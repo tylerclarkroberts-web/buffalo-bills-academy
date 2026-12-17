@@ -40,6 +40,33 @@ export function railAt(d, span=.48) {
   return { ...p, tx:(b.x-a.x)/len, tz:(b.z-a.z)/len, pitch:Math.atan2(b.y-a.y,len) };
 }
 
+// Inverse of railAt for the spillway. Keep the cut planes at the mouth
+// and the foot of the stairs, so neither platform above the bore is wet.
+export function railDistance({x,y,z}) {
+  const first = points[0], top = points.at(-1);
+  const end = runs.at(-1);
+  if (x > top.x+.1 || y < first.y-.5 || y > top.y+end.ceil) return null;
+  if (z < top.z+end.hw && (x-top.x)*end.tx+(z-top.z)*end.tz > 1e-6) return null;
+  if (Math.abs(z-first.z)<runs[0].hw && x>first.x) return null;
+  // Check containment against the walls used for movement. Outside a
+  // bend you can be next to the wall but farther from the curved rails.
+  if (!runs.some(s => {
+    const u = Math.max(0,Math.min(s.len,(x-s.ax)*s.tx+(z-s.az)*s.tz));
+    return (x-s.ax-u*s.tx)**2+(z-s.az-u*s.tz)**2 <= s.hw**2;
+  })) return null;
+  let best = Infinity, distance = null;
+  for (let i=1; i<points.length; i++) {
+    const a=points[i-1], b=points[i], dx=b.x-a.x, dz=b.z-a.z;
+    const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)));
+    const off=(x-a.x-t*dx)**2+(z-a.z-t*dz)**2;
+    const height=y-a.y-t*(b.y-a.y);
+    if (off >= best || height < -.5 || height > runs[0].ceil) continue;
+    best=off;
+    distance=a.d+t*(b.d-a.d);
+  }
+  return distance;
+}
+
 // Ramp up from rest and brake into each stop. No frame-by-frame integration
 // so a player joining mid-ride sees the same cart from the first snapshot.
 export function cartDistance(direction, age) {
