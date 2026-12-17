@@ -78,6 +78,32 @@ export function partyTurns(t, now) {
   return out;
 }
 
+/**
+ * GFR Party mini games waiting on this player, for the floating "Mini game is ready" banner (read-only).
+ * Live lobby still gathering: ready = players in the lobby right now, of = everyone still in the game.
+ * Play-anytime round (or a live lobby that fell back): ready = players who have finished their run.
+ * Nothing once the live game is counting down or running, or once you have played your own run.
+ */
+export function partyMinigameFor(t, playerId, now) {
+  if (!t || t.status !== 'playing' || !t.g || t.g.phase !== 'minigame' || !t.g.mg) return null;
+  const g = t.g, seat = t.seats.findIndex((s) => human(s) && !s.left && s.id === playerId);
+  if (seat < 0 || t.seats[seat].away || g.mg.scores[seat] !== undefined) return null;
+  const people = t.seats.map((s, i) => [s, i]).filter(([s]) => human(s) && !s.left && !s.away).map(([, i]) => i);
+  const L = t.live?.n === g.mg.n ? t.live : null;
+  let mode, ready;
+  if (L && L.state !== 'async') {
+    if (L.state !== 'gathering') return null;
+    mode = 'live';
+    ready = people.filter((i) => now - (L.seen[i] || 0) < PRESENT_MS).length;
+  } else {
+    mode = 'anytime';
+    ready = people.filter((i) => g.mg.scores[i] !== undefined).length;
+  }
+  return { code: t.code, name: t.name, path: '/party/' + t.code, mg: MG[g.mg.id]?.name || 'Mini game', n: g.mg.n, mode,
+    ready, of: people.length, here: mode === 'live' && people.some((i) => i === seat && now - (L.seen[i] || 0) < PRESENT_MS),
+    since: t.turnAt ?? null, key: `${t.code}:mg${g.mg.n}` };
+}
+
 export class Party {
   constructor({ store, accounts, barn = null, avatars = null, now = () => Date.now(), tickMs = 5000, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1), cast = loadCast() }) {
     Object.assign(this, { store, accounts, barn, avatars, now, seedFn, cast });

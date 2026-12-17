@@ -58,7 +58,7 @@ import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
 import { Colonia, coloniaTurns } from './colonia/index.js';
 import { Throwdown } from './throwdown/index.js';
-import { Party, partyTurns } from './party/index.js';
+import { Party, partyTurns, partyMinigameFor } from './party/index.js';
 import { loadCast } from './party/cast.js';
 import { partyGate } from './party/gate.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
@@ -369,7 +369,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.
   const partyQueue = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables)).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id && f.phase === 'turn' && !t.g?.turn?.rolled) // turns list: only while it is your roll
     .map((f) => ({ game: 'party', code: t.code, name: t.name, path: `/party/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline ?? null })));
-  api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]) })));
+  // Pending GFR Party mini games for the signed-in player: the top banner reads these (never part of the turns list itself).
+  const partyMinigames = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables).map((t) => partyMinigameFor(t, player.id, service.now())).filter(Boolean))
+    .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
+  api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]), partyMinigames: partyMinigames(req.player) })));
   // Tourney: always-open house tables, one per stakes level (server/tourney.js)
   api.get('/tourney', wrap((req) => tourney.lobby(req.player ? accounts.ensure(req.player) : null)));
   api.post('/tourney/:level/sit', needPlayer, wrap((req) => tourney.sit(accounts.ensure(req.player), String(req.params.level))));

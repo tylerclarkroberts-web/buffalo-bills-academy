@@ -195,7 +195,7 @@ test('GET /turns is auth-gated and lists holdem in waiting order, but never blac
   assert.equal((await s.client().get('/turns')).status, 401);
   const host = await s.player('Tyler');
   const pal = await s.player('Pal');
-  assert.deepEqual((await host.api.get('/turns')).body, { turns: [] });
+  assert.deepEqual((await host.api.get('/turns')).body, { turns: [], partyMinigames: [] });
 
   const settings = { buyIn: 200, smallBlind: 1, bigBlind: 2, maxPlayers: 3, turnSeconds: 100, nextHandDelaySeconds: 0 };
   const first = await host.api.post('/tables', { name: 'First hold', settings });

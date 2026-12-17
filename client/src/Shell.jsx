@@ -9,6 +9,7 @@ import { BrokeHost } from './Broke.jsx';
 import { money } from './util.js';
 import { useMedia } from './ui.jsx';
 import { TurnsEntry } from './turns/TurnsPill.jsx';
+import { PartyMiniBanner } from './turns/PartyMiniBanner.jsx';
 import { ModeToggles, useModes } from './modes/Modes.jsx';
 import { familyHandle } from './modes/family.js';
 import { showEvoNewsBanner, showDyingBanner } from './shellNews.js';
@@ -195,6 +196,7 @@ export function Shell({ path, children }) {
           <span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
         </footer>
       )}
+      {me && <PartyMiniBanner path={path} />}
       <BrokeHost me={me} />
       {!arcade && <WatchMoments me={me} work={work} />}
     </div>
