@@ -4,8 +4,54 @@
 // non-square canyon outline, East Side Cave loop (La Cueva del Eco), and West High Pass (El Paso Alto).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { abutment, ridgeStone } from '../client/src/mines/elhalo/scenery.js';
+import { fbm2 } from '../client/src/mines/elhalo/textures.js';
+import { CREST, DAM, RIDGE_FACE, TUNNELS } from '../server/elhalo/map.js';
 import { Match } from '../server/elhalo/match.js';
 import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
+
+test('El Paso Alto has a closed shell with both ends facing out', () => {
+  for (const low of [true, false]) {
+    const ridge = new THREE.Mesh(ridgeStone(RIDGE_FACE, MAP.boxes.filter(b => b.k === 'ridge_face'), terrain, fbm2, low));
+    const pos = ridge.geometry.attributes.position;
+    const edges = new Set();
+    for (let i = 0; i < pos.count; i += 3) {
+      const tri = [0,1,2].map(j => new THREE.Vector3().fromBufferAttribute(pos,i+j).toArray().join(','));
+      for (let j = 0; j < 3; j++) {
+        const a = tri[j], b = tri[(j+1)%3];
+        if (!edges.delete(b+'>'+a)) edges.add(a+'>'+b);
+      }
+    }
+    assert.equal(edges.size, 0, 'every triangle edge has an opposing edge');
+    for (const sign of [-1,1]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(-28.5,2,sign*19), new THREE.Vector3(0,0,-sign), 0, 3);
+      assert.ok(ray.intersectObject(ridge).length, 'visible from the approach at z='+sign*19);
+    }
+  }
+});
+
+test('rock seals the crest at both ends without crossing the truck tunnels', () => {
+  for (const low of [true,false]) for (const side of [-1,1]) {
+    const rock = new THREE.Mesh(abutment(DAM,side,fbm2,low));
+    const a = side*DAM.th;
+    const tangent = new THREE.Vector3(side*Math.cos(a),0,side*Math.sin(a));
+    for (let r = CREST.r0; r < CREST.r1; r += .25) {
+      for (const h of [0,1.6]) {
+        const end = new THREE.Vector3(DAM.cx+r*Math.sin(a), CREST.y+h, DAM.cz-r*Math.cos(a));
+        const ray = new THREE.Raycaster(end.addScaledVector(tangent,-1),tangent,0,h ? 2 : 1);
+        assert.ok(ray.intersectObject(rock).length, 'road end at radius '+r);
+      }
+    }
+    const t = TUNNELS.find(t => t.z < 0 && t.x*side > 0);
+    const dir = new THREE.Vector3(t.nx,0,t.nz);
+    for (const u of [-2.5,0,2.5]) {
+      const eye = new THREE.Vector3(t.x+u*t.tx,terrain(t.x,t.z)+2,t.z+u*t.tz);
+      const ray = new THREE.Raycaster(eye.addScaledVector(dir,-2),dir,0,t.depth+2);
+      assert.equal(ray.intersectObject(rock).length,0,'truck clearance');
+    }
+  }
+});
 
 function setup(names = ['t'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });

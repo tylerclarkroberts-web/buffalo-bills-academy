@@ -9,7 +9,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
-import { portal, sandstone, ridgeStone } from './scenery.js';
+import { portal, sandstone, ridgeStone, abutment } from './scenery.js';
 import { secretParts, buildSecrets } from './secrets.js';
 import { buildFlood } from './flood.js';
 import { GROUNDED } from './models.js';
@@ -661,8 +661,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   // It is a single surface, so nothing overlaps to shimmer and there are no see-through gaps. Over the lip it runs
   // back as the canyon's ridgeline until the country beyond (buildBeyond) passes under it. The strata are painted on
   // in bands; talus lies at its foot.
-  const ridgeOf = (x, z) => 14.5 + 5.2 * Math.sin(z * 0.10 + x * 0.08) + 3.1 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2 * Math.sin(x * 0.41 - z * 0.17 + 0.4)
-    + Math.max(0, 3.6 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
+  const ridgeOf = (x, z) => 12.4 + 3.45 * Math.sin(z * 0.10 + x * 0.08)
+    + 2.3 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 1.4 * Math.sin(x * 0.41 - z * 0.17 + 0.4)
+    + 2.4 * smooth((fbm2(x*.048,z*.048)-.38)/.26);
   const rockMat = rockMaterial(tex);
   let setPassageOpen;
   {
@@ -739,6 +740,21 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (let i = 1; i < cols.length; i++) cols[i].reach = Math.min(cols[i].reach, cols[i - 1].reach + 2 * (cols[i].s - cols[i - 1].s));
       for (let i = cols.length - 2; i >= 0; i--) cols[i].reach = Math.min(cols[i].reach, cols[i + 1].reach + 2 * (cols[i + 1].s - cols[i].s));
     }
+    // Smooth the *outer* rim in metres along the perimeter. Extending each
+    // face normal separately across a tight corner folds it back on itself.
+    const RIM = 21;
+    for (const [i,c] of cols.entries()) {
+      let x=0, z=0, weight=0;
+      const at = j => cols[(j+cols.length)%cols.length];
+      const distance = (a,b) => (a.s-b.s+run)%run;
+      for (const dir of [-1,1]) for (let j=dir>0 ? i+1 : i;;j+=dir) {
+        const p=at(j), d=dir>0 ? distance(p,c) : distance(c,p);
+        if (d>18) break;
+        const w=(1-smooth(d/18))*distance(at(j+1),at(j-1));
+        x+=w*(p.bx+RIM*p.nx); z+=w*(p.bz+RIM*p.nz); weight+=w;
+      }
+      c.rx=x/weight; c.rz=z/weight;
+    }
     cols.push({ ...cols[0], s: run });
     // how far back into the rock the face stands at height y
     const back = (c, y) => {
@@ -756,7 +772,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
     const SCRUB = [0.62, 0.56, 0.3];
-    const NF = lowEnd ? 11 : 17, NT = 4, RN = NF + NT, M = cols.length, RIM = 22;
+    const NF = lowEnd ? 11 : 17, NT = lowEnd ? 6 : 10, RN = NF + NT, M = cols.length;
     const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [], plug = [];
     const lintel = 3;
     cols.forEach((c, i) => {
@@ -778,18 +794,22 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
           o = back(c, y);
         }
         else {
-          const t = ((j - NF + 1) / NT) ** 1.4, want = dTop + (RIM - dTop) * t; o = Math.min(c.reach, want);
-          const dirK = c.open ? 0 : smooth((o - 1.5) / 6);
-          const dnx = c.nx + (c.rnx - c.nx) * dirK, dnz = c.nz + (c.rnz - c.nz) * dirK, dl = Math.hypot(dnx, dnz) || 1;
-          const px = c.bx + (dnx / dl) * o, pz = c.bz + (dnz / dl) * o;
-          const k = Math.max(smooth((j - NF + 1) / NT), smooth((want - c.reach + 1.2) / 1.5));
-          const crest = terrain(px, Math.max(BOUNDS.z0,pz)) + ridgeOf(px, pz) * (0.55 + 0.45 * smooth(o / 7)) + 0.45 * (o - 3);
-          y = (yTop + 0.45 * (o - dTop)) * (1 - k) + crest * k + 1.4 * t * (fbm2(px * 0.15, pz * 0.15) - 0.5);
+          o = dTop;
+          y = yTop;
         }
         const dirK = c.open ? 0 : smooth(j / (NF - 1)) * 0.85 * (1 - smooth((c.reach - 18) / 8));
         const ex = c.nx + (c.rnx - c.nx) * dirK, ez = c.nz + (c.rnz - c.nz) * dirK, el = Math.hypot(ex, ez) || 1;
         const q = i * RN + j;
-        const x = c.bx + (ex / el) * o, z = c.bz + (ez / el) * o;
+        let x = c.bx + (ex / el) * o, z = c.bz + (ez / el) * o;
+        if (j>=NF) {
+          const t=(j-NF+1)/NT;
+          x+=(c.rx-x)*t; z+=(c.rz-z)*t;
+          // The canyon floor's end-bank curve is only defined inside the
+          // playable map. Extrapolating it here made the southern cliffs soar.
+          const crown=c.yb+ridgeOf(x,z)+1.8+2.4*(fbm2(x*.16,z*.16)-.5);
+          y+=smooth(t*1.7)*(crown-y)+1.3*Math.sin(t*Math.PI)-7*smooth((t-.72)/.28);
+          o+=t*(RIM-dTop);
+        }
         // The river bank rises quadratically outside the map. Sink the hidden
         // rim under the reservoir and keep the abutments at either end.
         const basin = smooth((-z - 75)/5) * smooth((29-Math.abs(x-DAM.cx))/5);
@@ -798,7 +818,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         // landing behind the abutment. Keep the visible cliff face intact.
         if (j >= NF-1 && x < -20 && z < -32) {
           const cover = Math.min(26.3, 8 + (-z-4)*.25);
-          y += Math.max(0,cover-y)*smooth((-x-20)/2);
+          y += Math.max(0,cover-y)*smooth((-x-20)/2)*smooth((-z-32)/7);
         }
         pos.set([x,y,z], q * 3);
         uv.set([c.s / run * Math.round(run / 7), (j < NF ? y : yTop + (o - dTop)) / 7], q * 2);
@@ -837,7 +857,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
 
   // Hard cover reaches the server's top plane. Loose fragments stay small.
-  const rockParts = [ridgeStone(RIDGE_FACE,MAP.boxes.filter(b=>b.k==='ridge_face'),terrain,fbm2,lowEnd)];
+  const rockParts = [ridgeStone(RIDGE_FACE,MAP.boxes.filter(b=>b.k==='ridge_face'),terrain,fbm2,lowEnd),
+    abutment(DAM,-1,fbm2,lowEnd), abutment(DAM,1,fbm2,lowEnd)];
   for (const c of MAP.circles) {
     if (c.k !== 'rock') continue;
     const y = c.y0 + .5;
@@ -1144,7 +1165,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   lighting.apply(rockMat,'rock');
   const blobs = buildBlobs(scene, shadows, lighting);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek });
-  const secrets = buildSecrets(scene, { mat, tex, flood: creek.flood, lowEnd, reduceMotion, setPassageOpen });
+  const secrets = buildSecrets(scene, { mat, tex, rockMat, flood: creek.flood, lowEnd, reduceMotion, setPassageOpen });
 
   const bellRing = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.45, 24),
@@ -1550,7 +1571,7 @@ function buildBeyond(tex, lowEnd) {
     if (o < 10) return -9 - (bore < 30 ? 10 * (10 - o) : 0);
     const cx = Math.max(BOUNDS.x0 * 0.7, Math.min(BOUNDS.x1 * 0.7, x)), cz = Math.max(BOUNDS.z0 + 2, Math.min(BOUNDS.z1 - 2, z));
     const rim = 15 + 5.5 * Math.sin(z * 0.10 + x * 0.08) + 3.2 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2.2 * Math.sin(x * 0.41 - z * 0.17 + 0.4) + Math.max(0, 4.2 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
-    const top = terrain(cx, cz) + rim + Math.min(o, 22) * 0.45 - 6;
+    const top = terrain(cx, cz) + rim*.71 + Math.min(o, 22)*.19 - 4;
     const plain = 6 + 5 * Math.sin(x * 0.021 + 1) * Math.cos(z * 0.017) + 3 * Math.sin(x * 0.05 - z * 0.043);
     return top + (plain - top) * smooth((o - 22) / 130);
   };
