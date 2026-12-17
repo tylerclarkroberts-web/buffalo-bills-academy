@@ -15,8 +15,10 @@ import { replayEnabled, setReplayEnabled } from './table/replay.js';
 import * as music from './table/music.js';
 import { useModes } from './modes/Modes.jsx';
 import { displayTableName, familyHandle, FAMILY_GAME } from './modes/family.js';
-import { BattleBoard, BattleDetail, BoardTabs } from './BattleBoard.jsx';
-import { PokerBoard } from './PokerBoard.jsx';
+import { BugsBoard, BattleDetail } from './BattleBoard.jsx';
+import { GameBoard } from './GameBoard.jsx';
+import { BoardTabs, BoardTable, cash, wallet } from './BoardTable.jsx';
+import { boardOrder, nextSort } from './boardOrder.js';
 
 const OUTCOME = { motherlode: 'Motherlode', aliens: 'Alien skeletons', diamonds: 'Diamond well', dud: 'Mostly mud', normal: 'Shift' };
 const TX = { start: 'Start', buyin: 'Buy-in', cashout: 'Cash-out', mine: 'Mines', 'invest-buy': 'Bought', 'invest-sell': 'Sold', risk_stake: 'Risk stake', risk_win: 'Risk win', risk_refund: 'Risk refund' };
@@ -166,15 +168,23 @@ export function Profile({ id }) {
 }
 
 const EARNING_SOURCES = [['mining', 'Mines'], ['poker', 'Poker'], ['blackjack', 'Blackjack'], ['slots', 'Slots'], ['investing', 'Investing'], ['bugs', 'Bugs'], ['games', 'Games'], ['gifts', 'Gifts']];
-const SOURCE_KEYS = new Set(EARNING_SOURCES.map(([key]) => key));
-const boardValue = (r, key) => (key === 'wealth' ? r.total : r.earnings[key === 'earnings' ? 'total' : key]);
+// Net worth and the parts it is made of, then everything earned, then every source. Sources are always shown.
+const MONEY_COLS = [
+  wallet('wealth', 'Net worth', (r) => r.total), wallet('bankroll', 'Cash', (r) => r.bankroll), wallet('holdings', 'Coins', (r) => r.holdings), wallet('chips', 'Chips', (r) => r.chips),
+  cash('earnings', 'Earned', (r) => r.earnings.total), ...EARNING_SOURCES.map(([key, label]) => cash(key, label, (r) => r.earnings[key])),
+];
 
-/** /leaderboard is money; /leaderboard/battles the bug fight board; /leaderboard/battles/<id> one player's fights. */
+/**
+ * /leaderboard is money, /leaderboard/bugs the bug board, /leaderboard/bugs/<id> one player's fights, and
+ * /leaderboard/games/<game> one game. The old /leaderboard/poker and /leaderboard/battles addresses still open their boards.
+ */
 export function Leaderboard({ path = window.location.pathname }) {
-  const who = path.match(/^\/leaderboard\/battles\/([\w-]+)/);
-  if (who) return <BattleDetail key={who[1]} id={who[1]} />;
-  if (path.startsWith('/leaderboard/battles')) return <BattleBoard />;
-  if (path.startsWith('/leaderboard/poker')) return <PokerBoard />;
+  const fight = path.match(/^\/leaderboard\/(?:bugs|battles)\/([\w-]+)/);
+  if (fight) return <BattleDetail key={fight[1]} id={fight[1]} />;
+  if (path.startsWith('/leaderboard/bugs') || path.startsWith('/leaderboard/battles')) return <BugsBoard />;
+  const game = path.match(/^\/leaderboard\/games\/([\w-]+)/);
+  if (game) return <GameBoard key={game[1]} game={game[1]} />;
+  if (path.startsWith('/leaderboard/games') || path.startsWith('/leaderboard/poker')) return <GameBoard key="poker" game="poker" />;
   return <MoneyBoard />;
 }
 
@@ -184,7 +194,6 @@ function MoneyBoard() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
   const [sort, setSort] = useState({ key: 'wealth', dir: 'desc' });
-  const [sources, setSources] = useState(false);
   const [retry, setRetry] = useState(0);
   const wide = useWide();
   useEffect(() => {
@@ -196,22 +205,13 @@ function MoneyBoard() {
       .catch((e) => { if (current) setErr(e.message); });
     return () => { current = false; };
   }, [retry]);
-  const showSources = (on) => {
-    setSources(on);
-    if (!on && SOURCE_KEYS.has(sort.key)) setSort({ key: 'wealth', dir: 'desc' });
-  };
-  const sortBy = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
-  const cols = [['wealth', 'Net worth'], ['earnings', 'Earned'], ...(sources ? EARNING_SOURCES : [])];
-  const rows = d ? [...d.rows].sort((a, b) => (sort.dir === 'asc' ? 1 : -1) * (boardValue(a, sort.key) - boardValue(b, sort.key)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) : [];
+  const col = MONEY_COLS.find((c) => c.key === sort.key) || MONEY_COLS[0];
+  const rows = d ? boardOrder(d.rows, col, sort.dir) : [];
   const open = (r) => navigate(r.id === d.me ? '/profile' : `/players/${r.id}`);
   return (
     <div className="screen leaderboard">
-      <div className="page-head">
+      <div className="page-head board-head">
         <h1 className="display h2">Leader<span className="script neon-pink">board</span></h1>
-      </div>
-      <BoardTabs value="money" />
-      <div className="board-controls">
-        <label className="board-sources-toggle"><input type="checkbox" checked={sources} onChange={(e) => showSources(e.target.checked)} data-test="board-sources" />Show sources</label>
         <details className="board-help">
           <summary>What counts?</summary>
           <div>
@@ -223,62 +223,11 @@ function MoneyBoard() {
           </div>
         </details>
       </div>
+      <BoardTabs value="money" />
       {err ? <div className="row wrap"><p className="error" role="alert">{err}</p><button className="btn small" onClick={() => setRetry((n) => n + 1)}>Retry</button></div> : !d ? <p className="muted" role="status">Loading…</p> : (
-        <>
-        {d.elHalo?.length ? (
-          <section className="bug-trainers" data-test="elhalo-board">
-            <h2 className="bug-trainers-kicker">El Halo · furthest wave</h2>
-            <ol>
-              {d.elHalo.slice(0, 3).map((r, i) => (
-                <li key={r.id}>
-                  <button type="button" className={`brow bug-trainer ${i === 0 ? 'champ' : ''} ${r.id === d.me ? 'me' : ''}`} data-test={`elhalo-leader-${i}`} onClick={() => navigate(r.id === d.me ? '/profile' : `/players/${r.id}`)}>
-                    <span className="rank">{String(i + 1).padStart(2, '0')}</span>
-                    <Bust id={r.id} avatar={r.avatar} size={wide ? 44 : 32} still={!wide} />
-                    <span className="who-cell">
-                      <span className="nm">{handle(r.name)}</span>
-                      <span className="brk">{r.difficultyLabel || (r.difficulty === 'heroico' ? 'Heroic' : 'Normal')}</span>
-                    </span>
-                    <span className="bug-stat"><span className="bug-lvl">Wave {r.wave}</span></span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </section>
-        ) : null}
-        {!rows.length ? <p className="muted">Nobody has played yet.</p> : (
-          <div className="money-table-wrap">
-            <table className={`money-table ${sources ? 'with-sources' : ''}`} data-test="money-table">
-              <thead>
-                <tr>
-                  <th scope="col" className="mt-who">Player</th>
-                  {cols.map(([key, label]) => (
-                    <th key={key} scope="col" aria-sort={sort.key === key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'} className={sort.key === key ? 'on' : ''}>
-                      <button type="button" onClick={() => sortBy(key)} data-test={`sort-${key}`}>{label}<span className="mt-arrow" aria-hidden="true">{sort.key === key ? (sort.dir === 'desc' ? '▾' : '▴') : ''}</span></button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r, i) => (
-                  <tr key={r.id} className={r.id === d.me ? 'me' : ''} onClick={() => open(r)}>
-                    <th scope="row" className="mt-who">
-                      <button type="button" className="mt-player" onClick={(e) => { e.stopPropagation(); open(r); }}>
-                        <span className="rank">{String(i + 1).padStart(2, '0')}</span>
-                        <Bust id={r.id} avatar={r.avatar} size={wide ? 36 : 28} still />
-                        <span className="nm">{handle(r.name)}<CupBadge n={r.cups} /></span>
-                      </button>
-                    </th>
-                    {cols.map(([key]) => {
-                      const v = boardValue(r, key);
-                      return <td key={key} className={`${sort.key === key ? 'on' : ''} ${key === 'wealth' ? '' : cls(v)}`}>{key === 'wealth' ? money(v) : v ? money(v, { sign: true }) : '—'}</td>;
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        </>
+        <div className="board-scroll">
+          <BoardTable rows={rows} cols={MONEY_COLS} sort={sort} onSort={(key) => setSort((s) => nextSort(s, key))} me={d.me} wide={wide} handle={handle} onOpen={open} test="money-table" />
+        </div>
       )}
     </div>
   );

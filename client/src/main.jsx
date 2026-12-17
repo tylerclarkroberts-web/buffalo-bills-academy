@@ -24,6 +24,7 @@ import './themes/desert-resort.css';
 import { applyEventThemeToDocument } from './themes/event-store.js';
 applyEventThemeToDocument();
 import { unlockSfx } from './bj/sfx.js';
+import { startUsageBeacon } from './usageBeacon.js';
 
 // iOS Safari 100vh includes the dynamic toolbar and causes a scrollable page, so .app is 100dvh tall (styles.css).
 // --app-h only overrides that while a text field has focus (the on-screen keyboard covers the bottom, and only the
@@ -83,4 +84,5 @@ window.addEventListener('touchstart', unlock, { passive: true });
 window.addEventListener('keydown', unlock);
 
 registerWorker(); // the service worker (web push only; it never caches)
+startUsageBeacon(); // page views and foreground time for the back office's Usage tab (first-party, signed-in only)
 createRoot(document.getElementById('root')).render(<ModesProvider><WorkShell><App /></WorkShell></ModesProvider>);

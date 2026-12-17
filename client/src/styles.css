@@ -422,85 +422,70 @@ input[type=range] { border: 0; padding: 0; background: none; accent-color: var(-
 .brow .worth { font: 400 clamp(20px, 2.2vw, 30px)/1 var(--display); color: var(--amber); }
 .brow.me { background: rgba(255, 61, 139, .08); }
 .brow.me .rank { color: var(--coral); -webkit-text-stroke: 0; }
-.board-list .paged-row:nth-child(-n+3) .rank { color: var(--amber); -webkit-text-stroke: 0; text-shadow: 0 0 10px rgba(242, 198, 90, .5); }
-.board-controls { position: relative; display: flex; flex-wrap: wrap; align-items: end; gap: 4px 14px; flex: none; }
-.board-sources-toggle { display: flex; align-items: center; gap: 7px; min-height: 44px; font-size: 13px; cursor: pointer; }
-.board-sources-toggle input { width: 18px; height: 18px; min-height: 0; padding: 0; accent-color: var(--amber); }
 .board-help { font-size: 12px; }
 .board-help summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.board-help > div { position: absolute; z-index: 2; top: 100%; left: 0; right: 0; max-height: 40vh; overflow: auto; color: var(--paper-2); background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 8px; display: grid; gap: 8px; padding: 12px; }
-.board-list .paged-box { overflow-y: auto; }
-.board-list .brow .worth.pos { color: var(--pos); }
-.board-list .brow .worth.neg { color: var(--neg); }
+.board-help > div { position: absolute; z-index: 5; top: 100%; /* over the table's sticky heading (2 and 3) */ left: 0; right: 0; max-height: 40vh; overflow: auto; color: var(--paper-2); background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 8px; display: grid; gap: 8px; padding: 12px; }
 @media (max-width: 899px) {
-  .board-controls { gap: 0 10px; }
   .board-help { margin-left: auto; }
-  .board-list .brow { grid-template-columns: 28px 32px minmax(0, 1fr); grid-template-rows: 42px 26px; gap: 0 8px; padding: 3px 2px; align-content: start; }
-  .board-list .brow .rank, .board-list .brow > .bust { grid-row: 1 / 3; }
-  .board-list .brow .rank { font-size: 23px; }
-  .board-list .brow .who-cell { grid-column: 3; grid-row: 1; }
-  .board-list .brow .worth { grid-column: 3; grid-row: 2; font-size: 21px; }
+  .board-scroll > .pb-heroes, .board-scroll > .bug-trainers, .board-scroll > .foff-records { margin-bottom: 8px; }
 }
 @media (max-height: 520px) and (min-width: 600px) {
   .leaderboard .page-head .h2 { font-size: 24px; }
   .board-help { margin-left: 0; }
-  .board-list .brow { grid-template-columns: 28px 32px minmax(0, 1fr) auto; grid-template-rows: 1fr; gap: 0 8px; }
-  .board-list .brow .rank, .board-list .brow > .bust { grid-row: 1; }
-  .board-list .brow .worth { grid-column: 4; grid-row: 1; }
 }
 
-/* Money board: a table; click a column heading to sort by it. The player column stays put when it scrolls sideways. */
-.money-table-wrap { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.money-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-.money-table th, .money-table td { padding: 0 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; width: 1%; min-width: 92px; }
-.money-table td { font: 500 13px var(--mono); color: var(--paper-2); }
-.money-table td.pos { color: var(--pos); }
-.money-table td.neg { color: var(--neg); }
-.money-table td.on { font-weight: 700; font-size: 14px; background-color: rgba(242, 198, 90, .06); }
-.money-table td.on:not(.pos):not(.neg) { color: var(--amber); }
-.money-table thead th { position: sticky; top: 0; z-index: 2; height: 36px; background: rgba(23, 8, 18, .92); backdrop-filter: blur(6px); }
-.money-table thead th button { min-height: 36px; padding: 0; background: none; border: 0; color: var(--mute); font: 500 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; }
-.money-table thead th button:hover, .money-table thead th.on button { color: var(--paper); }
-.money-table thead th.on button { color: var(--amber); }
-.mt-arrow { display: inline-block; width: 1ch; }
-.money-table thead th.mt-who { font: 500 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); z-index: 3; }
-.money-table .mt-who { text-align: left; padding-left: 4px; width: auto; }
-.money-table tbody tr { height: 56px; cursor: pointer; }
-.money-table tbody tr:hover > * { background-color: #241521; }
-.money-table tbody tr.me > * { background-color: #2c1424; }
-.mt-player { display: grid; grid-template-columns: 40px auto minmax(0, 1fr); gap: 10px; align-items: center; min-height: 44px; width: 100%; min-width: 180px; max-width: 280px; padding: 0; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
-.mt-player .rank { font: 400 26px/1 var(--display); color: var(--ink-4); -webkit-text-stroke: 1px var(--line-2); }
-.money-table tbody tr:nth-child(-n+3) .rank { color: var(--amber); -webkit-text-stroke: 0; text-shadow: 0 0 10px rgba(242, 198, 90, .5); }
-.money-table tbody tr.me .rank { color: var(--coral); -webkit-text-stroke: 0; }
-.mt-player .nm { font: 600 14px var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Leaderboard tables (Money, Bugs, every game): click a column heading to sort by it. The player column stays put when the table scrolls sideways.
+   A board is one scroll area: what a game shows above its table scrolls away with the table (a short phone cannot spare the height), never sideways. */
+.board-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.board-scroll > .pb-heroes, .board-scroll > .bug-trainers, .board-scroll > .foff-records { position: sticky; left: 0; margin-bottom: 10px; }
+.board-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.board-table th, .board-table td { padding: 0 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; width: 1%; min-width: 92px; }
+.board-table td { font: 500 13px var(--mono); color: var(--paper-2); }
+.board-table td.pos { color: var(--pos); }
+.board-table td.neg { color: var(--neg); }
+.board-table td.on { font-weight: 700; font-size: 14px; background-color: rgba(242, 198, 90, .06); }
+.board-table td.on:not(.pos):not(.neg) { color: var(--amber); }
+.board-table thead th { position: sticky; top: 0; z-index: 2; height: 36px; background: rgba(23, 8, 18, .92); backdrop-filter: blur(6px); }
+.board-table thead th button { min-height: 36px; padding: 0; background: none; border: 0; color: var(--mute); font: 500 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; }
+.board-table thead th button:hover, .board-table thead th.on button { color: var(--paper); }
+.board-table thead th.on button { color: var(--amber); }
+.lt-arrow { display: inline-block; width: 1ch; }
+.board-table .lt-who { position: sticky; left: 0; z-index: 1; text-align: left; padding-left: 4px; width: auto; background: rgba(23, 8, 18, .92); backdrop-filter: blur(6px); }
+.board-table thead th.lt-who { z-index: 3; font: 500 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.board-table tbody tr { height: 56px; cursor: pointer; }
+.board-table tbody tr:hover > * { background-color: #241521; }
+.board-table tbody tr.me > * { background-color: #2c1424; }
+.lt-player { display: grid; grid-template-columns: 40px auto minmax(0, 1fr); gap: 10px; align-items: center; min-height: 44px; width: 100%; min-width: 180px; max-width: 280px; padding: 0; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
+.lt-player .rank { font: 400 26px/1 var(--display); color: var(--ink-4); -webkit-text-stroke: 1px var(--line-2); }
+.board-table tbody tr:nth-child(-n+3) .rank { color: var(--amber); -webkit-text-stroke: 0; text-shadow: 0 0 10px rgba(242, 198, 90, .5); }
+.board-table tbody tr.me .rank { color: var(--coral); -webkit-text-stroke: 0; }
+.lt-player .nm { font: 600 14px var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 899px) {
-  .money-table th, .money-table td { padding: 0 6px; min-width: 0; }
-  .money-table .mt-who { position: sticky; left: 0; z-index: 1; background: rgba(23, 8, 18, .92); backdrop-filter: blur(6px); }
-  .money-table td { font-size: 12px; }
-  .money-table tbody tr { height: 48px; }
-  .mt-player { grid-template-columns: 24px auto minmax(0, 1fr); gap: 6px; min-width: 140px; max-width: 160px; }
-  .mt-player .rank { font-size: 19px; }
-  .mt-player .nm { font-size: 13px; }
+  .board-table th, .board-table td { padding: 0 6px; min-width: 0; }
+  .board-table td { font-size: 12px; }
+  .board-table tbody tr { height: 48px; }
+  .lt-player { grid-template-columns: 24px auto minmax(0, 1fr); gap: 6px; min-width: 140px; max-width: 160px; }
+  .lt-player .rank { font-size: 19px; }
+  .lt-player .nm { font-size: 13px; }
 }
 
-/* Bug battles: the same board, ranked by win %; one player's fights on their own page. */
-.battle-head { position: relative; align-items: center; justify-content: space-between; flex-wrap: nowrap; }
-.battle-head .board-help { position: static; }
-.battle-kinds { flex: none; width: 100%; max-width: 520px; }
-.battle-kinds button { min-height: 38px; }
-.battle-list .brow { grid-template-columns: 44px auto minmax(0, 1fr) auto; }
-.battle-score { display: grid; justify-items: end; gap: 2px; }
-.battle-score .worth { line-height: 1; }
-.battle-wl { font: 500 11px var(--mono); color: var(--mute); white-space: nowrap; }
-@media (max-width: 899px) {
-  .battle-list .brow { grid-template-columns: 28px 32px minmax(0, 1fr) auto; grid-template-rows: 1fr; gap: 0 8px; padding: 2px; align-content: center; }
-  .battle-list .brow .rank, .battle-list .brow > .bust { grid-row: 1; }
-  .battle-list .brow .who-cell { grid-column: 3; grid-row: 1; }
-  .battle-list .brow .battle-score { grid-column: 4; grid-row: 1; }
-  .battle-list .brow .worth { font-size: 22px; }
-  .battle-list .brow .brk { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
-  .battle-kinds { max-width: none; }
-}
+/* Games: one tab per game. They wrap instead of scrolling, so every game is in view. */
+.game-tabs { display: flex; flex-wrap: wrap; gap: 0 2px; flex: none; border-bottom: 1px solid var(--line); }
+.game-tabs button { flex: 0 0 auto; min-height: 36px; margin-bottom: -1px; padding: 4px 9px; background: none; border: 0; border-bottom: 2px solid transparent; font: 600 13px var(--sans); color: var(--mute); cursor: pointer; white-space: nowrap; }
+.game-tabs button:hover { color: var(--paper); }
+.game-tabs button.on { color: var(--gold); border-bottom-color: var(--gold); }
+@media (pointer: coarse) { .game-tabs button { min-height: 40px; } }
+
+/* Foff: the eight nines and the card to beat on each. */
+.foff-records { flex: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 18px; font-size: 12.5px; }
+.foff-record { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; min-width: 0; }
+.fr-course { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-card { flex: none; font-size: 12.5px; }
+.fr-card b { font: 600 12.5px var(--mono); color: var(--amber); }
+
+/* Bug battles: the same table, ranked by win %; one player's fights on their own page. */
+.board-head { position: relative; align-items: center; justify-content: space-between; flex-wrap: nowrap; }
+.board-head .board-help { position: static; }
 .bd-head { display: flex; justify-content: space-between; align-items: center; flex: none; font-size: 13px; }
 .bd-head .linkish { min-height: 36px; text-decoration: none; color: var(--paper-2); }
 .bd-who { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; flex: none; }

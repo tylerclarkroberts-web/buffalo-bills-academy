@@ -5,7 +5,7 @@ import test from 'node:test';
 import { Match } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
-import { SECRET, VOIDS, CREST, CRACK, KEYPAD, KEY_SPOT, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, VOIDS, CREST, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 function setup(ids = ['a']) {
   const m = new Match({ emptyWave: true, calm: true });
@@ -517,4 +517,98 @@ test('LA ABUELA: mount it for the jeep turret\'s gun, stay put, and get off wher
   assert.equal(p.seat, null); assert.notEqual(p.w, 'torreta');
   m.countdown();
   assert.equal(SECRET.crack, false, 'the next match starts shut again');
+});
+
+test('El Pilar de Otoño: per-match 4-digit code, bunker radio console, wall-blocked splash, and canyon bombardment', () => {
+  const m = setup(['bunker', 'tunnel', 'building', 'cave', 'canyon']);
+  assert.equal(ORBITAL_CLUES.length, 4, 'four canyon clue spots');
+  assert.match(m.orbitalCode, /^\d{4}$/, 'per-match 4-digit orbital code');
+  assert.notEqual(m.orbitalCode, BUNKER_CODE, 'never collides with the bunker door code');
+
+  const [tx, tz, ty] = VOIDS[0].nodes[2];
+  const pBunker = put(m, 'bunker', ORBITAL_CONSOLE.x, ORBITAL_CONSOLE.z, ORBITAL_CONSOLE.y);
+  const pTunnel = put(m, 'tunnel', tx, tz, ty);
+  // Tucked inside La Michoacana behind the solid north-east corner, away from doorways/windows
+  const pBuilding = put(m, 'building', 19.5, 5.5, groundAt(19.5, 5.5, 3));
+  // Tucked inside La Cueva del Eco behind the headland pillar
+  const pCave = put(m, 'cave', 34.4, 1.5, groundAt(34.4, 1.5, 3));
+  // Exposed in the middle of the canyon (where the final big center strike hits)
+  const pCanyon = put(m, 'canyon', 0, 0, groundAt(0, 0, 20));
+
+  // Cannot call bombardment while bunker is shut
+  assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), false);
+
+  m.openSecret('bunker', pBunker);
+  m.openSecret('crack', pTunnel);
+
+  assert.equal(inOrbitalShelter(pBunker.x, pBunker.y, pBunker.z), true, 'bunker is underground shelter');
+  assert.equal(inOrbitalShelter(pTunnel.x, pTunnel.y, pTunnel.z), true, 'El Pasadizo dam tunnel is underground shelter');
+
+  // Prompt at console before firing
+  m.action(pBunker, 0.1);
+  assert.equal(pBunker.prompt?.k, 'orbital');
+  assert.equal(pBunker.prompt?.ready, true);
+
+  // Wrong code rejected and emits cx
+  m.events = [];
+  const wrong = m.orbitalCode === '1234' ? '5678' : '1234';
+  assert.equal(m.tryCode(pBunker, wrong, 'orbital'), false);
+  assert.ok(m.events.some((e) => e[0] === 'cx' && e[1] === 'bunker'));
+  assert.equal(SECRET.orbital, 0);
+
+  // Direct blast outside La Michoacana's solid south wall does not pass through the wall to pBuilding
+  m.orbitalSplash({ x: 19.5, y: groundAt(19.5, 11, 20), z: 11, big: 1 }, pBunker);
+  assert.equal(pBuilding.state, 'alive', 'solid building wall blocks orbital splash');
+  assert.equal(pBuilding.P.health, 100, 'no splash damage through solid wall');
+
+  // Spawn active enemies in the open canyon + keep unspawned enemies in the wave queue
+  const eCenter = Object.assign(m.spawn('luchador'), { x: 1, z: 0, y: groundAt(1, 0, 20), spd: 0 });
+  const eHeavy = Object.assign(m.spawn('gordo'), { x: -2, z: 2, y: groundAt(-2, 2, 20), spd: 0 });
+  m.queue = ['luchador', 'mariachi', 'granjero'];
+
+  // Advance past 1s code rate-limit and enter the right code
+  m.t += 1.1;
+  m.events = [];
+  assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), true);
+  assert.ok(SECRET.orbital > 0);
+  assert.ok(m.events.some((e) => e[0] === 'ob' && e[1] === 'bunker'));
+
+  // Snapshot carries orbital age and per-match code
+  const snap = m.snapshot(false);
+  assert.ok(snap.sc[6] >= 0, 'orbital age in snapshot');
+  assert.equal(snap.sc[7], m.orbitalCode, 'orbital code synced to clients');
+
+  // Console is now spent (once per match)
+  m.t += 1.1;
+  assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), false);
+  m.action(pBunker, 0.1);
+  assert.equal(pBunker.prompt?.ready, false);
+
+  // Run through the entire bombardment sequence
+  let impacts = 0;
+  for (let i = 0; i < Math.ceil((ORBITAL.duration + 1) * 10); i++) {
+    m.t += 0.1;
+    m.tickOrbital();
+    impacts += m.events.filter((e) => e[0] === 'bi').length;
+    m.events = [];
+  }
+  assert.ok(impacts >= ORBITAL.impacts, `fired all orbital impacts (${impacts})`);
+  assert.equal(m.orbital, null, 'sequence finished cleanly');
+
+  // Exposed enemies are killed, unspawned wave queue is untouched
+  assert.equal(eCenter.dead, true, 'exposed luchador killed');
+  assert.equal(eHeavy.dead, true, 'exposed La Doña killed');
+  assert.equal(m.queue.length, 3, 'unspawned enemies in wave queue untouched');
+
+  // Sheltered players (bunker, dam tunnel, building, cave) survive; exposed canyon player is downed
+  assert.equal(pBunker.state, 'alive', 'player in bunker survived');
+  assert.equal(pTunnel.state, 'alive', 'player in dam tunnel survived');
+  assert.equal(pBuilding.state, 'alive', 'player inside building survived');
+  assert.equal(pCave.state, 'alive', 'player inside cave survived');
+  assert.equal(pCanyon.state, 'downed', 'exposed canyon player obliterated');
+
+  // Next match resets orbital lock and rolls a code
+  m.countdown();
+  assert.equal(SECRET.orbital, 0);
+  assert.match(m.orbitalCode, /^\d{4}$/);
 });
