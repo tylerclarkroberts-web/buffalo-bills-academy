@@ -84,7 +84,7 @@ export function makePyramidWalk(scene,press) {
   const lantern=new T.PointLight(0xffce92,8,6);
   wall.add(lantern);
   const move=makePyramidRoute();
-  let stride=0;
+  let stride=0, rig=null;
 
   function draw(camera,{phase,input,dt=0,time=0,still=false}) {
     const r=move(phase,input,dt,still);
@@ -112,6 +112,7 @@ export function makePyramidWalk(scene,press) {
     const bob=still || !r.moving ? 0 : .019*sin(stride);
     const slope=smoothstep(local,-1.29,2.97)*(1-smoothstep(local,8,15.6));
     const rise=cos(yaw)*(.139*(1-smoothstep(z,0,3.6))+.405*slope+.211*smoothstep(local,10.9,17));
+    rig ??= { camera, far: camera.far }; // the walk sees further than the furnace shots: put the camera back in hide()
     camera.fov=66+11*clamp((1-camera.aspect)*2,0,1);
     camera.far=118;
     camera.position.set(x,y+bob,z);
@@ -126,10 +127,12 @@ export function makePyramidWalk(scene,press) {
     return r;
   }
 
+  const restore=()=>{ if (!rig) return; rig.camera.far=rig.far; rig.camera.updateProjectionMatrix(); rig=null; };
   return {
     draw,
-    hide() { world.visible=false; },
+    hide() { restore(); world.visible=false; },
     dispose() {
+      restore();
       light.dispose();
       world.removeFromParent();
       disposeTree(world);

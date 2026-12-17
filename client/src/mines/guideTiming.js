@@ -2,9 +2,11 @@
 // follow real bucket progress, including when the miner stays at one pool.
 const bucketWindows = { 3: [.32, .50], 4: [.10, .24], 5: [.70, .86] };
 
+const momentKey = (miner) => 'acidMine.guideMoment.' + miner;
+const momentStamp = (shift) => [shift.shiftId, shift.bug.id, shift.guideTripNumber].join('/');
+
 export function planGuideMoment(shift, miner, tile, roll = Math.random()) {
-  const key = 'acidMine.guideMoment.' + miner;
-  const stamp = [shift.shiftId, shift.bug.id, shift.guideTripNumber].join('/');
+  const key = momentKey(miner), stamp = momentStamp(shift);
   try { if (localStorage.getItem(key) === stamp) return null; } catch { /* private browsing */ }
   let last, walked = 0, after;
   const range = bucketWindows[shift.guideTripNumber];
@@ -38,12 +40,17 @@ export function planGuideMoment(shift, miner, tile, roll = Math.random()) {
     return step > 0 && away >= 1.25 && (walked >= after || distance <= 2.25);
   }
 
+  // Only says when the moment is due. Mines marks it spent once it is really on screen, so a moment that a danger
+  // event cancels in the same frame is not used up for the rest of the shift.
   return (mine, distance, path, busy, bucket = shift) => {
     const due = range ? atPool(mine, bucket) : onFoot(mine, distance, path);
-    if (busy || !due) return false;
-    try { localStorage.setItem(key, stamp); } catch { /* still once per mounted shift */ }
-    return true;
+    return !busy && due;
   };
+}
+
+/** The moment is on screen: this shift never plans it again, even after a reload. */
+export function markGuideMoment(shift, miner) {
+  try { localStorage.setItem(momentKey(miner), momentStamp(shift)); } catch { /* private browsing */ }
 }
 
 // Keep the lamp, sound and red vignette on the same clock. A miner with
