@@ -94,3 +94,59 @@ export function brokenAdobe(b,box,parts,paint) {
     }
   }
 }
+
+// Low pour at the north approach and stacked freight in the south. The
+// shared map supplies the silhouettes, including the two different heights.
+export function roadsideCover(b,box,parts,paint) {
+  const {x0,x1,y0,y1,z0,z1} = b;
+  const iron=[.085,.099,.118], black=[.029,.028,.022], yellow=[.97,.508,.047];
+  function trim(g,c) {
+    const part=paint(g,c);
+    part.userData.finish=finish.enamel;
+    parts.push(part);
+  }
+  if (b.k==='barricade') {
+    const mid=(x0+x1)/2, z=(z0+z1)/2;
+    const section = new T.Shape([[-.31,y0],[.31,y0],[.31,y1-.95],[.17,y1-.63],
+      [.17,y1-.064],[.113,y1],[-.113,y1],[-.17,y1-.064],[-.17,y1-.63],[-.31,y1-.95]]
+      .map(([w,h])=>new T.Vector2(w,h)));
+    const pour = new T.ExtrudeGeometry(section,{depth:x1-x0,bevelEnabled:false});
+    const concrete=paint(pour.rotateY(Math.PI/2).translate(x0,0,z),[.59,.552,.481]);
+    concrete.userData.finish=finish.stucco;
+    parts.push(concrete);
+    for(const s of [-1,1]) {
+      const face=z+s*.173;
+      box(x0+.04,x1-.04,y1-.53,y1-.105,face-.006,face+.006,black,finish.enamel);
+      for(let i=-4;i<=4;i++) {
+        trim(new T.BoxGeometry(.177,.414,.011).rotateZ(-.54).translate(mid+i*.36,y1-.317,face+s*.009),yellow);
+      }
+      for(const x of [x0+.089,mid,x1-.089]) {
+        trim(new T.CylinderGeometry(.029,.029,.024,8).rotateX(Math.PI/2).translate(x,y1-.155,face+s*.012),iron);
+      }
+      const x=mid+s*1.1;
+      box(x-.15,x+.15,y1-1.175,y1-1.04,z0-.006,z1+.006,black);
+      trim(new T.TorusGeometry(.069,.014,5,12,Math.PI).translate(x,y1,z),iron);
+    }
+    return;
+  }
+
+  const x=(x0+x1)/2;
+  for(let tier=0;tier<b.count;tier++) {
+    const top=y1-.99*tier, base=tier===b.count-1?y0:top-.99;
+    const timber=tier===0 && b.count===2 ? [.107,.29,.276] : [.48,.243,.087];
+    box(x0+.04,x1-.04,base,top-.054,z0+.042,z1-.042,timber,finish.boards);
+    for(const h of [base,top-.107]) box(x0+.008,x1-.008,h,h+.103,z0,z1,iron,finish.enamel);
+    for(const side of [-1,1]) {
+      const strap=x+side*.47;
+      box(strap-.051,strap+.051,base,top,z0-.012,z1+.012,iron,finish.enamel);
+      for(const z of [z0,z1]) {
+        box(strap-.043,strap+.043,top-.29,top-.21,z-.021,z+.021,yellow,finish.enamel);
+        trim(new T.BoxGeometry(.089,1.05,.056).rotateZ(-side*.74)
+          .translate(x,top-.49,z===z0?z+.018:z-.018),[.335,.168,.063]);
+      }
+      const end=x+side*.593;
+      box(end-.013,end+.013,top-.41,top-.25,z0+.39,z1-.39,black);
+      box(end-.023,end+.023,top-.29,top-.25,z0+.407,z1-.407,iron,finish.enamel);
+    }
+  }
+}

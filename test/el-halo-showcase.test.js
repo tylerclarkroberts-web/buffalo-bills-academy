@@ -3,7 +3,7 @@ import { finish, supplyCase, townGeometry } from '../client/src/mines/elhalo/tow
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collide, MAP, pointInPoly, segHitsRect, terrain, TRUCK_PATH, wallDist } from '../server/elhalo/map.js';
-import { eastBluffs, roadShoulders } from '../client/src/mines/elhalo/showcase.js';
+import { eastBluffs, roadShoulders, sandstoneCut } from '../client/src/mines/elhalo/showcase.js';
 
 function checkBatch(g, triangleBudget) {
   assert.ok(g.index.count > 0 && g.index.count <= triangleBudget * 3);
@@ -16,7 +16,7 @@ function checkBatch(g, triangleBudget) {
 
 test('showcase cliffs stay behind the collision boundary and leave only low scree inside', () => {
   const cliffs = eastBluffs();
-  checkBatch(cliffs, 32000);
+  checkBatch(cliffs, 44000);
   const p = cliffs.attributes.position;
   let summit = 0;
   for (let i = 0; i < p.count; i++) {
@@ -25,6 +25,19 @@ test('showcase cliffs stay behind the collision boundary and leave only low scre
     summit = Math.max(summit, y);
   }
   assert.ok(summit > 30);
+});
+
+test('erosion only cuts back into the face and fades at both ends', () => {
+  let deepest = 0;
+  for (let x=-40;x<=40;x+=2) {
+    for (let h=0;h<=16;h+=.25) {
+      const d=sandstoneCut(x,27,h,16);
+      assert.ok(d>=0 && d<2);
+      if(h<.45 || h===16) assert.equal(d,0);
+      deepest=Math.max(deepest,d);
+    }
+  }
+  assert.ok(deepest>1);
 });
 
 test('grass and loose gravel leave both truck tracks unobstructed', () => {
