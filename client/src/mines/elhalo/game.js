@@ -21,7 +21,7 @@ import { pottery } from './weather.js';
 import { tyrePrints } from './ride.js';
 import { animateBody, fallPose } from './motion.js';
 import { activeCamo } from './camo.js';
-import { surfaceAt, surfaceHit, tunnelDepth, tunnelArrival } from '../../../../server/elhalo/flood.js';
+import { arrival, surfaceAt, surfaceHit, tunnelDepth, tunnelArrival } from '../../../../server/elhalo/flood.js';
 import { railAt, railDistance, cartDistance, parkedCart, CALL_BOXES } from '../../../../server/elhalo/minecart.js';
 import { optics } from './canyonLight.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
@@ -164,14 +164,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let pNext = 0;
   const LOOK = { paper: 0, puff: 1, spark: 2 };
   // pale, greyish colours come out as puffs, bright ones as paper (or sparks, if nothing pulls them down); `look` overrides
-  const emit = (x, y, z, n, colors, { speed = 4, up = 2, life = 1.2, g = 9, drag = 1.5, look } = {}) => {
+  const emit = (x, y, z, n, colors, { speed = 4, up = 2, life = 1.2, g = 9, drag = 1.5, look, size = 1 } = {}) => {
     for (let k = 0; k < n; k++) {
       const i = pNext; pNext = (pNext + 1) % PN; const p = parts[i], c = colors[k % colors.length];
       const a = R() * Math.PI * 2, e = (R() - 0.3) * Math.PI * 0.5, s = speed * (0.3 + R() * 0.7);
       p.vx = Math.cos(a) * Math.cos(e) * s; p.vz = Math.sin(a) * Math.cos(e) * s; p.vy = Math.sin(e) * s + up * R(); p.life = p.span = life * (0.5 + R() * 0.5); p.g = g; p.drag = drag;
       const hi = Math.max(c[0], c[1], c[2]), kd = LOOK[look] ?? ((hi - Math.min(c[0], c[1], c[2])) / (hi || 1) < 0.48 ? 1 : g <= 0 ? 2 : 0);
       pPos[i * 3] = x; pPos[i * 3 + 1] = y; pPos[i * 3 + 2] = z; pCol.set(c, i * 3);
-      pLook[i * 4] = 1; pLook[i * 4 + 1] = 0.05 + R() * 0.95; pLook[i * 4 + 2] = kd; pLook[i * 4 + 3] = (kd === 1 ? 0.5 : kd === 2 ? 0.16 : 0.21) * (touch ? 1.25 : 1) * (0.75 + R() * 0.5);
+      pLook[i * 4] = 1; pLook[i * 4 + 1] = 0.05 + R() * 0.95; pLook[i * 4 + 2] = kd; pLook[i * 4 + 3] = size * (kd === 1 ? 0.5 : kd === 2 ? 0.16 : 0.21) * (touch ? 1.25 : 1) * (0.75 + R() * 0.5);
     }
   };
   const tracers = Array.from({ length: 24 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
@@ -373,7 +373,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (eloteBubblesEn) eloteBubblesEn.forEach((b, i) => { b.visible = englishOn && i === eloteSay; });
   }
   let eloteSay = -1, steamT = 0, spillT = 0;
-  let floodAt = 0, orbitalAt = 0, abuelaBy = null, draftT = 0, roared = false, keypad = null; // La Presa's secrets: flood & orbital clocks, LA ABUELA, the keypad when it is up
+  let floodAt = 0, orbitalAt = 0, abuelaBy = null, draftT = 0, roared = false, heardSurge = false, keypad = null; // La Presa's secrets: flood & orbital clocks, LA ABUELA, the keypad when it is up
   let chileMesh = null, chilePower = null, earSteam = 0, schnuttinUntil = 0, mazoOn = false;
   const horses = [];
   let riverT = 0, worldMazo = new Map();
@@ -568,6 +568,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (SECRET.flood !== release || (release && !floodAt)) {
           floodAt = release ? performance.now() / 1000 - s.sc[3] : 0;
           roared = s.sc[3] > FLOOD.delay + 15;
+          heardSurge = false;
           if (release && s.sc[3] < FLOOD.delay) sfx('siren');
           SECRET.flood = release;
         }
@@ -724,7 +725,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // A hidden tab has no frame loop, but the stream keeps coming: anything only drawn or heard would pile up for the
   // paused loop and play back all at once on return. These kinds are looks and sounds only ('lp' keeps its leap path).
   const tabHidden = () => typeof document !== 'undefined' && document.hidden;
-  const SHOW_ONLY = new Set(['s', 'sg', 'x', 'lx', 'ag', 'rk', 'nd', 'swing', 'wash', 'bfe', 'blk', 'ffb']);
+  const SHOW_ONLY = new Set(['s', 'sg', 'x', 'lx', 'ag', 'rk', 'nd', 'swing', 'cl', 'tk', 'wash', 'bfe', 'blk', 'ffb']);
   function event(e) {
     const k = e[0];
     if (SHOW_ONLY.has(k) && tabHidden()) return;
@@ -801,8 +802,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const en = ents.en.get(e[1]); if (en) { const gordo = en.type === 'gordo', b = makeBubble(gordo ? (englishOn ? 'HERE I COME!' : '¡AHÍ VOY!') : (englishOn ? 'EAGLE!' : '¡ÁGUILA!'), { color: gordo ? '#5a1010' : '#8a0c47', bg: gordo ? '#ffe36a' : '#fff8f0', w: gordo ? 2.4 : 2.2 }); b.position.set(0, gordo ? 3.2 : 2.7, 0); en.m.root.add(b); shouts.push({ b, en, life: 1.5 });
         if (near(en.to.x, en.to.z, 45)) { const pan = panTo(en.to.x, en.to.z), vol = volTo(en.to.x, en.to.z, 45); if (gordo) sfx('huff', true, pan, vol); else sfx('aguila', pan, vol); } if (!gordo && near(en.to.x, en.to.z, 22)) feed('¡UN VOLADOR! ¡MUÉVETE!'); }
     }
-    else if (k === 'lp') { const en = ents.en.get(e[1]); if (en) en.arc = { from: { x: e[8], y: e[9] + (L.ENEMIES[en.type]?.float || 0), z: e[10] }, to: { x: e[2], y: e[3], z: e[4] }, t0: performance.now(), dur: e[5] * 1000, apex: e[7] || 0 };
+    else if (k === 'lp') { const en = ents.en.get(e[1]);
+      if (en) en.arc = { from: { x: e[8], y: e[9] + (L.ENEMIES[en.type]?.float || 0), z: e[10] }, to: { x: e[2], y: e[3], z: e[4] }, t0: performance.now(), dur: e[5] * 1000, apex: e[7] || 0 };
       if (tabHidden()) return;
+      if (en?.type === 'volador') sfxAt('grunt',e[8],e[10],26,true);
       const m = makeLandRing(ents.en.get(e[1])?.type === 'gordo' ? 0xffa020 : 0xff3040); m.position.set(e[2], e[3] + 0.06, e[4]); m.scale.setScalar(e[6] || 2.5); scene.add(m); rings.push({ m, life: e[5] + 0.25, dur: e[5] + 0.25 }); }
     else if (k === 'lx') { // the landing: dust ring, a thud and the ground shakes (harder for La Doña, who also shouts ¡TORTA!)
       const big = !!e[5], dd = Math.hypot(e[1] - pos.x, e[3] - pos.z);
@@ -928,7 +931,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'wl') { const en = ents.en.get(e[1]); if (en) { const c = en.to; if (near(c.x, c.z, 40)) { sfx('wail', panTo(c.x, c.z), volTo(c.x, c.z, 40)); if (near(c.x, c.z, 10)) shake = Math.max(shake, 0.25); } emit(c.x, c.y + 1.6, c.z, 24, WISP, { speed: 3, up: 1, life: 1.4, g: -1, drag: 2 }); } }
     else if (k === 'bk') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 1, c.z, 30, WISP, { speed: 2, up: 2, life: 1, g: -2 }); sfxAt('wail', c.x, c.z, 20); } }
     else if (k === 'nh') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 0.8, c.z, 40, SMOKE, { speed: 3, up: 2, life: 1.2, g: -1 }); sfxAt(e[2] ? 'howl' : 'growl', c.x, c.z, 35); } }
-    else if (k === 'cl') { const en = ents.en.get(e[1]); if (en) { en.atkT = 0.42; sfxAt('smack', en.to.x, en.to.z, 20); } }
+    else if (k === 'cl') {
+      const en = ents.en.get(e[1]);
+      if (en) en.atkT = .42;
+      sfxAt('grunt',e[2],e[3],22,false);
+      sfxAt('smack',e[2],e[3],20);
+    }
     else if (k === 'rk' || k === 'nd') {
       const q = ents.pr.get(e[2]);
       if (q) q.launchBy = e[1];
@@ -943,7 +951,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'bl') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.38; const c = cur(en, performance.now()); emit(c.x, c.y + 2.2, c.z, 30, GOLD, { speed: 3, up: 1, life: 1.2, g: -1, drag: 2 }); sfxAt('bless', c.x, c.z, 25); } }
     else if (k === 'nt') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.35; sfxAt(en.type === 'mariachi' ? 'mariachiNote' : en.type === 'granjero' ? 'throw' : en.type === 'padre' ? 'bless' : 'bolt', en.to.x, en.to.z, 30); } }
     else if (k === 'blk' || k === 'ffb') { if (e[1] === myId) sfx('blockHit'); else { const p = ents.pl.get(e[1]); if (p) sfxAt('blockHit', p.to.x, p.to.z, 18); } }
-    else if (k === 'tk') { const en = ents.en.get(e[1]); if (en) { en.atkT = 0.4; sfxAt('whoosh', en.to.x, en.to.z, 20); } }
+    else if (k === 'tk') {
+      const en = ents.en.get(e[1]);
+      if (en) {
+        en.atkT = .4;
+        sfxAt('whoosh',en.to.x,en.to.z,20);
+        if (en.type === 'luchador') sfxAt('grunt',en.to.x,en.to.z,26,true);
+      }
+    }
     else if (k === 'ml') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.36; p.swingKind = 'bash'; sfxAt('whoosh', p.to.x, p.to.z, 15); } } }
     else if (k === 'g') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.throwT = 0.34; sfxAt('throw', p.to.x, p.to.z, 32); } } }
     else if (k === 'buy') { if (e[1] === myId) { sfx('pickup'); const msg = e[2] === 'ammo' ? '¡PARQUE!' : e[2] === 'salsa' ? '¡SALSA BRAVA!' : e[2] === 'barrel' ? '¡OTRO BARRIL!' : '¡PIÑATAS!'; say(msg, t + 1.2); } }
@@ -2512,14 +2527,31 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (SECRET.bunker && mode === 'playing' && joined && pos.x > 40) sec.leaks(dt, reduceMotion, pipeImpact);
       if (fSince > FLOOD.delay && fSince < FLOOD.duration) {
         const front = floodFront(fSince);
-        if (!roared) { roared = true; sfx('floodRoar', 1); }
+        if (!roared) { roared = true; sfx('floodRoar',1,panTo(0,FLOOD.z0),volTo(0,FLOOD.z0,90)); }
+        // The recorded wave peaks about two seconds in. Hear it pass once,
+        // wherever the player is standing when the local bore arrives.
+        if (!heardSurge) {
+          const localAge = fSince-arrival(pos.x,pos.z);
+          if (localAge>=-2) {
+            heardSurge = true;
+            if (localAge<.5) sfx('surge');
+          }
+        }
         if (!reduceMotion && (nextSpray -= dt) <= 0) {
           nextSpray = (touch ? .09 : .045) * (.55 + R());
           sec.flood.spray(R, floodSplash);
-          if (SECRET.crack) sec.sluice.spray(fSince,R,(x,y,z) => {
+          sec.spillways.spray(fSince,R,(x,y,z) => {
+            if (!near(x,z,85)) return;
+            floodSplash(x,y,z);
+            // Heavy spray rolls out ahead of the jet, above the churning foot.
+            emit(x,y+1.2,z+1.65,touch ? 2 : 4,MIST,{speed:3,up:4,life:2,g:.8,drag:1.3,look:'puff',size:4.6});
+          });
+          if (SECRET.crack) sec.sluice.spray(fSince,R,(x,y,z,impact) => {
             if (!near(x,z,28)) return;
             emit(x,y,z,touch ? 3 : 7,WATER,{speed:2,up:2.7,life:.47,g:10,drag:.6,look:'spark'});
-            if (R()<.3) emit(x,y,z,1,MIST,{speed:1.6,up:1.3,life:.36,g:.7,drag:1.4,look:'puff'});
+            if (impact) {
+              emit(x,y,z,touch ? 1 : 2,MIST,{speed:1.6,up:1.2,life:.75,g:.8,drag:1.4,look:'puff',size:1.8});
+            } else if (R()<.3) emit(x,y,z,1,MIST,{speed:1.6,up:1.3,life:.36,g:.7,drag:1.4,look:'puff'});
           });
         }
         const dz = Math.abs(front - pos.z);

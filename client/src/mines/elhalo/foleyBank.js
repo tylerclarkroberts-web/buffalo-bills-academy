@@ -1,8 +1,16 @@
-// Recorded CC0 foley and optional ElevenLabs effects and voices under public/elhalo/foley/.
+// Supplied recordings, CC0 foley and optional ElevenLabs effects and voices under public/elhalo/foley/.
 // Missing clips fail quietly per name so procedural Web Audio in audio.js carries on.
 export const FOLEY_URL = '/elhalo/foley/';
 
 export const ELHALO_FOLEY = {
+  // Manually edited recordings. Keep these out of the generation scripts.
+  gateSiren: { source: 'supplied' },
+  luchaPunch: { source: 'supplied' },
+  luchaCharge: { source: 'supplied' },
+  surge: { source: 'supplied' },
+  spillway: { source: 'supplied' },
+  sniperCrack: { source: 'supplied' },
+  pumpRack: { source: 'supplied' },
   // Weapons, explosions & melee
   rocketLaunch: { source: 'cc0' },
   boom: { source: 'cc0' },

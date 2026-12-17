@@ -95,8 +95,9 @@ function mockWebAudio() {
 
 test('El Halo foley & voice clips: every entry is present in client/public, compact, and credited', () => {
   assert.equal(FOLEY_URL, '/elhalo/foley/');
-  assert.equal(FOLEY_CLIPS.length, 67);
-  assert.equal(Object.keys(ELHALO_FOLEY).length, 57);
+  assert.equal(FOLEY_CLIPS.length, 74);
+  assert.equal(Object.keys(ELHALO_FOLEY).length, 64);
+  assert.equal(Object.values(ELHALO_FOLEY).filter(s=>s.source==='supplied').length,7);
   assert.equal(Object.keys(ELHALO_VOICES).length, 10);
 
   const dir = path.join(ROOT, 'client/public/elhalo/foley');
@@ -331,7 +332,33 @@ test('bunker leaks strike separately and reduced motion preserves only the sound
   assert.ok(room.children.filter(m => m.material.uniforms).every(m => m.material.uniforms.age.value > 1));
 });
 
-test('the flood alarm starts two staggered horns and winds both down', async () => {
+test('the supplied recordings play for the gates, surge, wrestling attacks, pump and sniper', async t => {
+  const mock = mockWebAudio();
+  t.mock.method(globalThis,'fetch', async url=>new Response(String(url)));
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    await audio.loadExtra();
+    audio.siren();
+    assert.equal(mock.oscStarted.length,0,'the old horns do not double the recording');
+    audio.floodRoar();
+    audio.surge();
+    audio.grunt(false,-.8,1);
+    audio.grunt(true,.7,.9);
+    audio.grunt(false,.3,.6);
+    audio.mech('pump');
+    audio.gun('francotirador',.8);
+    const clips = mock.started.filter(s=>s.buf?.bytes).map(s=>Buffer.from(s.buf.bytes).toString());
+    assert.deepEqual(clips, ['gateSiren','spillway','surge','luchaPunch','luchaCharge','luchaPunch',
+      'pumpRack','sniperCrack'].map(n=>FOLEY_URL+n+'.mp3'));
+    assert.ok(mock.panners.some(p=>p.pan.value===-.8) && mock.panners.some(p=>p.pan.value===.7));
+    audio.close();
+  } finally {
+    mock.restore();
+  }
+});
+
+test('the fallback flood alarm starts two staggered horns and winds both down', async () => {
   const mock = mockWebAudio();
   try {
     const { createAudio } = await import('../client/src/mines/elhalo/audio.js');

@@ -117,4 +117,15 @@ Both packs are dedicated to the public domain. Credit is not required; it is giv
    Nox_Sound          https://freesound.org/people/Nox_Sound/sounds/530589/
    ChristopherJngs    https://freesound.org/people/ChristopherJngs/sounds/861369/
 
+Additional recordings supplied for El Halo, edited for timing and level and encoded in mono.
+Original filenames identify the contributors and the source recordings.
+
+   gateSiren.mp3     lazychillzone-air-raid-siren-225303.mp3
+   luchaPunch.mp3    phatphrogstudio-male-soldier-voice-attack-grunt-520841.mp3
+   luchaCharge.mp3   phatphrogstudio-male-fighter-voice-heavy-attack-grunt-544355.mp3
+   surge.mp3         freesound_community-ocean-wave-100271.mp3
+   spillway.mp3      freesound_community-waterfall-26589.mp3
+   sniperCrack.mp3   freesound_community-sniper-rifle-firing-shot-1-39789.mp3
+   pumpRack.mp3      freesound_community-realistic-shotgun-cocking-sound-38640.mp3
+
 Remaining short UI ticks, hitmarkers and shield alarm pulses are synthesised live in audio.js.

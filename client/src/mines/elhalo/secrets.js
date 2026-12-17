@@ -8,8 +8,10 @@ import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBI
 import { sandstone } from './scenery.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
+import { FALL_TIME, SPILL_SECONDS } from '../../../../server/elhalo/flood.js';
 import { buildRailway } from './railway.js';
 import { buildSluice } from './sluice.js';
+import { buildSpillways } from './spillways.js';
 import { reservoir } from './reservoir.js';
 
 function paint(g, c) {
@@ -72,13 +74,14 @@ export function secretParts({ box, cyl, arcBox }) {
   box(LEVER.x - 0.7, LEVER.x + 0.7, g.y, g.y + 1.5, g.z0 + w, g.z0 + w + 0.4, [0.38, 0.42, 0.4]);
   box(LEVER.x - 0.55, LEVER.x + 0.55, g.y + 1.5, g.y + 2.3, g.z0 + w, g.z0 + w + 0.12, [0.3, 0.33, 0.32]);
   // Cable trays, service skirting and the engineer's desk.
-  const enamel = [.08,.26,.23];
+  // Stop the skirting beneath the cap. Only the steel owns the horizontal sill.
+  const enamel = [.08,.26,.23], band = g.y+LOOKOUT.sill-.06;
   for (const z of [g.z0 + w, g.z1 - w]) {
-    box(g.x0+w,g.x1-w,g.y,g.y+LOOKOUT.sill,z-.04,z+.04,enamel);
-    box(g.x0+w,g.x1-w,g.y+LOOKOUT.sill-.04,g.y+LOOKOUT.sill,z-.045,z+.045,[.82,.47,.1]);
+    box(g.x0+w,g.x1-w-.04,g.y,band-.04,z-.04,z+.04,enamel);
+    box(g.x0+w,g.x1-w-.04,band-.04,band,z-.045,z+.045,[.82,.47,.1]);
     for (const h of [2.88,3.02]) box(g.x0+w,g.x1-w,g.y+h,g.y+h+.06,z-.09,z+.09,STEEL);
   }
-  box(g.x1-w-.04,g.x1-w,g.y,g.y+.96,g.z0+w,g.z1-w,enamel);
+  box(g.x1-w-.04,g.x1-w,g.y,band,g.z0+w,g.z1-w,enamel);
   for (const x of [1.06,2.44]) for (const z of [-86.84,-86.16]) box(x,x+.08,g.y,g.y+.74,z,z+.08,STEEL);
   box(1,2.6,g.y+.74,g.y+.8,-86.9,-86,WOOD);
   box(1.16,1.67,g.y+.8,g.y+.84,-86.64,-86.22,CREAM);
@@ -570,6 +573,7 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   abuelaGun.userData.muzzle = new THREE.Vector3(0, 0, -1.3);
   nameplate.position.set(0, 0.17, 0.25); nameplate.rotation.x = -0.6; nameplate.rotation.y = Math.PI; abuela.add(nameplate);
   abuela.rotation.y = Math.PI - MINIGUN.a; // facing down the canyon
+  const spillways = buildSpillways(scene,tex.concrete,tex.currents,lowEnd,reduceMotion);
   const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion,tex.currents), bunker = buildBunker(tex.concrete);
   const railway = buildRailway(passage,tex.concrete);
   const leaks = buildLeaks(bunker);
@@ -648,11 +652,12 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
       bunkerDoor.visible = !SECRET.bunker; key.visible = !SECRET.key; gateDoor.visible = !SECRET.key;
       lever.rotation.x = SECRET.flood ? -0.55 : 0.55;
     }
-    const drained = SECRET.flood ? THREE.MathUtils.smoothstep(since,FLOOD.delay,19)
+    const drained = SECRET.flood ? THREE.MathUtils.smoothstep(since,FLOOD.delay-FALL_TIME,FLOOD.delay-FALL_TIME+SPILL_SECONDS)
       * (1-THREE.MathUtils.smoothstep(since,24,FLOOD.duration+18)) : 0;
     lake.position.y = Yc - 1 - 4.5 * drained; // the reservoir goes down as it empties into the canyon
     passage.userData.sluice.set(SECRET.crack && SECRET.flood ? since : -1);
     flood.set(SECRET.flood ? since : -1);
+    spillways.set(SECRET.flood ? since : -1);
     const orbActive = SECRET.orbital > 0 && orbSince >= 0 && orbSince < ORBITAL.duration + 3.5;
     pillar.visible = orbActive;
     if (orbActive) {
@@ -662,5 +667,5 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     }
     orbitalLampMat.color.setHex(orbActive ? (Math.floor(orbSince * 6) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, flood, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
+  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
 }

@@ -1188,7 +1188,12 @@ export class Match {
         for (const p of ps) if (Math.hypot(p.x - e.x, p.z - e.z) < st.reach + 0.3 && Math.abs(p.y - e.y) < 1.6) { this.hurtPlayer(p, st.tackle.damage * e.dmg, e, null, 'tackle'); e.tackle = 0; e.cool = st.every; break; }
       } else if (close) {
         e.state = 'hit';
-        if (e.cool <= 0 && st.hit > 0) { e.cool = st.every; e.act = 0.3; this.hurtPlayer(tg, st.hit * e.dmg, e, null, e.type); }
+        if (e.cool <= 0 && st.hit > 0) {
+          e.cool = st.every; e.act = 0.3;
+          // 'hit' can last several seconds. Cue each swing, even against a shield.
+          if (e.type === 'luchador' || e.type === 'volador') this.ev('cl',e.id,r2(e.x),r2(e.z));
+          this.hurtPlayer(tg, st.hit * e.dmg, e, null, e.type);
+        }
       } else if (st.tackle && direct && e.los && !eStair && Math.abs(tg.y - e.y) < 1.1 && d < st.tackle.range && d > 2.2 && e.tcool <= 0 && (!st.shift || e.wolf)
         && wallDist({ x: e.x, y: e.y + 0.55, z: e.z }, { x: tdx / d, y: 0, z: tdz / d }, Math.min(d, 3.2), true) >= Math.min(d, 3.2) - 0.15) {
         e.tackle = st.tackle.time; e.tcool = st.tackle.cool; e.tdir = { x: tdx / d, z: tdz / d }; e.state = 'tackle'; this.ev('tk', e.id);
