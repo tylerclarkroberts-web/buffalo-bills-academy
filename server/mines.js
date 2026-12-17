@@ -756,6 +756,24 @@ export class Mines {
    * cannot hand the bug back free. Finding acid on this same shift (or a later completed acid shift) releases
    * it and the Foreman brings it back. Or chase it down, hit it and answer its three riddles (server/mazodeChase.js). Idempotent.
    */
+  /**
+   * The Chamber of Mazarbul: the goblins dragged the bug you brought down the well. The partner is archived in the
+   * barn (barn.takeByGoblins) and this shift remembers it, so it stays gone after waking up and after a reload.
+   * Touches no bucket, pay or balance. Idempotent: a second call changes nothing.
+   */
+  moriaBugTaken(player, shiftId) {
+    const cur = this.current(player, shiftId);
+    if (cur.settlement) throw new GameError('That shift has already ended.', 409);
+    if (String(cur.shaft || '7') !== '7') throw new GameError('There is no Chamber of Mazarbul down here.', 409);
+    if (cur.moriaBugTaken) return { ...this.publicShift(cur, true, player.id, this.guideBug(player.id)), moriaBug: { taken: true, name: cur.moriaBugTaken.name } };
+    const guide = this.guideBug(player.id);
+    if (!guide || guide.fainted || guide.held || cur.heesheeStolen || cur.solo) return { ...this.publicShift(cur, true, player.id, guide), moriaBug: { taken: false } };
+    const rec = this.barn?.takeByGoblins?.(player.id, { shiftId: cur.id, at: this.now() });
+    if (!rec) return { ...this.publicShift(cur, true, player.id, guide), moriaBug: { taken: false } };
+    const next = { ...cur, moriaBugTaken: { name: rec.pen.name || 'Your bug', id: idOf(rec.pen), at: rec.takenByGoblinsAt } };
+    this.commit(player.id, next);
+    return { ...this.publicShift(next, true, player.id, this.guideBug(player.id)), moriaBug: { taken: true, name: next.moriaBugTaken.name } };
+  }
   stealBug(player, shiftId) {
     const cur = this.current(player, shiftId);
     if (cur.settlement) throw new GameError('That shift has already ended.', 409);
