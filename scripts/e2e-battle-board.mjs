@@ -1,4 +1,4 @@
-// Phone stills and a tap-through of the bug battle board (/leaderboard/battles) and one player's fights.
+// Phone stills and a tap-through of the bug board (/leaderboard/bugs) and one player's fights.
 // OUT=/workspace/bba-screens-battles PLAYWRIGHT_DIR=<dir holding playwright-core> node scripts/e2e-battle-board.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -81,22 +81,24 @@ try {
   for (const vp of [{ width: 390, height: 844, tag: '390x844' }, { width: 375, height: 667, tag: '375x667' }]) {
     const { ctx, p } = await page(browser, vp);
     await p.goto(`${B}/leaderboard`); await skipGate(p);
-    await p.waitForSelector('[role=tab]:has-text("Bug battles")');
-    await p.getByRole('tab', { name: 'Bug battles' }).click();
-    await p.waitForSelector('[data-test=battle-row-0]');
-    check(p.url().endsWith('/leaderboard/battles'), `${vp.tag}: the tab opens /leaderboard/battles`);
+    await p.getByRole('tab', { name: 'Bugs' }).click();
+    await p.waitForSelector('[data-test=bugs-table]');
+    check(p.url().endsWith('/leaderboard/bugs'), `${vp.tag}: the tab opens /leaderboard/bugs`);
     check(await noScroll(p), `${vp.tag}: board does not scroll`);
-    const first = await p.locator('[data-test=battle-row-0]').innerText();
+    const first = await p.locator('[data-test=bugs-table-row-0]').innerText();
     check(/Bess/.test(first), `${vp.tag}: best win % first (Bess)`);
     await p.screenshot({ path: path.join(OUT, `${vp.tag}-board-all.png`) });
-    await p.click('[data-test=battle-kind-raid]');
+    // No kind tabs any more: every stat is a column, and a heading sorts the table by it.
+    await p.click('[data-test=sort-bugs]');
     await p.waitForTimeout(150);
-    await p.screenshot({ path: path.join(OUT, `${vp.tag}-board-raids.png`) });
-    await p.click('[data-test=battle-kind-all]');
-    const me = p.locator('.battle-row.me');
+    const byBugs = (await p.locator('[data-test=bugs-table] tbody td.on').allInnerTexts()).map((v) => Number(v.replace(/,/g, '')));
+    check(byBugs.length === 9 && byBugs.every((v, i) => i === 0 || v <= byBugs[i - 1]), `${vp.tag}: the Bugs heading sorts by bugs kept (${byBugs.join(', ')})`);
+    await p.screenshot({ path: path.join(OUT, `${vp.tag}-board-sorted.png`) });
+    await p.click('[data-test=sort-pct]');
+    const me = p.locator('[data-test=bugs-table] tbody tr.me button.lt-player');
     await me.click();
-    await p.waitForSelector('[data-test=battle-history-row]');
-    check(p.url().includes(`/leaderboard/battles/${P.Ada.id}`), `${vp.tag}: tapping your row opens your fights`);
+    await p.waitForSelector('[data-test=battle-detail]');
+    check(p.url().endsWith(`/leaderboard/bugs/${P.Ada.id}`), `${vp.tag}: tapping your row opens your fights`);
     check(await noScroll(p), `${vp.tag}: detail does not scroll`);
     check(await noFaun(p), `${vp.tag}: no faun in the shot`);
     await p.screenshot({ path: path.join(OUT, `${vp.tag}-detail-all.png`) });
@@ -109,10 +111,11 @@ try {
       const pager = p.getByRole('button', { name: 'Next page' });
       if (await pager.count() && await pager.isEnabled()) { await pager.click(); await p.waitForTimeout(150); await p.screenshot({ path: path.join(OUT, `${vp.tag}-detail-page2.png`) }); }
       await p.click('.bd-back');
-      await p.waitForSelector('[data-test=battle-board]');
+      await p.waitForSelector('[data-test=bugs-table]');
+      check(p.url().endsWith('/leaderboard/bugs'), `${vp.tag}: Back returns to the bug board`);
       await p.getByRole('tab', { name: 'Money' }).click();
-      await p.waitForSelector('[data-test=bug-trainers]');
-      check(await noScroll(p), `${vp.tag}: money board still fits with the new tabs`);
+      await p.waitForSelector('[data-test=money-table]');
+      check(await noScroll(p), `${vp.tag}: the Money board fits`);
       await p.screenshot({ path: path.join(OUT, `${vp.tag}-money-tab.png`) });
     }
     await ctx.close();

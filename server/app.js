@@ -21,7 +21,8 @@ import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
-import { backfillMoneyTotals, moneyFrom } from './moneyTotals.js';
+import { backfillMoneyTotals } from './moneyTotals.js';
+import { tableNets, earningsOf, gameBoard, bugStats, hasBugActivity } from './gameBoards.js';
 import { Trades } from './trades.js';
 import { Circuit } from './circuit.js';
 import { Shop, SMOKE } from './shop.js';
@@ -458,6 +459,28 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/poker/board', wrap((req) => pokerBoard.board(req.player?.id || null)));
   api.post('/poker/watch/ack', needPlayer, wrap((req) => { pokerBoard.ack(req.player.id, Number(req.body?.id) || 0); return { watch: pokerBoard.viewFor(req.player.id) }; }));
   let elhalo = null;
+  // Every board reads the same players: signed in (when Google sign-in is on), with a bankroll, and not hidden.
+  const boardEligible = (p) => !!p && !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true);
+  // The game boards' shared context, built per request (never at boot: El Halo is created further down). The helpers are
+  // memoized for that one request only, so a board never serves a figure from before the last hand or bet.
+  const once = (fn) => { let done = false, value; return () => (done ? value : ((done = true), (value = fn()))); };
+  const boards = () => ({
+    service, avatars, tourney, bj, slots, scum, bichos, colonia, throwdown, party, foff, npcs, foreman, valley, pokerBoard, barn, circuit,
+    get elhalo() { return elhalo; },
+    eligible: boardEligible,
+    tableNets: once(() => tableNets(service)),
+    foffAces: once(() => { const out = {}; for (const a of foff.doc.aces || []) out[a.pid] = (out[a.pid] || 0) + 1; return out; }),
+    typing: once(() => {
+      const out = {};
+      for (const e of foreman.doc.typingLog || []) {
+        if (e.k !== 'submit' || !e.p) continue;
+        const row = (out[e.p] ||= { wpm: 0, passes: 0 });
+        if (Number(e.wpm) > row.wpm) row.wpm = Number(e.wpm);
+        if (e.passed) row.passes += 1;
+      }
+      return out;
+    }),
+  });
   api.get('/leaderboard', wrap(async (req) => {
     const sort = req.query.sort ?? 'wealth';
     const direction = req.query.direction ?? 'desc';
@@ -465,45 +488,39 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       throw new GameError('Choose a leaderboard category and sort direction.', 400);
     }
     await market.quotes().catch(() => null); // refresh prices (cached 60s)
+    const ctx = boards();
     const rows = Object.values(service.store.players)
-      .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? (p.google || p.login) : true))
+      .filter(boardEligible)
       .map((p) => {
         const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, partyEscrow: _privatePartyEscrow, ...worth } = netWorth(p);
-        const blackjack = bj.earnings(p.id);
-        const slotLife = slots.doc.players[p.id]?.life;
-        const earnings = {
-          mining: p.mining?.earned || 0,
-          poker: cents(gamesFor(p.id).filter((g) => g.economy).reduce((sum, g) => sum + g.net, 0) + moneyFrom(p, 'poker')),
-          blackjack: cents(blackjack.net + moneyFrom(p, 'blackjack')),
-          slots: cents((slotLife?.won || 0) - (slotLife?.wagered || 0)),
-          investing: p.invest?.realized || 0,
-          bugs: moneyFrom(p, 'bugs'),
-          games: moneyFrom(p, 'games'),
-          gifts: moneyFrom(p, 'gifts'),
-        };
-        earnings.total = cents(Object.values(earnings).reduce((sum, value) => sum + value, 0));
-        return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...worth, earnings, blackjackPartial: blackjack.partial, hands: p.stats?.handsPlayed || 0, shifts: p.mining?.shifts || 0, cups: tourney.champs.total(p.id) };
+        const { earnings, blackjackPartial } = earningsOf(p, ctx); // every source, server/gameBoards.js
+        return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...worth, earnings, blackjackPartial, hands: p.stats?.handsPlayed || 0, shifts: p.mining?.shifts || 0, cups: tourney.champs.total(p.id) };
       })
       .sort((a, b) => {
         const value = (r) => sort === 'wealth' ? r.total : r.earnings[sort === 'earnings' ? 'total' : sort];
         return (direction === 'asc' ? 1 : -1) * (value(a) - value(b)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
       });
-    const elHalo = elhalo ? elhalo.leaderboard(
-      Object.values(service.store.players)
-        .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true))
-        .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p) })),
-    ) : [];
-    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction, elHalo };
+    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction };
+  }));
+  // One board per game, for the leaderboard's Games section. Reading is open like /leaderboard, except THE GFR Party,
+  // which stays as hidden as its own pages: anyone the party gate turns away gets the same 404 as a made-up game.
+  api.get('/games/:game', wrap((req) => {
+    const game = String(req.params.game || '').toLowerCase();
+    if (game === 'party' && !partyOk.can(req.player)) throw new GameError('No board for that game.', 404);
+    const board = gameBoard(game, boards(), req.player?.id || null);
+    if (!board) throw new GameError('No board for that game.', 404);
+    return board;
   }));
 
   // ----- bug battles on the leaderboard (server/battles.js) -----
-  const battleEligible = (p) => p && !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true);
   api.get('/battles', wrap((req) => {
-    const rows = Object.values(service.store.players).filter(battleEligible)
-      .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...barn.battleLog.statsOf(p.id) }))
-      .filter((r) => r.total.n > 0);
+    const ctx = boards();
+    // Everyone with anything bug-shaped to their name: fights, a barn, the Bugdex, the Circuit or bug money.
+    const rows = Object.values(service.store.players).filter(boardEligible)
+      .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...barn.battleLog.statsOf(p.id), stats: bugStats(p, ctx) }))
+      .filter((r) => hasBugActivity(r.stats));
     // the strongest bug trainer: whoever owns the living hatched bug with the highest level (XP stays private)
-    const bugTrainers = strongestTrainers(barn, { eligible: battleEligible }).map((row) => {
+    const bugTrainers = strongestTrainers(barn, { eligible: boardEligible }).map((row) => {
       const { xp: _xp, ...bug } = row.bug;
       return { id: row.id, name: row.name, picture: row.picture, avatar: avatars.info(row.player), bug };
     });
@@ -512,7 +529,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // A player's fights in detail: what signed-in players can already see of a bug's record and recent fights, pot included.
   api.get('/battles/:id', needPlayer, wrap((req) => {
     const p = service.getPlayer(req.params.id);
-    if (!battleEligible(p)) throw new GameError('No such player', 404);
+    if (!boardEligible(p)) throw new GameError('No such player', 404);
     const type = BATTLE_TYPES.includes(req.query.type) ? req.query.type : null;
     return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), self: req.player.id === p.id,
       ...barn.battleLog.statsOf(p.id), history: barn.battleLog.historyOf(p.id, { type }), coverage: barn.battleLog.coverage() };
