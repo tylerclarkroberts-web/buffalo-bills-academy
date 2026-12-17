@@ -3,14 +3,16 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
+import { arrival, floodHeight } from './flood.js';
+import { CART, cartDistance, parkedCart, railAt } from './minecart.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  SECRET, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, BUNKER_RACK, LEVER, MINIGUN, FLOOD, floodFront, floodLevel, inVoid, voidFloor, pointInPoly, creekX,
-  inCanyon, clampInCanyon, canyonCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
+  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, BUNKER_RACK, LEVER, MINIGUN, CREST, FLOOD, inVoid, voidFloor, pointInPoly, slideDam, waterAt,
+  inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
-export const EYE = 1.62;
+export const EYE = L.EYE;
 const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
 const TYPE_IDX = Object.fromEntries(L.ENEMY_TYPES.map((t, i) => [t, i]));
 const atLocker = (p) => p.z - LOCKER.z < LOCKER.reach && p.z > LOCKER.z && p.x > LOCKER.slots[0] - 1 && p.x < LOCKER.slots.at(-1) + 1 && Math.abs(p.y - LOCKER.y) < 1.6;
@@ -25,6 +27,21 @@ const finite = (...a) => a.every((v) => typeof v === 'number' && Number.isFinite
 const COLORS = 8;
 const fwdOf = (yaw) => ({ x: -Math.sin(yaw), z: -Math.cos(yaw) });
 const rightOf = (yaw) => ({ x: Math.cos(yaw), z: -Math.sin(yaw) });
+
+// Position along the miners' passage, including the last flight to the crest.
+// A target above the tunnel can be very close in plan, so compare elevation too.
+const passage = VOIDS[0];
+function passageIndex(p) {
+  if (p.y < 3 || (p.x > -32 && p.z > -74)) return -1;
+  if (p.y >= CREST.y-.25 && p.z < -74) return passage.segs.length;
+  let best = 2.1, index = -1;
+  for (const [i,s] of passage.segs.entries()) {
+    const u = Math.max(0,Math.min(s.len,(p.x-s.ax)*s.tx+(p.z-s.az)*s.tz));
+    const d = Math.hypot(p.x-s.ax-s.tx*u,p.z-s.az-s.tz*u,p.y-s.ay-(s.by-s.ay)*u/s.len);
+    if (d < best) { best = d; index = i + u/s.len; }
+  }
+  return index;
+}
 
 export class Match {
   constructor({ rnd = Math.random, looks = null, onWaveClear = null, bestWave = null } = {}) {
@@ -49,9 +66,10 @@ export class Match {
     this.overshield = { up: true, at: 0, x: OVERSHIELD_SPOT.x, y: floorAt(OVERSHIELD_SPOT.x, OVERSHIELD_SPOT.z), z: OVERSHIELD_SPOT.z };
     this.dogGiftT = 22 + this.rnd() * 14;
     this.lastWaveKiller = null;
+    this.shutSecrets();
     if (hard) { this.players.clear(); return; }
     for (const [id, p] of this.players) { if (!p.joined) this.players.delete(id); else this.freshStats(p); }
-    if (this.online().length) { this.phase = 'lobby'; this.shutSecrets(); }
+    if (this.online().length) this.phase = 'lobby';
   }
   baseShieldMax(p) { return L.SHIELD.max + (L.streakTier(p.streak)?.shieldBonus || 0); }
   syncShieldMax(p) { p.shMax = this.baseShieldMax(p) * (p.power?.id === 'gigante' ? L.CHILE.giganteVitals : 1); }
@@ -179,6 +197,7 @@ export class Match {
     if (!p.slots || p.state === 'dead' || !p.wv) { p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1; }
     const nades = p.P?.nades; p.P = L.createPlayer(p.slots); if (nades && p.state === 'downed') p.P.nades = nades;
     p.state = 'alive'; p.until = 0; p.hist = []; p.rev = 0;
+    this.flood?.submerged.delete(p.id);
     p.corr = [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw)];
   }
 
@@ -205,6 +224,7 @@ export class Match {
       }
     }
     p.act = !!msg.act;
+    p.crouched = !!msg.crouch && !p.seat;
     const evs = Array.isArray(msg.ev) ? msg.ev.slice(0, 24) : [];
     // a lunge arrives with the first fast step: open the window before the move is checked
     if (!p.seat && p.state === 'alive' && WEAPONS[p.w]?.kind === 'melee' && evs.some((e) => Array.isArray(e) && e[0] === 'L')) p.lungeMs = nowMs + 700;
@@ -245,10 +265,9 @@ export class Match {
   }
   move(p, x, y, z, dt, nowMs = 0) {
     const reject = () => { p.corr = [r2(p.x), r2(p.y), r2(p.z)]; };
-    if (p.swept) return reject();
     // A launched player may request a pose a few metres past the face (the geyser throws them);
     // we clamp them onto the rock rather than snapping them back mid-air. Anyone else that far
-    // out is a teleport and gets rejected. The body never sits in the rock: see canyonCollide.
+    // out is a teleport and gets rejected. The body never sits in the rock: see boundsCollide.
     const carved = inVoid(x, z, y); // in the passage, on the crest, in the bunker
     if (!carved && !inCanyon(x, z, p.launched ? -8 : -0.2)) return reject();
     const dist = Math.hypot(x - p.x, z - p.z);
@@ -260,14 +279,15 @@ export class Match {
     if (dist > top * Math.max(0.1, dt) + MOVE_SLACK + ride) return reject();
     const topAt = (x, z) => poses.reduce((h, b) => Math.max(h, truckTop(b, x, z, y, 0.6)), -Infinity);
     const g = Math.max(groundAt(x, z, y), topAt(x, z));
-    if (y < (carved ? voidFloor(x, z, y + 0.5) ?? terrain(x, z) : terrain(x, z)) - 0.6) return reject();
+    // voidFloor already allows a step up. Extra slack here selects the landing above the stairs.
+    if (y < (carved ? voidFloor(x, z, y) ?? terrain(x, z) : terrain(x, z)) - 0.6) return reject();
     // La Bufadora: a launched player is allowed to go very high and come down. No fall damage, and no 3s hover snap.
     // Walls, fort decks (stair-only entry), and canyon faces still stop them.
     if (p.launched) {
       const q = { x: p.x, z: p.z };
       stepBody(q, x - p.x, z - p.z, P_RADIUS, y, 1.8);
       fortStairOnly(q, p.x, p.z, p.y, P_RADIUS, y);
-      canyonCollide(q, P_RADIUS);
+      boundsCollide(q, P_RADIUS, y);
       if (Math.hypot(q.x - x, q.z - z) > 1e-4) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
       const g2 = groundAt(x, z, y);
       p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
@@ -290,10 +310,11 @@ export class Match {
     const rad = bulky ? P_RADIUS * L.CHILE.giganteRadius : P_RADIUS;
     const tall = bulky ? L.CHILE.giganteHeight : 1.8;
     const q = { x: p.x, z: p.z };
-    stepBody(q, x - p.x, z - p.z, rad * 0.85, y, tall);
+    slideDam(q,rad,p.y,y);
+    stepBody(q, x - q.x, z - q.z, rad * 0.85, y, tall);
     if (bulky) sealIndoors(q, rad, y, tall); // the whole building is solid: a giant never walks in and gets stuck
     fortStairOnly(q, p.x, p.z, p.y, rad, y);
-    canyonCollide(q, rad); // full body radius against the rock face, even if building collide was looser
+    boundsCollide(q, rad, y); // full radius, respecting the same open tunnels as stepBody
     // Only correct penetration when even the lagged truck positions agree.
     if (poses.length && poses.every(b => truckPush(b, { ...q }, rad, y, tall))) {
       truckPush(tb, q, rad, y, tall);
@@ -305,8 +326,17 @@ export class Match {
     const gNow = Math.max(groundAt(x, z, y), topAt(x, z));
     p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
     const air = y - gNow;
-    if (air < 0.25) { p.groundY = y; p.airT = 0; } else p.airT += dt;
-    if (p.airT > 3) { p.y = gNow; p.groundY = gNow; p.airT = 0; p.corr = [r2(p.x), r2(p.y), r2(p.z)]; } // nobody hovers
+    if (air >= 0.25) p.airT += dt;
+    if (air < 0.25 || p.airT > 3) {
+      if (p.airT > 3) { p.y = gNow; p.corr = [r2(p.x), r2(p.y), r2(p.z)]; } // nobody hovers
+      // groundY stays at the takeoff point in flight, but follows the stairs on foot.
+      if (p.groundY >= CREST.y - .25 && p.y < CREST.y - 6 && pointInPoly(x, z)) {
+        this.breakShield(p);
+        const water = waterAt(x,z);
+        if (water !== null && p.y <= water + .15) this.ev('plunge', r2(x), r2(water), r2(z));
+      }
+      p.groundY = p.y; p.airT = 0;
+    }
   }
 
   // ---- the jeep (wave 15+): the driver's client drives it like its own feet, the server checks the moves
@@ -331,6 +361,16 @@ export class Match {
     this.ev('je', p.id, seat); return true;
   }
   exitJeep(p, quiet = false) {
+    if (p.seat === 'c') {
+      const q = railAt(this.cart.d);
+      this.cart.rider = null; p.seat = null;
+      // Step clear of the buffer at either platform, facing the way out.
+      const offset = this.cart.dir ? 0 : (this.cart.d === CART.top ? 1.5 : -1.5);
+      p.x = q.x + q.tx*offset; p.z = q.z + q.tz*offset;
+      p.groundY = p.y = groundAt(p.x, p.z, q.y); p.airT = 0; p.hist = [];
+      p.corr = [r2(p.x), r2(p.y), r2(p.z)];
+      return;
+    }
     if (p.seat === 'm') { // off LA ABUELA, standing where you stood
       if (this.abuela === p.id) this.abuela = null;
       delete p.P.weapons.torreta; if (p.w === 'torreta') p.w = p.slots[0];
@@ -620,9 +660,16 @@ export class Match {
     }
   }
 
+  breakShield(p) {
+    p.osChargeUntil = 0;
+    p.P.lastHit = this.t;
+    if (p.P.shield > 0) this.hurtPlayer(p, p.P.shield, null, null, 'impact');
+  }
+
   hurtPlayer(q, amount, from, by, how, head = false, back = false) {
     if (q.state !== 'alive') return;
-    if (this.calm && !(by && by.id)) return; // test hook: the horde is all bark
+    const environment = how === 'impact' || how === 'agua';
+    if (this.calm && !environment && !(by && by.id)) return; // test hook: the horde is all bark
     const fromPlayer = by && by.id && this.players.has(by.id);
     // Friendly fire is off by default: a stray grenade should not end a friendship. The host can turn it on.
     if (fromPlayer && by !== q && !this.ff) {
@@ -630,13 +677,15 @@ export class Match {
       return;
     }
     // INTOCABLE or charging Overshield stops horde damage only. Other players can still hurt you in PVP.
-    if ((q.power?.id === 'invuln' || this.t < (q.osChargeUntil || 0)) && !fromPlayer) { this.ev('blk', q.id); return; }
+    if ((q.power?.id === 'invuln' || this.t < (q.osChargeUntil || 0)) && !fromPlayer && !environment) { this.ev('blk', q.id); return; }
     const r = L.applyDamage(q.P, amount, this.t, !fromPlayer && how !== 'test' && how !== 'agua'); // the horde can only take health so fast
     if (this.phase === 'lobby') { q.P.health = Math.max(1, q.P.health); q.P.dead = false; return; }
     q.dmg = (q.dmg || 0) + r.toShield + r.toHealth;
-    this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);
+    // Continuous drowning has its own countdown. Don't shake the camera ten times a second.
+    if (how !== 'agua') this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);
     if (by && by.id && by !== q) this.ev('hm', by.id, head ? 1 : 0, back ? 1 : 0);
     if (!r.dead) return;
+    this.flood?.submerged.delete(q.id);
     this.exitJeep(q, true);
     q.state = 'downed'; q.until = Infinity; q.deaths++; q.act = false;
     q.downedWave = true;
@@ -685,8 +734,9 @@ export class Match {
       if (p.state === 'alive') { p.alive = (p.alive || 0) + dt; L.tickShield(p.P, t, dt, p.shMax || L.SHIELD.max, L.streakTier(p.streak)?.delay || L.SHIELD.delay); }
       else if (p.power) this.clearPower(p);
       if (p.seat === 'm') { p.x = MINIGUN.sx; p.y = MINIGUN.y; p.z = MINIGUN.sz; }
-      else if (p.seat && this.jeep) Object.assign(p, this.seatPos(p.seat));
+      else if (p.seat && p.seat !== 'c' && this.jeep) Object.assign(p, this.seatPos(p.seat));
     }
+    this.tickCart();
     this.tickFlood();
     this.tickChile(dt);
     this.tickCamo(online);
@@ -1613,6 +1663,33 @@ export class Match {
   // Where should e head for to reach tg? Returns a point ({x,z,direct}).
   // Ground enemies only enter and leave buildings through doorways (never windows), and climb forts via their single staircase.
   goalFor(e, tg, dt) {
+    if (SECRET.crack) {
+      const from = passageIndex(e), to = passageIndex(tg), top = passage.segs.length;
+      if (from < 0 && to >= 0) {
+        const [x,z,y] = passage.nodes[0];
+        return { ...this.around(e, {x,z,y}, null), direct:false };
+      }
+      if (from >= 0) {
+        // Line up with the open gatehouse door instead of pressing against its wall.
+        if (from === top) {
+          const g = GATEHOUSE, z = (g.door.z0+g.door.z1)/2;
+          const inside = q => q.x > g.x0 && q.x < g.x1 && q.z > g.z0 && q.z < g.z1;
+          if (SECRET.key && inside(e) !== inside(tg)) {
+            const side = inside(e) ? 1 : -1;
+            return { x:g.x0+side*(Math.abs(e.z-z) > .38 ? .8 : -.8), z, direct:false };
+          }
+          if (to === top) return { x:tg.x, z:tg.z, direct:true };
+        }
+        if (to < 0 && from === 0) return { x:-31, z:-4, direct:false };
+        const step = to > from ? 1 : -1;
+        let i = step > 0 ? Math.floor(from)+1 : Math.ceil(from)-1;
+        if (i >= 0 && i <= top && Math.hypot(e.x-passage.nodes[i][0],e.z-passage.nodes[i][1]) < .55) i += step;
+        if (i < 0) return { x:-31, z:-4, direct:false };
+        if ((i-to)*step > 0) return { x:tg.x, z:tg.z, direct:true };
+        const [x,z] = passage.nodes[i];
+        return { x,z,direct:false };
+      }
+    }
     const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z) || (mansionZone(tg.x, tg.z, tg.y) === 'balcony' ? BUILDINGS[2] : null);
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
     const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
@@ -1858,16 +1935,18 @@ export class Match {
   }
   // ---- La Presa's secrets (map.js SECRET): opened in a match, shut again for the next one
   shutSecrets() {
-    Object.assign(SECRET, { crack: false, bunker: false, key: false, flood: 0 });
-    for (const p of this.players.values()) p.swept = false;
+    for (const p of this.players.values()) if (p.seat === 'c' || p.seat === 'm') this.exitJeep(p, true);
+    Object.assign(SECRET, { crack: false, bunker: false, key: false, flood: 0, parked: null });
+    this.cart = { d: CART.top, dir: 0, at: 0, rider: null, hit: new Set() };
     this.flood = null;
-    for (const p of this.players.values()) if (p.seat === 'm') this.exitJeep(p, true);
+    this.refillWave = 0;
     this.abuela = null;
     this.pickups = this.pickups.filter((k) => !k.bunker);
   }
   openSecret(k, by) {
     if (SECRET[k]) return false;
     SECRET[k] = true;
+    if (k === 'crack') SECRET.parked = parkedCart(this.cart.d);
     if (k === 'bunker') BUNKER_RACK.forEach((g, i) => this.pickups.push({ id: this.nextId++, kind: 'weapon', w: g.w, x: g.x, y: g.y, z: g.z, life: Infinity, rack: true, slot: 'b' + i, at: Infinity, bunker: true }));
     this.ev('sc', k, by?.id ?? null);
     return true;
@@ -1881,30 +1960,123 @@ export class Match {
   }
   startFlood(p) {
     if (SECRET.flood) return false;
-    SECRET.flood = Math.max(0.001, this.t); this.flood = { at: this.t, by: p?.id ?? null };
+    this.refillWave = Math.max(1, this.wave) + 3;
+    SECRET.flood = Math.max(0.001, this.t);
+    this.flood = { at: this.t, by: p?.id ?? null, hit: new Set(), submerged: new Map() };
     this.ev('fl', p?.id ?? null); return true;
   }
-  // the wall of water runs down the canyon: everything below its surface that it reaches is washed away. The horde
-  // drowns on the spot; a player is carried down to the far end and drowns there (downed: a friend on high ground can
-  // come down and revive them). Fliers, and anyone up on high ground, ride it out.
+  shoveDownstream(p) {
+    if (p.seat) this.exitJeep(p, true);
+    const giant = p.power?.id === 'gigante';
+    const r = P_RADIUS * (giant ? L.CHILE.giganteRadius : 1);
+    const height = giant ? L.CHILE.giganteHeight : 1.8;
+    const q = stepBody({ x: p.x, z: p.z }, 0, FLOOD.shove, r, p.y, height);
+    if (giant) sealIndoors(q, r, p.y, height);
+    fortStairOnly(q, p.x, p.z, p.y, r, p.y);
+    boundsCollide(q, r, p.y);
+    p.x = q.x; p.z = q.z; p.y = groundAt(q.x, q.z, p.y);
+    p.groundY = p.y; p.airT = 0; p.hist = [];
+    p.corr = [r2(p.x), r2(p.y), r2(p.z)];
+    this.breakShield(p);
+    this.ev('sw8', p.id);
+  }
   tickFlood() {
+    // A rapid wave change must never cancel a surge in progress.
+    if (!this.flood && SECRET.flood && this.wave >= this.refillWave) {
+      SECRET.flood = 0;
+      this.refillWave = 0;
+    }
     if (!this.flood) return;
-    const since = this.t - this.flood.at, front = floodFront(since);
+    const since = this.t - this.flood.at;
     if (since < FLOOD.delay) return;
     const by = this.players.get(this.flood.by) || null;
-    const under = (q) => pointInPoly(q.x, q.z) && q.z < front && q.z > front - 30 && q.y < floodLevel(q.z);
+    // The breaking surge sweeps the horde away. Water behind it can still drown players.
+    const under = (q) => {
+      if (!pointInPoly(q.x,q.z)) return false;
+      const at = arrival(q.x,q.z);
+      return since > at && since < at+3 && q.y < floodHeight(q.x,q.z,since,at);
+    };
     for (const e of this.enemies) if (!e.dead && !e.st.fly && under(e)) this.hurtEnemy(e, e.hp + 1e6, 'agua', by, null, { quietHit: true });
+    const { hit, submerged } = this.flood;
     for (const p of this.alive()) {
-      if (!p.swept && p.seat !== 'm' && under(p)) { if (p.seat) this.exitJeep(p, true); p.swept = true; this.ev('sw8', p.id); }
-      if (!p.swept) continue;
-      p.z = Math.max(p.z, Math.min(front - 1.5, FLOOD.end)); p.x += (creekX(p.z) - p.x) * 0.15; p.y = floodLevel(p.z) - 1.2;
-      p.groundY = p.y; p.airT = 0; p.hist = []; p.corr = [r2(p.x), r2(p.y), r2(p.z)];
-      if (p.z >= FLOOD.end - 0.01) { p.swept = false; p.y = groundAt(p.x, p.z, p.y + 2); p.groundY = p.y; p.P.shield = 0; this.hurtPlayer(p, 9999, null, { id: 'agua' }, 'agua'); }
+      if (!hit.has(p.id) && under(p) && (p.seat || p.y <= groundAt(p.x, p.z, p.y) + .25)) {
+        hit.add(p.id);
+        this.shoveDownstream(p);
+      }
+      // Test the new location after the shove. A jump, stairs or receding water can give air back.
+      const eye = (p.crouched && !p.seat ? L.CROUCH_EYE : EYE) * (p.power?.id === 'gigante' ? L.CHILE.giganteScale : 1);
+      const at = arrival(p.x, p.z);
+      if (since <= at || !pointInPoly(p.x, p.z) || p.y + eye >= floodHeight(p.x, p.z, since, at)) {
+        submerged.delete(p.id);
+        continue;
+      }
+      this.breakShield(p);
+      const air = submerged.get(p.id);
+      if (!air) {
+        submerged.set(p.id, { until: this.t + FLOOD.drownSecs, left: FLOOD.drownSecs });
+        continue;
+      }
+      // Drain the remaining health over the remaining time, even for a wounded or healed player.
+      const left = Math.max(0, air.until - this.t);
+      const fraction = left < 1e-6 ? 1 : 1 - left / air.left;
+      air.left = left;
+      if (fraction > 0) this.hurtPlayer(p, p.P.health * fraction, null, null, 'agua');
     }
-    if (front > 90 && ![...this.players.values()].some((p) => p.swept)) this.flood = null;
+    if (since >= FLOOD.duration) this.flood = null;
+  }
+  rideCart(p) {
+    const c = this.cart;
+    c.rider = p.id; c.at = this.t; c.dir = c.d === CART.top ? -1 : 1;
+    c.hit.clear();
+    SECRET.parked = null;
+    p.seat = 'c'; p.hist = []; p.launched = false; p.airT = 0;
+    const q = railAt(c.d);
+    p.x = q.x; p.z = q.z; p.y = q.y + .2;
+    p.yaw = Math.atan2(-q.tx*c.dir, -q.tz*c.dir);
+    p.corr = [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw)];
+  }
+  tickCart() {
+    const c = this.cart;
+    if (!c.dir) return;
+    const rider = this.players.get(c.rider), down = c.dir < 0;
+    const d = cartDistance(c.dir, this.t - c.at);
+    // Sweep along the bends even when the whole cart travels more than its own length in one tick.
+    const steps = Math.max(1, Math.ceil(Math.abs(d-c.d)/.45));
+    for (let i=1; i<=steps; i++) {
+      const q = railAt(c.d + (d-c.d)*i/steps);
+      for (const e of this.enemies) {
+        if (e.dead || c.hit.has(e.id) || e.y > q.y+1.2 || e.y+e.st.height < q.y) continue;
+        const dx=e.x-q.x, dz=e.z-q.z, side=dx*q.tz-dz*q.tx;
+        if (Math.abs(side) > CART.halfWidth+e.st.radius || Math.abs(dx*q.tx+dz*q.tz) > CART.halfLength+e.st.radius) continue;
+        c.hit.add(e.id);
+        if (down) this.hurtEnemy(e, e.hp, 'cart', rider, null);
+        else {
+          const shift = (side < 0 ? -1 : 1)*(CART.halfWidth+e.st.radius+.12) - side;
+          stepBody(e, q.tz*shift, -q.tx*shift, e.st.radius, e.y, e.st.height, true);
+          e.y = groundAt(e.x, e.z, e.y);
+          this.hurtEnemy(e, 8, 'cart', rider, null, { stun: .55 });
+        }
+      }
+    }
+    c.d = d;
+    if (rider) {
+      const q = railAt(d);
+      rider.x = q.x; rider.y = q.y+.2; rider.z = q.z;
+    }
+    if (down ? d <= CART.bottom+.001 : d >= CART.top-.001) {
+      c.d = down ? CART.bottom : CART.top;
+      c.dir = 0;
+      SECRET.parked = parkedCart(c.d);
+      if (rider) this.exitJeep(rider);
+    }
   }
   secretAction(p, edge) {
     const near = (q, r) => Math.hypot(q.x - p.x, q.z - p.z) < r && Math.abs(q.y - p.y) < 1.6;
+    if (SECRET.crack && !this.cart.dir && near(railAt(this.cart.d), 1.65)) {
+      if (edge) this.rideCart(p);
+      else p.prompt = { k: 'cart', label: this.cart.d === CART.top ? 'BAJAR EN VAGONETA' : 'SUBIR EN VAGONETA' };
+      return true;
+    }
     if (!this.abuela && near({ x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz }, MINIGUN.range)) {
       if (edge) { this.abuela = p.id; p.seat = 'm'; p.w = 'torreta'; p.P.weapons.torreta = L.loadout('torreta'); p.x = MINIGUN.sx; p.y = MINIGUN.y; p.z = MINIGUN.sz; p.hist = []; this.ev('je', p.id, 'm'); }
       else p.prompt = { k: 'minigun', label: 'LA ABUELA' };
@@ -1917,7 +2089,8 @@ export class Match {
     }
     if (near(LEVER, LEVER.range)) {
       if (edge && !SECRET.flood) this.startFlood(p);
-      p.prompt = { k: 'lever', label: SECRET.flood ? 'PRESA VACÍA' : 'ABRIR LAS COMPUERTAS', ready: !SECRET.flood };
+      const waiting = this.wave < this.refillWave ? `DISPONIBLE EN OLEADA ${this.refillWave}` : 'VACIANDO PRESA';
+      p.prompt = { k: 'lever', label: SECRET.flood ? waiting : 'ABRIR LAS COMPUERTAS', ready: !SECRET.flood };
       return true;
     }
     return false;
@@ -1961,6 +2134,7 @@ export class Match {
     p.prompt = null;
     const edge = p.act && !p.actWas;
     if (p.state !== 'alive') { p.actWas = p.act; return; }
+    if (p.seat === 'c') { p.actWas = p.act; return; }
     if (this.phase === 'lobby') {
       const atBell = Math.hypot(START_BELL.x - p.x, START_BELL.z - p.z) < START_BELL.range && Math.abs(p.y - terrain(START_BELL.x, START_BELL.z)) < 1.8;
       if (atBell) {
@@ -2540,7 +2714,7 @@ export class Match {
       pl.push([p.id, p.name, here ? r2(p.x) : 0, here ? r2(p.y) : 0, here ? r2(p.z) : 0, r2(p.yaw), r2(p.pitch),
         (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') ? 256 : 0) | ((((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0) | (p.P.shield > (p.shMax || L.SHIELD.max) + 0.5 ? 1024 : 0),
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
-        p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
+        p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : p.seat === 'c' ? 5 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
       (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0)]);
@@ -2550,6 +2724,7 @@ export class Match {
       t: r2(this.t), ph: this.phase, wv: this.wave, cd: ['break', 'over', 'truck'].includes(this.phase) ? Math.max(0, Math.ceil(this.phaseUntil - this.t)) : 0,
       left: this.queue.length + this.enemies.filter((e) => !e.dead).length, pl, en, host: this.host, nt: this.night ? 1 : 0,
       df: this.diff, ff: this.ff ? 1 : 0,
+      cart: SECRET.crack ? [this.cart.d, this.cart.dir, this.cart.at] : null,
       dg: dogsAt(this.t).map((d) => [r2(d.x), r2(d.z), r2(d.yaw), d.gait]), el: eloteShout(this.t),
       pj: this.notes.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z), n.kind || 0]), gr: this.nades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z), NADE_IDX[g.kind], g.on ? 1 : 0]),
       pr: this.shots.map((q) => [q.id, q.kind === 'rocket' ? 0 : 1, r2(q.x), r2(q.y), r2(q.z), r1(q.vx), r1(q.vy), r1(q.vz)]),
@@ -2566,7 +2741,7 @@ export class Match {
       os: this.overshield?.up ? [r2(this.overshield.x), r2(this.overshield.y), r2(this.overshield.z)] : 0,
       ch: this.chile ? [this.chile.id, this.chile.power, r2(this.chile.x), r2(this.chile.y), r2(this.chile.z)] : 0,
       pw: [...this.players.values()].filter((p) => p.power).map((p) => [p.id, p.power.id, r2(Math.max(0, p.power.until - this.t))]),
-      sc: [SECRET.crack ? 1 : 0, SECRET.bunker ? 1 : 0, SECRET.key ? 1 : 0, SECRET.flood ? r2(this.t - SECRET.flood) : -1, this.abuela || 0],
+      sc: [SECRET.crack ? 1 : 0, SECRET.bunker ? 1 : 0, SECRET.key ? 1 : 0, SECRET.flood ? r2(Math.max(0, this.t - SECRET.flood)) : -1, this.abuela || 0, this.refillWave || 0],
     };
     if (events) this.events = [];
     return s;
@@ -2580,6 +2755,8 @@ export class Match {
       cm: (p.camoUntil || 0) > this.t ? r1(p.camoUntil - this.t) : 0,
       cmr: (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 1 : 0,
       hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
+    const air = this.flood?.submerged.get(p.id);
+    if (air) me.air = r2(air.left);
     if (p.corr) { me.corr = p.corr; p.corr = null; }
     if (p.seat === 'd' && this.jeep?.corr) { me.vc = this.jeep.corr; this.jeep.corr = null; }
     return me;

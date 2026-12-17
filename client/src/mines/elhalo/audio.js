@@ -317,12 +317,12 @@ export function createAudio() {
       nz(dest,t,.065,{ f:2900, q:1.4, v:.067 });
       tone(dest,t+.105,.13,pitch,{ f2: pitch*1.6, v:.024 });
     },
-    setAmbience({ active = true, night = 0, combat = 0, indoors = 0, machinery = 0 } = {}) {
+    setAmbience({ active = true, night = 0, combat = 0, indoors = 0, machinery = 0, climb = 0 } = {}) {
       const n = Math.max(0, Math.min(1, Number(night) || 0));
       const c = Math.max(0, Math.min(1, Number(combat) || 0));
       const ind = Math.max(0, Math.min(1, Number(indoors) || 0));
       const t = ctx.currentTime;
-      const windV = muted || !active ? 0 : 0.062 * (1 - 0.35 * n) * (1 - 0.55 * ind) * (1 - 0.45 * c);
+      const windV = muted || !active ? 0 : (0.062 + .115*climb) * (1 - 0.35 * n) * (1 - 0.55 * ind) * (1 - 0.45 * c);
       const nightV = muted || !active ? 0 : 0.085 * n * (1 - 0.45 * ind) * (1 - 0.5 * c);
       // Two slightly out-of-step motors beating through the concrete, with
       // an occasional pair of muffled piston strokes. Share the SFX mute.
@@ -831,6 +831,20 @@ export function createAudio() {
     beep() { const t = ctx.currentTime; tone(bus(0.5, 0, 0), t, 0.07, 1250, { type: 'sine', v: 0.12 }); },
     buzz() { const t = ctx.currentTime; tone(bus(0.6, 0, 0), t, 0.4, 110, { type: 'square', v: 0.14 }); },
     unlock() { const t = ctx.currentTime, d = bus(0.7, 0, 0); tone(d, t, 0.12, 660, { type: 'square', v: 0.08 }); tone(d, t + 0.12, 0.2, 990, { type: 'square', v: 0.08 }); nz(d, t + 0.32, 0.3, { type: 'lowpass', f: 400, f2: 150, v: 0.5 }); },
+    railClack(up, pan = 0, vol = 1) {
+      const t = ctx.currentTime, d = canyonSend(.16, pan, vol);
+      for (const dt of [0,up ? .18 : .052]) {
+        nz(d,t+dt,.065,{ type:'bandpass', f:1450, f2:510, q:1.7, v:.12 });
+        tone(d,t+dt,.12,197+Math.random()*13,{ f2:110, v:.065 });
+      }
+      if (up) tone(d,t,.34,74,{type:'triangle', f2:89, v:.06});
+    },
+    plunge(pan = 0, vol = 1) {
+      const t = ctx.currentTime, d = canyonSend(.38, pan, vol);
+      nz(d,t,.82,{type:'lowpass',f:550,f2:120,v:.78});
+      nz(d,t+.14,1.45,{type:'bandpass',f:2300,f2:630,q:.6,v:.32});
+      fclip(d,'waterSplash',t+.21,.6,.72);
+    },
     waterSplash(pan = 0, vol = 1) {
       const t = ctx.currentTime;
       if (t - lastSplashAt < 0.18) return;

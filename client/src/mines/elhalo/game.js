@@ -11,7 +11,7 @@ import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, waterAt, waterHit, canyonSpanX, sealIndoors,
-  SECRET, MINIGUN, CRACK, FLOOD, floodFront, floodLevel } from '../../../../server/elhalo/map.js';
+  SECRET, MINIGUN, CRACK, FLOOD, floodFront, slideDam } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -20,10 +20,13 @@ import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } fro
 import { pottery } from './weather.js';
 import { tyrePrints } from './ride.js';
 import { animateBody, fallPose } from './motion.js';
+import { activeCamo } from './camo.js';
+import { railAt, cartDistance, parkedCart } from '../../../../server/elhalo/minecart.js';
 import { optics } from './canyonLight.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
 
-const EYE = 1.62, CROUCH_EYE = 1.05, CROUCH_SPEED = 0.55, RADIUS = 0.38, GRAV = 15.2, JUMP = 7.8, SPEED = 5.4;
+const { EYE, CROUCH_EYE } = L;
+const CROUCH_SPEED = 0.55, RADIUS = 0.38, GRAV = 15.2, JUMP = 7.8, SPEED = 5.4;
 const TYPES = L.ENEMY_TYPES, WIDS = L.WEAPON_IDS;
 const NAME = { luchador: 'LUCHADOR', mariachi: 'MARIACHI', granjero: 'GRANJERO', padre: 'PADRE', chupacabra: 'CHUPACABRAS', llorona: 'LA LLORONA', cucuy: 'EL CUCUY', nahual: 'NAHUAL', lechuza: 'LECHUZA', volador: 'VOLADOR', gordo: 'LA DOÑA' };
 const NAME_EN = { luchador: 'LUCHADOR', mariachi: 'MARIACHI', granjero: 'FARMER', padre: 'PRIEST', chupacabra: 'CHUPACABRAS', llorona: 'THE WAILING WOMAN', cucuy: 'THE UNDER-THE-BED THING', nahual: 'NAHUAL', lechuza: 'OWL-WITCH', volador: 'FLYER', gordo: 'LA DOÑA' };
@@ -80,6 +83,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const key = new THREE.DirectionalLight(), rim = new THREE.DirectionalLight(0x92ddff, 1.25);
   rim.position.set(1.2, .5, -1);
   vmScene.add(fill, key, rim);
+  const camo = activeCamo(reduceMotion);
   const vm = makeViewModels(); const vmRig = new THREE.Group(); vmScene.add(vmRig);
   for (const g of Object.values(vm.guns)) vmRig.add(g);
   vmRig.add(vm.flash);
@@ -458,6 +462,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const cur = (o, now, lag = LAG) => sampleAt(o.buf, now / 1000 - drawOff - lag, COAST);
   const seatAt = (j, seat) => { const fx = -Math.sin(j.yaw), fz = -Math.cos(j.yaw), rx = Math.cos(j.yaw), rz = -Math.sin(j.yaw); return seat === 'd' ? { x: j.x + fx * 0.25 - rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 - rz * 0.45 } : (seat === 'p' || seat === 3) ? { x: j.x + fx * 0.25 + rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 + rz * 0.45 } : { x: j.x - fx * 1.15, y: j.y + 0.85, z: j.z - fz * 1.15 }; };
   const jeepNow = (now) => (veh ? veh : jeepObj ? cur(jeepObj, now) : null);
+  let cartYaw = null, lastJoint = -1;
+  const cartNow = now => {
+    const [d, dir, at] = snap.cart;
+    return dir && Number.isFinite(drawOff) ? cartDistance(dir, now/1000-drawOff-at) : d;
+  };
   // the truck right now (not a tick and a half ago like the rest): solid, so you bump into what you see
   const truckNow = (now) => (truckObj && truckStart !== null && Number.isFinite(drawOff) ? truckBody(truckAt(now / 1000 - drawOff - truckStart)) : null);
 
@@ -548,7 +557,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (caveCamo) {
       if (Array.isArray(s.sc)) {
         SECRET.crack = !!s.sc[0]; SECRET.bunker = !!s.sc[1]; SECRET.key = !!s.sc[2];
-        if (s.sc[3] >= 0) { if (!floodAt) floodAt = performance.now() / 1000 - s.sc[3]; SECRET.flood = 1; } else { floodAt = 0; roared = false; SECRET.flood = 0; }
+        SECRET.parked = s.cart && !s.cart[1] ? parkedCart(s.cart[0]) : null;
+        // The refill wave identifies a new surge even if we missed the ready snapshot.
+        const release = s.sc[3] >= 0 ? (s.sc[5] || 1) : 0;
+        if (SECRET.flood !== release || (release && !floodAt)) {
+          floodAt = release ? performance.now() / 1000 - s.sc[3] : 0;
+          roared = s.sc[3] > FLOOD.delay + 15;
+          SECRET.flood = release;
+        }
         abuelaBy = s.sc[4] || null;
       }
       caveCamo.item.visible = !!s.cm;
@@ -861,7 +877,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (k === 'cx') { if (e[1] === myId) { sfx('buzz'); if (keypad) { keypad.code = ''; keypad.el.classList.remove('wrong'); void keypad.el.offsetWidth; keypad.el.classList.add('wrong'); paintKeypad(); } } }
     else if (k === 'fl') { sfx('siren'); big('¡AGUAS!', 3.5, 'WATCH OUT! WATER!', `${e[1] ? nameOf(e[1]) + ' ' : ''}ABRIÓ LAS COMPUERTAS · ¡A LO ALTO!`, `${e[1] ? nameOf(e[1]) + ' ' : ''}OPENED THE FLOODGATES · GET TO HIGH GROUND!`); }
-    else if (k === 'sw8') { if (e[1] === myId) say('¡TE LLEVÓ EL AGUA!', t + 2.5, 'THE WATER TOOK YOU!'); }
+    else if (k === 'plunge') {
+      const [,x,y,z] = e;
+      if (near(x,z,65)) {
+        if (reduceMotion) splash({x,y,z},1.35);
+        else waterBlast(x,y,z,1.25);
+        sfxAt('plunge',x,z,55);
+      }
+    }
+    else if (k === 'sw8') {
+      if (e[1] === myId && !reduceMotion) floodSplash(pos.x - Math.sin(yaw), pos.y, pos.z - Math.cos(yaw));
+    }
     else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfxAt('honk', ...TRUCK_PATH[0], 200); }
     else if (k === 'tg') {
       if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
@@ -1653,6 +1679,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     ctx.beginPath(); ctx.moveTo(cx, cy - 4.5); ctx.lineTo(cx + 3.2, cy + 3.5); ctx.lineTo(cx, cy + 1.4); ctx.lineTo(cx - 3.2, cy + 3.5); ctx.closePath(); ctx.fill();
   }
   // how hot the fight is: the horde on top of you, and the horde that is left. The music swells with it.
+  let nextSpray = 0;
+  function floodSplash(x,y,z) {
+    if (!near(x,z,85)) return;
+    const spray = z > 70 ? 3 : 6 + R()*3;
+    emit(x,y+.1,z, touch ? 3 : 6, WATER, { speed: 4, up: spray, life: 1.2, g: 10, drag: .8, look: 'spark' });
+    emit(x,y+.2,z, 2, MIST, { speed: 2, up: 2.4, life: .9, g: .5, drag: 1.4, look: 'puff' });
+  }
   const pipeImpact = (x,z) => sfxAt('pipeDrop', x, z, 8);
   let tension = 0;
   function tensionStep(dt) {
@@ -1661,19 +1694,29 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const want = Math.min(1, (close / 5) * 0.65 + Math.min(1, alive / 18) * 0.35);
     tension += (want - tension) * Math.min(1, dt * 2.2);
     if (audio && audio.setTension) audio.setTension(tension);
+    // The wind gets through the shaft first. The spillway comes into focus at the hatch.
+    const climb = THREE.MathUtils.smoothstep(pos.y,4,26) *
+      Math.max(THREE.MathUtils.smoothstep(-pos.x,34,40),THREE.MathUtils.smoothstep(-pos.z,63,76));
     if (audio && audio.setCreek) {
       if (mode === 'playing' && joined) {
         const cx = creekX(Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, pos.z)));
         const dCreek = Math.abs(pos.x - cx), dFall = Math.hypot(pos.x, pos.z + 76);
-        const creekV = Math.max(0, 1 - dCreek / 14) * 0.08 + Math.max(0, 1 - dFall / 24) * 0.14;
-        const targetX = dFall < 24 ? 0 : cx, targetZ = dFall < 24 ? -76 : pos.z;
+        const creekV = Math.max(0, 1 - dCreek / 14) * 0.08 + Math.max(0, 1 - dFall / 24) * 0.14 + climb*.105;
+        const spill = dFall < 24 || climb > .1;
+        const targetX = spill ? 0 : cx, targetZ = spill ? -76 : pos.z;
         const pan = L.hitRelative(pos.x, pos.z, yaw, targetX, targetZ).pan;
-        audio.setCreek(creekV, pan);
+        const age = floodAt ? performance.now()/1000 - floodAt : -1;
+        const drain = Math.max(0,1-Math.hypot(pos.x,76-pos.z)/36);
+        const wash = age > FLOOD.delay && age < FLOOD.duration
+          ? Math.max(.16*Math.max(0,1-Math.abs(floodFront(age)-pos.z)/45),
+            .2*drain*THREE.MathUtils.smoothstep(age,15,19)*THREE.MathUtils.smoothstep(FLOOD.duration-age,0,6)) : 0;
+        audio.setCreek(creekV + wash, wash > creekV ? panTo(0,76) : pan);
       } else audio.setCreek(0, 0);
     }
     if (audio && audio.setAmbience) {
       if (mode === 'playing' && joined) {
         audio.setAmbience({
+          climb,
           machinery: SECRET.bunker ? THREE.MathUtils.smoothstep(pos.x,38,49) : 0,
           night: nightK,
           combat: tension,
@@ -1837,18 +1880,28 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
     set('count', 'text', countEs, TR(countEs));
     if (banner.text && t >= banner.until) { const nx = bannerQ.shift(); if (nx) showBanner(nx); else banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }; }
-    const bLive = !!banner.text && t < banner.until;
+    const bLive = !!banner.text && t < banner.until && me?.air == null;
     set('banner', 'text', bLive ? banner.text : '', bLive ? banner.en : null); set('bannerwrap', '.on', bLive);
     set('bannersub', 'text', bLive ? banner.sub : '', bLive ? banner.subEn : null);
     set('medal', 'text', t < medal.until ? medal.text : '', t < medal.until ? medal.en : null); set('medal', '.on', t < medal.until);
-    const pw = myPower(), pwl = me?.pwl || 0, spec = pw && L.CHILE_BY_ID[pw], cmLeft = me?.cm || 0;
-    const camoOnly = !(spec && pwl > 0) && cmLeft > 0;
-    const camoName = me?.cmr ? 'CAMUFLAJE · ¡VISIBLE!' : 'CAMUFLAJE';
-    const camoEn = me?.cmr ? 'ACTIVE CAMO · REVEALED!' : 'ACTIVE CAMO';
-    set('chile', '.on', (!!spec && pwl > 0) || cmLeft > 0);
-    set('chilename', 'text', camoOnly ? camoName : (spec ? (cmLeft > 0 ? `${spec.name} · CAMUFLAJE` : spec.name) : ''), camoOnly ? camoEn : (spec ? (cmLeft > 0 ? `${spec.en} · ACTIVE CAMO` : spec.en) : null));
-    set('chiletime', 'text', camoOnly ? String(Math.max(0, Math.ceil(cmLeft))) : (spec ? String(Math.max(0, Math.ceil(pwl))) : ''));
-    set('chilebar', 'w', camoOnly ? Math.max(0, Math.min(1, cmLeft / L.CAVE_CAMO.duration)).toFixed(3) : (spec ? Math.max(0, Math.min(1, pwl / L.CHILE.duration)).toFixed(3) : '0'));
+    const pw = myPower();
+    // Borrow the timed power slot while submerged, then restore the current power.
+    set('chile', '.drowning', me?.air != null);
+    if (me?.air != null) {
+      set('chile', '.on', true);
+      set('chilename', 'text', '¡SUBE A RESPIRAR!', 'GET TO HIGH GROUND!');
+      set('chiletime', 'text', Math.max(1,Math.ceil(me.air)) + 's');
+      set('chilebar', 'w', (me.air / FLOOD.drownSecs).toFixed(3));
+    } else {
+      const pwl = me?.pwl || 0, spec = pw && L.CHILE_BY_ID[pw], cmLeft = me?.cm || 0;
+      const camoOnly = !(spec && pwl > 0) && cmLeft > 0;
+      const camoName = me?.cmr ? 'CAMUFLAJE · ¡VISIBLE!' : 'CAMUFLAJE';
+      const camoEn = me?.cmr ? 'ACTIVE CAMO · REVEALED!' : 'ACTIVE CAMO';
+      set('chile', '.on', (!!spec && pwl > 0) || cmLeft > 0);
+      set('chilename', 'text', camoOnly ? camoName : (spec ? (cmLeft > 0 ? `${spec.name} · CAMUFLAJE` : spec.name) : ''), camoOnly ? camoEn : (spec ? (cmLeft > 0 ? `${spec.en} · ACTIVE CAMO` : spec.en) : null));
+      set('chiletime', 'text', camoOnly ? String(Math.max(0, Math.ceil(cmLeft))) : (spec ? String(Math.max(0, Math.ceil(pwl))) : ''));
+      set('chilebar', 'w', camoOnly ? Math.max(0, Math.min(1, cmLeft / L.CAVE_CAMO.duration)).toFixed(3) : (spec ? Math.max(0, Math.min(1, pwl / L.CHILE.duration)).toFixed(3) : '0'));
+    }
     set('schnuttin', 'text', t < schnuttinUntil ? 'LAST MAN SCHNUTTIN HIS PANTS' : '');
     set('schnuttin', '.on', t < schnuttinUntil);
     set('vig', '.pink', pw === 'schnuttin');
@@ -1956,7 +2009,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (d < 0.4) autopilot = null; else { const lx = dx / d, lz = dz / d; mz = -(lx * Math.sin(yaw) + lz * Math.cos(yaw)); mx = lx * Math.cos(yaw) - lz * Math.sin(yaw); }
     }
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
-    if (seat === 'd' && veh) drive(dt, mz, mx);
+    if (seat !== 'c') cartYaw = null;
+    if (seat === 'c' && snap.cart) {
+      const d = cartNow(performance.now()), q = railAt(d), dir = snap.cart[1];
+      pos.x=q.x; pos.y=q.y+.2; pos.z=q.z; vy=0; onGround=true;
+      // Smooth out the short wheelbase at corners while leaving free look intact.
+      const ahead = railAt(d, 3.5), turn = Math.atan2(-ahead.tx*dir,-ahead.tz*dir);
+      if (cartYaw == null) { yaw=turn; pitch=dir*.16-.1; }
+      else yaw += Math.atan2(Math.sin(turn-cartYaw),Math.cos(turn-cartYaw));
+      cartYaw=turn;
+    }
+    else if (seat === 'd' && veh) drive(dt, mz, mx);
     else if (seat === 'm') { pos.x = MINIGUN.sx; pos.y = MINIGUN.y; pos.z = MINIGUN.sz; vy = 0; onGround = true; }
     else if (seat) { const j = jeepNow(performance.now()); if (j) { const s = seatAt(j, seat); pos.x = s.x; pos.y = s.y; pos.z = s.z; } vy = 0; onGround = true; }
     const tb = seat ? null : truckNow(performance.now());
@@ -1997,6 +2060,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const ceil = ceilingAt(pos.x, pos.z, y0, tall) - tall;
         if (pos.y > ceil) { pos.y = Math.max(y0, ceil); vy = 0; }
       }
+      if (alive) slideDam(pos,rad,y0,pos.y);
       if (alive) fortStairOnly(pos, x0, z0, y0, rad, pos.y);
       const gTruck = truckTop(tb, pos.x, pos.z, pos.y), gy = Math.max(groundAt(pos.x, pos.z, pos.y), gTruck), wasAir = !onGround, impactSpeed = -vy;
       if (pos.y <= gy) { pos.y = gy; vy = 0; onGround = true; } else if (pos.y - gy > 0.05) onGround = false;
@@ -2106,6 +2170,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (keypad && (me?.pr?.k !== 'code' || me?.st !== 'alive')) closeKeypad();
     const act = input.act || input.keys.has('KeyE') || actTap; // a quick tap still reaches the server once
     const msg = { p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)], yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), w: P.current, wv: wvSeen, act, ev: pending }; // wv: which weapon list our pick refers to
+    if (crouched) msg.crouch = true;
     const curSlot = P.weapons[P.current];
     if (curSlot && !L.WEAPONS[P.current]?.mounted) msg.am = [curSlot.mag, curSlot.reserve];
     if (veh) msg.veh = [+veh.x.toFixed(2), +veh.y.toFixed(2), +veh.z.toFixed(2), +veh.yaw.toFixed(3)];
@@ -2213,9 +2278,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const p of ents.pl.values()) {
       const c = cur(p, now), m = p.m, f = p.flags || 0, pw = powerOf(p.id);
       const faded = pw === 'invis' || !!(f & 256);
-      const camoVis = !!(f & 512), hasOs = !!(f & 1024);
+      const hasOs = !!(f & 1024);
       const downed = !!(f & 2), seated = !!p.seat;
-      const pPos = p.seat === 4 ? { ...c, x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz } : (seated && jNow) ? seatAt(jNow, p.seat === 1 ? 'd' : p.seat === 2 ? 'g' : 'p') : c;
+      const riding = p.seat === 5 && snap.cart ? railAt(cartNow(now)) : null;
+      const pPos = riding ? { ...riding, y:riding.y+.2 } : p.seat === 4 ? { ...c, x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz } : (seated && jNow) ? seatAt(jNow, p.seat === 1 ? 'd' : p.seat === 2 ? 'g' : 'p') : c;
       m.root.visible = !(f & 4);
       m.lod?.(!near(pPos.x, pPos.z, zoom ? 44 : 22));
       m.root.position.set(pPos.x, pPos.y, pPos.z); m.root.rotation.y = c.yaw;
@@ -2223,8 +2289,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.root.scale.setScalar(sc);
       for (const mt of (m.mats || [])) {
         if (mt) {
-          mt.transparent = faded || pw === 'schnuttin';
-          mt.opacity = faded ? (camoVis ? 0.48 : 0.14) : 1;
+          mt.transparent = pw === 'schnuttin';
           if (mt.emissive) mt.emissive.set(pw === 'schnuttin' ? 0xff66bb : hasOs ? 0x1d4d32 : 0x000000);
         }
       }
@@ -2237,7 +2302,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         m.body.position.y = downed ? .3 : 0;
       }
       m.tag.position.y = downed ? 1.2 : 2.95;
-      m.tag.visible = !(seated && me?.seat); // riding together: no name tag in your face
+      m.tag.visible = !(seated && me?.seat) && (!faded || !!(f & 512)); // riding together: no name tag in your face
       if (f & 1 && !downed && !seated) p.phase += dt * 9; const sw = f & 1 && !downed && !seated ? Math.sin(p.phase) * 0.6 : 0;
       m.legs[0].rotation.x = seated ? -1.4 : sw; m.legs[1].rotation.x = seated ? -1.4 : -sw;
       const aimX = (f & 16) || p.seat === 2 || p.seat === 3 ? -1.5 - (p.pitch || 0) : -1.05 - (p.pitch || 0) * 0.35;
@@ -2293,19 +2358,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       passOvershield.item.rotation.y -= dt * 1.7;
       passOvershield.item.position.y = passOvershield.baseY + 0.2 + Math.sin(now / 310) * 0.09;
     }
-    const selfCloak = (me?.cm > 0 || myPower() === 'invis') ? (me?.cmr ? 2 : 1) : 0;
-    if (vmRig.userData.cloak !== selfCloak) {
-      vmRig.userData.cloak = selfCloak;
-      vmRig.traverse((o) => {
-        if (!o.isMesh || o === vm.flash || o === vm.slashArc || !o.material) return;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const mt of mats) {
-          if (mt.userData.baseTr === undefined) { mt.userData.baseTr = !!mt.transparent; mt.userData.baseOp = mt.opacity ?? 1; }
-          mt.transparent = selfCloak ? true : mt.userData.baseTr;
-          mt.opacity = selfCloak ? (selfCloak === 2 ? 0.72 : 0.34) : mt.userData.baseOp;
-        }
-      });
-    }
+
     if (chileMesh) { chileMesh.rotation.y += dt * 2.1; chileMesh.position.y = (chileMesh.userData.y || chileMesh.position.y) + 0.18 + Math.sin(now / 280) * 0.1; }
     tickEarSteam(dt);
     tickCaballos(dt, now);
@@ -2362,18 +2415,28 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (world.secrets) {
       const fSince = floodAt ? performance.now() / 1000 - floodAt : -1, sec = world.secrets;
       sec.set(fSince);
+      if (snap?.cart) {
+        const d = cartNow(now), joint = Math.floor(d/1.86);
+        sec.railway(d,tt);
+        if (snap.cart[1] && lastJoint !== joint) {
+          const q=railAt(d);
+          sfxAt('railClack',q.x,q.z,15,snap.cart[1]>0);
+        }
+        lastJoint = joint;
+      }
       if (SECRET.bunker && mode === 'playing' && joined && pos.x > 40) sec.leaks(dt, reduceMotion, pipeImpact);
-      if (fSince > FLOOD.delay) {
+      if (fSince > FLOOD.delay && fSince < FLOOD.duration) {
         const front = floodFront(fSince);
         if (!roared) { roared = true; sfx('floodRoar', 1); }
-        if (front < 78) {
-          const [xa, xb] = canyonSpanX(Math.max(-75.9, Math.min(75.9, front))), lvl = floodLevel(front), dz = Math.abs(front - pos.z);
-          if (dz < 70) for (let i = 0; i < (touch ? 3 : 6); i++) emit(xa + R() * (xb - xa), lvl + 0.6, front + R() * 1.5, 1, i % 2 ? MIST : WATER, { speed: 2.5, up: 6, life: 1.2, g: i % 2 ? -0.3 : 10, drag: 0.8, look: i % 2 ? 'puff' : 'spark' });
-          if (dz < 30 && !reduceMotion) shake = Math.max(shake, 0.45 * (1 - dz / 30));
+        if (!reduceMotion && (nextSpray -= dt) <= 0) {
+          nextSpray = (touch ? .09 : .045) * (.55 + R());
+          sec.flood.spray(R, floodSplash);
         }
+        const dz = Math.abs(front - pos.z);
+        if (dz < 16 && !reduceMotion) shake = Math.max(shake, .17 * (1 - dz / 16));
       }
-      if (!SECRET.crack && near(CRACK.x, CRACK.z, 14) && (draftT -= dt) <= 0) { // a draught breathes out of the cracks
-        draftT = 0.35; emit(CRACK.x + 0.2, CRACK.y + 0.8 + R() * 2.2, CRACK.z + (R() - 0.5) * 1.4, 1, DUST, { speed: 0.4, up: 0.15, life: 1.8, g: -0.05, drag: 0.5, look: 'puff' });
+      if (!SECRET.crack && near(CRACK.x, CRACK.z, 5) && (draftT -= dt) <= 0) { // a draught breathes out of the cracks
+        draftT = 2 + R() * 2; emit(CRACK.x + 0.2, CRACK.y + 0.8 + R() * 2.2, CRACK.z + (R() - 0.5) * 1.4, 1, DUST, { speed: 0.4, up: 0.15, life: 1.8, g: -0.05, drag: 0.5, look: 'puff' });
       }
       const gun = abuelaBy === myId ? { yaw, pitch } : abuelaBy ? ents.pl.get(abuelaBy) : null;
       sec.abuela.visible = abuelaBy !== myId;
@@ -2647,7 +2710,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     resize();
     world.lighting.tick(t,nightK,camera.position,dt);
     lens?.start();
+    for (const p of ents.pl.values()) if (p.flags & 256) camo.apply(p.m.root, p.flags & 512, t);
+    const cloaked = me?.cm > 0 || myPower() === 'invis';
+    if (cloaked && localDriver) camo.apply(localDriver.root, me.cmr, t);
     renderer.clear(); renderer.render(scene, camera);
+    camo.restore();
     if (vmRig.visible && (mode === 'playing' || mode === 'paused')) {
       // The view scene stays fixed to the screen. Turn the sun into camera space
       // so highlights travel around the gloves as you turn, even under moonlight.
@@ -2660,7 +2727,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       fill.color.setRGB((.78-.56*nightK)*light.x, (.86-.4*nightK)*light.y, light.z);
       rim.intensity = .35 + .9 * light.y;
       if (!reduceMotion) vm.shield.value.set(shieldFlash * .55, t < rechargeUntil ? 1.12 - (rechargeUntil - t) * 1.7 : -1);
+      if (cloaked) camo.apply(vmRig, me.cmr, t);
       renderer.clearDepth(); renderer.render(vmScene, vmCam);
+      camo.restore();
     }
     lens?.finish(world.lighting);
     renderPreview(now);
@@ -2772,7 +2841,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       weapon: P.current, slots: me?.ws || [], mag: P.weapons[P.current]?.mag ?? 0, reserve: P.weapons[P.current]?.reserve ?? 0, pos: { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2) }, yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), onGround,
       castReady: !!cast.luchador, detailedEnemies: [...ents.en.values()].filter(e => e.m.mesh).length,
       enemies: ents.en.size, enemyTypes: [...ents.en.values()].map((e) => e.type), others: [...ents.pl.values()].map((p) => p.name), othersAt: [...ents.pl.values()].map((p) => ({ name: p.name, ...cur(p, performance.now()), flags: p.flags, look: p.look })),
-      prompt: me?.pr || null, fps: Math.round(fps), frames, status, audio: audio ? audio.ctx.state : 'none', music: !!audio?.musicPlaying,
+      prompt: me?.pr || null, refillWave: snap?.sc?.[5] || 0, fps: Math.round(fps), frames, status, audio: audio ? audio.ctx.state : 'none', music: !!audio?.musicPlaying,
       truck: truckObj ? (({ x, y, z, yaw }) => ({ x, y, z, yaw, weapon: WIDS[truckGunIdx], riding: onTruck }))(truckNow(performance.now()) || cur(truckObj, performance.now())) : null, jeep: jeepObj ? { ...jeepNow(performance.now()), driver: jeepObj.driver, gunner: jeepObj.gunner, passenger: jeepObj.passenger } : null, seat: me?.seat || null, equip: me?.eq || null,
       night: nightK, nightOn: !!snap?.nt, ready: !!me?.ready, host: !!me?.host, look: me?.look || null, roster: roster(), zoom, headMark: headMark > 0, hitMark: hitMark > 0, lunging: !!lunge,
       pickups: [...ents.pk.values()].length, projectiles: ents.pr.size, nadesLive: ents.gr.size, salsa: me?.sl || 0, salsas: ents.sa.size, equips: ents.eq.size, barrelsReady: snap?.br?.[0] ?? 3, barrelsRolling: ents.br.size, bestWave: me?.bw || 0, streak: me?.sk || 0,
@@ -2852,6 +2921,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const m = o.material;
         if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.dispose(); });
       });
+      camo.dispose();
       disposeCast(cast);
       world.lighting.dispose();
       lens?.dispose();

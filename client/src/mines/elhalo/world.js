@@ -6,10 +6,10 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, DAM_WALLS, damBack, damPoint, wallAt, SECRET_HOLES, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
-import { portal, sandstone } from './scenery.js';
+import { portal, sandstone, ridgeStone } from './scenery.js';
 import { secretParts, buildSecrets } from './secrets.js';
 import { GROUNDED } from './models.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
@@ -105,14 +105,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3)); roofParts.push(g);
   };
-  const faceStone = [[0.81, 0.48, 0.25], C.rock3, C.stoneA]; // the tunnel portals' stone
   for (const b of MAP.boxes) {
-    if (b.k === 'cave_rock' || b.k === 'cave_roof') continue;
-    if (b.k === 'ridge_face') { // El Paso Alto's face: dressed stone in 2 m blocks, each set back a little and shaded its own way
-      const F = rng(Math.round((b.z0 + 20) * 8));
-      for (let z = b.z0; z < b.z1 - 1e-6; z += 2) box(b.x0, b.x1 - F() * 0.09, b.y0, b.y1 + 0.03, z, Math.min(b.z1, z + 2), tint(faceStone[Math.floor(F() * 3)], 0.9 + F() * 0.16));
-      continue;
-    }
+    if (b.k === 'cave_rock' || b.k === 'cave_roof' || b.k === 'ridge_face') continue;
     const base = WALL[b.b] || C.sand;
     if (b.b === 'michoacana') { // pink above, white below, a white cornice; the freezer cases are drawn by hand further down
       if (b.k === 'case') continue;
@@ -513,6 +507,23 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       arcBox(rf - 0.42, rf + 0.2, Yc - 0.45, Yc, a0, a1, CON2); // its cornice
     }
     arcBox(rf + road - 0.4, rf + road, Yc, Yc + 1, -TH - 0.012, TH + 0.012, CON); // upstream parapet
+    // The upstream skirt remains visible as the water falls. A conduit runs
+    // along the inside of the parapet, interrupted by junction boxes.
+    const iron = [.135,.15,.14], pipe = [.26,.28,.25], rust = [.49,.21,.09];
+    arcBox(rf+road-.38,rf+road,Yc-6,Yc-.75,-TH,TH,CON2);
+    arcBox(rf+road-.45,rf+road+.04,Yc+.96,Yc+1.04,-TH,TH,CON2);
+    for (const h of [.25,.43]) arcBox(rf+road-.53,rf+road-.46,Yc+h,Yc+h+.065,-TH,TH,pipe);
+    for (let i=-8;i<=8;i++) {
+      const a = i*.054;
+      arcBox(rf+road-.55,rf+road-.39,Yc+.17,Yc+.61,a-.0007,a+.0007,iron,1);
+      if (i%3 === 0) {
+        arcBox(rf+road-.63,rf+road-.4,Yc+.16,Yc+.66,a-.003,a+.003,pipe,1);
+        arcBox(rf+road-.65,rf+road-.62,Yc+.47,Yc+.58,a-.002,a+.002,rust,1);
+      }
+      // Slotted storm drains at the low edge of the deck.
+      arcBox(rf+5.96,rf+6.34,Yc,Yc+.021,a-.005,a+.005,iron,1);
+      for (let j=-3;j<=3;j++) arcBox(rf+6,rf+6.29,Yc+.021,Yc+.029,a+j*.0012-.0003,a+j*.0012+.0003,pipe,1);
+    }
     const PILLARS = [-0.4, -0.26, -0.12, 0.12, 0.26, 0.4];
     for (let a = -TH + 0.03; a < TH - 0.02; a += 2.4 / rf) { // corbels under the cornice
       if (Math.abs(a - A0) < CW + 0.02 || PILLARS.some((p) => Math.abs(a - p) < 0.03)) continue;
@@ -521,6 +532,12 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     for (const a of PILLARS) { // the pillars, out of the face from well down, up past the parapet
       arcBox(rf - 1.3, rf + 1.2, Yc - 7.5, Yc + 3, a - 0.018, a + 0.018, CON, 1);
       arcBox(rf - 1.45, rf + 1.35, Yc + 3, Yc + 3.35, a - 0.021, a + 0.021, CON2, 1);
+      for (const h of [.17,2.63]) arcBox(rf+1.18,rf+1.25,Yc+h,Yc+h+.12,a-.018,a+.018,CON2,1);
+      for (const side of [-1,1]) {
+        const end = a + side*.015;
+        arcBox(rf+1.19,rf+1.24,Yc+.29,Yc+2.63,end-.0007,end+.0007,iron,1);
+        for (const h of [.48,1.87,2.4]) arcBox(rf+1.2,rf+1.26,Yc+h,Yc+h+.045,end-.001,end+.001,rust,1);
+      }
       for (const s of [-1, 1]) arcBox(rf - 1.31, rf - 1.25, Yc - 3, Yc + 2.4, a + s * 0.008 - 0.0015, a + s * 0.008 + 0.0015, CON2, 1); // fluting
     }
     for (const a of [-0.33, -0.19, 0.19, 0.33]) { // lamps along the parapet
@@ -538,7 +555,16 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     secretParts({ box, cyl, arcBox }); // the slab's portal, the hatch's railing, LA ABUELA's pedestal, the gatehouse, the bunker's door frame
     for (const a of [-0.22, 0.22]) { // intake towers standing in the reservoir
       const [x, z] = damPoint(a, Yc, -16);
-      cyl(x, z, 2.1, 1.9, Yc - 6, Yc + 4.5, CREAM, 14);
+      cyl(x, z, 2.1, 1.9, Yc - 6, Yc + 4.5, CON2, 20);
+      for (const h of [-1.4,.15,3.86]) cyl(x,z,2.12,2.12,Yc+h,Yc+h+.21,h<0 ? iron : rust,20);
+      for (let j=0;j<12;j++) {
+        const a = j * Math.PI/6, dx = Math.sin(a)*1.96, dz = Math.cos(a)*1.96;
+        const vent = new THREE.BoxGeometry(.49,1.13,.055).rotateY(a).translate(x+dx,Yc+2.97,z+dz);
+        parts.push(paint(vent,iron));
+        cyl(x+dx,z+dz,.035,.035,Yc+5,Yc+5.74,pipe,6);
+      }
+      const hoop = new THREE.TorusGeometry(1.96,.04,5,24).rotateX(Math.PI/2).translate(x,Yc+5.74,z);
+      parts.push(paint(hoop,rust));
       cyl(x, z, 2.3, 2.3, Yc + 4.5, Yc + 5, CON2, 14);
       cyl(x, z, 1.5, 0.4, Yc + 5, Yc + 6.6, CREAM, 14);
       for (let k = 0; k < 8; k++) { const t = k / 8 * Math.PI * 2; box(x + Math.cos(t) * 2.05 - 0.1, x + Math.cos(t) * 2.05 + 0.1, Yc - 1, Yc + 4.3, z + Math.sin(t) * 2.05 - 0.1, z + Math.sin(t) * 2.05 + 0.1, CON2); }
@@ -569,7 +595,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
 
   const tex = buildTextures(lowEnd ? 256 : 512);
-  const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, shadowSide: THREE.FrontSide }), tex);
+  const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, shadowSide: THREE.FrontSide }), tex, DAM);
   const town = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(town);
   scene.add(nopales);
   const solid = [town, nopales]; // what throws and takes the sun's shadow
@@ -592,6 +618,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const inTun = TUNNELS.some((tn) => Math.abs((gx - tn.x) * tn.tx + (gz - tn.z) * tn.tz) < tn.width * 0.5 + 1.2 && (gx - tn.x) * tn.nx + (gz - tn.z) * tn.nz > -0.45);
     const inCav = Math.abs(gx) < 3.5 && gz > BOUNDS.z1 - 0.35;
     if (inTun || inCav) y -= 1.8;
+    if (gx < -35.7 && Math.abs(gz + 4) < 3) y = Math.min(y,4.58); // below the mine sleepers
     gp.setY(i, y);
   }
   gg.computeVertexNormals();
@@ -635,7 +662,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const ridgeOf = (x, z) => 14.5 + 5.2 * Math.sin(z * 0.10 + x * 0.08) + 3.1 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2 * Math.sin(x * 0.41 - z * 0.17 + 0.4)
     + Math.max(0, 3.6 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
   const rockMat = rockMaterial(tex);
-  let cliffsMesh = null; // put away, with the rest outside, while you are deep in the passage or the bunker
+  let setPassageOpen;
   {
     // The holes the rock face opens for: the corner tunnels and La Boca del Río, each cut square, straight back to its
     // depth and up to `top` (inside its liner's ceiling), between two columns set inside the portal's stone jambs, so
@@ -644,7 +671,11 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const OPEN = [
       ...TUNNELS.map((tn) => ({ k: tn.wall, x: tn.x, z: tn.z, hw: tn.width / 2, top: terrain(tn.x, tn.z) + tn.height + 0.4, depth: tn.depth + 1.4 })),
       { k: wallAt(19, 76), x: 0, z: BOUNDS.z1, hw: 2.8, top: creekWaterY(BOUNDS.z1) + 3.2 + 0.35, depth: 8.5 },
-      ...SECRET_HOLES.map((h) => ({ k: wallAt(...h.wall), x: h.x, z: h.z, hw: h.hw, top: h.floor + h.height + 0.3, depth: h.depth })),
+      // Cut the actual tunnel cross-section out of the face, without pushing back the surrounding rock.
+      ...SECRET_HOLES.map((h) => {
+        const mouth = VOIDS.find(v => v.gate === h.id).segs[0];
+        return { k: wallAt(...h.wall), x: h.x, z: h.z, hw: mouth.hw, top: h.floor + mouth.ceil, bottom: h.floor - .2, secret: h.id };
+      }),
       ...DAM_WALLS.map((k) => { const w = CANYON_WALLS[k]; return { k, x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, hw: w.len / 2 + 1, top: 999, depth: 16 }; }),
     ];
     const segBase = lowEnd ? 3.2 : 2.0, FAN = lowEnd ? 3 : 4, cols = [];
@@ -667,7 +698,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       if (k < 0 || !DAM_WALLS.includes(k)) H += Math.max(0, DAM.crest + 2.5 - (yb + H)) * smooth((11 - nearEnd) / 6);
       const cave = 0;
       const open = k < 0 ? null : OPEN.find((p) => p.k === k && Math.abs((bx - p.x) * CANYON_WALLS[k].tx + (bz - p.z) * CANYON_WALLS[k].tz) <= p.hw + 0.12) || null;
-      cols.push({ bx, bz, nx, nz, s, qx, qz, yb, H, cave, open, reach: rc, flute: smooth((fbm2(qx * 0.05 + 1, qz * 0.05) - 0.28) / 0.44),
+      const portal = k < 0 ? null : OPEN.find(p => p.secret && p.k === k);
+      cols.push({ portal, bx, bz, nx, nz, s, qx, qz, yb, H, cave, open, reach: rc, flute: smooth((fbm2(qx * 0.05 + 1, qz * 0.05) - 0.28) / 0.44),
         L1: yb + H * (0.34 + 0.1 * fbm2(qx * 0.03 + 5, qz * 0.03)), L2: yb + H * (0.66 + 0.08 * fbm2(qx * 0.03, qz * 0.03 + 7)) });
     };
     const N = CANYON_WALLS.length;
@@ -681,7 +713,10 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       run += FAN * 0.35;
       const holes = OPEN.filter((p) => p.k === k), fine = Math.abs(w.nz) > 0.85 || holes.length > 0;
       const n = Math.max(2, Math.ceil(w.len / (fine && !lowEnd ? 0.8 : segBase)));
-      const cut = holes.flatMap((p) => { const uc = (p.x - w.ax) * w.tx + (p.z - w.az) * w.tz; return [-0.55, -0.1, 0.1, 0.55].map((e) => uc + Math.sign(e) * p.hw + e); });
+      const cut = holes.flatMap((p) => {
+        const uc = (p.x - w.ax) * w.tx + (p.z - w.az) * w.tz;
+        if (p.secret) return [uc - p.hw, uc, uc + p.hw, ...(p.secret === 'bunker' ? [uc + 1.3, uc + 2] : [])];
+        return [-0.55, -0.1, 0.1, 0.55].map((e) => uc + Math.sign(e) * p.hw + e); });
       const us = [...cut, ...Array.from({ length: n }, (_, i) => w.len * (i + 0.5) / n).filter((u) => cut.every((q) => Math.abs(q - u) > 0.25))].filter((u) => u > 0.12 && u < w.len).sort((a, b) => a - b);
       for (const u of us) col(w.ax + w.tx * u, w.az + w.tz * u, w.nx, w.nz, run + u, true, k);
       run += w.len;
@@ -711,40 +746,69 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         + 0.7 * (fbm2(c.qx * 0.4 + y * 0.13, c.qz * 0.4 + y * 0.31) - 0.5) * up
         + 1.6 * smooth((hf - 0.86) / 0.14) ** 2;
       d = Math.max(h < 3 ? 0 : -0.35, d);
-      if (c.open && y <= c.open.top + 1e-3) return c.open.depth;
+      if (c.portal) {
+        const p = c.portal, apron = p.secret === 'bunker' ? 1.2 : 0; // stone backing for the keypad
+        d *= smooth(Math.max(y - p.top - 1.8, Math.abs(c.bz - p.z) - p.hw - apron) / 2);
+      } else if (c.open && y <= c.open.top + 1e-3) return c.open.depth;
       return Math.min(c.reach, d * Math.min(1, c.reach / 10) * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))));
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
     const SCRUB = [0.62, 0.56, 0.3];
     const NF = lowEnd ? 11 : 17, NT = 4, RN = NF + NT, M = cols.length, RIM = 22;
-    const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [];
+    const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [], plug = [];
+    const lintel = 3;
     cols.forEach((c, i) => {
       const yTop = c.yb + c.H, dTop = back(c, yTop);
       const rowY = (j) => c.yb - 1.5 + (c.H + 1.5) * j / (NF - 1);
       let jo = -1; if (c.open && c.open.top < c.yb + c.H) for (let j = 0; j < NF - 1; j++) if (rowY(j) <= c.open.top) jo = j;
       for (let j = 0; j < RN; j++) {
         let y, o;
-        if (j < NF) { y = !c.open ? rowY(j) : j === jo ? c.open.top : j === jo + 1 ? c.open.top + 0.3 : rowY(j); o = back(c, y); }
+        if (j < NF) {
+          const p = c.open;
+          if (p?.secret) {
+            // Every column meets the same sill and lintel, even on the coarse mobile grid.
+            y = j <= lintel ? p.bottom + (p.top - p.bottom) * j / lintel
+              : p.top + (yTop - p.top) * (j - lintel) / (NF - 1 - lintel);
+          } else {
+            // A full-height setback (dam) has no header. Never use its sentinel height as a vertex.
+            y = jo < 0 ? rowY(j) : j === jo ? p.top : j === jo + 1 ? p.top + .3 : rowY(j);
+          }
+          o = back(c, y);
+        }
         else {
           const t = ((j - NF + 1) / NT) ** 1.4, want = dTop + (RIM - dTop) * t; o = Math.min(c.reach, want);
           const dirK = c.open ? 0 : smooth((o - 1.5) / 6);
           const dnx = c.nx + (c.rnx - c.nx) * dirK, dnz = c.nz + (c.rnz - c.nz) * dirK, dl = Math.hypot(dnx, dnz) || 1;
           const px = c.bx + (dnx / dl) * o, pz = c.bz + (dnz / dl) * o;
           const k = Math.max(smooth((j - NF + 1) / NT), smooth((want - c.reach + 1.2) / 1.5));
-          const crest = terrain(px, pz) + ridgeOf(px, pz) * (0.55 + 0.45 * smooth(o / 7)) + 0.45 * (o - 3);
+          const crest = terrain(px, Math.max(BOUNDS.z0,pz)) + ridgeOf(px, pz) * (0.55 + 0.45 * smooth(o / 7)) + 0.45 * (o - 3);
           y = (yTop + 0.45 * (o - dTop)) * (1 - k) + crest * k + 1.4 * t * (fbm2(px * 0.15, pz * 0.15) - 0.5);
         }
         const dirK = c.open ? 0 : smooth(j / (NF - 1)) * 0.85 * (1 - smooth((c.reach - 18) / 8));
         const ex = c.nx + (c.rnx - c.nx) * dirK, ez = c.nz + (c.rnz - c.nz) * dirK, el = Math.hypot(ex, ez) || 1;
         const q = i * RN + j;
-        pos.set([c.bx + (ex / el) * o, y, c.bz + (ez / el) * o], q * 3);
+        const x = c.bx + (ex / el) * o, z = c.bz + (ez / el) * o;
+        // The river bank rises quadratically outside the map. Sink the hidden
+        // rim under the reservoir and keep the abutments at either end.
+        const basin = smooth((-z - 75)/5) * smooth((29-Math.abs(x-DAM.cx))/5);
+        y -= Math.max(0,y - 17) * basin;
+        // Carry the west rim over the uphill tunnel, including the last
+        // landing behind the abutment. Keep the visible cliff face intact.
+        if (j >= NF-1 && x < -20 && z < -32) {
+          const cover = Math.min(26.3, 8 + (-z-4)*.25);
+          y += Math.max(0,cover-y)*smooth((-x-20)/2);
+        }
+        pos.set([x,y,z], q * 3);
         uv.set([c.s / run * Math.round(run / 7), (j < NF ? y : yTop + (o - dTop)) / 7], q * 2);
         const band = (y - c.yb) * 0.21 + 1.6 * fbm2(c.qx * 0.02 + 3, c.qz * 0.02) + 0.4 * fbm2(c.qx * 0.15, c.qz * 0.15 + y * 0.6), b0 = Math.floor(band);
         const a = PAL[((b0 % PAL.length) + PAL.length) % PAL.length], b = PAL[(((b0 + 1) % PAL.length) + PAL.length) % PAL.length], f = smooth((band - b0 - 0.35) / 0.3);
         const top = j < NF ? 0 : smooth((j - NF + 1) / 2) * (0.5 + 0.5 * fbm2(c.qx * 0.2, c.qz * 0.2 + j));
         const k = (0.88 + 0.24 * fbm2(c.qx * 0.5 + y, c.qz * 0.5 - y * 0.4)) * (1 - 0.3 * smooth((fbm2((c.qx + c.qz) * 0.55, y * 0.05 + 9) - 0.56) / 0.2) * (j < NF ? 1 : 0));
         for (let m = 0; m < 3; m++) colr[q * 3 + m] = ((a[m] + (b[m] - a[m]) * f) * (1 - top) + SCRUB[m] * top) * k;
-        if (i < M - 1 && j < RN - 1) idx.push(q, q + RN, q + 1, q + RN, q + RN + 1, q + 1);
+        if (i < M - 1 && j < RN - 1) {
+          const hole = j < lintel && c.open === cols[i + 1].open && c.open?.secret;
+          if (hole !== 'bunker') (hole === 'crack' ? plug : idx).push(q, q + RN, q + 1, q + RN, q + RN + 1, q + 1);
+        }
       }
     });
     // Relax upper crest rows laterally so adjacent wall corners blend smoothly without any protruding fin
@@ -761,14 +825,17 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    rg.setIndex(idx); rg.computeVertexNormals();
+    // Keep the breakable face in the same mesh so grain, normals and shadows continue across it.
+    rg.setIndex(idx.concat(plug)); rg.computeVertexNormals();
+    const closedCount = rg.index.count, openCount = idx.length;
+    setPassageOpen = open => rg.setDrawRange(0, open ? openCount : closedCount);
     const rn = rg.attributes.normal, last = (M - 1) * RN, va = new THREE.Vector3(), vb = new THREE.Vector3(); // the join: both ends share one shading
     for (let j = 0; j < RN; j++) { va.fromBufferAttribute(rn, j).add(vb.fromBufferAttribute(rn, last + j)).normalize(); rn.setXYZ(j, va.x, va.y, va.z); rn.setXYZ(last + j, va.x, va.y, va.z); }
-    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs); cliffsMesh = cliffs;
+    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs);
   }
 
   // Hard cover reaches the server's top plane. Loose fragments stay small.
-  const rockParts = [];
+  const rockParts = [ridgeStone(RIDGE_FACE,MAP.boxes.filter(b=>b.k==='ridge_face'),terrain,fbm2,lowEnd)];
   for (const c of MAP.circles) {
     if (c.k !== 'rock') continue;
     const y = c.y0 + .5;
@@ -780,9 +847,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
   // scree fallen off El Paso Alto's face, over the ground's slope into its foot
   const fall = rng(2611);
-  for (let z = RIDGE_FACE.z0 + 0.5; z < RIDGE_FACE.z1; z += 1.6 + fall() * 1.2) {
-    const x = RIDGE_FACE.x1 + 0.12 + fall() * 0.2, r = 0.32 + fall() * 0.26;
-    rockParts.push(sandstone(x, terrain(x, z) - 0.08, z, r, r * (0.7 + fall() * 0.5), fall() < 0.5 ? C.scree : C.stoneA, fall, false));
+  for (let z = RIDGE_FACE.z0 + .4; z < RIDGE_FACE.z1; z += .45 + fall()*2.8) {
+    const count = 2 + Math.floor(fall()*5);
+    for (let i=0;i<count;i++) {
+      const x = RIDGE_FACE.x1 + fall()*.86, dz = z+fall()*1.6-.8;
+      const r = (.12 + fall()*.48)/(1+i*.25);
+      rockParts.push(sandstone(x,terrain(x,dz)-.04,dz,r,r*(.48+fall()*.78),fall()<.5 ? C.scree : C.stoneA,fall,false));
+    }
   }
   // wet boulders either side of the spillway's foot
   const spring = rng(381), wy = creekWaterY(BOUNDS.z0);
@@ -868,7 +939,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
           let x, y;
           if (tv < 0.22) { // underside ceiling sloping back inside cave without ever dipping below ceilY
             const k = tv / 0.22;
-            x = 39.2 + (lipX - 39.2) * k;
+            x = 43 + (lipX - 43) * k;
             y = ceilY + 0.08 + (browLow - (ceilY + 0.08)) * smooth(k);
           } else { // tiered sandstone cliff face climbing back into the east rim
             const k = (tv - 0.22) / 0.78;
@@ -895,8 +966,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     for (const [sx, sy, sz, sr, sh, col] of [
       [27.4, caveFloorY - 0.2, -20.8, 2.5, 4.6, C.stoneA],
       [27.6, caveFloorY - 0.2, 23.6, 2.6, 4.8, C.stoneA],
-      [28.2, ceilY - 0.5, -18.5, 1.9, 3.4, C.stoneD],
-      [28.2, ceilY - 0.5, 21.5, 2.0, 3.5, C.stoneD],
+      [27.6, ceilY - .5, -20.5, 1.9, 3.4, C.stoneD],
+      [27.8, ceilY - .5, 23.3, 2.0, 3.5, C.stoneD],
       [29.2, ceilY + 2.8, -5.0, 2.2, 4.2, C.stoneB],
       [29.2, ceilY + 2.8, 7.8, 2.2, 4.0, C.stoneB],
     ]) rockParts.push(sandstone(sx, sy, sz, sr, sh, tint(col, 1.12), R, !lowEnd));
@@ -1070,8 +1141,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   lighting.apply(rockMat,'rock');
   const blobs = buildBlobs(scene, shadows, lighting);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek });
-  const secrets = buildSecrets(scene, { mat, tex, lowEnd });
-  const outside = [cliffsMesh, rocks, beyond, ground].filter(Boolean); let wasDeep = false;
+  const secrets = buildSecrets(scene, { mat, tex, lowEnd, reduceMotion, setPassageOpen });
+
   const bellRing = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.45, 24),
     new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }),
@@ -1089,8 +1160,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const t = performance.now() / 1000;
     air?.(t,night.k,lighting.local);
     sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t); blobs.tick(night.k);
-    const isDeep = secrets.deep(camera.position);
-    if (isDeep !== wasDeep) { wasDeep = isDeep; for (const o of outside) o.visible = !isDeep; }
+    secrets.tickLake(t, night.k);
   };
   return { water, lighting, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight, secrets };
 }
@@ -1101,7 +1171,7 @@ function sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, sh
   let renderer = null, rt = null;
   // The map is fitted sideways to what receives (the floor, and the cliff faces up to deck height) and in depth to
   // what casts (the rims, well above and behind), which is all a shadow from one direction needs.
-  const RECV = new THREE.Box3(new THREE.Vector3(BOUNDS.x0 - 0.5, -2.5, BOUNDS.z0 - 0.5), new THREE.Vector3(BOUNDS.x1 + 0.5, 16, BOUNDS.z1 + 0.5));
+  const RECV = new THREE.Box3(new THREE.Vector3(BOUNDS.x0 - .5, -2.5, BOUNDS.z0 - 14), new THREE.Vector3(BOUNDS.x1 + .5, DAM.crest + 4, BOUNDS.z1 + .5));
   const CAST = new THREE.Box3(new THREE.Vector3(BOUNDS.x0 - 22, -3, BOUNDS.z0 - 22), new THREE.Vector3(BOUNDS.x1 + 22, 42, BOUNDS.z1 + 22));
   const corners = (b, f) => { for (let i = 0; i < 8; i++) f(v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z)); };
   function refit() {
@@ -1413,7 +1483,7 @@ function buildSky(scene, R, { lowEnd }) {
         p.setXYZ(vi, px * kink, py + (py > 0 ? 0.12 * h * Math.sin(px * 0.11 + pz * 0.09) : 0), pz * kink);
       }
       geo.scale(1 + R() * 0.5, 1, 1); geo.rotateY(R() * 6); geo.translate(Math.cos(a) * r, h * 0.27 - 3, Math.sin(a) * r);
-      far.push(shaded(geo, base, lit, h * 0.72, hazeK));
+      if (Math.sin(a) > -.53) far.push(shaded(geo, base, lit, h * 0.72, hazeK));
     }
   };
   ring(lowEnd ? 12 : 18, 172, 196, 15, 32, [0.25, 0.085, 0.13], [0.88, 0.34, 0.15], 0.64);
@@ -1469,6 +1539,10 @@ function buildBeyond(tex, lowEnd) {
   const out = (x, z) => canyonOutDist(x, z);
   const height = (x, z) => {
     // under the rim it tucks down out of sight; by the tunnels and La Boca del Río it dives steeply, or its slope showed in the bores
+    // Keep the coarse background triangles below the view down both entrance corridors.
+    if (x <= -36 && x >= -60 && z <= 0 && z >= -96) return -9;
+    if (z < -78 && Math.abs(x) < 36 + (-78-z)*.7) return 9;
+    if (SECRET_HOLES.some(h => Math.abs(z - h.z) <= 14 && Math.abs(x - h.x) <= h.depth + 12)) return -9;
     const o = out(x, z), bore = Math.min(...[...TUNNELS, { x: 0, z: BOUNDS.z1 }].map((t) => Math.hypot(x - t.x, z - t.z)));
     if (o < 10) return -9 - (bore < 30 ? 10 * (10 - o) : 0);
     const cx = Math.max(BOUNDS.x0 * 0.7, Math.min(BOUNDS.x1 * 0.7, x)), cz = Math.max(BOUNDS.z0 + 2, Math.min(BOUNDS.z1 - 2, z));

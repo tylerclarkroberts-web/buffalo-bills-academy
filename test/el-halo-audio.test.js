@@ -221,6 +221,8 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     const wind = mock.started[0];
     assert.ok(wind.loop && wind.args.length === 1 && playedNames()[0].endsWith('/foley/canyonWindLoop.mp3'));
     const dayGain = wind.src.next.gain.value;
+    audio.setAmbience({ climb: 1 });
+    assert.ok(wind.src.next.gain.value > dayGain, 'stronger wind on the crest');
     audio.setAmbience({ night: 1 });
     const night = mock.started[1];
     assert.ok(night.loop && night.args.length === 1 && playedNames()[1].endsWith('/foley/canyonNightLoop.mp3'));
@@ -233,6 +235,10 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.equal(night.src.next.gain.value, 0);
     audio.setAmbience({ night: 1 });
     assert.equal(mock.started.length, 2, 'resume reuses the same two loops');
+    audio.plunge();
+    audio.railClack(true);
+    audio.railClack(false);
+    assert.ok(mock.started.length > 2, 'splash and wheel sounds');
 
     // 3D stereo panning + CC0 gun handling, casings, movement, and olla break clips
     mock.started.length = 0;
