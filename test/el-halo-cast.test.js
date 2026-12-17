@@ -159,7 +159,7 @@ test('player outfit changes keep the mount, dogs retain moving parts and vehicle
     const before = meshes(vehicle.root);
     const count = before[0].geometry.attributes.position.count;
     fitTrim(vehicle, detail);
-    if (detail === cast.toro) {
+    if (detail === cast.toro || detail === cast.troca) {
       const wheel = before[0].geometry.attributes.wheel;
       assert.deepEqual(new Set(wheel.array.slice(0,count)), new Set([0,1,2,3,4]));
       assert.deepEqual(new Set(wheel.array.slice(count)), new Set([0,1,2,3,4]));

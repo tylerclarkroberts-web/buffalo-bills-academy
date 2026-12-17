@@ -1289,8 +1289,26 @@ export function fitTrim(vehicle, shape) {
   for (let i = 0; i < c.count; ++i) paint.setXYZ(i, c.getX(i), c.getY(i), c.getZ(i));
   trim.setAttribute('color', paint);
   const original = body.geometry;
+  if (original.attributes.wheel && !trim.attributes.wheel) {
+    // The original delivery GLB predates wheel IDs. Only the four hub
+    // assemblies sit outside the axle ends at this height.
+    const pos = trim.attributes.position, ids = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      if (Math.abs(x) > 1.03 && Math.hypot(pos.getY(i) - .42, z - (z < 0 ? -1.85 : 1.6)) < .3)
+        ids[i] = 1 + Number(x > 0) + 2 * Number(z > 0);
+    }
+    trim.setAttribute('wheel', new THREE.BufferAttribute(ids, 1));
+  }
   body.geometry = mergeGeometries([original, trim]);
   original.dispose();
+}
+
+function tagWheels(parts) {
+  for (const part of parts) {
+    const ids = new Uint8Array(part.attributes.position.count).fill(part.userData.wheel || 0);
+    part.setAttribute('wheel', new THREE.BufferAttribute(ids, 1));
+  }
 }
 
 export function makeTruck() {
@@ -1304,7 +1322,13 @@ export function makeTruck() {
     B(1.9, 0.08, 0.7, 0, 0.62, 2.95, maroon), // the tailgate, dropped open
     B(1.94, 0.12, 4.6, 0, 0.55, 0.15, black), // chassis
   ];
-  for (const [x, z] of [[-0.9, -1.85], [0.9, -1.85], [-0.9, 1.6], [0.9, 1.6]]) { g.push(painted(new THREE.CylinderGeometry(0.42, 0.42, 0.32, 10).rotateZ(Math.PI / 2).translate(x, 0.42, z), tire)); g.push(painted(new THREE.CylinderGeometry(0.2, 0.2, 0.34, 8).rotateZ(Math.PI / 2).translate(x, 0.42, z), chrome)); }
+  for (const x of [-.9, .9]) for (const z of [-1.85, 1.6]) {
+    for (const [r, width, sides, color] of [[.42, .32, 10, tire], [.2, .34, 8, chrome]]) {
+      const part = painted(new THREE.CylinderGeometry(r, r, width, sides).rotateZ(Math.PI / 2).translate(x, .42, z), color);
+      part.userData.wheel = 1 + Number(x > 0) + 2 * Number(z > 0);
+      g.push(part);
+    }
+  }
   // roof rack: posts up from the bed rails and a frame over the cab
   for (const [x, z] of [[-0.92, -0.2], [0.92, -0.2], [-0.92, 2.5], [0.92, 2.5], [-0.92, 1.1], [0.92, 1.1]]) g.push(B(0.07, 1.25, 0.07, x, 1.95, z, black));
   for (const z of [-0.2, 1.1, 2.5]) g.push(B(1.92, 0.07, 0.07, 0, 2.55, z, black));
@@ -1322,10 +1346,11 @@ export function makeTruck() {
     const len = Math.hypot(bx - ax, by - ay, bz - az), geo = new THREE.BoxGeometry(0.035, 0.035, len);
     const o = new THREE.Object3D(); o.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2); o.lookAt(bx, by, bz); o.updateMatrix(); geo.applyMatrix4(o.matrix); g.push(painted(geo, rope));
   }
+  tagWheels(g);
   const root = grounded(new THREE.Group(), 1.3, 3.0); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
   const show = new THREE.Group(); show.position.set(0, 3.6, 0.7); root.add(show); // the gun on offer spins up here
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffc23a, transparent: true, opacity: 0.8, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.y = -0.3; show.add(ring);
-  return { root, show };
+  return { root, show, ride: suspension(root.children[0], .9, .42, -1.85, 1.6) };
 }
 
 // ---- EL TORO: an open 4x4 with bull horns on the grille, a roll cage and a gun on a post in the back. Faces -Z.
@@ -1343,10 +1368,7 @@ export function makeJeep() {
   for (const [x, z] of [[-0.9, -0.5], [0.9, -0.5], [-0.9, 0.5], [0.9, 0.5]]) g.push(B(0.07, 1.1, 0.07, x, 1.65, z, black));
   g.push(B(1.9, 0.07, 0.07, 0, 2.2, -0.5, black), B(1.9, 0.07, 0.07, 0, 2.2, 0.5, black), B(0.07, 0.07, 1.0, -0.9, 2.2, 0, black), B(0.07, 0.07, 1.0, 0.9, 2.2, 0, black));
   g.push(painted(new THREE.CylinderGeometry(0.1, 0.12, 0.8, 6).translate(0, 1.5, 1.15), black)); // gun post
-  for (const part of g) {
-    const ids = new Uint8Array(part.attributes.position.count).fill(part.userData.wheel || 0);
-    part.setAttribute('wheel', new THREE.BufferAttribute(ids, 1));
-  }
+  tagWheels(g);
   const root = grounded(new THREE.Group(), 1.35, 2.4); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
   const turret = new THREE.Group(); turret.position.set(0, 1.95, 1.15); root.add(turret);
   const tj = [

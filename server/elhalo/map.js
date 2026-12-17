@@ -792,32 +792,77 @@ export const CHOKE_SPOTS = [
 ];
 
 export const TRUCK_STOPS = [{ at: 5, secs: 7 }, { at: 9, secs: 7 }];
-export const TRUCK_SPEED = 16;
+export const TRUCK_SPEED = 19;
 function truckPlan() {
-  const legs = []; let t = 0;
-  for (let i = 0; i < TRUCK_PATH.length - 1; i++) {
-    const [ax, az] = TRUCK_PATH[i], [bx, bz] = TRUCK_PATH[i + 1], len = Math.hypot(bx - ax, bz - az);
-    legs.push({ a: [ax, az], b: [bx, bz], t0: t, t1: t + len / TRUCK_SPEED }); t += len / TRUCK_SPEED;
-    const stop = TRUCK_STOPS.find((s) => s.at === i + 1);
-    if (stop) { legs.push({ a: [bx, bz], b: [bx, bz], t0: t, t1: t + stop.secs, stop: true, yaw: Math.atan2(-(bx - ax), -(bz - az)) }); t += stop.secs; }
+  // Round each waypoint with a quadratic bend. Sample once, so riders,
+  // collisions and rendering all follow the same distance and heading.
+  const points = [];
+  function add(x, z, pause = 0) {
+    const prev = points.at(-1);
+    const d = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
+    const n = Math.max(1, Math.ceil(d));
+    for (let i = 1; i < n; i++) {
+      points.push({ x: prev.x + (x - prev.x) * i / n, z: prev.z + (z - prev.z) * i / n, d: d / n, speed: TRUCK_SPEED });
+    }
+    points.push({ x, z, d: d / n, pause, speed: pause ? 0 : TRUCK_SPEED });
+  }
+  add(...TRUCK_PATH[0]);
+  for (let i = 1; i < TRUCK_PATH.length - 1; i++) {
+    const [x, z] = TRUCK_PATH[i];
+    const [ax, az] = TRUCK_PATH[i - 1], [bx, bz] = TRUCK_PATH[i + 1];
+    const a = Math.hypot(ax - x, az - z), b = Math.hypot(bx - x, bz - z);
+    const cut = .48 * Math.min(a, b);
+    const pause = TRUCK_STOPS.find(s => s.at === i)?.secs;
+    for (let k = 0; k <= 16; k++) {
+      const u = k / 16, left = cut * (1 - u) ** 2 / a, right = cut * u ** 2 / b;
+      add(x + left * (ax - x) + right * (bx - x), z + left * (az - z) + right * (bz - z), k === 8 ? pause : 0);
+    }
+  }
+  add(...TRUCK_PATH.at(-1));
+
+  // Limit cornering speed, then work backwards for braking and forwards
+  // for acceleration using v² = u² + 2as.
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i], a = points[i - 1] || p, b = points[i + 1] || p;
+    const incoming = Math.atan2(a.x - p.x, a.z - p.z), outgoing = Math.atan2(p.x - b.x, p.z - b.z);
+    const turn = Math.atan2(Math.sin(outgoing - incoming), Math.cos(outgoing - incoming));
+    p.yaw = i === 0 ? outgoing : p === b ? incoming : incoming + turn / 2;
+    if (a !== p && b !== p && turn) p.speed = Math.min(p.speed, Math.sqrt(19 * (p.d + b.d) / (2 * Math.abs(turn))));
+  }
+  for (let i = points.length - 1; i > 0; i--) {
+    const a = points[i - 1], b = points[i];
+    a.speed = Math.min(a.speed, Math.sqrt(b.speed ** 2 + 2 * 16 * b.d));
+  }
+  const legs = [];
+  let t = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    b.speed = Math.min(b.speed, Math.sqrt(a.speed ** 2 + 2 * 12 * b.d));
+    const dt = 2 * b.d / (a.speed + b.speed);
+    legs.push({ a, b, t0: t, t1: t + dt, accel: (b.speed - a.speed) / dt });
+    t += dt;
+    if (b.pause) {
+      legs.push({ a: b, b, t0: t, t1: t + b.pause, stop: true, accel: 0 });
+      t += b.pause;
+    }
   }
   return { legs, secs: t };
 }
 export const TRUCK = truckPlan();
-const legYaw = (l) => (l.stop ? l.yaw : Math.atan2(-(l.b[0] - l.a[0]), -(l.b[1] - l.a[1])));
-const angLerp = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
-const TURN = 0.25; // it swings round a corner over this long (less on a short leg) instead of snapping
 export function truckAt(t) {
-  const L = TRUCK.legs;
-  if (t >= TRUCK.secs) { const l = L[L.length - 1]; return { x: l.b[0], z: l.b[1], yaw: legYaw(l), stopped: false, done: true }; }
-  const i = Math.max(0, L.findIndex((q) => t <= q.t1)), l = L[i], pv = L[i - 1], nx = L[i + 1];
-  const turn = (q) => Math.min(TURN, (l.t1 - l.t0) / 2, (q.t1 - q.t0) / 2);
-  let yaw = legYaw(l);
-  if (pv && t - l.t0 < turn(pv)) yaw = angLerp(legYaw(pv), yaw, 0.5 + (t - l.t0) / (2 * turn(pv)));
-  else if (nx && l.t1 - t < turn(nx)) yaw = angLerp(yaw, legYaw(nx), 0.5 - (l.t1 - t) / (2 * turn(nx)));
-  if (l.stop) return { x: l.a[0], z: l.a[1], yaw, stopped: true, done: false };
-  const k = Math.max(0, Math.min(1, (t - l.t0) / (l.t1 - l.t0)));
-  return { x: l.a[0] + (l.b[0] - l.a[0]) * k, z: l.a[1] + (l.b[1] - l.a[1]) * k, yaw, stopped: false, done: false };
+  const legs = TRUCK.legs;
+  let lo = 0, hi = legs.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (legs[mid].t1 <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  const { a, b, t0, t1, accel, stop } = legs[lo];
+  const dt = Math.max(0, Math.min(t, t1) - t0);
+  const k = stop ? 0 : (a.speed + .5 * accel * dt) * dt / b.d;
+  const turn = b.yaw - a.yaw;
+  const yaw = a.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+  return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw, accel, stopped: !!stop, done: t >= TRUCK.secs };
 }
 
 // ---- the truck is solid. Its frame: u across, v along (the nose is at -v, as in makeTruck); tops over its ground.
@@ -832,7 +877,7 @@ export const TRUCK_PARTS = [
 export function truckBody(tk) {
   if (!tk || tk.done) return null;
   const { x, z, yaw, stopped } = tk;
-  const b = { x, z, yaw, stopped, y: truckGround(x, z), c: Math.cos(yaw), s: Math.sin(yaw) };
+  const b = { x, z, yaw, stopped, accel: tk.accel, y: truckGround(x, z), c: Math.cos(yaw), s: Math.sin(yaw) };
   // Support the wheels and bumpers even when the centre is still in the creek.
   for (const u of [-TRUCK_HALF, TRUCK_HALF]) {
     for (const v of [-2.85, -1.85, 1.6, 3.55]) {
