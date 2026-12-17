@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildReport, playerDetail, SOURCES, denverDay } from './report.js';
+import { buildUsage, usagePlayer, RANGES } from './usage.js';
 
 export function adminConfig(env = process.env, dataDir = null) {
   const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -28,7 +29,7 @@ export function isAdmin(req, cfg) {
   return !!(email && cfg.emails.has(email));
 }
 
-export function mountAdmin({ api, wrap, telemetry, geo, cfg, getCtx, mines = null, cacheMs = 5000 }) {
+export function mountAdmin({ api, wrap, telemetry, geo, cfg, getCtx, getUsageCtx = null, mines = null, cacheMs = 5000 }) {
   const requireAdmin = (req, res, next) => {
     if (!isAdmin(req, cfg)) return res.status(403).json({ error: 'Not found' });
     res.set('Cache-Control', 'no-store');
@@ -87,5 +88,28 @@ export function mountAdmin({ api, wrap, telemetry, geo, cfg, getCtx, mines = nul
       res.type('text/csv').set('Content-Disposition', 'attachment; filename="bba-ledger.csv"').send(lines.join('\n'));
     } catch (e) { console.error(e); res.status(500).json({ error: 'Something went wrong' }); }
   });
+  // The Usage tab: its own report, cached per range for 30 s (it reads the ledger, events and poker logs).
+  if (getUsageCtx) {
+    const usageCache = new Map();
+    const usageCtx = (q) => {
+      const range = Object.hasOwn(RANGES, String(q.range)) ? (q.range === 'all' ? 'all' : Number(q.range)) : 30;
+      const key = range + '|' + (q.ex === '1' ? 1 : 0), hit = usageCache.get(key);
+      if (hit && Date.now() - hit.at < Math.max(cacheMs, 30e3)) return hit;
+      telemetry.flush();
+      const ctx = getUsageCtx();
+      const exclude = new Set();
+      if (q.ex === '1') for (const p of Object.values(ctx.players || {})) if (cfg.ids.has(p.id) || (p.google?.email && cfg.emails.has(String(p.google.email).toLowerCase()))) exclude.add(p.id);
+      const entry = { at: Date.now(), ctx, range, exclude, rep: buildUsage(ctx, { range, exclude }) };
+      usageCache.set(key, entry);
+      return entry;
+    };
+    api.get('/admin/usage-metrics', requireAdmin, wrap((req) => usageCtx(req.query).rep));
+    api.get('/admin/usage-metrics/players/:id', requireAdmin, wrap((req, res) => {
+      const { ctx, range } = usageCtx(req.query);
+      const d = usagePlayer(ctx, String(req.params.id), { range });
+      if (!d) { res.status(404); return { error: 'No such player' }; }
+      return d;
+    }));
+  }
   return { requireAdmin, invalidate: () => { cache = null; } };
 }

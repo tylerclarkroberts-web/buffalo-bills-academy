@@ -71,3 +71,68 @@ export function HBars({ rows, fmt, onPick }) {
     </ul>
   );
 }
+
+/** Lines over days. series: [{ key, label, color, values: number[] }], labels: string[] */
+export function Lines({ series, labels, height = 140, every = 5, fmt = (v) => v }) {
+  const max = Math.max(1, ...series.flatMap((s) => s.values));
+  const n = Math.max(1, labels.length), w = 100 / n;
+  const pt = (v, i) => (i * w + w / 2).toFixed(2) + ',' + (height - 2 - (v / max) * (height - 6)).toFixed(2);
+  return (
+    <figure className="bo-bars" style={{ height }} aria-label={series.map((s) => s.label).join(', ')}>
+      <svg viewBox={'0 0 100 ' + height} preserveAspectRatio="none" role="img">
+        {series.map((s) => <polyline key={s.key} points={s.values.map(pt).join(' ')} fill="none" stroke={s.color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round"><title>{s.label}</title></polyline>)}
+        {labels.map((l, i) => <rect key={i} x={i * w} y="0" width={w} height={height} fill="transparent"><title>{l + ': ' + series.map((s) => s.label + ' ' + fmt(s.values[i])).join(' · ')}</title></rect>)}
+      </svg>
+      <div className="bo-bars-x">{labels.map((l, i) => <span key={i} style={{ width: w + '%' }}>{i % every === 0 ? l : ''}</span>)}</div>
+      <span className="bo-bars-max num">{fmt(max)}</span>
+    </figure>
+  );
+}
+
+/** Stacked bars. rows: [{ label, title?, parts: { key: value } }], keys in stack order, colors by key. */
+export function Stacked({ rows, keys, colors, height = 140, every = 5, fmt = (v) => v, names = {} }) {
+  const max = Math.max(1, ...rows.map((r) => keys.reduce((a, k) => a + (r.parts[k] || 0), 0)));
+  const w = 100 / Math.max(1, rows.length);
+  return (
+    <figure className="bo-bars" style={{ height }} aria-label="stacked chart">
+      <svg viewBox={'0 0 100 ' + height} preserveAspectRatio="none" role="img">
+        {rows.map((r, i) => {
+          let y = height - 1;
+          return keys.map((k) => {
+            const v = r.parts[k] || 0; if (!v) return null;
+            const h = (v / max) * (height - 4); y -= h;
+            return <rect key={i + k} x={i * w + w * 0.12} y={y} width={w * 0.76} height={h} fill={colors[k] || '#888'}><title>{(r.title || r.label) + ' · ' + (names[k] || k) + ': ' + fmt(v)}</title></rect>;
+          });
+        })}
+      </svg>
+      <div className="bo-bars-x">{rows.map((r, i) => <span key={i} style={{ width: w + '%' }}>{i % every === 0 ? r.label : ''}</span>)}</div>
+      <span className="bo-bars-max num">{fmt(max)}</span>
+    </figure>
+  );
+}
+
+/** Hour-of-day by day-of-week. grid: 7 rows (Sun..Sat) of 24 numbers. */
+export function Heatmap({ grid, rows, fmt = (v) => v, color = '46, 230, 214' }) {
+  const max = Math.max(1, ...grid.flat());
+  const hl = (h) => (h === 0 ? '12a' : h < 12 ? h + 'a' : h === 12 ? '12p' : (h - 12) + 'p');
+  return (
+    <div className="bo-heat" role="img" aria-label="Activity by hour and weekday">
+      <span />
+      {Array.from({ length: 24 }, (_, h) => <span key={h} className="bo-heat-h">{h % 3 === 0 ? hl(h) : ''}</span>)}
+      {grid.map((row, d) => [
+        <span key={'l' + d} className="bo-heat-d">{rows[d]}</span>,
+        ...row.map((v, h) => <i key={d + '-' + h} style={{ background: v ? 'rgba(' + color + ', ' + (0.08 + 0.92 * (v / max)).toFixed(3) + ')' : 'rgba(251, 244, 234, .03)' }} title={rows[d] + ' ' + hl(h) + ': ' + fmt(v)} />),
+      ])}
+    </div>
+  );
+}
+
+/** A tiny bar strip for small multiples. */
+export function Spark({ values, color = 'var(--teal)', height = 28 }) {
+  const max = Math.max(1, ...values), w = 100 / Math.max(1, values.length);
+  return (
+    <svg className="bo-spark" viewBox={'0 0 100 ' + height} preserveAspectRatio="none" style={{ height }} role="img" aria-hidden="true">
+      {values.map((v, i) => <rect key={i} x={i * w + w * 0.1} y={height - (v / max) * height} width={w * 0.8} height={(v / max) * height} fill={color} />)}
+    </svg>
+  );
+}

@@ -64,6 +64,7 @@ import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
 import { dataFiles } from './admin/report.js';
+import { UsageLog } from './admin/usage.js';
 import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { applyHtmlMeta } from './pageMeta.js';
@@ -87,6 +88,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const sessions = new Sessions({ store: service.store, now: service.now });
   // v74 admin dashboard: visits, IPs, devices and a full money ledger from here on (server/admin/)
   const telemetry = new Telemetry({ store: service.store, now: service.now });
+  const usageLog = new UsageLog({ store: service.store, now: service.now }); // the Usage tab's page views and foreground time (usage-YYYY-MM.json)
   service.accounts.onLog = (p, e) => telemetry.ledger(p, e);
   const adminCfg = adminConfig(env, service.store.dir);
   const { middleware: auth, googleOn } = setupAuth(app, { service, sessions, config, fetchImpl, limits: authLimits,
@@ -267,6 +269,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.use(auth);
   api.use((req, res, next) => { if (req.player) alerts.touch(req.player.id); next(); }); // anyone active in the last 3 minutes is looking: no email or push
   api.use((req, res, next) => { try { telemetry.hit(req); } catch { /* never block a request */ } next(); });
+  // Page views and foreground time from the browser (client/src/usageBeacon.js). Admin stats only: never fails, never answers with data.
+  api.post('/usage/beat', (req, res) => { try { usageLog.beat(req.player, req.body, req.get('user-agent')); } catch { /* admin stats only */ } res.status(204).end(); });
 
   const netWorth = (p) => {
     accounts.ensure(p);
@@ -936,7 +940,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
   });
 
-  mountAdmin({ api, wrap, telemetry, geo, cfg: adminCfg, mines, getCtx: () => ({
+  mountAdmin({ api, wrap, telemetry, geo, cfg: adminCfg, mines, getUsageCtx: () => ({
+    now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, sessions: sessions.doc.sessions,
+    battles: barn.battleLog?.doc?.entries || [], tables: service.store.allTables(), tracked: usageLog.days(), trackedSince: usageLog.since }), getCtx: () => ({
     now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, worth: netWorth,
     docs: { mines: mines.doc, pvp: pvp.doc, fawn: fawn.doc, foff: foff.doc, slots: slots.doc, blackjack: bj.doc, sessions: sessions.doc },
     stickDay: mines.stickDayInfo(), files: dataFiles(service.store.dir) }) });
@@ -1044,6 +1050,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
   return { app, service, shutdown, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, npcs };
 }
