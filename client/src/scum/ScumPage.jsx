@@ -600,10 +600,15 @@ function Exchange({ v, owe, gets, giving, sel, beg, setBeg, busy, post, onSent }
   const { safe: family } = useModes();
   const nm = (s) => { const n = v.seats[s]?.name || 'them'; return family ? familyHandle(n) : n; };
   if (owe && !owe.paid) return (
-    <form className="sc-ex" data-test="scum-beg" onSubmit={async (e) => { e.preventDefault(); if (await post('tribute', { beg })) onSent(); }}>
-      <span className="small"><b>{owe.n === 2 ? 'Your 2 best cards' : 'Your best card'}</b> go to {nm(owe.to)}:</span>
-      <span className="sc-mini">{(owe.owe || []).map((c) => <Card key={c} card={c} size="sm" />)}</span>
-      <input value={beg} onChange={(e) => setBeg(e.target.value.slice(0, 140))} maxLength={140} placeholder={`Beg ${nm(owe.to)} for a card…`} aria-label="Beg for a card" data-test="scum-beg-input" />
+    <form className="sc-ex sc-ex-beg" data-test="scum-beg" onSubmit={async (e) => { e.preventDefault(); if (await post('tribute', { beg })) onSent(); }}>
+      <div className="sc-owe-row">
+        <span className="small"><b>{owe.n === 2 ? 'Your 2 best cards' : 'Your best card'}</b> go to {nm(owe.to)}:</span>
+        <span className="sc-mini">{(owe.owe || []).map((c) => <Card key={c} card={c} size="sm" />)}</span>
+      </div>
+      <label className="sc-begbox">
+        <span className="sc-begtag western" aria-hidden="true">Beg {nm(owe.to)}</span>
+        <input value={beg} onChange={(e) => setBeg(e.target.value.slice(0, 140))} maxLength={140} placeholder="Ask for a better card back…" aria-label="Beg for a card" data-test="scum-beg-input" />
+      </label>
       <button className="btn primary" disabled={busy} data-test="scum-tribute">{beg.trim() ? 'Beg & hand over' : 'Hand over'}</button>
     </form>
   );
@@ -611,7 +616,7 @@ function Exchange({ v, owe, gets, giving, sel, beg, setBeg, busy, post, onSent }
   if (gets && !gets.paid) return <div className="sc-ex small">Waiting for {nm(gets.from)} to hand over {gets.n === 2 ? 'their 2 best' : 'their best'}…</div>;
   if (giving) return (
     <div className="sc-ex" data-test="scum-give">
-      {gets.beg ? <span className="sc-begbub" data-test="scum-begbub">{nm(gets.from)}: “{gets.beg}”</span> : <span className="small dim">{nm(gets.from)} didn't even beg.</span>}
+      {gets.beg ? <div className="sc-begbub" data-test="scum-begbub"><span className="sc-begtag">{nm(gets.from)} begs</span><span className="sc-begquote">“{gets.beg}”</span></div> : <span className="small dim">{nm(gets.from)} didn't even beg.</span>}
       <span className="small">Got <span className="sc-mini">{(gets.tribute || []).map((c) => <Card key={c} card={c} size="sm" />)}</span> Pick {gets.n === 2 ? '2 cards' : '1 card'} for {nm(gets.from)}.</span>
       <button className="btn primary" disabled={busy || sel.length !== gets.n} onClick={async () => { if (await post('give', { cards: sel })) onSent(); }} data-test="scum-give-btn">Give {sel.length}/{gets.n}</button>
     </div>
