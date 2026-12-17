@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, GATEHOUSE, LEVER, MINIGUN, FLOOD, damPoint } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LEVER, MINIGUN, FLOOD, damPoint } from '../../../../server/elhalo/map.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
 import { buildRailway } from './railway.js';
@@ -380,6 +380,15 @@ export function buildBunker(map) {
   W(54.32,54.39,-.51,.22,6.19,6.81,ochre);
   W(54.31,54.32,-.47,.18,6.23,6.77,[.045,.07,.08]);
   W(54.24,54.32,-.07,-.04,6.48,6.52,STEEL);
+  // Orbital radio console (north wall between the leaking riser and the cot)
+  const olive = [.22,.28,.19], dark = [.1,.13,.12];
+  W(50.36,51.44,lo,-.54,3.62,4.02,olive);
+  W(50.4,51.4,-.54,.04,3.62,3.88,STEEL);
+  W(50.5,50.96,-.38,-.06,3.87,3.91,[.16,.58,.36]); // CRT radar glow
+  W(51.04,51.34,-.34,-.08,3.87,3.91,dark); // keypad face
+  for (const [kx, ky] of [[51.1, -.45], [51.22, -.45], [51.32, -.45]]) W(kx-.03,kx+.03,ky-.03,ky+.03,3.88,3.95,ochre);
+  W(50.42,50.5,-.42,-.12,3.88,3.96,dark); // radio handset
+  pieces.push(paint(new THREE.CylinderGeometry(.016,.024,.64,6).translate(51.34,.36,3.74),STEEL));
   for (const [x,y,z,tint] of [[40.5,f+2.5,6.5,AMBER],[49,ceil,6.1,COOL],[53.9,ceil,6.5,AMBER]]) {
     W(x-.17,x+.17,y-.12,y,z-.57,z+.57,STEEL);
     W(x-.09,x+.09,y-.17,y-.12,z-.5,z+.5,tint === COOL ? [1.3,2,2.5] : [3,1.7,.54]);
@@ -544,6 +553,65 @@ export function buildSecrets(scene, { mat, tex, flood, setPassageOpen, lowEnd = 
   const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion), bunker = buildBunker(tex.concrete);
   const railway = buildRailway(passage,tex.concrete);
   const leaks = buildLeaks(bunker);
+  // Orbital radio plaque + status lamp inside the bunker
+  const orbitalPlaque = sign(['EL PILAR DE OTOÑO', '4 CLAVES EN EL CAÑÓN'], .86, .28, { bg: '#1e281d', fg: '#f3c352', font: 'bold 26px VT323, monospace' });
+  orbitalPlaque.position.set(ORBITAL_CONSOLE.panel.x, .36, 3.65);
+  bunker.add(orbitalPlaque);
+  const orbitalLampMat = new THREE.MeshBasicMaterial({ color: 0xffa62b, fog: false });
+  const orbitalLamp = new THREE.Mesh(new THREE.SphereGeometry(.045, 8, 6), orbitalLampMat);
+  orbitalLamp.position.set(ORBITAL_CONSOLE.panel.x, .11, 3.84);
+  bunker.add(orbitalLamp);
+  // 4 painted code stencil plaques around the canyon (updated per match when orbitalCode arrives)
+  const clueSigns = ORBITAL_CLUES.map((c) => {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 180;
+    const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(.68, .48), new THREE.MeshBasicMaterial({ map }));
+    mesh.position.set(c.x, c.y, c.z); mesh.rotation.y = c.ry;
+    scene.add(mesh);
+    return { slot: c.slot, cv, map, mesh };
+  });
+  let drawnCode = '';
+  function setOrbitalCode(code) {
+    if (typeof code !== 'string' || code.length !== 4 || code === drawnCode) return;
+    drawnCode = code;
+    for (let i = 0; i < clueSigns.length; i++) {
+      const { slot, cv, map } = clueSigns[i], g = cv.getContext('2d');
+      g.fillStyle = '#232b20'; g.fillRect(0, 0, cv.width, cv.height);
+      g.strokeStyle = '#d99832'; g.lineWidth = 8; g.strokeRect(8, 8, cv.width - 16, cv.height - 16);
+      g.fillStyle = '#e8c474'; g.font = 'bold 34px VT323, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(`PILAR · ${slot}/4`, cv.width / 2, 42);
+      g.fillStyle = '#fff0b8'; g.font = 'bold 96px VT323, monospace';
+      g.fillText(code[i], cv.width / 2, 118);
+      map.needsUpdate = true;
+    }
+  }
+  // EL PILAR DE OTOÑO: chunky low-poly Halcyon-class cruiser gliding high over the canyon during bombardment
+  const pillar = new THREE.Group();
+  const hullC = [.34, .39, .32], hullD = [.23, .27, .24], trimG = [.14, .46, .24], trimR = [.78, .22, .16], trimM = [.92, .68, .18];
+  const shipParts = [
+    boxG(-5.5, 5.5, -4.5, 4.5, -30, 22, hullC), // main hull
+    boxG(-4.8, 4.8, 1.2, 4.4, 22, 37, hullC), // upper bow mandible
+    boxG(-4.8, 4.8, -4.4, -1.2, 22, 35, hullD), // lower bow mandible
+    boxG(-2.6, 2.6, -1.2, 1.2, 22, 34, [.12, .14, .16]), // MAC barrel slot
+    boxG(-3.0, 3.0, 4.5, 9.5, -6, 10, hullD), // bridge tower
+    boxG(-2.2, 2.2, 7.0, 8.2, 9.8, 10.4, [1.2, .85, .3]), // bridge viewport
+    boxG(-9.0, -5.5, -3.0, 3.0, -18, 13, hullD), boxG(5.5, 9.0, -3.0, 3.0, -18, 13, hullD), // armoured sponsons
+    boxG(-9.2, -8.9, -.6, .6, -16, 11, trimM), boxG(8.9, 9.2, -.6, .6, -16, 11, trimM), // marigold flanks
+    boxG(-5.6, -5.4, -4.6, -3.6, -24, 18, trimG), boxG(5.4, 5.6, -4.6, -3.6, -24, 18, trimR), // tricolor accent
+  ];
+  for (const [ex, ey] of [[0, 0], [-4.2, -1.4], [4.2, -1.4]]) {
+    shipParts.push(paint(new THREE.CylinderGeometry(2.1, 2.4, 8, 8).rotateX(Math.PI / 2).translate(ex, ey, -33), hullD));
+  }
+  pillar.add(new THREE.Mesh(mergeGeometries(shipParts), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false })));
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffa838, fog: false });
+  for (const [ex, ey] of [[0, 0], [-4.2, -1.4], [4.2, -1.4]]) {
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.8, 1.2, 8).rotateX(Math.PI / 2), glowMat);
+    core.position.set(ex, ey, -37.2); pillar.add(core);
+  }
+  const shipLabel = sign(['EL PILAR DE OTOÑO'], 28, 4.2, { bg: null, fg: '#ffd978', font: 'bold 64px VT323, monospace', px: 512 });
+  shipLabel.position.set(0, -4.65, 2); shipLabel.rotation.x = Math.PI / 2; pillar.add(shipLabel);
+  pillar.visible = false;
+  scene.add(pillar);
   scene.add(passage, bunker, switchboard(tex.plaster));
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(g.x1-g.x0,1.78),
@@ -551,8 +619,8 @@ export function buildSecrets(scene, { mat, tex, flood, setPassageOpen, lowEnd = 
   glass.position.set((g.x0+g.x1)/2,g.y+1.81,g.z1-g.wall/2); scene.add(glass);
   // what the match has open, and the flood's clock
   let seen = '';
-  function set(since) {
-    const now = `${SECRET.crack}${SECRET.bunker}${SECRET.key}${SECRET.flood > 0}`;
+  function set(since, orbSince = -1) {
+    const now = `${SECRET.crack}${SECRET.bunker}${SECRET.key}${SECRET.flood > 0}${SECRET.orbital > 0}`;
     if (now !== seen) {
       seen = now;
       // The sealed interiors cannot be seen from the canyon.
@@ -567,6 +635,14 @@ export function buildSecrets(scene, { mat, tex, flood, setPassageOpen, lowEnd = 
       * (1-THREE.MathUtils.smoothstep(since,24,FLOOD.duration+18)) : 0;
     lake.position.y = Yc - 1 - 4.5 * drained; // the reservoir goes down as it empties into the canyon
     flood.set(SECRET.flood ? since : -1);
+    const orbActive = SECRET.orbital > 0 && orbSince >= 0 && orbSince < ORBITAL.duration + 3.5;
+    pillar.visible = orbActive;
+    if (orbActive) {
+      const u = Math.min(1, orbSince / (ORBITAL.duration + 3));
+      pillar.position.set(Math.sin(u * Math.PI) * 8, 74 - Math.sin(u * Math.PI) * 6, -230 + u * 490);
+      pillar.rotation.z = Math.sin(u * Math.PI * 2) * 0.05;
+    }
+    orbitalLampMat.color.setHex(orbActive ? (Math.floor(orbSince * 6) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { set, tickLake, leaks, abuela, abuelaGun, flood, lake, passage, bunker, railway };
+  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, flood, lake, passage, bunker, railway, pillar };
 }
