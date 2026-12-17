@@ -73,9 +73,9 @@ const args = process.argv.slice(2);
 const force = args.includes('--force');
 const requested = args.filter((arg) => arg !== '--force');
 // Even a named --force run must leave the recorded bank and its credits in sync.
-const clipNames = (requested.length ? requested : FOLEY_CLIPS).filter((name) => ELHALO_FOLEY[name]?.source !== 'cc0');
+const clipNames = (requested.length ? requested : FOLEY_CLIPS).filter((name) => !ELHALO_FOLEY[name]?.source);
 if (!clipNames.length) {
-  console.log('Use node scripts/elhalo-cc0-sfx.mjs to rebuild the CC0 recordings.');
+  console.log('Skipping supplied recordings. Use node scripts/elhalo-cc0-sfx.mjs to rebuild the CC0 recordings.');
   process.exit(0);
 }
 

@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { makeViewModels, makeThirdPersonGun, viewMuzzle } from '../client/src/mines/elhalo/models.js';
 import { GUN_MESHES } from '../client/src/mines/elhalo/gunMeshes.js';
 
-test('El Halo guns: every baked model builds in our colours, its muzzle where the flash goes', () => {
+test('El Halo guns: the turret and baked models build in our colours, its muzzle where the flash goes', () => {
   const vm = makeViewModels(); // throws if a material in the pack has no colour of ours
   const baked = Object.keys(GUN_MESHES).filter((id) => vm.guns[id]);
   assert.equal(baked.length, 7);
-  for (const id of baked) {
+  for (const id of [...baked,'torreta']) {
     const group = vm.guns[id];
     group.updateMatrixWorld(true);
     let tris = 0;

@@ -85,6 +85,27 @@ test('street dogs: four wanderers plus the stuck pair, deterministic, harmless, 
   assert.doesNotMatch(src('server/elhalo/match.js').match(/castRay\([\s\S]*?\n  \}/)[0], /dog/i, 'dogs are not in the hit checks');
 });
 
+test('both wrestlers cue every punch once, including repeated swings against the same player', () => {
+  for (const type of ['luchador','volador','chupacabra']) {
+    const m = at(), p = put(m,'t',0,-30);
+    const e = foe(m,type,0,-29,{cool:0,spd:0});
+    const swings = () => m.events.filter(ev=>ev[0]==='cl' && ev[1]===e.id);
+    m.ai(.05);
+    assert.equal(e.state,'hit');
+    if (type==='chupacabra') {
+      assert.equal(swings().length,0);
+      continue;
+    }
+    assert.deepEqual(swings(),[['cl',e.id,0,-29]]);
+    m.ai(.1);
+    assert.equal(swings().length,1);
+    e.cool = .02;
+    m.ai(.05);
+    assert.equal(swings().length,2);
+    assert.ok(p.P.shield < p.shMax);
+  }
+});
+
 test('one luchador in five is a volador; the wave roster still adds up', () => {
   for (const n of [1, 2, 4, 6, 9, 13]) {
     const r = L.waveRoster(n, 2, seeded(n)), lu = r.filter((x) => x === 'luchador').length, vo = r.filter((x) => x === 'volador').length;

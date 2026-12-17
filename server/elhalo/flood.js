@@ -1,7 +1,7 @@
 // The server and renderer share a one-metre travel-time grid. Work out the
 // fastest route from the spillway once, so joining mid-surge needs only its age.
 import { RAIL_LENGTH } from './minecart.js';
-import { FLOOD, MAP, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
+import { DAM, FLOOD, MAP, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
 
 const W = 81, H = 157;
 const index = (x,z) => (z+78)*W+x+40;
@@ -20,6 +20,33 @@ export function tunnelDepth(d,since) {
   const spread = .33 + .67*smooth(d/5);
   return smooth(age/.18)*(1.03+1.9*Math.exp(-age*1.9))*(1-smooth((age-6)/6))*fill*spread;
 }
+// Six drop gates straddle the permanent centre chute. A parcel leaving
+// the lip takes just under two seconds to hit the basin. Use the same
+// arcs for the falling sheets and the initial shoreline of the flood.
+export const FALL_TIME = 1.95, SPILL_SECONDS = 13.5;
+export const flightTo = y => (Math.sqrt(2.6**2+19.62*(DAM.lip-y))-2.6)/9.81;
+export const SPILLWAYS = [
+  [-.242,-.138,.29], [.138,.242,.34], [-.382,-.278,.51], [.278,.382,.55],
+  [-.102,DAM.chute-.066,.13], [DAM.chute+.066,.102,.08],
+  [DAM.chute-.058,DAM.chute+.058,0,true],
+].map(([left,right,lag,chute=false]) => ({
+  angle:(left+right)/2, half:(right-left)/2, start:FLOOD.delay-FALL_TIME+lag, chute,
+}));
+
+export function opening(age) {
+  return smooth(age/1.65)*smooth((SPILL_SECONDS-age)/3.5);
+}
+
+// The jet spreads into its neighbours as it falls. u runs from -1 to 1.
+export function spillPoint(gate,u,flight,out={}) {
+  const a = gate.angle + u*(gate.half-.003 + .025*smooth(flight/1.46));
+  const r = DAM.rf-1.54 - 4.2*flight;
+  out.x = DAM.cx+r*Math.sin(a);
+  out.z = DAM.cz-r*Math.cos(a);
+  out.y = DAM.lip-2.6*flight-4.905*flight*flight;
+  return out;
+}
+
 let field;
 function travelTimes() {
   const time = new Float32Array(W*H).fill(1000), cost = new Float32Array(W*H);
@@ -28,7 +55,11 @@ function travelTimes() {
     // Shallow-water speed scales with sqrt(depth). Shoals slow the wave.
     cost[i] = Math.sqrt(3.6 / Math.max(.4, depth)) / FLOOD.speed;
     if (!pointInPoly(x,z)) cost[i] *= 3;
-    if (z === FLOOD.z0 && Math.abs(x) <= 2) time[i] = FLOOD.delay;
+  }
+  for (const gate of SPILLWAYS) for (let i=-4; i<=4; i++) {
+    const {x,z} = spillPoint(gate,i/4,FALL_TIME);
+    const k = index(Math.round(x),Math.round(z));
+    time[k] = Math.min(time[k],gate.start+FALL_TIME);
   }
   // Let water wrap around masonry and boulders, then spill into their wakes.
   for (const b of MAP.boxes) {

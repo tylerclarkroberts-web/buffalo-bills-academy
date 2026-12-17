@@ -1,5 +1,5 @@
 // EL HALO sound. The background music is Tyler's own track (re-encoded to 96 kbps and looped through WebAudio so its
-// volume works on phones too and starts after a tap). Real gunshots live under client/public/elhalo/sfx/, CC0 and ElevenLabs
+// volume works on phones too and starts after a tap). Real gunshots live under client/public/elhalo/sfx/, supplied, CC0 and ElevenLabs
 // Foley + character voices under client/public/elhalo/foley/, and Google Lyria cues under client/public/elhalo/lyria/
 // (see client/public/credits/El-Halo-Sounds-LICENSE.txt). Until clips arrive (or if offline), procedural synths carry on.
 import { FOLEY_URL, ELHALO_FOLEY, FOLEY_CLIPS } from './foleyBank.js';
@@ -92,9 +92,11 @@ export function createAudio() {
     })).then((r) => r.some(Boolean));
   };
   const loadClips = () => loadBank(CLIPS, (name) => `${SFX_URL}${name}.mp3`, clips, true);
-  const loadFoley = () => loadBank(FOLEY_CLIPS, (name) => `${FOLEY_URL}${name}.mp3`, foley, (n) => !ELHALO_FOLEY[n]?.loop);
+  const loadFoley = (names = FOLEY_CLIPS) => loadBank(names, (name) => `${FOLEY_URL}${name}.mp3`, foley, (n) => !ELHALO_FOLEY[n]?.loop);
   const loadLyria = () => loadBank(LYRIA_CLIPS, (name) => `${ELHALO_LYRIA_URL}${name}.mp3`, lyria, false);
   const clipTimer = setTimeout(loadClips, 1500); // after the canyon itself has loaded
+  // Make the warning and close-quarters tells available even on a late join.
+  loadFoley(['gateSiren','luchaPunch','luchaCharge']);
   const foleyTimer = setTimeout(loadFoley, 1800);
   const lyriaTimer = setTimeout(loadLyria, 2400);
 
@@ -249,6 +251,7 @@ export function createAudio() {
   let muted = false, playing = false, level = 0, el = null;
   let mazoSrc = null, mazoGain = null, creekSrc = null, creekGain = null, creekPan = null;
   let windSrc = null, windGain = null, nightSrc = null, nightGain = null;
+  let lastGrunt = -99, simultaneous = 0;
   let lastEloteVoice = -99, lastSplashAt = -99, lastMedalAt = -99;
   let casingAlt = 0, swingAlt = 0, potAlt = 0, stepAlt = 0, creekAlt = 0;
   function ensureEl() {
@@ -388,6 +391,18 @@ export function createAudio() {
       if (fclip(canyonSend(0.32, pan, vol, far), 'boom', t, 0.95, 0.96 + Math.random() * 0.08)) return;
       const d = bus(vol, far, pan);
       tone(d, t, 0.6, 90, { f2: 30, v: 1 }); nz(d, t, 0.7, { type: 'lowpass', f: 2500, f2: 200, v: 0.9 }); for (let k = 0; k < 6; k++) tone(d, t + 0.05 + k * 0.04, 0.12, 900 + k * 260, { type: 'triangle', v: 0.08 });
+    },
+    grunt(heavy, pan = 0, vol = 1) {
+      const t = ctx.currentTime;
+      // Simultaneous swings keep their own direction and pitch, with less gain in a crowd.
+      simultaneous = t-lastGrunt<.12 ? simultaneous+1 : 1;
+      if (simultaneous===1) lastGrunt=t;
+      const d = canyonSend(.12,pan,vol/Math.sqrt(simultaneous));
+      const rate = .91+Math.random()*.16;
+      if (fclip(d,heavy ? 'luchaCharge' : 'luchaPunch',t,.88,rate)) return;
+      if (fclip(d,heavy ? 'luchaPunch' : 'luchaCharge',t,.82,rate)) return;
+      nz(d,t,.22,{f:570,f2:180,q:1.7,v:.5});
+      tone(d,t,.16,145*rate,{type:'triangle',f2:61,v:.27});
     },
     smack(pan = 0, vol = 1) {
       const t = ctx.currentTime, d = bus(vol, 0, pan);
@@ -587,7 +602,9 @@ export function createAudio() {
         shelf.connect(warmth).connect(shot);
         tape = shelf;
       }
-      const taped = !!rec && clip(tape, rec[0], t, rec[1], rec[2] * (0.955 + Math.random() * 0.09), rec[3]);
+      // Keep the old dry recording under the sniper's slower body and reflections.
+      const taped = (id === 'francotirador' && fclip(tape,'sniperCrack',t,.7,.98+Math.random()*.04))
+        || (!!rec && clip(tape, rec[0], t, rec[1], rec[2] * (0.955 + Math.random() * 0.09), rec[3]));
       if (taped) {
         if (id === 'cohetes') fclip(shot, 'rocketLaunch', t, 0.85, 0.96 + Math.random() * 0.08, mine ? 0.76 : 1.05);
         // the recordings are only the crack: a sub sweep, a punch small speakers can play, a body and a rolling boom go under it
@@ -643,7 +660,7 @@ export function createAudio() {
           if (fclip(sfx, 'shellLoad', t, 0.6, 0.96 + Math.random() * 0.08)) return;
           nz(sfx, t, 0.05, { f: 1500, q: 3, v: 0.28 }); tone(sfx, t, 0.04, 420, { type: 'triangle', v: 0.1 }); return tone(sfx, t + 0.01, 0.06, 150, { f2: 90, v: 0.2 });
         case 'pump':
-          if (fclip(sfx, 'shotgunPump', t, 0.62)) return;
+          if (fclip(sfx,'pumpRack',t,.77,1.12) || fclip(sfx,'shotgunPump',t,.62)) return;
           nz(sfx, t, 0.06, { f: 2200, q: 4, v: 0.32 }); tone(sfx, t, 0.08, 150, { f2: 80, v: 0.3 }); nz(sfx, t + 0.14, 0.07, { f: 2600, q: 4, v: 0.38 }); return tone(sfx, t + 0.14, 0.1, 130, { f2: 62, v: 0.42 });
         case 'bolt':
           if (fclip(sfx, 'gunRack', t, 0.58, 0.92)) return;
@@ -819,7 +836,15 @@ export function createAudio() {
     },
     // La Presa: the floodgate siren, the wall of water, and the bunker keypad's beep, buzz and clunk
     siren(vol = 1) {
-      // Two horns wind up across the canyon, still coasting as the gates lift.
+      // Lock pins kick out in pairs, followed by the drop gates hitting their stops.
+      const steel = canyonSend(.39,0,vol);
+      for (const delay of [.72,.95,1.18]) {
+        const t = ctx.currentTime+delay;
+        nz(steel,t,.19,{type:'bandpass',f:990,f2:235,q:1.2,v:.3});
+        nz(steel,t+1.65,.36,{type:'lowpass',f:280,f2:55,v:.64});
+      }
+      if (fclip(canyonSend(.28,0,vol),'gateSiren',ctx.currentTime,.69)) return;
+      // Keep an audible warning if the recording couldn't be decoded.
       for (const side of [-1,1]) {
         const t = ctx.currentTime + (side > 0 ? .12 : 0);
         const horn = ctx.createOscillator(), gain = ctx.createGain();
@@ -840,8 +865,10 @@ export function createAudio() {
         horn.start(t); horn.stop(t+4.61);
       }
     },
-    floodRoar(vol = 1) {
+    surge() { fclip(sfx,'surge',ctx.currentTime,.92); },
+    floodRoar(vol = 1, pan = 0, near = 1) {
       const t = ctx.currentTime, d = canyonSend(0.35, 0, vol);
+      fclip(canyonSend(.32,pan,vol*near),'spillway',t,.78,.69);
       nz(d, t, 7, { type: 'lowpass', f: 300, f2: 900, v: 0.9 });
       nz(d, t + 0.4, 6.4, { type: 'bandpass', f: 1300, f2: 600, q: 0.7, v: 0.45 });
       tone(d, t, 6, 42, { f2: 30, v: 0.55, a: 0.6 });

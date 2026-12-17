@@ -1,9 +1,76 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
-import { creekWaterY, creekX, FLOOD } from '../server/elhalo/map.js';
-import { arrival, floodHeight, surfaceAt, surfaceHit } from '../server/elhalo/flood.js';
+import { DoubleSide, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { creekWaterY, creekX, FLOOD, GATEHOUSE, LOOKOUT, RIDGE_FACE } from '../server/elhalo/map.js';
+import { arrival, FALL_TIME, floodHeight, SPILLWAYS, SPILL_SECONDS, spillPoint, surfaceAt, surfaceHit, tunnelArrival } from '../server/elhalo/flood.js';
 import { buildFlood } from '../client/src/mines/elhalo/flood.js';
+import { buildPassage, secretParts } from '../client/src/mines/elhalo/secrets.js';
+import { buildSpillways } from '../client/src/mines/elhalo/spillways.js';
+
+test('only the steel cap reaches the gatehouse sill', () => {
+  const g = GATEHOUSE, sill = g.y+LOOKOUT.sill;
+  let tops = 0;
+  secretParts({cyl(){},arcBox(){},box(x0,x1,y0,y1,z0,z1) {
+    const z = g.z1-g.wall;
+    if (x0<0 && x1>0 && z0<z && z1>z && Math.abs(y1-sill)<.001) tops++;
+  }});
+  assert.equal(tops,1);
+});
+
+test('crest shutters lower before impact and leave a falling tail when they close', () => {
+  const scene = new Group(), release = buildSpillways(scene,null,null,false,false);
+  const gates = scene.getObjectsByProperty('name','Drop gate');
+  const sheets = scene.children.filter(o=>o.isMesh);
+  assert.equal(gates.length,6);
+  assert.equal(sheets.length,7);
+  release.set(0);
+  assert.ok(gates.every(o=>o.position.y===0) && sheets.every(o=>!o.visible));
+  release.set(1.5);
+  assert.ok(gates.every(o=>o.position.y<0));
+  for (const sheet of sheets) {
+    sheet.geometry.computeBoundingBox();
+    assert.ok(sheet.visible && sheet.geometry.boundingBox.min.y>10);
+  }
+  for (const gate of SPILLWAYS) {
+    const {x,z} = spillPoint(gate,0,FALL_TIME);
+    assert.ok(Math.abs(arrival(x,z)-(gate.start+FALL_TIME))<.15);
+  }
+  release.set(5);
+  assert.ok(gates.every(o=>o.position.y < -2.5));
+  for (const sheet of sheets) {
+    sheet.geometry.computeBoundingBox();
+    assert.ok(sheet.geometry.boundingBox.min.y<5);
+  }
+  release.set(SPILL_SECONDS+1.65);
+  assert.ok(gates.every(o=>o.position.y===0));
+  for (const sheet of sheets) {
+    sheet.geometry.computeBoundingBox();
+    assert.ok(sheet.visible && sheet.geometry.boundingBox.max.y<24);
+  }
+  release.set(FLOOD.duration);
+  assert.ok(sheets.every(o=>!o.visible));
+});
+
+test('the tunnel pulse crosses the shelf, plunges into the flood and drains away', () => {
+  const tunnel = buildPassage(null), sluice = tunnel.userData.sluice;
+  const river = tunnel.getObjectByName('Tunnel outflow');
+  const mouth = tunnelArrival(0);
+  function at(x,t) {
+    sluice.set(t);
+    const ray = new Raycaster(new Vector3(x,12,-4),new Vector3(0,-1,0));
+    return ray.intersectObject(river)[0]?.point.y;
+  }
+  assert.equal(at(-31,mouth+.25),undefined);
+  assert.ok(at(-31,mouth+1.3)>4);
+  assert.equal(at(RIDGE_FACE.x1+.7,mouth+1.3),undefined);
+  const t=mouth+3;
+  assert.ok(at(RIDGE_FACE.x1+.7,t)>floodHeight(RIDGE_FACE.x1+.7,-4,t));
+  const impacts = [];
+  sluice.spray(t,()=>.5,(x,y,z)=>impacts.push({x,y,z}));
+  assert.ok(impacts.some(({x,y,z})=>x>RIDGE_FACE.x1 && Math.abs(floodHeight(x,z,t)-y)<.2));
+  sluice.set(FLOOD.duration);
+  assert.equal(river.visible,false);
+});
 
 for (const lowEnd of [true,false]) test(`the creek rises as one surface and drains back into its channel (lowEnd=${lowEnd})`, () => {
   const river = buildFlood(lowEnd,true);

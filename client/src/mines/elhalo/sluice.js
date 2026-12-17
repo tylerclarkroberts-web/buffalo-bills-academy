@@ -2,12 +2,13 @@
 // clock so the valve, the spray and the lethal front also agree on late joins.
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FLOOD, terrain } from '../../../../server/elhalo/map.js';
+import { FLOOD, MAP, RIDGE_FACE, terrain } from '../../../../server/elhalo/map.js';
 import { RAIL_LENGTH, railAt, railDistance } from '../../../../server/elhalo/minecart.js';
-import { tunnelArrival, tunnelDepth, tunnelFront } from '../../../../server/elhalo/flood.js';
+import { floodHeight, tunnelArrival, tunnelDepth, tunnelFront } from '../../../../server/elhalo/flood.js';
 
 const smooth = T.MathUtils.smoothstep;
-function casting(parts, map) {
+const width = 13, speed = 5.7;
+export function casting(parts, map) {
   const pieces = parts.map(([g,hex]) => {
     const color = new T.Color(hex), count = g.attributes.position.count;
     const tint = new T.BufferAttribute(new Float32Array(count*3),3);
@@ -49,15 +50,31 @@ function reliefGate(parent,map) {
   return {port,slide,wheel,beacon};
 }
 
-// A grid fitted to the same mitres as the lining, with a short apron over
-// the exposed rails. Draw just the wet part, including its steep leading face.
-function channel(runs) {
+// Continue the same mesh from the rails across the mesa. Each row gets
+// the pulse that left the portal a little earlier. The drop is ballistic
+// and runs below the dry bed so the rising flood cuts it off naturally.
+function runoff({ax,az}) {
+  const edge = RIDGE_FACE.x1, length = edge-ax;
+  const cap = MAP.boxes.find(b=>b.k==='ridge_face' && az>=b.z0 && az<=b.z1).y1;
   const rows = [];
-  for (let j=10; j>0; j--) {
-    const x = runs[0].ax+j*.28, z = runs[0].az;
-    const apron = j/10;
-    rows.push({x,z,y:0,dx:0,dz:1+apron*.47,d:0,scale:1-apron,apron});
+  for (let j=1;j<=32+20;j++) {
+    const f=Math.min(1,j/32), fall=Math.max(0,j-32)*.05;
+    const x=ax+length*f+3.6*fall, z=az+.24*Math.sin(f*4)-.34*fall;
+    const dz=1+.26*Math.sin(f*Math.PI)+.17*f+.29*fall;
+    const bed = Array.from({length:width},(_,i) => {
+      const u = i/6-1, ground=terrain(x,z+dz*u*1.61);
+      const lip = cap+.05+.04*Math.cos(9*u);
+      const y = fall ? lip-4.905*fall*fall : T.MathUtils.lerp(ground,lip,smooth(f,.67,.84));
+      return y - smooth(f,0,.16)*(.32+.065*Math.cos(12*u))*u**4;
+    });
+    rows.push({x,z,bed,dx:0,dz,d:0,scale:1-.28*f,delay:f*length/speed+fall,fall,ground:terrain(x,z)});
   }
+  return rows.reverse();
+}
+
+// A grid fitted to the same mitres as the lining. Only draw the wet rows.
+function channel(runs) {
+  const rows = runoff(runs[0]);
   for (const s of runs) {
     const count = Math.ceil(s.len/.34);
     for (let j=0; j<=count; j++) {
@@ -73,7 +90,7 @@ function channel(runs) {
 
 // Two scales of the reservoir ripple map break up the foam without
 // drawing a separate transparent layer inside the passage.
-function currentMaterial(currents,time) {
+export function currentMaterial(currents,time) {
   const material = new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,fog:false});
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,{currents:{value:currents},time});
@@ -96,7 +113,7 @@ function currentMaterial(currents,time) {
   return material;
 }
 
-function sheet(parent,width,length,material) {
+export function sheet(parent,width,length,material) {
   const geo = new T.PlaneGeometry(1,1,width-1,length-1);
   const p = geo.attributes.position;
   const color = new T.BufferAttribute(new Float32Array(p.count*3),3);
@@ -112,28 +129,21 @@ export function buildSluice(parent,runs,map,currents,reduced) {
   const {port,slide,wheel,beacon} = reliefGate(parent,map);
   const rows = channel(runs);
   const time = {value:0}, material = currentMaterial(currents,time);
-  const width = 13, river = sheet(parent,width,rows.length,material), jet = sheet(port,width,17,material);
-  // Spread over the terrain at the mouth. Tuck the irregular edge into
-  // the ground so there's no hovering rectangular lip on the hillside.
-  for (const row of rows) {
-    if (!row.apron) continue;
-    row.bed = Array.from({length:width},(_,i) => {
-      const u = i/6-1;
-      return terrain(row.x,row.z+row.dz*u*1.61) - row.apron*(.06+.14*Math.cos(9*u)+.68*u**4);
-    });
-  }
+  const river = sheet(parent,width,rows.length,material), jet = sheet(port,width,17,material);
+  river.mesh.name = 'Tunnel outflow';
   for (const sheet of [jet,river]) for (let k=0; k<sheet.p.count; k++) {
     const row = Math.floor(k/width);
     sheet.uv.setXY(k,(k%width)/width*(sheet===jet ? 1 : 3),sheet===jet ? -row*.17 : row*.34);
   }
-  const duration = tunnelArrival(0)+12;
-  let last;
+  const duration = tunnelArrival(0)+12+rows[0].delay;
+  let last, impact;
   function spray(since,random,emit) {
     if (since <= FLOOD.delay || since >= duration) return;
     const d = Math.max(0,tunnelFront(since));
     const q = railAt(d), u = (random()-.5)*2.6;
     const h = tunnelDepth(d,since);
     if (d>0 || (h>.1 && random()<.34)) emit(q.x+u*q.tz,q.y+.08+h,q.z-u*q.tx);
+    if (impact) emit(impact.x,impact.pool+.1,impact.z+u*impact.dz,true);
     if (since < FLOOD.delay+9 && random()<.6) emit(port.position.x-1.37,port.position.y-1.1,port.position.z+1.4);
   }
   function set(since) {
@@ -164,21 +174,43 @@ export function buildSluice(parent,runs,map,currents,reduced) {
     }
 
     let first=rows.length, end=0;
-    for (let j=0;j<rows.length;j++) {
-      rows[j].depth = tunnelDepth(rows[j].d,since)*rows[j].scale;
-      if (rows[j].depth>0) { first=Math.min(first,j); end=j; }
+    impact = null;
+    // Walk downstream, stopping just inside the moving surface. Keep
+    // the splash at that intersection, even as the valley empties.
+    for (let j=rows.length-1;j>=0;j--) {
+      const row = rows[j];
+      row.depth = tunnelDepth(row.d,since-(row.delay || 0))*row.scale;
+      if (row.depth<=0) continue;
+      first=j;
+      end=Math.max(end,j);
+      if (row.fall) {
+        row.pool = Math.max(row.ground,floodHeight(row.x,row.z,since));
+        if (row.bed[6]+row.depth<=row.pool) {
+          if (row.depth>.025) impact=row;
+          break;
+        }
+      }
     }
-    const start=Math.max(0,first-1), stop=Math.min(rows.length-1,end+1);
+    const start = Math.max(0,first-(rows[first]?.fall ? 0 : 1));
+    const stop = Math.min(rows.length-1,end+1);
+    river.mesh.visible = first<=end;
     for (let j=start;j<=stop;j++) {
-      const {x,y,z,d,dx,dz,bed,depth}=rows[j];
-      const front = 1-smooth(since-tunnelArrival(d),.18,.58);
+      const {x,y,z,dx,dz,bed,depth,delay=0,fall=0}=rows[j];
+      const front = 1-smooth(since-delay-tunnelArrival(rows[j].d),.18,.58);
+      const d = rows[j].d-delay*speed;
+      const span = 1-.87*smooth(delay,0,.5)*(1-smooth(depth,.01,.16));
       for (let i=0; i<width; i++) {
-        const k=j*width+i, u=i/6-1, across=u*1.61;
+        const k=j*width+i, u=i/6-1, across=u*1.61*span;
         const chop=Math.sin(2.7*d+clock*13+5*u)*Math.cos(1.4*d+clock*7-7*u);
         const crest=Math.sin(d*1.3+clock*9+2*chop+7*u);
-        const h=depth*(1+.065*chop+.045*crest+.065*u**4);
-        river.p.setXYZ(k,x+across*dx,(bed ? bed[i] : y)+h-.045,z+across*dz);
-        const foam=Math.min(1,front*(.58+.38*chop)+smooth(crest+.55*chop+.6*u**4,.88,1.62));
+        const edge = smooth(delay,0,.3)*u**6;
+        // Small eddies spread around the rough shoulders of the shelf.
+        const shore = smooth(delay,0,.35)*u**3*(.15*Math.sin(d*3.6+3*u)+.09*chop+.07*crest);
+        const h=depth*(1+.095*chop+.055*crest+.065*u**4-.94*edge);
+        const level=(bed ? bed[i] : y)+h-.045;
+        river.p.setXYZ(k,x+across*dx+fall*.18*chop,fall && depth ? Math.max(rows[j].pool-.16,level) : level,z+across*dz+span*shore);
+        const foam=Math.min(1,front*(.58+.38*chop)+smooth(crest+.55*chop+.6*u**4,.88,1.62)
+          +smooth(fall,0,.48)*(.76+.3*chop)+Math.abs(shore)*1.65);
         const shine=.045*(1+crest);
         river.color.setXYZ(k,.018+shine+.48*foam,.102+shine+.57*foam,.14+shine+.56*foam);
       }
