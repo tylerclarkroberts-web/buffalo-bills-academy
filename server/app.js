@@ -551,10 +551,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/fawn/claim', needPlayer, wrap((req) => fawn.claim(accounts.ensure(req.player))));
   const mineOffice = req => ({ ...mines.office(req.player), valley: valley.office(req.player) });
   api.get('/mines/office', needPlayer, wrap(mineOffice));
-  api.post('/valley/unlock', needPlayer, wrap(req => {
-    valley.unlock(req);
-    return mineOffice(req);
-  }));
   api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
   api.post('/valley/guide-care', needPlayer, wrap(req => mines.treatGuide(req.player, req.body)));
   api.get('/valley/scouts', needPlayer, wrap(req => valley.scouts(req.player)));
