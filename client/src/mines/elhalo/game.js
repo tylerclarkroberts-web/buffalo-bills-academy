@@ -2701,7 +2701,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       const gunner = abuelaBy ? ents.pl.get(abuelaBy) : null;
       sec.abuela.visible = me?.seat !== 'm';
-      sec.abuela.rotation.y = gunner ? cur(gunner, performance.now()).yaw : MINIGUN.yaw;
+      sec.abuelaGun.rotation.y = gunner ? cur(gunner, performance.now()).yaw : MINIGUN.yaw;
       sec.abuelaGun.rotation.x = gunner ? Math.max(-1.15, Math.min(.65, gunner.pitch || 0)) : 0;
       if (gunner?.recoil > 0 && !reduceMotion) sec.rotor.rotation.z += dt * 26;
     }

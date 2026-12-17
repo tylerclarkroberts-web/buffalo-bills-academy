@@ -15,6 +15,7 @@ import { buildFlood } from './flood.js';
 import { GROUNDED } from './models.js';
 import { battlefield } from './combatArt.js';
 import { daylight, eastBluffs, roadShoulders, sediment, trail } from './showcase.js';
+import { joshuaTree, brokenAdobe } from './desert.js';
 import { finish, townGeometry, supplyCase } from './townSurfaces.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
@@ -114,6 +115,10 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   };
   for (const b of MAP.boxes) {
     if (b.k === 'grate' || b.k === 'cave_rock' || b.k === 'cave_roof' || b.k === 'ridge_face') continue;
+    if (b.k === 'ruin') {
+      brokenAdobe(b,box,parts,paint);
+      continue;
+    }
     const base = WALL[b.b] || C.sand;
     if (b.b === 'michoacana') { // pink above, white below, a white cornice; the freezer cases are drawn by hand further down
       if (b.k === 'case') continue;
@@ -501,6 +506,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
   const nopales = new THREE.InstancedMesh(mergeGeometries(cactusPads), new THREE.MeshLambertMaterial({ vertexColors: true }),
     MAP.plants.filter(p => p.k === 'nopal').length);
+  for (const tree of MAP.circles) {
+    if (tree.k === 'yucca') joshuaTree(tree,parts,paint,lowEnd);
+  }
   // Batch the tall cacti separately so only their vertices need uploading
   // as El Toro pushes them flat. Both species spring back behind the jeep.
   const stalks = [], cacti = [];
@@ -617,7 +625,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     // Header over the permanent chute, flush with the four drop gates.
     arcBox(rf-1.76,rf+.1,DAM.lip+.07,DAM.lip+.38,A0-CW,A0+CW,iron);
-    secretParts({ box, cyl, arcBox }); // the slab's portal, the hatch's railing, LA ABUELA's pedestal, the gatehouse, the bunker's door frame
+    secretParts({ box, cyl, arcBox }); // the slab's portal, the hatch's railing, the gatehouse, the bunker's door frame
     for (const a of [-0.22, 0.22]) { // intake towers standing in the reservoir
       const [x, z] = damPoint(a, Yc, -16);
       cyl(x, z, 2.1, 1.9, Yc - 6, Yc + 4.5, CON2, 20);

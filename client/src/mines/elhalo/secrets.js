@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, RADIO, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, MINIGUN, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, RADIO, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
 import { sandstone } from './scenery.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
@@ -48,14 +48,6 @@ export function secretParts({ box, cyl, arcBox }) {
   const [h0, h1] = [-0.425, -0.325], r0 = DAM.rf + 3.1, r1 = DAM.rf + 5.6;
   for (const r of [r0, r1]) { arcBox(r - 0.04, r + 0.04, Yc, Yc + 1, h0, h1, STEEL, 4); for (const a of [h0, (h0 + h1) / 2, h1]) arcBox(r - 0.05, r + 0.05, Yc, Yc + 1, a - 0.001, a + 0.001, STEEL, 1); }
   arcBox(r0, r1, Yc + 0.92, Yc + 1, h0 - 0.0008, h0 + 0.0008, STEEL, 1);
-  // The anchor bolts stay put as the gun turns.
-  const { x, z } = MINIGUN, iron = [.12,.15,.15];
-  cyl(x,z,.57,.57,Yc-.03,Yc+.075,iron,20);
-  cyl(x,z,.41,.33,Yc+.075,Yc+.19,STEEL,16);
-  for (let i=0;i<12;i++) {
-    const a = i*Math.PI/6;
-    cyl(x+.48*Math.sin(a),z+.48*Math.cos(a),.041,.041,Yc+.075,Yc+.112,STEEL,6);
-  }
   // the gatehouse: walls (a door gap on the west), windows over the canyon, roof
   const g = GATEHOUSE, top = g.y + g.h, w = g.wall;
   box(g.x0, g.x1, g.y - .2, g.y + LOOKOUT.sill - .06, g.z1 - w, g.z1, CREAM);

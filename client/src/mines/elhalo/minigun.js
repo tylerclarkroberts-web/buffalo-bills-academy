@@ -26,26 +26,25 @@ export function rotaryBarrels(paint) {
 export function buildAbuela(paint, mat, nameplate) {
   const abuela = new T.Group();
   abuela.position.set(MINIGUN.x, MINIGUN.y+MINIGUN.pivot, MINIGUN.z);
-  abuela.rotation.y = MINIGUN.yaw;
-  // Keep the swivel off the pitch axis and hide it with the receiver for
-  // the local gunner, whose view model replaces the whole assembly.
-  const base = .19-MINIGUN.pivot;
-  const column = (lo,hi,r0,r1,c) => paint(
-    new T.CylinderGeometry(r1,r0,hi-lo,16).translate(0,(lo+hi)/2,0),c);
+  // The three feet stay on the crest while the receiver pans and pitches.
   const legs = [];
+  const rise = MINIGUN.pivot-.4, run = .53, length = Math.hypot(rise,run);
   for (let i=0;i<3;i++) {
-    const yaw = i*Math.PI*2/3;
-    legs.push(paint(new T.BoxGeometry(.17,.08,.32).translate(0,base-.15,.61).rotateY(yaw),iron));
-    for(const [h,z,w,c] of [[.87,.39,.083,steel],[.34,.51,.124,enamel]]) {
-      legs.push(paint(new T.BoxGeometry(w,h,w).rotateX(-.51)
-        .translate(0,base-.11+(.61-z)*1.79,z).rotateY(yaw),c));
+    const yaw = MINIGUN.yaw + Math.PI + i*Math.PI*2/3;
+    const foot = new T.BoxGeometry(.18,.08,.32).translate(0,.04-MINIGUN.pivot,.65);
+    legs.push(paint(foot.rotateY(yaw),iron));
+    function strut(t,h,w,color) {
+      const g = new T.BoxGeometry(w,length*h,w).rotateX(-Math.atan2(run,rise));
+      legs.push(paint(g.translate(0,-.34-rise*t,.12+run*t).rotateY(yaw),color));
     }
+    strut(.5,1,.087,steel);
+    strut(.81,.33,.122,enamel);
+    strut(.65,.036,.129,brass);
+    strut(.116,.23,.129,iron);
   }
-  abuela.add(new T.Mesh(mergeGeometries([
-    ...legs,
-    column(base,-.46,.29,.155,enamel), column(-.49,-.29,.21,.21,iron),
-    column(-.41,-.37,.22,.22,brass), column(-.3,-.23,.27,.265,steel),
-  ]),mat));
+  legs.push(paint(new T.CylinderGeometry(.23,.18,.17,16).translate(0,-.32,0),iron),
+    paint(new T.CylinderGeometry(.148,.148,.16,16).translate(0,-.19,0),steel));
+  abuela.add(new T.Mesh(mergeGeometries(legs),mat));
   const parts = [];
   const box = (w,h,d,x,y,z,c) => parts.push(paint(
     new RoundedBoxGeometry(w,h,d,1,Math.min(.03,w*.2,h*.2,d*.2)).translate(x,y,z),c));
@@ -82,6 +81,7 @@ export function buildAbuela(paint, mat, nameplate) {
       paint(new T.CylinderGeometry(.022,.006,.055,8).rotateX(Math.PI/2).translate(x,y,-.011),[.64,.25,.1]));
   }
   const abuelaGun = new T.Mesh(mergeGeometries(parts),mat);
+  abuelaGun.rotation.set(0,MINIGUN.yaw,0,'YXZ');
   abuela.add(abuelaGun);
   const rotor = new T.Mesh(rotaryBarrels(paint),mat);
   rotor.scale.setScalar(1.15);
