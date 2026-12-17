@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Match } from '../server/elhalo/match.js';
-import { arrival, floodHeight } from '../server/elhalo/flood.js';
-import { CART, CALL_BOXES, railAt } from '../server/elhalo/minecart.js';
-import { SECRET, VOIDS, CREST, CRACK, KEYPAD, KEY_SPOT, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
+import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
+import { SECRET, VOIDS, CREST, CRACK, KEYPAD, KEY_SPOT, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 function setup(ids = ['a']) {
   const m = new Match({ emptyWave: true, calm: true });
@@ -65,6 +65,91 @@ test('the visible passage lining leaves both directions clear through every bend
       assert.equal(ray.intersectObject(tunnel).length,0,`obstruction between ${s.ax},${s.az} and ${s.bx},${s.bz}`);
     }
   }
+});
+
+test('the control room has open firing lanes, solid steel frames and a solid player barrier', () => {
+  const m = setup(), g = GATEHOUSE, p = put(m,'a',0,g.z1-.83,g.y);
+  const e = Object.assign(m.spawn('luchador'),{x:0,z:-32,y:groundAt(0,-32,50)});
+  const origin = {x:p.x,y:p.y+1.62,z:p.z};
+  const dy = e.y + e.st.height/2 - origin.y, dz = e.z-origin.z, len = Math.hypot(dy,dz);
+  const dir = {x:0,y:dy/len,z:dz/len};
+  assert.equal(m.castRay(p,origin,dir).hits[0]?.e,e);
+  const slot = {x:0,y:g.y+1.22,z:g.z1-g.wall/2};
+  assert.equal(insideSolid(slot),false);
+  for (const block of [{x:LOOKOUT.posts[1]},{y:g.y+LOOKOUT.sill-.01},{y:g.y+LOOKOUT.lintel+.01}]) {
+    assert.ok(insideSolid({...slot,...block}));
+    assert.ok(wallDist({...origin,...block},{x:0,y:0,z:1},10)<1);
+  }
+  const body = {x:p.x,z:p.z};
+  for (let i=0;i<15;i++) stepBody(body,0,.11,.38,g.y,1.8);
+  assert.ok(body.z <= g.z1-g.wall-.37);
+});
+
+test('the bunker roof follows the descending stairs even when a jump has already reached it', () => {
+  const m = setup();
+  m.openSecret('bunker',m.players.get('a'));
+  const s = VOIDS[1].segs[1];
+  for (let i=0;i<=24;i++) {
+    const x=s.ax+s.len*i/24, floor=s.ay+(s.by-s.ay)*i/24;
+    const roof = ceilingAt(x,s.az,floor+1.06,1.8);
+    assert.ok(Math.abs(roof-floor-2.5)<1e-6);
+  }
+  assert.equal(ceilingAt(49,6.5,-1.4,1.8),1.4);
+});
+
+test('the bypass follows the track downhill after the alarm and empties before the next release', () => {
+  let last = 0;
+  for (let d=RAIL_LENGTH;d>=0;d-=.33) {
+    const q = railAt(d), at = tunnelArrival(d);
+    assert.ok(at>last);
+    last=at;
+    assert.ok(Math.abs(railDistance(q)-d)<.001);
+    for (const offset of [-1.16,1.16]) {
+      assert.notEqual(railDistance({x:q.x+q.tz*offset,y:q.y+.2,z:q.z-q.tx*offset}),null);
+    }
+    assert.equal(tunnelDepth(d,at),0);
+    assert.ok(tunnelDepth(d,at+.25)>.22);
+    assert.equal(tunnelDepth(d,at+12),0);
+  }
+  const top=railAt(RAIL_LENGTH), mouth=railAt(0);
+  assert.equal(tunnelArrival(RAIL_LENGTH),FLOOD.delay);
+  assert.notEqual(railDistance({x:-45.84,z:-3.16,y:4.75}),null,'outside of first bend');
+  assert.equal(railDistance({...top,x:top.x+.5}),null,'open stairs');
+  assert.equal(railDistance({...top,y:CREST.y}),null,'dam deck');
+  assert.equal(railDistance({...mouth,x:mouth.x+.1}),null,'high ground');
+});
+
+test('the lever sweeps the tunnel including fliers, a rider and players on foot, sparing the crest', () => {
+  const m = setup(['a','b','c']);
+  const p = put(m,'a',LEVER.x,LEVER.z+.5,LEVER.y);
+  m.openSecret('crack',p); m.openSecret('key',p);
+  const top = railAt(CART.top), bottom = railAt(CART.bottom);
+  const rider = put(m,'b',top.x,top.z,top.y);
+  const walker = put(m,'c',bottom.x,bottom.z,bottom.y);
+  const foe = Object.assign(m.spawn('luchador'),railAt(63));
+  const owl = Object.assign(m.spawn('lechuza'),railAt(47));
+  owl.y+=1.25;
+  press(m,p);
+  const at = age => { m.t=m.flood.at+age; m.tickFlood(); };
+  at(FLOOD.delay-.01);
+  m.dispatchCart(rider);
+  assert.equal(rider.seat,'c');
+  at(FLOOD.delay+.6);
+  assert.equal(rider.state,'downed');
+  assert.equal(rider.seat,null);
+  assert.equal(m.cart.rider,null);
+  assert.ok(!foe.dead && !owl.dead);
+  at(tunnelArrival(63)+.25);
+  assert.ok(foe.dead && !owl.dead);
+  at(tunnelArrival(47)+.25);
+  assert.ok(owl.dead);
+  assert.equal(walker.state,'alive');
+  at(tunnelArrival(CART.bottom)+.25);
+  assert.equal(walker.state,'downed');
+  assert.equal(p.state,'alive');
+  const late = Object.assign(m.spawn('luchador'),railAt(51));
+  at(tunnelArrival(0)+13);
+  assert.ok(!late.dead);
 });
 
 test('the downstream parapet stops walking, but jumping over it lands in the canyon', () => {

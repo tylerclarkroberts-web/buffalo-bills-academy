@@ -819,8 +819,26 @@ export function createAudio() {
     },
     // La Presa: the floodgate siren, the wall of water, and the bunker keypad's beep, buzz and clunk
     siren(vol = 1) {
-      const t = ctx.currentTime, d = canyonSend(0.45, 0, vol);
-      for (let k = 0; k < 3; k++) { tone(d, t + k * 0.9, 0.85, 480, { f2: 900, type: 'sawtooth', v: 0.1, a: 0.2 }); tone(d, t + k * 0.9, 0.85, 483, { f2: 905, type: 'square', v: 0.04, a: 0.2 }); }
+      // Two horns wind up across the canyon, still coasting as the gates lift.
+      for (const side of [-1,1]) {
+        const t = ctx.currentTime + (side > 0 ? .12 : 0);
+        const horn = ctx.createOscillator(), gain = ctx.createGain();
+        horn.type = side < 0 ? 'triangle' : 'sawtooth';
+        const level = side < 0 ? .23 : .1;
+        gain.gain.setValueAtTime(0,t);
+        horn.frequency.setValueAtTime(265,t);
+        for (let i = 0; i < 3; i++) {
+          const start = t+i*1.36;
+          gain.gain.linearRampToValueAtTime(level,start+.21);
+          horn.frequency.exponentialRampToValueAtTime(705+side*7,start+.65);
+          horn.frequency.exponentialRampToValueAtTime(352+side*4,start+1.36);
+          gain.gain.linearRampToValueAtTime(.38*level,start+1.36);
+        }
+        horn.frequency.exponentialRampToValueAtTime(160,t+4.6);
+        gain.gain.linearRampToValueAtTime(0,t+4.6);
+        horn.connect(gain); gain.connect(canyonSend(.41,side*.45,vol));
+        horn.start(t); horn.stop(t+4.61);
+      }
     },
     floodRoar(vol = 1) {
       const t = ctx.currentTime, d = canyonSend(0.35, 0, vol);

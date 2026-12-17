@@ -11,7 +11,7 @@ import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
-  SECRET, MINIGUN, CRACK, FLOOD, floodFront, slideDam } from '../../../../server/elhalo/map.js';
+  SECRET, MINIGUN, CRACK, FLOOD, floodFront, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -21,8 +21,8 @@ import { pottery } from './weather.js';
 import { tyrePrints } from './ride.js';
 import { animateBody, fallPose } from './motion.js';
 import { activeCamo } from './camo.js';
-import { surfaceAt, surfaceHit } from '../../../../server/elhalo/flood.js';
-import { railAt, cartDistance, parkedCart, CALL_BOXES } from '../../../../server/elhalo/minecart.js';
+import { surfaceAt, surfaceHit, tunnelDepth, tunnelArrival } from '../../../../server/elhalo/flood.js';
+import { railAt, railDistance, cartDistance, parkedCart, CALL_BOXES } from '../../../../server/elhalo/minecart.js';
 import { optics } from './canyonLight.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
 
@@ -568,6 +568,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (SECRET.flood !== release || (release && !floodAt)) {
           floodAt = release ? performance.now() / 1000 - s.sc[3] : 0;
           roared = s.sc[3] > FLOOD.delay + 15;
+          if (release && s.sc[3] < FLOOD.delay) sfx('siren');
           SECRET.flood = release;
         }
         abuelaBy = s.sc[4] || null;
@@ -880,7 +881,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       else if (e[1] === 'key') { sfx('unlock'); big('LA LLAVE DEL INGENIERO', 3, "THE ENGINEER'S KEY", 'SE ABRIÓ EL CUARTO DE CONTROL', 'THE CONTROL ROOM IS OPEN'); }
     }
     else if (k === 'cx') { if (e[1] === myId) { sfx('buzz'); if (keypad) { keypad.code = ''; keypad.el.classList.remove('wrong'); void keypad.el.offsetWidth; keypad.el.classList.add('wrong'); paintKeypad(); } } }
-    else if (k === 'fl') { sfx('siren'); big('¡AGUAS!', 3.5, 'WATCH OUT! WATER!', `${e[1] ? nameOf(e[1]) + ' ' : ''}ABRIÓ LAS COMPUERTAS · ¡A LO ALTO!`, `${e[1] ? nameOf(e[1]) + ' ' : ''}OPENED THE FLOODGATES · GET TO HIGH GROUND!`); }
+    else if (k === 'fl') {
+      if (e[1]) feed(`${nameOf(e[1])} ABRIÓ LAS COMPUERTAS`,e[1]===myId,'',`${whoEn(e[1])} OPENED THE FLOODGATES`);
+      // The warning must beat the water, even if a pickup is queued.
+      showBanner({text:'¡AGUAS!', en:'FLOODGATES OPEN!', dur:3.5, big:true,
+        sub:'¡SAL DEL TÚNEL Y SUBE!', subEn:'CLEAR THE TUNNEL · GET TO HIGH GROUND!'});
+    }
     else if (k === 'plunge') {
       const [,x,y,z] = e;
       if (near(x,z,65)) {
@@ -1089,7 +1095,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // ---- world queries for your own movement
   const fwd = () => new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-  const eyeH = () => { const base = (crouched && me?.st === 'alive' && !me?.seat) ? CROUCH_EYE : EYE; return myPower() === 'gigante' ? base * L.CHILE.giganteScale : base; };
+  const eyeH = () => {
+    const base = crouched && me?.st === 'alive' && !me?.seat ? CROUCH_EYE : EYE;
+    const height = myPower() === 'gigante' ? base * L.CHILE.giganteScale : base;
+    return Math.min(height, passageRoof(pos.x,pos.z,pos.y) - pos.y - .36);
+  };
   const eye = () => ({ x: pos.x, y: pos.y + eyeH(), z: pos.z });
   const bursts = [];
   function muzzleOf(by) {
@@ -1209,6 +1219,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // settled for this frame. Hit tests still use the original aim ray.
   function drawBursts() {
     for (const { by, id, F, targets, seen, o } of bursts) {
+      // Through a scope the gun is hidden. Looking end-on down a tracer
+      // at the eye draws its white end cap over the entire reticle.
+      if (by === myId && scoped()) continue;
       const mz = muzzleOf(by) || o;
       for (const b of targets) {
         if (id === 'laser') beam(mz, b);
@@ -1747,7 +1760,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const wash = age > FLOOD.delay && age < FLOOD.duration
           ? Math.max(.16*Math.max(0,1-Math.abs(floodFront(age)-pos.z)/45),
             .2*drain*THREE.MathUtils.smoothstep(age,15,19)*THREE.MathUtils.smoothstep(FLOOD.duration-age,0,6)) : 0;
-        audio.setCreek(creekV + wash, wash > creekV ? panTo(0,76) : pan);
+        const rail = SECRET.crack && age>0 ? railDistance(pos) : null;
+        const rush = rail === null ? 0 : Math.max(.14*tunnelDepth(rail,age),
+          .32*Math.max(0,1-Math.abs(age-tunnelArrival(rail))/2.5));
+        audio.setCreek(creekV + wash + rush, rush > wash ? 0 : wash > creekV ? panTo(0,76) : pan);
       } else audio.setCreek(0, 0);
     }
     if (audio && audio.setAmbience) {
@@ -2082,6 +2098,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (vy > 0) {
         const ceil = ceilingAt(pos.x, pos.z, y0, tall) - tall;
         if (pos.y > ceil) { pos.y = Math.max(y0, ceil); vy = 0; }
+      }
+      // A descending stair can lower the roof faster than gravity lowers
+      // the player, even after the upward part of the jump has ended.
+      const roof = passageRoof(pos.x,pos.z,y0);
+      if (pos.y > roof - Math.min(tall,1.92)) {
+        pos.y = roof - Math.min(tall,1.92);
+        vy = Math.min(0,vy);
       }
       if (alive) slideDam(pos,rad,y0,pos.y);
       if (alive) fortStairOnly(pos, x0, z0, y0, rad, pos.y);
@@ -2441,6 +2464,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (!reduceMotion && (nextSpray -= dt) <= 0) {
           nextSpray = (touch ? .09 : .045) * (.55 + R());
           sec.flood.spray(R, floodSplash);
+          if (SECRET.crack) sec.sluice.spray(fSince,R,(x,y,z) => {
+            if (!near(x,z,28)) return;
+            emit(x,y,z,touch ? 3 : 7,WATER,{speed:2,up:2.7,life:.47,g:10,drag:.6,look:'spark'});
+            if (R()<.3) emit(x,y,z,1,MIST,{speed:1.6,up:1.3,life:.36,g:.7,drag:1.4,look:'puff'});
+          });
         }
         const dz = Math.abs(front - pos.z);
         if (dz < 16 && !reduceMotion) shake = Math.max(shake, .17 * (1 - dz / 16));
@@ -2587,6 +2615,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const by = Math.sin(bob) * 0.04, bx = Math.cos(bob * 0.5) * 0.03;
     const lift = st === 'downed' ? -1.05 : st === 'dead' ? 2.5 : 0;
     camera.position.set(pos.x + (R() - 0.5) * sh * 0.2, pos.y + eyeH() + by + lift + (reduceMotion || !onGround ? 0 : Math.max(-.065,spr.dip.x*.62)) + (R() - 0.5) * sh * 0.2, pos.z);
+    camera.position.y = Math.min(camera.position.y,passageRoof(pos.x,pos.z,pos.y)-.32);
     camera.rotation.set(st === 'dead' ? Math.min(pitch, -0.5) : pitch, yaw, st === 'downed' ? 0.3 : 0);
     aimK += ((zoom && st === 'alive' ? 1 : 0) - aimK) * Math.min(1, dt * 14);
     if (st !== 'alive' || scoped()) return;

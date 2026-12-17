@@ -1,10 +1,25 @@
 // The server and renderer share a one-metre travel-time grid. Work out the
 // fastest route from the spillway once, so joining mid-surge needs only its age.
+import { RAIL_LENGTH } from './minecart.js';
 import { FLOOD, MAP, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
 
 const W = 81, H = 157;
 const index = (x,z) => (z+78)*W+x+40;
 const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
+// The bypass valve feeds a separate surge down the grade. The server and
+// every client use the same travel time, including after a reconnect.
+const washSpeed = 15;
+export const tunnelArrival = d => FLOOD.delay + (RAIL_LENGTH-d)/washSpeed;
+export const tunnelFront = since => RAIL_LENGTH - (since-FLOOD.delay)*washSpeed;
+export function tunnelDepth(d,since) {
+  const age = since-tunnelArrival(d);
+  if (age <= 0 || age >= 12) return 0;
+  // A breaking head followed by a fast, shallower current. The flow
+  // builds up below the valve and fans out at the mouth.
+  const fill = .42 + .58*smooth((RAIL_LENGTH-d)/4);
+  const spread = .33 + .67*smooth(d/5);
+  return smooth(age/.18)*(1.03+1.9*Math.exp(-age*1.9))*(1-smooth((age-6)/6))*fill*spread;
+}
 let field;
 function travelTimes() {
   const time = new Float32Array(W*H).fill(1000), cost = new Float32Array(W*H);

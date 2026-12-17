@@ -331,6 +331,25 @@ test('bunker leaks strike separately and reduced motion preserves only the sound
   assert.ok(room.children.filter(m => m.material.uniforms).every(m => m.material.uniforms.age.value > 1));
 });
 
+test('the flood alarm starts two staggered horns and winds both down', async () => {
+  const mock = mockWebAudio();
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    audio.siren();
+    const [left,right] = mock.oscStarted;
+    assert.deepEqual(mock.oscStarted.map(h=>h.type),['triangle','sawtooth']);
+    assert.ok(right.t>left.t);
+    for (const horn of [left,right]) {
+      assert.ok(horn.osc.stopped);
+      assert.equal(horn.osc.next.gain.value,0);
+    }
+    audio.close();
+  } finally {
+    mock.restore();
+  }
+});
+
 test('El Halo laser winds down on cancel and rocket and beam have a local punch without decoded audio', async () => {
   const mock = mockWebAudio();
   try {
