@@ -1,10 +1,11 @@
 // The server and renderer share a one-metre travel-time grid. Work out the
 // fastest route from the spillway once, so joining mid-surge needs only its age.
 import { RAIL_LENGTH } from './minecart.js';
-import { DAM, FLOOD, MAP, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
+import { BOUNDS, DAM, FLOOD, MAP, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
 
-const W = 81, H = 157;
-const index = (x,z) => (z+78)*W+x+40;
+const edge = Math.max(-BOUNDS.x0, BOUNDS.x1) + 1;
+const W = edge*2+1, H = 157;
+const index = (x,z) => (z+78)*W+x+edge;
 const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
 // The bypass valve feeds a separate surge down the grade. The server and
 // every client use the same travel time, including after a reconnect.
@@ -20,14 +21,13 @@ export function tunnelDepth(d,since) {
   const spread = .33 + .67*smooth(d/5);
   return smooth(age/.18)*(1.03+1.9*Math.exp(-age*1.9))*(1-smooth((age-6)/6))*fill*spread;
 }
-// Six drop gates straddle the permanent centre chute. A parcel leaving
+// Four drop gates straddle the permanent centre chute. A parcel leaving
 // the lip takes just under two seconds to hit the basin. Use the same
 // arcs for the falling sheets and the initial shoreline of the flood.
 export const FALL_TIME = 1.95, SPILL_SECONDS = 13.5;
 export const flightTo = y => (Math.sqrt(2.6**2+19.62*(DAM.lip-y))-2.6)/9.81;
 export const SPILLWAYS = [
   [-.242,-.138,.29], [.138,.242,.34], [-.382,-.278,.51], [.278,.382,.55],
-  [-.102,DAM.chute-.066,.13], [DAM.chute+.066,.102,.08],
   [DAM.chute-.058,DAM.chute+.058,0,true],
 ].map(([left,right,lag,chute=false]) => ({
   angle:(left+right)/2, half:(right-left)/2, start:FLOOD.delay-FALL_TIME+lag, chute,
@@ -50,7 +50,7 @@ export function spillPoint(gate,u,flight,out={}) {
 let field;
 function travelTimes() {
   const time = new Float32Array(W*H).fill(1000), cost = new Float32Array(W*H);
-  for (let z = -78; z <= 78; z++) for (let x = -40; x <= 40; x++) {
+  for (let z = -78; z <= 78; z++) for (let x = -edge; x <= edge; x++) {
     const i = index(x,z), depth = creekWaterY(z) + FLOOD.depth - terrain(x,z);
     // Shallow-water speed scales with sqrt(depth). Shoals slow the wave.
     cost[i] = Math.sqrt(3.6 / Math.max(.4, depth)) / FLOOD.speed;
@@ -63,9 +63,9 @@ function travelTimes() {
   }
   // Let water wrap around masonry and boulders, then spill into their wakes.
   for (const b of MAP.boxes) {
-    if (!b.solid || b.y0 > creekWaterY(b.z0)+1.8 || b.y1 < creekWaterY(b.z0)+1) continue;
+    if (!b.solid || b.culvert || b.y0 > creekWaterY(b.z0)+1.8 || b.y1 < creekWaterY(b.z0)+1) continue;
     for (let z = Math.max(-77,Math.round(b.z0)); z <= Math.min(77,Math.round(b.z1)); z++)
-      for (let x = Math.max(-39,Math.round(b.x0)); x <= Math.min(39,Math.round(b.x1)); x++)
+      for (let x = Math.max(1-edge,Math.round(b.x0)); x <= Math.min(edge-1,Math.round(b.x1)); x++)
         cost[index(x,z)] = Math.max(.56, cost[index(x,z)]);
   }
   for (const b of MAP.circles) {
@@ -75,7 +75,7 @@ function travelTimes() {
   }
   // Relax from each direction to pick up paths that bend back around cover.
   for (let pass = 0; pass < 2; pass++) for (const dz of [1,-1]) for (const dx of [1,-1]) {
-    for (let z = -77*dz; Math.abs(z) <= 77; z += dz) for (let x = -39*dx; Math.abs(x) <= 39; x += dx) {
+    for (let z = -77*dz; Math.abs(z) <= 77; z += dz) for (let x = (1-edge)*dx; Math.abs(x) < edge; x += dx) {
       const i = index(x,z), j = i-W*dz;
       time[i] = Math.min(time[i], Math.min(time[i-dx],time[j])+cost[i],
         Math.min(time[j-dx],time[j+dx])+cost[i]*Math.SQRT2);
@@ -86,7 +86,7 @@ function travelTimes() {
 
 export function arrival(x,z) {
   field ??= travelTimes();
-  x = Math.max(-38,Math.min(38,x)); z = Math.max(-77,Math.min(76,z));
+  x = Math.max(BOUNDS.x0,Math.min(BOUNDS.x1,x)); z = Math.max(-77,Math.min(76,z));
   const i = index(Math.floor(x), Math.floor(z)), u = x-Math.floor(x), v = z-Math.floor(z);
   return (field[i]*(1-u)+field[i+1]*u)*(1-v) + (field[i+W]*(1-u)+field[i+W+1]*u)*v;
 }

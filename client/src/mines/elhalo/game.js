@@ -4,14 +4,15 @@
 // everyone else smoothly between the server's ~10 updates a second, and turns the server's events into confetti,
 // sounds and HUD. Free play: nothing here touches money.
 import * as THREE from 'three';
+import { fbm2 } from './textures.js';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadCast, disposeCast } from './cast.js';
 import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, START_BELL, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
-  SECRET, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
+  SECRET, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -182,8 +183,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const blasts = [];
   // Blast flashes and rings come back to a pool per look and are never disposed mid-fight: freeing the last material
   // of a kind lets three drop its shader, and the next blast would link it all over again. Spares wait hidden in the scene.
-  const BLAST_LOOK = { add: { blending: THREE.AdditiveBlending, fog: false }, addBoth: { blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }, plain: { side: THREE.DoubleSide } };
-  const blastPool = { add: [], addBoth: [], plain: [] };
+  // Shared billboards let the fire break into turbulent, rising plumes
+  // without building a separate particle emitter for every shell.
+  const plumeGeo = new THREE.PlaneGeometry(2,2);
+  const plume = new THREE.DataTexture(new Uint8Array(128*128*4),128,128);
+  for (let i=0; i<128*128; i++) {
+    const x=(i%128-63.5)/64, y=((i>>7)-63.5)/64;
+    const noise = fbm2(x*5+6,y*5+2,5), r = Math.hypot(x,y);
+    const a = (1-THREE.MathUtils.smoothstep(r + (noise-.5)*.76,.26,.89))*(1-THREE.MathUtils.smoothstep(r,.86,.99));
+    const c = Math.min(255, 62 + 240*noise);
+    plume.image.data.set([c,c,c,a*255],i*4);
+  }
+  plume.magFilter = plume.minFilter = THREE.LinearFilter;
+  plume.needsUpdate = true;
+  const BLAST_LOOK = { cloud: { map:plume, fog:false }, add: { blending: THREE.AdditiveBlending, fog: false }, addBoth: { blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }, plain: { side: THREE.DoubleSide } };
+  const blastPool = { cloud: [], add: [], addBoth: [], plain: [] };
   function blastMesh(look, geo, color, op, x, y, z) {
     let m = blastPool[look].pop();
     if (!m) { m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...BLAST_LOOK[look] })); m.userData.look = look; scene.add(m); }
@@ -478,7 +492,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function onSnap(msg) {
     const s = msg.s, now = performance.now();
     clockOff = clockOffset(clockSeen, now / 1000 - s.t);
+    const wasMounted = me?.seat === 'm';
     me = msg.me; myId = me.id; snap = s;
+    if (me.seat === 'm' && !wasMounted) {
+      yaw = MINIGUN.yaw; pitch = -.4; zoom = false; aimK = 0;
+      input.look[0] = input.look[1] = 0;
+    }
     // enemies
     const seen = new Set();
     for (const r of s.en) {
@@ -495,7 +514,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); const { root } = e.m;
       const vx=e.hitX || Math.sin(c.yaw), vz=e.hitZ || Math.cos(c.yaw);
       if (e.m.bar) e.m.bar.visible=false;
-      dying.push({m:e.m,age:0,duration:reduceMotion ? .25:.61,x:c.x,y:c.y,z:c.z,
+      const kill = !reduceMotion && s.ev?.find(k => k[0] === 'k' && k[1] === id && k[7] === 'pilar' && k.length >= 10);
+      let launch;
+      if (kill) {
+        const dx=kill[3]-kill[8], dz=kill[5]-kill[9];
+        const angle=Math.hypot(dx,dz)<.1 ? R()*Math.PI*2 : Math.atan2(dz,dx);
+        const speed=8+R()*6;
+        const dir={x:Math.cos(angle),y:0,z:Math.sin(angle)};
+        launch={vx:dir.x*speed,vz:dir.z*speed,vy:11+R()*5,spin:(R()-.5)*11,
+          limit:Math.max(0,wallDist({x:c.x,y:c.y+1,z:c.z},dir,28,true)-.45)};
+      }
+      dying.push({m:e.m,launch,age:0,duration:reduceMotion ? .25 : launch ? 2.2 : .61,x:c.x,y:c.y,z:c.z,
         vx:vx*.42,vz:vz*.42,tilt:root.rotation.x,scale:root.scale.x,roll:(e.hitTw||.11)*2,
         sign:vx*Math.sin(c.yaw)+vz*Math.cos(c.yaw)>0 ? 1 : -1});
     }
@@ -764,7 +793,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'k') {
       const type = TYPES[e[2]];
       emit(e[3], e[4] + 1, e[5], 55, DEATH[type] || (type === 'padre' ? [...GOLD, ...MARIGOLD] : [...PICADO, ...MARIGOLD]), { speed: 5, up: 4, life: 1.6, g: DEATH[type] ? 2 : 7 });
-      if (near(e[3], e[5], 40) && gibs.length < 90) spawnGibs(type, e[3], e[4] + 0.7, e[5]); // it comes apart in pieces
+      if (e[7] !== 'pilar' && near(e[3], e[5], 40) && gibs.length < 90) spawnGibs(type, e[3], e[4] + 0.7, e[5]); // it comes apart in pieces
       if (near(e[3], e[5], 40)) {
         const dieKind = L.FOLKLORE.includes(type) ? 'folklore' : type === 'chupacabra' ? 'beast' : type === 'gordo' ? 'heavy' : 'party';
         const dPan = panTo(e[3], e[5]), dVol = volTo(e[3], e[5], 40);
@@ -917,7 +946,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'tg0') { big('SE VA LA TROCA', 1.6); sfxAt('honk', ...TRUCK_PATH.at(-1), 200); }
     else if (k === 'jp') { big('¡LLEGÓ EL TORO!', 2.4); feed('EL TORO TE ESPERA EN EL CENTRO'); sfxAt('engine', JEEP_SPAWN.x, JEEP_SPAWN.z, 100); }
     else if (k === 'je') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ${e[2] === 'd' ? 'MANEJA EL TORO' : e[2] === 'p' ? 'VA DE COPILOTO' : 'A LA TORRETA'}`, e[1] === myId, '', `${whoEn(e[1])} ${e[2] === 'd' ? 'DRIVE EL TORO' : e[2] === 'p' ? 'RIDES SHOTGUN' : 'AT THE GUN'}`); if (e[1] === myId) {
-        if (e[2] === 'm') { yaw = MINIGUN.yaw; pitch = -.4; sfx('mech','grab'); }
+        if (e[2] === 'm') sfx('mech','grab');
         else sfx('engine');
         zoom = false;
       } }
@@ -1116,7 +1145,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   const setMode = (m, extra = {}) => { if (m !== 'playing' && charging !== null) sfx('stopCharge'); mode = m; onMode(m, extra); };
   function enterPlay() {
-    vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! TOCA LA CAMPANA' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
+    vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! DISPARA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
     setMode('playing'); info();
   }
 
@@ -1127,7 +1156,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const height = myPower() === 'gigante' ? base * L.CHILE.giganteScale : base;
     return Math.min(height, passageRoof(pos.x,pos.z,pos.y) - pos.y - .36);
   };
-  const eye = () => ({ x: pos.x, y: pos.y + eyeH(), z: pos.z });
+  // The operator stands on the rear pad, but looks and fires from the
+  // traverse axis. Aiming down or turning cannot put the base in view.
+  const eye = () => me?.seat === 'm'
+    ? { x:MINIGUN.x, y:MINIGUN.y + EYE, z:MINIGUN.z }
+    : { x:pos.x, y:pos.y + eyeH(), z:pos.z };
   const bursts = [];
   function muzzleOf(by) {
     if (by === myId) return viewMuzzle(vmRig.visible && vm.guns[vmLast], vm.muzzle[vmLast], vmCam, camera);
@@ -1386,13 +1419,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const far = sheltered ? 0.85 : Math.max(0, (dd - 16) / 110);
     sfx('orbitalBoom', panTo(x, z), vol, far, sheltered, big);
     shake = Math.max(shake, sheltered ? (big ? 0.65 : 0.42) : Math.max(0.38, (big ? 1.55 : 1.25) - dd / 95));
-    if (sheltered && !reduceMotion) {
+    if (sheltered && big && !reduceMotion && !inRadio(pos.x,pos.y,pos.z)) {
       emit(pos.x + (R() - 0.5) * 4, pos.y + 2.2, pos.z + (R() - 0.5) * 4, touch ? 4 : 9, DUST, { speed: 0.7, up: -0.4, life: 1.5, g: 3.5, drag: 1.2, look: 'puff' });
     }
     const gy = y;
     const wy = waterAt(x, z);
-    if (wy !== null && gy < wy + 2.5) waterBlast(x, wy, z, big ? 2.4 : 1.75, false);
-    const scaleK = big ? 3.2 : 2.35;
+    if (wy !== null && gy < wy + 2.5) waterBlast(x, wy, z, big ? 3.7 : 2.5, false);
+    const scaleK = big ? 4.05 : 2.95;
     const flash = (geo, look, col, atX, atY, atZ, life, sz, op) => {
       const m = blastMesh(look, geo, col, op, atX, atY, atZ);
       blasts.push({ m, life, dur: life, big: sz, op, ease: true });
@@ -1401,20 +1434,23 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // Blazing orbital lance from El Pilar de Otoño down to the canyon
     const beam = blastMesh('add', orbitalBeamGeo, 0xffe4a0, 0.9, x, gy + 42.5, z);
     blasts.push({ m: beam, life: 0.34, dur: 0.34, big: big ? 1.8 : 1.2, op: 0.9, ease: true });
-    // Multi-stage mega detonation
-    flash(coreGeo, 'addBoth', 0xfffdf0, x, gy + 1.2, z, 0.24, 24 * scaleK, 1).rotation.set(R() * 3, R() * 3, R() * 3);
-    flash(flashGeo, 'add', 0xff9a2e, x, gy + 1.6, z, 0.48, 17 * scaleK, 0.9).renderOrder = 1;
-    flash(flashGeo, 'plain', 0xff4614, x, gy + 2.2, z, 0.75, 14 * scaleK, 0.65).renderOrder = 2;
-    if (big && !reduceMotion) {
-      for (const [ox, oz, dly] of [[-2.2, 1.8, 0.78], [2.2, -1.8, 0.72]]) {
-        flash(flashGeo, 'plain', 0xff7b20, x + ox, gy + 3.0, z + oz, dly, 11 * scaleK, 0.55).renderOrder = 2;
+    // Separate bursts rise through the flash, trailing darker smoke.
+    if (!reduceMotion) {
+      const count = touch ? 4 : big ? 11 : 7;
+      for (let i=0;i<count;i++) {
+        const a = i/count*6.283 + R()*.4, r = scaleK*(.7+R()*1.65);
+        const dx = Math.sin(a)*r, dz = Math.cos(a)*r;
+        const life = 1.05 + R()*.72, burning = i%3!==0;
+        const m = blastMesh('cloud',plumeGeo,burning ? (i%2 ? 0xff7412 : 0xffc855) : 0x5b433d,.98,x+dx,gy+1,z+dz);
+        blasts.push({m,life,dur:life,big:scaleK*2.05,op:.98,ease:true,spin:R()*6,
+          rise:(burning ? 3 : 5)*scaleK*(.6+R()), driftX:dx*.46, driftZ:dz*.46});
       }
     }
-    flash(ringGeo, 'plain', 0xffc66e, x, gy + 0.2, z, 0.85, 28 * scaleK, 0.75).rotation.x = -Math.PI / 2;
-    if (!reduceMotion) {
-      const aura = flash(ringGeo, 'addBoth', 0xffe6a8, x, gy + 1.4, z, 0.42, 24 * scaleK, 0.82);
-      aura.quaternion.copy(camera.quaternion);
-    }
+    // Short hot centre, advancing ground wave and a taller, slower column.
+    flash(coreGeo, 'addBoth', 0xffefab, x, gy + 1.2, z, 0.19, 8 * scaleK, .84);
+    flash(plumeGeo, 'cloud', 0xff4710, x, gy + 2.8, z, .85, 6 * scaleK, 1);
+    flash(plumeGeo, 'cloud', 0xffde71, x, gy + 1.8, z, .6, 5 * scaleK, 1).renderOrder = 1;
+    flash(ringGeo, 'plain', 0xffc66e, x, gy + 0.2, z, 0.85, ORBITAL.blastRadius * (big ? 1.6 : 1.2), 0.6).rotation.x = -Math.PI / 2;
     emit(x, gy + 1.2, z, touch ? 42 : big ? 120 : 85, [[1, 0.85, 0.32], [1, 0.42, 0.08], [0.95, 0.2, 0.05], ...SMOKE], { speed: big ? 18 : 14, up: big ? 13 : 9.5, life: 2.8, g: 4.5, drag: 1.05 });
     emit(x, gy + 1.5, z, touch ? 12 : big ? 32 : 22, SMOKE, { speed: 4.5, up: 6.5, life: 3.8, g: -1.8, drag: 1.2, look: 'puff' });
     if (blastLight && !sheltered) { blastLight.color.setHex(0xff9c38); blastLight.position.set(x, gy + 5, z); blastLight.intensity = big ? 110 : 80; }
@@ -1531,7 +1567,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     padOn = false;
     if (e.button === 2) { if (zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd') zoom = true; return; }
     if (e.button !== 0) return;
-    input.fire = true; if (document.pointerLockElement !== canvas) lock();
+    input.fire = true; input.edges.add('trigger'); if (document.pointerLockElement !== canvas) lock();
   };
   const onMouseUp = (e) => { if (e.button === 0) input.fire = false; if (e.button === 2) zoom = false; };
   const onContext = (e) => e.preventDefault();
@@ -1699,7 +1735,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         yaw += d.yaw; pitch = Math.max(-1.45, Math.min(1.45, pitch + d.pitch));
       },
       onFire(on) {
-        padOn = false; input.fire = on; if (on) tick(10);
+        padOn = false; input.fire = on; if (on) { input.edges.add('trigger'); tick(10); }
         // A short tap can begin and end between two frames.
         if (on && L.WEAPONS[P.current]?.kind === 'melee') input.edges.add('swing');
         flash('fire', on);
@@ -1981,7 +2017,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('nadekind', 'text', nadeEs, TR(nadeEs) || (nadeKind === 'frag' ? '✶ PIÑATA' : '◆ STICKY'));
     set('score', 'text', (me?.pts ?? 0).toLocaleString()); set('wave', 'text', String(Math.max(1, snap?.wv || 1)));
     const stTag = (me?.sk || 0) >= L.STREAK.paradoAt ? ` · ★${L.streakTier(me.sk).name}` : '';
-    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · TOCA LA CAMPANA' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
+    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
     set('left', 'text', leftEs, TR(leftEs));
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
     set('count', 'text', countEs, TR(countEs));
@@ -2046,9 +2082,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       pr.k === 'exit' ? `${E} · BAJAR` :
       pr.k === 'buy' ? `${E} · ${pr.label} ${pr.cost} PTS` :
       pr.ready === false ? pr.label : `${E} · ${pr.label}`;
-    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
+    const watching = pr?.k === 'orbital' && orbitalAt && performance.now()/1000 - orbitalAt < ORBITAL.duration;
+    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && !watching && st === 'alive');
+    set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
-    set('actbtn', '.ready', !!pr && !(pr.k === 'cartCall' && pr.ready === false) && st === 'alive');
+    set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital') && pr.ready === false) && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
     const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
     set('down', 'text', downEs, TR(downEs));
@@ -2223,7 +2261,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (input.edges.has('KeyV') || input.edges.has('Digit3') || input.edges.has('equip')) useEquip();
       const cw = L.WEAPONS[P.current], cs = P.weapons[P.current];
       const auto = PAD && controls.autoFire && aimingAt();
-      const firing = input.fire || auto;
+      const ring = snap?.ph === 'lobby' && (input.fire || input.edges.has('trigger')) && aimingAtBell(eye(), fwd());
+      if (ring && !input.fireHeld) { pending.push(['bell']); input.fireHeld = true; }
+      const firing = !ring && (input.fire || auto);
       if (cw.kind === 'beam') { // hold to charge, it fires itself when full; let go early and it fizzles
         if (firing && charging === null && !input.fireHeld && cs.mag > 0 && !L.reloading(P, t) && t >= cs.nextShot) { charging = t; sfx('charge'); input.fireHeld = true; }
         if (charging !== null && !firing) charging = null;
@@ -2506,6 +2546,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
       jeep.turret.visible = me?.seat !== 'g';
     }
+    world.flattenCacti(j,dt);
     pots.tick(dt,j,pos);
     tracks?.tick(dt);
     if (world.secrets) {
@@ -2557,7 +2598,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         draftT = 2 + R() * 2; emit(CRACK.x + 0.2, CRACK.y + 0.8 + R() * 2.2, CRACK.z + (R() - 0.5) * 1.4, 1, DUST, { speed: 0.4, up: 0.15, life: 1.8, g: -0.05, drag: 0.5, look: 'puff' });
       }
       const gunner = abuelaBy ? ents.pl.get(abuelaBy) : null;
-      sec.abuela.visible = abuelaBy !== myId;
+      sec.abuela.visible = me?.seat !== 'm';
       sec.abuela.rotation.y = gunner ? cur(gunner, performance.now()).yaw : MINIGUN.yaw;
       sec.abuelaGun.rotation.x = gunner ? Math.max(-1.15, Math.min(.65, gunner.pitch || 0)) : 0;
       if (gunner?.recoil > 0 && !reduceMotion) sec.rotor.rotation.z += dt * 26;
@@ -2627,7 +2668,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (level == null) b.life = 0;
         else at.y = level+.09;
       }
+      if (b.rise) {
+        b.m.position.y += dt*b.rise*q;
+        b.m.position.x += dt*b.driftX; b.m.position.z += dt*b.driftZ;
+        b.m.material.color.multiplyScalar(Math.exp(-2*dt));
+      }
       b.m.scale.setScalar((b.s0 ?? 1) + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
+      if (b.m.geometry === plumeGeo) { b.m.quaternion.copy(camera.quaternion); b.m.rotateZ(b.spin ?? 0); }
+      if (b.m.geometry === orbitalBeamGeo) b.m.scale.y = 1;
       if (b.life <= 0) { b.m.visible = false; blastPool[b.m.userData.look].push(b.m); blasts.splice(i, 1); }
     }
     if (blastLight && blastLight.intensity > 0) blastLight.intensity = Math.max(0, blastLight.intensity - dt * 300);
@@ -2693,6 +2741,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const by = Math.sin(bob) * 0.04, bx = Math.cos(bob * 0.5) * 0.03;
     const lift = st === 'downed' ? -1.05 : st === 'dead' ? 2.5 : 0;
     camera.position.set(pos.x + (R() - 0.5) * sh * 0.2, pos.y + eyeH() + by + lift + (reduceMotion || !onGround ? 0 : Math.max(-.065,spr.dip.x*.62)) + (R() - 0.5) * sh * 0.2, pos.z);
+    if (me?.seat === 'm') camera.position.set(MINIGUN.x, MINIGUN.y + EYE, MINIGUN.z);
     camera.position.y = Math.min(camera.position.y,passageRoof(pos.x,pos.z,pos.y)-.32);
     camera.rotation.set(st === 'dead' ? Math.min(pitch, -0.5) : pitch, yaw, st === 'downed' ? 0.3 : 0);
     aimK += ((zoom && st === 'alive' ? 1 : 0) - aimK) * Math.min(1, dt * 14);
@@ -2954,7 +3003,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       roaming = true;
       if (audio) { audio.resume(); audio.music(true); }
       const r = await post('/ready', { ready: true }).catch(() => null);
-      if (snap?.ph === 'lobby' || !snap) {
+      // An immediate tap can beat the first lobby snapshot after joining.
+      if (r?.ok && mode === 'lobby' && roaming) {
         if (!PAD) lock();
         enterPlay();
       }

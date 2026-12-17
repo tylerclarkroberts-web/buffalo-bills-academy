@@ -1,11 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DoubleSide, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
-import { creekWaterY, creekX, FLOOD, GATEHOUSE, LOOKOUT, RIDGE_FACE } from '../server/elhalo/map.js';
+import { creekWaterY, creekX, fortRects, stepBody, terrain, waterAt, FLOOD, GATEHOUSE, LOOKOUT, RIDGE_FACE } from '../server/elhalo/map.js';
 import { arrival, FALL_TIME, floodHeight, SPILLWAYS, SPILL_SECONDS, spillPoint, surfaceAt, surfaceHit, tunnelArrival } from '../server/elhalo/flood.js';
 import { buildFlood } from '../client/src/mines/elhalo/flood.js';
 import { buildPassage, secretParts } from '../client/src/mines/elhalo/secrets.js';
 import { buildSpillways } from '../client/src/mines/elhalo/spillways.js';
+
+test('each fort has two staggered entrances and two low drains that only pass water', () => {
+  for (const fort of fortRects) {
+    assert.equal(fort.doors.length,2);
+    assert.ok(fort.doors[0].x*fort.doors[1].x<0);
+    assert.equal(fort.grates.length,2);
+    for (const side of ['n','s']) {
+      const door = fort.doors.find(d=>d.side===side), grate = fort.grates.find(b=>b.side===side);
+      const z = (grate.z0+grate.z1)/2, water = waterAt(0,z);
+      assert.ok(water!==null && grate.y0<water && grate.y1>water && grate.y1-water<1);
+      const delay = arrival(0,z+1)-arrival(0,z-1);
+      assert.ok(delay>0 && delay<.35);
+      assert.ok(floodHeight(0,z,arrival(0,z)+2)>grate.y1);
+      for (const enemy of [false,true]) {
+        const dz = door.in.z-door.out.z;
+        const walk = x => stepBody({x,z:door.out.z},0,dz,.38,terrain(x,door.out.z),1.8,enemy);
+        assert.ok((walk(0).z-z)*dz<0);
+        assert.ok(Math.abs(walk(door.x).z-door.in.z)<.01);
+      }
+    }
+  }
+});
 
 test('only the steel cap reaches the gatehouse sill', () => {
   const g = GATEHOUSE, sill = g.y+LOOKOUT.sill;
@@ -21,8 +43,11 @@ test('crest shutters lower before impact and leave a falling tail when they clos
   const scene = new Group(), release = buildSpillways(scene,null,null,false,false);
   const gates = scene.getObjectsByProperty('name','Drop gate');
   const sheets = scene.children.filter(o=>o.isMesh);
-  assert.equal(gates.length,6);
-  assert.equal(sheets.length,7);
+  assert.equal(gates.length,4);
+  assert.equal(sheets.length,5);
+  assert.equal(SPILLWAYS.filter(g=>g.chute).length,1);
+  for (const sign of [-1,1]) assert.equal(gates.filter(g=>sign*g.parent.position.x>0).length,2);
+  scene.traverse(o=>{ if(o.isMesh) assert.ok(o.material.fog); });
   release.set(0);
   assert.ok(gates.every(o=>o.position.y===0) && sheets.every(o=>!o.visible));
   release.set(1.5);

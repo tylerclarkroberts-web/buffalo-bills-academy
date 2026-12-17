@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { BOUNDS, CANYON_POLY, groundAt, collide, wallDist, insideSolid, inCanyon, canyonCollide, CANYON_WALLS, damBack, rng as seeded } from '../server/elhalo/map.js';
+import { BOUNDS, canyonSpanX, CANYON_POLY, groundAt, collide, wallDist, insideSolid, inCanyon, canyonCollide, CANYON_WALLS, damBack, rng as seeded } from '../server/elhalo/map.js';
 
+const [west, east] = canyonSpanX(0); // The widest bends are now beyond the cave and the high pass.
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const P_RADIUS = 0.38;
@@ -41,7 +42,7 @@ test('the canyon wall is a solid on the visible face: collide, wallDist and insi
   assert.ok(CANYON_WALLS.length >= 20);
   const r = P_RADIUS;
   // a body shoved past each face is pushed back a radius inside
-  for (const [x, z, face] of [[BOUNDS.x0 - 1, 0, 'west'], [BOUNDS.x1 + 1, 0, 'east'], [0, BOUNDS.z0 - 1, 'north'], [0, BOUNDS.z1 + 1, 'south']]) {
+  for (const [x, z, face] of [[west - 1, 0, 'west'], [east + 1, 0, 'east'], [0, BOUNDS.z0 - 1, 'north'], [0, BOUNDS.z1 + 1, 'south']]) {
     const o = { x, z }; canyonCollide(o, r);
     assert.ok(inCanyon(o.x, o.z, r - 1e-6), `${face}: ended inside the face with radius (${o.x}, ${o.z})`);
   }
@@ -49,21 +50,21 @@ test('the canyon wall is a solid on the visible face: collide, wallDist and insi
   assert.deepEqual([mid.x, mid.z], [0, 0], 'the open floor is untouched');
 
   // collide uses the same face (and keeps a body radius inside)
-  const c = { x: BOUNDS.x1 + 0.4, z: 0 }; collide(c, r, 2, 1.8);
-  assert.ok(c.x <= BOUNDS.x1 - r + 1e-6, `collide insets the body (${c.x})`);
+  const c = { x: east + 0.4, z: 0 }; collide(c, r, 2, 1.8);
+  assert.ok(c.x <= east - r + 1e-6, `collide insets the body (${c.x})`);
 
   // a shot aimed at each rock face hits the bound at 3 m
-  const hit = wallDist({ x: BOUNDS.x1 - 3, y: 2.5, z: 0 }, { x: 1, y: 0, z: 0 }, 140, true);
+  const hit = wallDist({ x: east - 3, y: 2.5, z: 0 }, { x: 1, y: 0, z: 0 }, 140, true);
   assert.ok(Math.abs(hit - 3) < 0.08, `wallDist to the east face is 3 m, got ${hit}`);
-  const hitW = wallDist({ x: BOUNDS.x0 + 3, y: 12, z: 0 }, { x: -1, y: 0, z: 0 }, 140, true);
+  const hitW = wallDist({ x: west + 3, y: 12, z: 0 }, { x: -1, y: 0, z: 0 }, 140, true);
   assert.ok(Math.abs(hitW - 3) < 0.08, `west face ${hitW}`);
   const hitN = wallDist({ x: 0, y: 12, z: BOUNDS.z0 + 3 }, { x: 0, y: 0, z: -1 }, 140, true);
   const lean = damBack(10.5) - 0.15; // the north face is the dam's, leaning back as it climbs (stepped every few metres)
   assert.ok(Math.abs(hitN - 3 - lean) < 0.08, `north face ${hitN}`);
 
-  assert.equal(insideSolid({ x: BOUNDS.x1 + 0.5, y: 2, z: 0 }), true, 'just past the face is inside the rock');
+  assert.equal(insideSolid({ x: east + 0.5, y: 2, z: 0 }), true, 'just past the face is inside the rock');
   assert.equal(insideSolid({ x: 0, y: 2, z: 0 }), false, 'mid-canyon is open');
-  assert.equal(insideSolid({ x: BOUNDS.x1 - 0.01, y: 2, z: 0 }), false, 'just inside the face is still the playable floor');
+  assert.equal(insideSolid({ x: east - 0.01, y: 2, z: 0 }), false, 'just inside the face is still the playable floor');
 });
 
 test('players cannot walk, sprint, jump or clip into the canyon walls at many points', () => {
@@ -84,7 +85,7 @@ test('players cannot walk, sprint, jump or clip into the canyon walls at many po
 
 test('a Bufadora launch cannot carry a player through the canyon wall', () => {
   const m = setup();
-  const p = put(m, 't', BOUNDS.x1 - 1.2, 0);
+  const p = put(m, 't', east - 1.2, 0);
   let now = 4000;
   p.lastIn = now;
   p.launched = true;
@@ -101,12 +102,12 @@ test('the jeep cannot drive through the canyon wall', () => {
   const m = setup();
   const p = put(m, 't', 0, 0);
   m.spawnJeep();
-  m.jeep.x = BOUNDS.x1 - 3; m.jeep.z = 4; m.jeep.y = groundAt(m.jeep.x, m.jeep.z, 50); m.jeep.yaw = -Math.PI / 2; // facing +x
+  m.jeep.x = east - 3; m.jeep.z = 4; m.jeep.y = groundAt(m.jeep.x, m.jeep.z, 50); m.jeep.yaw = -Math.PI / 2; // facing +x
   m.enterJeep(p);
   assert.equal(p.seat, 'd');
   let now = 6000;
   // ram the east face
-  m.input('t', { p: [p.x, p.y, p.z], veh: [BOUNDS.x1 + 2, m.jeep.y, 4, -Math.PI / 2] }, (now += 100));
+  m.input('t', { p: [p.x, p.y, p.z], veh: [east + 2, m.jeep.y, 4, -Math.PI / 2] }, (now += 100));
   assert.ok(inCanyon(m.jeep.x, m.jeep.z, 0.95), `jeep stays a metre inside the face (${m.jeep.x}, ${m.jeep.z})`);
 });
 
@@ -114,13 +115,13 @@ test('enemies (including a leaping volador and La Doña) stay inside the rock fa
   const m = setup();
   put(m, 't', 0, 0);
   // walk a luchador into the west wall
-  const lu = foe(m, 'luchador', BOUNDS.x0 + 1.2, 10, { spd: 4, yaw: Math.PI / 2 });
+  const lu = foe(m, 'luchador', west + 1.2, 10, { spd: 4, yaw: Math.PI / 2 });
   for (let i = 0; i < 30; i++) { lu.x += -0.4; m.stepEnemy(lu, -1, 0, 4, 0.1, m.players.get('t')); }
   assert.ok(inCanyon(lu.x, lu.z, lu.st.radius - 0.02), `luchador stopped (${lu.x}, ${lu.z})`);
 
   // La Doña, same type id, shoved into the east face
-  const d = foe(m, 'gordo', BOUNDS.x1 - 1.5, -10, { spd: 0, lcool: 99 });
-  d.x = BOUNDS.x1 + 1; collide(d, d.st.radius, d.y, d.st.height, true);
+  const d = foe(m, 'gordo', east - 1.5, -10, { spd: 0, lcool: 99 });
+  d.x = east + 1; collide(d, d.st.radius, d.y, d.st.height, true);
   assert.ok(inCanyon(d.x, d.z, d.st.radius - 0.02), `La Doña collide (${d.x})`);
 
   // a volador leap aimed past the south face lands inside

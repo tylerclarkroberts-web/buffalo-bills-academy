@@ -1,5 +1,5 @@
 // The crest gates fit between the concrete piers. The centre chute
-// keeps running between releases, all seven bays surge on the same clock.
+// keeps running between releases, all five bays surge on the same clock.
 import * as T from 'three';
 import { DAM, FLOOD, terrain, creekWaterY } from '../../../../server/elhalo/map.js';
 import { FALL_TIME, SPILL_SECONDS, SPILLWAYS, flightTo, floodHeight, opening, spillPoint } from '../../../../server/elhalo/flood.js';
@@ -36,9 +36,9 @@ function hardware(parent,gate,map) {
       .rotateX(Math.PI/2).translate(x,-i*.79-.17,.39),iron]);
     panel.push(box(.092,travel,.13,s*w*.25,-travel/2,.048,iron));
   }
-  const slide=casting(panel,map);
+  const slide=casting(panel,map,{outdoors:true});
   slide.name = 'Drop gate';
-  mount.add(casting(frame,map),slide);
+  mount.add(casting(frame,map,{outdoors:true}),slide);
   return slide;
 }
 
@@ -95,6 +95,7 @@ function cascade(parent,gate,material,lowEnd) {
 
 export function buildSpillways(parent,map,currents,lowEnd,reduced) {
   const time={value:0}, material=currentMaterial(currents,time);
+  material.fog = true;
   const bays = SPILLWAYS.map(gate=>({
     gate, slide:gate.chute ? null : hardware(parent,gate,map),
     flow:cascade(parent,gate,material,lowEnd),

@@ -8,7 +8,7 @@ import { floodHeight, tunnelArrival, tunnelDepth, tunnelFront } from '../../../.
 
 const smooth = T.MathUtils.smoothstep;
 const width = 13, speed = 5.7;
-export function casting(parts, map) {
+export function casting(parts, map, { outdoors = false } = {}) {
   const pieces = parts.map(([g,hex]) => {
     const color = new T.Color(hex), count = g.attributes.position.count;
     const tint = new T.BufferAttribute(new Float32Array(count*3),3);
@@ -18,7 +18,10 @@ export function casting(parts, map) {
     }
     return g.setAttribute('color',tint);
   });
-  return new T.Mesh(mergeGeometries(pieces),new T.MeshBasicMaterial({vertexColors:true,map,fog:false}));
+  // Outside, the steel needs the same lighting and haze as the dam face.
+  const material = outdoors ? new T.MeshLambertMaterial({vertexColors:true,map})
+    : new T.MeshBasicMaterial({vertexColors:true,map,fog:false});
+  return new T.Mesh(mergeGeometries(pieces),material);
 }
 
 function reliefGate(parent,map) {

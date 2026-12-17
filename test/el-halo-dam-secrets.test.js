@@ -5,6 +5,7 @@ import test from 'node:test';
 import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
+import { terrain, START_BELL, RADIO } from '../server/elhalo/map.js';
 import { SECRET, VOIDS, CREST, GUN_DECK, crestPolar, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 function setup(ids = ['a']) {
@@ -29,6 +30,56 @@ function walk(pts, from, feet) {
   }
   return { ...b, y };
 }
+
+test('the mission bell accepts a visible click in free roam or a nearby action in the belfry', () => {
+  for (const climb of [false,true]) {
+    const m = new Match({emptyWave:true,calm:true}), b = START_BELL;
+    m.join('a',{name:'A',nowMs:0});
+    m.setReady('a',true);
+    const p = put(m,'a',1,-31,terrain(1,-31));
+    m.input('a',{yaw:0,pitch:0,ev:[['bell']]},100);
+    assert.equal(m.phase,'lobby');
+    if (climb) press(m,put(m,'a',b.x+1,b.z,b.deck));
+    else {
+      const yaw = Math.atan2(p.x-b.x,p.z-b.z);
+      const pitch = Math.atan2(b.y-p.y-EYE,Math.hypot(p.x-b.x,p.z-b.z));
+      m.input('a',{yaw,pitch,ev:[['bell']]},200);
+    }
+    assert.equal(m.phase,'break');
+    assert.equal(m.events.filter(e=>e[0]==='bel').length,1);
+  }
+});
+
+test('notes hit the bottom of the gun platform before they can hit its operator', () => {
+  const m = setup(), u = MINIGUN, p = put(m,'a',u.sx,u.sz,u.y);
+  m.openSecret('crack',p);
+  press(m,p);
+  m.input('a',{w:'rifle'},100);
+  assert.equal(p.w,'torreta');
+  assert.deepEqual(m.aimOrigin(p,{},{}),{x:u.x,y:u.y+EYE,z:u.z});
+  const up = {x:0,y:1,z:0};
+  assert.ok(wallDist({x:p.x,y:p.y-1,z:p.z},up,3,true)<1);
+  const note = {x:p.x,z:p.z,vx:0,vy:28,vz:0,life:1,dmg:42,fx:p.x,fz:p.z};
+  m.notes.push({...note,y:p.y-1.2});
+  m.projectiles(.1);
+  assert.equal(m.notes.length,0);
+  assert.equal(p.P.shield,100);
+  m.notes.push({...note,y:p.y+.1});
+  m.projectiles(.1);
+  assert.ok(p.P.shield<100,'an unobstructed note still hits');
+});
+
+test('the Fortín Sur deck reaches the raised radio floor and the blast glass is solid', () => {
+  const c = ORBITAL_CONSOLE;
+  const p = walk([[-1,51.3],[c.x,51.3],[c.x,c.z]],{x:-4.2,z:56.85},RADIO.y-.34);
+  assert.ok(Math.hypot(p.x-c.x,p.z-c.z)<.31);
+  assert.equal(p.y,RADIO.y);
+  assert.ok(inOrbitalShelter(p.x,p.y,p.z));
+  assert.ok(!inOrbitalShelter(p.x,RADIO.y+RADIO.h+.5,p.z));
+  const o = {x:3,y:p.y+EYE,z:51};
+  assert.ok(wallDist(o,{x:0,y:0,z:-1},5,true)<3);
+  assert.ok(wallDist(o,{x:1,y:0,z:0},5,true)<3);
+});
 
 for (const route of VOIDS) test(`server accepts walking into and back out of the open ${route.id} without snapback`, () => {
   const m = setup(), [x, z, feet] = route.nodes[0], p = put(m, 'a', x, z, feet);
@@ -573,14 +624,38 @@ test('LA ABUELA: mount it for the jeep turret\'s gun, stay put, and get off wher
   assert.equal(SECRET.crack, false, 'the next match starts shut again');
 });
 
-test('El Pilar de Otoño: per-match 4-digit code, bunker radio console, wall-blocked splash, and canyon bombardment', () => {
-  const m = setup(['bunker', 'tunnel', 'building', 'cave', 'canyon']);
+test('the return pass catches an exposed late arrival but spares the whole radio crew', () => {
+  const m = setup(['caller','friend']);
+  const p = put(m,'caller',ORBITAL_CONSOLE.x,ORBITAL_CONSOLE.z,RADIO.y);
+  const friend = put(m,'friend',4.68,52.9,RADIO.y);
+  assert.ok(m.tryCode(p,m.orbitalCode,'orbital'));
+  const {strikes,at} = m.orbital;
+  assert.equal(strikes.length,65);
+  assert.equal(strikes.at(-1).at-strikes[0].at,15);
+  const returning = strikes.find(s => s.mop);
+  m.t = at + returning.at - .01;
+  m.tickOrbital();
+  const heavy = Object.assign(m.spawn('gordo'),{x:38,z:-40,y:terrain(38,-40),hp:1500});
+  m.t += .02;
+  m.tickOrbital();
+  assert.equal(heavy.dead,true);
+  assert.ok(m.events.some(e=>e[0]==='k' && e[1]===heavy.id && e[7]==='pilar' && e[8]===38 && e[9]===-40));
+  m.orbitalSplash({x:-.5,z:51.3,y:RADIO.y,big:1},p);
+  for (const q of [p,friend]) {
+    assert.equal(q.P.health,100);
+    assert.equal(q.P.shield,100);
+  }
+});
+
+test('El Pilar de Otoño: per-match 4-digit code, Fortín Sur radio console, wall-blocked splash, and canyon bombardment', () => {
+  const m = setup(['radio', 'bunker', 'tunnel', 'building', 'cave', 'canyon']);
   assert.equal(ORBITAL_CLUES.length, 4, 'four canyon clue spots');
   assert.match(m.orbitalCode, /^\d{4}$/, 'per-match 4-digit orbital code');
   assert.notEqual(m.orbitalCode, BUNKER_CODE, 'never collides with the bunker door code');
 
   const [tx, tz, ty] = VOIDS[0].nodes[2];
-  const pBunker = put(m, 'bunker', ORBITAL_CONSOLE.x, ORBITAL_CONSOLE.z, ORBITAL_CONSOLE.y);
+  const pBunker = put(m, 'bunker', 50.9, 4.35, -1.4);
+  const radio = put(m, 'radio', ORBITAL_CONSOLE.x, ORBITAL_CONSOLE.z, ORBITAL_CONSOLE.y);
   const pTunnel = put(m, 'tunnel', tx, tz, ty);
   // Tucked inside La Michoacana behind the solid north-east corner, away from doorways/windows
   const pBuilding = put(m, 'building', 19.5, 5.5, groundAt(19.5, 5.5, 3));
@@ -589,29 +664,32 @@ test('El Pilar de Otoño: per-match 4-digit code, bunker radio console, wall-blo
   // Exposed in the middle of the canyon (where the final big center strike hits)
   const pCanyon = put(m, 'canyon', 0, 0, groundAt(0, 0, 20));
 
-  // Cannot call bombardment while bunker is shut
+  // The old underground console cannot call the barrage, even with its door open.
   assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), false);
 
+  m.action(radio,.1);
+  assert.equal(radio.prompt?.k, 'orbital', 'tower works independently of the dam key');
   m.openSecret('bunker', pBunker);
+  assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), false);
   m.openSecret('crack', pTunnel);
 
   assert.equal(inOrbitalShelter(pBunker.x, pBunker.y, pBunker.z), true, 'bunker is underground shelter');
   assert.equal(inOrbitalShelter(pTunnel.x, pTunnel.y, pTunnel.z), true, 'El Pasadizo dam tunnel is underground shelter');
 
   // Prompt at console before firing
-  m.action(pBunker, 0.1);
-  assert.equal(pBunker.prompt?.k, 'orbital');
-  assert.equal(pBunker.prompt?.ready, true);
+  m.action(radio, 0.1);
+  assert.equal(radio.prompt?.k, 'orbital');
+  assert.equal(radio.prompt?.ready, true);
 
   // Wrong code rejected and emits cx
   m.events = [];
   const wrong = m.orbitalCode === '1234' ? '5678' : '1234';
-  assert.equal(m.tryCode(pBunker, wrong, 'orbital'), false);
-  assert.ok(m.events.some((e) => e[0] === 'cx' && e[1] === 'bunker'));
+  assert.equal(m.tryCode(radio, wrong, 'orbital'), false);
+  assert.ok(m.events.some((e) => e[0] === 'cx' && e[1] === 'radio'));
   assert.equal(SECRET.orbital, 0);
 
   // Direct blast outside La Michoacana's solid south wall does not pass through the wall to pBuilding
-  m.orbitalSplash({ x: 19.5, y: groundAt(19.5, 11, 20), z: 11, big: 1 }, pBunker);
+  m.orbitalSplash({ x: 19.5, y: groundAt(19.5, 11, 20), z: 11, big: 1 }, radio);
   assert.equal(pBuilding.state, 'alive', 'solid building wall blocks orbital splash');
   assert.equal(pBuilding.P.health, 100, 'no splash damage through solid wall');
 
@@ -623,9 +701,9 @@ test('El Pilar de Otoño: per-match 4-digit code, bunker radio console, wall-blo
   // Advance past 1s code rate-limit and enter the right code
   m.t += 1.1;
   m.events = [];
-  assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), true);
+  assert.equal(m.tryCode(radio, m.orbitalCode, 'orbital'), true);
   assert.ok(SECRET.orbital > 0);
-  assert.ok(m.events.some((e) => e[0] === 'ob' && e[1] === 'bunker'));
+  assert.ok(m.events.some((e) => e[0] === 'ob' && e[1] === 'radio'));
 
   // Snapshot carries orbital age and per-match code
   const snap = m.snapshot(false);
@@ -634,9 +712,9 @@ test('El Pilar de Otoño: per-match 4-digit code, bunker radio console, wall-blo
 
   // Console is now spent (once per match)
   m.t += 1.1;
-  assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), false);
-  m.action(pBunker, 0.1);
-  assert.equal(pBunker.prompt?.ready, false);
+  assert.equal(m.tryCode(radio, m.orbitalCode, 'orbital'), false);
+  m.action(radio, 0.1);
+  assert.equal(radio.prompt?.ready, false);
 
   // Run through the entire bombardment sequence
   let impacts = 0;
@@ -655,6 +733,8 @@ test('El Pilar de Otoño: per-match 4-digit code, bunker radio console, wall-blo
   assert.equal(m.queue.length, 3, 'unspawned enemies in wave queue untouched');
 
   // Sheltered players (bunker, dam tunnel, building, cave) survive; exposed canyon player is downed
+  assert.equal(radio.state, 'alive', 'operator survives the barrage');
+  assert.equal(radio.P.shield, 100);
   assert.equal(pBunker.state, 'alive', 'player in bunker survived');
   assert.equal(pTunnel.state, 'alive', 'player in dam tunnel survived');
   assert.equal(pBuilding.state, 'alive', 'player inside building survived');

@@ -349,7 +349,7 @@ test('ammo drops from enemies, and a box tops up every gun you carry', () => {
   assert.equal(L.ammoPack('rifle'), Math.ceil(L.WEAPONS.rifle.reserve / 3)); assert.equal(L.ammoPack('machete'), 0);
 });
 
-test('the lobby: enter free-roam to walk/play, trigger waves via host start or plaza bell; late joiners', () => {
+test('the lobby: enter free-roam to walk/play, trigger waves via host start or tower bell; late joiners', () => {
   const saved = { t: [1, 2, 3, 0, 2, 5, 1] };
   const m = new Match({ rnd: seeded(2), looks: (id) => saved[id] || L.DEFAULT_LOOK });
   m.join('t', { name: 'T' }); m.join('j', { name: 'J' });
@@ -367,11 +367,11 @@ test('the lobby: enter free-roam to walk/play, trigger waves via host start or p
   const roamer = m.players.get('j');
   m.input('j', { p: [roamer.x, roamer.y, roamer.z], ev: [['g', roamer.x, roamer.y + EYE, roamer.z, 'frag']] }, (clock += 100));
   assert.equal(m.nades.length, 1, 'free-roamers can throw pinatas while waiting');
-  // walking up to the plaza bell and pressing ACTION starts the waves
-  put(m, 'j', START_BELL.x, START_BELL.z);
+  // walking up to the tower bell and pressing ACTION starts the waves
+  put(m, 'j', START_BELL.x, START_BELL.z, START_BELL.deck);
   m.tick(0.1);
   assert.equal(m.personal('j').pr?.k, 'start', 'bell prompt offered during free-roam');
-  m.input('j', { p: [START_BELL.x, terrain(START_BELL.x, START_BELL.z), START_BELL.z], act: true }, (clock += 100));
+  m.input('j', { p: [START_BELL.x, START_BELL.deck, START_BELL.z], act: true }, (clock += 100));
   m.tick(0.1);
   assert.equal(m.phase, 'break', 'ringing the bell starts the wave countdown');
   assert.equal(m.nades.length, 0, 'warmup grenades cleared when waves start');

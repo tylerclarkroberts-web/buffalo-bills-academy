@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, MINIGUN, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, RADIO, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, MINIGUN, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
 import { sandstone } from './scenery.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
@@ -402,15 +402,6 @@ export function buildBunker(map) {
   W(54.32,54.39,-.51,.22,6.19,6.81,ochre);
   W(54.31,54.32,-.47,.18,6.23,6.77,[.045,.07,.08]);
   W(54.24,54.32,-.07,-.04,6.48,6.52,STEEL);
-  // Orbital radio console (north wall between the leaking riser and the cot)
-  const olive = [.22,.28,.19], dark = [.1,.13,.12];
-  W(50.36,51.44,lo,-.54,3.62,4.02,olive);
-  W(50.4,51.4,-.54,.04,3.62,3.88,STEEL);
-  W(50.5,50.96,-.38,-.06,3.87,3.91,[.16,.58,.36]); // CRT radar glow
-  W(51.04,51.34,-.34,-.08,3.87,3.91,dark); // keypad face
-  for (const [kx, ky] of [[51.1, -.45], [51.22, -.45], [51.32, -.45]]) W(kx-.03,kx+.03,ky-.03,ky+.03,3.88,3.95,ochre);
-  W(50.42,50.5,-.42,-.12,3.88,3.96,dark); // radio handset
-  pieces.push(paint(new THREE.CylinderGeometry(.016,.024,.64,6).translate(51.34,.36,3.74),STEEL));
   for (const [x,y,z,tint] of [[40.5,f+2.5,6.5,AMBER],[49,ceil,6.1,COOL],[53.9,ceil,6.5,AMBER]]) {
     W(x-.17,x+.17,y-.12,y,z-.57,z+.57,STEEL);
     W(x-.09,x+.09,y-.17,y-.12,z-.5,z+.5,tint === COOL ? [1.3,2,2.5] : [3,1.7,.54]);
@@ -512,6 +503,108 @@ export function buildLeaks(bunker, random = rng(2701)) {
   };
 }
 
+// Fortín Sur observation post. Build the concrete and the panes around
+// the actual shot blockers, including the return window on the east side.
+function buildRadio(scene,mat) {
+  const parts = [], panes = [];
+  const { x0,x1,y,h,z0,z1,sill,lintel,door0,door1 } = RADIO;
+  const teal = [.048,.24,.25], iron = [.085,.096,.096], brass = [.88,.5,.12];
+  const box = (...a) => parts.push(boxG(...a));
+  const cyl = (x,z,a,b,r,c,r2=r) => parts.push(paint(new THREE.CylinderGeometry(r2,r,b-a,12).translate(x,(a+b)*.5,z),c));
+  const tube = (points,r,c) => {
+    const path = new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+    parts.push(paint(new THREE.TubeGeometry(path,20,r,6,false),c));
+  };
+  for (const b of RADIO_SOLIDS) {
+    const {x0:l,x1:r,z0:n,z1:s,y0,y1,k} = b;
+    if (k==='console') continue;
+    if (k!=='window') {
+      box(l,r,y0,y1,n,s,k==='floor' ? STEEL : CONC);
+      continue;
+    }
+    const front = n === z0;
+    const panel = (a,b,d,e,c) => front ? box(l,r,a,b,n+d,s+e,c) : box(l-e,r-d,a,b,n,s,c);
+    panel(y,y+sill,0,0,CONC_D);
+    panel(y+lintel,y+h,0,0,CONC);
+    panel(y+.29,y+.43,-.012,.012,teal);
+    panel(y+sill-.07,y+sill+.04,-.05,.08,teal);
+    panel(y+lintel-.07,y+lintel+.03,-.05,.08,teal);
+    const pane = new THREE.PlaneGeometry(front ? r-l : s-n,lintel-sill);
+    if (!front) pane.rotateY(Math.PI/2);
+    panes.push(pane.translate((l+r)/2,y+(lintel+sill)/2,(n+s)/2));
+  }
+  for (const x of [x0,x1-.31]) box(x,x+.31,y+sill,y+lintel,z0-.04,z0+.31,teal);
+  for (const z of [door0,door1]) box(x0-.065,x0+.29,y,y+2.59,z-.055,z+.055,teal);
+  box(x0-.065,x0+.29,y+2.52,y+2.67,door0,door1,teal);
+  box(x0-.16,x1+.16,y+h-.09,y+h,z0-.24,z1+.16,iron);
+  // Louvered exhaust and surface conduit on the stair approach.
+  box(x0,x1,y+.29,y+.43,z1,z1+.02,teal);
+  for (const [a,b] of [[z0,door0],[door1,z1]]) box(x0-.02,x0,y+.29,y+.43,a,b,teal);
+  box(.74,2.24,y+1.36,y+2.21,z1,z1+.09,teal);
+  box(.81,2.17,y+1.43,y+2.14,z1+.09,z1+.1,iron);
+  for (let i=0; i<6; i++) box(.82,2.16,y+1.48+i*.115,y+1.54+i*.115,z1+.1,z1+.18,STEEL);
+  tube([[2.24,y+1.76,z1+.05],[2.52,y+1.76,z1+.05],[2.64,y+1.88,z1+.05],[2.64,y+h,z1+.05]],.034,iron);
+  for (const x of [1.24,4.47]) {
+    box(x-.17,x+.17,y+h-.16,y+h-.07,51,52.54,iron);
+    box(x-.12,x+.12,y+h-.18,y+h-.16,51.08,52.46,[2.7,1.78,.73]);
+  }
+  // Left-hand radio desk. Face the dials toward the operator looking
+  // downriver. The red transmission key sits below the sightline.
+  box(.55,2.04,y,y+.8,48.69,49.36,teal);
+  box(.51,2.09,y+.8,y+.86,48.68,49.4,iron);
+  box(.59,1.94,y+.86,y+1.27,48.73,49.21,teal);
+  box(.64,1.9,y+.89,y+1.24,49.21,49.225,iron);
+  for (const x of [.87,1.19]) {
+    box(x-.13,x+.13,y+1.055,y+1.21,49.225,49.24,[1.8,.89,.17]);
+    parts.push(boxG(-.007,.007,-.065,.065,0,.012,iron).rotateZ(x*5).translate(x,y+1.13,49.24));
+    for (const dx of [-.085,.085])
+      parts.push(paint(new THREE.CylinderGeometry(.052,.056,.08,10).rotateX(Math.PI/2).translate(x+dx,y+.965,49.26),STEEL));
+  }
+  for (let i=0;i<12;i++) {
+    const x=1.42+i%3*.072, a=y+1.17-Math.floor(i/3)*.065;
+    box(x,x+.05,a,a+.043,49.225,49.255,CREAM);
+  }
+  cyl(1.82,49.28,y+.86,y+.9,.105,brass);
+  cyl(1.82,49.28,y+.9,y+.966,.08,[.93,.028,.008]);
+  tube([[.73,y+1.18,49.22],[.55,y+1.11,49.51],[.65,y+.51,49.55],[1,y+.5,49.54],[1.05,y+.82,49.28]],.024,iron);
+  tube([[.78,y+1.28,48.97],[.79,y+1.36,49],[1.29,y+1.36,49],[1.3,y+1.28,48.97]],.058,iron);
+  // Bolted swivel with paired tapered panel antennas and a cable loop.
+  const top = y+h+.35, mx = 3.07, mz = 51.13;
+  for (const [a,b,r,c,r2] of [[0,.17,.65,iron],[.17,.66,.45,STEEL,.28],[.66,2.78,.21,CONC_D],[2.78,3.04,.32,iron]])
+    cyl(mx,mz,top+a,top+b,r,c,r2);
+  for (const a of [.35,.62,1.52,2.38]) cyl(mx,mz,top+a,top+a+.11,a<.6?.43:.29,teal);
+  for(let i=0;i<10;i++) cyl(mx+.54*Math.sin(i*.628),mz+.54*Math.cos(i*.628),top+.17,top+.24,.044,CONC);
+  tube([[mx+.18,top+.38,mz],[mx+.51,top+.97,mz],[mx+.44,top+2.22,mz],[mx+.15,top+2.91,mz]],.034,iron);
+  box(mx-1.14,mx+1.14,top+2.77,top+2.97,mz-.1,mz+.1,STEEL);
+  for(const s of [-1,1]) {
+    const wing = (w,d,offset,c) => {
+      const g = new THREE.BoxGeometry(w,2.21,d);
+      const p = g.attributes.position;
+      for(let i=0;i<p.count;i++) p.setX(i,p.getX(i)*(1-.24*p.getY(i)));
+      parts.push(paint(g.translate(0,0,offset).rotateZ(s*.14).rotateY(-s*.27).translate(mx+s*1.06,top+3.11,mz),c));
+    };
+    wing(.86,.2,0,iron);
+    for(const side of [-1,1]) wing(.76,.025,side*.109,CREAM);
+    cyl(mx+s*1.06,mz+.15,top+2.54,top+3.2,.116,teal);
+  }
+  const shell = new THREE.Mesh(mergeGeometries(parts),mat);
+  shell.castShadow = shell.receiveShadow = true;
+  scene.add(shell);
+  const glass = new THREE.Mesh(mergeGeometries(panes),new THREE.MeshPhongMaterial({
+    color:0x64b8c0, specular:0xc0efff, shininess:65, transparent:true, opacity:.105, side:THREE.DoubleSide, depthWrite:false,
+  }));
+  scene.add(glass);
+  const label = sign(['EL PILAR DE OTOÑO','RADIO · 4 CLAVES'],1.2,.36,{bg:'#103031',fg:'#f2bf64',font:'bold 30px VT323, monospace'});
+  label.position.set(x0-.025,y+1.64,49.33); label.rotation.y=-Math.PI/2;
+  scene.add(label);
+  const lamp = new THREE.MeshBasicMaterial({color:0xffa62b});
+  for (const [x,a,z,r] of [[1.78,y+1.16,49.25,.05],[mx,top+3.12,mz,.15]]) {
+    const light = new THREE.Mesh(new THREE.SphereGeometry(r,10,8),lamp);
+    light.position.set(x,a,z); scene.add(light);
+  }
+  return lamp;
+}
+
 // ---- the pieces that change: the slab (or its rubble), the bunker's door, the key, the control room's door and lever,
 // LA ABUELA (who turns with her gunner), the lake and the flood
 export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, lowEnd = false, reduceMotion = false }) {
@@ -576,19 +669,12 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion,tex.currents), bunker = buildBunker(tex.concrete);
   const railway = buildRailway(passage,tex.concrete);
   const leaks = buildLeaks(bunker);
-  // Orbital radio plaque + status lamp inside the bunker
-  const orbitalPlaque = sign(['EL PILAR DE OTOÑO', '4 CLAVES EN EL CAÑÓN'], .86, .28, { bg: '#1e281d', fg: '#f3c352', font: 'bold 26px VT323, monospace' });
-  orbitalPlaque.position.set(ORBITAL_CONSOLE.panel.x, .36, 3.65);
-  bunker.add(orbitalPlaque);
-  const orbitalLampMat = new THREE.MeshBasicMaterial({ color: 0xffa62b, fog: false });
-  const orbitalLamp = new THREE.Mesh(new THREE.SphereGeometry(.045, 8, 6), orbitalLampMat);
-  orbitalLamp.position.set(ORBITAL_CONSOLE.panel.x, .11, 3.84);
-  bunker.add(orbitalLamp);
+  const orbitalLampMat = buildRadio(scene,mat);
   // 4 painted code stencil plaques around the canyon (updated per match when orbitalCode arrives)
   const clueSigns = ORBITAL_CLUES.map((c) => {
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 180;
     const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(.68, .48), new THREE.MeshBasicMaterial({ map }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(.92, .65), new THREE.MeshBasicMaterial({ map }));
     mesh.position.set(c.x, c.y, c.z); mesh.rotation.y = c.ry;
     scene.add(mesh);
     return { slot: c.slot, cv, map, mesh };
@@ -604,7 +690,7 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
       g.fillStyle = '#e8c474'; g.font = 'bold 34px VT323, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(`PILAR · ${slot}/4`, cv.width / 2, 42);
       g.fillStyle = '#fff0b8'; g.font = 'bold 96px VT323, monospace';
-      g.fillText(code[i], cv.width / 2, 118);
+      g.fillText(code[slot-1], cv.width / 2, 118);
       map.needsUpdate = true;
     }
   }

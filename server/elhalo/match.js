@@ -5,9 +5,9 @@
 import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
-import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
+import { OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
+  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, RADIO, inRadio, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -175,7 +175,7 @@ export class Match {
   // how many of them may press an attack at the same time
   get shooters() { return L.diffOf(this.diff).shooters; }
 
-  // ---- the lobby: enter to walk/play around in the canyon; the host or the plaza trouble bell starts the waves
+  // ---- the lobby: enter to walk/play around in the canyon; the host or the mission bell starts the waves
   setReady(id, on) {
     const p = this.players.get(id);
     if (!p || !p.joined) return { error: 'not in the match' };
@@ -243,7 +243,8 @@ export class Match {
     const dt = Math.min(1, dtMs / 1000);
     if (finite(msg.yaw)) p.yaw = ((msg.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     if (finite(msg.pitch)) p.pitch = Math.max(-1.5, Math.min(1.5, msg.pitch));
-    if (typeof msg.w === 'string' && (msg.wv === undefined || msg.wv === p.wv) && (p.slots.includes(msg.w) || (msg.w === 'torreta' && gunSeat(p)))) p.w = msg.w;
+    if (gunSeat(p)) p.w = 'torreta';
+    else if (typeof msg.w === 'string' && (msg.wv === undefined || msg.wv === p.wv) && p.slots.includes(msg.w)) p.w = msg.w;
     if (!gunSeat(p) && p.w === 'torreta') p.w = p.slots[0];
     if ((!p.seat || p.seat === 'p') && p.state === 'alive' && (msg.wv === undefined || msg.wv === p.wv) && Array.isArray(msg.am) && msg.am.length === 2 && finite(msg.am[0], msg.am[1])) {
       const slot = p.P.weapons[p.w], curW = WEAPONS[p.w];
@@ -277,6 +278,12 @@ export class Match {
       else if (e[0] === 'm' && (!p.seat || p.seat === 'p')) { if (e[1] === 'w' && WEAPONS[p.w].kind === 'melee') this.weaponMelee(p); else this.melee(p); }
       else if (e[0] === 'eq' && p.seat !== 'd') this.useEquip(p, e.slice(1, 4));
       else if (e[0] === 'd' && !p.seat) this.dropWeapon(p);
+      else if (e[0] === 'bell' && this.phase === 'lobby') {
+        const c = Math.cos(p.pitch);
+        const ray = { x:-Math.sin(p.yaw)*c, y:Math.sin(p.pitch), z:-Math.cos(p.yaw)*c };
+        const height = (p.crouched ? L.CROUCH_EYE : EYE) * (p.power?.id === 'gigante' ? L.CHILE.giganteScale : 1);
+        if (aimingAtBell({ x:p.x, y:p.y + height, z:p.z }, ray)) { this.ev('bel', p.id); this.countdown(); }
+      }
       else if (e[0] === 'code' && typeof e[1] === 'string') this.tryCode(p, e[1], e[2] === 'orbital' ? 'orbital' : 'bunker');
     }
     if (this.phase === 'lobby' && p.ready) {
@@ -437,14 +444,14 @@ export class Match {
     if (!inCanyon(x, z, -0.5)) return reject();
     const dist = Math.hypot(x - j.x, z - j.z);
     if (dist > MATCH.jeep.maxSpeed * Math.max(0.1, dt) + 1.5) return reject();
-    const g = groundAt(x, z, j.y + 0.6);
+    const g = jeepGround(x, z, j.y + 0.6);
     if (Math.abs(y - g) > 1.2) return reject();
-    const q = { x, z }; collide(q, 1.0, g, 1.6);
+    const q = { x, z }; collideJeep(q, g);
     canyonCollide(q, 1.0);
     const shoved = Math.hypot(q.x - x, q.z - z);
     if (shoved > 0.35) {
       // ramming the canyon face: park on the clamped pose rather than sinking into the rock
-      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = groundAt(q.x, q.z, j.y + 0.6); j.yaw = yaw; j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
+      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = jeepGround(q.x, q.z, j.y + 0.6); j.yaw = yaw; j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
       return reject();
     }
     if (shoved > 1e-4) { x = q.x; z = q.z; j.corr = [r2(x), r2(g), r2(z), r2(yaw)]; }
@@ -502,6 +509,7 @@ export class Match {
   // draw on the client, but the server never applied damage. Accept a plausible client origin;
   // if it is inside a wall or wildly far, fire from the server eye instead of silently eating it.
   aimOrigin(p, o, d) {
+    if (p.seat === 'm') return { x: MINIGUN.x, y: MINIGUN.y + EYE, z: MINIGUN.z };
     const eye = { x: p.x, y: p.y + EYE, z: p.z };
     if (!o || !finite(o.x, o.y, o.z)) return eye;
     const off = Math.hypot(o.x - eye.x, o.y - eye.y, o.z - eye.z);
@@ -653,7 +661,7 @@ export class Match {
     // a hit spoils their aim: the shot you land while they are lining you up is worth taking
     if (e.aiming && this.rnd() < 0.7) { e.aiming = false; e.aimT = 0; e.burstLeft = 0; e.ncool = Math.max(e.ncool, 0.4); }
     else if (dmg > 0 && this.rnd() < 0.18) e.stunUntil = Math.max(e.stunUntil, this.t + 0.14);
-    if (from && !e.st.etereo) { // shoved back from where it came, stepped so big shoves stop at walls and windows instead of passing through
+    if (from && push !== 0 && !e.st.etereo) { // shoved back from where it came, stepped so big shoves stop at walls and windows instead of passing through
       const k = (push ?? (how === 'melee' ? L.SHOVE.melee : how === 'grenade' ? 0.8 : L.SHOVE.gun)) * (e.st.heavy ? 0.2 : 1) * (e.leapS?.ph === 'air' ? 0 : 1); const dx = e.x - from.x, dz = e.z - from.z, dd = Math.hypot(dx, dz) || 1;
       if (e.st.fly) { e.x += dx / dd * k; e.z += dz / dd * k; canyonCollide(e, e.st.radius); }
       else {
@@ -671,7 +679,8 @@ export class Match {
     const pts = L.killPoints(e.type, how);
     if (by) { by.kills++; by.pts += pts; by.score += pts; if (head) by.heads++; if (how === 'melee') by.melee = (by.melee || 0) + 1; }
     if (e.damagers) for (const aid of e.damagers) if (aid !== by?.id) { const helper = this.players.get(aid); if (helper) helper.assists = (helper.assists || 0) + 1; }
-    this.ev('k', e.id, TYPE_IDX[e.type], r2(e.x), r2(this.lift(e)), r2(e.z), by ? by.id : null, how);
+    this.ev('k', e.id, TYPE_IDX[e.type], r2(e.x), r2(this.lift(e)), r2(e.z), by ? by.id : null, how,
+      ...(how === 'pilar' && from ? [r2(from.x), r2(from.z)] : []));
     const roll = this.rnd();
     const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
     if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
@@ -855,7 +864,7 @@ export class Match {
       if (this.truckBody && inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - this.truckBody.y) < 3.4) this.gift(p);
       if (j && !j.driver) { // a parked jeep gets shoved out of the way
         const q = { x: j.x, z: j.z };
-        if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collide(q, 1.0, j.y, 1.6); j.x = q.x; j.z = q.z; j.y = groundAt(q.x, q.z, j.y + 0.6); }
+        if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collideJeep(q, j.y); j.x = q.x; j.z = q.z; j.y = jeepGround(q.x, q.z, j.y + 0.6); }
       }
       if (tk.done) { this.truck = null; this.truckBody = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0'); }
       return;
@@ -1736,6 +1745,16 @@ export class Match {
     // on top of a fort or bell tower (or on its stair) while target is down below: descend the staircase BEFORE routing into any ground building
     const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6)
       || (onTowerDeck(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y));
+    if (onHighFort?.id === 'sur' && e.y > RADIO.y-.65) {
+      const inside = inRadio(e.x,e.y,e.z), visit = inRadio(tg.x,tg.y,tg.z);
+      if (inside !== visit) {
+        const door = (RADIO.door0 + RADIO.door1)/2;
+        if (e.x > RADIO.x0 && e.z > RADIO.z1) return { x: -1, z: RADIO.z1+1.15, via:true };
+        if (Math.abs(e.z-door) > .42 || Math.abs(e.x-RADIO.x0) > 1.3)
+          return { x: RADIO.x0 + (inside ? 1.1 : -1.1), z:door, via:true };
+        return { x: RADIO.x0 + (inside ? -1.1 : 1.1), z:door, via:true };
+      }
+    }
     if (onHighFort && (!fort || fort.id !== onHighFort.id)) {
       e.route = null; e.door = null; e.fortRoute = null;
       const down = onHighFort.id === 'tower' ? [...TOWER_ROUTE].reverse() : [...FORT_ROUTES[onHighFort.id][0]].reverse();
@@ -1888,10 +1907,10 @@ export class Match {
         if (n.grav) n.vy -= n.grav * (dt / 3);
         const was = { x: n.x, y: n.y, z: n.z };
         n.x += n.vx * dt / 3; n.y += n.vy * dt / 3; n.z += n.vz * dt / 3;
+        if (n.y < terrain(n.x, n.z) || this.segBlocked(was, n)) { gone = true; break; }
         const hit = ps.find((p) => Math.hypot(n.x - p.x, (n.y - p.y - 1.0) * 0.8, n.z - p.z) < 0.65);
         if (hit) { this.hurtPlayer(hit, n.dmg, { x: n.fx, z: n.fz }, null, 'note'); gone = true; }
         else if (crossesBubble(was, n)) { this.ev('blk', null); gone = true; }
-        else if (n.y < terrain(n.x, n.z) || this.segBlocked(was, n)) gone = true;
       }
       if (gone) this.notes.splice(i, 1);
     }
@@ -2000,7 +2019,7 @@ export class Match {
   tryCode(p, code, target = 'bunker') {
     if (p.state !== 'alive') return false;
     if (target === 'orbital') {
-      if (!SECRET.bunker || SECRET.orbital || Math.hypot(p.x - ORBITAL_CONSOLE.x, p.z - ORBITAL_CONSOLE.z) > ORBITAL_CONSOLE.range + 0.6 || Math.abs(p.y - ORBITAL_CONSOLE.y) > 1.8) return false;
+      if (this.phase === 'lobby' || !inRadio(p.x,p.y,p.z) || SECRET.orbital || Math.hypot(p.x - ORBITAL_CONSOLE.x, p.z - ORBITAL_CONSOLE.z) > ORBITAL_CONSOLE.range + 0.6 || Math.abs(p.y - ORBITAL_CONSOLE.y) > 1.8) return false;
       if (this.t < (p.codeAt || 0)) return false;
       p.codeAt = this.t + 1;
       if (code === this.orbitalCode) return this.startOrbital(p);
@@ -2016,24 +2035,24 @@ export class Match {
     if (SECRET.orbital) return false;
     SECRET.orbital = Math.max(0.001, this.t);
     const strikes = [];
-    const dropAt = (x, z) => {
-      const d = wallDist({ x, y: 75, z }, { x: 0, y: -1, z: 0 }, 85);
-      return 75 - d;
-    };
-    for (let i = 0; i < ORBITAL.impacts; i++) {
-      const f = i / Math.max(1, ORBITAL.impacts - 1);
-      const z = -68 + f * 136 + (this.rnd() - 0.5) * 10;
-      const cz = Math.max(-70, Math.min(70, z));
-      const [x0, x1] = canyonSpanX(cz);
-      const pad = Math.min(3.0, (x1 - x0) * 0.16);
-      const x = x0 + pad + this.rnd() * Math.max(1, x1 - x0 - pad * 2);
-      strikes.push({ at: ORBITAL.warn + f * ORBITAL.barrage + (this.rnd() - 0.5) * 0.18, x, y: dropAt(x, cz), z: cz, big: i % 5 === 0 ? 1 : 0 });
+    // Sweep four lanes in a serpentine pattern. The last quarter of the
+    // pass doubles back and corrects for survivors as the shells land.
+    const count = ORBITAL.impacts, rows = count / 4;
+    for (let i = 0; i < count; i++) {
+      const row = Math.floor(i / 4), lane = row % 2 ? 3 - i % 4 : i % 4;
+      const mop = row >= rows - 4;
+      const z = (mop ? 54 - (row - rows + 4)*36 : -68 + row*136/(rows-5)) + (this.rnd()-.5)*5;
+      const [left,right] = canyonSpanX(z);
+      const x = left + (lane + .5 + (this.rnd()-.5)*.36)*(right-left)/4;
+      strikes.push({ at: ORBITAL.warn + i*ORBITAL.barrage/count, x, y:this.dropAt(x,z), z, big:i%5===0 || mop ? 1 : 0, mop });
     }
-    strikes.push({ at: ORBITAL.warn + ORBITAL.barrage + 0.12, x: 0, y: dropAt(0, 0), z: 0, big: 1 });
-    strikes.sort((a, b) => a.at - b.at);
+    strikes.push({ at: ORBITAL.warn + ORBITAL.barrage, x:0, y:this.dropAt(0,0), z:0, big:1 });
     this.orbital = { at: this.t, by: p?.id ?? null, strikes, next: 0 };
     this.ev('ob', p?.id ?? null);
     return true;
+  }
+  dropAt(x,z) {
+    return 75 - wallDist({ x, y:75, z }, { x:0, y:-1, z:0 }, 85);
   }
   orbitalSplash(st, by) {
     const rad = ORBITAL.blastRadius * (st.big ? 1.3 : 1);
@@ -2049,7 +2068,7 @@ export class Match {
     for (const e of this.enemies) {
       if (e.dead) continue;
       const dmg = losDmg(e.x, this.lift(e) + e.st.height * 0.5, e.z);
-      if (dmg > 0) this.hurtEnemy(e, dmg, 'pilar', by, o, { quietHit: true, push: st.big ? 4.2 : 3.0 });
+      if (dmg > 0) this.hurtEnemy(e, dmg, 'pilar', by, o, { quietHit: true, push: dmg >= e.hp ? 0 : st.big ? 4.2 : 3.0 });
     }
     for (const p of this.alive()) {
       if (inOrbitalShelter(p.x, p.y, p.z)) continue;
@@ -2067,6 +2086,17 @@ export class Match {
     const by = this.players.get(ob.by) || null;
     while (ob.next < ob.strikes.length && ob.strikes[ob.next].at <= since) {
       const st = ob.strikes[ob.next++];
+      if (st.mop) {
+        // Retarget live enemies only under open sky. Aim at the surface
+        // below a flier, never teleport an explosion through a roof.
+        for (const e of this.enemies) {
+          if (e.dead || !pointInPoly(e.x,e.z)) continue;
+          const y = this.dropAt(e.x,e.z);
+          if (y > this.lift(e)+.45) continue;
+          st.x = e.x; st.z = e.z; st.y = y;
+          break;
+        }
+      }
       this.ev('bi', r2(st.x), r2(st.y), r2(st.z), st.big);
       this.orbitalSplash(st, by);
     }
@@ -2224,7 +2254,7 @@ export class Match {
       return true;
     }
     if (!SECRET.bunker && near(KEYPAD, KEYPAD.range)) { p.prompt = { k: 'code', label: 'TECLADO · CÓDIGO' }; return true; } // the client opens the keypad
-    if (SECRET.bunker && near(ORBITAL_CONSOLE, ORBITAL_CONSOLE.range)) {
+    if (inRadio(p.x,p.y,p.z) && near(ORBITAL_CONSOLE, ORBITAL_CONSOLE.range)) {
       p.prompt = { k: 'orbital', label: SECRET.orbital ? 'SIN MUNICIÓN ORBITAL' : 'RADIO ORBITAL · CÓDIGO', ready: !SECRET.orbital };
       return true;
     }
@@ -2281,7 +2311,7 @@ export class Match {
     if (p.state !== 'alive') { p.actWas = p.act; return; }
     if (p.seat === 'c') { p.actWas = p.act; return; }
     if (this.phase === 'lobby') {
-      const atBell = Math.hypot(START_BELL.x - p.x, START_BELL.z - p.z) < START_BELL.range && Math.abs(p.y - terrain(START_BELL.x, START_BELL.z)) < 1.8;
+      const atBell = Math.hypot(START_BELL.x - p.x, START_BELL.z - p.z) < START_BELL.range && Math.abs(p.y - START_BELL.deck) < 1.8;
       if (atBell) {
         if (edge) { this.ev('bel', p.id); this.countdown(); }
         else p.prompt = { k: 'start', label: 'TOCAR CAMPANA · EMPEZAR' };

@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Match } from '../server/elhalo/match.js';
+import { CANYON_POLY, MAP, JEEP_SPAWN, terrain, waterAt, creekX, ELOTE, collideJeep, stepBody } from '../server/elhalo/map.js';
 import { groundAt, TRUCK, TRUCK_SPEED, truckAt, truckBody } from '../server/elhalo/map.js';
 import { driveJeep, motor, resetDrive } from '../client/src/mines/elhalo/drive.js';
 import { makeJeep, makeTruck } from '../client/src/mines/elhalo/models.js';
@@ -53,6 +55,57 @@ test('canyon driving covers the same distance at 30 and 120 fps', () => {
   }
   assert.ok(trip(30) < 4);
   assert.ok(Math.abs(trip(30) - trip(120)) < .15);
+});
+
+test('the wider canyon opens turning space and El Toro drives through a cactus on client and server', () => {
+  const area = CANYON_POLY.reduce((sum,[x,z],i) => {
+    const [u,v] = CANYON_POLY[(i+1) % CANYON_POLY.length];
+    return sum + (x*v - z*u)/2;
+  }, 0);
+  assert.ok(area > 8925*1.23 && area < 8925*1.27);
+  const rocks = MAP.circles.filter(c => c.k === 'rock');
+  assert.equal(rocks.length, 10);
+  assert.ok(ELOTE.x < creekX(ELOTE.z)-3);
+  const c = MAP.stops.find(c => c.k === 'cactus');
+  const m = new Match(), p = { id:'driver' };
+  const v = {x:c.x, z:c.z+2, y:terrain(c.x,c.z+2), yaw:0};
+  resetDrive(v);
+  m.jeep = { ...v, driver:p.id };
+  const pedestrian = {...v};
+  stepBody(pedestrian,0,-4,.4,v.y,1.8);
+  assert.ok(pedestrian.z > c.z+c.r);
+  for (let i=0; i<11; i++) {
+    driveJeep(v,.1,1,0,()=>null,null);
+    m.drive(p,[v.x,v.y,v.z,v.yaw],.1);
+    assert.equal(m.jeep.z,v.z);
+    assert.ok(!m.jeep.corr);
+  }
+  assert.ok(v.z < c.z-2);
+  const rock = rocks[0], q = { x:rock.x+.2, z:rock.z };
+  collideJeep(q,terrain(q.x,q.z));
+  assert.ok(Math.hypot(q.x-rock.x,q.z-rock.z) > rock.r, 'rock still blocks the jeep');
+});
+
+test('El Toro can loop both forts at full throttle without a server correction', () => {
+  const route = [
+    [0,-18],[2,-31],[13,-44],[15,-58],[9,-67],[-7,-66],[-13,-58],[-12,-44],[-3,-28],
+    [-3,5],[-1,27],[11,43],[14,56],[9,64],[-6,67],[-12,58],[-12,45],[-2,31],[0,16],[0,0],
+  ];
+  const v = {...JEEP_SPAWN, y:terrain(JEEP_SPAWN.x,JEEP_SPAWN.z)};
+  resetDrive(v);
+  const m = new Match(), p = {id:'driver'};
+  m.jeep = {...v, driver:p.id};
+  for (const [x,z] of route) {
+    const distance = () => Math.hypot(v.x-x, v.z-z);
+    for (let i=0; i<100 && distance()>3; i++) {
+      const turn = Math.atan2(v.x-x,v.z-z) - v.yaw;
+      const steer = -2*Math.atan2(Math.sin(turn),Math.cos(turn));
+      driveJeep(v,.05,1,Math.max(-1,Math.min(1,steer)),waterAt,null);
+      m.drive(p,[v.x,v.y,v.z,v.yaw],.05);
+      assert.ok(!m.jeep.corr);
+    }
+    assert.ok(distance()<=3, 'reached ' + [x,z]);
+  }
 });
 
 test('front tyres steer and rear tyres spin faster under power in both render passes', () => {
