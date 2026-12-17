@@ -189,9 +189,12 @@ export function groundMaterial(tex, road = [], current) {
           vec2 a = uRoad[i].xy, ab = uRoad[i].zw - a, pa = gu - a;
           rd = min(rd, length(pa - ab * clamp(dot(pa, ab) / max(dot(ab, ab), 1e-4), 0., 1.)));
         }
-        float onRoad = 1. - smoothstep(1.3, 1.85, rd + (cd.g - .5) * .5); // a ragged edge where the scrub starts
+        float shoulder = (cd.g-.5)*.89 + (cs.r-.5)*.54 + (cg.g-.3)*.23;
+        float onRoad = 1. - smoothstep(1.14, 2.15, rd + shoulder); // a ragged edge where the scrub starts
         float rut = 1. - .14 * (1. - smoothstep(.1, .28, abs(rd - .74)));
         vec3 dirt = vec3(.78, .58, .4) * (.8 + .4 * cd.r) * (.94 + .12 * cs.g) * rut; // pale packed dirt, a shade lighter than the earth round it
+        float gravel = smoothstep(1.1,1.86,rd+shoulder)*(1.-smoothstep(1.86,2.8,rd+shoulder));
+        dirt *= mix(vec3(1.),vec3(.79,.68,.58)*(.61+cr.r*1.65),gravel);
         diffuseColor.rgb *= mix(cg * w.x + cd * w.y + cs * w.z + cr * w.w, dirt, onRoad);`);
     if (current) {
       sh.uniforms.waterTime = current;

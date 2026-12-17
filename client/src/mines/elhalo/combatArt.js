@@ -2,7 +2,7 @@ import * as T from 'three';
 import { MAP, terrain } from '../../../../server/elhalo/map.js';
 import { fbm2 } from './textures.js';
 
-const hardSurfaces = MAP.boxes.filter(b => ['grate','case','rail','ridge_face','cave_rock'].includes(b.k));
+const hardSurfaces = MAP.boxes.filter(b => ['grate','case','rail','ridge_face','cave_rock','barricade'].includes(b.k));
 export function hardImpact({x,y,z}) {
   return hardSurfaces.some(b => x>=b.x0-.07 && x<=b.x1+.07 && y>=b.y0-.07 && y<=b.y1+.07 &&
     z>=b.z0-.07 && z<=b.z1+.07);

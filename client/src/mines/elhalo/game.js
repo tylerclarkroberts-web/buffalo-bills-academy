@@ -487,11 +487,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (cast.troca) fitTrim(truck, cast.troca);
     if (cast.toro) fitTrim(jeep, cast.toro);
     if (cast.elote) fitTrim(cart, cast.elote);
-    if (cast.nopal) {
-      world.nopales.geometry.dispose();
-      world.nopales.geometry = cast.nopal.near;
-      world.nopales.boundingSphere = null;
-    }
   });
   // where things are between updates (smooth.js): drawn a tick and a half in the past, sliding between the positions the
   // server sent. `to` and `from` are the two newest of those.
@@ -3238,7 +3233,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       for (const sc of [scene, vmScene, pvScene, ...shapes.values()]) sc.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
         if (o.isSkinnedMesh) o.skeleton.dispose();
-        else if (o.geometry && o.geometry !== cast.nopal?.near) o.geometry.dispose();
+        else if (o.geometry) o.geometry.dispose();
         const m = o.material;
         if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.dispose(); });
       });

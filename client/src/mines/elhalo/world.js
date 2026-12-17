@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
 import { buildBufadora } from './bufadora.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { portal, sandstone, ridgeStone, abutment } from './scenery.js';
@@ -14,8 +14,9 @@ import { secretParts, buildSecrets } from './secrets.js';
 import { buildFlood } from './flood.js';
 import { GROUNDED } from './models.js';
 import { battlefield } from './combatArt.js';
-import { daylight, eastBluffs, roadShoulders, sediment, trail } from './showcase.js';
-import { joshuaTree, brokenAdobe } from './desert.js';
+import { daylight, eastBluffs, sandstoneCut, roadShoulders, sediment, trail } from './showcase.js';
+import { pricklyPear, saguaro, undergrowth, cactusSkin } from './flora.js';
+import { joshuaTree, brokenAdobe, roadsideCover } from './desert.js';
 import { finish, townGeometry, supplyCase } from './townSurfaces.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
@@ -115,6 +116,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   };
   for (const b of MAP.boxes) {
     if (b.k === 'grate' || b.k === 'cave_rock' || b.k === 'cave_roof' || b.k === 'ridge_face') continue;
+    if (b.k === 'barricade' || b.k === 'freight') {
+      roadsideCover(b,box,parts,paint);
+      if (b.k==='barricade' || b.count===2) {
+        parts.push(undergrowth({x:b.x1+.35,z:b.z0,k:'shrub'},.51,lowEnd));
+      }
+      continue;
+    }
     if (b.k === 'ruin') {
       brokenAdobe(b,box,parts,paint);
       continue;
@@ -497,14 +505,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
   }
   // cacti and dry shrubs, where the map put them (map.js scatters them, so the server stops you at the same ones)
-  // All prickly pears use one draw, including while the fruit is downloading.
-  const cactusPads = [];
-  for (let k = 0; k < 4; k++) {
-    const g = new THREE.SphereGeometry(.42, 5, 3);
-    g.scale(1, 1.3, .3).rotateY(k * .8).translate(k % 2 ? .12 : -.12, .4 + k * .42, 0);
-    cactusPads.push(paint(g, C.cactus));
-  }
-  const nopales = new THREE.InstancedMesh(mergeGeometries(cactusPads), new THREE.MeshLambertMaterial({ vertexColors: true }),
+  const nopales = new THREE.InstancedMesh(pricklyPear(lowEnd), new THREE.MeshLambertMaterial({ vertexColors: true }),
     MAP.plants.filter(p => p.k === 'nopal').length);
   for (const tree of MAP.circles) {
     if (tree.k === 'yucca') joshuaTree(tree,parts,paint,lowEnd);
@@ -516,24 +517,16 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   for (const p of MAP.plants) {
     const { x, z, y } = p;
     if (p.k === 'saguaro') {
-      const start = parts.length;
-      cyl(x, z, 0.24, 0.2, y - 0.2, y + p.h, C.cactus, 7);
-      cyl(x, z, .202, .133, y+p.h, y+p.h+.12, [.28,.46,.21], 7);
-      cyl(x, z, .065, .114, y+p.h+.12, y+p.h+.24, [.96,.029,.237], 6);
-      for (let k=0; k < 7; k++) {
-        const angle = k*Math.PI*2/7;
-        cyl(x+.214*Math.sin(angle), z+.214*Math.cos(angle), .033,.018,y-.05,y+p.h,[.15,.354,.16],4);
-      }
-      for (const { s, at, len } of p.arms) { box(x + (s > 0 ? 0.2 : -0.7), x + (s > 0 ? 0.7 : -0.2), y + at, y + at + 0.3, z - 0.13, z + 0.13, C.cactus); cyl(x + s * 0.6, z, 0.13, 0.12, y + at, y + at + len, C.cactus, 6); }
       const first = vertices;
-      for (const g of parts.splice(start)) { stalks.push(g); vertices += g.attributes.position.count; }
+      const column = saguaro(p,lowEnd);
+      stalks.push(column);
+      vertices += column.attributes.position.count;
       cacti.push({ x,y,z,first,end:vertices,k:1 });
     } else if (p.k === 'nopal') {
       cacti.push({ x,y,z,index:plant,k:1 });
       nopales.setMatrixAt(plant++, new THREE.Matrix4().makeRotationY(R() * Math.PI).setPosition(x, y, z));
-    } else { // dry shrub
-      const g = new THREE.IcosahedronGeometry(0.5 + R() * 0.4, 0); g.scale(1, 0.6, 1); g.translate(x, y + 0.2, z); parts.push(paint(g, [0.55, 0.5, 0.28]));
     }
+    parts.push(undergrowth(p,p.k==='shrub' ? .5+R()*.4 : 1,lowEnd));
   }
 
   // La Presa El Tapón, the blocks on it (the curved face itself is drawn further down, with its own material): along
@@ -674,7 +667,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     vertexColors:true, flatShading:true, shadowSide:THREE.FrontSide
   }),tex,DAM,true) : mat;
   const town = new THREE.Mesh(townGeometry(parts,detailedTown), walls); scene.add(town);
-  const tall = new THREE.Mesh(mergeGeometries(stalks),mat);
+  const tall = new THREE.Mesh(mergeGeometries(stalks),new THREE.MeshLambertMaterial({vertexColors:true}));
   const pos = tall.geometry.attributes.position, heights = pos.array.slice();
   const matrix = new THREE.Matrix4();
   function flattenCacti(jeep, dt) {
@@ -770,9 +763,25 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   if (showcase) {
     sediment(rockMat);
     const contact = trail(groundMat);
+    for(const p of [...MAP.plants,...MAP.circles]) contact(p.x,p.z,p.r ? p.r+.55 : .87);
+    for(const b of MAP.boxes) {
+      if (!['ruin','freight','barricade'].includes(b.k)) continue;
+      for(let x=b.x0;x<=b.x1;x+=.27) for(const z of [b.z0,b.z1]) contact(x,z,.43);
+    }
     traces = battlefield(groundMat);
     const bluffs = new THREE.Mesh(eastBluffs(), rockMat);
-    const verge = new THREE.Mesh(roadShoulders(contact), new THREE.MeshLambertMaterial({
+    // Pick a bounded number of tufts from the painted grass patches. Keep
+    // them off the truck lane and share the existing wind and shadow pass.
+    const grass = [], scatter = rng(742);
+    for(let i=0;i<15000 && grass.length<480;i++) {
+      const v=Math.floor(scatter()*gp.count);
+      if(gsplat[3*v]<.34) continue;
+      const x=gp.getX(v)+scatter()-.5, z=gp.getZ(v)+scatter()-.5;
+      if (!pointInPoly(x,z) || Math.abs(z)>71 || x>24 || x< -24) continue;
+      if (road.some(([ax,az,bx,bz])=>segHitsRect({x:ax,z:az},{x:bx,z:bz},{x0:x,x1:x,z0:z,z1:z},2.3))) continue;
+      grass.push([x,z]);
+    }
+    const verge = new THREE.Mesh(roadShoulders(contact,grass), new THREE.MeshLambertMaterial({
       vertexColors: true, side: THREE.DoubleSide, flatShading: true,
     }));
     scene.add(bluffs, verge);
@@ -803,7 +812,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       }),
       ...DAM_WALLS.map((k) => { const w = CANYON_WALLS[k]; return { k, x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, hw: w.len / 2 + 1, top: 999, depth: 16 }; }),
     ];
-    const segBase = lowEnd ? 3.2 : 2.0, FAN = lowEnd ? 3 : 4, cols = [];
+    const segBase = lowEnd ? 3.2 : showcase ? 1.1 : 2.0, FAN = lowEnd ? 3 : 4, cols = [];
     const DAM_ENDS = [CANYON_WALLS[DAM_WALLS[0]], CANYON_WALLS[DAM_WALLS.at(-1)]].map((w, i) => (i ? [w.bx, w.bz] : [w.ax, w.az]));
     let run = 0;
     // how far back into the rock a column can lean before it would pass the line where the neighbouring face, leaning
@@ -895,6 +904,11 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         + 0.9 * smooth((y - c.L1) / 0.8) + 1.2 * smooth((y - c.L2) / 0.8)
         + 0.7 * (fbm2(c.qx * 0.4 + y * 0.13, c.qz * 0.4 + y * 0.31) - 0.5) * up
         + 1.6 * smooth((hf - 0.86) / 0.14) ** 2;
+      // Recess the softer beds between ledges. Only carve outward, fading
+      // to the original surface at the foot, skyline and tunnel surrounds.
+      if (showcase && !c.open) {
+        d += sandstoneCut(c.qx,c.qz,h,c.H);
+      }
       d = Math.max(h < 3 ? 0 : -0.35, d);
       if (c.portal) {
         const p = c.portal, apron = p.secret === 'bunker' ? 1.2 : 0; // stone backing for the keypad
@@ -904,7 +918,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
     const SCRUB = [0.62, 0.56, 0.3];
-    const NF = lowEnd ? 11 : 17, NT = lowEnd ? 6 : 10, RN = NF + NT, M = cols.length;
+    const NF = lowEnd ? 11 : showcase ? 30 : 17, NT = lowEnd ? 6 : 10, RN = NF + NT, M = cols.length;
     const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [], plug = [];
     const lintel = 3;
     cols.forEach((c, i) => {
@@ -965,6 +979,22 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         }
       }
     });
+    if (showcase) {
+      // Estimate local sky occlusion from the four adjacent rock samples.
+      // Darken recessed corners without baking the sun direction into them.
+      for (let i=0;i<M;i++) for(let j=1;j<NF-1;j++) {
+        const c=cols[i];
+        if (c.open) continue;
+        const v=(i*RN+j)*3;
+        let recess=0;
+        for(const u of [v-3,v+3,((i+M-2)%(M-1)*RN+j)*3,((i+1)%(M-1)*RN+j)*3]) {
+          const dx=pos[v]-pos[u], dz=pos[v+2]-pos[u+2];
+          recess+=(dx*c.nx+dz*c.nz)/Math.max(.35,Math.hypot(dx,pos[v+1]-pos[u+1],dz));
+        }
+        const shade=1-.195*Math.min(1.8,Math.max(0,recess));
+        for(let k=0;k<3;k++) colr[v+k]*=shade;
+      }
+    }
     // Relax upper crest rows laterally so adjacent wall corners blend smoothly without any protruding fin
     for (let pass = 0; pass < 2; pass++) {
       for (let j = NF - 1; j < RN; j++) {
@@ -1294,6 +1324,11 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const shade = sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, shadows });
   const lighting = canyonLight({shadows,reduceMotion,lamps:LANTERNS});
   const air = reduceMotion || shadows==='baked' ? null : canyonAir(scene,nopales,picado,creek.flood.foot);
+  if (!lowEnd) {
+    cactusSkin(nopales.material);
+    cactusSkin(tall.material);
+  }
+  lighting.apply(tall.material,'plant');
   lighting.apply(nopales.material,'plant');
   lighting.apply(mat);
   if (walls !== mat) lighting.apply(walls);
@@ -1737,6 +1772,8 @@ function buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents, 
         foam = max(foam,uSwell*max(0.,vEdge)*(.21+.79*frothMask));
         diffuseColor.rgb = mix(diffuseColor.rgb,body,rise);
         diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.81,.94,.91),foam*.87);
+        // Let the sand and pebbles show through the shallow fringe.
+        diffuseColor.a *= mix(.24+.76*smoothstep(.04,.8,vEdge+chop.g*.12),1.,max(foam,rise));
         diffuseColor.a = mix(diffuseColor.a,min(1.,.62+.38*smoothstep(.03,1.3,vFlow.x)+.25*foam),rise);
         if (vEdge < 0.) diffuseColor.a *= smoothstep(.0,.06,vFlow.z);
         if (!gl_FrontFacing) {

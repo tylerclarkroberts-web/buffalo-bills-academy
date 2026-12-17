@@ -155,6 +155,15 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
                                       +.43*cos(surface.z*.22-breeze*.12));
         float openSky = smoothstep(.20,.86,room.g);
         reflectedLight.indirectDiffuse *= room.rgb*1.13;
+        ${live ? `
+          // Open sky cools upward faces. Warm sand reflects into the
+          // shadowed sides of walls, overhangs and the player's armor.
+          float skyFacing = smoothstep(-.55,.82,nWorld.y);
+          vec3 fill = mix(vec3(1.26,.98,.83),vec3(.91,.99,1.15),skyFacing);
+          reflectedLight.indirectDiffuse *= mix(vec3(1.),fill,day*openSky);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb*vec3(.082,.036,.014)*
+            (1.-skyFacing)*day*openSky*(1.-smoothstep(1.,9.,surface.y));
+        ` : ''}
         reflectedLight.directDiffuse *= (1.-cloud*.29*day) * mix(.45,1.,openSky);
         ${baked && style!=='ground' ? 'reflectedLight.directDiffuse *= mix(1.,.39+.61*room.a,day);' : ''}
         ${style==='ground' ? `

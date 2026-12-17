@@ -766,6 +766,11 @@ function buildStatic() {
     [14.72,15.24,1.74],[15.24,16.3,1.08]]) {
     add({x0,x1,z0:-19.76,z1:-19.24,y0:base-.35,y1:base+h},'ruin','adobe');
   }
+  const north = terrain(-7.7,-44.5), south = terrain(10,33);
+  add({x0:-9.4,x1:-6,z0:-44.81,z1:-44.19,y0:north-.32,y1:north+1.27},'barricade','presa');
+  for (const [x0,x1,count] of [[8.74,10,1],[10,11.26,2]]) {
+    add({x0,x1,z0:32.42,z1:33.58,y0:south-.19,y1:south+.99*count,count},'freight','cargo');
+  }
   return { boxes, openings, circles, doors, plants, talus, stops };
 }
 export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -818,9 +823,13 @@ export const fortAt = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 &&
 const FACE_BOXES = MAP.boxes.filter((b) => b.k === 'ridge_face');
 // up on El Paso Alto, high enough to step onto the face's lip (and so off it)
 export const overRidgeFace = (x, z, y) => x < RIDGE_FACE.x1 && FACE_BOXES.some((b) => z >= b.z0 && z <= b.z1 && y + STEP >= b.y1);
-const ruin = MAP.boxes.filter(b => b.k === 'ruin');
+// Route enemies around each contiguous group instead of individual seams.
+function coverBounds(kind) {
+  const pieces = MAP.boxes.filter(b => b.k === kind);
+  return { id:pieces[0].b, x0:pieces[0].x0, x1:pieces.at(-1).x1, z0:pieces[0].z0, z1:pieces[0].z1 };
+}
 export const OBSTACLES = [
-  {id:'adobe', x0:ruin[0].x0, x1:ruin.at(-1).x1, z0:ruin[0].z0, z1:ruin[0].z1},
+  coverBounds('ruin'), coverBounds('barricade'), coverBounds('freight'),
   ...BUILDINGS.map((b) => ({ id: b.id, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
   { id: 'mision_tower', x0: -16.5, x1: -7.3, z0: -37.8, z1: -29.8 },
   { id: 'paso_alto', x0: RIDGE_FACE.x0, x1: RIDGE_FACE.x1, z0: RIDGE_FACE.z0, z1: RIDGE_FACE.z1 },
