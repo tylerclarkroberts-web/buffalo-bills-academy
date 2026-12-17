@@ -7,7 +7,7 @@ import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
+  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -41,6 +41,34 @@ function passageIndex(p) {
     if (d < best) { best = d; index = i + u/s.len; }
   }
   return index;
+}
+
+// From the hatch, pass both back corners of the gatehouse before turning
+// toward the gun. Take the same route in reverse when the gunner leaves.
+function crestGoal(e, target) {
+  const g = GATEHOUSE, entry = MINIGUN.approach;
+  const from = crestPolar(e.x,e.z), to = crestPolar(target.x,target.z);
+  const onPad = p => onGunDeck(p) && p.r < CREST.r0;
+  const via = (x,z) => ({x,z,direct:false});
+  if (onPad(from) && !onGunDeck(to)) return via(entry.x,entry.z);
+
+  const inside = q => q.x > g.x0 && q.x < g.x1 && q.z > g.z0 && q.z < g.z1;
+  const door = (g.door.z0+g.door.z1)/2;
+  const entering = SECRET.key && !inside(e) && inside(target);
+  if (inside(e) && !inside(target)) return via(g.x0+(Math.abs(e.z-door) > .38 ? .8 : -.8),door);
+  if (inside(e)) return { x:target.x,z:target.z,direct:true };
+
+  const back = g.z0-1.5, west = g.x0-1.4, east = g.x1+1.4;
+  const endX = entering ? west : target.x;
+  // Clear the near corner before heading across, then clear the far corner
+  // before turning down either side. Never divert someone in the doorway.
+  if (endX > g.x0 && e.x < g.x0 && e.z > back+.4) return via(west,back);
+  if (endX < g.x1 && e.x > g.x1 && e.z > back+.4) return via(east,back);
+  if (endX >= g.x1 && e.x < east-.4 && e.z < g.z0) return via(east,back);
+  if (endX <= g.x0 && e.x > west+.4 && e.z < g.z0) return via(west,back);
+  if (entering) return via(g.x0+(Math.abs(e.z-door) > .38 ? -.9 : .8), door);
+  if (onPad(to) && Math.abs(from.a-MINIGUN.a) > .022) return via(entry.x,entry.z);
+  return { x:target.x,z:target.z,direct:true };
 }
 
 export class Match {
@@ -1494,7 +1522,7 @@ export class Match {
       if (!tg || tg.state !== 'alive' || !this.leapOk(e, tg)) { e.leapS = null; e.lcool = 1.5; return; }
       // take off: the landing spot is wherever the target is right now (capped at the leap's range)
       let dx = tg.x - e.x, dz = tg.z - e.z; const d = Math.hypot(dx, dz) || 1, far = Math.min(d, Lp.range + 1.5);
-      const to = { x: e.x + dx / d * far, z: e.z + dz / d * far }; canyonCollide(to, st.radius); to.y = groundAt(to.x, to.z, tg.y + 0.5);
+      const to = { x: e.x + dx / d * far, z: e.z + dz / d * far }; boundsCollide(to, st.radius, tg.y); to.y = groundAt(to.x, to.z, tg.y + 0.5);
       const inside = buildingAt(e.x, e.z), apex = inside ? Math.min(Lp.apex, Math.max(0.6, inside.h - st.height - 0.5)) : Lp.apex;
       e.leapS = { ph: 'air', t: 0, dur: Lp.air, from: { x: e.x, y: e.y, z: e.z }, to, apex };
       e.state = 'leap'; this.ev('lp', e.id, r2(to.x), r2(to.y), r2(to.z), Lp.air, r2(Lp.radius), r2(apex), r2(e.x), r2(e.y), r2(e.z));
@@ -1681,15 +1709,10 @@ export class Match {
         return { ...this.around(e, {x,z,y}, null), direct:false };
       }
       if (from >= 0) {
-        // Line up with the open gatehouse door instead of pressing against its wall.
         if (from === top) {
-          const g = GATEHOUSE, z = (g.door.z0+g.door.z1)/2;
-          const inside = q => q.x > g.x0 && q.x < g.x1 && q.z > g.z0 && q.z < g.z1;
-          if (SECRET.key && inside(e) !== inside(tg)) {
-            const side = inside(e) ? 1 : -1;
-            return { x:g.x0+side*(Math.abs(e.z-z) > .38 ? .8 : -.8), z, direct:false };
-          }
-          if (to === top) return { x:tg.x, z:tg.z, direct:true };
+          if (to === top) return crestGoal(e,tg);
+          const [x,z] = passage.nodes[top];
+          if (Math.hypot(e.x-x,e.z-z) >= .55) return crestGoal(e,{x,z});
         }
         if (to < 0 && from === 0) return { x:-31, z:-4, direct:false };
         const step = to > from ? 1 : -1;

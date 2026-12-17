@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, BUFADORA, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { portal, sandstone, ridgeStone, abutment } from './scenery.js';
@@ -499,7 +499,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         g.rotateY(Math.PI - a); g.translate(CX, 0, CZ); parts.push(paint(g, col));
       }
     };
-    const span = [[-TH - 0.012, A0 - CW], [A0 + CW, TH + 0.012]]; // either side of the spillway
+    const deck = GUN_DECK;
+    const span = [[-TH-.012, A0-CW], [A0+CW, deck.a0], [deck.a1, TH+.012]];
     const [h0, h1, hr0, hr1] = [-0.425, -0.325, rf + 3.1, rf + 5.6]; // the crest road, with the hole the passage's stair comes up through
     arcBox(rf, rf + road, Yc - 0.8, Yc, -TH - 0.012, h0, CON); arcBox(rf, rf + road, Yc - 0.8, Yc, h1, TH + 0.012, CON);
     arcBox(rf, hr0, Yc - 0.8, Yc, h0, h1, CON); arcBox(hr1, rf + road, Yc - 0.8, Yc, h0, h1, CON);
@@ -511,6 +512,23 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     // The upstream skirt remains visible as the water falls. A conduit runs
     // along the inside of the parapet, interrupted by junction boxes.
     const iron = [.135,.15,.14], pipe = [.26,.28,.25], rust = [.49,.21,.09];
+    // Cantilever over the last sluice. The steel stringers sit above the
+    // shutter housing, and the low curb leaves the canyon visible at the gun.
+    const nose = deck.r0-.22, left = deck.a0-.004, right = deck.a1+.004;
+    arcBox(nose,rf+.04,Yc-.54,Yc,left,right,CON);
+    arcBox(nose-.04,nose+.12,Yc-.53,Yc-.39,left,right,iron);
+    arcBox(nose,deck.r0,Yc,Yc+deck.curb,left,right,CON2);
+    arcBox(nose-.02,deck.r0+.02,Yc+deck.curb,Yc+deck.curb+.035,left,right,pipe);
+    for (const [a0,a1] of [[left,deck.a0],[deck.a1,right]]) {
+      arcBox(nose+.25,rf,Yc,Yc+deck.curb,a0,a1,CON2,1);
+      arcBox(nose+.25,rf,Yc+deck.curb,Yc+deck.curb+.035,a0-.0003,a1+.0003,pipe,1);
+      for (let i=0;i<4;i++) arcBox(nose+.52+i*.75,nose+.75+i*.75,Yc+deck.curb+.035,Yc+deck.curb+.043,a0,a1,[.95,.62,.16],1);
+    }
+    for (let j=-2;j<=2;j++) {
+      const a = (left+right)/2+j*.022;
+      arcBox(nose+.1,rf,Yc-.73,Yc-.535,a-.002,a+.002,iron,1);
+      arcBox(nose+.06,rf,Yc-.75,Yc-.69,a-.003,a+.003,pipe,1);
+    }
     arcBox(rf+road-.38,rf+road,Yc-6,Yc-.75,-TH,TH,CON2);
     arcBox(rf+road-.45,rf+road+.04,Yc+.96,Yc+1.04,-TH,TH,CON2);
     for (const h of [.25,.43]) arcBox(rf+road-.53,rf+road-.46,Yc+h,Yc+h+.065,-TH,TH,pipe);
@@ -522,8 +540,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         arcBox(rf+road-.65,rf+road-.62,Yc+.47,Yc+.58,a-.002,a+.002,rust,1);
       }
       // Slotted storm drains at the low edge of the deck.
-      arcBox(rf+5.96,rf+6.34,Yc,Yc+.021,a-.005,a+.005,iron,1);
-      for (let j=-3;j<=3;j++) arcBox(rf+6,rf+6.29,Yc+.021,Yc+.029,a+j*.0012-.0003,a+j*.0012+.0003,pipe,1);
+      arcBox(rf+road-1.04,rf+road-.66,Yc,Yc+.021,a-.005,a+.005,iron,1);
+      for (let j=-3;j<=3;j++) arcBox(rf+road-1,rf+road-.71,Yc+.021,Yc+.029,a+j*.0012-.0003,a+j*.0012+.0003,pipe,1);
     }
     const PILLARS = [-0.4, -0.26, -0.12, 0.12, 0.26, 0.4];
     for (let a = -TH + 0.03; a < TH - 0.02; a += 2.4 / rf) { // corbels under the cornice
@@ -541,7 +559,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       }
       for (const s of [-1, 1]) arcBox(rf - 1.31, rf - 1.25, Yc - 3, Yc + 2.4, a + s * 0.008 - 0.0015, a + s * 0.008 + 0.0015, CON2, 1); // fluting
     }
-    for (const a of [-0.33, -0.19, 0.19, 0.33]) { // lamps along the parapet
+    for (const a of [-0.33, -0.19, 0.19]) { // lamps along the parapet
       const [x, z] = damPoint(a, Yc, 0);
       cyl(x, z, 0.07, 0.05, Yc + 1.1, Yc + 3.2, C.dark, 6);
       box(x - 0.2, x + 0.2, Yc + 3.2, Yc + 3.6, z - 0.2, z + 0.2, [1, 0.84, 0.45]);

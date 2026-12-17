@@ -9,6 +9,7 @@ import { sandstone } from './scenery.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
 import { FALL_TIME, SPILL_SECONDS } from '../../../../server/elhalo/flood.js';
+import { buildAbuela } from './minigun.js';
 import { buildRailway } from './railway.js';
 import { buildSluice } from './sluice.js';
 import { buildSpillways } from './spillways.js';
@@ -47,8 +48,14 @@ export function secretParts({ box, cyl, arcBox }) {
   const [h0, h1] = [-0.425, -0.325], r0 = DAM.rf + 3.1, r1 = DAM.rf + 5.6;
   for (const r of [r0, r1]) { arcBox(r - 0.04, r + 0.04, Yc, Yc + 1, h0, h1, STEEL, 4); for (const a of [h0, (h0 + h1) / 2, h1]) arcBox(r - 0.05, r + 0.05, Yc, Yc + 1, a - 0.001, a + 0.001, STEEL, 1); }
   arcBox(r0, r1, Yc + 0.92, Yc + 1, h0 - 0.0008, h0 + 0.0008, STEEL, 1);
-  // LA ABUELA's pedestal
-  cyl(MINIGUN.x, MINIGUN.z, 0.45, 0.3, Yc, Yc + 0.9, STEEL, 10);
+  // The anchor bolts stay put as the gun turns.
+  const { x, z } = MINIGUN, iron = [.12,.15,.15];
+  cyl(x,z,.57,.57,Yc-.03,Yc+.075,iron,20);
+  cyl(x,z,.41,.33,Yc+.075,Yc+.19,STEEL,16);
+  for (let i=0;i<12;i++) {
+    const a = i*Math.PI/6;
+    cyl(x+.48*Math.sin(a),z+.48*Math.cos(a),.041,.041,Yc+.075,Yc+.112,STEEL,6);
+  }
   // the gatehouse: walls (a door gap on the west), windows over the canyon, roof
   const g = GATEHOUSE, top = g.y + g.h, w = g.wall;
   box(g.x0, g.x1, g.y - .2, g.y + LOOKOUT.sill - .06, g.z1 - w, g.z1, CREAM);
@@ -562,17 +569,9 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   lever.rotation.x = 0.55;
   const note = sign(['COMPUERTAS', 'NO TOCAR LA PALANCA', '— EL INGE'], 1.1, 0.6, { bg: '#efe8d4', fg: '#3a2a1a', font: 'bold 34px VT323, monospace' });
   note.position.set(1.8, g.y + 2.0, g.z0 + g.wall + 0.02); scene.add(note);
-  const nameplate = sign(['LA ABUELA'], 0.6, 0.15, { bg: '#f7c6d9', fg: '#5a1a33', font: 'bold 44px VT323, monospace' });
-  // LA ABUELA: six barrels, a drum of rounds and a crocheted doily over it, on a swivel
-  const abuela = new THREE.Group(); abuela.position.set(MINIGUN.x, Yc + 1.05, MINIGUN.z); scene.add(abuela);
-  const gun = [paint(new THREE.BoxGeometry(0.34, 0.3, 0.7).translate(0, 0, 0.05), [0.2, 0.3, 0.22]), paint(new THREE.CylinderGeometry(0.11, 0.11, 0.9, 10).rotateX(Math.PI / 2).translate(0, 0, -0.75), [0.15, 0.15, 0.16])];
-  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; gun.push(paint(new THREE.CylinderGeometry(0.03, 0.03, 1.0, 6).rotateX(Math.PI / 2).translate(Math.cos(a) * 0.08, Math.sin(a) * 0.08, -0.8), [0.22, 0.22, 0.24])); }
-  gun.push(paint(new THREE.BoxGeometry(0.3, 0.26, 0.3).translate(0.32, -0.05, 0.05), [0.28, 0.32, 0.2]), paint(new THREE.CylinderGeometry(0.2, 0.22, 0.03, 12).translate(0.32, 0.1, 0.05), [0.98, 0.88, 0.92]));
-  for (const s of [-1, 1]) gun.push(paint(new THREE.BoxGeometry(0.05, 0.05, 0.3).translate(s * 0.2, 0, 0.45), STEEL));
-  const abuelaGun = new THREE.Mesh(mergeGeometries(gun), mat); abuela.add(abuelaGun);
-  abuelaGun.userData.muzzle = new THREE.Vector3(0, 0, -1.3);
-  nameplate.position.set(0, 0.17, 0.25); nameplate.rotation.x = -0.6; nameplate.rotation.y = Math.PI; abuela.add(nameplate);
-  abuela.rotation.y = Math.PI - MINIGUN.a; // facing down the canyon
+  const nameplate = sign(['LA ABUELA'], .31, .081, { bg: '#f7c6d9', fg: '#5a1a33', font: 'bold 44px VT323, monospace' });
+  const { abuela, abuelaGun, rotor } = buildAbuela(paint,mat,nameplate);
+  scene.add(abuela);
   const spillways = buildSpillways(scene,tex.concrete,tex.currents,lowEnd,reduceMotion);
   const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion,tex.currents), bunker = buildBunker(tex.concrete);
   const railway = buildRailway(passage,tex.concrete);
@@ -667,5 +666,5 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     }
     orbitalLampMat.color.setHex(orbActive ? (Math.floor(orbSince * 6) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
+  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
 }

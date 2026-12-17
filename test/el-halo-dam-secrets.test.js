@@ -2,10 +2,10 @@
 // the floodgates, and LA ABUELA.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Match } from '../server/elhalo/match.js';
+import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
-import { SECRET, VOIDS, CREST, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, VOIDS, CREST, GUN_DECK, crestPolar, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 function setup(ids = ['a']) {
   const m = new Match({ emptyWave: true, calm: true });
@@ -153,9 +153,9 @@ test('the lever sweeps the tunnel including fliers, a rider and players on foot,
 });
 
 test('the downstream parapet stops walking, but jumping over it lands in the canyon', () => {
-  for (const a of [-.21, -.086, .21]) for (const release of [19, 100]) {
+  for (const a of [-.21, -.086, .21, MINIGUN.a-.027]) for (const release of [19, 100]) {
     const intoCreek = a === -.086; // just west of the gatehouse, steering toward the spillway
-    const m = setup(), r = CREST.r0 + .38;
+    const m = setup(), r = (a>GUN_DECK.a0 && a<GUN_DECK.a1 ? GUN_DECK : CREST).r0 + .38;
     const p = put(m, 'a', DAM.cx + r * Math.sin(a), DAM.cz - r * Math.cos(a), CREST.y);
     p.P.health = 42;
     p.P.shield = release === 19 ? 0 : 175;
@@ -207,13 +207,14 @@ test('a teammate starting waves does not wall a free-roaming player into the pas
 test('centimetre inputs do not rewind a walk along either curved parapet', () => {
   const m = setup();
   for (const [r,side] of [[CREST.r0+.38,-1],[CREST.r1-.38,1]]) {
-    const q = {x:DAM.cx+r*Math.sin(.075),z:DAM.cz-r*Math.cos(.075)};
+    // On the downstream side, walk west to stay on the unbroken parapet.
+    const q = {x:DAM.cx+r*Math.sin(side*.09),z:DAM.cz-r*Math.cos(side*.09)};
     const p = put(m,'a',q.x,q.z,CREST.y);
     p.corr = null;
     for (let step=0;step<65;step++) {
       const a = Math.atan2(q.x-DAM.cx,DAM.cz-q.z);
-      for (let j=0;j<3;j++) stepBody(q,.09*Math.cos(a)+side*.02*Math.sin(a),
-        .09*Math.sin(a)-side*.02*Math.cos(a),.38,CREST.y,1.8);
+      for (let j=0;j<3;j++) stepBody(q,side*.09*Math.cos(a)+side*.02*Math.sin(a),
+        side*.09*Math.sin(a)-side*.02*Math.cos(a),.38,CREST.y,1.8);
       m.move(p,+q.x.toFixed(2),CREST.y,+q.z.toFixed(2),.05);
       assert.equal(p.corr,null);
       assert.ok(Math.abs(Math.hypot(p.x-DAM.cx,p.z-DAM.cz)-r)<.008);
@@ -502,6 +503,59 @@ test('a ground enemy follows the opened railway to the control room and can chas
     const distance=()=>Math.hypot(p.x-e.x,p.z-e.z,p.y-e.y);
     for (let i=0;i<420 && distance()>2;i++) { m.t+=.1; m.ai(.1); }
     assert.ok(distance()<=2, `enemy at ${e.x}, ${e.y}, ${e.z}`);
+  }
+});
+
+test('La Doña can cross behind the locked control room, reach the projecting turret and chase back', () => {
+  const m = setup(), p = put(m,'a',MINIGUN.sx,MINIGUN.sz,CREST.y);
+  m.openSecret('crack',p);
+  press(m,p);
+  const [x,z] = VOIDS[0].nodes.at(-1);
+  const e = Object.assign(m.spawn('gordo'), { x,z,y:CREST.y });
+  for (const reverse of [false,true]) {
+    if (reverse) { press(m,p); put(m,'a',-11,-85,CREST.y); }
+    let crossed = false;
+    const goal = { x:p.x, z:p.z }; // the slam can knock a dismounted player back
+    const distance = () => Math.hypot(e.x-goal.x,e.z-goal.z);
+    for (let i=0; i<400 && (distance()>e.st.reach || e.leapS); i++) {
+      m.t+=.1; m.ai(.1);
+      assert.ok(e.y>=CREST.y, 'even the slam lands on the platform');
+      if (Math.abs(e.x)<1) {
+        crossed = true;
+        assert.ok(e.z+e.st.radius <= GATEHOUSE.z0);
+        assert.ok(crestPolar(e.x,e.z).r+e.st.radius <= CREST.r1+.001);
+      }
+    }
+    assert.ok(crossed && distance()<=e.st.reach, `stopped at ${e.x},${e.z} (return=${reverse})`);
+  }
+});
+
+test('the gun deck joins the road without a step and gives a clear shot into the canyon', () => {
+  const m = setup(), u = MINIGUN, a = u.a+.025;
+  const b = { x:DAM.cx+(DAM.rf+2.35)*Math.sin(a), z:DAM.cz-(DAM.rf+2.35)*Math.cos(a) };
+  const p = put(m,'a',b.x,b.z,u.y);
+  m.openSecret('crack',p);
+  for (const dir of [1,-1]) for (let i=0;i<40;i++) {
+    stepBody(b, -dir*.15*Math.sin(a),dir*.15*Math.cos(a),.38,u.y,1.8);
+    assert.equal(groundAt(b.x,b.z,u.y),u.y);
+    p.corr=null;
+    m.move(p,+b.x.toFixed(2),u.y,+b.z.toFixed(2),.05);
+    assert.equal(p.corr,null);
+    if (dir===1 && i===39) assert.ok(Math.abs(crestPolar(b.x,b.z).r-GUN_DECK.r0-.38)<.001);
+  }
+  assert.ok(crestPolar(b.x,b.z).r>CREST.r0+1);
+  const seat = {x:u.sx,z:u.sz};
+  stepBody(seat,u.x-u.sx,u.z-u.sz,.38,u.y,1.8);
+  assert.ok(Math.hypot(seat.x-u.x,seat.z-u.z)>.6, 'solid pedestal');
+  for (const [x,z] of [[0,-38],[6,-45]]) {
+    const d = {x:x-u.sx,y:groundAt(x,z,2)+1-(u.y+EYE),z:z-u.sz};
+    const length = Math.hypot(d.x,d.y,d.z);
+    for (const axis of ['x','y','z']) d[axis] /= length;
+    assert.equal(wallDist({x:u.sx,y:u.y+EYE,z:u.sz},d,length),length);
+    // The curb is visual cover. Check that it stays below these shots too.
+    const out = d.z*Math.cos(u.a)-d.x*Math.sin(u.a);
+    const edge = (crestPolar(u.sx,u.sz).r-GUN_DECK.r0+.22)/out;
+    assert.ok(EYE+d.y*edge > GUN_DECK.curb+.035);
   }
 });
 

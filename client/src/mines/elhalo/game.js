@@ -916,7 +916,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (k === 'tg0') { big('SE VA LA TROCA', 1.6); sfxAt('honk', ...TRUCK_PATH.at(-1), 200); }
     else if (k === 'jp') { big('¡LLEGÓ EL TORO!', 2.4); feed('EL TORO TE ESPERA EN EL CENTRO'); sfxAt('engine', JEEP_SPAWN.x, JEEP_SPAWN.z, 100); }
-    else if (k === 'je') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ${e[2] === 'd' ? 'MANEJA EL TORO' : e[2] === 'p' ? 'VA DE COPILOTO' : 'A LA TORRETA'}`, e[1] === myId, '', `${whoEn(e[1])} ${e[2] === 'd' ? 'DRIVE EL TORO' : e[2] === 'p' ? 'RIDES SHOTGUN' : 'AT THE GUN'}`); if (e[1] === myId) { sfx('engine'); zoom = false; } }
+    else if (k === 'je') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ${e[2] === 'd' ? 'MANEJA EL TORO' : e[2] === 'p' ? 'VA DE COPILOTO' : 'A LA TORRETA'}`, e[1] === myId, '', `${whoEn(e[1])} ${e[2] === 'd' ? 'DRIVE EL TORO' : e[2] === 'p' ? 'RIDES SHOTGUN' : 'AT THE GUN'}`); if (e[1] === myId) {
+        if (e[2] === 'm') { yaw = MINIGUN.yaw; pitch = -.4; sfx('mech','grab'); }
+        else sfx('engine');
+        zoom = false;
+      } }
     else if (k === 'jx') { if (e[1] === myId) sfx('swap'); }
     else if (k === 'cartCall') {
       const box = CALL_BOXES[e[1] > 0 ? 1 : 0];
@@ -2417,15 +2421,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.tag.position.y = downed ? 1.2 : 2.95;
       m.tag.visible = !(seated && me?.seat) && (!faded || !!(f & 512)); // riding together: no name tag in your face
       if (f & 1 && !downed && !seated) p.phase += dt * 9; const sw = f & 1 && !downed && !seated ? Math.sin(p.phase) * 0.6 : 0;
-      m.legs[0].rotation.x = seated ? -1.4 : sw; m.legs[1].rotation.x = seated ? -1.4 : -sw;
-      const aimX = (f & 16) || p.seat === 2 || p.seat === 3 ? -1.5 - (p.pitch || 0) : -1.05 - (p.pitch || 0) * 0.35;
+      const sitting = seated && p.seat !== 4; // La Abuela is operated standing up.
+      m.legs[0].rotation.x = sitting ? -1.4 : sw; m.legs[1].rotation.x = sitting ? -1.4 : -sw;
+      const aimX = (f & 16) || p.seat === 2 || p.seat === 3 || p.seat === 4 ? -1.5 - (p.pitch || 0) : -1.05 - (p.pitch || 0) * 0.35;
       const swK = p.swingT > 0 ? Math.sin((p.swingT / 0.42) * Math.PI) : 0;
       const thK = p.throwT > 0 ? Math.sin((p.throwT / 0.34) * Math.PI) : 0;
       m.arms[1].rotation.x = aimX - p.recoil * 0.38 - swK * (p.swingKind === 'slam' ? 1.3 : 0.95);
       m.arms[1].rotation.z = swK * (p.swingKind === 'bash' ? 0.4 : -0.45);
       m.arms[0].rotation.x = p.throwT > 0 ? -2.2 + thK * 1.4 : (f & 16 || seated ? -1.2 - p.recoil * 0.25 : -0.65 - sw * 0.35);
       m.arms[0].rotation.z = swK * 0.2;
-      animateBody(m,c,dt,tt,downed?'down':seated?'seated':'player',true,near(c.x,c.z,16),reduceMotion);
+      animateBody(m,c,dt,tt,downed?'down':sitting?'seated':'player',true,near(c.x,c.z,16),reduceMotion);
       // the revive + ring over a downed friend (never bleeds out)
       if (downed) {
         if (!p.ring) { p.ring = makeBleedRing(); scene.add(p.ring); }
@@ -2560,10 +2565,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!SECRET.crack && near(CRACK.x, CRACK.z, 5) && (draftT -= dt) <= 0) { // a draught breathes out of the cracks
         draftT = 2 + R() * 2; emit(CRACK.x + 0.2, CRACK.y + 0.8 + R() * 2.2, CRACK.z + (R() - 0.5) * 1.4, 1, DUST, { speed: 0.4, up: 0.15, life: 1.8, g: -0.05, drag: 0.5, look: 'puff' });
       }
-      const gun = abuelaBy === myId ? { yaw, pitch } : abuelaBy ? ents.pl.get(abuelaBy) : null;
+      const gunner = abuelaBy ? ents.pl.get(abuelaBy) : null;
       sec.abuela.visible = abuelaBy !== myId;
-      sec.abuela.rotation.y = gun ? (gun === ents.pl.get(abuelaBy) ? cur(gun, performance.now()).yaw : gun.yaw) : Math.PI - MINIGUN.a;
-      sec.abuelaGun.rotation.x = gun ? Math.max(-0.6, Math.min(0.5, gun.pitch || 0)) : 0;
+      sec.abuela.rotation.y = gunner ? cur(gunner, performance.now()).yaw : MINIGUN.yaw;
+      sec.abuelaGun.rotation.x = gunner ? Math.max(-1.15, Math.min(.65, gunner.pitch || 0)) : 0;
+      if (gunner?.recoil > 0 && !reduceMotion) sec.rotor.rotation.z += dt * 26;
     }
     if (world.bellRing) {
       world.bellRing.visible = snap?.ph === 'lobby';

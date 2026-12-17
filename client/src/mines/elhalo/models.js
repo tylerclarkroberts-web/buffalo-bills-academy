@@ -3,6 +3,7 @@
 // sombrero-brim crest that reads as a halo, a striped serape cape) and the first-person guns.
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
+import { rotaryBarrels } from './minigun.js';
 import { inlay } from './finishes.js';
 import { suspension } from './ride.js';
 import { rig } from './cast.js';
@@ -568,13 +569,19 @@ export function makeViewModels({ display = false } = {}) {
       cyl(0.038, 0.038, 0.07, 12, 0, -0.05, 0.36, steel),                         // pommel ferrule
       cone(0.034, 0.12, 8, 0, -0.05, 0.45, steel, 'x', -1),                       // spike pommel
     ],
-    torreta: [ // AMETRALLADORA: armoured receiver, spade grips, gun shield & carry frame
-      B(0.22, 0.17, 0.48, 0, 0, 0.02, olive),
-      B(0.24, 0.045, 0.42, 0, 0.105, 0.02, dark),
-      B(0.32, 0.26, 0.03, 0, 0.07, -0.28, olive), B(0.18, 0.09, 0.035, 0, 0.16, -0.28, dark), // shield
-      B(0.26, 0.035, 0.035, 0, -0.03, 0.27, dark),
-      cyl(0.022, 0.022, 0.12, 8, -0.12, 0.03, 0.27, iron, 'y'), cyl(0.022, 0.022, 0.12, 8, 0.12, 0.03, 0.27, iron, 'y'), // spade grips
-      B(0.05, 0.06, 0.04, 0, 0.02, 0.27, red),                                    // butterfly trigger
+    torreta: [ // Split jacket leaves the rotating cluster and sight line open.
+      B(.22,.17,.48,0,0,.02,olive), B(.24,.046,.42,0,.105,.02,dark),
+      B(.077,.059,.4,0,.126,.024,iron), B(.046,.018,.28,0,.158,.029,steel),
+      ...[-1,1].flatMap(s => [
+        B(.1,.2,.047,s*.152,.042,-.22,olive,0,-s*.29),
+        B(.011,.196,.054,s*.192,.042,-.208,gold,0,-s*.29),
+        B(.022,.057,.044,s*.037,.167,-.123,iron),
+        B(.011,.01,.013,s*.037,.188,-.1,teal),
+        cyl(.021,.022,.14,8,s*.126,.012,.27,wood,'y'),
+        ...[-1,1].map(k=>B(.058,.023,.087,s*.117,.012+k*.068,.248,steel)),
+        ...[0,1,2].map(i=>cyl(.009,.009,.018,6,s*.146,.002+i*.045,-.195,steel)),
+      ]),
+      B(.26,.035,.035,0,-.03,.27,dark), B(.05,.052,.04,0,.02,.27,red),
     ],
   };
 
@@ -749,18 +756,19 @@ export function makeViewModels({ display = false } = {}) {
   mHead.add(mCore);
   out.parts.martillo.core = mCore;
 
-  const tBarrel = groupPart([0, 0.02, -0.5]);
-  const tBars = [cyl(0.046, 0.046, 0.06, 12, 0, 0, -0.26, dark), cyl(0.046, 0.046, 0.05, 12, 0, 0, 0.1, dark), ring(0.048, 0.008, 0, 0, -0.1, gold)];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    tBars.push(cyl(0.013, 0.013, 0.56, 8, Math.cos(a) * 0.024, Math.sin(a) * 0.024, -0.06, steel));
-  }
-  tBarrel.add(new THREE.Mesh(mergeGeometries(tBars), m));
+  const tBarrel = groupPart([0,.02,-.22]);
+  const cluster = new THREE.Mesh(rotaryBarrels(painted),m);
+  cluster.scale.setScalar(.62);
+  tBarrel.add(cluster);
   addPart('torreta', 'barrel', tBarrel);
   addPart('torreta', 'belt', meshPart([
-    B(0.08, 0.12, 0.14, -0.15, -0.04, 0, olive),
-    ...[0, 1, 2, 3].map((i) => B(0.042, 0.014, 0.016, -0.11 + i * 0.024, 0.03 + (i % 2) * 0.006, 0, gold)),
-  ], [0, 0, 0]));
+    B(.13,.18,.19,-.219,-.018,.04,olive), B(.14,.03,.2,-.219,.069,.04,iron),
+    ...Array.from({length:7},(_,i) => {
+      const x = -.252+i*.024, y = .096+.03*Math.sin(i*.49);
+      return [cyl(.01,.01,.084,8,x,y,.063,gold),cyl(.011,.011,.014,8,x,y,.06,dark),
+        cyl(.004,.01,.023,8,x,y,.012,wood)];
+    }).flat(),
+  ]));
 
   // Attach articulated gauntlets onto every weapon
   const HAND_POSE = {

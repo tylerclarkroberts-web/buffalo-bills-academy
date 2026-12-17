@@ -19,7 +19,7 @@ export const CANYON_Y1 = 42;
 // (a control room in the gatehouse, the gates thrown open). r, cx, cz: the plan circle; th: the half-angle it spans.
 export const DAM = (() => {
   const r = 44.5, cx = 0.5, cz = -76 + r, th = Math.asin(19.5 / r);
-  return { r, cx, cz, th, arcs: 10, crest: 26, road: 7, spill: 2.9 };
+  return { r, cx, cz, th, arcs: 10, crest: 26, road: 9, spill: 2.9 };
 })();
 // how far back from its foot (along its radius, into the reservoir) the dam's face stands at height y: sheer at the
 // bottom, leaning back as it climbs and steepening toward the crest
@@ -122,8 +122,14 @@ export const BUNKER_RACK = [{ w: 'francotirador', x: 48.6, z: 8.7 }, { w: 'laser
 export const GATEHOUSE = { x0: -3.2, x1: 3.0, z0: -87.9, z1: -83.3, y: CREST_Y, h: 3.6, wall: 0.25, door: { z0: -86.25, z1: -84.95 } };
 export const LOOKOUT = { sill: .92, lintel: 2.7, posts: [-2.9, -1.52, 1.32, 2.7], half: .065 };
 export const LEVER = { x: -0.1, z: -87.2, y: CREST_Y, range: 1.5 };
-// LA ABUELA: the minigun on the crest, east of the gatehouse, looking down the canyon. sx, sz: where its gunner stands.
-export const MINIGUN = (() => { const a = 0.075, [x, z] = damAt(a, DAM.rf + 0.75), [sx, sz] = damAt(a, DAM.rf + 1.75); return { x, z, sx, sz, y: CREST_Y, a, yaw: Math.PI - a, range: 1.6 }; })();
+// LA ABUELA projects out between the last two east piers. The clear floor
+// inside the low curb overlaps the crest, so a full body can cross the join.
+export const GUN_DECK = { a0:.283, a1:.377, r0:DAM.rf-3.25, r1:DAM.rf+2.4, curb:.26 };
+export const MINIGUN = (() => {
+  const a = (GUN_DECK.a0 + GUN_DECK.a1)/2, r = GUN_DECK.r0 + .58;
+  const [x,z] = damAt(a,r), [sx,sz] = damAt(a,r+.82), [mx,mz] = damAt(a,DAM.rf+2.35);
+  return { x, z, sx, sz, y:CREST_Y, pivot:1.42, a, yaw:Math.PI-a, range:1.6, approach:{x:mx,z:mz} };
+})();
 // The front knocks players downstream once. Only continuous submersion costs health.
 export const FLOOD = { delay: 2.6, speed: 10.5, depth: 3.2, z0: -74, duration: 41, shove: 2.4, drownSecs: 3 };
 export const floodFront = (since) => FLOOD.z0 + Math.max(0, since - FLOOD.delay) * FLOOD.speed;
@@ -139,7 +145,8 @@ export const DAM_SOLIDS = [
 export const GATED = [{ x0: gh.x0 - 0.05, x1: gh.x0 + gh.wall + 0.05, z0: gh.door.z0, z1: gh.door.z1, y0: gh.y - 0.2, y1: gh.y + 2.3, k: 'control_door', gate: 'key' }];
 const gateShut = (c) => !SECRET[c.gate];
 
-const crestPolar = (x, z) => ({ r: Math.hypot(x - DAM.cx, z - DAM.cz), a: Math.atan2(x - DAM.cx, DAM.cz - z) });
+export const crestPolar = (x, z) => ({ r: Math.hypot(x - DAM.cx, z - DAM.cz), a: Math.atan2(x - DAM.cx, DAM.cz - z) });
+export const onGunDeck = p => p.r >= GUN_DECK.r0 && p.r <= GUN_DECK.r1 && p.a >= GUN_DECK.a0 && p.a <= GUN_DECK.a1;
 const inHatch = (x, z) => { const h = VOIDS[0].segs.at(-1), u = (x - h.ax) * h.tx + (z - h.az) * h.tz; return u > 0 && u < h.len && Math.abs((x - h.ax) * h.tz - (z - h.az) * h.tx) < h.hw; }; // over the stairwell: no crest floor there
 // the floor and headroom of every carved place at (x, z) that someone with their feet at `feet` could be standing in
 function voidsAt(x, z, feet, out = []) {
@@ -150,6 +157,8 @@ function voidsAt(x, z, feet, out = []) {
     out.push({ v, gate: v.gate, y, ceil: sg.ceil ? y + sg.ceil : Infinity, enclosed: true });
   }
   const p = crestPolar(x, z);
+  if (onGunDeck(p) && feet >= CREST.y - .5 && feet <= CREST.y + 9)
+    out.push({ v:GUN_DECK, gate:null, y:CREST.y, ceil:Infinity, enclosed:false });
   if (p.r >= CREST.r0 - 0.6 && p.r <= CREST.r1 + 0.6 && Math.abs(p.a) <= CREST.a1 + 1 / p.r && feet >= CREST.y - 1.5 && feet <= CREST.y + 9 && !inHatch(x, z))
     out.push({ v: CREST, gate: null, y: CREST.y, ceil: Infinity, enclosed: false });
   return out;
@@ -166,6 +175,7 @@ function damAir(x, z, feet) {
   if (feet < 5 || z > -68) return null; // leave the canyon floor and its collision radius intact
   const p = crestPolar(x, z);
   if (Math.abs(p.a) > DAM.th - .025 || p.r < DAM.r - 1) return null;
+  if (onGunDeck(p) && feet >= CREST.y - .5) return null;
   const lip = feet >= CREST.y + 1.1;
   const limit = lip ? CREST.r0 + 1 : slideRadius(feet);
   return p.r <= limit ? { ...p, limit, lip } : null;
@@ -195,8 +205,8 @@ export function voidFloor(x, z, feet) {
 // push a circle of radius r, feet at `feet`, back inside wherever it may be: the canyon, or an open carved place.
 // Whichever needs the smaller nudge wins, so the way in from the canyon is seamless.
 function voidPush(v, o, r) {
-  if (v === CREST) {
-    const p = crestPolar(o.x, o.z), rr = Math.max(CREST.r0 + r, Math.min(CREST.r1 - r, p.r)), pad = r / p.r, a = Math.max(CREST.a0 + pad, Math.min(CREST.a1 - pad, p.a));
+  if (v === CREST || v === GUN_DECK) {
+    const p = crestPolar(o.x, o.z), rr = Math.max(v.r0 + r, Math.min(v.r1 - r, p.r)), pad = r / rr, a = Math.max(v.a0 + pad, Math.min(v.a1 - pad, p.a));
     return { x: DAM.cx + rr * Math.sin(a), z: DAM.cz - rr * Math.cos(a) };
   }
   let best = null;
@@ -211,6 +221,7 @@ function voidPush(v, o, r) {
 }
 export function boundsCollide(o, r, feet) {
   const air = feet === undefined ? null : damAir(o.x, o.z, feet);
+  if (feet > CREST.y + GUN_DECK.curb && onGunDeck(crestPolar(o.x,o.z))) return o;
   if (air) {
     if (!air.lip && air.r > air.limit - r) {
       o.x = DAM.cx + (air.limit - r) * Math.sin(air.a);
@@ -704,10 +715,13 @@ export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 
 
 export const MAP = buildStatic();
 export const OPENINGS = MAP.openings;
-export const SOLIDS = [...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS];
+// Block walking through the pedestal, but keep the gunner's own support
+// out of the eye-to-target ray when aiming down into the valley.
+const pedestal = { x:MINIGUN.x, z:MINIGUN.z, r:.28, y0:CREST.y, y1:CREST.y+MINIGUN.pivot, k:'pedestal', noStand:true };
+export const SOLIDS = [...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS, pedestal];
 // The waist-high sill still stops a player. Shots pass between the visible
 // steel mullions, in either direction, including physical projectiles.
-const shotSolids = SOLIDS.flatMap(b => b.lookout ? [
+const shotSolids = SOLIDS.filter(b => b !== pedestal).flatMap(b => b.lookout ? [
   { ...b, y1: gh.y + LOOKOUT.sill },
   { ...b, y0: gh.y + LOOKOUT.lintel },
   ...LOOKOUT.posts.map(x => ({ ...b, x0: x - LOOKOUT.half, x1: x + LOOKOUT.half })),
