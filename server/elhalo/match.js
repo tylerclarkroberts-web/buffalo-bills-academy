@@ -1784,6 +1784,11 @@ export class Match {
     const upstairs = this.mansionGoal(e, tg);
     if (upstairs) return upstairs;
     const pickOp = (bid) => {
+      // From the northwest window the tower and church form a concave
+      // corner. Follow the west wall to the south door instead of repeatedly
+      // trying to reach the east entrance through the stair landing.
+      if (bid==='mision' && !eb && e.x<TOWER.x0-2 && e.z<TOWER.z1)
+        return OPENINGS.find(o=>o.b===bid && o.door && o.side==='s');
       const ops = OPENINGS.filter((o) => o.b === bid && o.door).map((o) => ({ o, d: Math.hypot(o.out.x - e.x, o.out.z - e.z) })).sort((a, b) => a.d - b.d);
       return ops[Math.min(ops.length - 1, this.rnd() < 0.7 ? 0 : 1)].o;
     };
@@ -1966,6 +1971,15 @@ export class Match {
       } else for (let s = 0; s < 4; s++) { // four short steps a tick: a throw covers 40 cm in one, a thin wall is not much more
         const h = dt / 4, was = { x: g.x, y: g.y, z: g.z };
         g.vy -= 18 * h; g.x += g.vx * h; g.y += g.vy * h; g.z += g.vz * h;
+        // Sample at grenade substeps so a fast skip across the water counts.
+        // Keep the grenade's fuse and never restart an active warning or jet.
+        if (this.bfPh === 'idle' && g.vy <= 0 &&
+            Math.hypot(g.x - BUFADORA.x, g.z - BUFADORA.z) <= BUFADORA.r &&
+            g.y <= (surfaceAt(g.x,g.z,this.flood ? this.t-this.flood.at : -1) ?? creekWaterY(BUFADORA.z)) + .15) {
+          this.bufNext = Math.min(this.bufNext ?? Infinity, this.t + BF.warn);
+          this.bfPh = 'warn';
+          this.ev('bfw');
+        }
         if (g.kind === 'sticky') {
           const e = this.enemies.find((q) => !q.dead && Math.hypot(g.x - q.x, (g.y - this.lift(q) - q.st.height * 0.55) * 0.7, g.z - q.z) < q.st.radius + L.STICKY.grab);
           const pl = !e && [...this.players.values()].find((q) => q.joined && q.online && q.state === 'alive' && (q.id !== g.by || g.age > 0.5) && Math.hypot(g.x - q.x, (g.y - q.y - 1) * 0.7, g.z - q.z) < 0.7);

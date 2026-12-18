@@ -42,7 +42,7 @@ export function secretParts({ box, cyl, arcBox }) {
   // El Paso Alto: a timber portal just inside the crack (you see it once the slab is gone)
   const fy = CRACK.y;
   const hw = VOIDS[0].segs[0].hw;
-  for (const z of [CRACK.z-hw, CRACK.z+hw]) box(-37.6, -36.3, fy - 0.1, fy + 2.9, z - 0.13, z + 0.13, WOOD);
+  for (const z of [CRACK.z-hw, CRACK.z+hw]) box(-37.6, -36.3, fy - 0.1, fy + 2.75, z - 0.13, z + 0.13, WOOD);
   box(-37.6, -36.3, fy + 2.75, fy + 3.05, CRACK.z-hw-.13, CRACK.z+hw+.13, WOOD);
   // the hatch at the top of the stair: a railing round three sides (the stair's own end is open)
   const [h0, h1] = [-0.425, -0.325], r0 = DAM.rf + 3.1, r1 = DAM.rf + 5.6;
@@ -50,8 +50,8 @@ export function secretParts({ box, cyl, arcBox }) {
   arcBox(r0, r1, Yc + 0.92, Yc + 1, h0 - 0.0008, h0 + 0.0008, STEEL, 1);
   // the gatehouse: walls (a door gap on the west), windows over the canyon, roof
   const g = GATEHOUSE, top = g.y + g.h, w = g.wall;
-  box(g.x0, g.x1, g.y - .2, g.y + LOOKOUT.sill - .06, g.z1 - w, g.z1, CREAM);
-  box(g.x0, g.x1, g.y + LOOKOUT.lintel, top, g.z1 - w, g.z1, CREAM); box(g.x0, g.x1, g.y - 0.2, top, g.z0, g.z0 + w, CREAM);
+  box(g.x0+w, g.x1-w, g.y - .2, g.y + LOOKOUT.sill - .06, g.z1 - w, g.z1, CREAM);
+  box(g.x0+w, g.x1-w, g.y + LOOKOUT.lintel, top, g.z1 - w, g.z1, CREAM); box(g.x0+w, g.x1-w, g.y - 0.2, top, g.z0, g.z0 + w, CREAM);
   box(g.x1 - w, g.x1, g.y - 0.2, top, g.z0, g.z1, CREAM);
   box(g.x0, g.x0 + w, g.y - 0.2, top, g.z0, g.door.z0, CREAM); box(g.x0, g.x0 + w, g.y - 0.2, top, g.door.z1, g.z1, CREAM);
   box(g.x0, g.x0 + w, g.y + 2.3, top, g.door.z0, g.door.z1, CREAM);
@@ -67,7 +67,7 @@ export function secretParts({ box, cyl, arcBox }) {
   box(g.x0-.2,g.x0-.18,g.y+1.47,g.y+1.6,-87.64,-87.22,[.9,.53,.15]);
   // Open observation slots share their steel frame with the firing model.
   for (const x of LOOKOUT.posts) box(x-LOOKOUT.half,x+LOOKOUT.half,g.y+LOOKOUT.sill,g.y+LOOKOUT.lintel,g.z1-w,g.z1,STEEL);
-  box(g.x0,g.x1,g.y+LOOKOUT.sill-.06,g.y+LOOKOUT.sill,g.z1-w-.1,g.z1+.06,STEEL);
+  box(g.x0-.012,g.x1+.012,g.y+LOOKOUT.sill-.06,g.y+LOOKOUT.sill,g.z1-w-.1,g.z1+.06,STEEL);
   box(g.x0 - 0.25, g.x1 + 0.25, top, top + 0.3, g.z0 - 0.25, g.z1 + 0.25, [0.62, 0.2, 0.12]);
   // inside: the lever's panel, a desk and the dials
   box(LEVER.x - 0.7, LEVER.x + 0.7, g.y, g.y + 1.5, g.z0 + w, g.z0 + w + 0.4, [0.38, 0.42, 0.4]);
@@ -91,9 +91,9 @@ export function secretParts({ box, cyl, arcBox }) {
   cyl(1.86,-86.28,.071,.08,g.y+.8,g.y+.97,CREAM);
   cyl(1.86,-86.28,.068,.068,g.y+.97,g.y+.974,[.12,.05,.02]);
   // A shallow stone reveal returns into the corridor. The latch side carries the keypad.
-  for (const z of [5.58, 7.3]) box(38.006, 38.36, .34, 3.1, z, z + .12, ROCKD);
-  box(38.006, 38.36, 2.98, 3.14, 5.7, 7.3, ROCKD);
-  box(38, 38.36, .32, .58, 5.7, 7.3, ROCKD);
+  for (const z of [5.58, 7.3]) box(37.974, 38.36, .34, 3.1, z, z + .12, ROCKD);
+  box(37.974, 38.36, 2.98, 3.14, 5.7, 7.3, ROCKD);
+  box(37.974, 38.36, .32, .58, 5.7, 7.3, ROCKD);
   const k = KEYPAD.panel;
   box(37.94, 38.02, k.y - .19, k.y + .16, k.z - .113, k.z + .113, [.24,.18,.14]);
   box(37.933, 37.95, k.y + .06, k.y + .125, k.z - .08, k.z + .08, [.27,.42,.29]);
@@ -515,7 +515,13 @@ function buildRadio(scene,mat) {
       continue;
     }
     const front = n === z0;
-    const panel = (a,b,d,e,c) => front ? box(l,r,a,b,n+d,s+e,c) : box(l-e,r-d,a,b,n,s,c);
+    // Wrap the trim around the corners. Flush end faces fight with the
+    // west wall above and below the post when seen from the stair landing.
+    const panel = (a,b,d,e,c) => {
+      const wrap = d < 0 ? .025 : 0;
+      if (front) box(l-wrap,r+wrap,a,b,n+d,s+e,c);
+      else box(l-e,r-d,a,b,n,s,c);
+    };
     panel(y,y+sill,0,0,CONC_D);
     panel(y+lintel,y+h,0,0,CONC);
     panel(y+.29,y+.43,-.012,.012,teal);
@@ -525,10 +531,11 @@ function buildRadio(scene,mat) {
     if (!front) pane.rotateY(Math.PI/2);
     panes.push(pane.translate((l+r)/2,y+(lintel+sill)/2,(n+s)/2));
   }
-  for (const x of [x0,x1-.31]) box(x,x+.31,y+sill,y+lintel,z0-.04,z0+.31,teal);
-  for (const z of [door0,door1]) box(x0-.065,x0+.29,y,y+2.59,z-.055,z+.055,teal);
-  box(x0-.065,x0+.29,y+2.52,y+2.67,door0,door1,teal);
-  box(x0-.16,x1+.16,y+h-.09,y+h,z0-.24,z1+.16,iron);
+  for (const x of [x0-.025,x1-.285]) box(x,x+.31,y+sill+.04,y+lintel-.07,z0-.04,z0+.31,teal);
+  for (const z of [door0,door1]) box(x0-.065,x0+.29,y,y+2.52,z-.055,z+.055,teal);
+  box(x0-.065,x0+.29,y+2.52,y+2.67,door0-.055,door1+.055,teal);
+  // A recessed ceiling with a distinct fascia below the concrete roof.
+  box(x0-.16,x1+.16,y+h-.09,y+h-.012,z0-.24,z1+.16,iron);
   // Louvered exhaust and surface conduit on the stair approach.
   box(x0,x1,y+.29,y+.43,z1,z1+.02,teal);
   for (const [a,b] of [[z0,door0],[door1,z1]]) box(x0-.02,x0,y+.29,y+.43,a,b,teal);
@@ -570,7 +577,7 @@ function buildRadio(scene,mat) {
   box(mx-1.14,mx+1.14,top+2.77,top+2.97,mz-.1,mz+.1,STEEL);
   for(const s of [-1,1]) {
     const wing = (w,d,offset,c) => {
-      const g = new THREE.BoxGeometry(w,2.21,d);
+      const g = new THREE.BoxGeometry(w,offset ? 2.12 : 2.21,d);
       const p = g.attributes.position;
       for(let i=0;i<p.count;i++) p.setX(i,p.getX(i)*(1-.24*p.getY(i)));
       parts.push(paint(g.translate(0,0,offset).rotateZ(s*.14).rotateY(-s*.27).translate(mx+s*1.06,top+3.11,mz),c));
@@ -610,7 +617,7 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     return along(rail,-.037,.037,0,Math.hypot(len,len*.5),.02,.105,[.34,.21,.14]);
   }));
   const chalk = group([-.73, .86].map((angle, i) => paint(
-    new THREE.BoxGeometry(.006, .31 + i * .04, .032).rotateX(angle).translate(-35.994, fy + 1.39, CRACK.z),
+    new THREE.BoxGeometry(.006, .31 + i * .04, .032).rotateX(angle).translate(-35.981 + i*.008, fy + 1.39, CRACK.z),
     [.86,.76,.6])));
   const R = rng(99), rubbleParts = [];
   for (let i=0;i<18;i++) {
@@ -629,7 +636,7 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     boxG(38.135,38.165,1.46,1.83,7.01,7.14,iron),
     boxG(38.055,38.08,1.51,1.78,7.06,7.09,iron),
   ];
-  for (const y of [1.51,1.75]) doorParts.push(boxG(38.065,38.15,y,y+.03,7.06,7.09,iron));
+  for (const y of [1.51,1.75]) doorParts.push(boxG(38.08,38.15,y,y+.03,7.06,7.09,iron));
   for (const y of [.93,2.53]) {
     doorParts.push(boxG(38.13,38.17,y,y+.075,5.71,5.96,iron));
     for (const z of [5.77,5.92]) doorParts.push(paint(new THREE.SphereGeometry(.017,6,4).translate(38.13,y+.037,z), CONC_D));

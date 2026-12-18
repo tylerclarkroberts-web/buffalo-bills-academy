@@ -9,7 +9,7 @@ import path from 'node:path';
 import { Scene } from 'three';
 import { buildBufadora } from '../client/src/mines/elhalo/bufadora.js';
 import { Match } from '../server/elhalo/match.js';
-import { BUFADORA, groundAt, rng as seeded } from '../server/elhalo/map.js';
+import { BUFADORA, creekWaterY, groundAt, rng as seeded } from '../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../server/elhalo/rules.js';
 import { createApp } from '../server/app.js';
 
@@ -212,7 +212,7 @@ test('the lip, late arrivals and fading pressure give only one impulse per erupt
   put(m,'j',x,z);
   run(m,.5,.05);
   assert.deepEqual(evs(m,'bfl'), [['bfl','j',BF.launchVy]]);
-  run(m,1.55,.05);
+  run(m,BF.blast-.85,.05);
   put(m,'k',x,z);
   run(m,.1,.05);
   const [tail] = evs(m,'bfl');
@@ -247,4 +247,24 @@ test('the plume rises from water, breaks up and drains on the shared clock', () 
     vent.tick('idle',0,7);
     assert.ok(!jet.visible && !spray.visible);
   }
+});
+
+test('grenades in the basin boil it once before a doubled jet, passing overhead does not', () => {
+  const m = setup();
+  const {x,z} = BUFADORA;
+  const drop = (height, kind) => {
+    m.nades.push({ x,z,y:creekWaterY(z)+height, kind, vx:0,vy:-2,vz:0, age:0,fuse:2 });
+    m.projectiles(.05);
+  };
+  drop(5,'frag');
+  assert.equal(m.bfPh,'idle');
+  drop(.18,'frag');
+  assert.equal(m.bfPh,'warn');
+  const due = m.bufNext;
+  run(m,.2);
+  drop(.18,'sticky');
+  assert.equal(m.bufNext,due);
+  run(m,BF.warn);
+  assert.equal(m.bfPh,'blow');
+  assert.ok(Math.abs(m.bfUntil-due-4.8)<.15);
 });

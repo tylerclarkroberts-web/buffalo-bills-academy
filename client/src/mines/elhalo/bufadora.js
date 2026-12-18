@@ -123,7 +123,9 @@ export function buildBufadora(scene, {lowEnd = false, reduceMotion = false} = {}
 
   function column(age, pressure) {
     const clock = reduceMotion ? 0 : age;
-    const height = Math.min(age * (BF.launchVy - 7.6 * age), 22 * pressure);
+    // Fresh water replaces the leading arc until pressure drops.
+    const rise = Math.min(age, BF.launchVy / 15.2);
+    const height = Math.min(rise * (BF.launchVy - 7.6 * rise), 22 * pressure);
     jet.material.opacity = .74 * Math.min(1,pressure*3,age*9);
     for (let j=0; j<=rows; j++) {
       const u = j/rows, crown = u**10;
@@ -162,8 +164,8 @@ export function buildBufadora(scene, {lowEnd = false, reduceMotion = false} = {}
     if (active || warning) for (const drop of drops) {
       const speed = active ? drop.speed : 1.3+pressure*3;
       const life = 2*speed/24;
-      const t = active ? age-drop.delay*.7 : (time+drop.delay)%life;
-      if (t<0 || t>=life || pressure<=0) continue;
+      const t = active ? (age-drop.delay*.7)%life : (time+drop.delay)%life;
+      if ((active && age<drop.delay*.7) || t<0 || t>=life || pressure<=0) continue;
       const d = active ? .45+drop.drift*t : .6+drop.delay*.55;
       const size = drop.size * Math.min(1,pressure*3) * (active ? 1 : .62);
       stamp.position.set(d*cos(drop.a),base+.14+t*(speed-12*t),d*sin(drop.a));

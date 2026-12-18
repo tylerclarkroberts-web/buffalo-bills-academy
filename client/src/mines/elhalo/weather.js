@@ -1,20 +1,11 @@
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 // Local scenery only. No additional lights, collision shapes or match state.
 import * as T from 'three';
 import { BOUNDS, creekWaterY, terrain, rng } from '../../../../server/elhalo/map.js';
 
-export function canyonAir(scene, plants, flags, rise) {
+export function canyonAir(scene, flags, rise) {
   const random=rng(1359);
   const wind={value:0}, sunlit={value:1};
-  // Keep the cactus roots still. The upper pads take a slight bend.
-  plants.material.onBeforeCompile=s=>{
-    s.uniforms.windTime=wind;
-    s.vertexShader='uniform float windTime;\n'+s.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      float gust=windTime*1.8+dot(instanceMatrix[3].xz,vec2(.6,.17));
-      transformed.x+=.011*position.y*position.y*(sin(gust)+.31*sin(2.7*gust));
-    `);
-  };
-
   // Rotate the free edge around the line. Updating the corner positions
   // keeps the little cut-paper shadows in sync with the coloured flags.
   const paper=flags.geometry.attributes.position;
@@ -76,12 +67,21 @@ export function canyonAir(scene, plants, flags, rise) {
   flecks.frustumCulled=false;
   scene.add(flecks);
 
-  // Circling buzzards, with a few strokes between long glides.
-  const wings=new T.BufferGeometry(), vertices=[];
-  for(const s of [-1,1]) vertices.push(0,0,-.17, s*.5,.11,-.1, 0,0,.15,
-    0,0,.15, s*.5,.11,-.1, s*.51,.1,.12, s*.51,.1,.12, s*.5,.11,-.1, s*.94,.07,.18);
-  wings.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-  const flock=new T.InstancedMesh(wings,new T.MeshBasicMaterial({color:0x392827,side:T.DoubleSide}),7);
+  const wings=crowGeometry();
+  wings.setAttribute('phase',new T.InstancedBufferAttribute(new Float32Array([0,3,1,5,2,6,4]),1));
+  const feathers=new T.MeshLambertMaterial({vertexColors:true});
+  feathers.onBeforeCompile=s=>{
+    s.uniforms.flight=wind;
+    s.vertexShader='uniform float flight; attribute float phase;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      float span=max(0.,abs(position.x)-.1);
+      float beat=flight*12.+phase*5.-span*.92;
+      float flap=pow(max(0.,sin(flight*1.1+phase)),3.)*sin(beat);
+      transformed.y+=span*(.48*flap+.06*sin(flight*2.+phase));
+      transformed.x*=1.-.12*flap*flap*span;
+    `);
+  };
+  const flock=new T.InstancedMesh(wings,feathers,7);
   const bird=new T.Object3D();
   flock.frustumCulled=false;
   scene.add(flock);
@@ -99,10 +99,6 @@ export function canyonAir(scene, plants, flags, rise) {
       flock.setMatrixAt(i,bird.matrix);
     }
     flock.instanceMatrix.needsUpdate=true;
-    const wing=wings.attributes.position;
-    const flap=Math.max(0,Math.sin(t*1.1))**4*Math.sin(t*12);
-    for(const tip of [8,17]) wing.setY(tip,.07+.31*flap);
-    wing.needsUpdate=true;
   };
 }
 
@@ -158,4 +154,32 @@ export function pottery(scene,lighting,burst) {
       });
     },
   };
+}
+// A single flock draw. Each feather follows the bend of the wing at its
+// own span, with the primaries trailing the shoulder on each downstroke.
+export function crowGeometry() {
+  const pieces=[];
+  function feather(x,y,z,w,h,l,yaw,pitch,tone) {
+    const g=new T.SphereGeometry(1,10,6).scale(w,h,l).rotateX(pitch).rotateY(yaw).translate(x,y,z);
+    const col=new T.Color(tone), p=g.attributes.position, colors=[];
+    for(let i=0;i<p.count;i++) colors.push(col.r,col.g,col.b);
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    pieces.push(g);
+  }
+  feather(0,0,0,.115,.115,.31,0,.09,0x202335);
+  feather(0,.06,-.24,.095,.1,.116,0,0,0x171826);
+  feather(0,.044,-.355,.046,.034,.103,0,.18,0x322f37);
+  for(let i=-3;i<=3;i++) feather(.032*i,0,.32,.042,.017,.23,i*.13,-.06,0x232136);
+  for(const side of [-1,1]) {
+    feather(.084*side,.085,-.284,.014,.015,.014,0,0,0xbf8852);
+    feather(.295*side,.046,-.015,.293,.055,.183,side*.09,0,0x262d44);
+    feather(.635*side,.081,.01,.26,.034,.133,-side*.27,0,0x303754);
+    for(let i=0;i<8;i++) feather(side*(.15+i*.06),.04+i*.005,.12,.047,.018,.14,side*.13,-.08,0x212134);
+    for(let i=0;i<8;i++) {
+      const a=i/7;
+      feather(side*(.875-.206*a),.069,.034+.144*a,.046,.016,.24-.064*a,
+        side*(1.56-1.15*a),-.12,i%2 ? 0x191a29 : 0x212436);
+    }
+  }
+  return mergeGeometries(pieces);
 }
