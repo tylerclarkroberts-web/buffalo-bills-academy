@@ -4,31 +4,37 @@ import { finish } from './townSurfaces.js';
 
 // Forked Joshua trees. Only the woody trunk is solid. Use the same town
 // batch for the bark, dead leaf skirts and pointed fans of live leaves.
-export function joshuaTree(tree,parts,paint,lowEnd) {
+export function joshuaTree(tree,parts,paint,lowEnd,ultra=false) {
   const {x,z,y1} = tree, y = terrain(x,z), scale = (y1-y)/2;
   const random = rng(Math.round(9817*x+427*z));
   const up = new T.Vector3(0,1,0);
   const bark = [.248,.137,.067], sun = [.39,.228,.103];
   function limb(a,b,r,s,color) {
-    const g = new T.CylinderGeometry(s,r,a.distanceTo(b),lowEnd ? 5 : 8);
+    const g = new T.CylinderGeometry(s,r,a.distanceTo(b),ultra ? 17 : lowEnd ? 5 : 8);
     g.applyQuaternion(new T.Quaternion().setFromUnitVectors(up,b.clone().sub(a).normalize()));
-    parts.push(paint(g.translate(...a.clone().lerp(b,.5).toArray()),color));
+    const part=paint(g.translate(...a.clone().lerp(b,.5).toArray()),color);
+    if(ultra) part.userData.finish=finish.boards;
+    parts.push(part);
   }
   const root = new T.Vector3(x,y-.25,z), fork = new T.Vector3(x,y1,z);
   limb(root,fork,.265,.18,bark);
   limb(root,root.clone().addScaledVector(up,.69),.39,.223,sun);
   const leaves = [], colors = [];
   function crown(center,size,seed) {
-    const r = rng(seed), count = lowEnd ? 32 : 74;
+    const r = rng(seed), count = ultra ? 280 : lowEnd ? 32 : 74;
     for(let i=0;i<count;i++) {
       const t = i/count, a = i*2.4, dx = Math.cos(a), dz = Math.sin(a);
       const dry = t < .28;
       const height = dry ? -.83+r()*.27 : (t-.43)*1.7;
       const length = size*(.66+.42*r());
       const reach = Math.sqrt(1-height*height)*length*(dry ? .58 : 1);
-      const w = size*(lowEnd ? .145 : .09);
+      const w = size*(ultra ? .036 : lowEnd ? .145 : .09);
       const base = center.clone().addScaledVector(up,dry ? -.12 : 0);
       const tip = base.clone().add(new T.Vector3(dx*reach,height*length,dz*reach));
+      if(ultra) {
+        tip.y-=length*.14*(1-t);
+        tip.x+=dz*length*.13*Math.sin(a*7);
+      }
       const mid = base.clone().lerp(tip,.34);
       mid.y += length*.09;
       const side = new T.Vector3(-dz*w,0,dx*w);

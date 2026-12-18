@@ -16,11 +16,20 @@ const SDIR = path.join(ROOT, 'server/elhalo');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 // Scan all source files, including future subfolders. Inspect the binary
-// library separately in el-halo-cast.test.js instead of decoding it as text.
+// library and packed surface maps separately instead of decoding them as text.
 function gameSources() {
-  const library = path.join(DIR, 'assets', 'canyon.glb');
+  const binaries = new Set([path.join(DIR, 'assets', 'canyon.glb')]);
+  for (const name of ['dry_riverbed_rock','rock_face_03','rough_plaster_03','rusty_metal_02','sandstone_cracks','weathered_brown_planks']) {
+    const file = path.join(DIR, 'assets', name + '.webp');
+    const bytes = fs.readFileSync(file);
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+    assert.equal(bytes.readUInt32LE(4), bytes.length - 8);
+    assert.ok(src('client/public/credits/El-Halo-Canyon-LICENSE.txt').includes('https://polyhaven.com/a/' + name));
+    binaries.add(file);
+  }
   return [DIR, SDIR].flatMap(dir => fs.readdirSync(dir, { recursive: true })
-    .filter(f => path.join(dir, f) !== library && fs.statSync(path.join(dir, f)).isFile())
+    .filter(f => !binaries.has(path.join(dir, f)) && fs.statSync(path.join(dir, f)).isFile())
     .map(f => [dir, f]));
 }
 

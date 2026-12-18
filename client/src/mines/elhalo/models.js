@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { rotaryBarrels } from './minigun.js';
 import { canyonArms } from './canyonArms.js';
+import { receivers, roundCounter, slideTrim, wheelKit } from './ultraKit.js';
 import { inlay } from './finishes.js';
 import { suspension } from './ride.js';
 import { rig } from './cast.js';
@@ -482,6 +483,11 @@ function enamel(shader, shield, shelter) {
     vPaint = position;
   `);
   shader.fragmentShader = 'uniform vec2 shieldPulse; uniform vec4 localLight;\n' + varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    #ifdef ULTRA_ALLOY
+    float edge = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+    if (vColor.b > .4 && vColor.g < .12 && vColor.r > .42) outgoingLight += vColor.rgb * (.4 + .65*edge);
+    if (vColor.r < .04 && min(vColor.g, vColor.b) > .48) outgoingLight += vec3(.04,.8,1.);
+    #else
     vec3 p = fract(floor(vPaint * vec3(1300., 1300., 255.)) * .1031);
     p += dot(p, p.yzx + 33.33);
     float grain = fract((p.x + p.y) * p.z) - .5;
@@ -513,6 +519,7 @@ function enamel(shader, shield, shelter) {
       outgoingLight = mix(outgoingLight,light*vec3(.91,.82,.71)*(.63+gleam),rubbed);
       outgoingLight += light * vec3(.11,.17,.23)*pow(max(0.,reflected.y),12.);
     #endif
+    #endif
     // Shield contact catches the edges. A full recharge sends one line of
     // light away from the visor, continuous across the hands and the casing.
     float sweep = 1. - smoothstep(.0, .075, abs(vViewPosition.z - shieldPulse.y));
@@ -541,7 +548,7 @@ export function fitSunCrest(vm, sol) {
 // models (above); the two alien guns, the machete, launcher, hammer and jeep gun are sculptural canyon hardware.
 // Each weapon group keeps `children[0]` as its pure main body mesh, with articulated moving sub-parts and sculpted
 // gauntlets attached as child nodes in `out.parts[id]`.
-export function makeViewModels({ display = false, detailed = false } = {}) {
+export function makeViewModels({ display = false, detailed = false, ultra = false } = {}) {
   const dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.52, 0.28, 0.18], palm = [0.36, 0.2, 0.13];
   const steel = [0.62, 0.64, 0.7], violet = [0.48, 0.22, 0.82], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16], iron = [0.11, 0.11, 0.13];
   const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 12)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
@@ -553,7 +560,8 @@ export function makeViewModels({ display = false, detailed = false } = {}) {
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 68, specular: 0x766c62 });
   const shield = { value: new THREE.Vector2(0, -1) };
   const shelter = { value: new THREE.Vector4(1,1,1,1) };
-  if (detailed) m.defines = { WORN_ENAMEL: 1 };
+  if (ultra) m.defines = { ULTRA_ALLOY: 1 };
+  else if (detailed) m.defines = { WORN_ENAMEL: 1 };
   if (!display) m.onBeforeCompile = shader => enamel(shader, shield, shelter);
   const glowMat = (color, opacity = 0.95) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, fog: false });
   const shellGeom = (scale = 1) => mergeGeometries([
@@ -600,6 +608,16 @@ export function makeViewModels({ display = false, detailed = false } = {}) {
       B(0.102, 0.078, 0.038, s * 0.012, -0.006, 0.224, SERAPE[3]),                // serape band 2
       B(0.094, 0.068, 0.14, s * 0.015, -0.01, 0.305, dark),                       // sleeve extension
     ];
+    if (ultra) {
+      for(let j=0;j<4;j++) {
+        const x=s*(j-1.5)*.019;
+        gs.push(B(.016,.012,.031,x,.049,-.024,iron,-.08),
+          B(.011,.004,.018,x,.055,-.024,steel,-.08),
+          B(.016,.006,.025,x,.031,-.058,iron,.14));
+      }
+      for(let j=0;j<5;j++) gs.push(B(.045,.012,.012,s*.008,.034,.088+j*.015,iron,-.11));
+      gs.push(B(.048,.009,.034,0,.046,.019,olive),B(.029,.004,.007,0,.051,.019,gold));
+    }
     const geometry = mergeGeometries(gs);
     gauntlets.set(s, geometry);
     return new THREE.Mesh(geometry, m);
@@ -681,6 +699,7 @@ export function makeViewModels({ display = false, detailed = false } = {}) {
   };
 
   inlay(G, painted);
+  if (ultra) receivers(G,{B,cyl,ring});
   const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.18, -0.183, -0.425, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.44, -0.27, -0.41, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
@@ -699,6 +718,8 @@ export function makeViewModels({ display = false, detailed = false } = {}) {
     o.scale.setScalar(home[id][3]);
   }
 
+  if (ultra) out.rounds = roundCounter(out.guns.rifle);
+
   // ---- Guns: moving parts (pump & bolt from baked pack + slide/mag/handle/barrels/latch/cell/fins/shell)
   addPart('escopeta', 'pump', meshPart([
     cyl(.046,.046,.295,12,0,-.046,-.35,dark),
@@ -711,12 +732,13 @@ export function makeViewModels({ display = false, detailed = false } = {}) {
   addPart('francotirador', 'mag', meshPart([B(0.06, 0.14, 0.14, 0, 0, 0, iron, 0.08), B(0.066, 0.025, 0.148, 0, -0.068, 0.005, olive, 0.08)], [0, -0.15, -0.04]));
 
   addPart('pistol', 'slide', meshPart([
+    ...(ultra ? slideTrim(B,cyl) : []),
     B(.072,.044,.34,0,0,0,[.107,.123,.15]),
     B(.018,.02,.026,0,.025,-.145,[.025,.71,.63]),
     ...[-1,1].flatMap(s=>[
       B(.02,.022,.032,s*.02,.026,.135,dark),
       B(.008,.007,.003,s*.02,.029,.151,gold),
-      ...Array.from({length:3},(_,i)=>B(.007,.029,.009,s*.035,0,.075+i*.018,dark,-.4)),
+      ...Array.from({length:ultra ? 0 : 3},(_,i)=>B(.007,.029,.009,s*.035,0,.075+i*.018,dark,-.4)),
     ]),
   ], [0, 0.036, 0.01]));
   addPart('pistol', 'mag', meshPart([B(0.046, 0.14, 0.064, 0, 0, 0, dark, 0.25), B(0.056, 0.022, 0.072, 0, -0.065, 0.018, gold, 0.25)], [0, -0.11, 0.165]));
@@ -1450,7 +1472,7 @@ function tyreLugs(g,x,z,radius,width,color) {
   }
 }
 
-export function makeTruck(detailed = false) {
+export function makeTruck(detailed = false, ultra = false) {
   const white = [0.94, 0.94, 0.92], maroon = [0.62, 0.1, 0.16], black = [0.08, 0.08, 0.09], glass = [0.18, 0.24, 0.3], chrome = [0.75, 0.76, 0.8], tire = [0.1, 0.1, 0.1], rope = [1, 0.85, 0.15];
   const g = [
     B(1.9, 0.55, 1.4, 0, 0.95, -2.0, white), B(1.92, 0.25, 0.1, 0, 0.75, -2.72, chrome), B(1.4, 0.2, 0.06, 0, 1.0, -2.71, black), // hood, bumper, grille
@@ -1462,6 +1484,7 @@ export function makeTruck(detailed = false) {
     B(1.94, 0.12, 4.6, 0, 0.55, 0.15, black), // chassis
   ];
   for (const x of [-.9, .9]) for (const z of [-1.85, 1.6]) {
+    if (ultra) wheelKit(g,painted,x,z,.42,.32);
     if (detailed) tyreLugs(g,x,z,.42,.31,black);
     for (const [r, width, sides, color] of [[.42, .32, 10, tire], [.2, .34, 8, chrome]]) {
       const part = painted(new THREE.CylinderGeometry(r, r, width, sides).rotateZ(Math.PI / 2).translate(x, .42, z), color);
@@ -1494,13 +1517,14 @@ export function makeTruck(detailed = false) {
 }
 
 // ---- EL TORO: an open 4x4 with bull horns on the grille, a roll cage and a gun on a post in the back. Faces -Z.
-export function makeJeep(detailed = false) {
+export function makeJeep(detailed = false, ultra = false) {
   const body = [.045, .36, .38], body2 = [.018, .26, .31], black = [.026, .022, .034], horn = [0.95, 0.9, 0.78], red = [0.85, 0.15, 0.2];
   const g = [B(1.9, 0.55, 3.8, 0, 0.85, 0, body), B(1.8, 0.4, 1.2, 0, 1.25, -1.2, body2), B(1.6, 0.25, 0.08, 0, 1.0, -1.92, black), B(1.94, 0.1, 3.84, 0, 1.13, 0, red),
     B(0.25, 0.4, 0.4, -0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, -0.4, 1.0, 0.0, black), B(0.25, 0.4, 0.4, 0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, 0.4, 1.0, 0.0, black), // seats
     B(0.32, 0.035, 0.035, 0.4, 1.32, -0.62, [0.75, 0.76, 0.8])]; // shotgun seat grab handle
   for (const s of [-1, 1]) { const h = new THREE.ConeGeometry(0.08, 0.7, 5); h.rotateZ(s * -1.2); h.translate(s * 0.45, 1.25, -2.0); g.push(painted(h, horn)); }
   for (const [x, z] of [[-1, -1.25], [1, -1.25], [-1, 1.25], [1, 1.25]]) {
+    if (ultra) wheelKit(g,painted,x,z,.5,.38);
     if (detailed) tyreLugs(g,x,z,.5,.38,[.059,.052,.055]);
     const tyre = painted(new THREE.CylinderGeometry(.5, .5, .38, 10).rotateZ(Math.PI/2).translate(x, .5, z), black);
     tyre.userData.wheel = 1 + Number(x > 0) + 2 * Number(z > 0);

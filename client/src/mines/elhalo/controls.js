@@ -153,11 +153,12 @@ export function graphicsTier({ w, h, coarse, dpr, cores, reduceMotion } = {}) {
 }
 
 // The tier is the detail budget. `dpr` is the most pixels per CSS pixel we ever draw and `scale` is where a visit
-// starts; from there the governor in smooth.js tunes it to the frame rate. Antialiasing is on everywhere.
+// starts. Ultra holds that scale for visual review. The other tiers adjust with frame rate.
 export function graphicsOpts(tier) {
   return {
     low: { dpr: 2, scale: 1.5, particles: 600, far: 320, phoneDogs: true },
     med: { dpr: 2, scale: 1.5, particles: 800, far: 400, phoneDogs: false },
+    ultra: { dpr: 2, scale: 2, particles: 1800, far: 500, phoneDogs: false },
     high: { dpr: 2, scale: 2, particles: 1100, far: 460, phoneDogs: false },
   }[tier] || graphicsOpts('med');
 }

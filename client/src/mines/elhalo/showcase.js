@@ -26,7 +26,7 @@ function batch() {
   };
 }
 
-export function eastBluffs() {
+export function eastBluffs(ultra=false) {
   const mesh = batch(), random = rng(58127);
   // Wall, centre along wall, half-width, setback, summit. Offset the
   // second row to break the skyline without affecting the tunnel mouth.
@@ -42,7 +42,7 @@ export function eastBluffs() {
   ];
   for (const [wall, mid, radius, offset, height] of stacks) {
     const w = CANYON_WALLS[wall], phase = random() * 10;
-    const N = wall >= 18 ? 16 : 25, shade = .72 + random() * .25;
+    const N = ultra ? 72 : wall >= 18 ? 16 : 25, shade = .72 + random() * .25;
     let prev;
     function row(h, lip, light, cap = false) {
       let first;
@@ -52,7 +52,8 @@ export function eastBluffs() {
         const edge = v => Math.sign(v) * Math.pow(Math.abs(v), .67);
         const a = edge(Math.cos(angle)), b = edge(Math.sin(angle));
         const crack = cap ? 0 : fbm2(a * 3 + phase + h * .08, b * 3 + h * .25) - .5;
-        const fracture = cap ? 0 : Math.sin(angle * 5 + phase + t) * .25 + crack * 1.35;
+        const ribs = ultra ? .21*Math.sin(13*angle+t+phase)+.11*Math.cos(29*angle+phase+h*.16) : 0;
+        const fracture = cap ? 0 : Math.sin(angle * 5 + phase + t) * .25 + crack * 1.35+ribs;
         const width = cap ? 0 : radius * (1 - .19 * t - (.24 + .14 * Math.sin(phase)) * t ** 7) + lip + fracture;
         const along = mid + a * width + t * 2.3 * Math.sin(phase);
         const depth = offset + Math.max(.03, radius * .94 + b * width * .86 + .65 * crack + t * Math.cos(phase));

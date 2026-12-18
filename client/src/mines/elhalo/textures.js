@@ -168,8 +168,8 @@ const WPOS_V = ['#include <common>', '#include <common>\nvarying vec3 vWPos;'], 
 // The ground: baked earth by default; `splat` on each vertex says how much scrub, sand and bare rock shows there.
 // Each surface's own grain decides who wins along an edge, so a patch of scrub ends raggedly, not in a blur.
 // road: segments [ax, az, bx, bz] of a dirt road worn paler than the ground round it, with two wheel ruts
-export function groundMaterial(tex, road = [], current) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+export function groundMaterial(tex, road = [], current, physical = false) {
+  const m = new (physical ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial)({ vertexColors: true });
   const segs = (road.length ? road : [[1e4, 1e4, 1e4, 1e4]]).map(([a, b, c, d]) => new THREE.Vector4(a, b, c, d));
   m.customProgramCacheKey = () => `ground-road-${segs.length}-${!!current}`;
   m.onBeforeCompile = (sh) => {
