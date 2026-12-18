@@ -146,9 +146,9 @@ const BOOT = [[0.42, 0.25, 0.13], [0.1, 0.09, 0.1], [0.72, 0.62, 0.35], [1, 0.8,
 export const LOOK_SWATCH = { poncho: [PONCHO[0][0], [0.1, 0.68, 0.66], [1, 0.65, 0.1], [0.12, 0.1, 0.12], [0.62, 0.36, 0.95], [0.95, 0.9, 0.8]], hatColor: HAT, cuelloColor: NECK, botas: BOOT };
 // A short shoulder fold overlaps the hanging panels. Rings start at the
 // collar and roll over the pauldrons. The lower panels fall inside the arms.
-function ponchoFold(stripes, checks, warp) {
+function ponchoFold(stripes, checks, warp, sculpted) {
   const positions = [], colors = [], lifts = [[],[]];
-  const segments = 48;
+  const segments = sculpted ? 96 : 48;
   // half width, depth, height at centre, height over arm, forward reach when raised
   const shoulder = [
     [.206,.205,1.943,1.963,0],
@@ -176,10 +176,19 @@ function ponchoFold(stripes, checks, warp) {
     const a = (i%segments)*2*Math.PI/segments, sin = Math.sin(a), cos = Math.cos(a);
     const u = Math.sign(sin)*Math.pow(Math.abs(sin),.82);
     const v = Math.sign(cos)*Math.pow(Math.abs(cos),.78);
-    const pleat = .6*Math.cos(8*a+.36) + .4*Math.sin(13*a-.15);
-    const fold = pleat*(top ? reach*.17 : (1.86-y)*.055);
-    const x = u*(w+fold), z = v*(d+fold+(top ? .59*reach*u*u : 0));
-    const height = y + (edge-y)*u*u + fold*.38;
+    const pleat = .6*Math.cos(8*a+.36) + .4*Math.sin(13*a-.15)
+      + (sculpted ? .37*Math.sin(17*a+4*y)+.21*Math.sin(22*a-6*y) : 0);
+    const fold = pleat*(top ? reach*(sculpted ? .105 : .17) : (1.86-y)*.055);
+    const taper = sculpted && top ? .106*reach/.126 : 0;
+    const x = u*(w+fold-taper), z = v*(d+fold+(top ? .59*reach*u*u : 0));
+    let height = y + (edge-y)*u*u + fold*.38;
+    if (sculpted) {
+      // Let the hem hang past the elbows instead of forming a shelf.
+      const drop=top ? reach/.126 : (1.81-y)*.53;
+      height+=drop*(.014*Math.sin(6*a+.6)+.009*Math.sin(11*a)-.086*u*u)
+        -.092*Math.pow(Math.abs(u),4);
+      height+=.021*Math.sin(2*a)*drop;
+    }
     positions.push(x,height,z);
     colors.push(...col);
     // Pull up only the near shoulder. The neck, back and fringe stay put.
@@ -195,7 +204,7 @@ function ponchoFold(stripes, checks, warp) {
     const top = rows===shoulder;
     for(let j=0;j<rows.length-1;j++) for(let i=0;i<segments;i++) {
       const band = top ? [0,1,1,2,3,4,5,0][j] : j+5;
-      const col = checks ? checks[(Math.floor(i/4)+Math.floor(band/2))%2] : stripes[band];
+      const col = checks ? checks[(Math.floor(i*12/segments)+Math.floor(band/2))%2] : stripes[band];
       if (!checks && !top && j===3) {
         // A woven diamond in every other panel, following the pleats.
         const along = k => rows[j].map((n,b)=>n+(rows[j+1][b]-n)*k);
@@ -251,7 +260,7 @@ function fitPoncho(hero, outfit, material) {
 }
 
 // the outfit as merged geometry: poncho over the armour, a sombrero, a mustache on the visor, a bandana or serape
-export function outfitGeoms(look, c, drape = false) {
+export function outfitGeoms(look, c, drape = false, sculpted = false) {
   const [poncho, hat, hatC, stache, neck, neckC] = look; const g = [];
   const hc = HAT[hatC] || HAT[0], trim = hatC === 1 ? [0.85, 0.85, 0.9] : [0.85, 0.15, 0.2];
   // poncho: a wide drape over the shoulders with bands and fringe
@@ -263,7 +272,7 @@ export function outfitGeoms(look, c, drape = false) {
     poncho === 0 ? [.025,.16,.083] : bandCols[3],cotton,bandCols[4],warp,bandCols[1],warp,
   ];
   if (drape) {
-    g.push(...ponchoFold(stripes,poncho===5 ? pc : null,warp));
+    g.push(...ponchoFold(stripes,poncho===5 ? pc : null,warp,sculpted));
   } else for (let i = 0; i < 5; i++) {
     const y = 1.86 - i * 0.12, w = 0.96 + i * 0.02;
     if (poncho === 5) { for (let k = 0; k < 6; k++) g.push(B(w / 6, 0.12, 0.6, -w / 2 + w / 12 + k * w / 6, y, 0, (k + i) % 2 ? pc[0] : pc[1])); }
@@ -272,9 +281,11 @@ export function outfitGeoms(look, c, drape = false) {
   if (!drape) for (let i=0;i<10;i++) for (const side of [-1,1]) {
     g.push(B(.016,.08,.016,-.45+i*.1,1.278,side*.27,bandCols[i%5]));
   }
-  g.push(B(.414,.062,.464,0,1.929,0,warp)); // neck hole edge
+  if (sculpted && neck!==1) g.push(painted(new THREE.TorusGeometry(.215,.026,10,48).rotateX(Math.PI/2).translate(0,1.917,0),warp));
+  else if(!sculpted) g.push(B(.414,.062,.464,0,1.929,0,warp)); // neck hole edge
   // sombrero (plus Wave 5 / 10 / 15 milestone crowns & masks)
   if (hat === 0) { // charro: wide brim with a rolled edge, tall crown, trim
+    const brimStart=g.length;
     // Turned straw brim, bound rim and a low rounded crown.
     const lathe = (points,col) => g.push(painted(new THREE.LatheGeometry(
       points.map(([r,y])=>new THREE.Vector2(r,y)),32),col));
@@ -287,6 +298,18 @@ export function outfitGeoms(look, c, drape = false) {
       const stitch=new THREE.BoxGeometry(.045,.01,.009).rotateZ(i%2 ? .7 : -.7)
         .translate(0,2.38,.56).rotateY(i*Math.PI/20);
       g.push(painted(stitch,braid));
+    }
+    if (sculpted) {
+      // A bound inner band seats the crown on the dome of the helmet.
+      lathe([[.158,2.275],[.198,2.287],[.205,2.322],[.173,2.331]],braid);
+      for (const piece of g.slice(brimStart)) {
+        const p=piece.attributes.position;
+        for(let i=0;i<p.count;i++){
+          const x=p.getX(i),z=p.getZ(i);
+          p.setY(i,p.getY(i)-.043+.133*x*x+.026*z+.018*x);
+        }
+        piece.computeVertexNormals();
+      }
     }
   } else if (hat === 1) { // ranchero: medium brim, pinched crown
     g.push(painted(new THREE.CylinderGeometry(0.42, 0.44, 0.04, 14).translate(0, 2.33, 0), hc));
@@ -335,7 +358,40 @@ export function outfitGeoms(look, c, drape = false) {
   }
   // around the neck
   const nc = NECK[neckC] || NECK[0];
-  if (neck === 1) { g.push(painted(new THREE.ConeGeometry(0.22, 0.26, 3).rotateX(Math.PI).rotateY(Math.PI / 6).scale(1, 1, 0.35).translate(0, 1.76, -0.3), nc)); g.push(B(0.46, 0.06, 0.46, 0, 1.93, 0, nc)); }
+  if(sculpted && neck===1) {
+    // Roll the collar around the helmet seal, then fan out a separate
+    // triangular bib. Its side seams lie on top of the moving mantle.
+    const collar=new THREE.TorusGeometry(.223,.043,12,56).rotateX(Math.PI/2);
+    collar.scale(1,.77,1.08).translate(0,1.94,0);
+    g.push(painted(collar,nc));
+    const rows=[];
+    for(let j=0;j<=16;j++) {
+      const t=j/16;
+      const row=[];
+      for(let i=-12;i<=12;i++){
+        const u=i/12;
+        const x=u*(.178-.174*t)+.017*t;
+        const y=1.943-.257*t+.015*u*(1-t)+.007*Math.cos(6*u)*t;
+        const z=-.268-.101*(1-Math.exp(-3.5*t))+.043*u*u*(1-t)
+          +.007*Math.cos(8*u+t*4)*(1-t);
+        row.push([x,y,z]);
+      }
+      rows.push(row);
+    }
+    const xyz=[];
+    for(let j=0;j<16;j++) for(let i=0;i<24;i++){
+      for(const p of [rows[j][i],rows[j][i+1],rows[j+1][i],rows[j+1][i],rows[j][i+1],rows[j+1][i+1]]) xyz.push(...p);
+    }
+    const scarf=new THREE.BufferGeometry();
+    scarf.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    scarf.computeVertexNormals();
+    g.push(painted(scarf,nc));
+    const binding=nc.map(c=>c*.51);
+    for(const index of [0,24]){
+      const seam=rows.map(row=>new THREE.Vector3(...row[index]));
+      g.push(painted(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam),16,.005,6),binding));
+    }
+  } else if (neck === 1) { g.push(painted(new THREE.ConeGeometry(0.22, 0.26, 3).rotateX(Math.PI).rotateY(Math.PI / 6).scale(1, 1, 0.35).translate(0, 1.76, -0.3), nc)); g.push(B(0.46, 0.06, 0.46, 0, 1.93, 0, nc)); }
   else if (neck === 2) { for (let i = 0; i < 5; i++) g.push(painted(new THREE.BoxGeometry(0.16, 1.0, 0.04).rotateZ(0.7).translate(-0.05 + i * 0.03, 1.55 - i * 0.02, -0.31 - i * 0.002), i % 2 ? nc : SERAPE[(i + 2) % SERAPE.length])); }
   return g;
 }
@@ -348,12 +404,12 @@ export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], ca
     const hero = rig(cast.player, [armor, c, boot, straps], 'player');
     grounded(hero.root, 0.52);
     const cloth = mat();
-    const outfit = outfitGeoms(look,c,true);
+    const outfit = outfitGeoms(look,c,true,cast.player.sculpted);
     if (!detailed) hero.lod(true);
     fitPoncho(hero, outfit, cloth);
     hero.mesh.material.addEventListener('dispose', () => cloth.dispose());
     hero.mats.push(cloth);
-    return equip(hero, name, c);
+    return equip(hero, name, c,cast.player.weaponKit);
   }
   const g = [
     B(0.6, 0.34, 0.34, 0, 1.2, 0, under), B(0.72, 0.55, 0.42, 0, 1.6, 0, armor), B(0.5, 0.18, 0.06, 0, 1.68, -0.23, c),
@@ -386,7 +442,7 @@ export function poseWeapon(hero, pitch) {
   gunMount.position.z += .137;
 }
 
-function equip(hero, name, c) {
+function equip(hero, name, c,kit) {
   const { root, arms } = hero;
   const gunMount = new THREE.Group();
   gunMount.position.set(0, -0.58, -0.16);
@@ -398,7 +454,7 @@ function equip(hero, name, c) {
   const wrist=hero.elbows?.[1] || arms[1];
   if (wrist !== arms[1]) gunMount.position.sub(wrist.position);
   wrist.add(gunMount);
-  gunMount.add(makeThirdPersonGun('rifle'));
+  gunMount.add(makeThirdPersonGun('rifle',kit));
   let tag = null;
   if (name) { tag = makeNameTag(name, c); tag.position.set(0, 2.95, 0); root.add(tag); }
   const equipped = { ...hero, tag, gunMount };
@@ -968,17 +1024,26 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
 }
 // one gun as a world object (on the truck, ground, or in third-person hands): hands & transient reload props stripped
 let displayKit = null; // built once; displays share its geometry (never dispose a display's geometry)
-function cloneCleanGun(id) {
+function cloneCleanGun(id,kit) {
   if (!displayKit) displayKit = makeViewModels({ display: true });
   const src = displayKit.guns[id] || displayKit.guns.rifle, g = src.clone(true);
+  // Share just the sculpted receiver and slide. A world pickup must never
+  // inherit camera-space recoil, lights or the live magazine display.
+  if (kit && ['rifle','rafaga','pistol'].includes(id)) {
+    g.children[0].geometry=kit.guns[id].children[0].geometry;
+    if(id==='pistol') {
+      const slide=src.children.indexOf(displayKit.parts.pistol.slide);
+      g.children[slide].geometry=kit.parts.pistol.slide.geometry;
+    }
+  }
   const drop = [];
   g.traverse((c) => { if (c.userData?.isHand || c.userData?.reloadOnly) drop.push(c); });
   for (const c of drop) c.parent?.remove(c);
   g.visible = true; g.position.set(0, 0, 0); g.rotation.set(0, 0, 0);
   return g;
 }
-export function makeWeaponDisplay(id) {
-  const g = cloneCleanGun(id);
+export function makeWeaponDisplay(id,kit) {
+  const g = cloneCleanGun(id,kit);
   g.scale.setScalar(2.2);
   const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
 }
@@ -987,8 +1052,8 @@ const TP_CFG = {
   rafaga: [0.8, [0, 0.02, -0.16]], escopeta: [0.82, [0, 0.01, -0.18]], escopetita: [0.95, [0, 0.03, -0.16]], francotirador: [0.76, [0, 0.02, -0.18]],
   machete: [0.95, [0, 0.02, -0.12]], laser: [0.78, [0, 0.02, -0.12]], cohetes: [0.82, [0.02, 0.08, -0.05]], martillo: [0.92, [0, 0.04, -0.18]], torreta: [0.8, [0, 0.02, -0.12]],
 };
-export function makeThirdPersonGun(id = 'rifle') {
-  const g = cloneCleanGun(id);
+export function makeThirdPersonGun(id = 'rifle',kit) {
+  const g = cloneCleanGun(id,kit);
   const [sc, [x, y, z]] = TP_CFG[id] || TP_CFG.rifle;
   g.scale.setScalar(sc); g.position.set(x, y, z);
   const o = new THREE.Group(); o.add(g); o.userData.shared = true;

@@ -18,7 +18,7 @@ const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // Scan all source files, including future subfolders. Inspect the binary
 // library and packed surface maps separately instead of decoding them as text.
 function gameSources() {
-  const binaries = new Set([path.join(DIR, 'assets', 'canyon.glb')]);
+  const binaries = new Set(['canyon.glb','sierra.glb'].map(name=>path.join(DIR, 'assets', name)));
   for (const name of ['dry_riverbed_rock','rock_face_03','rough_plaster_03','rusty_metal_02','sandstone_cracks','weathered_brown_planks']) {
     const file = path.join(DIR, 'assets', name + '.webp');
     const bytes = fs.readFileSync(file);
@@ -336,6 +336,7 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
     // Only this locally generated Blender library may accompany the recordings.
     const mediaStripped = s
       .replaceAll("'./assets/canyon.glb'", "''")
+      .replaceAll("'./assets/sierra.glb'", "''")
       .replaceAll('/elhalo/musica.mp3', '')
       .replaceAll('`${SFX_URL}${name}.mp3`', '')
       .replaceAll('`${FOLEY_URL}${name}.mp3`', '')

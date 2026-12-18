@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { fbm2 } from './textures.js';
 import { hardImpact, finishSurface, vehicleFinish, tracerBody } from './combatArt.js';
 import { buildWorld, terrain, PICADO } from './world.js';
+import { loadSierra, fitArms, fitScenery } from './sierra.js';
 import { loadCast, disposeCast } from './cast.js';
 import { holdLongGun, releaseGrip } from './grip.js';
 import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
@@ -79,7 +80,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   renderer.setPixelRatio(gov.scale);
   renderer.autoClear = false;
   let cast = {}, disposed = false;
-  const costumes = loadCast(undefined, ultra).catch(() => null);
+  const art = ultra ? loadSierra().catch(() => null) : null;
+  const costumes = loadCast(undefined, ultra, art).catch(() => null);
   const scene = new THREE.Scene();
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
   const CAM_NEAR = 0.15;
@@ -503,10 +505,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // Never hold the lobby or a live match for the art download. Keep actors
   // already mid-action on their original rigs until the next spawn.
-  costumes.then(loaded => {
+  Promise.all([costumes,art]).then(([loaded,library]) => {
+    if (library) {
+      if (!disposed) {
+        fitArms(vm,library);
+        fitScenery(world,library);
+      }
+      for (const g of Object.values(library)) g.dispose();
+    }
     if (!loaded) return;
     if (disposed) { disposeCast(loaded); return; }
     cast = loaded;
+    if (cast.sol) fitSunCrest(vm, cast.sol);
+    if (cast.player.sculpted) cast.player.weaponKit=vm;
     pvLook = null;
     setPreview(previewOutfit);
     for (const d of dogs) {
@@ -517,7 +528,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       disposeTree(old.root);
       scene.add(d.m.root);
     }
-    if (cast.sol) fitSunCrest(vm, cast.sol);
     if (cast.troca) fitTrim(truck, cast.troca);
     if (cast.toro) fitTrim(jeep, cast.toro);
     if (cast.elote) fitTrim(cart, cast.elote);
@@ -589,7 +599,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       let p = ents.pl.get(id);
       if (p && (p.look !== look || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
       if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
-      if (p.wIdx !== wIdx && p.m.gunMount) { p.m.gunMount.clear(); p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle')); p.wIdx = wIdx; }
+      if (p.wIdx !== wIdx && p.m.gunMount) { p.m.gunMount.clear(); p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle',cast.player?.weaponKit)); p.wIdx = wIdx; }
       lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
@@ -680,7 +690,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!truckObj) { truckObj = {}; truck.root.visible = true; }
       lerpTo(truckObj, x, truckGround(x, z), z, yw, s.t);
       const st = s.t - s.tk[5]; if (truckStart === null || Math.abs(st - truckStart) > 0.05) truckStart = Number.isFinite(st) ? st : null;
-      if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi]); truck.show.add(truckGun); truckGunIdx = wi; }
+      if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi],cast.player?.weaponKit); truck.show.add(truckGun); truckGunIdx = wi; }
       truckObj.stopped = !!s.tk[4];
     } else if (truckObj) { truckObj = null; truckStart = null; onTruck = false; truckWas = null; truck.root.visible = false; }
     // the jeep

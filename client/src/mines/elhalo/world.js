@@ -91,6 +91,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false, reduceMotion = false } = {}) {
   const shadows = tier === 'low' ? 'baked' : (tier === 'high' || tier === 'ultra') && !touch ? 'live' : 'still';
   const R = rng(1987);
+  const patch=[], gardenParts=[];
   const parts = [];
   const timber = new Set([C.wood,C.dark]);
   const enamel = new Set();
@@ -349,7 +350,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
         }
       }
       // one corner keeps a bit of the old ranch: an agave patch out back
-      for (let i = 0; i < 12; i++) { const x = 11 + (i % 6) * 2.0 + R() * 0.4, z = 11.5 + Math.floor(i / 6) * 2.2, yy = terrain(x, z); for (let k = 0; k < 7; k++) { const g = new THREE.ConeGeometry(0.09, 0.9, 3); g.translate(0, 0.45, 0); g.rotateZ(0.5 + R() * 0.3); g.rotateY((k / 7) * Math.PI * 2); g.translate(x, yy, z); parts.push(paint(g, C.agave)); } }
+      for (let i = 0; i < 12; i++) { const x = 11 + (i % 6) * 2.0 + R() * 0.4, z = 11.5 + Math.floor(i / 6) * 2.2, yy = terrain(x, z); patch.push([x,z]); for (let k = 0; k < 7; k++) { const g = new THREE.ConeGeometry(0.09, 0.9, 3); g.translate(0, 0.45, 0); g.rotateZ(0.5 + R() * 0.3); g.rotateY((k / 7) * Math.PI * 2); g.translate(x, yy, z); (surfaces ? gardenParts : parts).push(paint(g, C.agave)); } }
     }
     if (b.id === 'mansion') {
       const F = y + b.floor;
@@ -1036,12 +1037,13 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   }
 
   // Hard cover reaches the server's top plane. Loose fragments stay small.
+  const coverParts=[];
   const rockParts = [ridgeStone(RIDGE_FACE,MAP.boxes.filter(b=>b.k==='ridge_face'),terrain,fbm2,lowEnd),
     abutment(DAM,-1,fbm2,lowEnd), abutment(DAM,1,fbm2,lowEnd)];
   for (const c of MAP.circles) {
     if (c.k !== 'rock') continue;
     const y = c.y0 + .5;
-    rockParts.push(sandstone(c.x, y, c.z, c.r, c.y1-y, tint(C.rock2, 1.05 + R()*.24), R, !lowEnd));
+    (surfaces ? coverParts : rockParts).push(sandstone(c.x, y, c.z, c.r, c.y1-y, tint(C.rock2, 1.05 + R()*.24), R, !lowEnd));
   }
   for (const q of MAP.talus) {
     if (lowEnd && q.r < .35) continue;
@@ -1187,6 +1189,13 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
         rockParts.push(g);
       }
     }
+  }
+  let coverMesh, gardenMesh;
+  if (surfaces) {
+    coverMesh=new THREE.Mesh(mergeGeometries(coverParts),rockMat);
+    gardenMesh=new THREE.Mesh(mergeGeometries(gardenParts),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.67}));
+    scene.add(coverMesh,gardenMesh);
+    solid.push(coverMesh,gardenMesh);
   }
   const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
 
@@ -1379,7 +1388,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t, sky.skyMesh.material.map); blobs.tick(night.k);
     secrets.tickLake(t, night.k);
   };
-  return { water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
+  return { coverMesh, gardenMesh, patch, water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.

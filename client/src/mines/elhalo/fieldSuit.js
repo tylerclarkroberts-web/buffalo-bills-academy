@@ -2,7 +2,7 @@
 // shared suit per cast. A shorter draw range drops fine fittings at distance.
 import * as T from 'three';
 
-export function fieldSuit(base,ultra=false) {
+export function fieldSuit(base,ultra=false,art=null) {
   const positions=[], colors=[], joints=[], dyes=[], main=[], trim=[];
   const shell=[.95,.98,.98,1], rim=[.52,.57,.57,1], seal=[.019,.023,.031], rubber=[.045,.051,.058];
   const steel=[.19,.207,.217], brass=[.68,.31,.048], team=[.66,.71,.72,2], strap=[.51,.45,.39,3];
@@ -50,6 +50,7 @@ export function fieldSuit(base,ultra=false) {
   pad(0,1.04,-.192,.161,.077,.041,steel);
   pad(0,1.04,-.215,.105,.045,.012,brass);
 
+  const startHead = joints.length;
   // Two-piece helmet with a continuous curved face shield and a recessed
   // black gasket. The gold gradient is visible in the unlit lobby too.
   plate(0,[[1.947,.124,-.168,.117],[2.015,.176,-.207,.177],[2.147,.204,-.19,.214],
@@ -94,13 +95,19 @@ export function fieldSuit(base,ultra=false) {
     pad(s*.147,2.195,-.218,.068,.019,.023,team);
     pad(s*.105,2.118,.205,.116,.081,.027,seal);
     for(let i=0;i<3;i++) pad(s*.105,2.095+i*.024,.219,.105,.009,.011,steel);
-    pad(s*.263,1.055,.006,.108,.132,.255,strap);
-    pad(s*.263,1.079,-.13,.087,.028,.019,brass);
+
   }
   pad(0,2.224,-.226,.13,.026,.034,steel);
   for (const x of [-.041,0,.041]) pad(x,2.224,-.246,.022,.009,.01,brass);
   pad(0,2.14,.218,.062,.026,.009,team);
 
+  const endHead = joints.length;
+  for (const s of [-1,1]) {
+    pad(s*.263,1.055,.006,.108,.132,.255,strap);
+    pad(s*.263,1.079,-.13,.087,.028,.019,brass);
+  }
+  const startLegs=joints.length;
+  const legBones=new Set([1,2,base.children[1],base.children[2]]);
   for(let i=0;i<2;i++) {
     const s=i?1:-1, x=base.joints[i+1].x, a=base.joints[i+3].x;
     bone=i+1;
@@ -166,6 +173,33 @@ export function fieldSuit(base,ultra=false) {
     pad(a-s*.057,1.259,-.122,.062,.062,.128,rubber);
   }
 
+  const endLegs=joints.length;
+  const indices=main.concat(trim);
+  const importedNormals=[];
+  let nearIndices=indices;
+  if(art) {
+    // Preserve the procedural suit for distance draws. The replacement
+    // parts use the existing bind space and the same dye IDs.
+    nearIndices=indices.filter(i=>!(i>=startHead && i<endHead) &&
+      !(i>=startLegs && i<endLegs && legBones.has(joints[i])));
+    function attach(g,id,x){
+      const offset=joints.length;
+      const {position,color,dye,normal}=g.attributes;
+      for(let i=0;i<position.count;i++){
+        positions.push(position.getX(i)+x,position.getY(i),position.getZ(i));
+        colors.push(color.getX(i),color.getY(i),color.getZ(i));
+        dyes.push(dye.getX(i));
+        joints.push(id);
+      }
+      for(const i of g.index.array) nearIndices.push(i+offset);
+      importedNormals.push([normal.array,offset*3]);
+    }
+    attach(art.casco,0,0);
+    for(const id of [1,2]) {
+      attach(art.muslo,id,base.joints[id].x);
+      attach(art.greba,base.children[id],base.joints[id].x);
+    }
+  }
   const near=new T.BufferGeometry(), far=new T.BufferGeometry();
   const boneIds=new Uint8Array(joints.length*4), weights=new Uint8Array(joints.length*4);
   joints.forEach((id,i)=>{ boneIds[i*4]=id; weights[i*4]=255; });
@@ -174,13 +208,17 @@ export function fieldSuit(base,ultra=false) {
   near.setAttribute('skinIndex',new T.BufferAttribute(boneIds,4));
   near.setAttribute('skinWeight',new T.BufferAttribute(weights,4,true));
   near.setAttribute('dye',new T.Uint8BufferAttribute(dyes,1));
-  near.setIndex(main.concat(trim));
+  near.setIndex(indices);
   near.computeVertexNormals();
   near.computeBoundingSphere();
   for(const [name,attr] of Object.entries(near.attributes)) far.setAttribute(name,attr);
   far.setIndex(near.index);
+  if(art) {
+    near.setIndex(nearIndices);
+    for(const [normals,offset] of importedNormals) near.attributes.normal.array.set(normals,offset);
+  }
   far.setDrawRange(0,main.length);
   far.boundingSphere=near.boundingSphere;
-  const suit={...base,near,far};
+  const suit={...base,near,far,sculpted:!!art};
   return suit;
 }
