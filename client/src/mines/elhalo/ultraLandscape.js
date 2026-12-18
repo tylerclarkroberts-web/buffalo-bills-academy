@@ -5,7 +5,7 @@ import { finish } from './townSurfaces.js';
 
 // The meanders leave alternating pockets of gravel, sedges and reed heads.
 // Pin each root to the terrain, keeping the ford and doorways open.
-export function riverGardens(scene,time) {
+export function riverGardens(scene,time,brush) {
   const random=rng(41703);
   const positions=[],colors=[],wind=[];
   function vertex(p,tone,k,bend) {
@@ -60,6 +60,7 @@ export function riverGardens(scene,time) {
   g.computeVertexNormals();
   const m=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
   m.onBeforeCompile=s=>{
+    brush?.apply(s,'bend');
     s.uniforms.gust=time;
     s.vertexShader='attribute float bend; uniform float gust;\n'+s.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
@@ -160,4 +161,45 @@ export function stationLights(scene,stations) {
       flame.rotation.z=flicker;
     }
   };
+}
+
+// One set of wake uniforms for roadside grass and creek reeds. The first
+// three points stay under the player and axles. The rest decay in place.
+export function brushField(){
+  const points=Array.from({length:9},()=>new T.Vector4(0,0,0,0));
+  let cursor=3;
+  function push(x,y,z,radius){
+    points[cursor].set(x,y,z,radius);
+    cursor=cursor===points.length-1 ? 3 : cursor+1;
+  }
+  function tick(dt,player,jeep) {
+    if(player) points[0].set(player.x,player.y,player.z,.76);
+    else points[0].w=0;
+    for(let i=1;i<=2;i++){
+      if (!jeep) { points[i].w=0; continue; }
+      const d=i===1 ? 1.13 : -1.13;
+      points[i].set(jeep.x+d*Math.sin(jeep.yaw),jeep.y,jeep.z+d*Math.cos(jeep.yaw),1.52);
+    }
+    for(let i=3;i<points.length;i++) points[i].w=Math.max(0,points[i].w-dt*2.3);
+  }
+  function apply(shader,weight){
+    shader.uniforms.brushPoints={value:points};
+    shader.vertexShader='uniform vec4 brushPoints[9];\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      if (${weight}>0.) {
+        vec2 pushDir=vec2(0.);
+        float pressure=0.;
+        for(int j=0;j<9;j++){
+          vec3 offset=position-brushPoints[j].xyz;
+          float r=brushPoints[j].w;
+          float falloff=max(0.,1.-dot(offset.xz,offset.xz)/max(.001,r*r));
+          float strength=falloff*smoothstep(0.,.4,r)*(1.-smoothstep(.75,1.65,abs(offset.y)));
+          pushDir+=strength*offset.xz*inversesqrt(.009+dot(offset.xz,offset.xz));
+          pressure=max(pressure,strength);
+        }
+        transformed.xz+=${weight}*.68*pushDir/max(1.,length(pushDir));
+        transformed.y-=${weight}*.71*pressure;
+      }
+      #include <project_vertex>`);
+  }
+  return {points,push,tick,apply,clear(){for(const point of points) point.w=0;}};
 }

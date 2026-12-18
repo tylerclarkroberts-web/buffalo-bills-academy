@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { fbm2 } from './textures.js';
 import { hardImpact, finishSurface, vehicleFinish, tracerBody } from './combatArt.js';
+import { impactScars } from './impactScars.js';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadSierra, fitArms, fitScenery } from './sierra.js';
 import { loadCast, disposeCast } from './cast.js';
@@ -553,6 +554,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const s = msg.s, now = performance.now();
     if (s.ph === 'lobby' && snap?.ph !== 'lobby') {
       world.traces?.clear();
+      world.brush?.clear();
+      scars.clear();
       for (const scorch of damagePaint) scorch.clear();
     }
     clockOff = clockOffset(clockSeen, now / 1000 - s.t);
@@ -1269,17 +1272,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const m = pops[popNext]; popNext = (popNext + 1) % pops.length;
     m.material.color.setHex(color); m.position.set(x, y, z); m.rotation.set(R() * 3, R() * 3, R() * 3); m.size = size; m.dur = m.life = dur; m.scale.setScalar(size); m.material.opacity = 0.9; m.visible = true;
   }
-  // marks: where rounds landed on the walls and the ground, all in one instanced mesh; the oldest gives way
-  const MARKS = 48, markTmp = new THREE.Object3D(), markN = new THREE.Vector3(), Z_AXIS = new THREE.Vector3(0, 0, 1);
-  const markMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 7), new THREE.MeshBasicMaterial({ color: 0x1a120e, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MARKS);
-  markMesh.frustumCulled = false; scene.add(markMesh);
-  const marks = Array.from({ length: MARKS }, () => ({ life: 0, size: 0, dirty: true, p: new THREE.Vector3(), q: new THREE.Quaternion() }));
-  let markNext = 0;
-  function mark(p, n, size) {
-    const k = marks[markNext]; markNext = (markNext + 1) % MARKS;
-    k.life = 14; k.size = size * (0.8 + R() * 0.5); k.dirty = true;
-    k.p.set(p.x + n.x * 0.015, p.y + n.y * 0.015, p.z + n.z * 0.015); k.q.setFromUnitVectors(Z_AXIS, markN.set(n.x, n.y, n.z));
-  }
+  const scars = impactScars(scene, rich);
   // where a round meets the world: the spot, and which way that bit of wall or ground faces
   function surface(o, d, dist) {
     const at = (dd, s) => ({ x: o.x + dd.x * s, y: o.y + dd.y * s, z: o.z + dd.z * s });
@@ -1322,7 +1315,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // the mark only goes where the wall you see is the wall the map knows: flat walls and the ground. A boulder is a
     // rough box to the map and the canyon face is lumpier than its slab, so a mark there would float or sink.
     const q = { x: p.x, z: p.z }; collide(q, 0.01, p.y - 0.5, 1);
-    if (Math.hypot(q.x - p.x, q.z - p.z) < 0.06 && p.x > BOUNDS.x0 + 0.1 && p.x < BOUNDS.x1 - 0.1 && p.z > BOUNDS.z0 + 0.1 && p.z < BOUNDS.z1 - 0.1) mark(p, n, size);
+    if (Math.hypot(q.x - p.x, q.z - p.z) < 0.06 && p.x > BOUNDS.x0 + 0.1 && p.x < BOUNDS.x1 - 0.1 && p.z > BOUNDS.z0 + 0.1 && p.z < BOUNDS.z1 - 0.1) scars.mark(p, n, size);
   }
   // whatever got hit rocks back from the round and straightens up again. Looks only: the server moves the body.
   function rock(e, dx, dz, k) {
@@ -1383,7 +1376,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (dist > 75 || now - gf.heardAt < 40) return;
     gf.heardAt = now; sfx('gun', id, Math.min(0.95, Math.pow(1 - dist / 75, 1.4) + 0.05), Math.max(0, Math.min(1, (dist - 10) / 55)), 0, panTo(x, z));
   }
-  // every frame: the springs, the pump and the bolt, brass in the air, tracers in flight, pops and marks
+  // every frame: the springs, the pump and the bolt, brass in the air, tracers in flight, pops
   function gunFx(dt) {
     const id = P.current, F = L.feelOf(id), calm = reduceMotion ? 0 : 1, lim = (v, m) => Math.max(-m, Math.min(m, v));
     gf.since += dt; gf.pulse = Math.max(0, gf.pulse - dt * 9); vmKick = Math.max(0, vmKick - dt * 14); swapK = Math.min(1, swapK + dt / 0.34); if (swapK >= 1) swapFrom = null; gf.throwT = Math.max(0, gf.throwT - dt);
@@ -1416,13 +1409,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.life -= dt; if (m.life <= 0) { m.visible = false; continue; }
       const k = m.life / m.dur; m.scale.setScalar(m.size * (1.7 - 0.7 * k)); m.material.opacity = 0.9 * k;
     }
-    let dirty = false;
-    for (let i = 0; i < MARKS; i++) {
-      const k = marks[i]; if (k.life <= 0 && !k.dirty) continue;
-      if (k.life > 0) k.life -= dt;
-      if (k.dirty || k.life < 1.5) { markTmp.position.copy(k.p); markTmp.quaternion.copy(k.q); markTmp.scale.setScalar(k.life <= 0 ? 0 : k.size * Math.min(1, k.life / 1.5)); markTmp.updateMatrix(); markMesh.setMatrixAt(i, markTmp.matrix); k.dirty = false; dirty = true; }
-    }
-    if (dirty) markMesh.instanceMatrix.needsUpdate = true;
   }
 
   function shoot(id = P.current) {
@@ -1566,7 +1552,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       blasts.push({ m, life, dur: life, big, op, ease: true });
       return m;
     };
+    world.brush?.push(x,y,z,3.4*scaleK);
     if (rich && kind !== 4) {
+      scars.blast(x,y,z,scaleK);
       if (wy === null && Math.abs(y-gy)<2.6) world.traces.burn(x,z,1.85*scaleK);
       for (const scorch of damagePaint) scorch(x,y,z);
     }
@@ -2334,6 +2322,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           stepDist %= 1;
           if (inCreek) world.disturb(pos.x,pos.z,.32);
           else world.traces?.step(pos.x,pos.y,pos.z,yaw);
+          world.brush?.push(pos.x,pos.y,pos.z,.95);
           sfx('footstep', inCreek, crouched ? 0.45 : Math.min(1, ml));
         }
       } else stepDist = 0.65;
@@ -2712,6 +2701,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       jeep.turret.visible = me?.seat !== 'g';
     }
     world.flattenCacti(j,dt);
+    world.brush?.tick(dt,me?.st==='alive' && !me.seat ? pos : null,j);
     pots.tick(dt,j,pos);
     tracks?.tick(dt);
     if (world.secrets) {

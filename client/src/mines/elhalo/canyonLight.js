@@ -118,6 +118,7 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
   const probe=new T.Vector4(), local=new T.Vector4(1,1,1,1);
   const hour={value:0}, seconds={value:0};
   const live=shadows==='live', baked=shadows==='baked';
+  const sconces=(lamps || []).slice(0,6).map(([x,h,z])=>new T.Vector3(x,h+terrain(x,z),z));
   const coated=new WeakSet();
   function apply(m,style='town') {
     if (coated.has(m)) return;
@@ -128,7 +129,8 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
       prior.call(m,s,r);
       Object.assign(s.uniforms,{probeMap:{value:texture},moonK:hour,breeze:seconds});
       const actor=style==='actor', rock=style==='rock';
-      if (style==='ground') s.uniforms.lampXZ={value:lamps.slice(0,6).map(([x,,z])=>new T.Vector2(x,z))};
+      const lit=sconces.length===6 && ['ground','town','actor'].includes(style);
+      if (lit) s.uniforms.sconces={value:sconces};
       if (live && !reduceMotion && rock) {
         // Shimmer stays on the distant cliffs, away from hands and moving actors.
         s.vertexShader='uniform float breeze, moonK;\n'+s.vertexShader.replace('#include <project_vertex>',`
@@ -140,7 +142,7 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
       s.fragmentShader=`
         uniform highp sampler3D probeMap;
         uniform float moonK, breeze;
-        ${style==='ground' ? 'uniform vec2 lampXZ[6];' : ''}
+        ${lit ? 'uniform vec3 sconces[6];' : ''}
         vec4 indirectAt(vec3 p) {
           return texture(probeMap, (p.xzy + vec3(40.,80.,4.)) / vec3(80.,160.,16.));
         }
@@ -166,15 +168,19 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
         ` : ''}
         reflectedLight.directDiffuse *= (1.-cloud*.29*day) * mix(.45,1.,openSky);
         ${baked && style!=='ground' ? 'reflectedLight.directDiffuse *= mix(1.,.39+.61*room.a,day);' : ''}
-        ${style==='ground' ? `
-          // Project warm pools directly on the terrain, including steep banks.
-          if (moonK>.01) {
+        ${lit ? `
+          // Directional amber spill on the stucco, paving and passing armor.
+          if (moonK>.01 && abs(surface.z)<37.) {
             float pool=0.;
             for(int i=0;i<6;i++){
-              vec2 d=surface.xz-lampXZ[i];
-              pool+=max(0.,1.-dot(d,d)/22.);
+              vec3 toBulb=sconces[i]-surface;
+              float r2=dot(toBulb,toBulb);
+              float front=smoothstep(-.69,-.36,(i==2 || i==3 ? 1. : -1.)*toBulb.x);
+              float cone=smoothstep(-.8,.45,toBulb.y);
+              float wrap=max(0.,dot(nWorld,toBulb)*inversesqrt(.12+r2));
+              pool+=front*(.38+.62*cone)*(.29+.71*wrap)*max(0.,1.-r2/14.)/(.54+r2);
             }
-            totalEmissiveRadiance+=moonK*pool*pool*vec3(.22,.089,.022);
+            reflectedLight.indirectDiffuse+=moonK*pool*diffuseColor.rgb*vec3(3.8,1.28,.27);
           }` : ''}
         // Shallow pools of cyan around the quartz clusters inside the gallery.
         float cave = smoothstep(27.,32.,surface.x)*(1.-smoothstep(14.,18.,abs(surface.z-1.5)));

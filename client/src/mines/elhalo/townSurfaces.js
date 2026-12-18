@@ -55,8 +55,20 @@ export const surfaceShader = `
       diffuseColor.rgb=mix(diffuseColor.rgb,clay,reveal*detail*.72);
       diffuseColor.rgb*=1.-.16*damp-.17*(1.-smoothstep(.0,.17,topEdge));
       if(kind>1.5 && gn.y<.5) {
-        float stripe=1.-smoothstep(.009,.017+footprint.y,abs(topEdge-.069));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.47,.172),stripe*.62);
+        // Glazed four-petal tiles set into the top of the guardapolvo.
+        float tileH=.245;
+        vec2 panel=vec2(fract(uv.x/tileH)-.5,(topEdge-.16)/tileH);
+        vec2 cell=abs(panel);
+        float inside=1.-smoothstep(.465,.495,max(cell.x,cell.y));
+        float petal=length((vec2(max(cell.x,cell.y),min(cell.x,cell.y))-vec2(.245,0.))*vec2(.72,1.25));
+        float bloom=1.-smoothstep(.117,.148,petal);
+        vec3 glaze=mix(vec3(.027,.137,.216),vec3(.91,.773,.456),bloom);
+        glaze=mix(glaze,vec3(.89,.326,.029),1.-smoothstep(.085,.117,length(cell)));
+        glaze=mix(glaze,vec3(.042,.46,.442),smoothstep(.56,.71,cell.x+cell.y));
+        float strip=1.-smoothstep(.55,.65,cell.y);
+        vec3 band=mix(vec3(.44,.29,.153),glaze,inside);
+        diffuseColor.rgb=mix(diffuseColor.rgb,band*(.85+.22*wash),strip*detail);
+        ridges+=strip*inside*detail*.31;
       }
       ridges+=detail*(grit.r*.39+reveal*(brick*.22-.3));
     } else if (kind<4.5) {
