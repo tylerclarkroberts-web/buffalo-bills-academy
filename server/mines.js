@@ -774,6 +774,43 @@ export class Mines {
     this.commit(player.id, next);
     return { ...this.publicShift(next, true, player.id, this.guideBug(player.id)), moriaBug: { taken: true, name: next.moriaBugTaken.name } };
   }
+  /** The player's most recently goblin-taken bug, so the deep Moria hall can render their actual lost bug. */
+  moriaLostBug(player) {
+    return { bug: this.barn?.latestGoblinTaken?.(player.id) || null };
+  }
+  /**
+   * Escaped across the Bridge of Khazad-dûm with the lost bug: restores it from goblinTaken back into the barn
+   * (partner slot if free, otherwise bench), preserving every field. Idempotent and touches no money.
+   */
+  moriaBugRescued(player, shiftId, { bugId = null } = {}) {
+    let cur = null;
+    if (shiftId) {
+      cur = this.current(player, shiftId);
+      if (cur.settlement) throw new GameError('That shift has already ended.', 409);
+      if (String(cur.shaft || '7') !== '7') throw new GameError('There is no Bridge of Khazad-dûm down here.', 409);
+    }
+    const res = this.barn?.rescueFromGoblins?.(player.id, { bugId, at: this.now() }) || null;
+    if (!res) {
+      const baseView = cur ? this.publicShift(cur, true, player.id, this.guideBug(player.id)) : {};
+      return { ...baseView, rescued: false, bug: null };
+    }
+    const summary = {
+      id: idOf(res.pen),
+      name: res.pen.name || null,
+      species: res.pen.species,
+      style: res.pen.style || null,
+      level: res.pen.level || 1,
+    };
+    let next = cur;
+    if (cur) {
+      next = { ...cur };
+      delete next.moriaBugTaken;
+      next.moriaBugRescued = { id: summary.id, name: summary.name || 'Your bug', at: res.rescuedAt, where: res.where };
+      this.commit(player.id, next);
+    }
+    const baseView = next ? this.publicShift(next, true, player.id, this.guideBug(player.id)) : {};
+    return { ...baseView, rescued: true, where: res.where, bug: summary };
+  }
   stealBug(player, shiftId) {
     const cur = this.current(player, shiftId);
     if (cur.settlement) throw new GameError('That shift has already ended.', 409);

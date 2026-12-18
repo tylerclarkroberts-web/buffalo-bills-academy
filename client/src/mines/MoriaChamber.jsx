@@ -1,29 +1,63 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChamberScene } from './moriaChamber.js';
+import { MoriaDeepScene } from './moriaDeepScene.js';
 import { DEATH, ambushLine, PLAYER_HP } from './moria.js';
+import { deepLine, DEEP_END } from './moriaDeep.js';
 import './moria.css';
 
-// Behind the Doors of Durin (moria.js): the Chamber of Mazarbul. Walk about, admire the tomb, leave the way you came
-// in. Or knock the skeleton into the well. The shift keeps running on the server the whole time and nothing in
-// here calls the mine API: the goblins kill you as a cutscene and you wake up outside the door.
-export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad, bug = null, onBugTaken }) {
+// Behind the Doors of Durin (moria.js): the Chamber of Mazarbul, and beyond the hidden secret door
+// (unlocked after knocking the skeleton down the well): the dark descending tunnel, enormous vaulted hall,
+// lost bug rescue, goblin pillar-climb, Balrog chase, and Bridge of Khazad-dûm escape.
+export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad, bug = null, onBugTaken, onFetchLostBug, onRescueBug }) {
   const canvas = useRef(null), sceneRef = useRef(null), wakeRef = useRef(null);
+  const [stage, setStage] = useState('chamber'); // 'chamber' | 'deep'
+  const [deepBug, setDeepBug] = useState(null);
   const [aim, setAim] = useState(false);
   const [line, setLine] = useState('');
   const [phase, setPhase] = useState('calm');
   const [hurt, setHurt] = useState(0);
   const [flash, setFlash] = useState(0);
+  const [fireGlow, setFireGlow] = useState(0);
+  const [balrogOut, setBalrogOut] = useState(false);
   const [dead, setDead] = useState(false);
+  const [deepEnd, setDeepEnd] = useState(null); // null | { kind: 'escaped' | 'fell' | 'caught', bugName: string | null }
   const [card, setCard] = useState(true);
   const [muted, setMuted] = useState(() => { try { return localStorage.getItem('bba.moria.muted') === '1'; } catch { return false; } });
   const exitRef = useRef(onExit); exitRef.current = onExit;
   const bugTakenRef = useRef(onBugTaken); bugTakenRef.current = onBugTaken;
+  const fetchLostBugRef = useRef(onFetchLostBug); fetchLostBugRef.current = onFetchLostBug;
+  const rescueBugRef = useRef(onRescueBug); rescueBugRef.current = onRescueBug;
+  const takenInChamberRef = useRef(null);
   const [bugLost, setBugLost] = useState(false);
-  useEffect(() => { audio?.setMuted(muted); try { localStorage.setItem('bba.moria.muted', muted ? '1' : '0'); } catch { /* private mode */ } }, [muted]);
+
   useEffect(() => {
-    let drums = 0, left = false;
+    audio?.setMuted(muted);
+    try { localStorage.setItem('bba.moria.muted', muted ? '1' : '0'); } catch { /* private mode */ }
+  }, [muted]);
+
+  // Stage 1: Chamber of Mazarbul
+  useEffect(() => {
+    if (stage !== 'chamber') return undefined;
+    let drums = 0, left = false, transitioning = false;
     const leave = (how) => { if (left) return; left = true; exitRef.current?.(how); };
+    const enterDeep = async () => {
+      if (transitioning || left) return;
+      transitioning = true;
+      audio?.secretDoor?.();
+      let lost = takenInChamberRef.current || null;
+      try {
+        const res = await fetchLostBugRef.current?.();
+        if (res?.bug) lost = res.bug;
+      } catch { /* fallback to locally known lost bug if offline/test */ }
+      setDeepBug(lost);
+      setAim(false);
+      setCard(false);
+      setHurt(0);
+      setLine('THE SECRET PASSAGE SLOPES DEEP INTO THE DARK.');
+      setPhase('tunnel');
+      setStage('deep');
+    };
     const scene = new ChamberScene(canvas.current, {
       reduceMotion, lowFlash, seed: (Date.now() & 0xffff) + 1, bug,
       onEvent: (e, a) => {
@@ -35,15 +69,21 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         else if (e === 'hit') { audio?.hit(); setFlash((f) => f + 1); setHurt(1 - a.hp / PLAYER_HP); }
         else if (e === 'dead') { audio?.dead(); setHurt(1); setTimeout(() => setDead(true), reduceMotion ? 200 : 1400); }
         else if (e === 'exit') leave({ dead: false });
+        else if (e === 'secret-door') enterDeep();
         else if (e === 'bug-hit') audio?.bugHit();
         else if (e === 'bug-overpowered') { audio?.bugStruggle(); setLine('YOUR BUG IS BEING OVERPOWERED.'); }
         else if (e === 'bug-drag') setLine('THEY ARE DRAGGING YOUR BUG TO THE WELL.');
         else if (e === 'bug-well') audio?.bugWell();
-        else if (e === 'bug-taken') { setBugLost(true); bugTakenRef.current?.(a?.bug?.name || bug?.name || null); }
+        else if (e === 'bug-taken') {
+          setBugLost(true);
+          if (bug) takenInChamberRef.current = { ...bug };
+          bugTakenRef.current?.(a?.bug?.name || bug?.name || null);
+        }
         if (a && typeof a === 'object' && a.phase) setPhase(a.phase);
       },
     });
-    sceneRef.current = scene; window.__moriaChamber = scene;
+    sceneRef.current = scene;
+    window.__moriaChamber = scene;
     audio?.ambience();
     const cardT = setTimeout(() => setCard(false), 3600);
     const lineT = setInterval(() => setLine(ambushLine(scene.ambush)), 150);
@@ -61,62 +101,173 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
       const k = e.key.toLowerCase();
       if (scene.dying != null) { if ((k === 'enter' || k === ' ') && wakeRef.current) { e.preventDefault(); wakeRef.current.click(); } return; }
       if (k === ' ') { e.preventDefault(); if (!e.repeat) swing(); return; }
-      if (k.startsWith('arrow')) e.preventDefault();
-      keys.add(k === 'shift' ? e.code : k); sync();
+      if (k === 'escape') { if (scene.ambush.phase === 'calm') leave({ dead: false }); return; }
+      keys.add(k); keys.add(e.code); sync();
     };
-    const up = (e) => { const k = e.key.toLowerCase(); keys.delete(k === 'shift' ? e.code : k); sync(); };
+    const up = (e) => { keys.delete(e.key.toLowerCase()); keys.delete(e.code); sync(); };
     const blur = () => { keys.clear(); sync(); };
+    let drag = null;
+    const c = canvas.current;
+    const pd = (e) => { if (e.pointerType === 'mouse' && e.button !== 0) return; drag = { id: e.pointerId, x: e.clientX, moved: false }; c.setPointerCapture?.(e.pointerId); };
+    const pm = (e) => { if (!drag || drag.id !== e.pointerId) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 4) drag.moved = true; drag.x = e.clientX; if (scene.dying == null) scene.yaw -= dx * 0.005; };
+    const pu = (e) => { if (!drag || drag.id !== e.pointerId) return; const tap = !drag.moved; drag = null; if (tap && scene.dying == null) swing(); };
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
-    const c = canvas.current; let drag = null, tap = null;
-    const pd = (e) => { drag = tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); };
-    const pm = (e) => { if (!drag || scene.dying != null) return; scene.yaw -= (e.clientX - drag.x) * 0.006; scene.pitch = Math.max(-0.7, Math.min(0.8, scene.pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; };
-    const pu = (e) => { if (tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) swing(); drag = tap = null; };
     c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
-    const prevTitle = document.title; document.title = 'THE CHAMBER OF MAZARBUL · ACID MINES';
     return () => {
       clearTimeout(cardT); clearInterval(lineT);
       window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur);
       c.removeEventListener('pointerdown', pd); c.removeEventListener('pointermove', pm); c.removeEventListener('pointerup', pu); c.removeEventListener('pointercancel', pu);
-      audio?.stopAmbience();
-      scene.dispose(); sceneRef.current = null; if (window.__moriaChamber === scene) window.__moriaChamber = null;
-      document.title = prevTitle;
+      scene.dispose();
+      if (window.__moriaChamber === scene) delete window.__moriaChamber;
     };
-  }, []);
-  useEffect(() => { if (dead) wakeRef.current?.focus(); }, [dead]);
-  const secs = Math.floor(elapsedMs / 1000);
-  const calm = phase === 'calm' || phase === 'falling';
-  const move = (f, t) => { const s = sceneRef.current; if (s) { s.input.f = f; s.input.t = t; } };
-  const host = document.querySelector('.mines') || document.body;
+  }, [stage]);
+
+  // Stage 2: Deep Moria (Descending Tunnel -> Vaulted Hall -> Goblin Pillar-Climb -> Balrog -> Bridge of Khazad-dûm)
+  useEffect(() => {
+    if (stage !== 'deep') return undefined;
+    let ended = false;
+    const handleEscape = async (st) => {
+      if (ended) return;
+      ended = true;
+      audio?.escaped?.();
+      let rescuedName = st?.bug?.info?.name || deepBug?.name || null;
+      try {
+        const res = await rescueBugRef.current?.(deepBug?.id ?? null);
+        if (res?.rescued) {
+          rescuedName = res.bug?.name || rescuedName;
+        }
+      } catch { /* show escape screen even if offline */ }
+      setDeepEnd({ kind: 'escaped', bugName: rescuedName });
+    };
+    const scene = new MoriaDeepScene(canvas.current, {
+      reduceMotion, lowFlash, seed: (Date.now() & 0xffff) + 17, lostBug: deepBug,
+      onEvent: (type, ev, st) => {
+        if (type === 'shriek') audio?.shriek?.();
+        else if (type === 'goblin-swipe') { audio?.hit?.(); setFlash((f) => f + 1); }
+        else if (type === 'bug-found') audio?.bugFound?.();
+        else if (type === 'goblins-flee') audio?.goblinsPanic?.();
+        else if (type === 'balrog-step') audio?.balrogStep?.(ev?.dist ?? 20);
+        else if (type === 'balrog-emerge') { audio?.balrogRoar?.(); setBalrogOut(true); }
+        else if (type === 'balrog-roar') audio?.balrogRoar?.();
+        else if (type === 'bridge-fall') {
+          if (!ended) {
+            ended = true;
+            audio?.bridgeFall?.();
+            setTimeout(() => setDeepEnd({ kind: 'fell', bugName: null }), reduceMotion ? 200 : 1100);
+          }
+        } else if (type === 'balrog-caught') {
+          if (!ended) {
+            ended = true;
+            audio?.balrogRoar?.();
+            setTimeout(() => setDeepEnd({ kind: 'caught', bugName: null }), reduceMotion ? 200 : 900);
+          }
+        } else if (type === 'escaped') {
+          handleEscape(st);
+        }
+        if (st?.phase) setPhase(st.phase);
+      },
+    });
+    sceneRef.current = scene;
+    window.__moriaDeep = scene;
+    const hudT = setInterval(() => {
+      setLine(deepLine(scene.state));
+      setPhase(scene.state.phase);
+      setFireGlow(scene.state.balrog.redLight || 0);
+      setBalrogOut(!!scene.state.balrog.visible);
+    }, 120);
+    const keys = new Set();
+    const sync = () => {
+      const has = (...k) => k.some((x) => keys.has(x));
+      scene.input.f = (has('w', 'arrowup') ? 1 : 0) - (has('s', 'arrowdown') ? 1 : 0);
+      scene.input.t = (has('d', 'arrowright') ? 1 : 0) - (has('a', 'arrowleft') ? 1 : 0);
+      scene.input.s = (has('e') ? 1 : 0) - (has('q') ? 1 : 0);
+      scene.input.run = has('ShiftLeft', 'ShiftRight');
+    };
+    const swing = () => { const hit = scene.swing(); if (hit !== 'none') audio?.swing?.(hit); };
+    const down = (e) => {
+      if (e.target.closest?.('input, textarea, select')) return;
+      const k = e.key.toLowerCase();
+      if (ended) { if ((k === 'enter' || k === ' ') && wakeRef.current) { e.preventDefault(); wakeRef.current.click(); } return; }
+      if (k === ' ') { e.preventDefault(); if (!e.repeat) swing(); return; }
+      keys.add(k); keys.add(e.code); sync();
+    };
+    const up = (e) => { keys.delete(e.key.toLowerCase()); keys.delete(e.code); sync(); };
+    const blur = () => { keys.clear(); sync(); };
+    let drag = null;
+    const c = canvas.current;
+    const pd = (e) => { if (e.pointerType === 'mouse' && e.button !== 0) return; drag = { id: e.pointerId, x: e.clientX, moved: false }; c.setPointerCapture?.(e.pointerId); };
+    const pm = (e) => { if (!drag || drag.id !== e.pointerId) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 4) drag.moved = true; drag.x = e.clientX; if (!ended) scene.yaw -= dx * 0.005; };
+    const pu = (e) => { if (!drag || drag.id !== e.pointerId) return; const tap = !drag.moved; drag = null; if (tap && !ended) swing(); };
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
+    c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
+    return () => {
+      clearInterval(hudT);
+      window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur);
+      c.removeEventListener('pointerdown', pd); c.removeEventListener('pointermove', pm); c.removeEventListener('pointerup', pu); c.removeEventListener('pointercancel', pu);
+      scene.dispose();
+      if (window.__moriaDeep === scene) delete window.__moriaDeep;
+    };
+  }, [stage]);
+
+  useEffect(() => { if (dead || deepEnd) wakeRef.current?.focus(); }, [dead, deepEnd]);
+
+  const apply = (i) => { const s = sceneRef.current; if (s) Object.assign(s.input, i); };
+  const s = Math.floor((elapsedMs || 0) / 1000);
+  const clock = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  const swingBtn = () => { const hit = sceneRef.current?.swing(); if (hit && hit !== 'none') audio?.swing?.(hit); };
+  const ended = dead || !!deepEnd;
+
   return createPortal(
-    <div className={'m-moria' + (lowFlash ? ' calm' : '')} role="dialog" aria-label="The Chamber of Mazarbul" data-test="moria-chamber" data-phase={phase} style={{ '--hurt': hurt }}>
-      <div className="m-doom-bar m-moria-bar">
-        {calm ? <button className="m-btn m-doom-exit" onClick={() => exitRef.current?.({ dead: false })} data-test="moria-exit">◄ BACK TO THE MINE</button> : <span className="m-moria-barred">THE DOORS ARE SHUT</span>}
-        <span className="m-dim m-doom-clock" title="Your shift is still on the clock while you're in here">SHIFT {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')} · STILL RUNNING</span>
-        <button className="m-link" onClick={() => setMuted((m) => !m)} aria-pressed={!muted} data-test="moria-mute">{muted ? '♪ OFF' : '♪ ON'}<span className="sr-only"> chamber sound</span></button>
-      </div>
-      <div className="m-moria-view">
-        <canvas ref={canvas} className="m-canvas m-moria-canvas" data-test="moria-canvas" />
-        <div className="m-moria-vignette" aria-hidden="true" />
-        {flash > 0 && !dead && <div key={flash} className="m-moria-hit" aria-hidden="true" />}
-        {card && <div className="m-moria-card" data-test="moria-card"><p className="m-moria-card-title">THE CHAMBER OF MAZARBUL</p><p className="m-dim">A TOMB. A WELL. NOBODY HOME.</p></div>}
-        {aim && !dead && <div className="m-moria-aim" data-test="moria-aim">⛏ <span>HE LOOKS LIKE HE NEEDS A NUDGE</span></div>}
-        {line && !dead && <p className={'m-moria-line' + (phase === 'swarm' ? ' swarm' : '')} role="status" data-test="moria-line">{line}</p>}
-        {!dead && (
-          <button type="button" className="m-swing" data-test="moria-swing" aria-label="Swing the pickaxe" aria-keyshortcuts="Space"
-            onPointerDown={(e) => { e.preventDefault(); const s = sceneRef.current; const hit = s?.swing(); if (hit && hit !== 'none') audio?.swing(hit); }}>⛏<span>SWING</span></button>
+    <div className="m-moria-wrap" data-test="moria-chamber" data-stage={stage} data-phase={phase}>
+      <canvas key={stage} ref={canvas} className="m-canvas" />
+      {hurt > 0 && <div className="m-moria-hurt" style={{ opacity: Math.min(0.85, hurt * 0.9) }} aria-hidden="true" />}
+      {fireGlow > 0.05 && <div className="m-moria-fire" style={{ opacity: Math.min(0.75, fireGlow * 0.65) }} aria-hidden="true" />}
+      {flash > 0 && !lowFlash && <div key={flash} className="m-moria-flash" aria-hidden="true" />}
+      <div className="m-moria-hud">
+        <span className="m-moria-clock">{clock}</span>
+        {stage === 'chamber' && phase === 'calm' && (
+          <button type="button" className="m-moria-btn" data-test="moria-leave" onClick={() => onExit?.({ dead: false })}>← TUNNEL</button>
         )}
-        {!dead && Pad && <div className="m-movement m-moria-pad"><Pad apply={move} /></div>}
-        {dead && (
-          <div className="m-moria-dead" data-test="moria-dead">
-            <h1 className="m-moria-dead-title">{DEATH.title}</h1>
-            <p className="m-moria-dead-line">{DEATH.line}</p>
-            <p className="m-dim m-moria-dead-small" data-test="moria-dead-small">{bugLost ? DEATH.smallBug(bug?.name) : DEATH.small}</p>
-            <button ref={wakeRef} className="m-btn" onClick={() => exitRef.current?.({ dead: true })} data-test="moria-wake">{DEATH.wake}</button>
-          </div>
-        )}
+        <button type="button" className="m-moria-btn" data-test="moria-mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? '🔇' : '🔊'}</button>
       </div>
+      {stage === 'chamber' && card && <div className="m-moria-card" role="status"><span>CHAMBER OF MAZARBUL</span><small>BALIN, SON OF FUNDIN · LORD OF MORIA</small></div>}
+      {stage === 'deep' && balrogOut && !deepEnd && (
+        <div className="m-moria-run" role="alert" data-test="moria-run-banner">RUN! ACROSS THE BRIDGE!</div>
+      )}
+      {stage === 'chamber' && aim && phase === 'calm' && (
+        <button type="button" className="m-moria-nudge" data-test="moria-nudge" onClick={swingBtn}>⛏ NUDGE THE SKELETON <span className="m-key">SPACE</span></button>
+      )}
+      {line && !ended && <div className={stage === 'deep' ? 'm-moria-deep-line' : 'm-moria-line'} role="status" data-test="moria-line">{line}</div>}
+      {!ended && (
+        <button type="button" className="m-swing m-moria-swing" data-test="moria-swing" aria-label="Swing pickaxe"
+          onPointerDown={(e) => { e.preventDefault(); swingBtn(); }}>⛏<span>SWING</span></button>
+      )}
+      {Pad && !ended && <div className="m-movement"><Pad apply={apply} /></div>}
+      {dead && (
+        <div className="m-moria-dead" role="dialog" aria-modal="true" data-test="moria-dead">
+          <h1>{DEATH.title}</h1>
+          <p className="m-moria-quote">“{DEATH.line}”</p>
+          <p className="m-moria-small">{bugLost ? DEATH.smallBug(bug?.name) : DEATH.small}</p>
+          <button ref={wakeRef} type="button" className="m-btn" data-test="moria-wake" onClick={() => onExit?.({ dead: true })}>{DEATH.wake}</button>
+        </div>
+      )}
+      {deepEnd && (
+        <div className={`m-moria-dead${deepEnd.kind === 'escaped' ? ' m-moria-escaped' : ''}`} role="dialog" aria-modal="true" data-test="moria-deep-end" data-kind={deepEnd.kind}>
+          <h1>{deepEnd.kind === 'escaped' ? DEEP_END.escapedTitle : deepEnd.kind === 'fell' ? DEEP_END.fellTitle : DEEP_END.caughtTitle}</h1>
+          <p className="m-moria-small">
+            {deepEnd.kind === 'escaped'
+              ? DEEP_END.escapedLine(deepEnd.bugName)
+              : deepEnd.kind === 'fell'
+                ? DEEP_END.fellLine
+                : DEEP_END.caughtLine}
+          </p>
+          <button ref={wakeRef} type="button" className="m-btn" data-test="moria-deep-return"
+            onClick={() => onExit?.({ dead: deepEnd.kind !== 'escaped', escaped: deepEnd.kind === 'escaped', rescuedName: deepEnd.bugName })}>
+            {DEEP_END.backButton}
+          </button>
+        </div>
+      )}
     </div>,
-    host,
+    document.body,
   );
 }
-

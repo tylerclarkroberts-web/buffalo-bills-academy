@@ -142,6 +142,8 @@ export const CHAMBER = {
   chests: [{ x: 3.1, z: 6.6, halfW: 0.5, halfD: 0.34, rot: 0.3 }, { x: -5.5, z: 2.1, halfW: 0.45, halfD: 0.32, rot: -0.5 }, { x: 5.6, z: -3.2, halfW: 0.42, halfD: 0.3, rot: 1.1 }],
   light: { from: [-6.6, 6.3, -4.2], to: [0, 1.05, -1.6] }, // the window high in the west wall, onto the tomb
   arches: [[-7, -2.8], [-7, 3.2], [7, -6.2], [7, 1.2], [7, 5.4], [-4.6, -9], [0.6, -9], [4.6, -9]], // dark doorways the goblins come out of
+  // Hidden secret stone door on the opposite (east) wall from the well (-2.4, -6.9); only unlocks after the skeleton drops.
+  secretDoor: { x: 7, z: 3.1, halfW: 0.72, h: 2.65 },
 };
 
 /** Rock, pillars, the tomb, the well, the skeleton (while he's there) and the chests. The doorway is a gap in the south wall while the Doors stand open. */
@@ -159,6 +161,14 @@ export function chamberBlocked(x, z, { doorOpen = true, r = RADIUS, skeleton = t
 }
 /** Walked back out through the Doors. */
 export const chamberExit = (x, z) => z > CHAMBER.zMax - 0.05 && Math.abs(x - CHAMBER.door.x) < CHAMBER.door.halfW;
+/** True once the skeleton has been knocked into the well and the player is still alive. */
+export const secretDoorUnlocked = (a) => !!a && a.phase !== 'calm' && a.phase !== 'dead';
+/** Walking right up to the subtle stone seam on the east wall after knocking the skeleton down pushes it open. */
+export function secretDoorTriggered(x, z, a, C = CHAMBER, r = RADIUS) {
+  if (!secretDoorUnlocked(a)) return false;
+  const sd = C.secretDoor;
+  return x >= C.halfW - r - 0.32 && Math.abs(z - sd.z) < sd.halfW;
+}
 
 /** How squarely you face a point: 1 dead ahead, 0 beside you. Facing follows the mine's convention (-sin yaw, -cos yaw). */
 export function facingTo(px, pz, yaw, x, z) {

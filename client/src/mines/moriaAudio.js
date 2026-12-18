@@ -160,5 +160,48 @@ export class MoriaAudio {
     this.tone(t + 0.3, { freq: 3800, gain: 0.05, attack: 0.4, decay: 4, wet: 0.2 }); // the ringing in your ears
     for (let i = 0; i < 5; i++) this.shriek(t + 0.2 + i * 0.18, 0.6, 0.22);
   }
+  /** Hidden stone door grinding open into the deep tunnel. */
+  secretDoor() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    this.tone(t, { freq: 62, to: 38, type: 'sawtooth', gain: 0.45, attack: 0.08, decay: 1.1, wet: 0.85, echo: 0.5 });
+    this.burst(t, { type: 'bandpass', freq: 240, Q: 1.2, gain: 0.65, attack: 0.06, decay: 1.0, wet: 0.8 });
+  }
+  /** Reunited with your lost bug in the vaulted hall: bright happy chitter! */
+  bugFound() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    const notes = [880, 1175, 1480, 1760];
+    notes.forEach((f, i) => this.tone(t + i * 0.065, { freq: f, to: f * 1.08, type: 'triangle', gain: 0.14, decay: 0.18, wet: 0.6 }));
+  }
+  /** Goblins panicking and scrambling up the pillars into the dark vaults. */
+  goblinsPanic() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    for (let i = 0; i < 6; i++) this.shriek(t + i * 0.14, 0.25 + (i % 3) * 0.2, 0.16 * (1 - i * 0.1));
+  }
+  /** Giant earth-shaking Balrog footstep: sub-bass THOOM + cavern echo. */
+  balrogStep(dist = 20) {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    const prox = Math.max(0.3, Math.min(1.15, 1.25 - dist / 55));
+    this.tone(t, { freq: 58, to: 22, type: 'sine', gain: 1.0 * prox, attack: 0.015, decay: 0.95, wet: 0.9, echo: 0.7 });
+    this.tone(t, { freq: 112, to: 36, type: 'triangle', gain: 0.55 * prox, attack: 0.01, decay: 0.55, wet: 0.75 });
+    this.burst(t, { type: 'lowpass', freq: 220, gain: 0.8 * prox, decay: 0.55, wet: 0.9, echo: 0.6 });
+  }
+  /** Balrog emergence / bridge roar: monstrous growl + crackling flame. */
+  balrogRoar() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    this.tone(t, { freq: 92, to: 38, type: 'sawtooth', gain: 0.65, attack: 0.12, decay: 1.8, wet: 0.9, echo: 0.6 });
+    this.tone(t + 0.05, { freq: 138, to: 52, type: 'sawtooth', gain: 0.4, attack: 0.15, decay: 1.5, wet: 0.85 });
+    this.burst(t, { type: 'bandpass', freq: 520, Q: 0.8, gain: 0.7, attack: 0.1, decay: 1.9, wet: 0.9, echo: 0.5 });
+  }
+  /** Slipping off the narrow Bridge of Khazad-dûm into the abyss. */
+  bridgeFall() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    this.tone(t, { freq: 220, to: 42, type: 'sine', gain: 0.45, attack: 0.05, decay: 1.5, wet: 0.9 });
+    this.burst(t, { type: 'bandpass', freq: 480, Q: 1.0, gain: 0.6, attack: 0.1, decay: 1.6, wet: 0.9 });
+  }
+  /** Escaped across the bridge into the light! */
+  escaped() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    [330, 440, 554.37, 659.25].forEach((f, i) => this.tone(t + i * 0.09, { freq: f, type: 'triangle', gain: 0.16, attack: 0.04, decay: 1.2, wet: 0.75 }));
+  }
   close() { clearTimeout(this.dripT); this.wind = null; const c = this.ctx; this.ctx = null; c?.close?.().catch(() => {}); }
 }

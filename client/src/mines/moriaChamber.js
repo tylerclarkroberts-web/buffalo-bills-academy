@@ -3,7 +3,7 @@
 // falling through a window high in the west wall onto Balin's tomb. Knock the skeleton into the well and the
 // ambush in moria.js runs; this file only draws it and moves you about. No mine API, no money, no shift.
 import * as THREE from 'three';
-import { CHAMBER, RADIUS, chamberBlocked, chamberExit, skeletonInReach, skeletonAimed, createAmbush, knockSkeleton, stepAmbush, swingAtGoblins, goblinLift } from './moria.js';
+import { CHAMBER, RADIUS, chamberBlocked, chamberExit, secretDoorUnlocked, secretDoorTriggered, skeletonInReach, skeletonAimed, createAmbush, knockSkeleton, stepAmbush, swingAtGoblins, goblinLift } from './moria.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { bugTexture } from '../barn/sprite.js';
 import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands } from './hands.js';
@@ -111,7 +111,7 @@ function buildSkeleton() {
 }
 
 /** A goblin: hunched, all ears and elbows, eyes that see you before your lamp sees them. +z is forward. */
-function buildGoblin(skin, stab, eyeMat) {
+export function buildGoblin(skin, stab, eyeMat) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const skinMat = lam(['#56603f', '#474f34', '#68664a'][skin] || '#56603f', { emissive: '#0b0d06' });
   const rag = lam('#2d2117'), steel = lam('#8a9096', { emissive: '#111316' }), wood = lam('#3d2b1a');
@@ -210,6 +210,25 @@ export class ChamberScene {
       mesh(a, new THREE.BoxGeometry(1.7, 0.18, 0.18), trim, 0, 2.45, 0.04);
       const cold = new THREE.PointLight('#5f8fc4', 1.6, 3.2, 1.6); cold.position.set(0, 1.2, 0.9); a.add(cold); // a draught of cold light from each doorway
     }
+    // Hidden secret door on the east wall opposite the well: completely invisible until the skeleton drops,
+    // and even then only a subtle hairline dark stone seam / barely ajar edge (not apparent from across the room).
+    const sd = C.secretDoor;
+    const sdGroup = new THREE.Group();
+    sdGroup.position.set(W2 - 0.015, 0, sd.z);
+    sdGroup.rotation.y = -Math.PI / 2;
+    sdGroup.visible = false;
+    const seamMat = new THREE.MeshBasicMaterial({ color: '#050608' });
+    const slabMat = new THREE.MeshStandardMaterial({ map: stoneTex(seeded(77), [1, 2], { acid: false }), roughness: 0.95, color: '#8f96a0' });
+    // Dark recessed slit behind the barely-ajar stone slab
+    mesh(sdGroup, new THREE.PlaneGeometry(sd.halfW * 2, sd.h), seamMat, 0, sd.h / 2, 0.005);
+    // Stone slab itself, blending with the wall and pivoted slightly ajar on the hinge side
+    const sdSlab = mesh(sdGroup, new THREE.BoxGeometry(sd.halfW * 1.92, sd.h - 0.06, 0.08), slabMat, -0.05, sd.h / 2, 0.02);
+    sdSlab.rotation.y = -0.06;
+    // Hairline dark outline grooves
+    mesh(sdGroup, new THREE.BoxGeometry(0.03, sd.h, 0.03), seamMat, sd.halfW, sd.h / 2, 0.03);
+    mesh(sdGroup, new THREE.BoxGeometry(sd.halfW * 2, 0.03, 0.03), seamMat, 0, sd.h, 0.03);
+    s.add(sdGroup);
+    this.secretDoorGroup = sdGroup;
     // the window high in the west wall, where the light comes in
     const [lx, ly, lz] = C.light.from, [tx, ty, tz] = C.light.to;
     const win = mesh(s, new THREE.PlaneGeometry(1.0, 1.3), new THREE.MeshBasicMaterial({ color: '#dff3ff', fog: false }), -W2 + 0.03, ly, lz); win.rotation.y = Math.PI / 2;
@@ -332,6 +351,10 @@ export class ChamberScene {
     if (!this.blocked(this.pos.x, this.pos.y + dz)) this.pos.y += dz;
     this.bob += dt * 9;
     if (!this.exited && !this.doorShut && chamberExit(this.pos.x, this.pos.y)) { this.exited = true; this.onEvent?.('exit'); }
+    if (!this.exited && !this.secretEntered && secretDoorTriggered(this.pos.x, this.pos.y, this.ambush)) {
+      this.secretEntered = true;
+      this.onEvent?.('secret-door', this.ambush);
+    }
     return Math.hypot(this.pos.x - x0, this.pos.y - z0);
   }
   /** The pick comes down. Returns what it hit: 'skeleton', 'goblin', 'stone' or 'air'. */
@@ -463,6 +486,7 @@ export class ChamberScene {
     const a = this.ambush, phase0 = a.phase;
     let adt = dt; if (this.hitStop > 0) { this.hitStop -= dt; adt = dt * 0.08; }
     stepAmbush(a, adt, this.pos.x, this.pos.y);
+    if (this.secretDoorGroup) this.secretDoorGroup.visible = secretDoorUnlocked(a);
     while (a.events.length) {
       const e = a.events.shift();
       if (e === 'doors-slam') { this.doorShut = now; if (!this.reduce) this.shake = Math.max(this.shake, 1.2); }

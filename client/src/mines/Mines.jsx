@@ -1532,12 +1532,34 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       api('POST', '/mines/moria/bug-taken', { shiftId: shift.shiftId }).catch(() => {});
     });
   };
-  const leaveMoria = ({ dead } = {}) => {
+  const moriaFetchLostBug = useRef(null);
+  moriaFetchLostBug.current = () => api('GET', '/mines/moria/lost-bug');
+  const moriaRescueBug = useRef(null);
+  moriaRescueBug.current = async (bugId = null) => {
+    const res = await api('POST', '/mines/moria/bug-rescued', { shiftId: shift.shiftId, bugId });
+    if (res?.rescued) {
+      moriaBugGoneRef.current = false; setMoriaBugGone(false);
+      if (res.bug && res.where === 'partner') {
+        shift.bug = res.bug;
+        if (sceneRef.current?.bugMesh) sceneRef.current.bugMesh.group.visible = true;
+        if (guideRef.current) guideRef.current.state = 'follow';
+        canFightWild.current = true;
+      }
+    }
+    return res;
+  };
+  const leaveMoria = ({ dead, escaped, rescuedName } = {}) => {
     if (moriaBugGoneRef.current && sceneRef.current?.bugMesh) sceneRef.current.bugMesh.group.visible = false;
     doomRef.current = false; setDoom(false);
     sceneRef.current?.moriaReturn(); sceneRef.current?.setPaused(false);
     if (soundWas.current && sound) audio?.start();
-    setLine(dead ? MORIA_DEATH.back : 'BACK IN THE TUNNEL. THE DOORS GRIND SHUT BEHIND YOU.');
+    if (escaped) {
+      setLine(rescuedName
+        ? `YOU ESCAPED ACROSS THE BRIDGE OF KHAZAD-DÛM WITH ${String(rescuedName).toUpperCase()}!`
+        : 'YOU ESCAPED ACROSS THE BRIDGE OF KHAZAD-DÛM AND EMERGED BACK IN SHAFT 7.');
+    } else {
+      setLine(dead ? MORIA_DEATH.back : 'BACK IN THE TUNNEL. THE DOORS GRIND SHUT BEHIND YOU.');
+    }
     window.focus();
   };
   useEffect(() => {
@@ -2423,7 +2445,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {mapOpen && <MineMap maze={maze} explored={explored.current} pools={mapPools()} wilds={[...explored.current.wilds].map(id => sceneRef.current?.wilds.get(id)).filter(Boolean)}
         pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
       {doom === true && <DoorHall elapsedMs={elapsed} onExit={closeDoor} />}
-      {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria} bug={shift.bug && !stolen && !guideOut && !moriaBugGone ? { species: shift.bug.species, style: shift.bug.style || null, name: shift.bug.name || null } : null} onBugTaken={() => moriaBugTaken.current?.()}
+      {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria} bug={shift.bug && !stolen && !guideOut && !moriaBugGone ? { species: shift.bug.species, style: shift.bug.style || null, name: shift.bug.name || null } : null} onBugTaken={() => moriaBugTaken.current?.()} onFetchLostBug={() => moriaFetchLostBug.current?.()} onRescueBug={(bugId) => moriaRescueBug.current?.(bugId)}
         reduceMotion={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} />}
       {battle && <Bout key={battle.id} bout={battle} reduced={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} onLine={battleMove} onForfeit={battleForfeit} onJar={battleJar} onClose={battleDone} closeLabel={battle.result === 'won' ? 'Back to mining' : 'Continue'} />}
       {!doom && !battle && (!near || mazode?.phase === 'chase' || (chimera && lungeTarget)) && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings
