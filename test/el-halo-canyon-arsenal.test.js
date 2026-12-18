@@ -60,6 +60,35 @@ test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
 });
 
+test('interior bullet holes and burns land on the visible wall, floor or ceiling in both detail tiers', () => {
+  withCanvas(() => {
+    const world=buildWorld(new THREE.Scene());
+    for (const rich of [true,false]) {
+      const scene=new THREE.Scene(), scars=impactScars(scene,rich);
+      const patch=scene.children.at(-1).geometry;
+      for (const [name,eye,dir,distance] of [
+        ['vault',[71.4,-.38,56.4],[0,0,-1],2.3],
+        ['barracks hall',[53,-.38,16],[-1,0,0],2],
+        ['generator floor',[20,-4.88,90],[0,-1,0],1.62],
+        ['generator ceiling',[20,-4.88,90],[0,1,0],2.48],
+        ['pump room concrete',[32,20.3,-73.2],[0,0,1],2.2-.12],
+        ['pump room steel rib',[31.7,20.3,-73.2],[0,0,1],2.2-.215],
+      ]) {
+        const o=new THREE.Vector3(...eye), d=new THREE.Vector3(...dir);
+        const dist=wallDist(o,d,90), proxy=o.clone().addScaledVector(d,dist);
+        const hit=scars.conform(world,o,d,dist,.1,proxy);
+        assert.ok(hit && Math.abs(o.distanceTo(hit.p)-distance)<.02,name+' bullet at '+hit?.p.toArray());
+        assert.ok(hit.n.dot(d)<-.95,name+' normal');
+        assert.ok(patch.drawRange.count>0);
+        const burn=scars.laser(world,o,d,dist);
+        assert.ok(burn && burn.p.distanceTo(hit.p)<.001,name+' laser');
+        scars.clear();
+        assert.equal(patch.drawRange.count,0);
+      }
+    }
+  });
+});
+
 test('impacts follow cactus and rock surfaces and both ends of the cave remain open', () => {
   withCanvas(() => {
     const scene = new THREE.Scene();

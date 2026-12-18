@@ -600,7 +600,7 @@ function enamel(shader, shield, shelter) {
     float horizon = 1. - smoothstep(.0,.19,abs(reflected.y-.18));
     float gleam = smoothstep(.21, .85, reflected.y);
     vec3 light = mix(localLight.rgb * vec3(.32,.62,.92), vec3(1.), localLight.a);
-    outgoingLight += light * (sky * edge * edge * .56 + gloss *
+    outgoingLight += light * localLight.a * (sky * edge * edge * .56 + gloss *
       (vec3(.29,.42,.62) * gleam + vec3(.66,.54,.39) * horizon));
     if (vColor.b > .4 && vColor.g < .12 && vColor.r > .42)
       outgoingLight += vColor.rgb * (.4 + .65*edge);

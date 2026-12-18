@@ -194,13 +194,14 @@ export function reflections(renderer,scene,water,hands,preview) {
         fres=mix(fres,.28+.72*fres,visible);
         outgoingLight = mix(outgoingLight, reflection,`);
   };
-  let hour=-2, frames=0;
+  let hour=-2, frames=0, wasIndoors;
   return {
-    update(camera,night,submerged){
+    update(camera,night,submerged,indoors){
       camera.updateMatrixWorld();
       hands.environmentRotation.setFromRotationMatrix(camera.matrixWorldInverse);
       const d=plane.distanceToPoint(camera.position);
-      const capture=frames++===3 || Math.abs(hour-night)>.32 || probe.position.distanceToSquared(camera.position)>400;
+      // Crossing a threshold invalidates the reflection even on a short walk.
+      const capture=frames++===3 || wasIndoors!==indoors || Math.abs(hour-night)>.32 || probe.position.distanceToSquared(camera.position)>400;
       enabled.value=Number(!submerged && d>.06 && water.visible);
       if (!capture && !enabled.value) return;
       const autoClear=renderer.autoClear;
@@ -210,6 +211,7 @@ export function reflections(renderer,scene,water,hands,preview) {
       try {
         if(capture) {
           hour=night;
+          wasIndoors=indoors;
           probe.position.copy(camera.position);
           // No feedback from the previous probe. CubeCamera marks PMREM dirty.
           const previous=scene.environment;
@@ -222,7 +224,8 @@ export function reflections(renderer,scene,water,hands,preview) {
           }
           scene.environment=hands.environment=preview.environment=cube.texture;
           scene.environmentIntensity=.28;
-          hands.environmentIntensity=preview.environmentIntensity=.82;
+          preview.environmentIntensity=.82;
+          hands.environmentIntensity=indoors ? .32 : .82;
         }
         if(!enabled.value) return;
         const {width,height}=renderer.domElement;

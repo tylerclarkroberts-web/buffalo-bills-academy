@@ -3257,11 +3257,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (cloaked && localDriver) camo.apply(localDriver.root, me.cmr, t);
     const atmosphere = scene.fog, eye = camera.position;
     submerged = eye.y < (waterAt(eye.x,eye.z) ?? -Infinity);
-    mirrors?.update(camera,nightK,submerged);
+    mirrors?.update(camera,nightK,submerged,world.lighting.indoors);
     lens?.start();
     if (submerged) scene.fog = underwaterFog;
     renderer.clear(); renderer.render(scene, camera);
-    lens?.composite(camera,world.sunLight,nightK);
+    lens?.composite(camera,world.sunLight,nightK,world.lighting.indoors);
     scene.fog = atmosphere;
     camo.restore();
     if (vmRig.visible && (mode === 'playing' || mode === 'paused')) {
@@ -3271,7 +3271,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       key.color.copy(world.sunLight.color);
       const light = world.lighting.local;
       vm.shelter.value.copy(light);
-      key.intensity = 2.1 * light.w * (1-nightK) + .92 * nightK * light.y;
+      key.intensity = world.lighting.indoors ? 0 : 2.1 * light.w * (1-nightK) + .92 * nightK * light.y;
       fill.intensity = 1.55 - .86 * nightK;
       fill.color.setRGB((.78-.56*nightK)*light.x, (.86-.4*nightK)*light.y, light.z);
       rim.intensity = .35 + .9 * light.y;

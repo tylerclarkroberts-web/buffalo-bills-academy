@@ -188,7 +188,9 @@ function interior(pieces, lights, map, contact) {
     c.setXYZ(i, c.getX(i) * red * shade, c.getY(i) * green * shade, c.getZ(i) * blue * shade);
   }
   g.setAttribute('uv', uv);
-  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map, fog: false }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map, fog: false }));
+  mesh.userData.liner = true;
+  return mesh;
 }
 const AMBER = [1, .54, .21], COOL = [.57, .84, 1];
 function riser(pieces, x, y, z, yaw, colors = { iron: [.12,.32,.29], brass: [.86,.52,.16], red: [.92,.075,.028], rust: [.43,.17,.08] }) {
@@ -804,6 +806,15 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
   const plant=buildPlant(tex.concrete,{paint,along,interior,sign,riser});
   const armory=buildArmory(tex.concrete,{paint,interior,sign,riser});
   scene.add(plant,passage,bunker,armory,switchboard(tex.plaster));
+  // Only the fixed, lamp-lit shells take persistent hits. Exclude moving
+  // shutters, water, drops and the cart, even where they share a parent.
+  const interiorTargets = [];
+  for (const room of [armory,bunker,plant,passage]) room.traverse(m => {
+    if (!m.userData.liner) return;
+    m.updateWorldMatrix(true,false);
+    m.geometry.computeBoundingBox();
+    interiorTargets.push({mesh:m, bounds:m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)});
+  });
   const doors=buildBlastDoors(scene,tex.concrete,{paint,interior,sign},reduceMotion);
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
   // what the match has open, and the flood's clock
@@ -839,5 +850,5 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
     }
     orbitalLampMat.color.setHex(sealed ? (reduceMotion || Math.floor(orbSince * 4) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { doors, keys, armory, crates, set, setOrbitalCode, tickLake, leaks, plant, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
+  return { interiorTargets, doors, keys, armory, crates, set, setOrbitalCode, tickLake, leaks, plant, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
 }

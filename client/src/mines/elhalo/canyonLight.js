@@ -1,7 +1,7 @@
 // A metre-spaced light probe grid for the town, canyon and gallery. Bake
 // once from the same solids as the match. No extra scene draws or downloads.
 import * as T from 'three';
-import { MAP, terrain, pointInPoly, creekX, VOIDS } from '../../../../server/elhalo/map.js';
+import { MAP, terrain, pointInPoly, creekX, VOIDS, inOrbitalShelter, fortAt, GATEHOUSE } from '../../../../server/elhalo/map.js';
 
 // Cut only the inside of the lined bore out of intersecting terrain and
 // dam concrete. The tunnel itself uses a separate baked material. Leave
@@ -110,13 +110,23 @@ export function sampleProbe(data,point,out) {
   return out;
 }
 
+// Sample at the camera, so walking out onto a roof restores the sky even
+// when the last stair is still below it. The high gatehouse, dam galleries
+// and deep arsenal extend beyond the town's baked light grid.
+function underRoof({x,y,z}) {
+  const g=GATEHOUSE, fort=fortAt(x,z);
+  return (fort && y<fort.y+fort.h) ||
+    (x>g.x0 && x<g.x1 && z>g.z0 && z<g.z1 && y>=g.y && y<g.y+g.h) ||
+    inOrbitalShelter(x,y,z);
+}
+
 export function canyonLight({shadows,reduceMotion,lamps}) {
   const data=bakeProbes();
   const texture=new T.Data3DTexture(data,W,D,H);
   texture.minFilter=texture.magFilter=T.LinearFilter;
   texture.needsUpdate=true;
   const probe=new T.Vector4(), local=new T.Vector4(1,1,1,1);
-  const hour={value:0}, seconds={value:0};
+  const hour={value:0}, seconds={value:0}, roofed={value:false};
   const live=shadows==='live', baked=shadows==='baked';
   const sconces=(lamps || []).slice(0,6).map(([x,h,z])=>new T.Vector3(x,h+terrain(x,z),z));
   const coated=new WeakSet();
@@ -127,7 +137,7 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
     m.customProgramCacheKey=()=>program+'-probes-'+style+shadows;
     m.onBeforeCompile=(s,r)=>{
       prior.call(m,s,r);
-      Object.assign(s.uniforms,{probeMap:{value:texture},moonK:hour,breeze:seconds});
+      Object.assign(s.uniforms,{probeMap:{value:texture},moonK:hour,breeze:seconds,roofed});
       const actor=style==='actor', rock=style==='rock';
       const lit=sconces.length===6 && ['ground','town','actor'].includes(style);
       if (lit) s.uniforms.sconces={value:sconces};
@@ -142,6 +152,7 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
       s.fragmentShader=`
         uniform highp sampler3D probeMap;
         uniform float moonK, breeze;
+        uniform bool roofed;
         ${lit ? 'uniform vec3 sconces[6];' : ''}
         vec4 indirectAt(vec3 p) {
           return texture(probeMap, (p.xzy + vec3(40.,80.,4.)) / vec3(80.,160.,16.));
@@ -189,6 +200,9 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
         float cover = smoothstep(29.,32.,surface.x)*(1.-smoothstep(48.,54.,abs(surface.z)))
                       *(1.-smoothstep(3.6,5.1,surface.y));
         reflectedLight.directDiffuse *= 1.-cover;
+        // The normal-map highlight has its own light contribution. Keep
+        // outdoor highlights visible through a window.
+        reflectedLight.directSpecular *= (1.-cover)*(roofed ? openSky*room.a : 1.);
         vec2 q = surface.xz-vec2(31.,-13.2);
         vec2 toLeft=vec2(q.x,mod(q.y+3.6,7.2)-3.6);
         vec2 toRight=vec2(q.x-5.6,mod(q.y,7.2)-3.6);
@@ -215,7 +229,7 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
           // Sample the baked sun visibility along the eye ray. Shafts fade
           // beyond the covered area instead of whitening distant silhouettes.
           vec3 eyeLine = surface-cameraPosition;
-          float path = min(length(eyeLine),18.);
+          float path = roofed ? 0. : min(length(eyeLine),18.);
           vec3 stepRay = normalize(eyeLine)*path/7.;
           float shafts = 0.;
           for(int i=0;i<7;i++) {
@@ -230,10 +244,17 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
   }
   return {
     apply, local, live, exposure:1,
+    get indoors() { return roofed.value; },
     tick(t,night,pos,dt) {
       seconds.value=reduceMotion ? 0 : t;
       hour.value=night;
-      sampleProbe(data,pos,probe);
+      roofed.value=underRoof(pos);
+      // Clamping a room outside the grid to its last cell borrows the sky
+      // from the rim. Give these lamp-lit spaces a neutral interior fill.
+      if (roofed.value && (Math.abs(pos.x)>=W/2 || Math.abs(pos.z)>=D/2 || pos.y < -4 || pos.y>=H-4))
+        probe.set(.54,.59,.64,0);
+      else sampleProbe(data,pos,probe);
+      if (roofed.value) probe.w=0;
       local.lerp(probe,reduceMotion?1:1-Math.exp(-dt*9));
       const covered=1-clamp(local.y,1);
       this.exposure+=(1+covered*.42+.34*night-this.exposure)*(reduceMotion?1:1-Math.exp(-dt*3.2));
@@ -276,6 +297,7 @@ export function optics(renderer,live,ultra=false) {
   uniforms.eyeFrame={value:null};
   uniforms.sunward={value:new T.Vector3()};
   uniforms.night={value:0};
+  uniforms.roofed={value:false};
   const contact=pass(`
     uniform sampler2D worldRGB;
     uniform highp sampler2D worldDepth;
@@ -283,6 +305,7 @@ export function optics(renderer,live,ultra=false) {
     uniform highp sampler2DShadow sunDepth;
     uniform mat4 unproject, eyeFrame, toSun;
     uniform float night;
+    uniform bool roofed;
     float distanceAt(vec2 uv){
       float z=texture2D(worldDepth,uv).r;
       return frustum.x*frustum.y/mix(frustum.y,frustum.x,z);
@@ -304,6 +327,9 @@ export function optics(renderer,live,ultra=false) {
         }
         rgb*=exp(-vec3(.079,.089,.096)*occ*(1.-smoothstep(40.,90.,z)));
       }
+      // Underground shells use baked lamp colours and do not cast into
+      // the outdoor shadow atlas. Keep contact shading, skip solar haze.
+      if(roofed){gl_FragColor=vec4(rgb,1.);return;}
       // March the actual light frustum. Integrate dust only in direct sun
       // between the eye and the first opaque surface. The density falls
       // away above the road, leaving the upper sky clean.
@@ -386,9 +412,10 @@ export function optics(renderer,live,ultra=false) {
       world?.setSize(w,h);
       renderer.setRenderTarget(world || full);
     },
-    composite(view,sun,night){
+    composite(view,sun,night,indoors){
       if (!active || !world) return;
       uniforms.night.value=night;
+      uniforms.roofed.value=indoors;
       uniforms.eyeFrame.value=view.matrixWorld;
       uniforms.unproject.value=view.projectionMatrixInverse;
       uniforms.sunward.value.copy(sun.position).normalize();

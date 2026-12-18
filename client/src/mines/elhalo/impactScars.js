@@ -60,13 +60,27 @@ export function impactScars(scene,rich) {
   // canyon bounds. Keep their much larger patches in a separate ring buffer.
   const soot=burns?.material.map ?? imprint(true);
   const beams=surfaceMarks(scene,{map:soot},rich ? 28 : 10,384);
+  // Traces in the carved rooms stop at the gameplay boundary, sometimes
+  // behind the lining. Project onto that lining before the outdoor bounds
+  // check, including where a gallery runs under the canyon floor.
+  function interiorHit(batch,world,o,d,dist,size) {
+    const end=new T.Vector3().copy(o).addScaledVector(d,dist);
+    const targets=[];
+    for (const {mesh,bounds} of world.secrets.interiorTargets)
+      if (bounds.distanceToPoint(end)<1.6) targets.push(mesh);
+    return targets.length && batch.project(targets,o,d,dist,size,1.6);
+  }
   function laser(world,o,d,dist) {
+    const room=interiorHit(beams,world,o,d,dist,1.12);
+    if (room) return room;
     const reach=o.z+d.z*dist < -66 ? 12 : 3.5;
     return beams.project(world.laserTargets,o,d,dist,1.12,reach);
   }
   const patches=surfaceMarks(scene,shots.material,rich ? 96 : 32);
   const stones=[...MAP.circles,...MAP.stops].filter(b=>['rock','cave_rock','talus'].includes(b.k));
   function conform(world,o,d,dist,size,p) {
+    const room=interiorHit(patches,world,o,d,dist,size);
+    if (room) return room;
     const plant=world.cacti.find(c=>Math.hypot(c.x-p.x,c.z-p.z)<.94 && p.y>c.y-.03 && p.y<c.y+6);
     if(plant) {
       if(plant.k!==1) return null;
@@ -143,6 +157,8 @@ export function surfaceMarks(scene, material, capacity, triangles=64) {
       const geo=m.geometry, idx=geo.index, p=geo.attributes.position;
       const matrix=new T.Matrix4();
       if(instance!=null) m.getMatrixAt(instance,matrix);
+      // The furnished vault is built in local space, then moved to the arsenal.
+      matrix.premultiply(m.matrixWorld);
       const local=center.clone().applyMatrix4(matrix.clone().invert());
       const read=(v,i)=>v.fromBufferAttribute(p,idx ? idx.getX(i) : i).applyMatrix4(matrix);
       for(const {box,start,end} of chunks(geo)) {
