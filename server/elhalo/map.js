@@ -4,10 +4,10 @@
 // a West High Cliff Pass (El Paso Alto), a spring waterfall in the north feeding a downhill creek through both forts'
 // grated stone culverts into a south drainage cavern, three open buildings with roofs you can stand on (a climbable
 // bell tower at La Misión, an upstairs and a balcony at La Mansión), and solid boulders clear of doorways and stairs.
-// Every door and window is open.
+// The bunker, dam and railway use shared blast doors.
 // Units are metres; x runs across the canyon, z runs along it (north is -z).
 
-import { BUNKER, BUNKER_MOUTHS, bunkerCell, bunkerFloor, bunkerPush } from './bunker.js';
+import { BUNKER, FURNITURE, BUNKER_MOUTHS, bunkerCell, bunkerFloor, bunkerPush } from './bunker.js';
 
 export const BOUNDS = { x0: -41, x1: 45, z0: -76, z1: 76 };
 export const STEP = 0.45;      // what you can walk up without jumping
@@ -72,9 +72,8 @@ const cornerTunnel = (id, x, z) => {
 export const TUNNELS = [cornerTunnel('noreste', 20, -71.5), cornerTunnel('sureste', 27, 66), cornerTunnel('suroeste', -20, 76), cornerTunnel('noroeste', -27, -66)];
 export const TRUCK_TUNNEL = TUNNELS[3];
 
-// The mine crates and orbital shutter change during a match. The armory
-// and control room are open throughout. Keys belong to individual players.
-export const SECRET = { crack: false, flood: 0, orbital: 0, radioOpen: true, parked: null };
+// Each bit opens one blast door. The gatehouse itself stays accessible.
+export const SECRET = { crack: false, doors: 0, flood: 0, orbital: 0, radioOpen: true, parked: null };
 const damAt = (a, r) => [+(DAM.cx + r * Math.sin(a)).toFixed(3), +(DAM.cz - r * Math.cos(a)).toFixed(3)];
 DAM.rf = DAM.r - 0.15 + damBack(DAM.crest); // the face's line at the crest: the downstream parapet stands on it
 // a chain of walkable segments through the rock: nodes [x, z, floor], a half-width and a headroom per segment (0: open
@@ -126,12 +125,17 @@ export const VOIDS = [
   })(),
   PLANT,
 ];
+// Widen just the upper platform, leaving the grade and stair centreline intact.
+export const STATION = VOIDS[0].segs.at(-2);
+STATION.hw = 3.1;
+export const MINE_DOOR = { id:'mine', label:'KEEP OUT', x:STATION.bx-.64, z:STATION.bz,
+  hw:1.17, floor:STATION.by-.12, height:2.73 };
 // La Cresta: the road along the dam's top, between its two parapets, end to end
 export const CREST = { r0: DAM.rf + 0.45, r1: DAM.rf + DAM.road - 0.5, a0: -DAM.th + 0.004, a1: DAM.th - 0.004, y: CREST_Y };
 // the holes the cliff face opens for the two ways in (world.js cuts them like the tunnels)
 export const SECRET_HOLES = [
   { id: 'crack', x: -36, z: -4, wall: [-36, 8], hw: 1.62, floor: 4.75, height: 3.2, depth: 10 },
-  ...BUNKER_MOUTHS,
+  ...BUNKER_MOUTHS.map(h=>h.south ? {...h,hw:5} : h),
   { id:'central',x:45,z:-48,wall:[45,-55],hw:1.65,floor:1.28,height:3.7,depth:18 },
 ];
 export const CRACK = { x: -35.6, z: -4, y: 4.75, blast: 3.6 }; // a blast this near opens it
@@ -152,7 +156,7 @@ export const MINIGUN = (() => {
   return { x, z, sx, sz, y:CREST_Y, pivot:1.42, a, yaw:Math.PI-a, range:1.6, approach:{x:mx,z:mz} };
 })();
 // The front knocks players downstream once. Only continuous submersion costs health.
-export const FLOOD = { delay: 2.6, speed: 10.5, depth: 3.2, z0: -74, duration: 41, shove: 2.4, drownSecs: 3 };
+export const FLOOD = { delay: 2.6, speed: 10.5, depth: 3.2, z0: -74, duration: 41, pvpCooldown: 4 * 60, shove: 2.4, drownSecs: 3 };
 export const floodFront = (since) => FLOOD.z0 + Math.max(0, since - FLOOD.delay) * FLOOD.speed;
 export const floodLevel = (z) => creekWaterY(z) + FLOOD.depth;
 // the gatehouse's walls and roof, with an open west doorway
@@ -180,8 +184,8 @@ const inHatch = (x,z) => hatches.some(h => {
 // the floor and headroom of every carved place at (x, z) that someone with their feet at `feet` could be standing in
 function voidsAt(x, z, feet, out = []) {
   const room=bunkerCell(x,z);
-  if(room && feet>=-3.35 && feet<=room.roof) {
-    out.push({v:BUNKER, gate:null, y:bunkerFloor(x,z), ceil:room.roof, enclosed:true});
+  if(room && feet>=bunkerFloor(x,z,room)-1.7 && feet<=room.roof) {
+    out.push({v:BUNKER, gate:null, y:bunkerFloor(x,z,room), ceil:room.roof, enclosed:true});
   }
   for (const v of VOIDS) for (const sg of v.segs) { // every stretch it is in: at a bend or the foot of the stair, more than one
     if (sg.room) {
@@ -196,6 +200,7 @@ function voidsAt(x, z, feet, out = []) {
       const along=(x-sg.ax)*sg.tx+(z-sg.az)*sg.tz;
       if(along<-.08 || along>sg.len+.08) continue;
     }
+    if (sg===STATION && (x>sg.bx+.05 || (x<sg.ax && Math.abs(z-sg.bz)>1.6))) continue;
     const u = Math.max(0, Math.min(sg.len, (x - sg.ax) * sg.tx + (z - sg.az) * sg.tz)), y = sg.ay + (sg.by - sg.ay) * u / sg.len;
     if (Math.hypot(x - (sg.ax + sg.tx * u), z - (sg.az + sg.tz * u)) - sg.hw > 0.8) continue;
     if (feet < y - 1.3 || feet > y + (sg.ceil ? Math.max(2.9, sg.ceil) : 9)) continue; // an open stairwell takes anyone over it, down the stairs
@@ -272,6 +277,12 @@ function voidPush(v, o, r) {
     const u = Math.max(0, Math.min(s.len, (o.x - s.ax) * s.tx + (o.z - s.az) * s.tz)), cx = s.ax + s.tx * u, cz = s.az + s.tz * u;
     const dx = o.x - cx, dz = o.z - cz, d = Math.hypot(dx, dz), room = Math.max(0, s.hw - r);
     const q = d <= room ? { x: o.x, z: o.z } : d > 1e-9 ? { x: cx + dx / d * room, z: cz + dz / d * room } : { x: cx, z: cz };
+    if (s===STATION) {
+      if (Math.abs(o.z-MINE_DOOR.z)>MINE_DOOR.hw-r) q.x=Math.min(q.x,MINE_DOOR.x-.16-r);
+      // At the other end the old bore bends south through the timber portal.
+      const along=(q.x-s.ax)*s.tx+(q.z-s.az)*s.tz, off=(q.x-s.ax)*s.tz-(q.z-s.az)*s.tx;
+      if (Math.abs(off)>1.58-r) q.x+=Math.max(0,.77*off+r+.12-along);
+    }
     const m = Math.hypot(q.x - o.x, q.z - o.z);
     if (!best || m < best.m) best = { ...q, m };
   }
@@ -308,8 +319,11 @@ export function boundsCollide(o, r, feet) {
   const was = { x: o.x, z: o.z };
   // A circle reaches the cliff before its centre crosses the mouth.
   // Keep the sides solid up to the jamb while passing the face.
-  if (feet !== undefined && o.x >= 45-r && o.x < 45 && feet < 3.2 && feet >= -1) {
-    for (const h of BUNKER_MOUTHS) if (h.x===45 && Math.abs(o.z-h.z)<=h.hw-r) return o;
+  if (feet !== undefined) for (const h of BUNKER_MOUTHS) {
+    const across=h.south ? o.z-h.z : o.x-h.x;
+    const along=h.south ? o.x-h.x : o.z-h.z;
+    if (across>=-r && across<0 && Math.abs(along)<=h.hw-r &&
+        feet>=h.floor-1 && feet<h.floor+h.height) return o;
   }
   canyonCollide(o, r);
   const moved = Math.hypot(o.x - was.x, o.z - was.z);
@@ -421,11 +435,11 @@ export const CAVE = {
   southMouth: { x: 28.6, z: 17.8 },
   mid: { x: 34.4, z: 1.5 },
 };
-// Three rock spurs leave four mouths, including the two open ends.
+// The north end and two side arches stay open. The south gallery ends at Arsenal 02.
 export const CAVE_SPURS = [
   { ...CAVE.pillar, z0:-49, z1:-17.55 },
   CAVE.pillar,
-  { ...CAVE.pillar, z0:20.15, z1:49 },
+  { ...CAVE.pillar, z0:20.15, z1:54 },
 ];
 // Alternating backs of the alcoves leave a winding path round the
 // central camouflage pickup. The two returns at either end frame the vault.
@@ -434,7 +448,7 @@ export const CAVE_FINS = [
   [28,33.6,-8.5,-4],[34.9,39.2,6,10],
   [28,36.45,24,29],[35.55,45,37,43],
   [25.8,31,-54,-52.8],[37.1,45,-54,-52.8],
-  [25.8,31,52.8,54],[37.1,45,52.8,54],
+  [28,45,51.75,54],
 ].map(([x0,x1,z0,z1])=>({x0,x1,z0,z1}));
 export const CAMO_SPOT = { x: CAVE.mid.x, z: CAVE.mid.z };
 export const OVERSHIELD_SPOT = { x: -32.2, z: 0.0 };
@@ -560,8 +574,13 @@ export const RADIO_DOOR = {
   x0:RADIO.x0, x1:RADIO.x0+RADIO.wall, z0:RADIO.door0, z1:RADIO.door1,
   y0:RADIO.y-.04, y1:RADIO.y+2.55, k:'shutter', gate:'radioOpen',
 };
-export const GATED = [MINE_CRATES, RADIO_DOOR];
-const gateShut = (c) => !SECRET[c.gate];
+export const BLAST_DOORS = [...BUNKER_MOUTHS, SECRET_HOLES.find(h=>h.id==='central'), MINE_DOOR].map((h,i)=>{
+  const dx=h.south ? h.hw : .19, dz=h.south ? .19 : h.hw;
+  return {...h, bit:1<<i, x0:h.x-dx, x1:h.x+dx, z0:h.z-dz, z1:h.z+dz,
+    y0:h.floor-.35, y1:h.floor+h.height };
+});
+export const GATED = [MINE_CRATES, RADIO_DOOR, ...BLAST_DOORS];
+const gateShut = c => c.bit ? !(SECRET.doors & c.bit) : !SECRET[c.gate];
 export const ORBITAL_CONSOLE = { x:1.48, z:49.65, y:RADIO.y, range:1.75 };
 export const inRadio = (x,y,z) => x>RADIO.x0 && x<RADIO.x1 && z>RADIO.z0 && z<RADIO.z1
   && y>=RADIO.y-.08 && y<RADIO.y+RADIO.h;
@@ -626,6 +645,8 @@ export function terrain(x, z) {
     const w = smooth((-27.6-x)/.95) * smooth((5-Math.abs(z-20.8))/3.6);
     h += (padOf(BUILDINGS[2]).y+BUILDINGS[2].floor-h)*w;
   }
+  // Flat apron across the west watch post and its two firing slits.
+  if (z>70 && x<0) h+=(1.35-h)*smooth((z-70)/4)*smooth((8-Math.abs(x+12))/2);
   return creekCut(x, z, h);
 }
 
@@ -841,8 +862,8 @@ function buildStatic() {
   for(const {x,z} of [CAVE.northMouth,CAVE.southMouth])
     add({x0:x-2.86,x1:x+2.1,z0:z-3.62,z1:z+3.62,y0:terrain(x,z)+3.47,y1:caveFloorY+7.2},
       'cave_brow','cueva',true,{noStand:true});
-  for(const z of [-53.38,53.38])
-    add({x0:30.4,x1:37.7,z0:z-.77,z1:z+.77,y0:terrain(34,z)+3.64,y1:caveFloorY+6.45},
+  const northBrow=-53.38;
+  add({x0:30.4,x1:37.7,z0:northBrow-.77,z1:northBrow+.77,y0:terrain(34,northBrow)+3.64,y1:caveFloorY+6.45},
       'cave_brow','cueva',true,{noStand:true});
   add({ x0: CAVE.roof.x0, x1: CAVE.roof.x1, z0: CAVE.roof.z0, z1: CAVE.roof.z1, y0: caveFloorY + CAVE.roof.clearH, y1: 28 }, 'cave_roof', 'cueva', true, { noStand: true });
 
@@ -995,12 +1016,12 @@ export const OPENINGS = MAP.openings;
 // Block walking through the pedestal, but keep the gunner's own support
 // out of the eye-to-target ray when aiming down into the valley.
 const pedestal = { x:MINIGUN.x, z:MINIGUN.z, r:.28, y0:CREST.y, y1:CREST.y+MINIGUN.pivot, k:'pedestal', noStand:true };
-// The square stair landing projects past the diagonal cliff at the west
-// jamb. Its two short exposed returns also block sideways shots and movement.
-const stairReturns=[32.41,35.59].map(x=>({
-  x0:x-.09,x1:x+.09,z0:61,z1:63,y0:.08,y1:4.24,k:'armoryWall',noStand:true,
+// Continuous collision behind both glazed observation slots, including bullets.
+const watchPost=[[-17,-13.55],[-10.45,-7]].map(([x0,x1])=>({
+  x0,x1,z0:75.8,z1:76.2,y0:.85,y1:5.12,k:'watchPost',noStand:true,
 }));
-export const SOLIDS = [...stairReturns, ...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS, ...RADIO_SOLIDS, pedestal];
+const bunkerSolids = [...watchPost, ...FURNITURE];
+export const SOLIDS = [...bunkerSolids, ...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS, ...RADIO_SOLIDS, pedestal];
 // The waist-high sill still stops a player. Shots pass between the visible
 // steel mullions, in either direction, including physical projectiles.
 const shotSolids = SOLIDS.filter(b => b !== pedestal).flatMap(b => b.lookout ? [
@@ -1237,8 +1258,6 @@ export const collideJeep = (o,y) => collide(o,1,y,1.6,false,jeepSolids);
 
 export function groundAt(x, z, feet, solids = SOLIDS) {
   let h = terrain(x, z);
-  // There is no second storey above the bunker. On the steep ladder
-  // a full enemy tick can climb higher than a normal walking step.
   if (bunkerCell(x,z)) h = bunkerFloor(x,z);
   else if (!pointInPoly(x, z)) { const v = voidFloor(x, z, feet); if (v !== null) h = v; }
   const cart = SECRET.parked;
@@ -1295,9 +1314,9 @@ export function stepBody(o, dx, dz, r, feet, height, enemy = false) {
 // A descending roof can catch up to a jumping player even on the way
 // down. Never discard that roof just because the eye is already above it.
 export function passageRoof(x,z,feet) {
-  if (x > -17 && x < 17) return Infinity;
   const room=bunkerCell(x,z);
   if(room) return room.roof;
+  if (x > -17 && x < 17) return Infinity;
   let roof = Infinity;
   for (const v of VOIDS) {
     if (v.gate && !SECRET[v.gate]) continue;
@@ -1389,6 +1408,12 @@ function rayPrism(o, d, w) {
   return tmin;
 }
 
+// A rocket can cross the whole door or a glass slit between two substeps.
+export function crossesArmor(a,b) {
+  const d = { x:b.x-a.x, y:b.y-a.y, z:b.z-a.z };
+  return BLAST_DOORS.some(c=>gateShut(c) && rayBox(a,d,c)<=1) || watchPost.some(c=>rayBox(a,d,c)<=1);
+}
+
 const DAM_LAYERS = [[CANYON_Y0, 3], [3, 8], [8, 13], [13, 18], [18, 22], [22, DAM.crest - 0.8]];
 const deckPrisms = (() => {
   const {r0,r1,a0,a1,depth} = GUN_SLAB;
@@ -1410,7 +1435,7 @@ export function wallDist(o, d, max, noGround = false) {
   for (const c of GATED) if (gateShut(c)) max=Math.min(max,rayBox(o,d,c));
   const inside = enclosedAt(o);
   if (inside) {
-    if(inside.v===BUNKER && o.x<36) for (const b of stairReturns) max=Math.min(max,rayBox(o,d,b));
+    if(inside.v===BUNKER) for (const b of bunkerSolids) max=Math.min(max,rayBox(o,d,b));
     if(inside.v===PLANT) {
       for(const b of MAP.boxes) if(b.k==='motor') max=Math.min(max,rayBox(o,d,b));
     }
@@ -1433,8 +1458,8 @@ export function wallDist(o, d, max, noGround = false) {
     if (h >= best) continue;
     // Trace across a mouth in either direction, including down the entry stairs.
     const x=o.x+d.x*(h+.01), z=o.z+d.z*(h+.01), y=o.y+d.y*(h+.01);
-    const cell=bunkerCell(x,z);
-    if (cell && h+.01<best && enclosedAt({x,y,z})?.v===BUNKER) {
+    const carved=enclosedAt({x,y,z})?.v;
+    if (h+.01<best && (carved===BUNKER || carved===PLANT)) {
       best=h+.01+wallDist({x,y,z},d,best-h-.01,noGround);
     } else best=h;
   }
@@ -1444,7 +1469,7 @@ export function wallDist(o, d, max, noGround = false) {
 const inBox = (p, c) => p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y > c.y0 && p.y < c.y1;
 export const insideSolid = (p) => GATED.some(c => gateShut(c) && inBox(p,c)) || shotSolids.some((c) => (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c)))
   || (p.y < CREST.y && p.y > CREST.y-GUN_SLAB.depth && deckPrisms.some(w => rayPrism(p,{x:0,y:1,z:0},w) === 0))
-  || (!pointInPoly(p.x, p.z) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && (canyonOutDist(p.x, p.z) < CANYON_THICK || (p.x>32 && p.x<76 && p.z>32 && p.z<73)) && !inVoid(p.x, p.z, p.y - 1));
+  || (!pointInPoly(p.x, p.z) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && (canyonOutDist(p.x, p.z) < CANYON_THICK || (p.x>36 && p.x<76 && p.z>-4 && p.z<90) || (p.z>75 && p.z<96 && p.x>-18 && p.x<57)) && !inVoid(p.x, p.z, p.y - 1));
 
 export function indoorAt(x, z, y) {
   const b = buildingAt(x, z);

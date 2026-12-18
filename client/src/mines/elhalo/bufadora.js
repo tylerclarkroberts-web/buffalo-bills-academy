@@ -7,39 +7,43 @@ import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 const TAU = Math.PI * 2;
 const { sin, cos } = Math;
 
-function rim(random) {
-  const positions = [], colors = [];
-  // Split the lip into worn, stepped slabs. The inner wall stays dark and wet.
+function rim(random,map,lowEnd) {
+  const positions = [], colors = [], uvs = [];
   const rock = new T.Color();
-  const layers = [
-    [1.06, -.35, 0x113442], [1.19, .38, 0x23505b], [1.34, .71, 0x507473],
-    [1.44, .8, 0xe0c99b], [1.73, 1, 0xb97d57], [2.08, .81, 0x995e45],
-    [2.16, .47, 0x633f38], [2.44, .44, 0xad7656], [2.76, -.58, 0x684338],
-  ];
+  // A broken shelf of water-worn sandstone. Rounded rims catch the sun,
+  // iron bands follow the strata and dark mineral deposits line the vent.
   function face(a,b,c) {
     positions.push(...a,...b,...c);
-    for (let i=0; i<3; i++) colors.push(rock.r,rock.g,rock.b);
+    const normal = new T.Triangle(...[a,b,c].map(v=>new T.Vector3(...v))).getNormal(new T.Vector3());
+    for (const [x,h,z] of [a,b,c]) {
+      const vein=sin(36*h+.9*sin(5*x+z)+.8*sin(6*z-x));
+      const grain=(.97+.07*vein-.13*(vein<-.86))*(.72+.28*T.MathUtils.smoothstep(h,0,.23));
+      colors.push(rock.r*grain,rock.g*grain,rock.b*grain);
+      uvs.push((Math.abs(normal.x)>.78?z:x)*.53,(Math.abs(normal.y)>.58?z:h)*.53);
+    }
   }
-  const n = 19;
-  for (let i = 0; i < n; i++) {
-    const height = .18 + random() * .42, width = .91 + random() * .18;
-    const tint = .75 + random() * .45;
-    const point = (j, side) => {
-      const [r, h] = layers[j], a = (i + side + .12 * sin(j + i) + .04 * sin(j*3 + i*7 + side)) * TAU / n;
-      const d = r * width * (1 + .04 * sin(i + j + side));
-      return [d * cos(a), h < 0 ? h : h * height * (1 - .2 * side + .12*sin(i*4+j+side)), d * sin(a)];
+  const n=23, cuts=lowEnd?5:10;
+  const layers=[[1,-.38,0x234345],[1.09,.43,0x46534a],[1.21,.68,0x8a8770],
+    [1.38,.92,0xbba47d],[1.68,1,0xc9956d],[2.04,.8,0xb17856],[2.13,.46,0x855238],
+    [2.34,.41,0xb67850],[2.66,-.49,0x764534]];
+  for(let i=0;i<n;i++) {
+    const height=.235+random()*.32, tint=.79+random()*.34, width=.95+random()*.1;
+    const point=(j,t)=>{
+      const [r,h]=layers[j], seam=Math.pow(Math.abs(2*t-1),4);
+      const a=(i+t+.105*sin(i+j*.7)+.08*sin(i*4+t*3))*TAU/n;
+      const d=r*width*(1+.036*sin(i*6+j+t*3))+.07*(1-seam)*Math.sign(r-1.69);
+      return [d*cos(a),h<0?h:h*height*(1-.34*seam+.065*sin(11*a+j)+.047*sin(t*8+i)),d*sin(a)];
     };
-    for (let j = 1; j < layers.length; j++) {
+    for(let j=1;j<layers.length;j++){
       rock.setHex(layers[j][2]).multiplyScalar(tint);
-      const a = point(j-1, 0), b = point(j-1, 1), c = point(j, 1), d = point(j, 0);
-      face(a,b,c);
-      face(a,c,d);
-      // Exposed fracture faces continue down below the creek bed.
-      rock.multiplyScalar(.53);
-      for (const [p,q] of [[a,d],[c,b]]) {
-        const foot = [p[0],-.6,p[2]], end = [q[0],-.6,q[2]];
-        face(p,q,end);
-        face(p,end,foot);
+      for(let k=0;k<cuts;k++){
+        const a=point(j-1,k/cuts), b=point(j-1,(k+1)/cuts), c=point(j,(k+1)/cuts), d=point(j,k/cuts);
+        face(a,b,c); face(a,c,d);
+      }
+      rock.multiplyScalar(.55);
+      for(const t of [0,1]){
+        const p=point(j-1,t), q=point(j,t), foot=[p[0],-.6,p[2]], end=[q[0],-.6,q[2]];
+        face(p,q,end); face(p,end,foot);
       }
     }
   }
@@ -55,8 +59,10 @@ function rim(random) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
   g.computeVertexNormals();
-  return new T.Mesh(g, new T.MeshLambertMaterial({vertexColors:true, side:T.DoubleSide}));
+  return new T.Mesh(g, new T.MeshStandardMaterial({map,bumpMap:lowEnd?null:map,bumpScale:.038,
+    roughness:.72,vertexColors:true,side:T.DoubleSide}));
 }
 
 function pool() {
@@ -88,10 +94,10 @@ function pool() {
   return mesh;
 }
 
-export function buildBufadora(scene, {lowEnd = false, reduceMotion = false} = {}) {
+export function buildBufadora(scene, {lowEnd = false, reduceMotion = false, rock = null} = {}) {
   const {x,z,r} = BUFADORA, y = creekWaterY(z);
   const random = rng(0xB0FA);
-  const group = new T.Group(), rocks = rim(random), basin = pool();
+  const group = new T.Group(), rocks = rim(random,rock,lowEnd), basin = pool();
   group.position.set(x,y,z);
   group.add(rocks, basin);
   scene.add(group);

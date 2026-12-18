@@ -24,7 +24,7 @@ export const SHOTS = {
   escopetita: ['escopetita', 0.95, 1.06, 0.7, 0.36],
   francotirador: ['franco', 1, 1, 1.3, 0.55],
   cohetes: ['cohete', 0.55, 0.72, 0.9, 0.4],
-  laser: ['laser', 0.75, 0.8, 0.8, 0.4],
+  laser: ['laser', 0.85, 0.63, 0.72, 0.5],
   chispas: ['chispas', 0.55, 1, 0.3, 0.18],
   agujas: ['agujas', 0.4, 1.25, 0.2, 0.1],
 };
@@ -605,11 +605,14 @@ export function createAudio() {
       } else if (mine && id === 'laser') {
         driveShot(shot, d, 1.75);
         nz(shot,t,.068,{f:6400,f2:1400,q:.64,v:.92});
-        tone(shot,t+.026,.68,92,{f2:32,v:.72});
+        // Low fundamental plus an octave that carries on small speakers.
+        tone(shot,t+.014,.88,105,{f2:31,v:.81});
+        tone(shot,t+.045,.78,210,{f2:62,type:'triangle',v:.44});
+        nz(shot,t+.08,1.12,{type:'lowpass',f:520,f2:68,v:.78});
         nz(shot,t+.23,1.28,{type:'lowpass',f:880,f2:135,v:.55});
         // A low pulse under the beam and two descending harmonics ringing out behind it.
         tone(shot, t, 0.52, 148, { f2: 39, v: 0.61 });
-        for (const f of [440, 665]) tone(shot, t + 0.018, 0.74, f, { f2: f * 0.29, type: 'triangle', v: 0.22 });
+        for (const f of [278, 419]) tone(shot, t + 0.018, 0.74, f, { f2: f * 0.29, type: 'triangle', v: 0.22 });
         nz(shot, t + 0.035, 1.05, { f: 3100, f2: 240, q: 2, v: 0.55 });
         clip(shot, rec[0], t + 0.19, 0.21, 0.52, 1.1);
       } else {
@@ -730,13 +733,14 @@ export function createAudio() {
       const t = ctx.currentTime, dur = WEAPONS.laser.charge;
       chargeBus = ctx.createGain();
       chargeBus.connect(sfx);
-      for (const f of [87, 174, 352]) {
+      for (const f of [44, 65.5, 88, 177]) {
         const osc = ctx.createOscillator(), envelope = ctx.createGain();
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(f, t);
-        osc.frequency.exponentialRampToValueAtTime(f * 5, t + dur);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.7, t + dur*.72);
+        osc.frequency.exponentialRampToValueAtTime(f * (f===44 ? 1.18 : 4.4), t + dur);
         envelope.gain.setValueAtTime(0, t);
-        envelope.gain.linearRampToValueAtTime(0.14, t + dur - 0.04);
+        envelope.gain.linearRampToValueAtTime(f<=88 ? .18 : .115, t + dur - 0.04);
         envelope.gain.linearRampToValueAtTime(0, t + dur);
         osc.connect(envelope).connect(chargeBus);
         osc.start(t); osc.stop(t + dur);

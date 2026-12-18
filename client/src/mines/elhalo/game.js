@@ -15,9 +15,9 @@ import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { ladderAt, bunkerCell } from '../../../../server/elhalo/bunker.js';
+import { bunkerCell } from '../../../../server/elhalo/bunker.js';
 import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
-  SECRET, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
+  SECRET, BLAST_DOORS, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio, orbitalDelay } from './audio.js';
@@ -409,6 +409,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // ---- local state
   let mode = 'loading', t = 0, raf = 0, last = performance.now(), frames = 0, fps = 60, fpsT = 0, fpsN = 0;
+  let stepLift = 0;
   let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
   let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, shieldPop = 0, alarmT = 0, bob = 0, stepDist = 0.65, emptyT = 0, hitMark = 0, headMark = 0, barrelSpin = 0;
   const atk = { kind: 'bash', t: -1, dur: L.ATTACKS.bash.dur, combo: 0, lastAt: -9 };
@@ -557,13 +558,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   function onSnap(msg) {
     const s = msg.s, now = performance.now();
-    if (s.ph === 'lobby' && snap?.ph !== 'lobby') {
+    if ((s.ph === 'lobby') !== (snap?.ph === 'lobby')) {
+      if (snap?.ph==='lobby') {
+        closeKeypad();
+        banner.until=0; bannerQ.length=0;
+      }
       world.traces?.clear();
       world.brush?.clear();
       scars.clear();
       for (const scorch of damagePaint) scorch.clear();
     }
     clockOff = clockOffset(clockSeen, now / 1000 - s.t);
+    const previousFloodAge = snap?.sc?.[3] ?? -1;
     const wasMounted = me?.seat === 'm';
     me = msg.me; myId = me.id; snap = s;
     if (me.look) vm.wearPoncho(Number(me.look[0]));
@@ -644,8 +650,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const [n, kind, x, y, z, w, rack] of s.pk) {
       const id = rack ? `r${n}` : n; seenK.add(id); if (ents.pk.has(id)) continue; // a gun moving to the rack comes back under a new key
       const m = kind === 'weapon' ? makePickup(kind, w) : kind === 'equip' ? shapeOf(`pkeq_${w}`, () => makePickup('equip', w)) : shapeOf(`pk${kind}`, () => makePickup(kind));
+      // Fixed PvP guns have negative IDs. Float them broadside below eye
+      // level so walking over one never puts the barrel through the camera.
+      const fixed = kind === 'weapon' && n < 0;
+      if (fixed) m.children[0]?.rotation.set(0, 0, 0);
       if (rack) { m.children[0]?.rotation.set(Math.PI / 2, 0, 0); m.rotation.y = Math.PI / 2; } // stood up on its hook, side on to the room
-      m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y: rack ? y + 0.9 : y, flat: kind === 'weapon' });
+      m.position.set(x, y + 0.1, z); scene.add(m);
+      ents.pk.set(id, { m, y: fixed ? y + .38 : rack ? y + .9 : y, flat: kind === 'weapon' && !fixed });
     }
     for (const [id, k] of ents.pk) if (!seenK.has(id)) { scene.remove(k.m); disposeTree(k.m); ents.pk.delete(id); }
     const brData = s.br || [3], brMask = brData[0] ?? 3;
@@ -674,11 +685,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     syncChile(s);
     {
       if (Array.isArray(s.sc)) {
+        const doors = s.doors || 0;
+        for (const d of BLAST_DOORS) if (((doors ^ SECRET.doors) & d.bit) &&
+            Math.hypot(pos.x-d.x,pos.y-d.floor,pos.z-d.z)<10) sfx('shutter',!!(doors & d.bit));
+        SECRET.doors = doors;
         SECRET.crack = !!s.sc[0];
         SECRET.parked = s.cart && !s.cart[1] ? parkedCart(s.cart[0]) : null;
-        // The refill wave identifies a new surge even if we missed the ready snapshot.
+        // In PvP the age restarts even if we missed the ready snapshot between releases.
         const release = s.sc[3] >= 0 ? (s.sc[5] || 1) : 0;
-        if (SECRET.flood !== release || (release && !floodAt)) {
+        if (SECRET.flood !== release || (release && (!floodAt || s.sc[3] < previousFloodAge))) {
           floodAt = release ? performance.now() / 1000 - s.sc[3] : 0;
           roared = s.sc[3] > FLOOD.delay + 15;
           heardSurge = false;
@@ -752,7 +767,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         lastAg = me.ag;
         if (gained > 0) ammoToast = { n: gained, until: t + 1.8 };
       }
-      if (me.corr) { onTruck = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
+      if (me.corr) { stepLift = 0; onTruck = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
       // the jeep: get in, drive, get out
       if (me.seat === 'd' && !veh && jeepObj) { const j = cur(jeepObj, now); veh = { x: j.x, y: j.y, z: j.z, yaw: j.yaw }; resetDrive(veh); yaw = j.yaw; pitch = -0.12; }
       if (me.seat !== 'd') veh = null;
@@ -849,6 +864,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const id = WIDS[e[9]] || 'rifle', F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, b = { x: e[5], y: e[6], z: e[7] };
       const len = Math.hypot(b.x - o.x, b.y - o.y, b.z - o.z) || 1, d = { x: (b.x - o.x) / len, y: (b.y - o.y) / len, z: (b.z - o.z) / len }, seen = near(o.x, o.z, 60);
       bursts.push({ by: e[1], id, F, targets: [b], seen, o });
+      if (id==='laser' && len<219.8) scars.laser(world,o,d,len);
       if (e[8]) { // it landed on somebody: a plasma burst in their own colour
         const foe = e[8] === 1 ? foeNear(b.x, b.y, b.z) : null;
         const col = foe ? gibColor(foe.type) : SHIELD_COL;
@@ -857,7 +873,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       } else if (seen && len < Math.min(220, (L.WEAPONS[id].range || 140) * 1.5) - 0.2) {
         const w = waterHit(o, d, len);
         if (w) splash(w, id === 'francotirador' ? 1.5 : id === 'laser' ? 1.3 : 1);
-        else { scuff(o, d, len, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : 0.1); plasmaBurst(b.x, b.y, b.z, 0xffc978, d, 0.7); }
+        else { if(id!=='laser') scuff(o, d, len, id === 'francotirador' ? 0.16 : 0.1); plasmaBurst(b.x, b.y, b.z, 0xffc978, d, 0.7); }
       }
       heard(id, o.x, o.z);
     } else if (k === 'sg') { // somebody else's shotgun: the server rolled the real pellets, these are for show
@@ -1248,7 +1264,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // traverse axis. Aiming down or turning cannot put the base in view.
   const eye = () => me?.seat === 'm'
     ? { x:MINIGUN.x, y:MINIGUN.y + EYE, z:MINIGUN.z }
-    : { x:pos.x, y:pos.y + eyeH(), z:pos.z };
+    : { x:pos.x, y:pos.y + eyeH() - stepLift, z:pos.z };
   const bursts = [];
   function muzzleOf(by) {
     if (by === myId) return viewMuzzle(vmRig.visible && vm.guns[vmLast], vm.muzzle[vmLast], vmCam, camera);
@@ -1356,7 +1372,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else if (r.d < reach - 0.05) {
       const w = waterHit(o, d, r.d);
       if (w) splash(w, id === 'francotirador' ? 1.5 : id === 'laser' ? 1.3 : share < 1 ? 0.85 : 1);
-      else scuff(o, d, r.d, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : share < 1 ? 0.07 : 0.1, share < 1 ? 2 : undefined);
+      else if(id!=='laser') scuff(o, d, r.d, id === 'francotirador' ? 0.16 : share < 1 ? 0.07 : 0.1, share < 1 ? 2 : undefined);
     }
     return hp;
   }
@@ -1457,6 +1473,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
       if (w.kind==='beam') {
         const dist=wallDist(o,aim,reach);
+        if (dist<reach-.05) scars.laser(world,o,aim,dist);
         targets.push({ x:o.x+aim.x*dist, y:o.y+aim.y*dist, z:o.z+aim.z*dist });
         blastShake.hit(performance.now()/1000,.006);
       } else targets.push(hp);
@@ -1503,9 +1520,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const el = document.createElement('div'); el.className = 'elh-keypad';
     el.innerHTML = `<div class="kp-title">${title}</div><div class="kp-screen"></div><div class="kp-keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map((k) => `<button type="button" data-k="${k}">${k}</button>`).join('')}</div><div class="kp-hint">${PAD ? (englishOn ? 'TAP OUTSIDE TO LEAVE' : 'TOCA AFUERA PARA SALIR') : englishOn ? 'TYPE IT · ENTER · ESC TO LEAVE' : 'TECLÉALO · ENTER · ESC PARA SALIR'}</div>`;
     el.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); const b = ev.target.closest('button'); if (b) { ev.preventDefault(); keypadKey(b.dataset.k); } else if (ev.target === el) closeKeypad(); });
-    root.appendChild(el); keypad = { el, code: '' }; paintKeypad();
+    root.appendChild(el); keypad = { el, code: '', relock: document.pointerLockElement === canvas }; paintKeypad();
+    input.fire = false; input.keys.clear(); zoom = false;
+    if (keypad.relock) document.exitPointerLock?.();
   }
-  function closeKeypad() { if (!keypad) return; keypad.el.remove(); keypad = null; }
+  function closeKeypad() {
+    if (!keypad) return;
+    const { el, relock } = keypad;
+    el.remove(); keypad = null;
+    if (relock && mode === 'playing' && document.hasFocus()) lock();
+  }
   function paintKeypad() { if (keypad) keypad.el.querySelector('.kp-screen').textContent = (keypad.code + '____').slice(0, 4).split('').join(' '); }
   function keypadKey(k) {
     if (!keypad) return;
@@ -1709,7 +1733,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const onKeyUp = (e) => input.keys.delete(e.code);
   const onMouseMove = (e) => { if (document.pointerLockElement === canvas && mode === 'playing') { input.look[0] += e.movementX; input.look[1] += e.movementY; } };
   const onMouseDown = (e) => {
-    if (PAD || mode !== 'playing') return;
+    if (PAD || keypad || mode !== 'playing') return;
     padOn = false;
     if (e.button === 2) { if (zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd') zoom = true; return; }
     if (e.button !== 0) return;
@@ -1756,6 +1780,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const lock = () => { try { const r = canvas.requestPointerLock?.(); if (r?.catch) r.catch(() => {}); } catch { /* not allowed here */ } };
   const onLockChange = () => {
     if (document.pointerLockElement === canvas) { lockedOnce = true; return; }
+    if (keypad) return; // the radio needs a free cursor without pausing the game
     unlockAt = performance.now(); input.fire = false; zoom = false;
     if (mode === 'playing' && lockedOnce) pause();
   };
@@ -2288,7 +2313,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && !(sk && (pr.k==='swap' || pr.k==='pickup')) && !(watching && pr.k==='orbital') && st === 'alive');
     set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
-    set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital' || pr.k === 'lever') && pr.ready === false) && st === 'alive');
+    set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital' || pr.k === 'lever' || pr.k === 'blastDoor') && pr.ready === false) && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
     const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
     set('down', 'text', downEs, TR(downEs));
@@ -2340,6 +2365,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     me.eq = null;
   }
   function update(dt) {
+    if (me?.seat) stepLift = 0;
     const alive = me?.st === 'alive', seat = me?.seat || null;
     if (input.look[0] || input.look[1]) {
       const ly = controls.invert ? -input.look[1] : input.look[1];
@@ -2389,7 +2415,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           const moved = Math.hypot(pos.x - x0, pos.z - z0);
           if (d - moved <= lunge.stop + 0.05 || t >= lunge.until || (step > 0.05 && moved < step * 0.3)) land();
         } else {
-          const spd = ladderAt(pos.x,pos.z) ? 1.65 : SPEED * (crouched ? CROUCH_SPEED : 1) * (myPower() === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1);
+          const spd = SPEED * (crouched ? CROUCH_SPEED : 1) * (myPower() === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1);
           stepBody(pos, (fx * mz + rx * mx) * spd * dt, (fz * mz + rz * mx) * spd * dt, rad, pos.y, tall);
         }
         let px = 0, pz = 0;
@@ -2410,10 +2436,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       // A descending stair can lower the roof faster than gravity lowers
       // the player, even after the upward part of the jump has ended.
-      if(ladderAt(pos.x,pos.z) && !veh) {
-        vy=0;
-        pos.y=groundAt(pos.x,pos.z,y0);
-      }
       const roof = passageRoof(pos.x,pos.z,y0);
       if (pos.y > roof - Math.min(tall,1.92)) {
         pos.y = roof - Math.min(tall,1.92);
@@ -2421,8 +2443,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (alive) slideDam(pos,rad,y0,pos.y);
       if (alive) fortStairOnly(pos, x0, z0, y0, rad, pos.y);
-      const gTruck = truckTop(tb, pos.x, pos.z, pos.y), gy = Math.max(groundAt(pos.x, pos.z, pos.y), gTruck), wasAir = !onGround, impactSpeed = -vy;
+      const gTruck = truckTop(tb, pos.x, pos.z, pos.y), gy = Math.max(groundAt(pos.x, pos.z, onGround ? y0 : pos.y), gTruck), wasAir = !onGround, impactSpeed = -vy;
       if (pos.y <= gy) { pos.y = gy; vy = 0; onGround = true; } else if (pos.y - gy > 0.05) onGround = false;
+      // Physics clears a whole tread at once. Ease that rise out of the eye
+      // and aim together. Gravity already provides the blend on the way down.
+      const rise = pos.y-y0;
+      if (!wasAir && onGround && rise>.06 && rise<=.46) stepLift=Math.min(.44,stepLift+rise);
+      stepLift *= Math.exp(-17*dt);
+      if (stepLift<.001) stepLift=0;
       onTruck = onGround ? gTruck >= gy : onTruck && Number.isFinite(gTruck); // carry a jump only while still over the truck
       const inCreek = pos.y <= (waterAt(pos.x,pos.z) ?? -Infinity) + .22;
       if (alive && wasAir && onGround && impactSpeed > 2.2) sfx('land', Math.min(1, (impactSpeed - 2) / 9), inCreek);
@@ -2814,6 +2842,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const fSince = floodAt ? performance.now() / 1000 - floodAt : -1, orbSince = orbitalAt ? performance.now() / 1000 - orbitalAt : -1, sec = world.secrets;
       sec.keys(snap?.fk,now/1000);
       sec.set(fSince, orbSince);
+      sec.doors(SECRET.doors, dt);
       sec.crates.tick(dt);
       if (snap?.cart) {
         const d = cartNow(now), joint = Math.floor(d/1.86);
@@ -3024,7 +3053,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     const by = Math.sin(bob) * 0.04, bx = Math.cos(bob * 0.5) * 0.03;
     const lift = st === 'downed' ? -1.05 : st === 'dead' ? 2.5 : 0;
-    camera.position.set(pos.x + (R() - 0.5) * sh * 0.2, pos.y + eyeH() + by + lift + (reduceMotion || !onGround ? 0 : Math.max(-.065,spr.dip.x*.62)) + (R() - 0.5) * sh * 0.2, pos.z);
+    camera.position.set(pos.x + (R() - 0.5) * sh * 0.2, pos.y + eyeH() - stepLift + by + lift + (reduceMotion || !onGround ? 0 : Math.max(-.065,spr.dip.x*.62)) + (R() - 0.5) * sh * 0.2, pos.z);
     if (me?.seat === 'm') camera.position.set(MINIGUN.x, MINIGUN.y + EYE, MINIGUN.z);
     camera.position.y = Math.min(camera.position.y,passageRoof(pos.x,pos.z,pos.y)-.32);
     camera.rotation.set(st === 'dead' ? Math.min(pitch, -0.5) : pitch, yaw, st === 'downed' ? 0.3 : 0);

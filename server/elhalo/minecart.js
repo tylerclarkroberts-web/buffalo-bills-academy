@@ -1,6 +1,6 @@
 // Distances run uphill from the mouth. Both clients and the match use this
 // same rounded centreline for the rails, wheels, camera and swept contacts.
-import { VOIDS, SECRET_HOLES } from './map.js';
+import { VOIDS, SECRET_HOLES, STATION } from './map.js';
 
 const runs = VOIDS[0].segs.slice(0,-1);
 const points = [];
@@ -12,7 +12,15 @@ function add(x, y, z) {
 add(SECRET_HOLES[0].x, runs[0].ay, runs[0].az);
 for (const [i,s] of runs.entries()) {
   const next = runs[i+1];
-  if (!next) { add(s.bx, s.by, s.bz); break; }
+  if (s===STATION) {
+    // Ease onto a siding. The winch, parked cart and cable stay clear of the stairs.
+    for (let j=0;j<=24;j++) {
+      const t=j/24, u=2+t*(s.len-2);
+      const a=Math.max(0,Math.min(1,(u-3)/6)), side=1.42*a*a*(3-2*a);
+      add(s.ax+u*s.tx-side*s.tz,s.ay+u*(s.by-s.ay)/s.len,s.az+u*s.tz+side*s.tx);
+    }
+    break;
+  }
   // Quadratic fillets tangent to both straights, including the change of grade.
   for (let j=0; j<=16; j++) {
     const u = j/16, a = 1.55*(1-u)**2, b = 1.55*u*u;
@@ -89,9 +97,9 @@ export function parkedCart(d) {
 // Wall-mounted call boxes, clear of the winch and the timbers. The switch
 // location used for ACTION is also the centre of the rendered button.
 export const CALL_BOXES = [CART.bottom, CART.top].map((stop,i) => {
-  const p = railAt(stop + (i ? .72 : .55));
-  const side = i ? 1 : -1;
-  return { stop, x:p.x+side*p.tz*1.41, z:p.z-side*p.tx*1.41, y:p.y+1.18,
+  const p = railAt(stop + (i ? .05 : .55));
+  const side = i ? 1 : -1, reach = i ? STATION.hw+1.42-.19 : 1.41;
+  return { stop, x:p.x+side*p.tz*reach, z:p.z-side*p.tx*reach, y:p.y+1.18,
     yaw:Math.atan2(-side*p.tz,side*p.tx) };
 });
 

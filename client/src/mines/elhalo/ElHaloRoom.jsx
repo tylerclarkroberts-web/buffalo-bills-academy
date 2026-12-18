@@ -238,7 +238,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
     });
     const onKey = (e) => {
       if (e.key === 'Tab' && g.mode === 'playing') { e.preventDefault(); if (e.type === 'keydown') setBoard(g.board()); else setBoard(null); return; }
-      if (e.type !== 'keydown' || e.key !== 'Escape') return;
+      if (e.defaultPrevented || e.type !== 'keydown' || e.key !== 'Escape') return;
       if (g.locked() || g.justUnlocked()) return; // that Esc just released the mouse: the menu shows, you stay
       e.preventDefault(); exitRef.current();
     };

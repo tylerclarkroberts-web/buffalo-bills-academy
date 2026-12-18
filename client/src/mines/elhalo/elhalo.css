@@ -453,11 +453,12 @@
 .elh-keypad button { min-height: 56px; font: inherit; font-size: 28px; color: #2a2a2a; background: #d8d2c0; border: 0; border-radius: 6px; box-shadow: 0 3px 0 #8a8270; cursor: pointer; }
 .elh-keypad button:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a8270; }
 .elh-keypad .kp-hint { font-size: 16px; opacity: .8; }
-@media (max-height: 410px) {
+@media (max-height: 480px) {
   .elh-keypad { gap: 5px; background: rgba(10, 6, 4, .78); }
   .elh-keypad .kp-screen { padding: 2px 10px; font-size: 30px; line-height: 1; }
   .elh-keypad .kp-keys { gap: 6px; }
-  .elh-keypad button { min-height: clamp(40px, 14vh, 52px); }
+  .elh-keypad button { min-height: clamp(40px, 12vh, 52px); }
+  .elh-keypad .kp-title { font-size: 18px; }
 }
 .elh-keypad.wrong .kp-screen { animation: elh-kp-wrong .35s; color: #ff6060; }
 @keyframes elh-kp-wrong { 0%, 100% { transform: none; } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }

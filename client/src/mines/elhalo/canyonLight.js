@@ -184,6 +184,11 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
           }` : ''}
         // Shallow pools of cyan around the quartz clusters inside the gallery.
         float cave = smoothstep(27.,32.,surface.x)*(1.-smoothstep(49.,54.,abs(surface.z)));
+        // A shadow-map bias leaves a sunlit thread along the wall/floor
+        // contact. The solid cave roof blocks direct sun over the inner lane.
+        float cover = smoothstep(29.,32.,surface.x)*(1.-smoothstep(48.,54.,abs(surface.z)))
+                      *(1.-smoothstep(3.6,5.1,surface.y));
+        reflectedLight.directDiffuse *= 1.-cover;
         vec2 q = surface.xz-vec2(31.,-13.2);
         vec2 toLeft=vec2(q.x,mod(q.y+3.6,7.2)-3.6);
         vec2 toRight=vec2(q.x-5.6,mod(q.y,7.2)-3.6);

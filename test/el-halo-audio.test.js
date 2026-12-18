@@ -391,7 +391,7 @@ test('El Halo laser winds down on cancel and rocket and beam have a local punch 
     const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
     const audio = createAudio();
     audio.charge();
-    assert.equal(mock.oscStarted.length, 3);
+    assert.equal(mock.oscStarted.length, 4);
     const bus = mock.oscStarted[0].osc.next.next;
     audio.stopCharge();
     assert.equal(bus.gain.value, 0);

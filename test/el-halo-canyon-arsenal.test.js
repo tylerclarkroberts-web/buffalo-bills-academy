@@ -5,7 +5,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Match } from '../server/elhalo/match.js';
 import {
-  MAP, CAVE, PLANT, PLANT_ROOMS, terrain, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  MAP, CAVE, PLANT, PLANT_ROOMS, terrain, damPoint, wallDist, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, CHILE, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
@@ -60,7 +60,7 @@ test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
 });
 
-test('impacts follow cactus and rock surfaces and both portals have solid brows over open passages', () => {
+test('impacts follow cactus and rock surfaces and only the north end of the cave remains open', () => {
   withCanvas(() => {
     const scene = new THREE.Scene();
     const world=buildWorld(scene);
@@ -84,6 +84,16 @@ test('impacts follow cactus and rock surfaces and both portals have solid brows 
       }
       assert.ok(min<.0001,k+' stamp touches the hit surface');
       scars.clear();
+    }
+    // The collision boundary stops at the canyon rim. A burn has to reach
+    // the sloped concrete several metres beyond that boundary.
+    const [x,z]=damPoint(.18,12);
+    const eye=new THREE.Vector3(x,12,-54), aim=new THREE.Vector3(0,0,-1);
+    const distance=wallDist(eye,aim,220);
+    for (const marks of [scars,impactScars(new THREE.Scene(),false)]) {
+      const burn=marks.laser(world,eye,aim,distance);
+      assert.ok(burn && Math.abs(burn.p.z-z)<.12 && burn.n.z>.8,'laser scorch on dam face');
+      marks.clear();
     }
     // Behind the new east door the ornamental cliffs, dam buttress
     // and skyline must leave the stairs clear in *both* directions.
@@ -126,7 +136,8 @@ test('impacts follow cactus and rock surfaces and both portals have solid brows 
       ).intersectObject(rock);
       for (const x of [32, 34, 36]) {
         assert.ok(hits(x, CAVE.roof.clearH + 2).length, 'sky gap above portal at x=' + x);
-        assert.equal(hits(x, 1.65).length, 0, 'blocked portal at x=' + x);
+        if (dir===1) assert.equal(hits(x,1.65).length,0,'north portal blocked at x='+x);
+        else assert.ok(hits(x,1.65).length,'south seal missing at x='+x);
       }
     }
   });

@@ -56,6 +56,14 @@ function decals(scene,capacity,soot) {
 export function impactScars(scene,rich) {
   const shots=decals(scene,rich ? 320 : 64,false);
   const burns=rich ? decals(scene,32,true) : null;
+  // Lasers strike the visible skin, including the curved dam outside the
+  // canyon bounds. Keep their much larger patches in a separate ring buffer.
+  const soot=burns?.material.map ?? imprint(true);
+  const beams=surfaceMarks(scene,{map:soot},rich ? 28 : 10,384);
+  function laser(world,o,d,dist) {
+    const reach=o.z+d.z*dist < -66 ? 12 : 3.5;
+    return beams.project(world.laserTargets,o,d,dist,1.12,reach);
+  }
   const patches=surfaceMarks(scene,shots.material,rich ? 96 : 32);
   const stones=[...MAP.circles,...MAP.stops].filter(b=>['rock','cave_rock','talus'].includes(b.k));
   function conform(world,o,d,dist,size,p) {
@@ -88,13 +96,13 @@ export function impactScars(scene,rich) {
         {x:alongZ ? sign : 0,y:0,z:alongZ ? 0 : sign},size);
     }
   }
-  return { conform, uproot:patches.remove, mark:(p,n,size)=>shots.add(p,n,size*2.35), blast, clear(){ patches.clear(); shots.clear(); burns?.clear(); } };
+  return { conform, laser, uproot:patches.remove, mark:(p,n,size)=>shots.add(p,n,size*2.35), blast, clear(){ beams.clear(); patches.clear(); shots.clear(); burns?.clear(); } };
 }
 
 // Batch small patches of the actual surface. Project the stamp onto adjacent
 // triangles so even the edges follow a curved pad or a sharp stone ridge.
-export function surfaceMarks(scene, material, capacity) {
-  const perHit = 64 * 3;
+export function surfaceMarks(scene, material, capacity, triangles=64) {
+  const perHit = triangles * 3;
   const g = new T.BufferGeometry();
   const xyz = new T.BufferAttribute(new Float32Array(capacity*perHit*3),3);
   const uv = new T.BufferAttribute(new Float32Array(capacity*perHit*2),2);
