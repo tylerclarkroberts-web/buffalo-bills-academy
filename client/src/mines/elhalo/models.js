@@ -683,42 +683,114 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   // Sculpted armored gauntlet + serape cuff forearm (`side = 1` right trigger hand, `-1` left support/reload hand).
   // Across all poses only the two mirrored gloves need vertex buffers.
   const gauntlets = new Map();
+  function gloveMesh({hand,sleeve}) {
+    const gloveMesh=new THREE.Mesh(hand,m);
+    if (!sleeve) return gloveMesh;
+    const arm=new THREE.Mesh(sleeve,m);
+    arm.position.z=.062;
+    gloveMesh.add(arm);
+    return gloveMesh;
+  }
+  const cuffs = [];
+  let currentCloth;
+  function wearPoncho(index) {
+    if (index===currentCloth) return;
+    currentCloth=index;
+    const palette=PONCHO[index] || SERAPE;
+    for(const {color,start,end,band} of cuffs) {
+      const dye=palette[band%palette.length];
+      for(let i=start;i<end;i++) color.setXYZ(i,...dye);
+      color.needsUpdate=true;
+    }
+  }
   const makeGauntlet = s => {
-    if (gauntlets.has(s)) return new THREE.Mesh(gauntlets.get(s), m);
+    if (gauntlets.has(s)) return gloveMesh(gauntlets.get(s));
+    // Two shared blend shapes. The off hand spreads to release a magazine,
+    // while the trigger finger curls independently of the other three.
+    // Flat glove details and a rigid cuff keep the lightweight tier in one draw.
+    const panel=detailed || ultra ? B : (w,h,d,x,y,z,color,rx=0,ry=0)=>
+      painted(new THREE.BoxGeometry(w,h,d).rotateX(rx).rotateY(ry).translate(x,y,z),color);
+    const digits=new Map(), bands=new Map();
+    function finger(piece,i) { digits.set(piece,i); return piece; }
+    function braid(piece,i) { bands.set(piece,i); return piece; }
     const gs = [
-      B(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
-      B(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
-      B(0.072, 0.014, 0.046, 0, 0.041, -0.022, gold),                             // knuckle guard plate
+      panel(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
+      panel(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
+      panel(0.072, 0.014, 0.046, 0, 0.041, -0.022, gold),                             // knuckle guard plate
       // Individually curled digits and four inlaid knuckles share the glove draw.
       ...Array.from({length:4}, (_,i) => {
         const x = s * (i - 1.5) * .019, z = -.069 + .003 * Math.abs(i-1);
         return [
-          painted(new THREE.BoxGeometry(.017, .033, .043).rotateX(-.32).translate(x,-.009,z), glove),
-          painted(new THREE.BoxGeometry(.016, .024, .029).rotateX(.52).translate(x,-.03,z+.008), palm),
-          painted(new THREE.BoxGeometry(.015,.012,.029).translate(x,.024,-.059), i===0 ? gold : teal),
+          finger(panel(.017,.033,.043,x,-.009,z,glove,-.32),i),
+          finger(panel(.016,.024,.029,x,-.03,z+.008,palm,.52),i),
+          finger(panel(.015,.012,.029,x,.024,-.059,i===0 ? gold : teal),i),
         ];
       }).flat(),
-      B(0.03, 0.032, 0.064, -s * 0.046, 0.014, -0.026, glove, 0.18, s * 0.3),     // wrapped thumb
-      B(0.068, 0.056, 0.04, 0, -0.002, 0.068, iron),                              // wrist joint
+      panel(0.03, 0.032, 0.064, -s * 0.046, 0.014, -0.026, glove, 0.18, s * 0.3),     // wrapped thumb
+      panel(0.068, 0.056, 0.04, 0, -0.002, 0.068, iron),                              // wrist joint
+    ];
+    const arm = [
+      ...(detailed || ultra ? [orb(.038,.033,.034,0,0,.067,iron)] : []),
       painted(new THREE.CylinderGeometry(.039, .047, .096, 8).scale(1,1,.83)
         .rotateX(Math.PI/2).translate(s*.008,-.006,.122), olive),                    // tapered bracer
-      B(0.098, 0.076, 0.038, s * 0.01, -0.006, 0.182, SERAPE[1]),                 // serape band 1
-      B(0.102, 0.078, 0.038, s * 0.012, -0.006, 0.224, SERAPE[3]),                // serape band 2
-      B(0.094, 0.068, 0.14, s * 0.015, -0.01, 0.305, dark),                       // sleeve extension
+      ...Array.from({length:8},(_,i)=>braid(panel(.098+i*.001,.076+i*.001,.012,
+        s*.01,-.006,.171+i*.01,SERAPE[i]),[0,1,0,0,1,1,0,1][i])),
+      panel(.109,.084,.016,s*.012,-.006,.252,iron),
+      panel(.103,.078,.23,s*.015,-.01,.37,dark),
     ];
+    if (detailed || ultra) {
+      // Ribbed fabric between the wrist bearing and the hard forearm shell.
+      arm.push(cyl(.04,.044,.012,16,s*.004,-.004,.092,iron),
+        cyl(.044,.046,.009,16,s*.006,-.005,.151,iron));
+      for (const side of [-1,1]) {
+        arm.push(B(.011,.042,.051,s*.007+side*.037,-.006,.123,iron),
+          B(.005,.025,.043,s*.007+side*.043,-.005,.123,steel),
+          braid(B(.006,.008,.034,s*.007+side*.046,-.005,.123,teal),0));
+      }
+    }
     if (ultra) {
       for(let j=0;j<4;j++) {
         const x=s*(j-1.5)*.019;
         gs.push(B(.016,.012,.031,x,.049,-.024,iron,-.08),
           B(.011,.004,.018,x,.055,-.024,steel,-.08),
-          B(.016,.006,.025,x,.031,-.058,iron,.14));
+          finger(B(.016,.006,.025,x,.031,-.058,iron,.14),j));
       }
-      for(let j=0;j<5;j++) gs.push(B(.045,.012,.012,s*.008,.034,.088+j*.015,iron,-.11));
+      for(let j=0;j<5;j++) arm.push(B(.045,.012,.012,s*.008,.034,.088+j*.015,iron,-.11));
       gs.push(B(.048,.009,.034,0,.046,.019,olive),B(.029,.004,.007,0,.051,.019,gold));
     }
-    const geometry = mergeGeometries(gs);
-    gauntlets.set(s, geometry);
-    return new THREE.Mesh(geometry, m);
+    const articulated=detailed || ultra;
+    const sleeve=articulated ? mergeGeometries(arm).translate(0,0,-.062) : null;
+    const geometry=mergeGeometries(articulated ? gs : [...gs,...arm]);
+    let first=articulated ? 0 : geometry.attributes.position.count-arm.reduce((n,g)=>n+g.attributes.position.count,0);
+    for(const piece of arm) {
+      const end=first+piece.attributes.position.count;
+      if(bands.has(piece)) cuffs.push({color:(sleeve || geometry).attributes.color,start:first,end,band:bands.get(piece)});
+      first=end;
+    }
+    const {position}=geometry.attributes;
+    const open=new Float32Array(position.count*3), trigger=new Float32Array(open.length);
+    let start=0;
+    for(const piece of gs) {
+      const end=start+piece.attributes.position.count;
+      if(digits.has(piece)) {
+        const index=digits.get(piece);
+        for(let i=start;i<end;i++) {
+          const y=position.getY(i), z=position.getZ(i)+.043;
+          const flex=(target,angle,spread)=>{
+            target[3*i]=spread;
+            target[3*i+1]=y*(Math.cos(angle)-1)-z*Math.sin(angle);
+            target[3*i+2]=z*(Math.cos(angle)-1)+y*Math.sin(angle);
+          };
+          flex(open,.88-index*.075,s*(index-1.5)*.006);
+          if(index===0) flex(trigger,-.42,0);
+        }
+      }
+      start=end;
+    }
+    geometry.morphTargetsRelative=true;
+    geometry.morphAttributes.position=[open,trigger].map(data=>new THREE.BufferAttribute(data,3));
+    gauntlets.set(s,{hand:geometry,sleeve});
+    return gloveMesh(gauntlets.get(s));
   };
   const handPart = (side, [x, y, z], rot = [0, 0, 0], hidden = false) => {
     const g = groupPart([x, y, z], rot, { isHand: true });
@@ -802,7 +874,7 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.44, -0.27, -0.41, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
 
-  const out = { shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
+  const out = { wearPoncho, shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
   // Build articulated sub-parts & gauntlets for every weapon
   const addPart = (id, name, node) => { out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
@@ -827,7 +899,18 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   out.parts.escopeta.shell.visible = false;
 
   addPart('francotirador', 'bolt', meshPart([gunModel('francotirador_bolt', muzzle.francotirador, 1.48, 1.4, { DarkMetal: steel })]));
-  addPart('francotirador', 'mag', meshPart([B(0.06, 0.14, 0.14, 0, 0, 0, iron, 0.08), B(0.066, 0.025, 0.148, 0, -0.068, 0.005, olive, 0.08)], [0, -0.15, -0.04]));
+  // Stamped spines, inspection ports and a brass witness mark on the
+  // exposed rear of the magazine. These merge into the moving part.
+  function magazineBack(depth,angle,width) {
+    const face=(w,h,x,y,z,color)=>painted(new THREE.BoxGeometry(w,h,.005).translate(x,y,z).rotateX(angle),color);
+    const z=depth/2;
+    return [
+      face(width*.77,.104,0,0,z,iron),
+      ...[-1,1].map(side=>face(.004,.111,side*width*.38,0,z+.003,steel)),
+      ...[0,1,2,3].map(i=>face(.012,.008,0,.036-i*.023,z+.004,i===2 ? gold : [.021,.024,.027])),
+    ];
+  }
+  addPart('francotirador', 'mag', meshPart([...magazineBack(.14,.08,.06), B(0.06, 0.14, 0.14, 0, 0, 0, iron, 0.08), B(0.066, 0.025, 0.148, 0, -0.068, 0.005, olive, 0.08)], [0, -0.15, -0.04]));
 
   addPart('pistol', 'slide', meshPart([
     ...(ultra ? slideTrim(B,cyl) : []),
@@ -839,12 +922,12 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
       ...Array.from({length:ultra ? 0 : 3},(_,i)=>B(.007,.029,.009,s*.035,0,.075+i*.018,dark,-.4)),
     ]),
   ], [0, 0.036, 0.01]));
-  addPart('pistol', 'mag', meshPart([B(0.046, 0.14, 0.064, 0, 0, 0, dark, 0.25), B(0.056, 0.022, 0.072, 0, -0.065, 0.018, gold, 0.25)], [0, -0.11, 0.165]));
+  addPart('pistol', 'mag', meshPart([...magazineBack(.064,.25,.046), B(0.046, 0.14, 0.064, 0, 0, 0, dark, 0.25), B(0.056, 0.022, 0.072, 0, -0.065, 0.018, gold, 0.25)], [0, -0.11, 0.165]));
 
-  addPart('rifle', 'mag', meshPart([B(0.06, 0.16, 0.11, 0, 0, 0, dark, -0.16), B(0.064, 0.025, 0.114, 0, -0.075, -0.01, iron, -0.16)], [0, -0.124, 0.267]));
+  addPart('rifle', 'mag', meshPart([...magazineBack(.11,-.16,.06), B(0.06, 0.16, 0.11, 0, 0, 0, dark, -0.16), B(0.064, 0.025, 0.114, 0, -0.075, -0.01, iron, -0.16)], [0, -0.124, 0.267]));
   addPart('rifle', 'handle', meshPart([B(0.05, 0.026, 0.028, 0, 0, 0, steel), cyl(0.012, 0.012, 0.045, 8, -0.028, 0, 0, dark, 'z')], [-0.064, 0.036, -0.17]));
 
-  addPart('rafaga', 'mag', meshPart([B(0.054, 0.15, 0.105, 0, 0, 0, dark, -0.14), B(0.058, 0.025, 0.11, 0, -0.07, -0.01, iron, -0.14)], [0, -0.122, 0.36]));
+  addPart('rafaga', 'mag', meshPart([...magazineBack(.105,-.14,.054), B(0.054, 0.15, 0.105, 0, 0, 0, dark, -0.14), B(0.058, 0.025, 0.11, 0, -0.07, -0.01, iron, -0.14)], [0, -0.122, 0.36]));
   addPart('rafaga', 'handle', meshPart([B(0.048, 0.024, 0.026, 0, 0, 0, steel), cyl(0.012, 0.012, 0.042, 8, -0.026, 0, 0, iron, 'z')], [-0.056, 0.036, -0.10]));
 
   addPart('escopetita', 'latch', meshPart([B(0.022, 0.016, 0.068, 0, 0, 0, steel), B(0.04, 0.012, 0.022, 0, 0.006, 0.028, steel)], [0, 0.028, 0.075]));
@@ -1062,6 +1145,7 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   out.casings = { brass: spent(brassGeo, 6), shell: spent(shellGeo, 2) };
   // back-compat names
   out.rifle = out.guns.rifle; out.pistol = out.guns.pistol;
+  out.wearPoncho(0);
   return out;
 }
 // one gun as a world object (on the truck, ground, or in third-person hands): hands & transient reload props stripped

@@ -24,6 +24,7 @@ import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } fro
 import { pottery } from './weather.js';
 import { driveJeep, resetDrive } from './drive.js';
 import { tyrePrints } from './ride.js';
+import { alignSleeve, poseHands } from './handling.js';
 import { animateBody, fallPose } from './motion.js';
 import { activeCamo } from './camo.js';
 import { arrival, surfaceAt, surfaceHit, tunnelDepth, tunnelArrival } from '../../../../server/elhalo/flood.js';
@@ -557,6 +558,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     clockOff = clockOffset(clockSeen, now / 1000 - s.t);
     const wasMounted = me?.seat === 'm';
     me = msg.me; myId = me.id; snap = s;
+    if (me.look) vm.wearPoncho(Number(me.look[0]));
     if (me.seat === 'm' && !wasMounted) {
       yaw = MINIGUN.yaw; pitch = -.4; zoom = false; aimK = 0;
       input.look[0] = input.look[1] = 0;
@@ -2579,12 +2581,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.arms[1].rotation.z = swK * (p.swingKind === 'bash' ? 0.4 : -0.45);
       m.arms[0].rotation.x = p.throwT > 0 ? -2.2 + thK * 1.4 : (f & 16 || seated ? -1.2 - p.recoil * 0.25 : -0.65 - sw * 0.35);
       m.arms[0].rotation.z = swK * 0.2;
-      animateBody(m,c,dt,tt,downed?'down':sitting?'seated':'player',true,near(c.x,c.z,16),reduceMotion);
+      animateBody(m,c,dt,tt,downed?'down':sitting?'seated':'player',true,near(c.x,c.z,16),reduceMotion,!!(f & L.CROUCH_FLAG));
       if (m.hem && m.motion) {
-        const stride = seated || downed ? 0 : m.motion.speed;
+        const stride = seated || downed || reduceMotion ? 0 : m.motion.speed;
         const phase = m.motion.phase;
-        m.hem.set(stride*Math.sin(phase-.55)*.052, stride*Math.cos(phase*2-.65)*.025,
-          stride*m.motion.front*.064, stride*m.motion.side*.064);
+        const gust=reduceMotion || seated || downed ? 0 : .018*Math.sin(tt*2.6+c.x*.21)*Math.cos(tt*1.7+c.z*.12);
+        m.hem.set(stride*Math.sin(phase-.55)*.052+gust, stride*Math.cos(phase*2-.65)*.025+.09*m.motion.duck,
+          stride*m.motion.front*.064-.08*m.motion.duck, stride*m.motion.side*.064);
       }
       if (m.gunMount?.visible) {
         // Lower the stock gradually between bursts. A shot always gets the
@@ -2931,6 +2934,22 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       spr.rise.x + ap.rx + rl.pitch - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
       0.06 + ap.ry + rl.yaw + spr.twist.x - spr.swx.x * 2,
       spr.roll.x + spr.lean.x + ap.rz + rl.roll + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
+    // Clear space for the rear magazine and keep the working hand in view.
+    if (!reduceMotion && rl.away && (vm.parts[vmLast]?.mag || vm.parts[vmLast]?.cell || vm.parts[vmLast]?.shell)) {
+      const bullpup=vmLast==='rifle' || vmLast==='rafaga';
+      const lift=rl.away;
+      g.position.y+=lift*(bullpup ? .162 : .116);
+      g.position.z-=lift*(bullpup ? .205 : .119);
+      if (F.reload==='shells') g.rotation.x-=lift*.21;
+      if (F.reload==='mag') {
+        g.rotation.z-=lift*1.28;
+        g.rotation.y+=lift*.28;
+        g.position.x-=lift*(bullpup ? .067 : .018);
+        g.position.z-=lift*.069;
+        g.position.y+=lift*(bullpup ? -.013 : .014);
+        g.rotation.x-=lift*.36;
+      }
+    }
     // Lift the hammer into view at rest. The hands follow the same arc.
     if (vmLast === 'martillo') {
       g.rotation.x += .69;
@@ -2948,24 +2967,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           parts.leftHand.position.z += .022*draw;
         }
         parts.leftHand.visible = thr <= 0.02 && !lh.hidden;
-        if (rl.handActive > 0.01) {
-          parts.leftHand.position.set(lh.x + rl.hx, lh.y + rl.hy, lh.z + rl.hz);
-          parts.leftHand.rotation.set(lh.rx + rl.hrx, lh.ry + rl.hry, lh.rz + rl.hrz);
-        }
       }
       if (rh && parts.rightHand) {
         parts.rightHand.rotation.z = rh.rz + ap.rz*.15 + (reduceMotion ? 0 : .11*draw - rl.away*.065);
-      }
-      if (rich && parts.mag && parts.leftHand && rl.magOut > 0) {
-        parts.leftHand.rotation.z -= .19 * rl.magOut;
-        parts.leftHand.position.y -= .023 * rl.magOut;
       }
       if (parts.pump) { const h = setHome(parts.pump); parts.pump.position.z = (h?.z || 0) + Math.min(1, cyc + rl.rack) * 0.09; }
       if (parts.bolt) { const h = setHome(parts.bolt); parts.bolt.rotation.z = (h?.rz || 0) + Math.min(1, cyc * 2.2 + rl.rack * 2) * 0.7; parts.bolt.position.z = (h?.z || 0) + Math.max(0, Math.min(1, cyc * 1.6 - 0.6 + rl.rack)) * 0.06; }
       if (parts.slide) { const h = setHome(parts.slide); parts.slide.position.z = (h?.z || 0) + Math.max(recBack * 0.055, rl.rack * 0.065); }
       if (parts.handle) { const h = setHome(parts.handle); parts.handle.position.z = (h?.z || 0) + Math.max(recBack * 0.03, rl.rack * 0.07); }
-      if (parts.mag) { const h = setHome(parts.mag); parts.mag.position.y = (h?.y || 0) - rl.magOut * (vmLast === 'pistol' ? 0.065 : vmLast === 'francotirador' ? 0.075 : 0.08); parts.mag.position.z = (h?.z || 0) + rl.magOut * 0.016;
-        if (rich) parts.mag.rotation.z -= rl.magOut*.16; }
       if (parts.latch) { const h = setHome(parts.latch); parts.latch.rotation.z = (h?.rz || 0) + rl.ventOpen * 0.55; }
       if (parts.barrels) { const h = setHome(parts.barrels); parts.barrels.rotation.x = (h?.rx || 0) - rl.ventOpen * 0.72; }
       if (parts.shell) {
@@ -2981,7 +2990,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (parts.upper) { const h = setHome(parts.upper); parts.upper.position.y = (h?.y || 0) + rl.ventOpen * 0.025; parts.upper.rotation.x = (h?.rx || 0) + rl.ventOpen * 0.08; }
       if (parts.lower) { const h = setHome(parts.lower); parts.lower.position.y = (h?.y || 0) - rl.ventOpen * 0.022; parts.lower.rotation.x = (h?.rx || 0) - rl.ventOpen * 0.07; }
-      if (parts.cell) { const h = setHome(parts.cell); parts.cell.position.y = (h?.y || 0) + rl.magOut * (vmLast === 'agujas' ? 0.06 : -0.055); parts.cell.position.z = (h?.z || 0) - rl.magOut * 0.03; }
+      poseHands(parts,vmLast,rl,recBack,thr,reduceMotion);
+      alignSleeve(parts.leftHand,-1);
+      alignSleeve(parts.rightHand,1);
       if (parts.crystals) {
         const ammoF = ws && W.mag ? ws.mag / W.mag : 1, showAll = rl.magOut > 0.25;
         for (const nd of parts.crystals.userData?.needles || []) {

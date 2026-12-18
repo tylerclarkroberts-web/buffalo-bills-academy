@@ -2892,7 +2892,7 @@ export class Match {
     for (const p of this.players.values()) {
       const here = p.joined && p.online;
       pl.push([p.id, p.name, here ? r2(p.x) : 0, here ? r2(p.y) : 0, here ? r2(p.z) : 0, r2(p.yaw), r2(p.pitch),
-        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') ? 256 : 0) | ((((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0) | (p.P.shield > (p.shMax || L.SHIELD.max) + 0.5 ? 1024 : 0),
+        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') ? 256 : 0) | ((((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0) | (p.P.shield > (p.shMax || L.SHIELD.max) + 0.5 ? 1024 : 0) | (p.crouched && !p.seat ? L.CROUCH_FLAG : 0),
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
         p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : p.seat === 'c' ? 5 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
     }

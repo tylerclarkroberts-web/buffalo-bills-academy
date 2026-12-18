@@ -111,7 +111,7 @@ export const reloadCues = (kind, from, to, id = '') => {
 const ease = (v) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
 const bump = (p, at, w) => Math.max(0, 1 - Math.abs(p - at) / w);
 // where the gun is at p (0..1) through its reload: away (0..1 out of the firing position), jolt (each part going
-// in or out), rack (the handle, the pump), plus multi-stage weapon posture, mechanism travels and left-hand choreography.
+// in or out), rack (the handle, the pump), plus multi-stage weapon posture, mechanism travels and timing for the hands.
 export function reloadPose(kind, p, id = '') {
   p = Math.max(0, Math.min(1, p));
   const away = ease(p / 0.14) * (1 - ease((p - 0.88) / 0.12));
@@ -183,35 +183,7 @@ export function reloadPose(kind, p, id = '') {
     roll = 0.48 * active + 0.08 * jolt;
   }
 
-  // Left-hand multi-stage choreography relative to its resting grip on the gun
-  let hx = 0, hy = 0, hz = 0, hrx = 0, hry = 0, hrz = 0;
-  if (kind === 'shells') {
-    const reachBelt = win(0.06, 0.14, 0.72, 0.80);
-    hx = 0.05 * reachBelt - 0.03 * shellIn;
-    hy = -0.14 * reachBelt + 0.14 * shellIn;
-    hz = (id === 'escopetita' ? -0.14 : 0.24) * reachBelt + 0.08 * rack;
-    hrx = 0.45 * reachBelt - 0.25 * shellIn;
-    hrz = 0.35 * reachBelt;
-  } else if (kind === 'cell') {
-    const workCell = win(0.08, 0.20, 0.66, 0.78);
-    hx = 0.04 * workCell - 0.05 * magOut;
-    hy = -0.08 * workCell - 0.12 * magOut;
-    hz = 0.16 * workCell;
-    hrx = 0.35 * workCell;
-    hry = -0.3 * workCell;
-  } else if (kind !== 'cool') {
-    const reachMag = win(0.05, 0.16, 0.60, 0.72);
-    const reachRack = win(0.72, 0.81, 0.90, 0.98);
-    const pullZ = (id === 'pistol' || id === 'escopetita') ? -0.02 : (id === 'francotirador' ? 0.10 : 0.36);
-    const rackZ = id === 'francotirador' ? 0.36 : 0.18;
-    hx = 0.04 * reachMag - 0.03 * reachRack;
-    hy = -0.14 * reachMag - 0.16 * magOut + 0.08 * reachRack;
-    hz = pullZ * reachMag + rackZ * reachRack + 0.11 * rack;
-    hrx = 0.35 * reachMag + 0.2 * reachRack;
-    hry = -0.25 * reachMag;
-  }
-
-  return { away, jolt, rack, magOut, shellIn, ventOpen, prime, lift, side, back, pitch, yaw, roll, hx, hy, hz, hrx, hry, hrz, handActive: away };
+  return { progress:p, away, jolt, rack, magOut, shellIn, ventOpen, prime, lift, side, back, pitch, yaw, roll, handActive: away };
 }
 // the pump or the bolt being worked: 0 at rest, 1 fully back, over [starts at, lasts] seconds since the round
 export function cyclePose(cycle, since) {
