@@ -30,7 +30,7 @@ Open http://localhost:3000. Username accounts work without Google setup. On Wind
 
 Game state is local JSON and avatar files under `data/`. Preserve that directory; the app uses a single-process store, not a separate database. Optional settings are listed in [.env.example](.env.example). Export them in your shell: `.env` files are not loaded automatically. Leave `DEV_LOGIN` unset outside local testing and never reuse production credentials.
 
-Shaft 13 requires the playtest codeword by default. Read [the playtest and save migration notes](docs/acid-mines.md#shaft-13--the-early-shift) before upgrading. The first playtest or public startup resets old expedition progress once.
+Shaft 13 opens to signed-in miners by default. The guide trips and pyramid are still required. Read [the playtest and save migration notes](docs/acid-mines.md#shaft-13--the-early-shift) before upgrading. The first playtest or public startup resets old expedition progress once.
 
 See [Contributing](CONTRIBUTING.md) for focused PRs and checks, and [AGENTS.md](AGENTS.md) for the site's humor and UI direction. Keep documentation small: update useful existing notes when needed; ordinary UI changes do not need another guide.
 
