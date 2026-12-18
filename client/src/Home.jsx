@@ -303,6 +303,7 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
   const header = <>
     {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><GrandCicada size={18} strap={false} glint={false} mini /><CasiRoach size={16} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
     {multi}
+    {game === 'scum' && open.length > 0 && <button className="btn small new-table-btn" onClick={() => navigate('/scum?new')} data-test="scum-new-table">+ New {label.toLowerCase()} table</button>}
     {error && <div className="table-load-error">
       <p role="alert">{loaded ? `Couldn’t refresh ${label.toLowerCase()}. Showing last loaded tables.` : `Couldn’t load your ${label.toLowerCase()} tables.`}</p>
       <button className="btn small" onClick={retry} disabled={pending}>{pending ? 'Retrying…' : 'Retry'}</button>

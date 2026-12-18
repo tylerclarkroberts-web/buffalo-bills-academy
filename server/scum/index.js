@@ -1,7 +1,8 @@
 // Async Scum service: tables in scum.json, invite links (/scum/CODE), a clock that passes for you, bots, seat
 // avatars and who-is-here dots. No buy-in and no betting (canBet stays off). Title payouts (flag `payouts`, default
 // on): when a round's titles are set, King +$100, Queen +$50, Commoner $0, Baby Scum -$5, Scum -$10, on the real
-// bankroll through Accounts (txn type 'scum'). From Scum straight to King also takes the dethroned King's
+// bankroll through Accounts (txn type 'scum'). A round with any bot dealt in pays King +$25 and Queen +$10 instead
+// (PAY_BOTS); bots play to win (brain.js). From Scum straight to King also takes the dethroned King's
 // accumulated King payouts at this table (moved from their bankroll, capped at what they have; the house covers a
 // bot King). Humans need $10 (the worst dues) to be dealt in; below that the seat is saved and they sit out until
 // the Acid Mines pay for their way back. Bots never touch money.
@@ -10,6 +11,7 @@ import { GameError, cleanSay } from '../engine/game.js';
 import { attachSeatBugs, tableBugOf } from '../tableBug.js';
 import * as S from './rules.js';
 import * as Royal from './royal.js';
+import { botMove, botGift } from './brain.js';
 
 export const cryptoRng = (n) => crypto.randomInt(n);
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -286,8 +288,11 @@ export class Scum {
     const key = (s) => t.seats[s]?.id;
     const move = (p, amt, note) => { if (!p || !amt) return 0; const a = amt < 0 ? -Math.min(-amt, Math.max(0, p.bankroll)) : amt; if (a) this.accounts.change(p, a, 'scum', `SCUM: ${note} (${where})`, { save: false }); return a; };
     const NOTE = { king: 'King payout', queen: 'Queen payout', babyScum: 'Baby Scum dues', scum: 'Scum dues' };
+    const botRound = t.lastRound.finish.some((x) => t.seats[x.seat]?.bot);
+    const PAY = botRound ? S.PAY_BOTS : S.PAY;
+    if (botRound) t.lastRound.botPay = true;
     for (const x of t.lastRound.finish) {
-      const want = S.PAY[x.title] || 0; if (!want) continue;
+      const want = PAY[x.title] || 0; if (!want) continue;
       const bot = !!t.seats[x.seat]?.bot;
       x.pay = bot ? want : move(pl(x.seat), want, NOTE[x.title]);
       if (bot) x.house = true;
@@ -329,7 +334,7 @@ export class Scum {
         const p = r.exchange.pairs.find((x) => (!x.paid && (bot(x.from) ? now >= x.at + this.botMs : now >= x.due)) || (x.paid && !x.given && (bot(x.to) ? now >= x.at + this.botMs : now >= x.due)));
         if (!p) return;
         if (!p.paid) this.doTribute(t, p.from, bot(p.from) ? S.botBeg(this.rng) : '', true);
-        else this.doGive(t, p.to, S.autoGift(r, p.to, p.n), true);
+        else this.doGive(t, p.to, bot(p.to) ? botGift(r.hands[p.to], p.n) : S.autoGift(r, p.to, p.n), true);
         continue;
       }
       if (r.phase === 'done') { this.finishRound(t); continue; }
@@ -338,7 +343,7 @@ export class Scum {
       // Nothing in a human's hand goes on the pile: the pass is the only move, so nobody waits out the clock for it.
       if (!isBot && r.pile && !S.bestFollow(r, s)) { this.doPass(t, s, null, true); continue; }
       if (!(isBot ? now >= (r.turnAt || 0) + this.botMs : now >= r.deadline)) return;
-      if (isBot) { const m = S.autoMove(r, s, { bot: true }); if (m.play) this.doPlay(t, s, m.play); else this.doPass(t, s); continue; }
+      if (isBot) { const m = botMove(r, s, { rng: this.rng }); if (m.play) this.doPlay(t, s, m.play); else this.doPass(t, s); continue; }
       const m = S.bugMove(r, s); const bug = this.bugOf(t, s);
       if (m.play) this.doPlay(t, s, m.play, bug); else this.doPass(t, s, bug);
     }
@@ -477,7 +482,7 @@ export class Scum {
     }
     return {
       game: 'scum', code: t.code, name: t.name, status: t.status, isHost: t.hostId === viewerId, hostName: t.hostName, turnSec: t.turnSec, maxSeats: t.maxSeats, bots: t.settings.bots,
-      minPlayers: S.MIN_PLAYERS, payouts: this.payouts ? { ...S.PAY, need: S.DUES_MAX } : null, hold: !!t.hold, mySeat: me,
+      minPlayers: S.MIN_PLAYERS, payouts: this.payouts ? { ...S.PAY, bots: S.PAY_BOTS, need: S.DUES_MAX } : null, hold: !!t.hold, mySeat: me,
       bankroll: me >= 0 && this.payouts && !t.seats[me].bot ? this.getPlayer(viewerId)?.bankroll ?? null : null, seats, round, lastRound: t.lastRound, titles: t.titles, waiting, here, seq: t.seq, now,
       log: t.log.filter((e) => !e.vis || e.vis.includes(me)).slice(-80),
       royal: this.royalView(t, viewerId),
