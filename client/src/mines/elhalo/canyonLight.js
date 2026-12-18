@@ -233,7 +233,7 @@ export function canyonLight({shadows,reduceMotion,lamps}) {
 
 // Keep the HUD in its own DOM layer. Only larger desktop GPUs carry
 // the HDR colour buffer and the quarter-resolution highlight pass.
-export function optics(renderer,live) {
+export function optics(renderer,live,ultra=false) {
   if (!live || !renderer.extensions.has('EXT_color_buffer_float')) return null;
   const full = new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4});
   const bright = new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
@@ -252,6 +252,74 @@ export function optics(renderer,live) {
       uniform float ev, immersed;
     `+fragmentShader,
   });
+  // Render contacts before hands and HUD clear the world's depth buffer.
+  const world=ultra ? new T.WebGLRenderTarget(1,1,{
+    type:T.HalfFloatType,samples:4,depthTexture:new T.DepthTexture(1,1),
+  }) : null;
+  uniforms.worldRGB={value:world?.texture};
+  uniforms.worldDepth={value:world?.depthTexture};
+  uniforms.frustum={value:new T.Vector3()};
+  uniforms.toSun={value:null};
+  uniforms.sunDepth={value:null};
+  uniforms.unproject={value:null};
+  uniforms.eyeFrame={value:null};
+  uniforms.sunward={value:new T.Vector3()};
+  uniforms.night={value:0};
+  const contact=pass(`
+    uniform sampler2D worldRGB;
+    uniform highp sampler2D worldDepth;
+    uniform vec3 frustum, sunward;
+    uniform highp sampler2DShadow sunDepth;
+    uniform mat4 unproject, eyeFrame, toSun;
+    uniform float night;
+    float distanceAt(vec2 uv){
+      float z=texture2D(worldDepth,uv).r;
+      return frustum.x*frustum.y/mix(frustum.y,frustum.x,z);
+    }
+    void main(){
+      vec3 rgb=texture2D(worldRGB,st).rgb;
+      float z=distanceAt(st), occ=0.;
+      if(z<90.){
+        float radius=clamp(.52*frustum.z/z,3.,72.);
+        float angle=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))*3.14159;
+        for(int i=0;i<16;i++){
+          float r=(float(i)+.65)/16.;
+          vec2 offset=vec2(cos(angle),sin(angle))*radius*px*r;
+          angle+=2.4;
+          // Symmetric horizon pairs cancel even on steep planar surfaces.
+          vec2 dz=z-vec2(distanceAt(st+offset),distanceAt(st-offset));
+          vec2 horizon=dz*inversesqrt(dz*dz+vec2(.27*r*r));
+          occ+=max(0.,horizon.x+horizon.y-.055)*(1.-smoothstep(.36,1.6,max(abs(dz.x),abs(dz.y))));
+        }
+        rgb*=exp(-vec3(.079,.089,.096)*occ*(1.-smoothstep(40.,90.,z)));
+      }
+      // March the actual light frustum. Integrate dust only in direct sun
+      // between the eye and the first opaque surface. The density falls
+      // away above the road, leaving the upper sky clean.
+      vec4 cameraRay=unproject*vec4(st*2.-1.,1.,1.);
+      vec3 ray=(eyeFrame*vec4(normalize(cameraRay.xyz),0.)).xyz;
+      float reach=min(72.,z/max(.1,-normalize(cameraRay.xyz).z));
+      float jitter=fract(dot(mod(floor(gl_FragCoord.xy),4.),vec2(.25,.5625)));
+      float shaft=0.;
+      vec3 eye=eyeFrame[3].xyz;
+      vec3 shadowStart=(toSun*vec4(eye,1.)).xyz;
+      vec3 shadowStep=(toSun*vec4(ray*reach,0.)).xyz;
+      for(int i=0;i<40;i++){
+        float f=(float(i)+jitter)/40.;
+        f*=f;
+        vec3 uvz=shadowStart+shadowStep*f;
+        float y=eye.y+ray.y*reach*f;
+        float dust=exp(-.205*max(0.,y))*(1.-smoothstep(45.,72.,reach*f));
+        if(all(greaterThan(uvz,vec3(0.))) && all(lessThan(uvz,vec3(1.)))){
+          shaft+=texture(sunDepth,uvz)*dust*sqrt(f);
+        }
+      }
+      float glare=pow(max(0.,dot(ray,sunward)),6.);
+      float volume=shaft*reach/20.*(.00265+.016*glare);
+      rgb+=volume*mix(vec3(1.,.69,.41),vec3(.13,.21,.39),night);
+      gl_FragColor=vec4(rgb,1.);
+    }
+  `);
   const extract=pass(`
     void main(){
       vec3 sum=vec3(0.);
@@ -277,6 +345,12 @@ export function optics(renderer,live) {
         bloom+=texture2D(light,st+px*vec2(cos(a),sin(a))*(3.+float(i)*2.55)).rgb;
       }
       rgb=(rgb+.033*bloom)*ev;
+      ${ultra ? `
+        float luminance=dot(rgb,vec3(.2126,.7152,.0722));
+        rgb=mix(vec3(luminance),rgb,1.075);
+        rgb=max(vec3(0.),rgb-.004)*1.064;
+        rgb*=mix(vec3(.91,.98,1.065),vec3(1.04,1.015,.98),smoothstep(.03,.57,luminance));
+      ` : ''}
       // Soft shoulder retains colour in the sky and painted shop fronts.
       rgb*=.94+.06*smoothstep(.01,.11,max(rgb.r,max(rgb.g,rgb.b)));
       vec3 peak=max(rgb-.56,0.);
@@ -293,12 +367,27 @@ export function optics(renderer,live) {
   return {
     start(){
       const {width:w,height:h}=renderer.domElement;
-      active=w*h<=2600000 && w>0 && h>0;
+      active=(ultra || w*h<=2600000) && w>0 && h>0;
       if (!active) return;
       full.setSize(w,h);
       bright.setSize(Math.ceil(w/4),Math.ceil(h/4));
       uniforms.px.value.set(1/w,1/h);
+      world?.setSize(w,h);
+      renderer.setRenderTarget(world || full);
+    },
+    composite(view,sun,night){
+      if (!active || !world) return;
+      uniforms.night.value=night;
+      uniforms.eyeFrame.value=view.matrixWorld;
+      uniforms.unproject.value=view.projectionMatrixInverse;
+      uniforms.sunward.value.copy(sun.position).normalize();
+      uniforms.toSun.value=sun.shadow.matrix;
+      uniforms.sunDepth.value=sun.shadow.map.depthTexture;
+      uniforms.frustum.value.set(view.near,view.far,.5*world.height*view.projectionMatrix.elements[5]);
+      quad.material=contact;
       renderer.setRenderTarget(full);
+      renderer.clear();
+      renderer.render(screen,camera);
     },
     finish(lighting, timeUnderwater = -1){
       if (!active) return;
@@ -311,6 +400,6 @@ export function optics(renderer,live) {
       renderer.setRenderTarget(null);
       renderer.render(screen,camera);
     },
-    dispose(){full.dispose(); bright.dispose(); quad.geometry.dispose(); extract.dispose(); grade.dispose();}
+    dispose(){world?.dispose(); contact.dispose(); full.dispose(); bright.dispose(); quad.geometry.dispose(); extract.dispose(); grade.dispose();}
   };
 }

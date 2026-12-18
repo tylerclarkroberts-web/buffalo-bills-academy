@@ -28,6 +28,7 @@ import { activeCamo } from './camo.js';
 import { arrival, surfaceAt, surfaceHit, tunnelDepth, tunnelArrival } from '../../../../server/elhalo/flood.js';
 import { railAt, railDistance, cartDistance, parkedCart, CALL_BOXES } from '../../../../server/elhalo/minecart.js';
 import { optics } from './canyonLight.js';
+import { physicalKit, surfaceLibrary, reflections } from './ultra.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
 
 const { EYE, CROUCH_EYE } = L;
@@ -63,28 +64,39 @@ const TR = (s) => { if (!s) return null; let v = enCache.get(s); if (v === undef
 export function createGame({ canvas, root, touch = false, reduceMotion = false, muted = false, musicLevel = 0, english = loadEnglish(), onMode = () => {}, onInfo = () => {}, onBoard = () => {} }) {
   const R = (() => { let s = (Date.now() & 0xffff) + 7; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
   let PAD = !!touch, controls = loadSettings(), crouched = false, adsHeld = false, englishOn = !!english, gfxTier;
-  const pickTier = (w, h) => graphicsTier({ w, h, coarse: PAD, dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency, reduceMotion });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const baseTier = (w, h) => graphicsTier({ w, h, coarse: PAD, dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency, reduceMotion });
+  const ultra = !PAD && !reduceMotion && renderer.extensions.has('EXT_color_buffer_float')
+    && new URLSearchParams(location.search).get('elhaloGfx') !== 'high'
+    && baseTier(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight) === 'high';
+  const surfaces = ultra ? surfaceLibrary() : null;
+  const pickTier = ultra ? () => 'ultra' : baseTier;
   gfxTier = pickTier(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   const gfx0 = graphicsOpts(gfxTier);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+
   // how many pixels we draw per CSS pixel: starts sharp, and smooth.js trades it for frames only when that helps
   let govMax = Math.min(window.devicePixelRatio || 1, gfx0.dpr), gov = createScaleGovernor({ max: govMax, start: gfx0.scale });
   renderer.setPixelRatio(gov.scale);
   renderer.autoClear = false;
   let cast = {}, disposed = false;
-  const costumes = loadCast().catch(() => null);
+  const costumes = loadCast(undefined, ultra).catch(() => null);
   const scene = new THREE.Scene();
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
   const CAM_NEAR = 0.15;
   const camera = new THREE.PerspectiveCamera(PAD ? 74 : 70, 1, CAM_NEAR, gfx0.far); camera.rotation.order = 'YXZ'; scene.add(camera);
   const underwaterFog = new THREE.Fog(0x145668,.4,13);
-  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD, reduceMotion });
+  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, surfaces, touch: PAD, reduceMotion });
   const rich = world.lighting.live && !reduceMotion;
   function dress(model) {
     if (rich) for (const m of new Set(model.mats || [])) {
       if (!m?.isMeshLambertMaterial || !m.vertexColors) continue;
       if (model.kind === 'player' && m !== model.mesh.material) model.hem = finishSurface(m,'poncho');
       else finishSurface(m,model.kind || 'fabric');
+    }
+    if (ultra) {
+      const body = model.mesh?.material;
+      const swaps = physicalKit(model.root, surfaces, m => model.kind === 'player' && m === body ? 'armor' : 'cloth');
+      if (model.mats) model.mats = model.mats.map(m => swaps.get(m) || m);
     }
     return model;
   }
@@ -93,7 +105,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const waterHit = (o,d,len) => surfaceHit(o,d,len,river.age.value);
   world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
-  const lens = optics(renderer,world.lighting.live);
+  const lens = optics(renderer,world.lighting.live,ultra);
   // first-person guns in their own scene so they never clip into walls
   const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
   const fill = new THREE.HemisphereLight(0xe4efff, 0x89574a, 1.55);
@@ -101,16 +113,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   rim.position.set(1.2, .5, -1);
   vmScene.add(fill, key, rim);
   const camo = activeCamo(reduceMotion);
-  const vm = makeViewModels({ detailed: rich }); const vmRig = new THREE.Group(); vmScene.add(vmRig);
+  const vm = makeViewModels({ detailed: rich, ultra }); const vmRig = new THREE.Group(); vmScene.add(vmRig);
   for (const g of Object.values(vm.guns)) vmRig.add(g);
   vmRig.add(vm.flash);
   vmRig.add(vm.slashArc);
   vmRig.add(vm.throwRig);
+  if (ultra) physicalKit(vmRig,surfaces,'gear');
 
   // the lobby preview: your hero on a little turntable, drawn into the box the panel leaves for it
   const pvScene = new THREE.Scene(), pvCam = new THREE.PerspectiveCamera(30, 1, 0.1, 30);
   pvScene.add(new THREE.HemisphereLight(0xffe0c0, 0x4a2a3a, 2.4)); const pl1 = new THREE.DirectionalLight(0xffc080, 2); pl1.position.set(2, 3, 3); pvScene.add(pl1);
   const pvRim = new THREE.DirectionalLight(0x40e0ff, 1.2); pvRim.position.set(-3, 2, -2); pvScene.add(pvRim);
+  const mirrors = ultra ? reflections(renderer, scene, world.water, vmScene, pvScene) : null;
   const pvSpin = new THREE.Group(); pvScene.add(pvSpin);
   { const disk = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.14, 10), new THREE.MeshLambertMaterial({ color: 0x7a3a2a, flatShading: true })); disk.position.y = -0.07; pvSpin.add(disk);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: 0xffc23a })); rim.rotation.x = Math.PI / 2; pvSpin.add(rim); }
@@ -213,6 +227,25 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   plume.magFilter = plume.minFilter = THREE.LinearFilter;
   plume.needsUpdate = true;
   const BLAST_LOOK = { cloud: { map:plume, fog:false }, add: { blending: THREE.AdditiveBlending, fog: false }, addBoth: { blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }, plain: { side: THREE.DoubleSide } };
+  if (ultra) BLAST_LOOK.cloud.onBeforeCompile = shader => {
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      // Advect nested lobes as each pooled plume expands and cools.
+      float age=1.-opacity;
+      vec2 q=vMapUv-.5;
+      vec2 flow=vec2(sin(4.*age+q.y*6.)*.083,age*-.16);
+      vec4 body=texture2D(map,vMapUv);
+      vec4 curl=texture2D(map,.5+q*1.24+flow);
+      vec4 soot=texture2D(map,.5+q.yx*.84-flow);
+      float density=body.a*(.37+.43*curl.a+.46*soot.r);
+      float heat=smoothstep(.12,.69,diffuse.r-diffuse.b);
+      float fire=smoothstep(.23,.86,density+.35*curl.r-age*.53);
+      float edge=smoothstep(.07,.82,soot.r)*(.47+curl.r*.72);
+      vec3 smoke=mix(vec3(.055,.04,.039),vec3(.36,.28,.216),edge);
+      vec3 core=diffuse*(1.4+fire*2.6)+vec3(.98,.52,.16)*pow(fire,5.);
+      diffuseColor.rgb=mix(mix(diffuse,smoke,.53)*edge,core,heat*fire);
+      diffuseColor.a*=smoothstep(0.,.83,density);
+    `);
+  };
   const blastPool = { cloud: [], add: [], addBoth: [], plain: [] };
   function blastMesh(look, geo, color, op, x, y, z) {
     let m = blastPool[look].pop();
@@ -445,7 +478,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   })();
   const dying = [];
   const sender = inputSender();
-  const truck = makeTruck(rich); truck.root.visible = false; scene.add(truck.root);
+  const truck = makeTruck(rich,ultra); truck.root.visible = false; scene.add(truck.root);
   let truckObj = null, truckGun = null, truckGunIdx = -1, truckStart = null, truckWas = null, onTruck = false; // truckStart: the match time its clock read 0
   const pots = pottery(scene,world.lighting,(x,y,z)=>{
     sfxAt('potBreak', x, z, 36);
@@ -463,8 +496,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       emit(p.x,p.y+.09,p.z,1,DUST,{speed:1,up:1,life:.7,g:1});
     }
   };
-  const jeep = makeJeep(rich); jeep.root.visible = false; scene.add(jeep.root);
+  const jeep = makeJeep(rich,ultra); jeep.root.visible = false; scene.add(jeep.root);
   const damagePaint = rich ? [vehicleFinish(jeep.root), vehicleFinish(truck.root)] : [];
+  if (ultra) for (const v of [jeep,truck]) physicalKit(v.root,surfaces,'vehicle');
   let jeepObj = null, localDriver = null;
 
   // Never hold the lobby or a live match for the art download. Keep actors
@@ -1208,6 +1242,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const casings = ['brass', 'shell'].flatMap((kind) => vm.casings[kind].map((m) => ({ m, kind, life: 0, vx: 0, vy: 0, vz: 0, sx: 0, sz: 0 })));
   for (const c of casings) { c.m.scale.setScalar(0.55); vmRig.add(c.m); }
   vmRig.add(vm.glow);
+  if (ultra) for (const c of casings) c.m.material = vm.rifle.children[0].material;
   // pops: quick bright flashes out in the world (someone else's muzzle, a round landing)
   const popGeo = new THREE.OctahedronGeometry(1, 0);
   const pops = Array.from({ length: 10 }, () => { const m = new THREE.Mesh(popGeo, new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.9, depthWrite: false })); m.visible = false; m.life = 0; m.dur = 0.06; m.size = 0.1; scene.add(m); return m; });
@@ -2865,6 +2900,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     //   cyc    the pump or the bolt being worked after a round
     //   spr.*  the kick (back, rise, roll, twist) and the gun's weight (swx/swy trail the view, lean, dip)
     const ws = P.weapons[vmLast], reloadK = L.streakTier(me?.sk || 0)?.reloadK || 1;
+    if (vmLast === 'rifle') vm.rounds?.(ws?.mag ?? 0);
     const rl = !dropping && L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / ((W.reload || 1) * reloadK), vmLast) : L.reloadPose(F.reload, 0, vmLast);
     if (swing >= 0) { swing += dt; if (swing > 0.3) swing = -1; }
     if (atk.t >= 0) { atk.t += dt; if (atk.t >= atk.dur) atk.t = -1; }
@@ -3008,7 +3044,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now; // a long frame slows the game clock instead of tunnelling through walls
     t += dt; drawOff = easeClock(drawOff, clockOff, dt);
     // measured in real time: the scale governor has to be able to see a slow machine (a clamped step can never read under 20)
-    fpsT += raw; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
+    fpsT += raw; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (!ultra && gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
     pollPad(dt);
     if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = Math.max(groundAt(pos.x, pos.z, pos.y), truckTop(truckNow(now), pos.x, pos.z, pos.y)); if (pos.y <= gy) { pos.y = gy; vy = 0; } onTruck = false; } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);
@@ -3020,14 +3056,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     drawProjectiles(dt, now);
     world.traces?.tick(t);
     world.lighting.tick(t,nightK,camera.position,dt);
-    lens?.start();
+
     for (const p of ents.pl.values()) if (p.flags & 256) camo.apply(p.m.root, p.flags & 512, t);
     const cloaked = me?.cm > 0 || myPower() === 'invis';
     if (cloaked && localDriver) camo.apply(localDriver.root, me.cmr, t);
     const atmosphere = scene.fog, eye = camera.position;
     submerged = eye.y < (waterAt(eye.x,eye.z) ?? -Infinity);
+    mirrors?.update(camera,nightK,submerged);
+    lens?.start();
     if (submerged) scene.fog = underwaterFog;
     renderer.clear(); renderer.render(scene, camera);
+    lens?.composite(camera,world.sunLight,nightK);
     scene.fog = atmosphere;
     camo.restore();
     if (vmRig.visible && (mode === 'playing' || mode === 'paused')) {
@@ -3240,6 +3279,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       camo.dispose();
       disposeCast(cast);
       world.lighting.dispose();
+      mirrors?.dispose();
+      surfaces?.dispose();
       lens?.dispose();
       renderer.dispose();
     },

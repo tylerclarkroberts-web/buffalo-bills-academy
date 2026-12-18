@@ -2,7 +2,7 @@
 // shared suit per cast. A shorter draw range drops fine fittings at distance.
 import * as T from 'three';
 
-export function fieldSuit(base) {
+export function fieldSuit(base,ultra=false) {
   const positions=[], colors=[], joints=[], dyes=[], main=[], trim=[];
   const shell=[.95,.98,.98,1], rim=[.52,.57,.57,1], seal=[.019,.023,.031], rubber=[.045,.051,.058];
   const steel=[.19,.207,.217], brass=[.68,.31,.048], team=[.66,.71,.72,2], strap=[.51,.45,.39,3];
@@ -71,6 +71,18 @@ export function fieldSuit(base) {
     quad(edge(j-1,i),edge(j,i),edge(j,i+1),edge(j-1,i+1),bands[j][3]);
   }
   for (const s of [-1,1]) {
+    if (ultra) {
+      disc(s*.252,2.092,.003,.022,.009,seal);
+      for(let j=0;j<8;j++){
+        const a=j*Math.PI*.25;
+        disc(s*.235,2.092+.06*Math.sin(a),.003+.06*Math.cos(a),.006,.009,brass);
+      }
+      // Ceramic mandibles with a stack of recessed intake slats.
+      plate(s*.139,[[1.997,.019,-.217,-.156],[2.032,.043,-.228,-.181],
+        [2.089,.037,-.207,-.176],[2.103,.025,-.186,-.155]],rim,true);
+      for(let j=0;j<4;j++) pad(s*.139,2.026+j*.014,-.229+.0046*j,.044,.006,.014,seal);
+      pad(s*.086,2.201,-.237,.053,.009,.014,brass);
+    }
     disc(s*.19,2.092,.003,.095,.056,seal,false);
     disc(s*.222,2.092,.003,.073,.021,shell,false);
     disc(s*.236,2.092,.003,.049,.012,steel);
@@ -101,7 +113,17 @@ export function fieldSuit(base) {
     plate(x,[[.832,.144,-.149,.14],[.878,.145,-.148,.138]],strap);
     for(let k=0;k<3;k++) pad(x,.492+k*.022,-.098,.122,.012,.028,rubber);
 
+    if(ultra) {
+      pad(x,.71,-.151,.15,.118,.039,rim);
+      for(let j=0;j<4;j++) pad(x,.675+j*.023,-.173,.121,.013,.012,seal);
+    }
     bone=base.children[i+1];
+    if(ultra) {
+      plate(x,[[.356,.046,-.171,-.137],[.401,.077,-.196,-.171],[.463,.071,-.186,-.151],
+        [.49,.057,-.157,-.126]],rim,true);
+      pad(x,.437,-.194,.09,.018,.017,team);
+      for(let j=0;j<5;j++) pad(x,.159+j*.027,-.15-.004*j,.047,.009,.019,steel);
+    }
     plate(x,[[.075,.087,-.097,.098],[.3,.098,-.112,.114],[.453,.104,-.097,.101]],seal);
     disc(x,.445,.003,.078,.239,steel,false);
     disc(x+s*.121,.445,.003,.051,.015,seal);
@@ -124,6 +146,10 @@ export function fieldSuit(base) {
     plate(a,[[1.703,.086,-.086,.084],[1.76,.09,-.088,.085],[1.84,.082,-.078,.078],[1.905,.067,-.069,.065]],rubber);
     plate(a,[[1.621,.09,-.091,.09],[1.654,.093,-.094,.092]],team);
     bone=base.children[i+3];
+    if(ultra) {
+      for(let j=0;j<3;j++) pad(a,1.374+j*.041,-.11,.116,.033,.019,rim);
+      pad(a,1.417,-.121,.052,.012,.01,team);
+    }
     disc(a,1.538,0,.073,.179,seal,false);
     disc(a+s*.092,1.538,0,.045,.016,steel);
     plate(a,[[1.278,.063,-.085,.043],[1.494,.087,-.093,.092],[1.54,.068,-.07,.07]],seal);

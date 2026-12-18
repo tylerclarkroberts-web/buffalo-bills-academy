@@ -14,3 +14,13 @@ https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
 
 The three surface maps pack OpenGL normal X and Y in red and green and
 diffuse brightness in blue. The sky uses a resized tonemapped panorama.
+
+Ultra surface scans from Poly Haven (CC0, https://polyhaven.com/license)
+Packed WebP data maps: tangent normal XY, normalized luminance with ambient
+occlusion, roughness. Recolored and layered with the canyon materials.
+https://polyhaven.com/a/rock_face_03
+https://polyhaven.com/a/sandstone_cracks
+https://polyhaven.com/a/dry_riverbed_rock
+https://polyhaven.com/a/rough_plaster_03
+https://polyhaven.com/a/rusty_metal_02
+https://polyhaven.com/a/weathered_brown_planks

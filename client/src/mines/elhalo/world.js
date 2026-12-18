@@ -84,13 +84,21 @@ export function picadoSpans() {
   return spans;
 }
 
-export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false, reduceMotion = false } = {}) {
-  const shadows = tier === 'low' ? 'baked' : tier === 'high' && !touch ? 'live' : 'still';
+import { surface } from './ultra.js';
+import { lintel, riverGardens, stationLights } from './ultraLandscape.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+
+export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false, reduceMotion = false } = {}) {
+  const shadows = tier === 'low' ? 'baked' : (tier === 'high' || tier === 'ultra') && !touch ? 'live' : 'still';
   const R = rng(1987);
   const parts = [];
   const timber = new Set([C.wood,C.dark]);
   const enamel = new Set();
-  const box = (x0, x1, y0, y1, z0, z1, col, surface) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); const part = paint(g,col);
+  const box = (x0, x1, y0, y1, z0, z1, col, surface) => { const size=[x1-x0,y1-y0,z1-z0];
+    const g = surfaces && Math.min(...size)>.107 && Math.max(...size)<12
+      ? new RoundedBoxGeometry(...size,2,Math.min(.046,Math.min(...size)*.14))
+      : new THREE.BoxGeometry(...size);
+    g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); const part = paint(g,col);
     part.userData.finish = surface ?? (timber.has(col) ? (y1-y0 > Math.max(x1-x0,z1-z0) ? finish.boards : finish.beam)
       : enamel.has(col) ? finish.enamel : 0);
     parts.push(part);
@@ -156,6 +164,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   timber.add(TRIM.mision);
   enamel.add(TRIM.michoacana);
   for (const o of OPENINGS) {
+    if (surfaces && (o.b==='mision' || (o.b==='mansion' && o.side==='n' && o.door))) lintel(o,parts,paint);
     const t = TRIM[o.b], horiz = o.nz !== 0, hw = o.w / 2 + 0.12, d = 0.08;
     const along = (u0, u1, y0, y1) => (horiz ? box(o.x + u0, o.x + u1, y0, y1, o.z + o.nz * 0.25 - d, o.z + o.nz * 0.25 + d, t) : box(o.x + o.nx * 0.25 - d, o.x + o.nx * 0.25 + d, y0, y1, o.z + u0, o.z + u1, t));
     const lip = 0.012; // the frame stands a finger into its opening: a face lying in the wall's own plane would flicker
@@ -270,7 +279,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         for(const dz of [.28,.71]) {
           cyl(-18.8,z+dz,.104,.069,y+1.05,y+1.11,gilt,10);
           cyl(-18.8,z+dz,.052,.05,y+1.11,y+1.34,[1,.95,.85],10);
-          cyl(-18.8,z+dz,.033,.002,y+1.34,y+1.44,[4,1.73,.15],7);
+          if (!surfaces) cyl(-18.8,z+dz,.033,.002,y+1.34,y+1.44,[4,1.73,.15],7);
         }
       }
     }
@@ -508,7 +517,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const nopales = new THREE.InstancedMesh(pricklyPear(lowEnd), new THREE.MeshLambertMaterial({ vertexColors: true }),
     MAP.plants.filter(p => p.k === 'nopal').length);
   for (const tree of MAP.circles) {
-    if (tree.k === 'yucca') joshuaTree(tree,parts,paint,lowEnd);
+    if (tree.k === 'yucca') joshuaTree(tree,parts,paint,lowEnd,!!surfaces);
   }
   // Batch the tall cacti separately so only their vertices need uploading
   // as El Toro pushes them flat. Both species spring back behind the jeep.
@@ -663,8 +672,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const tex = buildTextures(lowEnd ? 256 : 512);
   const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, shadowSide: THREE.FrontSide }), tex, DAM);
   const detailedTown = shadows === 'live';
-  const walls = detailedTown ? grainMaterial(new THREE.MeshLambertMaterial({
-    vertexColors:true, flatShading:true, shadowSide:THREE.FrontSide
+  const walls = detailedTown ? grainMaterial(new (surfaces ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial)({
+    vertexColors:true, flatShading:!surfaces, shadowSide:THREE.FrontSide
   }),tex,DAM,true) : mat;
   const town = new THREE.Mesh(townGeometry(parts,detailedTown), walls); scene.add(town);
   const tall = new THREE.Mesh(mergeGeometries(stalks),new THREE.MeshLambertMaterial({vertexColors:true}));
@@ -697,7 +706,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
 
   // ---- ground: baked desert earth, sand along the creek, a little dry scrub where the water reaches. One smooth
   // sheet; textures.js blends the surfaces by the `splat` on each vertex.
-  const step = lowEnd ? 2 : 1.5, GW = 120, GH = 196;
+  const step = surfaces ? .38 : lowEnd ? 2 : 1.5, GW = 120, GH = 196;
   const W = BOUNDS.x1 - BOUNDS.x0 + 10, Hl = BOUNDS.z1 - BOUNDS.z0 + 10;
   const gg = new THREE.PlaneGeometry(W, Hl, Math.round(W / step), Math.round(Hl / step)); gg.rotateX(-Math.PI / 2);
   const gp = gg.attributes.position;
@@ -745,7 +754,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     if (!road.some(([cx, cz, dx, dz]) => (cx === bx && cz === bz && dx === ax && dz === az) || (cx === ax && cz === az && dx === bx && dz === bz))) road.push([ax, az, bx, bz]);
   }
   const current = { value: 0 };
-  const groundMat = groundMaterial(tex, road, current);
+  if (surfaces) riverGardens(scene,current);
+  const groundMat = groundMaterial(tex, road, current, !!surfaces);
   const ground = new THREE.Mesh(gg, groundMat); scene.add(ground); solid.push(ground);
 
   // ---- canyon cliffs: one smooth skin of sandstone right round the canyon. Its foot stands on BOUNDS (the same
@@ -769,7 +779,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for(let x=b.x0;x<=b.x1;x+=.27) for(const z of [b.z0,b.z1]) contact(x,z,.43);
     }
     traces = battlefield(groundMat);
-    const bluffs = new THREE.Mesh(eastBluffs(), rockMat);
+    const bluffs = new THREE.Mesh(eastBluffs(!!surfaces), rockMat);
     // Pick a bounded number of tufts from the painted grass patches. Keep
     // them off the truck lane and share the existing wind and shadow pass.
     const grass = [], scatter = rng(742);
@@ -856,7 +866,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       }
       run += FAN * 0.35;
       const holes = OPEN.filter((p) => p.k === k), fine = Math.abs(w.nz) > 0.85 || holes.length > 0;
-      const n = Math.max(2, Math.ceil(w.len / (fine && !lowEnd ? 0.8 : segBase)));
+      const n = Math.max(2, Math.ceil(w.len / (surfaces ? .34 : fine && !lowEnd ? 0.8 : segBase)));
       const cut = holes.flatMap((p) => {
         const uc = (p.x - w.ax) * w.tx + (p.z - w.az) * w.tz;
         if (p.secret) return [uc - p.hw, uc, uc + p.hw, ...(p.secret === 'bunker' ? [uc + 1.3, uc + 2] : [])];
@@ -908,6 +918,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       // to the original surface at the foot, skyline and tunnel surrounds.
       if (showcase && !c.open) {
         d += sandstoneCut(c.qx,c.qz,h,c.H);
+        if (surfaces) {
+          const vein=h+.47*Math.sin(c.qx*.51+c.qz*.33)+.29*fbm2(c.qx,c.qz);
+          const fissure=1-Math.abs(2*fbm2(c.qx*.47+h*.047,c.qz*.47-h*.06)-1);
+          const seam=Math.max(0,Math.cos(vein*3.6))**5;
+          d+=up*(1-smooth((hf-.82)/.18))*(.68*fissure**9+.32*seam+
+            .49*(fbm2(c.qx*1.5+vein*.6,c.qz*1.5+vein*2.7)-.5));
+        }
       }
       d = Math.max(h < 3 ? 0 : -0.35, d);
       if (c.portal) {
@@ -918,7 +935,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
     const SCRUB = [0.62, 0.56, 0.3];
-    const NF = lowEnd ? 11 : showcase ? 30 : 17, NT = lowEnd ? 6 : 10, RN = NF + NT, M = cols.length;
+    const NF = surfaces ? 86 : lowEnd ? 11 : showcase ? 30 : 17, NT = lowEnd ? 6 : 10, RN = NF + NT, M = cols.length;
     const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [], plug = [];
     const lintel = 3;
     cols.forEach((c, i) => {
@@ -1279,6 +1296,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const shop = buildShop(scene);
 
   // ---- wall crates: buy ammo, piñatas or salsa with points
+  const flicker = surfaces ? stationLights(scene, STATIONS) : null;
   const stations = STATIONS.map((s) => {
     const g = new THREE.Group(); g.position.set(s.x, s.y, s.z);
     const col = s.kind === 'ammo' ? [0.1, 0.55, 0.55] : s.kind === 'salsa' ? [0.9, 0.18, 0.08] : [0.95, 0.35, 0.6];
@@ -1311,9 +1329,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   scene.add(picado); picado.castShadow = shadows !== 'baked';
 
   // ---- the sky, the sun, clouds, far mountains, and the country beyond the rim (so the canyon sits in a landscape)
-  const sky = buildSky(scene, R, { lowEnd });
+  const sky = buildSky(scene, R, { lowEnd, ultra:!!surfaces });
   if (showcase) daylight(sky);
-  const beyond = buildBeyond(tex, lowEnd); scene.add(beyond);
+  const beyond = buildBeyond(tex, lowEnd,!!surfaces); scene.add(beyond);
 
   // ---- light: a warm sun, a cool fill from the sky and a little pink bounce off the rock
   scene.fog = new THREE.Fog(new THREE.Color().setRGB(...HAZE), 45, 160);
@@ -1328,6 +1346,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     cactusSkin(nopales.material);
     cactusSkin(tall.material);
   }
+  if (walls !== mat) surface(walls,surfaces,'town');
+  surface(groundMat,surfaces,'soil');
+  surface(rockMat,surfaces,'rock');
   lighting.apply(tall.material,'plant');
   lighting.apply(nopales.material,'plant');
   lighting.apply(mat);
@@ -1335,7 +1356,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   lighting.apply(groundMat,'ground');
   lighting.apply(rockMat,'rock');
   const blobs = buildBlobs(scene, shadows, lighting);
-  const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek });
+  const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, ultra:!!surfaces });
   const secrets = buildSecrets(scene, { mat, tex, rockMat, flood: creek.flood, lowEnd, reduceMotion, setPassageOpen });
 
   const bellRing = new THREE.Mesh(
@@ -1354,6 +1375,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     if (scene.overrideMaterial) return; // skip only the one-off shadow bake, including on HDR displays
     const t = performance.now() / 1000;
     air?.(t,night.k,lighting.local);
+    flicker?.(t);
     sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t, sky.skyMesh.material.map); blobs.tick(night.k);
     secrets.tickLake(t, night.k);
   };
@@ -1439,7 +1461,7 @@ function buildBlobs(scene, shadows, lighting) {
       const e = GROUNDED.pop(); if (!attached(e.root)) continue;
       list.push(e);
       e.root.traverse(o => {
-        if (!o.isMesh || !o.material.isMeshLambertMaterial || o.material.transparent) return;
+        if (!o.isMesh || !(o.material.isMeshLambertMaterial || o.material.isMeshStandardMaterial) || o.material.transparent) return;
         lighting.apply(o.material,'actor');
         if (shadows === 'baked') return;
         o.receiveShadow = true;
@@ -1523,7 +1545,7 @@ function ringedPlanet() {
 
 // ---- the sky: a dome that warms toward the sun, a paper-cut sun with rays, flat-bottomed clouds drifting, and two
 // rings of mountains and mesas shaded by hand (unlit, so the fog never eats them; their feet fade into the haze).
-function buildSky(scene, R, { lowEnd }) {
+function buildSky(scene, R, { lowEnd, ultra }) {
   const RAD = 280, flat = Math.hypot(SUN_DIR.x, SUN_DIR.z);
   // the disc hangs lower than the light it stands for: it sits in the rose band and peeks over the west rim
   const at = (deg) => new THREE.Vector3(SUN_DIR.x / flat * Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), SUN_DIR.z / flat * Math.cos(deg * Math.PI / 180));
@@ -1600,15 +1622,16 @@ function buildSky(scene, R, { lowEnd }) {
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + R() * 0.25, r = r0 + R() * (r1 - r0), h = h0 + R() * (h1 - h0), wide = h * (0.9 + R() * 0.7);
       const topR = R() < 0.55 ? wide * (0.38 + R() * 0.22) : wide * (0.24 + R() * 0.14);
-      const geo = new THREE.CylinderGeometry(topR, wide * 0.85, h * 0.58, 9 + Math.floor(R() * 4), 2);
+      const geo = new THREE.CylinderGeometry(topR, wide * 0.85, h * 0.58, (9 + Math.floor(R() * 4))*(ultra ? 6 : 1), ultra ? 23 : 2);
       const p = geo.attributes.position;
       for (let vi = 0; vi < p.count; vi++) {
         const px = p.getX(vi), py = p.getY(vi), pz = p.getZ(vi);
-        const kink = 1 + 0.18 * Math.sin(px * 0.13 + pz * 0.17 + i) + 0.12 * Math.cos(py * 0.2 + i);
+        const scarp=ultra ? .13*(fbm2(px*.26,pz*.26+py*.08)-.5)+.044*Math.sin(py*1.47+i) : 0;
+        const kink = 1 + scarp + 0.18 * Math.sin(px * 0.13 + pz * 0.17 + i) + 0.12 * Math.cos(py * 0.2 + i);
         p.setXYZ(vi, px * kink, py + (py > 0 ? 0.12 * h * Math.sin(px * 0.11 + pz * 0.09) : 0), pz * kink);
       }
       geo.scale(1 + R() * 0.5, 1, 1); geo.rotateY(R() * 6); geo.translate(Math.cos(a) * r, h * 0.27 - 3, Math.sin(a) * r);
-      if (Math.sin(a) > -.53) far.push(shaded(geo, base, lit, h * 0.72, hazeK));
+      if (Math.sin(a) > -.53) far.push(shaded(geo, base, lit, h * 0.72, ultra ? hazeK*.84 : hazeK));
     }
   };
   ring(lowEnd ? 12 : 18, 172, 196, 15, 32, [0.25, 0.085, 0.13], [0.88, 0.34, 0.15], 0.64);
@@ -1650,12 +1673,12 @@ function buildSky(scene, R, { lowEnd }) {
 // the cliff mesh where they overlap, so from inside the rim reads as a crest with country behind it. It wears the
 // canyon floor's own earth, rock on the steep parts and scrub in patches, shaded smooth: as bare flat-shaded
 // polygons the hills peeking over the rim looked unfinished next to the textured cliffs.
-function buildBeyond(tex, lowEnd) {
+function buildBeyond(tex, lowEnd, ultra) {
   // A 24m triangle can bridge the rim and slice through the playable cave.
   // Keep the first rows as fine as desktop and simplify only the horizon.
   function axis(extent, inner) {
     const values = [];
-    for (let a = -extent; a <= extent; a += 12) {
+    for (let a = -extent; a <= extent; a += ultra ? 3 : 12) {
       if (!lowEnd || Math.abs(a) <= inner || a % 24 === 0) values.push(a);
     }
     return values;
@@ -1674,7 +1697,8 @@ function buildBeyond(tex, lowEnd) {
     const rim = 15 + 5.5 * Math.sin(z * 0.10 + x * 0.08) + 3.2 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2.2 * Math.sin(x * 0.41 - z * 0.17 + 0.4) + Math.max(0, 4.2 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
     const top = terrain(cx, cz) + rim*.71 + Math.min(o, 22)*.19 - 4;
     const plain = 6 + 5 * Math.sin(x * 0.021 + 1) * Math.cos(z * 0.017) + 3 * Math.sin(x * 0.05 - z * 0.043);
-    return top + (plain - top) * smooth((o - 22) / 130);
+    const erosion=ultra ? smooth((o-14)/25)*(fbm2(x*.09,z*.09,5)-.5)*12 : 0;
+    return top + (plain - top) * smooth((o - 22) / 130)+erosion;
   };
   const NX = xs.length, NZ = zs.length, pos = new Float32Array(NX * NZ * 3), near = new Uint8Array(NX * NZ), idx = [];
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
@@ -1852,7 +1876,7 @@ function buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents, 
 // ---- la noche (wave 10+): the sun drops behind the rim and a moon comes up over the other one, the light swings
 // round with them and goes blue, fog rolls down the canyon, the lanterns gutter. Everything is built up front and
 // only faded, so turning night on costs no shader recompiles mid-fight. This also owns the hour's light levels by day.
-function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }) {
+function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, ultra }) {
   const C3 = (r, g, b) => new THREE.Color().setRGB(r, g, b);
   const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(.41, .61, .96), hemiGround: C3(.68, .38, .27), hemiI: 1.49, sun: C3(1, .765, .523), sunI: 3.74, water: C3(0.9, 0.42, 0.36) };
   if (shade.kind === 'live') {
@@ -1860,6 +1884,12 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }
     DAY.sunI = 4.35;
     DAY.sun = C3(1, .84, .71);
     DAY.fog = C3(.8, .61, .48);
+    if (ultra) {
+      DAY.fog = C3(.49,.514,.59);
+      DAY.near=27;
+      DAY.far=195;
+      DAY.sunI=5.06;
+    }
   }
   const NIGHT = { fog: C3(...MIST), near: 10, far: 62, hemiSky: C3(0.11, 0.18, 0.41), hemiGround: C3(0.06, 0.048, 0.105), hemiI: 1.02, sun: C3(0.38, 0.56, 1), sunI: 1.52, water: C3(0.05, 0.09, 0.22) };
   const MOON = MOON_DIR.clone(), flat = Math.hypot(MOON.x, MOON.z);
