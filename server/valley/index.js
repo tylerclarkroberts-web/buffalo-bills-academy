@@ -92,7 +92,7 @@ function validSave(doc) {
 export class Expedition {
   constructor(service, env) {
     this.service = service;
-    this.gate = new Gate(env, service.now);
+    this.gate = new Gate(env);
     this.open = this.gate.enabled;
     this.tickets = new Map();
     this.clients = new Map();
@@ -202,25 +202,11 @@ export class Expedition {
     }
     if (changed) barn.save();
   }
-  canEnter(id) {
-    return this.open && (this.gate.public || this.world.doc.admissions?.[id] === this.gate.stamp(id));
-  }
+  canEnter() { return this.open; }
   requireAccess(id) {
     if (!this.canEnter(id)) throw new GameError('Shaft 13 is closed for safety.', 403);
   }
-  unlock(req) {
-    if (!this.open) throw new GameError('Shaft 13 is closed for safety.', 403);
-    if (!req.sessionId) throw new GameError('Sign in first.', 401);
-    const id = req.player.id;
-    if (this.canEnter(id)) return;
-    this.gate.verify(id, req.body?.codeword);
-    const doc = this.world.doc;
-    const admissions = { ...doc.admissions, [id]: this.gate.stamp(id) };
-    this.service.store.saveDoc('valley', { ...doc, admissions });
-    doc.admissions = admissions;
-  }
   forget(id) {
-    this.gate.guesses.clear(id);
     for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
     this.clients.get(id)?.terminate();
     this.clients.delete(id);
@@ -348,7 +334,6 @@ export class Expedition {
     if (!this.canEnter(id))
       return {
         open: false,
-        locked: this.open,
         resume: !!d.runs[id],
         eligible: false,
         reason: 'Shaft 13 is closed for safety.',
