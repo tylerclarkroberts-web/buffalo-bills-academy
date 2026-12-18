@@ -7,6 +7,10 @@ export * from './badges.js';
 
 // The flood reaches the player's head at the same height as the first-person camera.
 export const CROUCH_FLAG = 2048;
+// Six high bits in the existing player flags. Zero means no reload.
+export const RELOAD_SHIFT = 12, RELOAD_STEPS = 63;
+export const reloadStep = progress => Math.min(RELOAD_STEPS,Math.max(1,Math.round(progress*RELOAD_STEPS)));
+export const remoteReload = flags => ((flags >>> RELOAD_SHIFT) & RELOAD_STEPS)/RELOAD_STEPS;
 export const EYE = 1.62, CROUCH_EYE = 1.05;
 
 export const SHIELD = { max: 100, delay: 2.8, rate: 55 };   // waits `delay` after the last hit, then refills at `rate`/s

@@ -873,7 +873,7 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   const out = { wearPoncho, shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
   // Build articulated sub-parts & gauntlets for every weapon
-  const addPart = (id, name, node) => { out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
+  const addPart = (id, name, node) => { node.name=name; out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
   for (const [id, gs] of Object.entries(G)) {
     const o = new THREE.Group();
     o.add(new THREE.Mesh(mergeGeometries(gs), m));

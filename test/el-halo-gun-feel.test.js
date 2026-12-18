@@ -164,3 +164,26 @@ test('crouch travels in the existing remote player flags and clears on release',
   m.input('t',{},210);
   assert.equal(flags() & L.CROUCH_FLAG,0);
 });
+
+test('reload progress stays cosmetic and expires on stale or invalid input',()=>{
+  const m=at(), p=m.players.get('t');
+  const read=()=>L.remoteReload(m.snapshot().pl.find(row=>row[0]==='t')[7]);
+  let ms=1000;
+  const send=(rp,wv=p.wv)=>m.input('t',{w:p.w,wv,rp},ms+=80);
+  const ammo=p.P.weapons[p.w].mag;
+  send(L.reloadStep(.5));
+  assert.ok(Math.abs(read()-.5)<.01);
+  assert.equal(p.P.weapons[p.w].mag,ammo);
+  for(const invalid of [undefined,-1,64,2.5,'4',Infinity]){
+    send(invalid);
+    assert.equal(read(),0);
+  }
+  send(12,p.wv-1);
+  assert.equal(read(),0);
+  send(12);
+  m.t+=.5;
+  assert.equal(read(),0);
+  send(12);
+  p.w='pistol';
+  assert.equal(read(),0);
+});

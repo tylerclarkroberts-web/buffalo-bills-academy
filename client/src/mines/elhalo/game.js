@@ -9,7 +9,7 @@ import { hardImpact, finishSurface, vehicleFinish, tracerBody } from './combatAr
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadSierra, fitArms, fitScenery } from './sierra.js';
 import { loadCast, disposeCast } from './cast.js';
-import { holdLongGun, releaseGrip } from './grip.js';
+import { holdLongGun, releaseGrip, workWeapon } from './grip.js';
 import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
@@ -601,7 +601,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       let p = ents.pl.get(id);
       if (p && (p.look !== look || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
       if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
-      if (p.wIdx !== wIdx && p.m.gunMount) { p.m.gunMount.clear(); p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle',cast.player?.weaponKit)); p.wIdx = wIdx; }
+      if (p.wIdx !== wIdx && p.m.gunMount) {
+        p.draw=p.wIdx<0 ? 0 : 1;
+        p.reload=0;
+        p.m.gunMount.clear();
+        p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle',cast.player?.weaponKit));
+        p.wIdx=wIdx;
+      }
       lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
@@ -2423,6 +2429,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const act = input.act || input.keys.has('KeyE') || actTap; // a quick tap still reaches the server once
     const msg = { p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)], yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), w: P.current, wv: wvSeen, act, ev: pending }; // wv: which weapon list our pick refers to
     if (crouched) msg.crouch = true;
+    if (gf.rlId===P.current && L.reloading(P,t)) msg.rp=L.reloadStep(gf.rlP);
     const curSlot = P.weapons[P.current];
     if (curSlot && !L.WEAPONS[P.current]?.mounted) msg.am = [curSlot.mag, curSlot.reserve];
     if (veh) msg.veh = [+veh.x.toFixed(2), +veh.y.toFixed(2), +veh.z.toFixed(2), +veh.yaw.toFixed(3)];
@@ -2592,6 +2599,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         m.hem.set(stride*Math.sin(phase-.55)*.052+gust, stride*Math.cos(phase*2-.65)*.025+.09*m.motion.duck,
           stride*m.motion.front*.064-.08*m.motion.duck, stride*m.motion.side*.064);
       }
+      const weapon=WIDS[p.wIdx];
+      const busy=p.throwT || p.swingT || seated || downed || !m.gunMount?.visible;
+      const progress=busy || reduceMotion ? 0 : L.remoteReload(f);
+      p.draw=busy || reduceMotion || (f&16) ? 0 : Math.max(0,p.draw-dt/.28);
+      // Smooth packet spacing without continuing to reload after a swap or shot.
+      p.reload=!progress || progress<p.reload ? progress :
+        p.reload+(progress-p.reload)*(1-Math.exp(-dt*24));
+      const work=m.gunMount && workWeapon(m,weapon,p.reload);
       if (m.gunMount?.visible) {
         // Lower the stock gradually between bursts. A shot always gets the
         // exact firing pose, even on a single-snapshot trigger pull.
@@ -2599,8 +2614,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         p.shoulder = aimed ? 1 : (p.shoulder || 0)*Math.exp(-dt*5);
         const ready = reduceMotion ? 1 : p.shoulder;
         const pitch = (p.pitch || 0) + p.recoil*.082;
-        const carry = !p.throwT && !p.swingT && !seated && holdLongGun(m,WIDS[p.wIdx],
-          pitch - (1-ready)*.21, .58+.42*ready, p.recoil);
+        const draw=p.draw*p.draw*(3-2*p.draw);
+        const carry = !busy && holdLongGun(m,weapon,
+          pitch - (1-ready)*.21, .58+.42*ready, p.recoil,work,draw,true);
+        if (!carry && draw) m.arms[1].rotation.x+=draw*.72;
         const melee = WIDS[p.wIdx]==='machete' || WIDS[p.wIdx]==='martillo';
         if (!carry) poseWeapon(m,melee ? .25+swK : pitch - (aimed ? 0 : .18));
       }

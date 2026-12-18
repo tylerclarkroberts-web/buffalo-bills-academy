@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { holdLongGun, releaseGrip } from '../client/src/mines/elhalo/grip.js';
+import { holdLongGun, releaseGrip, workWeapon } from '../client/src/mines/elhalo/grip.js';
 import { poseHands,alignSleeve } from '../client/src/mines/elhalo/handling.js';
 import { feelOf,reloadPose } from '../client/src/mines/elhalo/gunfeel.js';
 import { animateBody } from '../client/src/mines/elhalo/motion.js';
@@ -12,7 +12,7 @@ import { Vector3 } from 'three';
 import { ENEMY_TYPES, LOOK, MATCH } from '../server/elhalo/rules.js';
 import { loadCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import {
-  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, poseWeapon, fitSunCrest, makeViewModels, makeEloteCart,
+  makeWeaponDisplay, makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, poseWeapon, fitSunCrest, makeViewModels, makeEloteCart,
 } from '../client/src/mines/elhalo/models.js';
 
 const fixed = () => .35;
@@ -459,4 +459,27 @@ test('compact reloads keep wrists low and both glove shapes have valid normals',
       }
     }
   }
+});
+
+test('reloading a rifle keeps the off hand on its magazine and the pickup intact',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    const pickup=makeWeaponDisplay('rifle').getObjectByName('mag');
+    const mag=hero.gunMount.getObjectByName('mag');
+    const home=mag.position.clone();
+    assert.equal(mag.geometry,pickup.geometry);
+    for(const t of [.22,.39,.56]){
+      const work=workWeapon(hero,'rifle',t);
+      assert.ok(holdLongGun(hero,'rifle',.1,.58,0,work));
+      hero.root.updateMatrixWorld(true);
+      const palm=hero.elbows[0].localToWorld(new Vector3(0,-.302,.137));
+      assert.ok(palm.distanceTo(mag.getWorldPosition(new Vector3()))<.06);
+      assert.ok(mag.position.y<home.y);
+      assert.deepEqual(pickup.position,home);
+      releaseGrip(hero);
+    }
+    assert.equal(workWeapon(hero,'rifle',0),null);
+    assert.deepEqual(mag.position,home);
+  } finally {disposeCast(cast);}
 });
