@@ -78,6 +78,10 @@ test('players cannot walk, sprint, jump or clip into the canyon walls at many po
     for (const step of [0.6, 1.6, 2.0]) {
       const y = t.y + (step === 2.0 ? 1.1 : 0);
       send(t.x + pt.dx * step, y, t.z + pt.dz * step);
+      if (t.z>=61 && t.x>32.5 && t.x<35.5) {
+        assert.ok(t.x>=32.5+P_RADIUS && t.x<=35.5-P_RADIUS && t.z<68,'inside the new south stair opening');
+        continue;
+      }
       const entry=PLANT.segs[0];
       if(t.x>BOUNDS.x1-P_RADIUS && Math.abs(t.z-entry.az)<entry.hw) {
         assert.ok(t.x<entry.bx && Math.abs(t.z-entry.az)<=entry.hw-P_RADIUS+.02,'inside the open east doorway');

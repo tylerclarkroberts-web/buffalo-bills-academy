@@ -115,7 +115,7 @@ export function stationLights(scene,stations) {
   const diffuser=new T.MeshBasicMaterial({color:new T.Color(3.7,2.62,1.35)});
   const fire=new T.MeshBasicMaterial({color:new T.Color(6,2.27,.29)});
   const flames=[];
-  for(const {b,x,y,z} of stations) {
+  for(const {b,x,y,z,mx,mz,yaw} of stations) {
     if (b==='mision') {
       for(const side of [-1,1]){
         const light=new T.PointLight(0xff9d42,1,3.4,1.7);
@@ -130,21 +130,20 @@ export function stationLights(scene,stations) {
       }
       continue;
     }
-    const toward=b==='mansion'||b==='sur' ? -1 : 1;
     const cool=b==='norte'||b==='sur';
     const fixture=new T.Group();
-    fixture.position.set(x,y,z);
-    fixture.rotation.y=cool ? Math.PI/2 : 0;
+    fixture.position.set(mx,y,mz);
+    fixture.rotation.y=yaw;
     scene.add(fixture);
     const light=new T.PointLight(cool ? 0x98daff : 0xffd493,cool ? 4.5 : 6.2,5,1.65);
-    light.position.set(0,2.01,toward*.59);
+    light.position.set(0,2.1,.53);
     fixture.add(light);
     const hood=new T.Mesh(new RoundedBoxGeometry(1.28,.125,.29,2,.033),bronze);
-    hood.position.set(0,2.19,toward*.45);
+    hood.position.set(0,2.25,.4);
     fixture.add(hood);
     for(const s of [-1,1]){
-      const bracket=new T.Mesh(new T.BoxGeometry(.071,.066,1.15),bronze);
-      bracket.position.set(s*.45,2.22,-toward*.154);
+      const bracket=new T.Mesh(new T.BoxGeometry(.071,.066,.46),bronze);
+      bracket.position.set(s*.45,2.25,.19);
       fixture.add(bracket);
     }
     const strip=new T.Mesh(new RoundedBoxGeometry(1.14,.052,.174,2,.019),diffuser);

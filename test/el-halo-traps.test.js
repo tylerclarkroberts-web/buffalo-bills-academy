@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { FORT_BARRELS, CHOKE_SPOTS, STATIONS, OPENINGS, fortRects, FORT_DECK, groundAt, buildingAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
+import { MAP, FORT_BARRELS, CHOKE_SPOTS, STATIONS, OPENINGS, fortRects, FORT_DECK, groundAt, buildingAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
 
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 function setup(names = ['t'], wave = 1) {
@@ -189,4 +189,25 @@ test('salsa brava: buy in forts, free bottle on wave clear, pour in doorways and
   // Puddles expire after SALSA.duration
   run(m, L.SALSA.duration + 0.5);
   assert.equal(m.salsas.length, 0);
+});
+
+test('purchase plaques fit solid wall sections and can only be used from inside',()=>{
+  const m=setup();
+  for (const s of STATIONS) {
+    const nx=Math.sin(s.yaw), nz=Math.cos(s.yaw);
+    for(const edge of [-.83,.83]) {
+      const x=s.mx+edge*nz-.16*nx, z=s.mz-edge*nx-.16*nz;
+      assert.ok(MAP.boxes.some(b=>b.b===s.b && ['fortwall','wall'].includes(b.k)
+        && b.x0<=x && b.x1>=x && b.z0<=z && b.z1>=z
+        && b.y0<s.y+1.25 && b.y1>s.y+2.03),s.b+' plaque crosses an opening');
+    }
+    const p=put(m,'t',s.mx+nx,s.mz+nz,s.y);
+    p.salsa=0; p.pts=1000;
+    m.action(p,.1);
+    assert.equal(p.prompt?.k,'buy',s.b);
+    assert.equal(p.prompt.cost,s.cost);
+    put(m,'t',s.mx-nx,s.mz-nz,s.y);
+    m.action(p,.1);
+    assert.notEqual(p.prompt?.k,'buy',s.b+' through the wall');
+  }
 });

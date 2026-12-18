@@ -19,7 +19,7 @@ import { battlefield } from './combatArt.js';
 import { daylight, eastBluffs, sandstoneCut, roadShoulders, sediment, trail } from './showcase.js';
 import { pricklyPear, saguaro, undergrowth, cactusSkin } from './flora.js';
 import { joshuaTree, brokenAdobe, roadsideCover } from './desert.js';
-import { finish, townGeometry, supplyCase } from './townSurfaces.js';
+import { finish, townGeometry, supplyCase, supplyPlaque } from './townSurfaces.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
 import { canyonAir } from './weather.js';
@@ -129,7 +129,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   for (const b of MAP.boxes) {
     if (b.k === 'motor' || b.k === 'grate' || b.k === 'cave_rock' || b.k === 'cave_roof' || b.k === 'ridge_face') continue;
     if (b.k === 'crate') { cargoStack(b,box,parts,paint); continue; }
-    if (['stoneStep','footbridge','bridgeRail','outcrop','overhang','cave_brow','cave_fin','tomb','gardenWall'].includes(b.k)) continue;
+    if (['stoneStep','footbridge','bridgeRail','outcrop','overhang','cave_brow','cave_fin','tomb','gardenWall','bench','benchBack'].includes(b.k)) continue;
     if (b.k === 'gable') continue; // continuous curved profile in mission()
     if (b.k === 'roof' && b.b === 'mision') {
       // Clay on top, pale plaster below. Keep tiles behind the stone facade.
@@ -256,7 +256,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       parts.push(paint(stem.translate(coneX,base+3.19,mid+.21), C.wood));
       // a counter with a register by the door, and café tables out front with little umbrellas
       box(b.x1 - 4.4, b.x1 - 2.2, y, y + 1.0, b.z0 + 0.5, b.z0 + 1.0, MWHITE); box(b.x1 - 4.4, b.x1 - 2.2, y + 1.0, y + 1.06, b.z0 + 0.45, b.z0 + 1.05, [0.93, 0.22, 0.52]);
-      box(b.x1 - 3.5, b.x1 - 3.0, y + 1.06, y + 1.36, b.z0 + 0.55, b.z0 + 0.9, [0.3, 0.3, 0.32]);
+      box(b.x1 - 4.27, b.x1 - 3.77, y + 1.06, y + 1.36, b.z0 + 0.55, b.z0 + 0.9, [0.3, 0.3, 0.32]);
       for (const [tx, tz] of [[-7.8, -0.6], [-7.8, 6.6]]) {
         const ty = terrain(tx, tz); cyl(tx, tz, 0.45, 0.45, ty + 0.72, ty + 0.78, MWHITE, 10); cyl(tx, tz, 0.05, 0.05, ty, ty + 2.2, [0.85, 0.85, 0.85], 5);
         const um = new THREE.ConeGeometry(1.2, 0.5, 8); um.translate(tx, ty + 2.35, tz); parts.push(paint(um, [1, 0.55, 0.75]));
@@ -591,7 +591,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     }
     // Header over the permanent chute, flush with the four drop gates.
     arcBox(rf-1.76,rf+.1,DAM.lip+.07,DAM.lip+.38,A0-CW,A0+CW,iron);
-    secretParts({ box, cyl, arcBox }); // the slab's portal, the hatch's railing, the gatehouse, the bunker's door frame
+    secretParts({ box, cyl, arcBox }); // the mine portal, the hatch's railing, the gatehouse
     for (const a of [-0.22, 0.22]) { // intake towers standing in the reservoir
       const [x, z] = damPoint(a, Yc, -16);
       cyl(x, z, 2.1, 1.9, Yc - 6, Yc + 4.5, CON2, 20);
@@ -639,6 +639,20 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   const walls = detailedTown ? grainMaterial(new (surfaces ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial)({
     vertexColors:true, flatShading:!surfaces, shadowSide:THREE.FrontSide
   }),tex,DAM,true) : mat;
+  const stations=STATIONS.map(s=>{
+    const plaque=supplyPlaque(s,parts,paint);
+    scene.add(plaque);
+    // The church counter is already a carved cabinet. Keep the shop's
+    // ammo chest beside the till instead of burying it in the counter.
+    if(s.b!=='mision') {
+      const col=s.kind==='ammo' ? [.1,.55,.55] : s.kind==='salsa' ? [.9,.18,.08] : [.95,.35,.6];
+      const crate=supplyCase(paint,col,false).rotateY(s.yaw)
+        .translate(s.b==='michoacana'?-11.49:s.x,s.y+.355,s.z);
+      crate.userData.finish=finish.enamel;
+      parts.push(crate);
+    }
+    return plaque;
+  });
   portales(parts,paint);
   const town = new THREE.Mesh(townGeometry(parts,detailedTown), walls); scene.add(town);
   const tall = new THREE.Mesh(mergeGeometries(stalks),new THREE.MeshLambertMaterial({vertexColors:true}));
@@ -689,7 +703,11 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     const inCav = Math.abs(gx) < 3.5 && gz > BOUNDS.z1 - 0.35;
     if (inTun || inCav) y -= 1.8;
     if (gx < -35.7 && Math.abs(gz + 4) < 3) y = Math.min(y,4.58); // below the mine sleepers
-    if(gx>44.5 && Math.abs(Math.abs(gz)-48)<4) y-=.38;
+    if (gx>44.5 && Math.abs(gz+48)<4) y-=.38;
+    // The ground extends beyond the cliff. Tuck it under the descending
+    // floors without pulling the walkable approach away from its sill.
+    if (gx>=45 && gz>31 && gz<52) y=Math.min(y, -.38-.58*(gx-45));
+    if (gx>=31 && gz>=61) y=Math.min(y,.52-.57*Math.max(0,gz-62));
     gp.setY(i, y);
   }
   gg.computeVertexNormals();
@@ -779,7 +797,6 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     };
     solid.push(bluffs); stoneTargets.push(bluffs);
   }
-  let setPassageOpen;
   {
     // The holes the rock face opens for: the corner tunnels and La Boca del Río, each cut square, straight back to its
     // depth and up to `top` (inside its liner's ceiling), between two columns set inside the portal's stone jambs, so
@@ -790,8 +807,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       { k: wallAt(19, 76), x: 0, z: BOUNDS.z1, hw: 2.8, top: creekWaterY(BOUNDS.z1) + 3.2 + 0.35, depth: 8.5 },
       // Cut the actual tunnel cross-section out of the face, without pushing back the surrounding rock.
       ...SECRET_HOLES.map((h) => {
-        const mouth = (h.id === 'crack' ? VOIDS[0] : VOIDS.find(v => v.id === h.id)).segs[0];
-        return { k: wallAt(...h.wall), x: h.x, z: h.z, hw: mouth.hw, top: h.floor + mouth.ceil, bottom: h.floor - .2, secret: h.id };
+        const mouth = (h.id === 'crack' ? VOIDS[0] : VOIDS.find(v => v.id === h.id))?.segs[0];
+        return { k: wallAt(...h.wall), x: h.x, z: h.z, hw: mouth?.hw ?? h.hw, top: h.floor + (mouth?.ceil ?? h.height), bottom: h.floor - .2, secret: h.id };
       }),
       ...DAM_WALLS.map((k) => { const w = CANYON_WALLS[k]; return { k, x: (w.ax + w.bx) / 2, z: (w.az + w.bz) / 2, hw: w.len / 2 + 1, top: 999, depth: 16 }; }),
     ];
@@ -818,7 +835,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       if (k < 0 || !DAM_WALLS.includes(k)) H += Math.max(0, DAM.crest + 2.5 - (yb + H)) * smooth((11 - nearEnd) / 6);
       const cave = 0;
       const open = k < 0 ? null : OPEN.find((p) => p.k === k && Math.abs((bx - p.x) * CANYON_WALLS[k].tx + (bz - p.z) * CANYON_WALLS[k].tz) <= p.hw + 0.12) || null;
-      const portal = k < 0 ? null : OPEN.find(p => p.secret && p.k === k);
+      const portal = k < 0 ? null : OPEN.filter(p => p.secret && p.k === k).sort((a,b)=>Math.abs(a.z-bz)-Math.abs(b.z-bz))[0];
       const bore = bx < -30 && bz < -8 && mine.find(t => bz <= t.az && bz >= t.bz);
       let setback = Infinity;
       if (bore) {
@@ -842,7 +859,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       const n = Math.max(2, Math.ceil(w.len / (surfaces ? .34 : fine && !lowEnd ? 0.8 : segBase)));
       const cut = holes.flatMap((p) => {
         const uc = (p.x - w.ax) * w.tx + (p.z - w.az) * w.tz;
-        if (p.secret) return [uc - p.hw, uc, uc + p.hw, ...(p.secret === 'bunker' ? [uc + 1.3, uc + 2] : [])];
+        if (p.secret) return [uc - p.hw, uc, uc + p.hw];
         return [-0.55, -0.1, 0.1, 0.55].map((e) => uc + Math.sign(e) * p.hw + e); });
       const us = [...cut, ...Array.from({ length: n }, (_, i) => w.len * (i + 0.5) / n).filter((u) => cut.every((q) => Math.abs(q - u) > 0.25))].filter((u) => u > 0.12 && u < w.len).sort((a, b) => a - b);
       for (const u of us) col(w.ax + w.tx * u, w.az + w.tz * u, w.nx, w.nz, run + u, true, k);
@@ -901,15 +918,15 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       }
       d = Math.max(h < 3 ? 0 : -0.35, d);
       if (c.portal) {
-        const p = c.portal, apron = p.secret === 'bunker' ? 1.2 : 0; // stone backing for the keypad
-        d *= smooth(Math.max(y - p.top - 1.8, Math.abs(c.bz - p.z) - p.hw - apron) / 2);
+        const p = c.portal;
+        d *= smooth(Math.max(y - p.top - 1.8, Math.abs(c.bz - p.z) - p.hw) / 2);
       } else if (c.open && y <= c.open.top + 1e-3) return c.open.depth;
       return Math.min(c.setback, c.reach, d * Math.min(1, c.reach / 10) * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))));
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
     const SCRUB = [0.62, 0.56, 0.3];
     const NF = surfaces ? 86 : lowEnd ? 11 : showcase ? 30 : 17, NT = lowEnd ? 6 : 10, RN = NF + NT, M = cols.length;
-    const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [], plug = [];
+    const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [];
     const lintel = 3;
     cols.forEach((c, i) => {
       const yTop = c.yb + c.H, dTop = back(c, yTop);
@@ -965,7 +982,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
         for (let m = 0; m < 3; m++) colr[q * 3 + m] = ((a[m] + (b[m] - a[m]) * f) * (1 - top) + SCRUB[m] * top) * k;
         if (i < M - 1 && j < RN - 1) {
           const hole = j < lintel && c.open === cols[i + 1].open && c.open?.secret;
-          if (!hole || hole === 'crack') (hole === 'crack' ? plug : idx).push(q, q + RN, q + 1, q + RN, q + RN + 1, q + 1);
+          if (!hole) idx.push(q, q + RN, q + 1, q + RN, q + RN + 1, q + 1);
         }
       }
     });
@@ -1004,11 +1021,9 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     }
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    // Keep the breakable face in the same mesh so grain, normals and shadows continue across it.
+    // The opening is permanent. A separate stack of crates seals the mine.
     carveEastWorks(pos,idx);
-    rg.setIndex(idx.concat(plug)); rg.computeVertexNormals();
-    const closedCount = rg.index.count, openCount = idx.length;
-    setPassageOpen = open => rg.setDrawRange(0, open ? openCount : closedCount);
+    rg.setIndex(idx); rg.computeVertexNormals();
     const rn = rg.attributes.normal, last = (M - 1) * RN, va = new THREE.Vector3(), vb = new THREE.Vector3(); // the join: both ends share one shading
     for (let j = 0; j < RN; j++) { va.fromBufferAttribute(rn, j).add(vb.fromBufferAttribute(rn, last + j)).normalize(); rn.setXYZ(j, va.x, va.y, va.z); rn.setXYZ(last + j, va.x, va.y, va.z); }
     const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs); stoneTargets.push(cliffs);
@@ -1405,23 +1420,6 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
 
   // ---- wall crates: buy ammo, piñatas or salsa with points
   const flicker = surfaces ? stationLights(scene, STATIONS) : null;
-  const stations = STATIONS.map((s) => {
-    const g = new THREE.Group(); g.position.set(s.x, s.y, s.z);
-    const col = s.kind === 'ammo' ? [0.1, 0.55, 0.55] : s.kind === 'salsa' ? [0.9, 0.18, 0.08] : [0.95, 0.35, 0.6];
-    const crate = new THREE.Mesh(supplyCase(paint,col,detailedTown), walls); crate.position.y = 0.35; g.add(crate); solid.push(crate);
-    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const x = cv.getContext('2d');
-    x.fillStyle = '#2a1420'; x.fillRect(0, 0, 256, 96); x.strokeStyle = '#ffc23a'; x.lineWidth = 6; x.strokeRect(4, 4, 248, 88);
-    x.fillStyle = '#ffc23a'; x.font = 'bold 40px VT323, monospace'; x.textAlign = 'center'; x.fillText(s.label, 128, 46); x.fillStyle = '#fff'; x.font = '30px VT323, monospace'; x.fillText(`${s.cost} PTS`, 128, 80);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.45), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) }));
-    sign.position.y = 1.5;
-    const b = BUILDINGS.find((q) => q.id === s.b) || fortRects.find((q) => q.id === s.b);
-    const d = [[s.x - b.x0, Math.PI / 2], [b.x1 - s.x, -Math.PI / 2], [s.z - b.z0, 0], [b.z1 - s.z, Math.PI]].sort((p, q) => p[0] - q[0])[0];
-    crate.rotation.y = d[1];
-    if(s.b==='mision') crate.position.set(.58,.52,0);
-    sign.rotation.y = d[1]; g.add(sign); scene.add(g);
-    return g;
-  });
-
   // ---- la armería's sign, over the rack
   {
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const x = cv.getContext('2d');
@@ -1466,7 +1464,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   lighting.apply(rockMat,'rock');
   const blobs = buildBlobs(scene, shadows, lighting);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, ultra:!!surfaces });
-  const secrets = buildSecrets(scene, { mat, tex, rockMat, flood: creek.flood, lowEnd, reduceMotion, setPassageOpen });
+  const secrets = buildSecrets(scene, { mat, tex, walls, detailedTown, flood: creek.flood, lowEnd, reduceMotion });
 
   const bellRing = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.45, 24),

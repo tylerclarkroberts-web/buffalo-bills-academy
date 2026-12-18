@@ -1,12 +1,15 @@
-// La Presa's secrets: the cracked slab on El Paso Alto, the passage and the crest, the bunker's code, the engineer's key,
+// La Presa's secrets: the stacked mine crates on El Paso Alto, the passage and the crest, the open southern bunker, the engineer's key,
 // the floodgates, and LA ABUELA.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { tryFire, addAmmo, startReload } from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
 import { terrain, START_BELL, RADIO } from '../server/elhalo/map.js';
-import { SECRET, VOIDS, CREST, GUN_DECK, crestPolar, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, BUNKER_CODE, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, VOIDS, CREST, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+
+import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
 
 function setup(ids = ['a']) {
   const m = new Match({ emptyWave: true, calm: true });
@@ -81,7 +84,12 @@ test('the Fortín Sur deck reaches the raised radio floor and the blast glass is
   assert.ok(wallDist(o,{x:1,y:0,z:0},5,true)<3);
 });
 
-for (const route of VOIDS) test(`server accepts walking into and back out of the open ${route.id} without snapback`, () => {
+const armoryRoutes = [
+  {id:'south stairs and vault',nodes:[[34,59,groundAt(34,59,1)],[34,69.5],[51,69.5],[62,69.5],[62,57],[73,57]]},
+  {id:'cave ramp and west gallery',nodes:[[41,48.5,groundAt(41,48.5,1)],[51,48.5],[51,68]]},
+  {id:'ladder and east gallery',nodes:[[42,34.5,groundAt(42,34.5,1)],[63,34.5],[63,48.5],[51,48.5]]},
+];
+for (const route of [...VOIDS,...armoryRoutes]) test(`server accepts walking into and back out of the open ${route.id} without snapback`, () => {
   const m = setup(), [x, z, feet] = route.nodes[0], p = put(m, 'a', x, z, feet);
   const body = { x, z };
   if (route === VOIDS[0]) m.openSecret('crack',p);
@@ -108,6 +116,11 @@ test('the visible passage lining leaves both directions clear through every bend
   const { Raycaster, Vector3 } = await import('three');
   const { buildPassage } = await import('../client/src/mines/elhalo/secrets.js');
   const tunnel = buildPassage(null);
+  // Both rails meet the outside track at floor level even with the lining recessed.
+  for (const side of [-1,1]) {
+    const ray = new Raycaster(new Vector3(-35,CRACK.y+1.4,CRACK.z+side*.46),new Vector3(-1,0,0),0,2);
+    assert.equal(ray.intersectObject(tunnel).length,0,'no upright rail at the mine entrance');
+  }
   for (const s of VOIDS[0].segs) {
     const start = new Vector3(s.ax,s.ay+1.6,s.az);
     const end = new Vector3(s.bx,s.by+1.6,s.bz);
@@ -137,14 +150,11 @@ test('the control room has open firing lanes, solid steel frames and a solid pla
   assert.ok(body.z <= g.z1-g.wall-.37);
 });
 
-test('the bunker roof follows the descending stairs even when a jump has already reached it', () => {
-  const m = setup();
-  m.openSecret('bunker',m.players.get('a'));
-  const s = VOIDS[1].segs[1];
-  for (let i=0;i<=24;i++) {
-    const x=s.ax+s.len*i/24, floor=s.ay+(s.by-s.ay)*i/24;
-    const roof = ceilingAt(x,s.az,floor+1.06,1.8);
-    assert.ok(Math.abs(roof-floor-2.5)<1e-6);
+test('the bunker has clearance above both descents and a lower vault ceiling', () => {
+  for(let z=63;z<68;z+=.1) {
+    const y=bunkerFloor(34,z);
+    assert.equal(ceilingAt(34,z,y+1,1.8),4);
+    assert.ok(y+2.8<4);
   }
   assert.ok(Math.abs(ceilingAt(KEY_SPOT.x,KEY_SPOT.z,KEY_SPOT.y,1.8)-(KEY_SPOT.y+2.8))<1e-6);
 });
@@ -173,8 +183,9 @@ test('the bypass follows the track downhill after the alarm and empties before t
 
 test('the lever sweeps the tunnel including fliers, a rider and players on foot, sparing the crest', () => {
   const m = setup(['a','b','c']);
+  press(m,put(m,'a',KEY_SPOT.x-.5,KEY_SPOT.z,-2));
   const p = put(m,'a',LEVER.x,LEVER.z+.5,LEVER.y);
-  m.openSecret('crack',p); m.openSecret('key',p);
+  m.openSecret('crack',p);
   const top = railAt(CART.top), bottom = railAt(CART.bottom);
   const rider = put(m,'b',top.x,top.z,top.y);
   const walker = put(m,'c',bottom.x,bottom.z,bottom.y);
@@ -285,14 +296,38 @@ test('a hop on the crest costs no shield', () => {
   assert.equal(p.P.shield, shield);
 });
 
-test('the cracked slab: shut, the entrance is rock; a grenade against it opens the way up through the dam onto the crest', () => {
+test('mine crate collision matches the visible stack and late joiners see settled debris', async()=>{
+  const { Scene, Group, MeshBasicMaterial }=await import('three');
+  const { mineCrates }=await import('../client/src/mines/elhalo/mineCrates.js');
+  const scene=new Scene();
+  const gate=mineCrates(scene,g=>g,new MeshBasicMaterial(),true,false,()=>new Group());
+  const [stack,boards]=scene.children;
+  const mesh=stack.children.find(o=>o.isMesh);
+  mesh.geometry.computeBoundingBox();
+  for(const axis of ['x','y','z']) {
+    const {min,max}=mesh.geometry.boundingBox;
+    assert.ok(Math.abs(min[axis]-MINE_CRATES[axis+0])<.07,axis);
+    assert.ok(Math.abs(max[axis]-MINE_CRATES[axis+1])<.07,axis);
+  }
+  gate.set(true);
+  const settled=boards.instanceMatrix.array.slice();
+  assert.equal(stack.visible,false);
+  gate.set(false);
+  assert.ok(stack.visible && !boards.visible);
+  gate.set(true);
+  assert.ok(!stack.visible && boards.visible);
+  assert.notDeepEqual(boards.instanceMatrix.array,settled);
+  gate.tick(1);
+  assert.deepEqual(boards.instanceMatrix.array,settled);
+});
+test('stacked crates seal the lower mine until a grenade opens the way to the dam crest', () => {
   const m = setup();
   assert.equal(SECRET.crack, false, 'a new match starts with everything shut');
   const path = VOIDS[0].nodes.map(([x, z]) => [x, z]);
   const shut = walk(path.slice(1), { x: -33.5, z: -4 }, groundAt(-33.5, -4, 50));
-  assert.ok(pointInPoly(shut.x, shut.z), 'the rock stops you');
+  assert.ok(pointInPoly(shut.x, shut.z), 'the crates stop you');
   m.blast({ x: CRACK.x + 0.6, y: CRACK.y + 0.3, z: CRACK.z }, 4, 10, m.players.get('a'), 'frag');
-  assert.equal(SECRET.crack, true, 'the slab gives');
+  assert.equal(SECRET.crack, true, 'the crates break');
   const up = walk(path.slice(1), { x: -33.5, z: -4 }, groundAt(-33.5, -4, 50));
   assert.ok(up.y > CREST.y - 0.5, `the stair comes out on the crest (y ${up.y.toFixed(2)})`);
   // all over the crest, and never off it into the canyon below
@@ -304,7 +339,7 @@ test('the cracked slab: shut, the entrance is rock; a grenade against it opens t
   }
 });
 
-test('the east stairs lead over the dam and down the sealed mine to a blastable wall',()=>{
+test('the east stairs lead over the dam and down the sealed mine to the backs of the explosive crates',()=>{
   const m=setup(), body={x:34,z:-48}, p=put(m,'a',body.x,body.z,terrain(body.x,body.z));
   p.corr=null;
   const mine=VOIDS[0], path=mine.nodes.slice(1).reverse();
@@ -319,7 +354,7 @@ test('the east stairs lead over the dam and down the sealed mine to a blastable 
     }
     assert.fail('stuck walking to '+[x,z]);
   };
-  for(const wp of [...VOIDS[2].nodes,[14,-86.4],[6,-89.2],[-5,-89.2],[-12,-86.2],...path,[-40,-4]]) go(wp);
+  for(const wp of [...PLANT.nodes,[14,-86.4],[6,-89.2],[-5,-89.2],[-12,-86.2],...path,[-40,-4]]) go(wp);
   const eye={x:p.x,y:p.y+EYE,z:p.z}, east={x:1,y:0,z:0};
   assert.ok(wallDist(eye,east,8)<4);
   assert.ok(walk([[-33,-4]],body,p.y).x < -36);
@@ -328,27 +363,122 @@ test('the east stairs lead over the dam and down the sealed mine to a blastable 
   m.throwNade(p,eye);
   assert.equal(m.nades.length,1);
   for(let i=0;i<60 && m.nades.length;i++){
-    assert.ok(m.nades[0].x < -36,'grenade never crosses the closed slab');
+    assert.ok(m.nades[0].x < -36,'grenade never crosses the stacked crates');
     m.tick(.05);
   }
   assert.equal(SECRET.crack,true);
-  assert.equal(SECRET.bunker,false);
+  assert.ok(inOrbitalShelter(51,-2,54));
   assert.ok(wallDist(eye,east,8)>6);
   go([-33,-4]);
 });
 
-test('the bunker: the dam year backwards opens it, its rack has guns, and the key it holds opens the floodgates', () => {
+test('three physical keys can change hands by drop, down or departure and only the successful user spends one', () => {
+  const m=setup(['a','b','c','d']);
+  const rack=id=>put(m,id,KEY_SPOT.x-1,KEY_SPOT.z,KEY_SPOT.y);
+  const panel=id=>put(m,id,LEVER.x,LEVER.z+.6,LEVER.y);
+  const a=rack('a');
+  press(m,a); press(m,a);
+  assert.equal(m.snapshot().fk.filter(Boolean).length,2);
+  for(const id of ['b','c','d']) press(m,rack(id));
+  assert.deepEqual(m.snapshot().fk,[null,null,null]);
+  assert.equal(m.personal('d').hasKey,false);
+  press(m,panel('d'));
+  assert.equal(m.flood,null);
+  put(m,'a',62,57,-2);
+  m.input('a',{ev:[['dk']]},100);
+  assert.equal(m.personal('a').hasKey,false);
+  assert.deepEqual(m.snapshot().fk.filter(Boolean),[[62,-2,57,1]]);
+  const d=put(m,'d',62,57,-2);
+  press(m,d);
+  assert.ok(m.personal('d').hasKey);
+  m.hurtPlayer(d,10000,null,null,'agua');
+  assert.equal(d.state,'downed');
+  press(m,a);
+  assert.ok(m.personal('a').hasKey,'the downed player does not block picking up the key');
+  m.leave('a');
+  assert.equal(m.snapshot().fk.filter(Boolean).length,1);
+  m.t+=60;
+  m.tick(.05);
+  assert.deepEqual(m.snapshot().fk.filter(Boolean),[[KEY_HOOKS[1].x,-2,57,0]]);
+  press(m,put(m,'c',LEVER.x,GATEHOUSE.z0-.1,LEVER.y));
+  assert.equal(m.flood,null,'no inserting the key through the back wall');
+  press(m,panel('c')); press(m,panel('b'));
+  assert.equal(m.flood.by,'c');
+  assert.equal(m.personal('c').hasKey,false);
+  assert.ok(m.personal('b').hasKey);
+  assert.equal(m.keys.filter(k=>k.spent).length,1);
+  m.t+=FLOOD.duration+1;
+  m.tickFlood();
+  m.wave=m.refillWave;
+  m.tickFlood();
+  assert.equal(m.snapshot().fk.filter(Boolean).length,2);
+  assert.ok(m.personal('b').hasKey);
+});
+
+test('the laser fires exactly ten times when client packets include the remaining magazine',()=>{
+  const m=setup(), g=POWER_GUNS.find(k=>k.w==='laser');
+  const p=put(m,'a',g.x,g.z,g.y);
+  press(m,p);
+  for(let n=1;n<=11;n++) {
+    m.t+=1;
+    m.input('a',{w:g.w},n*2000-1000); // keep sending inputs between charged shots
+    m.t+=1;
+    m.input('a',{w:g.w, am:[Math.max(0,10-n),0],ev:[['s',p.x,p.y+EYE,p.z,0,0,1]]},n*2000);
+    assert.equal(p.P.weapons.laser.mag,Math.max(0,10-n));
+  }
+  assert.equal(m.snapshot().ev.filter(e=>e[0]==='s').length,10);
+});
+
+test('the fixed pads start stocked, time from pickup and never add a laser reserve', () => {
+  const m=setup(['a','b']);
+  const ready=i=>m.snapshot().pk.some(k=>k[0]===-1-i);
+  assert.deepEqual(POWER_GUNS.map(g=>g.w),['francotirador','cohetes','laser']);
+  for (const [i,g] of POWER_GUNS.entries()) {
+    const [mag,reserve,delay]=[[4,8,90],[2,2,120],[10,0,120]][i];
+    const p=put(m,'a',g.x,g.z,g.y);
+    assert.ok(ready(i));
+    press(m,p);
+    assert.equal(p.w,g.w);
+    const slot=p.P.weapons[g.w];
+    assert.deepEqual([slot.mag,slot.reserve],[mag,reserve]);
+    assert.ok(!ready(i));
+    assert.equal(m.gunReady[i],m.t+delay);
+    m.t+=delay-.1;
+    assert.ok(!ready(i));
+    m.t+=.11;
+    assert.ok(ready(i));
+    assert.equal(m.armoryAction(p,true),false);
+    assert.ok(ready(i),'a full weapon does not consume the pickup');
+    if(g.w==='laser') {
+      for(let shot=0;shot<10;shot++) assert.ok(tryFire(p.P,m.t+shot*2));
+      addAmmo(p.P,g.w,30);
+      assert.equal(startReload(p.P,m.t+25),false);
+      assert.equal(tryFire(p.P,m.t+26),false);
+      assert.deepEqual([slot.mag,slot.reserve],[0,0]);
+      press(m,p);
+      assert.deepEqual([slot.mag,slot.reserve],[10,0]);
+    }
+  }
+});
+
+for (const route of armoryRoutes) test('horde follows a player through the '+route.id+' and back',()=>{
+  const m=setup(), [x,z,y]=route.nodes[0];
+  const e=Object.assign(m.spawn('luchador'), {x,z,y,spd:4});
+  for(const [tx,tz,ty] of [[72,57,-2],[x,z,y]]) {
+    put(m,'a',tx,tz,ty);
+    const distance=()=>Math.hypot(tx-e.x,tz-e.z,ty-e.y);
+    for(let i=0;i<280 && distance()>2;i++) { m.t+=.1; m.ai(.1); }
+    assert.ok(distance()<=2,'enemy stuck at '+[e.x,e.y,e.z]+' chasing '+[tx,ty,tz]);
+  }
+});
+
+test('the open vault supplies individual keys and a flood spends just one', () => {
   const m = setup(['a', 'b', 'c']);
-  const p = put(m, 'a', KEYPAD.x, KEYPAD.z);
-  m.action(p, 0.1);
-  assert.equal(p.prompt?.k, 'code', 'the keypad asks for the code');
-  m.tryCode(p, '1962');
-  assert.equal(SECRET.bunker, false, 'the year forwards is not it');
-  m.t += 1.1; m.tryCode(p, BUNKER_CODE);
-  assert.equal(SECRET.bunker, true);
-  assert.ok(m.pickups.filter((k) => k.bunker && k.kind === 'weapon').length >= 3, 'guns on the bunker rack');
-  put(m, 'a', KEY_SPOT.x - 0.4, KEY_SPOT.z, KEY_SPOT.y); press(m, p);
-  assert.equal(SECRET.key, true, 'the engineer\'s key');
+  const p = put(m, 'a', KEY_SPOT.x - .4, KEY_SPOT.z, KEY_SPOT.y);
+  press(m,p);
+  assert.ok(m.personal('a').hasKey);
+  assert.equal(m.personal('c').hasKey,false);
+  assert.equal(m.keys.filter(k=>k.owner).length,1);
   // the lever: the horde on the floor drowns, and so does a player who stays under;
   // the owl overhead and whoever is up on El Paso Alto ride it out
   const low = m.spawn('luchador'); Object.assign(low, { x: 4, z: -10, y: groundAt(4, -10, 50), spd: 0 });
@@ -380,7 +510,11 @@ test('the bunker: the dam year backwards opens it, its rack has guns, and the ke
   next();
   assert.equal(m.wave, 6);
   assert.equal(SECRET.flood, 0);
-  assert.ok(SECRET.key && SECRET.bunker, 'refilling leaves the route unlocked');
+  assert.equal(m.keys.filter(k=>!k.spent).length,3);
+  assert.ok(!m.personal('a').hasKey);
+  press(m,p);
+  assert.equal(m.flood,null,'even the player who used the last key needs another');
+  press(m,put(m,'c',KEY_SPOT.x-.5,KEY_SPOT.z,-2));
   const teammate = put(m, 'c', LEVER.x, LEVER.z + .6, LEVER.y);
   press(m, teammate);
   press(m, p);
@@ -581,7 +715,7 @@ test('disconnect releases the seat, the empty cart reaches the stop and a new ma
 
 test('a ground enemy follows the opened railway to the control room and can chase back out', () => {
   const m=setup(), p=put(m,'a',0,-86,CREST.y);
-  m.openSecret('crack',p); m.openSecret('key',p);
+  m.openSecret('crack',p);
   const e=Object.assign(m.spawn('luchador'), {x:-32,z:-4,y:groundAt(-32,-4,50),spd:4});
   for (const goal of [[0,-86,CREST.y],[-31,-4,4]]) {
     [p.x,p.z,p.y]=goal;
@@ -591,7 +725,7 @@ test('a ground enemy follows the opened railway to the control room and can chas
   }
 });
 
-test('La Doña can cross behind the locked control room, reach the projecting turret and chase back', () => {
+test('La Doña can cross behind the open control room, reach the projecting turret and chase back', () => {
   const m = setup(), p = put(m,'a',MINIGUN.sx,MINIGUN.sz,CREST.y);
   m.openSecret('crack',p);
   press(m,p);
@@ -723,7 +857,6 @@ test('El Pilar de Otoño: per-match 4-digit code, Fortín Sur radio console, wal
   const m = setup(['radio', 'bunker', 'tunnel', 'building', 'cave', 'canyon']);
   assert.equal(ORBITAL_CLUES.length, 4, 'four canyon clue spots');
   assert.match(m.orbitalCode, /^\d{4}$/, 'per-match 4-digit orbital code');
-  assert.notEqual(m.orbitalCode, BUNKER_CODE, 'never collides with the bunker door code');
 
   const [tx, tz, ty] = VOIDS[0].nodes[2];
   const pBunker = put(m, 'bunker', KEY_SPOT.x-2.5, KEY_SPOT.z-2.15, KEY_SPOT.y);
@@ -741,7 +874,7 @@ test('El Pilar de Otoño: per-match 4-digit code, Fortín Sur radio console, wal
 
   m.action(radio,.1);
   assert.equal(radio.prompt?.k, 'orbital', 'tower works independently of the dam key');
-  m.openSecret('bunker', pBunker);
+  assert.equal(m.tryCode(pBunker,'2691'),false);
   assert.equal(m.tryCode(pBunker, m.orbitalCode, 'orbital'), false);
   m.openSecret('crack', pTunnel);
 

@@ -35,11 +35,27 @@ export function landscape({parts,paint,box,cyl,lowEnd}) {
     if(k==='gardenWall'){
       box(x0,x1,y0,y1-.11,z0,z1,lime,finish.stucco);
       box(x0-.06,x1+.06,y1-.12,y1,z0-.05,z1+.05,stone,finish.tile);
-      for(const px of [x0+.16,x1-.16]) {
+      const turn=z1-z0>x1-x0;
+      const posts=turn ? [[x,z<0?z1-.16:z0+.16]] : [[x0+.16,z],[x1-.23,z]];
+      for(const [px,z] of posts) {
         box(px-.23,px+.23,y0,y1+.08,z0-.07,z1+.07,lime);
         box(px-.28,px+.28,y1+.08,y1+.16,z0-.11,z1+.11,stone);
         cyl(px,z,.18,.064,y1+.16,y1+.42,lime);
         flowers(px,terrain(px,z+.6),z+.6,lowEnd?2:6);
+      }
+    } else if(k==='bench'){
+      // Cast iron arms, slatted seat and a low back on the same hit boxes.
+      const back=z+b.side*.26;
+      for(let j=0;j<4;j++) {
+        const pz=z0+j*.14;
+        box(x0,x1,y0,y1,pz,pz+.128,shade(timber,1+j*.075),finish.beam);
+      }
+      for(let j=0;j<3;j++) box(x0,x1,y1+.104+j*.15,y1+.219+j*.15,back-.04,back+.04,timber,finish.beam);
+      for(const px of [x0+.17,x1-.17]) {
+        for(const pz of [z-.21,z+.21]) box(px-.042,px+.042,terrain(px,pz)-.12,y1+.21,pz-.044,pz+.044,iron);
+        box(px-.06,px+.06,y1+.2,y1+.25,z0-.02,z1+.02,iron);
+        box(px-.034,px+.034,y1,y1+.53,back-.058,back+.058,iron);
+        cyl(px,back,.049,.033,y1+.53,y1+.577,honey);
       }
     } else if(k==='tomb'){
       const col=random()<.5 ? teal : [.68,.217,.093];

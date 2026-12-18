@@ -374,8 +374,12 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           </div>
           <div className="elh-radar" data-test="elhalo-radar"><canvas data-h="radar" className="elh-radarcv" /></div>
           <div className="elh-feed" data-h="feed" data-test="elhalo-feed" />
+          <button type="button" className="elh-keydrop" data-h="keyDrop" aria-label={english ? 'Drop floodgate key' : 'Soltar llave'}>
+            <svg viewBox="0 0 32 24" width="30" height="23" fill="none" stroke="currentColor" strokeWidth="3.5"><circle cx="8" cy="12" r="6" /><path d="M14 12H30M27 12V20M21 12V18" /></svg>
+            <span data-h="keyLabel" />
+          </button>
           <div className="elh-scope" data-h="scope" data-test="elhalo-scope" />
-          <div className="elh-optic" data-h="optic" data-test="elhalo-optic"><span className="elh-optic-ring"><i className="t" /><i className="r" /><i className="b" /><i className="l" /><em /></span><small>2×</small></div>
+          <div className="elh-optic" data-h="optic" data-test="elhalo-optic"><span className="elh-optic-ring"><i className="t" /><i className="r" /><i className="b" /><i className="l" /><em /></span><small data-h="opticLabel">2×</small></div>
           <div className="elh-reticle" data-h="reticle" data-test="elhalo-reticle"><span /></div>
           <div className="elh-hs" data-h="hs" data-test="elhalo-headshot" data-en="HEADSHOT!">{english ? 'HEADSHOT!' : '¡CABEZA!'}</div>
           <div className="elh-bleed" data-h="bleed" data-test="elhalo-bleed"><i /></div>

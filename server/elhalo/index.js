@@ -265,7 +265,7 @@ export class ElHalo {
       if (b.calm !== undefined) m.calm = !!b.calm;
       if (b.night !== undefined) { m.forceNight = b.night === null ? null : !!b.night; m.night = m.forceNight ?? m.wave >= MATCH.nightWave; }
       if (b.give && p) { p.truckGot = -1; m.truck = m.truck || null; const save = m.truck; m.truck = { weapon: b.give, n: -99 }; m.gift(p); m.truck = save; }
-      if (b.secrets) for (const k of ['crack', 'bunker', 'key']) if (b.secrets[k]) m.openSecret(k, p);
+      if (b.secrets?.crack) m.openSecret('crack', p);
       if (b.flood && p) m.startFlood(p);
       if (b.orbital && p) m.startOrbital(p);
       if (b.nades && p) { p.P.nades.frag = b.nades[0] | 0; p.P.nades.sticky = b.nades[1] | 0; }

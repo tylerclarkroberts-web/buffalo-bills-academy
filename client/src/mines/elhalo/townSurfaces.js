@@ -124,3 +124,65 @@ export function supplyCase(paint,col,detailed) {
   for(let i=-1;i<=1;i++) panel(i*.081,-.028,.33,.042,.10,.016,brass);
   return townGeometry(parts,detailed);
 }
+
+// Enamel shop plates. Mount the metal on the wall and batch it into the
+// town mesh. Only the printed face gets its own texture.
+export function supplyPlaque(s,parts,paint) {
+  const cv=document.createElement('canvas');
+  cv.width=640; cv.height=240;
+  const pen=cv.getContext('2d'), cream='#fff2ce', gold='#ffcb64';
+  const [ink,mid]=s.kind==='ammo' ? ['#123239','#17665f']
+    : s.kind==='salsa' ? ['#491f1e','#a93922'] : ['#492142','#a42e60'];
+  const enamel=pen.createLinearGradient(0,0,0,240);
+  enamel.addColorStop(0,mid); enamel.addColorStop(1,ink);
+  pen.fillStyle=enamel;
+  pen.fillRect(0,0,640,240);
+  pen.strokeStyle=gold; pen.lineWidth=5;
+  pen.strokeRect(9,9,622,222);
+  pen.fillStyle=cream;
+  pen.textAlign='center';
+  pen.font='900 74px Arial, sans-serif';
+  pen.fillText(s.label,405,111,397);
+  pen.fillStyle=gold;
+  pen.font='bold 57px monospace';
+  pen.fillText(s.cost+' PTS',405,188);
+  pen.fillRect(186,44,3,152);
+  pen.translate(100,120);
+  pen.fillStyle=cream;
+  if(s.kind==='ammo') {
+    for(const x of [-38,0,38]) {
+      pen.beginPath(); pen.moveTo(x-14,-13); pen.lineTo(x-10,-40);
+      pen.lineTo(x,-61); pen.lineTo(x+10,-40); pen.lineTo(x+14,-13);
+      pen.closePath(); pen.fill();
+      pen.fillRect(x-14,-8,28,54); pen.fillRect(x-15,50,30,9);
+    }
+  } else if(s.kind==='grenade') {
+    pen.beginPath();
+    for(let i=0;i<14;i++) {
+      const a=i*Math.PI/7, r=i%2?31:68;
+      pen.lineTo(r*Math.sin(a),-r*Math.cos(a));
+    }
+    pen.closePath(); pen.fill();
+    pen.fillStyle=mid;
+    pen.beginPath(); pen.arc(0,0,17,0,2*Math.PI); pen.fill();
+  } else {
+    pen.beginPath(); pen.moveTo(-54,53);
+    pen.bezierCurveTo(21,47,79,-32,34,-42);
+    pen.bezierCurveTo(-19,-54,12,9,-54,53); pen.fill();
+    pen.lineWidth=12; pen.beginPath(); pen.moveTo(24,-47);
+    pen.quadraticCurveTo(20,-65,48,-67); pen.stroke();
+  }
+  const texture=new T.CanvasTexture(cv);
+  texture.colorSpace=T.SRGBColorSpace;
+  const y=s.y+(s.b==='michoacana'?1.73:1.59);
+  const mount=g=>g.rotateY(s.yaw).translate(s.mx,y,s.mz);
+  for(const [w,h,d,offset,color] of [
+    [1.65,.662,.07,.023,[.069,.047,.032]],
+    [1.615,.633,.038,.073,[.74,.39,.097]],
+  ]) parts.push(paint(mount(new T.BoxGeometry(w,h,d).translate(0,0,offset)),color));
+  for(const x of [-.714,.714]) for(const dy of [-.216,.216])
+    parts.push(paint(mount(new T.CylinderGeometry(.018,.024,.024,8)
+      .rotateX(Math.PI/2).translate(x,dy,.106)),[.93,.68,.29]));
+  const face=mount(new T.PlaneGeometry(1.56,.585).translate(0,0,.096));
+  return new T.Mesh(face,new T.MeshBasicMaterial({map:texture}));
+}

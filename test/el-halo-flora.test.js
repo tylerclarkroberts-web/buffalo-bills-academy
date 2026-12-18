@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAP, OBSTACLES, TRUCK_PATH, segHitsRect, terrain, wallDist, collide } from '../server/elhalo/map.js';
+import { MAP, OBSTACLES, TRUCK_PATH, segHitsRect, terrain, creekX, waterAt, wallDist, collide } from '../server/elhalo/map.js';
 import { pricklyPear, saguaro, undergrowth, parkTree } from '../client/src/mines/elhalo/flora.js';
 
 test('the two roadside cover groups leave the truck lane and overhead sightlines open', () => {
@@ -42,6 +42,23 @@ test('both vegetation tiers fit the static and jeep-flattened batches', () => {
       }
     }
     assert.ok(triangles <= (low?9000:21000));
+  }
+});
+
+test('the grove stays dry and the only masonry around the graves is on the perimeter',()=>{
+  for (const tree of MAP.circles.filter(c=>c.k==='tree')) {
+    for (const dx of [-1,0,1]) for (const dz of [-1,0,1]) {
+      assert.equal(waterAt(tree.x+dx,tree.z+dz),null,'roots in the river at '+[tree.x,tree.z]);
+    }
+    assert.ok(Math.abs(tree.x-creekX(tree.z))>5,'leave a clear bank');
+  }
+  for(const b of MAP.boxes.filter(b=>b.k==='gardenWall')) {
+    assert.ok(b.z1<-16 || b.z0>28 || b.x0>=23);
+  }
+  for(const b of MAP.boxes.filter(b=>b.k==='bench')) {
+    const x=(b.x0+b.x1)/2, z=(b.z0+b.z1)/2;
+    const across=h=>wallDist({x,y:b.y1+h,z:z-b.side*1.5},{x:0,y:0,z:b.side},3);
+    assert.ok(across(.25)<2 && across(.9)===3,'a seated backrest leaves a standing sightline');
   }
 });
 
