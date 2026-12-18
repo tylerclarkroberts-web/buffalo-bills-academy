@@ -5,7 +5,7 @@
 import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
-import { OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
+import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, RADIO, inRadio, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
@@ -87,7 +87,7 @@ export class Match {
     this.idleT = 0; this.last = this.last || null;
     this.truck = null; this.truckBody = null; this.jeep = null; this.night = false; this.ammoT = 6; this.nadeT = 12; this.host = null; this.forceNight = null;
     this.bufNext = null; this.bfPh = 'idle'; this.bfUntil = 0;
-    this.chile = null; this.chileAt = null; this.chileWave = 0; this.caballosUntil = 0;
+    this.chile = null; this.chileAt = null; this.chileWave = 0;
     this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = [];
     this.equips = [];
     this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
@@ -2809,9 +2809,9 @@ export class Match {
         const r = P_RADIUS * L.CHILE.giganteRadius, h = L.CHILE.giganteHeight;
         if (!outdoorClear(p.x, p.z, p.y, r, h)) this.evacGigante(p);
       }
+      if (p.power.id === 'caballos') this.tickStampede(p);
       if (p.power.id === 'mazo') this.tickMazo(p, dt);
     }
-    if (this.caballosUntil && this.t >= this.caballosUntil) this.caballosUntil = 0;
   }
   tickMazo(p, dt) {
     p.power.swing = (p.power.swing || 0) - dt;
@@ -2861,16 +2861,23 @@ export class Match {
     e.x = nx; e.y = ny; e.z = nz;
   }
   washHorde(by) {
-    this.caballosUntil = this.t + L.CHILE.duration;
-    this.ev('caballos', by ? by.id : null);
-    // washes away the horde on the map right now. Other human players are not
-    // swept away — this is a horde-clear, not a PVP wipe.
+    this.ev('caballos', by.id);
+    for (const e of this.enemies) if (!e.dead) this.sweepAway(e, by);
+  }
+  tickStampede(p) {
+    const herd = L.stampede(L.CHILE.duration - (p.power.until - this.t));
+    if (!herd) return;
     for (const e of this.enemies) {
-      if (e.dead) continue;
-      e.fling = null;
-      this.ev('wash', e.id, r2(e.x), r2(e.y), r2(e.z));
-      this.hurtEnemy(e, Math.max(e.hp, 9999), 'caballos', by, { x: e.x, z: e.z });
+      if (e.dead || e.z > herd.front || e.z < herd.back) continue;
+      const above = e.y - creekWaterY(e.z);
+      if (above < -1.4 || above > 3.6 || Math.abs(e.x-creekX(e.z)) > 3.6+e.st.radius) continue;
+      this.sweepAway(e, p);
     }
+  }
+  sweepAway(e, by) {
+    e.fling = null;
+    this.ev('wash', e.id, r2(e.x), r2(e.y), r2(e.z));
+    this.hurtEnemy(e, e.hp, 'caballos', by, { x: e.x, z: e.z });
   }
 
 

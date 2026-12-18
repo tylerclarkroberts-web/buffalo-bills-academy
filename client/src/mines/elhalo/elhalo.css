@@ -361,7 +361,7 @@
 .elh-chilebar em { display: block; height: 100%; width: 100%; transform-origin: left center; background: linear-gradient(90deg, var(--rosa), var(--sun)); }
 .elh-chile.drowning { background: rgba(4,26,38,.87); border-color: #72d4dc; }
 .elh-chile.drowning .elh-chilebar em { background: linear-gradient(90deg,#1cb7c4,#d2ffff); }
-.elh-hud:has(.elh-chile.drowning) ~ .elh-help:not(.open) { display: none; }
+.elh-hud:has(.elh-chile.on) ~ .elh-help:not(.open) { display: none; }
 @media (max-width: 700px) {
   .elh-chile { top: 58px; width: min(260px, 64vw); padding: 4px 8px 6px; }
   .elh-chiletime { font-size: 18px; }

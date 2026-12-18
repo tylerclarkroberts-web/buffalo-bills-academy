@@ -25,7 +25,7 @@ import { canyonLight } from './canyonLight.js';
 export { BOUNDS, terrain };
 // Late afternoon: the sun stands over the west rim, a little to the south, so the rim throws a ragged shadow across
 // the west third of the floor and every box shows three tones. At night the same light swings round to the moon.
-const LANTERNS = [[-9.6, 3.2, -27], [-9.6, 3.2, -21], [8.9, 3, 0], [8.9, 3, 9], [-7.6, 3.4, 24], [-7.6, 3.4, 32], [0, 7.6, -48], [0, 7.6, 48], [-11.9, 7.2, -33.2]];
+const LANTERNS = [...porchLights, [0, 7.6, -48], [0, 7.6, 48], [-11.9, 7.2, -33.2]];
 const SUN_DIR = new THREE.Vector3(-0.64, 0.72, 0.28).normalize();
 const MOON_DIR = new THREE.Vector3(60, 70, -80).normalize();
 const HAZE = [0.807, 0.376, 0.235]; // the horizon by day, and so the fog
@@ -70,10 +70,10 @@ export function picadoSpans() {
     { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -25.6], end: [mis.x1 + 0.24, misY + 4.2, -30.5] },
     { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -17.5], end: [mis.x1 + 0.24, misY + 4.2, -22.4] },
     // La Michoacana storefront
-    { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ - 4.78], end: [mich.x0 - 0.12, michY + 4.18, midZ + 4.78] },
+    { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ - 4.78], end: [mich.x0 - 0.12, michY + 4.18, midZ - 3.62] },
+    { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ + 3.62], end: [mich.x0 - 0.12, michY + 4.18, midZ + 4.78] },
     // La Mansión porch columns & upper eave pilasters
     { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 23.0], end: [man.x1 + 0.6, manY + 2.74, 25.6] },
-    { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 25.6], end: [man.x1 + 0.6, manY + 2.74, 30.4] },
     { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 30.4], end: [man.x1 + 0.6, manY + 2.74, 33.0] },
     { b: 'mansion', a: [man.x1 + 0.14, manY + 5.75, 33.8], end: [man.x1 + 0.14, manY + 5.75, 22.2] },
   ];
@@ -85,7 +85,8 @@ export function picadoSpans() {
 }
 
 import { surface } from './ultra.js';
-import { lintel, riverGardens, stationLights } from './ultraLandscape.js';
+import { porchLights, portales } from './portales.js';
+import { lintel, brushField, riverGardens, stationLights } from './ultraLandscape.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false, reduceMotion = false } = {}) {
@@ -676,6 +677,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   const walls = detailedTown ? grainMaterial(new (surfaces ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial)({
     vertexColors:true, flatShading:!surfaces, shadowSide:THREE.FrontSide
   }),tex,DAM,true) : mat;
+  portales(parts,paint);
   const town = new THREE.Mesh(townGeometry(parts,detailedTown), walls); scene.add(town);
   const tall = new THREE.Mesh(mergeGeometries(stalks),new THREE.MeshLambertMaterial({vertexColors:true}));
   const pos = tall.geometry.attributes.position, heights = pos.array.slice();
@@ -755,7 +757,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     if (!road.some(([cx, cz, dx, dz]) => (cx === bx && cz === bz && dx === ax && dz === az) || (cx === ax && cz === az && dx === bx && dz === bz))) road.push([ax, az, bx, bz]);
   }
   const current = { value: 0 };
-  if (surfaces) riverGardens(scene,current);
+  const brush=shadows==='live' && !reduceMotion ? brushField() : null;
+  if (surfaces) riverGardens(scene,current,brush);
   const groundMat = groundMaterial(tex, road, current, !!surfaces);
   const ground = new THREE.Mesh(gg, groundMat); scene.add(ground); solid.push(ground);
 
@@ -798,6 +801,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     scene.add(bluffs, verge);
     verge.receiveShadow = true;
     if (!reduceMotion) verge.material.onBeforeCompile = shader => {
+      brush?.apply(shader,'uv.x');
       shader.uniforms.gustTime = current;
       shader.vertexShader = 'uniform float gustTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
@@ -1388,7 +1392,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t, sky.skyMesh.material.map); blobs.tick(night.k);
     secrets.tickLake(t, night.k);
   };
-  return { coverMesh, gardenMesh, patch, water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
+  return { brush, coverMesh, gardenMesh, patch, water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
@@ -1918,7 +1922,7 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, 
   // lanterns at the three buildings and the forts: a glowing box that flickers, and a few real lights (always present)
   const lamps = new THREE.Group(); scene.add(lamps);
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xffb24a, fog: false });
-  for (const [x, y, z] of LANTERNS) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.22), lampMat); m.position.set(x, y + terrain(x, z), z); lamps.add(m); }
+  for (const [x, y, z] of LANTERNS) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.117,.117,.30,8), lampMat); m.position.set(x, y + terrain(x, z), z); lamps.add(m); }
   const lights = (lowEnd ? [0, 3] : [0, 2, 3, 4]).map((i) => { const [x, y, z] = LANTERNS[i]; const l = new THREE.PointLight(0xffa040, 0, 16, 1.6); l.position.set(x, y + terrain(x, z), z); scene.add(l); return l; });
   // each lantern gets a soft glow and (at the buildings) a pool of light on the ground; a few dozen fireflies keep to the creek
   const dot = document.createElement('canvas'); dot.width = dot.height = 64; { const x = dot.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
@@ -1950,7 +1954,8 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, 
     sky.place(sky.sun, sky.at(lerp(25, -22, Math.min(1, k * 1.4)))); sky.sun.visible = k < 0.7; sky.sunGlow.material.opacity = Math.max(0, 1 - k * 1.6);
     sky.place(moon, moonAt(lerp(-12, 35, k)));
     moon.material.opacity = k; halo.material.opacity = k * 0.8; stars.material.opacity = k;
-    lamps.visible = glows.visible = flies.visible = k > 0.05; moon.visible = stars.visible = k > 0.01;
+    for (let i=porchLights.length;i<lamps.children.length;i++) lamps.children[i].visible=k>.05;
+    glows.visible = flies.visible = k > 0.05; moon.visible = stars.visible = k > 0.01;
     if (k <= 0.01) for (const l of lights) l.intensity = 0;
     // phones: repaint the ground's shade for whichever hour it now mostly is
     const hour = k >= 0.5 ? 1 : 0;
@@ -1963,7 +1968,7 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, 
     if (k <= 0.01) return;
     const f = 0.65 + 0.25 * Math.sin(t * 13.7) * Math.sin(t * 5.3) + (Math.sin(t * 0.9) > 0.97 ? -0.6 : 0);
     lights.forEach((l, i) => { l.intensity = k * 16 * Math.max(0, f + 0.15 * Math.sin(t * 7 + i * 2)); });
-    lampMat.color.setRGB(1, 0.55 + 0.25 * f, 0.2 + 0.1 * f);
+    lampMat.color.setRGB(.39+.86*k, .18+k*(.37+.25*f), .043+k*(.157+.1*f));
     glowMat.opacity = k * (0.5 + 0.5 * f);
     for (let i = 0; i < NF; i++) { // fireflies wander in slow loops and wink
       const q = fly[i], b = Math.max(0, Math.sin(t * q.s * 1.7 + q.b)) ** 3 * k;
@@ -2017,7 +2022,7 @@ function buildPicado(R, strings) {
   const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter;
   const quads = [];
   for (const [a, b] of strings) {
-    const len = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.max(2, Math.floor((len - 0.35) / 0.78)), dir = [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.max(1, Math.floor((len - 0.35) / 0.78)), dir = [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
     for (let i = 0; i < n; i++) {
       const t = 0.04 + 0.92 * ((i + 0.5) / n), sag = Math.sin(t * Math.PI) * 0.45;
       const g = new THREE.PlaneGeometry(0.62, 0.78); g.translate(0, -0.39, 0);

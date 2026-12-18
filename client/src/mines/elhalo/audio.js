@@ -833,6 +833,14 @@ export function createAudio() {
       nz(sfx, t, 0.3, { f: 1400, q: 2, v: 0.15 });
       fclip(sfx, 'voiceSchnuttin', t + 0.08, 0.95, 1.0);
     },
+    hooves(pan=0,vol=1) {
+      const d=canyonSend(.17,pan,vol), t=ctx.currentTime;
+      for (const beat of [0,.105,.17,.29]) {
+        tone(d,t+beat,.16,beat ? 113 : 84,{f2:39,v:beat ? .21 : .35});
+        nz(d,t+beat,.13,{type:'lowpass',f:1900,f2:260,v:.19});
+      }
+      nz(d,t+.29,.21,{f:1800,f2:3400,q:.6,v:.12});
+    },
     caballos(pan = 0, vol = 1) {
       const t = ctx.currentTime, d = canyonSend(0.3, pan, vol);
       if (fclip(d, 'caballosStampede', t, 0.92)) return;
