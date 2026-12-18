@@ -81,7 +81,7 @@ test('higher Spartan jump clears step tolerance cleanly while multi-meter roof s
   assert.ok(peak - y0 >= 1.75, `jump peaks at ~2m (${(peak - y0).toFixed(2)}m)`);
 
   // Instant +4m teleport snap onto a building roof from outside is still rejected
-  const wallZ = -24, xOut = -20.8;
+  const wallZ = -24, xOut = BUILDINGS[0].x0 - .8;
   put(m, 't', xOut, wallZ);
   m.personal('t');
   m.input('t', { p: [xOut + 1.2, groundAt(xOut + 1.2, wallZ, 50), wallZ] }, (now += 100));

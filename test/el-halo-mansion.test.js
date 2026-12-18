@@ -13,7 +13,8 @@ const mansion = BUILDINGS.find((b) => b.id === 'mansion');
 
 test('roofs are solid: you land on them from above, and things set down indoors stay on the ground floor', () => {
   for (const b of BUILDINGS) {
-    const x = (b.x0 + b.x1) / 2, z = b.z0 + 1.5, y = padY(b.id);
+    // The mission's north edge is now an open stairwell.
+    const x = (b.x0 + b.x1) / 2, z = b.id === 'mision' ? (b.z0 + b.z1) / 2 : b.z0 + 1.5, y = padY(b.id);
     assert.ok(Math.abs(groundAt(x, z, y + b.h + 3) - (y + b.h + 0.3)) < 1e-6, `${b.id}: falling onto the roof lands on it`);
     assert.ok(floorAt(x, z) < y + 1.2, `${b.id}: floorAt is the ground floor`);
   }

@@ -5,11 +5,50 @@
 import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
-import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
+import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, RADIO, inRadio, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
-  inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
+  inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, OUTSIDE_STAIR } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
+
+// The porch and rear crates make concave corners on the west bank. A
+// greedy turn around one wall can lead straight back to the previous wall.
+// Precompute routes between the clear corners and the five fixed entrances.
+const porchFoot = { x:(OUTSIDE_STAIR.x0+OUTSIDE_STAIR.x1)/2, z:OUTSIDE_STAIR.z0-.95 };
+const westWalls = OBSTACLES.filter(b => ['mision','mision_crates','mansion','porch','paso_alto'].includes(b.id));
+const westClear = (a,b,r) => !westWalls.some(w => segHitsRect(a,b,w,r));
+const distanceXZ = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const corners = westWalls.flatMap(w => [w.x0-1.15,w.x1+1.15].flatMap(x =>
+  [w.z0-1.15,w.z1+1.15].map(z => ({x,z})))).filter(p => westClear(p,p,.81));
+
+function viaCorners(door) {
+  const left = corners.map(p => ({ ...p, distance:Infinity })), routes = [];
+  let next = { ...door, distance:0 };
+  while (next && Number.isFinite(next.distance)) {
+    routes.push(next);
+    for (const c of left) {
+      if (westClear(c,next,.81)) c.distance = Math.min(c.distance,next.distance+distanceXZ(c,next));
+    }
+    next = left.sort((a,b) => b.distance-a.distance).pop();
+  }
+  return routes;
+}
+const approaches = new Map([porchFoot,...OPENINGS.filter(o => o.door && (o.b === 'mansion' || o.b === 'mision'))
+  .map(o => o.out)].map(door => [door,viaCorners(door)]));
+
+function westApproach(e,door) {
+  const routes = approaches.get(door);
+  if (!routes || e.x > -4 || Math.abs(e.z) > 42) return null;
+  let best = null, cost = Infinity;
+  for (const c of routes) {
+    const d = distanceXZ(e,c);
+    if (d > .4 && d+c.distance < cost && westClear(e,c,e.st.radius-.015)) {
+      best = c;
+      cost = d+c.distance;
+    }
+  }
+  return best && { x:best.x, z:best.z, via:true };
+}
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
 export const EYE = L.EYE;
@@ -330,7 +369,7 @@ export class Match {
     // voidFloor already allows a step up. Extra slack here selects the landing above the stairs.
     if (y < (carved ? voidFloor(x, z, y) ?? terrain(x, z) : terrain(x, z)) - 0.6) return reject();
     // La Bufadora: a launched player is allowed to go very high and come down. No fall damage, and no 3s hover snap.
-    // Walls, fort decks (stair-only entry), and canyon faces still stop them.
+    // Walls, fort deck edges, and canyon faces still stop them.
     if (p.launched) {
       const q = { x: p.x, z: p.z };
       stepBody(q, x - p.x, z - p.z, P_RADIUS, y, 1.8);
@@ -1699,12 +1738,55 @@ export class Match {
     }
   }
 
-  // La Mansión's upper floor and balcony: one way up, MANSION_ROUTE (stair foot, stair top, off the top, balcony door in,
-  // out). Someone already in the house walks along it toward the target's storey, up or down; null when on the same one.
+  // The interior flights connect the nave to the west arch. Turn through
+  // the south arch before heading across the roof (or reverse when leaving).
+  missionGoal(e, tg) {
+    const level = p => {
+      if (onTowerDeck(p.x,p.z,p.y)) return 2.5;
+      if (onTowerStair(p.x,p.z,p.y)) return p.x > TOWER_STAIR.turn ? 1.5 : .5;
+      return onBuildingRoof(p.x,p.z,p.y)?.id === 'mision' ? 4.5 : -.5;
+    };
+    const from = level(e), to = level(tg);
+    if (from === to) {
+      e.towerPath = null;
+      return from > 0 ? { x:tg.x, z:tg.z, direct:true } : null;
+    }
+    const dir = Math.sign(to-from);
+    if (e.towerPath?.dir !== dir) e.towerPath = { dir, i:dir > 0 ? Math.ceil(from) : Math.floor(from) };
+    const path = e.towerPath;
+    let pt = TOWER_ROUTE[path.i];
+    if (pt && Math.hypot(e.x-pt.x,e.z-pt.z) < .35) {
+      path.i += dir;
+      pt = TOWER_ROUTE[path.i];
+    }
+    if (!pt || (path.i-to)*dir > 0) return { x:tg.x, z:tg.z, direct:true };
+    return { ...pt, direct:false };
+  }
+
+  // Follow the north stairs for the side gallery. Turn the corner before
+  // crossing the front balcony, so the house never cuts across the path.
   mansionGoal(e, tg) {
-    const AT = { ground: -0.5, stair: 0.5, up: 2.5, balcony: 4.5 }; // between route points: ground is before the foot of the stair
+    const AT = { ground: -.5, stair: .5, up: 2.5, balcony: 4.5, northBalcony: 5.5, outsideStair: 6.5 };
     const ez = mansionZone(e.x, e.z, e.y), tz = mansionZone(tg.x, tg.z, tg.y) || 'ground';
-    if (!ez || ez === tz) { e.mRoute = null; return ez && ez !== 'ground' ? { x: tg.x, z: tg.z, direct: true } : null; } // same storey: straight at them
+    const outside = z => z === 'northBalcony' || z === 'outsideStair';
+    const foot = porchFoot, x = foot.x, z = 20.8;
+    if (!ez && outside(tz) && !buildingAt(e.x,e.z) && !fortAt(e.x,e.z,e.y)) {
+      if (Math.hypot(e.x-foot.x,e.z-foot.z) > .55 && !(Math.abs(e.x-x)<.62 && e.z>=foot.z && e.z<=OUTSIDE_STAIR.z0))
+        return westApproach(e,foot) || this.around(e,foot,null);
+      return { x,z,direct:false };
+    }
+    if (outside(ez) || (ez === 'balcony' && outside(tz))) {
+      e.mRoute = null;
+      if (ez === tz) return { x:tg.x,z:tg.z,direct:true };
+      if (tz === 'ground' || tz === 'outsideStair') {
+        if (ez === 'balcony') return { x:-7.2,z,direct:false };
+        return ez === 'outsideStair' || Math.abs(e.x-x)<.42 ? foot : {x,z};
+      }
+      if (ez === 'outsideStair') return {x,z};
+      if (ez === 'balcony') return { x:-7.2,z,direct:false };
+      return Math.abs(e.x+7.2)<.42 ? MANSION_ROUTE.at(-1) : { x:-7.2,z };
+    }
+    if (!ez || ez === tz) { e.mRoute = null; return ez && ez !== 'ground' ? { x: tg.x, z: tg.z, direct: true } : null; }
     const dir = AT[tz] > AT[ez] ? 1 : -1;
     if (!e.mRoute || e.mRoute.dir !== dir) e.mRoute = { dir, k: dir > 0 ? Math.ceil(AT[ez]) : Math.floor(AT[ez]) };
     const r = e.mRoute; // square up to the foot of the stair (k 0) closely: the big ones only just fit up it
@@ -1740,13 +1822,10 @@ export class Match {
     const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z) || (mansionZone(tg.x, tg.z, tg.y) === 'balcony' ? BUILDINGS[2] : null);
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
     const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
-    const tgOnTower = !!(onTowerDeck(tg.x, tg.z, tg.y) || onTowerStair(tg.x, tg.z, tg.y));
-    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id)
-      || (tgOnTower ? towerRect : null);
+    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id);
     const near = (pt, r) => Math.hypot(pt.x - e.x, pt.z - e.z) < r;
-    // on top of a fort or bell tower (or on its stair) while target is down below: descend the staircase BEFORE routing into any ground building
-    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6)
-      || (onTowerDeck(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y));
+    // Descend before routing into a different building.
+    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6);
     if (onHighFort?.id === 'sur' && e.y > RADIO.y-.65) {
       const inside = inRadio(e.x,e.y,e.z), visit = inRadio(tg.x,tg.y,tg.z);
       if (inside !== visit) {
@@ -1759,33 +1838,23 @@ export class Match {
     }
     if (onHighFort && (!fort || fort.id !== onHighFort.id)) {
       e.route = null; e.door = null; e.fortRoute = null;
-      const down = onHighFort.id === 'tower' ? [...TOWER_ROUTE].reverse() : [...FORT_ROUTES[onHighFort.id][0]].reverse();
+      const down = [...FORT_ROUTES[onHighFort.id][0]].reverse();
       if (!e.fortDown || e.fortDown.f !== onHighFort.id) {
-        let step = 0;
-        if (onHighFort.id === 'tower') {
-          const hi = e.y - onHighFort.y;
-          if (onTowerDeck(e.x, e.z, e.y)) step = 1;
-          else if (hi > TOWER.h - 0.65) step = 2;
-          else if (hi > 2.6) step = 3;
-          else step = 4;
-        } else {
-          const onStair = Math.abs(e.x) > 5.8;
-          step = onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0;
-        }
+        const onStair = Math.abs(e.x) > 5.8;
+        const step = onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0;
         e.fortDown = { f: onHighFort.id, down, step };
       }
       const fd = e.fortDown;
       if (fd.step < down.length - 1 && near(down[fd.step], 0.9)) fd.step++;
       return { x: down[fd.step].x, z: down[fd.step].z, direct: false };
     } else e.fortDown = null;
+    if (eb?.id === 'mision') {
+      const next = this.missionGoal(e,tg);
+      if (next) return next;
+    } else e.towerPath = null;
     const upstairs = this.mansionGoal(e, tg);
     if (upstairs) return upstairs;
     const pickOp = (bid) => {
-      // From the northwest window the tower and church form a concave
-      // corner. Follow the west wall to the south door instead of repeatedly
-      // trying to reach the east entrance through the stair landing.
-      if (bid==='mision' && !eb && e.x<TOWER.x0-2 && e.z<TOWER.z1)
-        return OPENINGS.find(o=>o.b===bid && o.door && o.side==='s');
       const ops = OPENINGS.filter((o) => o.b === bid && o.door).map((o) => ({ o, d: Math.hypot(o.out.x - e.x, o.out.z - e.z) })).sort((a, b) => a.d - b.d);
       return ops[Math.min(ops.length - 1, this.rnd() < 0.7 ? 0 : 1)].o;
     };
@@ -1800,13 +1869,13 @@ export class Match {
       const op = OPENINGS[e.route.op], from = e.route.dir === 'in' ? op.out : op.in, to = e.route.dir === 'in' ? op.in : op.out;
       if (e.route.stage === 1 && !near(from, 1.8)) e.route.stage = 0;
       if (e.route.stage === 0) {
-        if (!near(from, 0.9)) return this.around(e, from, e.route.dir === 'in' ? null : eb.id);
+        if (!near(from, 0.9)) return westApproach(e,from) || this.around(e, from, e.route.dir === 'in' ? null : eb.id);
         e.route.stage = 1;
       }
       return to;
     }
     const doorStep = (f, out) => {
-      const dest = out ? (fort?.id && FORT_ROUTES[fort.id] ? FORT_ROUTES[fort.id][0][0] : fort?.id === 'tower' ? TOWER_ROUTE[0] : tg) : null;
+      const dest = out ? (fort?.id && FORT_ROUTES[fort.id] ? FORT_ROUTES[fort.id][0][0] : tg) : null;
       if (!e.door || e.door.f !== f.id || e.door.out !== out) {
         const dd = f.doors.map((d) => ({
           d,
@@ -1828,26 +1897,16 @@ export class Match {
       e.door = null; e.fortDown = null;
       return { x: tgStair.id === 'norte' ? 7.0 : -7.0, z: tg.z, direct: false };
     }
-    // a player up on a fort deck, fort stair, bell tower belfry, or bell tower stair: climb the staircase
-    const isTower = fort?.id === 'tower';
+    // Ground enemies take the stairs. The crate jumps are for players.
     const clearX = e.fortRoute?.f === fort?.id ? 5.05 : 5.55;
-    const upTop = fort && (isTower
-      ? (e.y > fort.y + TOWER.h - 0.6 && e.x > fort.x0 + 0.5 && e.x < fort.x1 - 0.5 && e.z > fort.z0 + 0.5 && e.z < fort.z1 - 0.5)
-      : (e.y > fort.y + 2.5 && e.x > fort.x0 && e.x < fort.x1 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1));
+    const upTop = fort && e.y > fort.y + 2.5 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1;
     if (fort && !upTop) {
       e.door = null; e.fortDown = null;
-      const way = isTower ? TOWER_ROUTE : FORT_ROUTES[fort.id][0];
+      const way = FORT_ROUTES[fort.id][0];
       if (!e.fortRoute || e.fortRoute.f !== fort.id) {
         const hi = e.y - fort.y;
-        let step = 0;
-        if (isTower) {
-          if (hi > TOWER.h - 0.65 && e.x <= -13.9 && e.z >= -37.5 && e.z <= -32.8) step = 3;
-          else if (hi > 2.6 && onTowerStair(e.x, e.z, e.y)) step = 2;
-          else if (hi > 0.3 && onTowerStair(e.x, e.z, e.y)) step = 1;
-        } else {
-          const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
-          step = onTopLanding ? 2 : hi > 0.3 ? 1 : 0;
-        }
+        const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
+        const step = onTopLanding ? 2 : hi > 0.3 ? 1 : 0;
         e.fortRoute = { f: fort.id, way, step };
       }
       const fr = e.fortRoute;

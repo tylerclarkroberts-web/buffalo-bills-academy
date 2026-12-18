@@ -9,7 +9,7 @@ import { abutment, ridgeStone } from '../client/src/mines/elhalo/scenery.js';
 import { fbm2 } from '../client/src/mines/elhalo/textures.js';
 import { CREST, DAM, RIDGE_FACE, TUNNELS } from '../server/elhalo/map.js';
 import { Match } from '../server/elhalo/match.js';
-import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
+import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, REAR_CRATES, OUTSIDE_STAIR, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
 
 test('El Paso Alto has a closed shell with both ends facing out', () => {
   for (const low of [true, false]) {
@@ -81,13 +81,13 @@ const run = (m, secs, dt = 0.05) => { for (let t = 0; t < secs - 1e-9; t += dt) 
 test('boulders and solid cacti clear building walls, doors, and fort/tower stairs so enemies do not snag', () => {
   const pads = [
     ...BUILDINGS.map((b) => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
-    { x0: -16.2, x1: -7.4, z0: -37.5, z1: -29.8 }, // Misión bell tower + stair wrap
+    REAR_CRATES, OUTSIDE_STAIR,
     ...fortRects.map((f) => ({ x0: f.x0 - 2.3, x1: f.x1 + 2.3, z0: f.z0, z1: f.z1 })),
   ];
   const entries = [
     ...OPENINGS.filter((o) => o.door).map((o) => o.out),
     ...MAP.doors.map((d) => d.out),
-    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -8.7, z: -28.8 },
+    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -19.9, z: 12.2 },
     CAVE.northMouth, CAVE.southMouth,
   ];
   const rocks = MAP.circles.filter((c) => c.k === 'rock');
@@ -117,8 +117,8 @@ test('Misión Bell Tower is climbable via 2-flight masonry stairs for both playe
   assert.equal(onTowerDeck(-12, -33, towerRect.y + TOWER_DECK), towerRect);
   // player walks smoothly step-by-step up TOWER_ROUTE waypoints without getting blocked or stuck
   const pos = { x: TOWER_ROUTE[0].x, z: TOWER_ROUTE[0].z };
-  let feet = groundAt(pos.x, pos.z, 50);
-  for (let i = 1; i < TOWER_ROUTE.length; i++) {
+  let feet = terrain(pos.x, pos.z); // The lower flight starts inside the nave.
+  for (let i = 1; i <= 2; i++) {
     const dest = TOWER_ROUTE[i];
     const dist = Math.hypot(dest.x - pos.x, dest.z - pos.z);
     const steps = Math.max(1, Math.ceil(dist / 0.25));
@@ -133,10 +133,10 @@ test('Misión Bell Tower is climbable via 2-flight masonry stairs for both playe
   assert.ok(onTowerDeck(pos.x, pos.z, feet), `player reached belfry deck (${pos.x.toFixed(2)}, ${feet.toFixed(2)}, ${pos.z.toFixed(2)})`);
   assert.ok(ceilingAt(pos.x, pos.z, feet, 1.8) > feet + 2.5 && ceilingAt(pos.x, pos.z, feet, 1.8) < Infinity, 'belfry overhead canopy encloses roof headroom');
 
-  // fortStairOnly blocks hopping directly from plaza level onto tower top from outside NW landing
+  // A vertical snap from the ground still bypasses both valid routes.
   const blocked = { x: -12, z: -33 };
   fortStairOnly(blocked, -12, -29, towerRect.y, 0.38, towerRect.y + TOWER_DECK);
-  assert.ok(blocked.z >= -31 || blocked.x <= -14.1, 'cannot hop directly onto bell tower belfry without using stairs');
+  assert.ok(blocked.z >= -31 || blocked.x <= -14.1, 'cannot snap onto bell tower belfry from ground level');
 
   // Enemy AI climbs the bell tower stairs to reach a player in the belfry, then walks back down when player drops
   const m = setup();

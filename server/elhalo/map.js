@@ -388,9 +388,12 @@ function creekCut(x, z, h) {
 
 // ---- buildings. Openings: side n|s|e|w, u = metres from the low corner along that side, w = width.
 export const BUILDINGS = [
-  { id: 'mision', name: 'LA MISIÓN', en: 'THE MISSION', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
-    openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 2.1, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.8, door: true }],
-    buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', en: 'PARK', cost: 500 } },
+  { id: 'mision', name: 'LA MISIÓN', en: 'THE MISSION', x0: -23.6, x1: -10, z0: -35.4, z1: -14.6, h: 6.1, wall: 0.45, open: true,
+    openings: [{ side: 'e', u: 10.4, w: 2.8, door: true, top: 3.1 },
+      { side: 'e', u: 2.2, w: 1.55, top: 2.65 }, { side: 'e', u: 18.6, w: 1.55, top: 2.65 },
+      { side: 's', u: 4, w: 1.5, top: 2.65 }, { side: 's', u: 7.6, w: 2.2, door: true }, { side: 's', u: 11.4, w: 1.5, top: 2.65 },
+      { side: 'n', u: 11.4, w: 1.5, top: 2.65 }],
+    buy: { kind: 'ammo', x: -22.8, z: -25, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // La Michoacana: a pink-and-white paletería. The storefront (two wide windows either side of the door) faces the creek.
   { id: 'michoacana', name: 'LA MICHOACANA', en: 'THE MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
     openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.0, w: 1.3 }, { side: 'n', u: 9.4, w: 1.8, door: true }, { side: 's', u: 10.5, w: 1.3 }],
@@ -400,7 +403,7 @@ export const BUILDINGS = [
   { id: 'mansion', name: 'LA MANSIÓN', en: 'THE MANSION', x0: -21, x1: -8, z0: 22, z1: 34, h: 6.0, floor: 3.0, wall: 0.45, open: true,
     openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.0, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 'n', u: 10.5, w: 1.8, door: true }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 },
       { side: 'e', u: 6, w: 2, up: true, sill: 0, top: 2.4 }, { side: 'e', u: 2.4, w: 1.3, up: true }, { side: 'e', u: 9.0, w: 1.3, up: true },
-      { side: 'n', u: 2.5, w: 1.3, up: true }, { side: 'n', u: 6.5, w: 1.3, up: true }, { side: 'n', u: 10.5, w: 1.8, up: true },
+      { side: 'n', u: 2.5, w: 1.3, up: true }, { side: 'n', u: 6.5, w: 1.3, up: true, sill: 0, top: 2.4 }, { side: 'n', u: 10.5, w: 1.8, up: true },
       { side: 's', u: 2.5, w: 1.3, up: true }, { side: 's', u: 6.5, w: 1.3, up: true }, { side: 's', u: 10.5, w: 1.3, up: true },
       { side: 'w', u: 3, w: 1.3, up: true }, { side: 'w', u: 9, w: 1.3, up: true }],
     buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', en: 'PIÑATAS', cost: 750 } },
@@ -408,30 +411,39 @@ export const BUILDINGS = [
 // La Mansión upstairs: a stair along the south wall rising east, the stairwell cut out of the upper floor, and a
 // balcony over the porch with a rail you can hop to jump down.
 export const MANSION_STAIR = { x0: -14.85, x1: -8.45, z0: 31.65, z1: 33.55, n: 8 }; // treads wide and deep enough for the gordo, risers low enough for a slow frame
-export const BALCONY = { x0: -8, x1: -6.4, z0: 22.6, z1: 33.4 };
+export const BALCONY = { x0: -8, x1: -6.4, z0: 22, z1: 33.4 };
+export const NORTH_BALCONY = { x0: -21, x1: BALCONY.x1, z0: 19.6, z1: BALCONY.z0 };
+export const OUTSIDE_STAIR = { x0: NORTH_BALCONY.x0, x1: -18.8, z0: 13.2, z1: NORTH_BALCONY.z0, n: 8 };
 // the way up for the horde: the foot of the stair, its top, off the top, the balcony door (in, then out)
 export const MANSION_ROUTE = [{ x: -15.75, z: 32.6 }, { x: -9.0, z: 32.6 }, { x: -9.3, z: 30.6 }, { x: -9.6, z: 28 }, { x: -7.2, z: 28 }];
-export const TOWER = { id: 'tower', x0: -14.1, x1: -10, z0: -35.4, z1: -31.0, h: 5.6 };
-export const TOWER_DECK = TOWER.h + 0.05; // 5.65m above La Misión's floor pad
+// The belfry shares the nave roof level. Its west arch opens into the
+// stairwell, the south arch onto the clear roof walk from the rear crates.
+export const TOWER = { id: 'tower', x0: -14.4, x1: -10, z0: -35.4, z1: -31, h: BUILDINGS[0].h + .3 };
+export const TOWER_DECK = TOWER.h;
+export const CLOCK = { ...TOWER, id: 'clock', z0: -19, z1: -14.6 };
+export const TOWER_STAIR = { x0: -23.15, turn: -20.75, x1: TOWER.x0, z0: -34.95, bend: -32.75, z1: -27.15 };
+export const REAR_CRATES = { x0: -25.8, x1: BUILDINGS[0].x0, z0: -23, z1: -15 };
 export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: 'top' }, { x0: 11.5, x1: 16.5, z0: 6.65, z1: 7.5, h: 1.15, glass: 'front' }];
 // West bank, clear of the truck lane.
 export const ELOTE = { x: -1.5, z: 11, yaw: Math.PI * 0.25, range: 2.4 };
-// forts at each end (cover, a roof deck you reach by an outside stair, and a stone river culvert through the middle).
+// Forts at each end, with stairs and cargo on opposite banks and a stone culvert through the middle.
 export const FORTS = [
   { id: 'norte', name: 'FORTÍN NORTE', en: 'NORTH FORT', s: 1 },
   { id: 'sur', name: 'FORTÍN SUR', en: 'SOUTH FORT', s: -1 },
 ];
+// North fort coordinates. The south layout rotates through 180 degrees.
+const FORT_CARGO = { x0:-10.2, x1:-6, z0:-56.85, z1:-54.45 };
 const FORT = { x0: -6, x1: 6, z0: -58, z1: -48, h: 3.2, wall: 0.5 };
 const fortRect = (f) => (f.s > 0 ? { x0: FORT.x0, x1: FORT.x1, z0: FORT.z0, z1: FORT.z1 } : { x0: -FORT.x1, x1: -FORT.x0, z0: -FORT.z1, z1: -FORT.z0 });
 
 // flattened pads under everything you build on (fort pads sit cleanly above creekWaterY)
 const PADS = [
   ...BUILDINGS.map((b) => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
-  { x0: -16.1, x1: -7.5, z0: -37.5, z1: -29.6, follow: 'mision' },
+  { ...REAR_CRATES, follow: 'mision' }, { ...OUTSIDE_STAIR, follow: 'mansion' },
   ...FORTS.map((f) => { const r = fortRect(f); return { x0: r.x0 - 2.6, x1: r.x1 + 2.6, z0: r.z0, z1: r.z1, minY: creekWaterY((r.z0 + r.z1) / 2) + 0.36 }; }),
 ].map((p) => ({ ...p, y: Math.max(p.minY ?? -Infinity, Math.round(hills((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2) * 4) / 4) }));
-for (const p of PADS) if (p.follow) { const m = PADS.find((q) => q.x0 === -20 && q.z0 === -31); if (m) p.y = m.y; }
 const padOf = (r) => PADS.find((p) => !p.follow && p.x0 <= r.x0 && p.x1 >= r.x1 && p.z0 <= r.z0 && p.z1 >= r.z1);
+for (const p of PADS) if (p.follow) p.y = padOf(BUILDINGS.find(b => b.id === p.follow)).y;
 
 // Fortín Sur. The raised pad is one ordinary step from the terrace. The
 // glass blocks fire from both sides. Leave a wide entrance facing the stairs.
@@ -458,7 +470,7 @@ export const RADIO_SOLIDS = (() => {
 
 // La Misión's hanging bell, measured from the church pad.
 export const START_BELL = { x: (TOWER.x0 + TOWER.x1)/2 + .48, z: (TOWER.z0 + TOWER.z1)/2,
-  y: padOf(BUILDINGS[0]).y + 7.78, deck: padOf(BUILDINGS[0]).y + TOWER_DECK, range: 2.3 };
+  y: padOf(BUILDINGS[0]).y + TOWER_DECK + 2.76, deck: padOf(BUILDINGS[0]).y + TOWER_DECK, range: 2.3 };
 export function aimingAtBell(o, d) {
   const b = START_BELL;
   const t = (b.x-o.x)*d.x + (b.y-o.y)*d.y + (b.z-o.z)*d.z;
@@ -470,7 +482,7 @@ export function aimingAtBell(o, d) {
 
 // 4 canyon stencil spots carrying the per-match orbital bombardment code for El Pilar de Otoño.
 export const ORBITAL_CLUES = [
-  { id: 'torre', slot: 1, x: -12.83, y: START_BELL.deck + .49, z: -34.93, ry: 0 },
+  { id: 'torre', slot: 1, x: -12.83, y: START_BELL.deck + .49, z: TOWER.z0 + .47, ry: 0 },
   { id: 'mansion', slot: 2, x: -20.53, y: padOf(BUILDINGS[2]).y + BUILDINGS[2].floor + 1.55, z: 28.0, ry: Math.PI / 2 },
   { id: 'michoacana', slot: 3, x: 13.53, y: padOf(BUILDINGS[1]).y + 1.58, z: -1.51, ry: 0 },
   { id: 'fortin_sur', slot: 4, x: 5.48, y: padOf(fortRect(FORTS[1])).y + 1.58, z: 50.72, ry: -Math.PI / 2 },
@@ -558,7 +570,7 @@ function buildStatic() {
         add(sideBox(bd, side, u - w / 2, u + w / 2, at, y + bd.h, t), 'lintel', bd.id, true, { noStand: true });
       }
     }
-    add({ x0: bd.x0 - 0.3, x1: bd.x1 + 0.3, z0: bd.z0 - 0.3, z1: bd.z1 + 0.3, y0: y + bd.h, y1: y + bd.h + 0.3 }, 'roof', bd.id);
+    if (bd.id !== 'mision') add({ x0: bd.x0 - 0.3, x1: bd.x1 + 0.3, z0: bd.z0 - 0.3, z1: bd.z1 + 0.3, y0: y + bd.h, y1: y + bd.h + 0.3 }, 'roof', bd.id);
     if (bd.id === 'mansion') {
       const F = y + bd.floor, S = MANSION_STAIR, B = BALCONY, ix0 = bd.x0 + t, ix1 = bd.x1 - t, iz0 = bd.z0 + t, iz1 = bd.z1 - t, rise = bd.floor / S.n, run = (S.x1 - S.x0) / S.n;
       add({ x0: ix0, x1: ix1, z0: iz0, z1: S.z0, y0: F - 0.18, y1: F }, 'floor', bd.id);    // the upstairs floor...
@@ -567,51 +579,55 @@ function buildStatic() {
       for (let i = 0; i < S.n; i++) add({ x0: S.x0 + i * run, x1: S.x0 + (i + 1) * run, z0: S.z0, z1: S.z1, y0: y - 0.6, y1: y + (i + 1) * rise }, 'step', bd.id);
       add({ x0: well - 0.15, x1: -10.4, z0: S.z0 - 0.15, z1: S.z0, y0: F, y1: F + 0.95 }, 'rail', bd.id, true, { noStand: true }); // round the stairwell
       add({ x0: well - 0.15, x1: well, z0: S.z0, z1: iz1, y0: F, y1: F + 0.95 }, 'rail', bd.id, true, { noStand: true });
-      add({ x0: B.x0, x1: B.x1, z0: B.z0, z1: B.z1, y0: F - 0.18, y1: F }, 'balcony', bd.id);
-      for (const r of [{ x0: B.x1 - 0.15, x1: B.x1, z0: B.z0, z1: B.z1 }, { x0: B.x0, x1: B.x1 - 0.15, z0: B.z0, z1: B.z0 + 0.15 }, { x0: B.x0, x1: B.x1 - 0.15, z0: B.z1 - 0.15, z1: B.z1 }]) add({ ...r, y0: F, y1: F + 0.9 }, 'rail', bd.id, true, { noStand: true }); // rails meet, never overlap: shared tops flicker
+      const N = NORTH_BALCONY, A = OUTSIDE_STAIR;
+      for (const slab of [B, N]) add({ ...slab, y0: F - .18, y1: F }, 'balcony', bd.id);
+      const rail = (x0, x1, z0, z1) => add({ x0,x1,z0,z1, y0:F, y1:F+.9 }, 'rail', bd.id, true, { noStand:true });
+      rail(B.x1-.15, B.x1, N.z0, B.z1);
+      rail(B.x0, B.x1-.15, B.z1-.15, B.z1);
+      rail(A.x1, N.x1-.15, N.z0, N.z0+.15);
+      rail(N.x0, N.x0+.15, N.z0, N.z1);
+      const tread = (A.z1-A.z0)/A.n;
+      for (let i = 0; i < A.n; i++) {
+        const z0 = A.z0+i*tread, z1 = A.z0+(i+1)*tread, top = y+bd.floor*(i+1)/A.n;
+        add({ x0:A.x0,x1:A.x1,z0,z1,y0:y-.6,y1:top }, 'porchStep', bd.id);
+        for (const x0 of [A.x0,A.x1-.12])
+          add({ x0,x1:x0+.12,z0,z1,y0:top,y1:top+.83 }, 'porchRail', bd.id, true, { noStand:true });
+      }
     }
     if (bd.id === 'mision') {
-      // the stepped gable over the front door, standing up off the roof
-      for (let i = 0; i < 4; i++) add({ x0: -10.5, x1: -9.9, y0: y + (i ? 4.6 + i * 0.5 : 4.66), y1: y + 5.1 + i * 0.5, z0: -27.5 + i * 0.9, z1: -20.5 - i * 0.9 }, 'gable', bd.id, true, { noStand: true });
-      // Climbable Bell Tower: solid lower core + belfry deck + waist parapets + overhead belfry roof + 2-flight wrap-around stairs
-      const T = TOWER, deckY = y + TOWER_DECK, pt = 0.42, paraH = 0.92;
-      add({ x0: T.x0, x1: T.x1, z0: T.z0, z1: T.z1, y0: y - 0.6, y1: y + T.h - 0.2 }, 'tower', bd.id, true, { noStand: true });
-      add({ x0: T.x0, x1: T.x1, z0: T.z0, z1: T.z1, y0: y + T.h - 0.2, y1: deckY }, 'tdeck', bd.id);
-      // 4 belfry corner pillars + belfry canopy (2.95m headroom)
-      for (const [px, pz] of [[T.x0, T.z0], [T.x1 - 0.55, T.z0], [T.x0, T.z1 - 0.55], [T.x1 - 0.55, T.z1 - 0.55]]) {
-        add({ x0: px, x1: px + 0.55, z0: pz, z1: pz + 0.55, y0: deckY, y1: y + 8.6 }, 'wall', bd.id, true, { noStand: true });
+      const T = TOWER, S = TOWER_STAIR, deck = y + TOWER_DECK;
+      const block = (k,x0,x1,z0,z1,y0,y1,noStand=true) => add({x0,x1,z0,z1,y0,y1},k,bd.id,true,{noStand});
+      // Leave a real hole above the upper flight, including the turn. The
+      // remaining roof and belfry are a single continuous walking surface.
+      const roof = (x0,x1,z0,z1) => block('roof',x0,x1,z0,z1,deck-.3,deck,false);
+      roof(bd.x0-.3,bd.x1,S.bend,bd.z1+.3);
+      roof(bd.x0-.3,bd.x1,bd.z0-.3,S.z0);
+      roof(bd.x0-.3,S.x0,S.z0,S.bend);
+      roof(S.x1,bd.x1,S.z0,S.bend);
+      const stair = (x0,x1,z0,z1,n) => block('tstep',x0,x1,z0,z1,y-.6,y+TOWER_DECK*n/16,false);
+      for (let i=0; i<7; i++) stair(S.x0,S.turn,S.z1-(i+1)*.8,S.z1-i*.8,i+1);
+      stair(S.x0,S.turn,S.z0,S.bend,8);
+      const run = (S.x1-S.turn)/8;
+      for (let i=0; i<8; i++) stair(S.turn+i*run,S.turn+(i+1)*run,S.z0,S.bend,i+9);
+      block('parapet',bd.x0,T.x0,bd.z0,S.z0,deck,deck+.86);
+      block('parapet',S.x0,T.x0,S.bend,S.bend+.24,deck,deck+.86);
+      block('parapet',bd.x0,S.x0,S.z0,S.bend+.24,deck,deck+.86);
+      // Clear firing lanes to the wave bell on the north and east faces.
+      const pier = .55;
+      for (const x of [T.x0,T.x1-pier]) for (const z of [T.z0,T.z1-pier])
+        block('tower',x,x+pier,z,z+pier,deck,deck+4.2);
+      block('parapet',T.x1-.45,T.x1,T.z0+pier,T.z1-pier,deck,deck+.83);
+      block('parapet',T.x0+pier,T.x1-pier,T.z0,T.z0+.45,deck,deck+.94);
+      block('clock',CLOCK.x0,CLOCK.x1,CLOCK.z0,CLOCK.z1,deck,deck+4.2);
+      for (const a of [T,CLOCK]) block('tower_cap',a.x0-.22,a.x1+.22,a.z0-.22,a.z1+.22,deck+4.2,deck+4.6);
+      // Stepped collision follows the curved frontispiece above the nave.
+      for (const [half,lo,hi] of [[6,0,.74],[4.45,.74,1.4],[3.2,1.4,2.22],[1.75,2.22,3.14]])
+        block('gable',bd.x1-.5,bd.x1,-25-half,-25+half,deck+lo,deck+hi);
+      const C = REAR_CRATES, depth = (C.z1-C.z0)/4;
+      for (let count=1; count<=4; count++) {
+        add({ x0:C.x0,x1:C.x1,z0:C.z1-count*depth,z1:C.z1-(count-1)*depth,y0:y-.2,y1:y+TOWER_DECK*count/5 },
+          'crate',bd.id,true,{count});
       }
-      add({ x0: T.x0 - 0.25, x1: T.x1 + 0.25, z0: T.z0 - 0.25, z1: T.z1 + 0.25, y0: y + 8.6, y1: y + 9.05 }, 'tower_cap', bd.id, true, { noStand: true });
-      // Belfry parapets: east, north, south (with arched view window over church roof), west south-half (north half open to NW top landing)
-      add({ x0: T.x1 - pt, x1: T.x1, z0: T.z0 + 0.55, z1: T.z1 - 0.55, y0: deckY, y1: deckY + paraH }, 'parapet', bd.id, true, { noStand: true });
-      add({ x0: T.x0 + 0.55, x1: T.x1 - 0.55, z0: T.z0, z1: T.z0 + pt, y0: deckY, y1: deckY + paraH }, 'parapet', bd.id, true, { noStand: true });
-      add({ x0: T.x0 + 0.55, x1: T.x1 - 0.55, z0: T.z1 - pt, z1: T.z1, y0: deckY, y1: deckY + 1.05 }, 'sill', bd.id, true, { sill: true, windowTop: y + 7.9, noStand: true });
-      add({ x0: T.x0 + 0.55, x1: T.x1 - 0.55, z0: T.z1 - pt, z1: T.z1, y0: y + 7.9, y1: y + 8.6 }, 'lintel', bd.id, true, { noStand: true });
-      add({ x0: T.x0, x1: T.x0 + pt, z0: -33.2, z1: T.z1 - 0.55, y0: deckY, y1: deckY + paraH }, 'parapet', bd.id, true, { noStand: true });
-      // 2-flight exterior wrap-around masonry staircase (2.0m clear width, 14 steps * 0.404m <= STEP)
-      const rise = TOWER_DECK / 14;
-      for (let i = 0; i < 7; i++) {
-        const zb = -29.94 - i * 0.78, za = zb - 0.78, topY = y + (i + 1) * rise;
-        add({ x0: T.x1, x1: T.x1 + 2, z0: za, z1: zb, y0: y - 0.6, y1: topY }, 'tstep', bd.id);
-        add({ x0: T.x1 + 2, x1: T.x1 + 2.38, z0: za, z1: zb, y0: y - 0.6, y1: topY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
-      }
-      // NE turning landing
-      const turnY = y + 7 * rise;
-      add({ x0: T.x1, x1: T.x1 + 2, z0: -37.4, z1: -35.4, y0: y - 0.6, y1: turnY }, 'tstep', bd.id);
-      add({ x0: T.x1 + 2, x1: T.x1 + 2.38, z0: -37.78, z1: -35.4, y0: y - 0.6, y1: turnY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
-      add({ x0: T.x1, x1: T.x1 + 2, z0: -37.78, z1: -37.4, y0: y - 0.6, y1: turnY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
-      // Flight 2 climbing west along tower north wall
-      const run2 = (T.x1 - T.x0) / 6;
-      for (let i = 0; i < 6; i++) {
-        const xb = T.x1 - i * run2, xa = xb - run2, topY = y + (7 + i + 1) * rise;
-        add({ x0: xa, x1: xb, z0: -37.4, z1: -35.4, y0: y - 0.6, y1: topY }, 'tstep', bd.id);
-        add({ x0: xa, x1: xb, z0: -37.78, z1: -37.4, y0: y - 0.6, y1: topY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
-      }
-      // NW top landing (enters west opening of belfry deck)
-      add({ x0: -16.1, x1: -14.1, z0: -37.4, z1: -33.0, y0: y - 0.6, y1: deckY }, 'tstep', bd.id);
-      add({ x0: -16.48, x1: -16.1, z0: -37.78, z1: -32.62, y0: y - 0.6, y1: deckY + paraH }, 'parapet', bd.id, true, { noStand: true });
-      add({ x0: -16.1, x1: -14.1, z0: -37.78, z1: -37.4, y0: y - 0.6, y1: deckY + paraH }, 'parapet', bd.id, true, { noStand: true });
-      add({ x0: -16.1, x1: -14.1, z0: -33.0, z1: -32.62, y0: y - 0.6, y1: deckY + paraH }, 'parapet', bd.id, true, { noStand: true });
     }
     if (bd.id === 'michoacana') for (const c of CASES) add({ ...c, y0: y - 0.6, y1: y + c.h }, 'case', bd.id, true, { glass: c.glass });
   }
@@ -645,10 +661,18 @@ function buildStatic() {
     add(orient({ x0: 6.0, x1: 8.0, z0: -58.0, z1: -55.75, y0: y - 0.6, y1: deckY }), 'step', f.id);
     add(orient({ x0: 8.0, x1: 8.4, z0: -58.0, z1: -55.75, y0: y - 0.6, y1: deckY + merlonH }), 'parapet', f.id, true, { noStand: true });
     add(orient({ x0: 6.0 - pt, x1: 8.4, z0: -58.4, z1: -58.0, y0: y - 0.6, y1: deckY + merlonH }), 'parapet', f.id, true, { noStand: true });
+    // Two running jumps on the bank opposite the stairs. Both stacks
+    // line up with a breach behind the south fort's radio room.
+    const cargo = FORT_CARGO, width = (cargo.x1-cargo.x0)/2;
+    for (const count of [1,2]) {
+      const x0 = cargo.x0 + (count-1)*width;
+      add(orient({ ...cargo,x0,x1:x0+width,y0:y-.2,y1:y+count*1.48 }), 'crate',f.id,true,{count});
+    }
     const paraRuns = [
       { axis: 'x', fix0: -48 - pt, fix1: -48, u0: -6, u1: 6 },
       { axis: 'x', fix0: -58, fix1: -58 + pt, u0: -6, u1: 6 - pt },
-      { axis: 'z', fix0: -6, fix1: -6 + pt, u0: -58 + pt, u1: -48 - pt },
+      { axis: 'z', fix0: -6, fix1: -6 + pt, u0: -58 + pt, u1: cargo.z0 },
+      { axis: 'z', fix0: -6, fix1: -6 + pt, u0: cargo.z1, u1: -48 - pt },
       { axis: 'z', fix0: 6 - pt, fix1: 6, u0: -55.75, u1: -48 - pt },
     ];
     for (const run of paraRuns) {
@@ -688,7 +712,7 @@ function buildStatic() {
   const ENTRY_SPOTS = [
     ...openings.filter((o) => o.door).map((o) => o.out),
     ...doors.map((d) => d.out),
-    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -9, z: -28.8 },
+    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -19.9, z: OUTSIDE_STAIR.z0 - 1 },
     CAVE.northMouth, CAVE.southMouth, CAMO_SPOT, OVERSHIELD_SPOT,
   ];
   const nearPad = (x, z, m) => PADS.some((p) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m);
@@ -790,11 +814,14 @@ const shotSolids = SOLIDS.filter(b => b !== pedestal).flatMap(b => b.lookout ? [
 export const fortRects = FORTS.map((f) => ({ id: f.id, ...fortRect(f), y: padOf(fortRect(f)).y, h: FORT.h, doors: MAP.doors.filter((d) => d.f === f.id), grates: MAP.boxes.filter(b => b.k === 'grate' && b.b === f.id) }));
 const misionPadY = padOf(BUILDINGS[0]).y;
 export const towerRect = { id: 'tower', ...TOWER, y: misionPadY };
-// where in La Mansión someone is: 'ground' (the ground floor), 'stair', 'up' (the upper floor), 'balcony', or null (not in it)
+// Distinguish the two staircases and the two arms of the balcony for horde pursuit.
 const mansion = BUILDINGS[2], mansionY = padOf(mansion).y;
 export function mansionZone(x, z, y) {
   const up = y > mansionY + mansion.floor - 0.4, B = BALCONY, S = MANSION_STAIR;
-  if (up && x >= mansion.x1 - 0.2 && x < B.x1 && z > B.z0 && z < B.z1) return 'balcony';
+  const A = OUTSIDE_STAIR, N = NORTH_BALCONY;
+  if (x >= A.x0 && x <= A.x1 && z >= A.z0 && z < A.z1 && y > mansionY+.15) return 'outsideStair';
+  if (up && x >= N.x0 && x <= N.x1 && z >= N.z0 && z <= N.z1) return 'northBalcony';
+  if (up && x >= mansion.x1 - 0.2 && x < B.x1 && z >= B.z0 && z < B.z1) return 'balcony';
   if (!(x > mansion.x0 && x < mansion.x1 && z > mansion.z0 && z < mansion.z1)) return null;
   if (up) return 'up';
   return y > mansionY + 0.15 && x >= S.x0 - 0.2 && x <= S.x1 && z >= S.z0 - 0.3 ? 'stair' : 'ground';
@@ -830,7 +857,9 @@ function coverBounds(kind) {
 export const OBSTACLES = [
   coverBounds('ruin'), coverBounds('barricade'), coverBounds('freight'),
   ...BUILDINGS.map((b) => ({ id: b.id, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
-  { id: 'mision_tower', x0: -16.5, x1: -7.3, z0: -37.8, z1: -29.8 },
+  { id: 'mision_crates', ...REAR_CRATES }, { id: 'porch', ...OUTSIDE_STAIR },
+  { id:'norte_crates', ...FORT_CARGO },
+  { id:'sur_crates', x0:-FORT_CARGO.x1, x1:-FORT_CARGO.x0, z0:-FORT_CARGO.z1, z1:-FORT_CARGO.z0 },
   { id: 'paso_alto', x0: RIDGE_FACE.x0, x1: RIDGE_FACE.x1, z0: RIDGE_FACE.z0, z1: RIDGE_FACE.z1 },
   { id: 'cueva_pillar', x0: CAVE.pillar.x0, x1: CAVE.pillar.x1, z0: CAVE.pillar.z0, z1: CAVE.pillar.z1 },
   ...fortRects.map((f) => (f.id === 'norte' ? { id: f.id, x0: f.x0, x1: f.x1 + 2.4, z0: f.z0 - 0.4, z1: f.z1 } : { id: f.id, x0: f.x0 - 2.4, x1: f.x1, z0: f.z0, z1: f.z1 + 0.4 })),
@@ -841,11 +870,8 @@ export const FORT_ROUTES = Object.fromEntries(fortRects.map((f) => {
   return [f.id, [[{ x: 7.0 * s, z: -46.8 * s }, { x: 7.0 * s, z: -56.85 * s }, { x: 4.2 * s, z: -56.85 * s }]]];
 }));
 export const TOWER_ROUTE = [
-  { x: -9, z: -28.8 },
-  { x: -9, z: -36.4 },
-  { x: -15.1, z: -36.4 },
-  { x: -15.1, z: -34.2 },
-  { x: -11.9, z: -33.2 },
+  { x: -21.95, z: -26.56 }, { x: -21.95, z: -33.72 },
+  { x: -12.2, z: -33.72 }, { x: -12.2, z: -29.9 }, { x: -16, z: -28.5 },
 ];
 
 export const FORT_BARRELS = fortRects.map((f, i) => {
@@ -860,7 +886,7 @@ export const FORT_BARRELS = fortRects.map((f, i) => {
 export const CHOKE_SPOTS = [
   ...OPENINGS.filter((o) => o.door).map((o) => ({ id: `door_${o.b}_${o.i}`, kind: 'door', x: o.x, z: o.z, y: o.y })),
   ...MAP.doors.map((d, i) => ({ id: `fdoor_${d.f}_${i}`, kind: 'door', x: d.x, z: d.z, y: fortRects.find((f) => f.id === d.f).y })),
-  { id: 'stair_mid_tower', kind: 'stair', x: -9, z: -33.0, y: groundAt(-9, -33.0, misionPadY + 4) },
+  { id: 'stair_mid_tower', kind: 'stair', ...TOWER_ROUTE[1], y: misionPadY + TOWER_DECK / 2 },
   ...fortRects.flatMap((f) => {
     const s = f.id === 'norte' ? 1 : -1;
     const x = 7.0 * s, zBot = -48.6 * s, zMid = -52.6 * s;
@@ -1086,13 +1112,20 @@ export const onFortStair = (x, z, y) => fortRects.find((f) => y > f.y + 0.15 && 
   ? x >= 5.7 && x <= 8.3 && z >= -58.2 && z <= -47.6
   : x >= -8.3 && x <= -5.7 && z >= 47.6 && z <= 58.2)) || null;
 export const onTowerDeck = (x, z, y) => (x > TOWER.x0 && x < TOWER.x1 && z > TOWER.z0 && z < TOWER.z1 && y > towerRect.y + TOWER.h - 0.6 ? towerRect : null);
-export const onTowerStair = (x, z, y) => (y > towerRect.y + 0.15 && x >= -16.2 && x <= -7.4 && z >= -37.5 && z <= -29.8 && !onTowerDeck(x, z, y) ? towerRect : null);
+export const onTowerStair = (x, z, y) => {
+  const S = TOWER_STAIR;
+  return y > towerRect.y+.15 && x >= S.x0 && x <= S.x1 && z >= S.z0 && z <= (x <= S.turn ? S.z1 : S.bend)
+    && (z <= S.bend || y < START_BELL.deck-.6) ? towerRect : null;
+};
 function onFortLanding(f, x, z, y) {
   if (y < f.y + f.h - 0.65) return false;
-  if (f.id === 'tower') return x >= -16.1 && x <= -13.9 && z >= -37.4 && z <= -33.0;
+  if (f.id === 'tower') return onTowerStair(x,z,y) || onBuildingRoof(x,z,y)?.id === 'mision';
+  const s = f.id === 'norte' ? 1 : -1;
+  const c = FORT_CARGO;
+  if (x*s >= (c.x0+c.x1)/2 && x*s <= c.x1 && z*s >= c.z0 && z*s <= c.z1) return true;
   return f.id === 'norte' ? x >= 5.2 && x <= 8.2 && z >= -58.2 && z <= -55.5 : x >= -8.2 && x <= -5.2 && z >= 55.5 && z <= 58.2;
 }
-// Keep anyone outside a fort deck or bell tower belfry from landing on top without climbing the stairs; anyone already up can drop off.
+// Allow the stairs, cargo landings and church roof, keeping the other deck edges exit-only.
 export function fortStairOnly(o, prevX, prevZ, prevY, r, y) {
   for (const f of ELEVATED_DECKS) {
     if (y < f.y + f.h - 0.35) continue;
