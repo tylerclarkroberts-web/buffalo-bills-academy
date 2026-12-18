@@ -78,6 +78,16 @@ export function Profile({ id }) {
   const stats = [
     ['Net worth', money(w.total), `${money(w.bankroll)} cash · ${money(w.holdings)} coins · ${money(w.chips)} on tables${w.riskEscrow ? ` · ${money(w.riskEscrow)} Risk stakes` : ''}${w.barnEscrow ? ` · ${money(w.barnEscrow)} Barn stakes` : ''}`],
     ['Bankroll', money(w.bankroll), 'Spendable play money'],
+    ...(p.promptness ? [[
+      'Promptness',
+      `${p.promptness.streak} day${p.promptness.streak === 1 ? '' : 's'}`,
+      (p.promptness.wantedToday
+        ? 'Wanted today · streak resets at midnight MT'
+        : p.promptness.qualifyingToday
+          ? `On track for ${money(p.promptness.nextPayout)} tonight · ${p.promptness.activePokerGames} poker games`
+          : `${p.promptness.activePokerGames}/${p.promptness.minPokerGames} poker games for ${money(p.promptness.nextPayout)} tonight`)
+        + (p.promptness.totalEarned > 0 ? ` · ${money(p.promptness.totalEarned)} earned` : ''),
+    ]] : []),
     ['Poker, lifetime', money(pk.lifetimeNet, { sign: true }), `${pk.gamesPlayed ?? pk.games.length} game${(pk.gamesPlayed ?? pk.games.length) === 1 ? '' : 's'}`, cls(pk.lifetimeNet)],
     ['Hands played', chips(pk.handsPlayed), `${chips(pk.handsWon)} won`],
     ['Win rate', pk.handsPlayed ? pct(pk.winRate) : '—', 'Hands won ÷ played'],

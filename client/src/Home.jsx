@@ -124,11 +124,25 @@ function useBrokeNudge(me) {
   }, [me?.id, me?.broke]);
 }
 
+function promptnessTip(pr) {
+  if (!pr) return '';
+  const ladder = '$10 → $20 → $40 → $80 → $160 → $320 → $69/day';
+  if (pr.wantedToday) return `Wanted poster today — streak resets at midnight MT. (${ladder})`;
+  if (pr.qualifyingToday) return `On track for ${money(pr.nextPayout)} tonight (${pr.activePokerGames} poker games, no wanted poster). ${ladder}`;
+  return `Play in >5 poker games with no wanted poster for ${money(pr.nextPayout)} tonight (${pr.activePokerGames}/${pr.minPokerGames} now). ${ladder}`;
+}
+
 function Facts({ me, open, myTurn }) {
+  const pr = me?.promptness;
   const items = me
-    ? [[money(me.bankroll), 'Bankroll'], [String(open ?? '—'), 'Open tables'], [String(myTurn ?? '—'), 'Your turn']]
-    : [['24h', 'Per turn'], ['$1,000', 'To start'], ['2–9', 'Players']];
-  return <div className="mq-facts">{items.map(([b, l]) => <div key={l}><b className="num">{b}</b><span>{l}</span></div>)}</div>;
+    ? [
+        [money(me.bankroll), 'Bankroll', null],
+        [String(open ?? '—'), 'Open tables', null],
+        [String(myTurn ?? '—'), 'Your turn', null],
+        ...(pr ? [[pr.wantedToday ? '0d' : `${pr.streak}d`, 'Prompt streak', promptnessTip(pr)]] : []),
+      ]
+    : [['24h', 'Per turn', null], ['$1,000', 'To start', null], ['2–9', 'Players', null]];
+  return <div className="mq-facts">{items.map(([b, l, tip]) => <div key={l} title={tip || undefined}><b className="num">{b}</b><span>{l}</span></div>)}</div>;
 }
 
 export default function Home({ tab: tabProp }) {

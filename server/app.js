@@ -68,6 +68,7 @@ import { dataFiles } from './admin/report.js';
 import { UsageLog } from './admin/usage.js';
 import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
+import { PromptnessBonus } from './promptness-bonus.js';
 import { applyHtmlMeta } from './pageMeta.js';
 import { robotsTxt, sitemapXml } from './crawlers.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
@@ -239,6 +240,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const wanted = new WantedShame({ service, slack, env });
   slack.wanted = wanted;
   service.wanted = wanted;
+  const promptnessBonus = new PromptnessBonus({ store: service.store, accounts, wanted, now: service.now, tickMs: env.PROMPTNESS_TICK_MS !== undefined ? Number(env.PROMPTNESS_TICK_MS) : 60_000 });
+  wanted.onPosted = (player, info) => promptnessBonus.recordWanted(player.id, info?.now);
+  service.promptnessBonus = promptnessBonus;
   watchBlackjack(bj, telemetry);
   bj.prune(); // after watchBlackjack, so telemetry forgets each pruned code too
   telemetry.backfill(service.store.players);
@@ -292,7 +296,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const dying = barn.dyingOf(p.id); // drank the purple acid, not treated yet
     return { id: p.id, name: p.name, kind: p.kind || 'guest', email: p.login?.email || p.google?.email || null, picture: p.google?.picture || null,
       username: p.login?.username || null, hasPassword: !!p.login?.hash, googleLinked: !!p.google && p.kind !== 'dev',
-      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
+      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
@@ -346,6 +350,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return { merged: true, me: meView(legacy) };
   }));
   api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}) })));
+  api.get('/promptness', needPlayer, wrap((req) => promptnessBonus.status(req.player)));
   api.patch('/me', needPlayer, wrap((req) => {
     const b = req.body || {};
     if (b.username != null) service.changeUsername(req.player, b.username);
@@ -450,6 +455,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       ...(pokerBoard.isLast(p.id) ? { casiRoach: { since: pokerBoard.doc.lastSince } } : {}),
       ...(self ? { email: p.login?.email || p.google?.email || null, username: p.login?.username || null, txns: (p.txns || []).slice(-40).reverse() } : {}),
       worth,
+      promptness: promptnessBonus.status(p),
       tourney: tourney.champs.forPlayer(p.id),
       poker: { lifetimeNet: games.reduce((a, g) => a + g.net, 0), gamesPlayed: games.length, games: self ? games : gamesFor(p.id, true), handsPlayed: st.handsPlayed, handsWon: st.handsWon,
         winRate: st.handsPlayed ? st.handsWon / st.handsPlayed : 0, biggestPot: st.biggestPot },
@@ -1074,6 +1080,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, npcs };
+  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
+  return { app, service, shutdown, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs };
 }
