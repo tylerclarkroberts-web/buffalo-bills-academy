@@ -1982,6 +1982,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
   }
 
+  function removeChile() {
+    scene.remove(chileMesh);
+    chileMesh.traverse(o=>{
+      if (!o.isSprite) o.geometry?.dispose();
+      o.material?.map?.dispose();
+      o.material?.dispose();
+    });
+  }
   function syncChile(s) {
     let remaining=0;
     for (const [,id,left] of s.pw || []) if (id==='caballos') remaining=Math.max(remaining,left);
@@ -1989,16 +1997,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     riverT=riverT>0 && remaining<riverT+.5 ? Math.min(riverT,remaining) : remaining;
     const ch = s.ch;
     if (!ch) {
-      if (chileMesh) { scene.remove(chileMesh); disposeTree(chileMesh); chileMesh = null; chilePower = null; }
+      if (chileMesh) { removeChile(); chileMesh = null; chilePower = null; }
       return;
     }
     const [id, power, x, y, z] = ch;
     if (chilePower !== power || !chileMesh) {
-      if (chileMesh) { scene.remove(chileMesh); disposeTree(chileMesh); }
-      const col = L.CHILE_BY_ID[power]?.color || [0.9, 0.15, 0.12];
-      chileMesh = makeChile(col); chileMesh.position.set(x, y + 0.15, z); scene.add(chileMesh); chilePower = power;
-    } else chileMesh.position.set(x, chileMesh.position.y, z);
-    chileMesh.userData.y = y; chileMesh.userData.id = id;
+      if (chileMesh) { removeChile(); }
+      chileMesh = makeChile(power);
+      scene.add(chileMesh);
+      chilePower = power;
+    }
+    chileMesh.position.set(x,y,z);
   }
   function saySchnuttin() {
     sfx('schnuttin');
@@ -2685,7 +2694,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       passOvershield.item.position.y = passOvershield.baseY + 0.2 + Math.sin(now / 310) * 0.09;
     }
 
-    if (chileMesh) { chileMesh.rotation.y += dt * 2.1; chileMesh.position.y = (chileMesh.userData.y || chileMesh.position.y) + 0.18 + Math.sin(now / 280) * 0.1; }
+    if (chileMesh) chileMesh.userData.animate(t,camera.position.distanceTo(chileMesh.position),englishOn,reduceMotion);
     tickEarSteam(dt);
     tickCaballos(dt);
     if (myPower() === 'mazo') setMazo(true);

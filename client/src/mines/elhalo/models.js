@@ -1796,15 +1796,7 @@ export function setBleed(ring, k) {
 }
 
 // ---- La Michoacana chili peppers and their powers (all original art)
-export function makeChile(color = [0.9, 0.15, 0.12]) {
-  const c = color, dark = c.map((v) => v * 0.65), shine = c.map((v) => Math.min(1, v * 1.25 + 0.08));
-  const body = painted(new THREE.ConeGeometry(0.22, 0.82, 7).translate(0, 0.41, 0), c);
-  const tip = painted(new THREE.SphereGeometry(0.1, 6, 4).translate(0, 0.03, 0.02), dark);
-  const mid = painted(new THREE.SphereGeometry(0.22, 7, 5).translate(0, 0.26, 0), shine);
-  const stem = painted(new THREE.CylinderGeometry(0.035, 0.05, 0.2, 5).translate(0.03, 0.9, 0), [0.22, 0.42, 0.14]);
-  const leaf = B(0.22, 0.04, 0.11, 0.14, 0.9, 0, [0.28, 0.62, 0.2]);
-  return new THREE.Mesh(mergeGeometries([body, tip, mid, stem, leaf]), mat());
-}
+export { makeChile } from './chilePickup.js';
 
 // A festive carnival mallet: round candy-striped head, a little chile on top, a gold star on the face.
 // An original shape — not a rectangular mascot mallet from any other game.

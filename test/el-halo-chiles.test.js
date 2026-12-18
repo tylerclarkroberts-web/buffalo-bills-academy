@@ -2,6 +2,7 @@
 // seven 30-second powers, original art and audio.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { chileSkin } from '../client/src/mines/elhalo/chilePickup.js';
 import { Match } from '../server/elhalo/match.js';
 import { creekX, BUILDINGS, CASES, buildingAt, collide, outdoorClear, bodyClear, indoorAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
 import { stampede, CHILE, CHILE_SPOT, CHILE_IDS, CHILE_WINDOWS, pickChileAt, pickChileWindow, pickChilePower } from '../server/elhalo/chiles.js';
@@ -387,4 +388,22 @@ test('GIGANTISMO: once big you cannot walk back into a building and get stuck', 
   walkToward(m, 't', 15.2, 2.8);
   assert.ok(!buildingAt(t.x, t.z), `walked inside to ${t.x.toFixed(2)}, ${t.z.toFixed(2)}`);
   assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight) || !indoorAt(t.x, t.z, t.y), 'still not stuck indoors');
+});
+
+test('all seven pickup silhouettes are distinct with finite, outward-facing skin', () => {
+  const profiles=new Set();
+  for (const id of CHILE_IDS) {
+    const skin=chileSkin(id);
+    const {position,normal}=skin.attributes;
+    assert.ok(position.array.every(Number.isFinite),id);
+    assert.ok(normal.array.every(Number.isFinite),id);
+    const widths=[];
+    for (let i=0;i<position.count;i+=40) {
+      widths.push(position.getZ(i+10)-position.getZ(i+30));
+      if (i && i+40<position.count) assert.ok(normal.getZ(i+10)>0,id);
+    }
+    profiles.add(widths.join(','));
+    skin.dispose();
+  }
+  assert.equal(profiles.size,CHILE_IDS.length);
 });
