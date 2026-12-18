@@ -1,10 +1,10 @@
 // La Michoacana chili-pepper power-ups: one per wave (in its first two minutes), first eater keeps it,
-// seven 30-second powers (or a one-shot wash), original art and audio.
+// seven 30-second powers, original art and audio.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../server/elhalo/match.js';
-import { BUILDINGS, CASES, buildingAt, collide, outdoorClear, bodyClear, indoorAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
-import { CHILE, CHILE_SPOT, CHILE_IDS, CHILE_WINDOWS, pickChileAt, pickChileWindow, pickChilePower } from '../server/elhalo/chiles.js';
+import { creekX, BUILDINGS, CASES, buildingAt, collide, outdoorClear, bodyClear, indoorAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
+import { stampede, CHILE, CHILE_SPOT, CHILE_IDS, CHILE_WINDOWS, pickChileAt, pickChileWindow, pickChilePower } from '../server/elhalo/chiles.js';
 import { HEALTH, SHIELD, MELEE } from '../server/elhalo/rules.js';
 
 function setup(names = ['t', 'j'], seed = 7) {
@@ -252,6 +252,48 @@ test('CABALLOS DE AGUA washes away the horde on the map, not other human players
   const late = foe(m, 'luchador', 1, 1);
   run(m, 0.3);
   assert.equal(late.dead, false);
+});
+
+test('CABALLOS: every herd travels downstream, crossing the shop four times', () => {
+  assert.equal(stampede(1.99),null);
+  for (let pass=0;pass<4;pass++) {
+    const start=2+7*pass;
+    let previous=-Infinity;
+    for (let i=0;i<70;i++) {
+      const herd=stampede(start+i/10);
+      assert.equal(herd.pass,pass);
+      assert.ok(herd.front>previous && herd.front>herd.back);
+      if (!i) assert.ok(herd.front<=-76);
+      if (i===69) assert.ok(herd.back>=76);
+      previous=herd.front;
+    }
+  }
+  assert.equal(stampede(30),null);
+});
+
+test('CABALLOS: each pass sweeps fresh creek enemies, sparing banks, high flyers and players', () => {
+  const m=setup();
+  const owner=put(m,'t',15,3), friend=put(m,'j',creekX(0),0);
+  const health=friend.P.health;
+  m.grantPower(owner,'caballos');
+  const bank=foe(m,'luchador',-7,0);
+  const high=foe(m,'luchador',creekX(0),0);
+  high.y=10;
+  for (let pass=0;pass<4;pass++) {
+    const upstream=foe(m,'luchador',creekX(-12),-12);
+    const downstream=foe(m,'luchador',creekX(12),12);
+    m.t=owner.power.until-30+2+7*pass+3;
+    m.tickPowers(.05);
+    assert.ok(upstream.dead && !downstream.dead);
+    m.t+=1;
+    m.tickPowers(.05);
+    assert.ok(downstream.dead && !bank.dead && !high.dead);
+    assert.equal(friend.P.health,health);
+  }
+  const late=foe(m,'luchador',creekX(12),12);
+  m.grantPower(owner,'invis');
+  m.tickPowers(.05);
+  assert.ok(!late.dead);
 });
 
 test('a power lasts 30 seconds and ends if you go down', () => {

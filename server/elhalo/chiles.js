@@ -75,3 +75,14 @@ export function pickChilePower(rnd) {
 export function isChilePower(id) {
   return !!CHILE_BY_ID[id];
 }
+
+// The first wash clears the map. After the wall descent, four herds run
+// downstream (+Z). The front and last row bound the hit area.
+export function stampede(age) {
+  if (age < 2 || age >= CHILE_DURATION) return null;
+  const period = (CHILE_DURATION - 2) / 4;
+  const pass = Math.floor((age - 2) / period);
+  const progress = (age - 2) / period - pass;
+  const front = -79 + 172 * progress;
+  return { pass, front, back: front - 12 };
+}

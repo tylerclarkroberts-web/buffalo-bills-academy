@@ -583,8 +583,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const vx=e.hitX || Math.sin(c.yaw), vz=e.hitZ || Math.cos(c.yaw);
       if (e.m.bar) e.m.bar.visible=false;
       const kill = !reduceMotion && s.ev?.find(k => k[0] === 'k' && k[1] === id && k[7] === 'pilar' && k.length >= 10);
+      const wash = !reduceMotion && s.ev?.find(k => k[0] === 'wash' && k[1] === id);
       let launch;
-      if (kill) {
+      if (wash) {
+        const dir={x:0,y:0,z:1};
+        launch={vx:0,vz:13,vy:6,spin:6,
+          limit:Math.max(0,wallDist({x:c.x,y:c.y+1,z:c.z},dir,13,true)-.4)};
+      } else if (kill) {
         const dx=kill[3]-kill[8], dz=kill[5]-kill[9];
         const angle=Math.hypot(dx,dz)<.1 ? R()*Math.PI*2 : Math.atan2(dz,dx);
         const speed=8+R()*6;
@@ -1102,8 +1107,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         earSteam = 4.2;
         sfx('spicy');
         say('¡PICOSO!', t + 1.2);
-        setTimeout(() => { if (spec) say(spec.name, t + 2.2, spec.en); }, 700);
-        if (e[2] === 'schnuttin') saySchnuttin();
+        setTimeout(() => { if (spec && myPower()===spec.id) say(spec.name, t + 2.2, spec.en); }, 700);
         if (e[2] === 'mazo') setMazo(true);
       } else {
         const p = ents.pl.get(e[1]);
@@ -1111,8 +1115,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
     }
     else if (k === 'schnuttin') { if (e[1] === myId) saySchnuttin(); }
-    else if (k === 'caballos') { startCaballos(); if (e[1] === myId || near(0, 0, 80)) { sfx('caballos', panTo(0, 0), volTo(0, 0, 80)); shake = Math.max(shake, 0.85); } }
-    else if (k === 'wash') { const en = ents.en.get(e[1]); if (en) { const wx = e[2] ?? en.to.x, wz = e[4] ?? en.to.z; sfxAt('waterSplash', wx, wz, 40); emit(wx, waterAt(wx,wz) ?? e[3] ?? en.to.y, wz, 28, BLUE, { speed: 5, up: 3, life: 1.2, g: 2 }); } }
+    else if (k === 'caballos') { if (e[1] !== myId) say('¡CABALLOS DE AGUA!', t + 3.5, 'WATER HORSES!'); if (e[1] === myId || near(0, 0, 80)) { sfx('caballos', panTo(0, 0), volTo(0, 0, 80)); if (!reduceMotion) shake = Math.max(shake, 0.85); } }
+    else if (k === 'wash') splash({x:e[2], y:waterAt(e[2],e[4]) ?? e[3], z:e[4]},1.1);
     else if (k === 'fling') { /* server carries the body; a little spray marks the hit */ const en = ents.en.get(e[1]); if (e[5] === myId || (en && near(en.to.x, en.to.z, 32))) sfx('mazoHit', true, en ? panTo(en.to.x, en.to.z) : 0, en ? volTo(en.to.x, en.to.z, 32) : 1); if (en) emit(en.to.x, en.to.y + 0.8, en.to.z, 10, GOLD, { speed: 4, up: 4, life: 0.7, g: 4 }); }
     else if (k === 'swing') { if (e[1] === myId || near(e[2], e[4], 22)) sfx('mazoHit', false, panTo(e[2], e[4]), volTo(e[2], e[4], 22)); }
     else if (k === 'pw0') { if (e[1] === myId) { if (e[2] === 'mazo') setMazo(false); if (e[2] === 'schnuttin') schnuttinUntil = 0; } }
@@ -1979,6 +1983,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
 
   function syncChile(s) {
+    let remaining=0;
+    for (const [,id,left] of s.pw || []) if (id==='caballos') remaining=Math.max(remaining,left);
+    // A late packet mustn't pull a galloping horse back up the creek.
+    riverT=riverT>0 && remaining<riverT+.5 ? Math.min(riverT,remaining) : remaining;
     const ch = s.ch;
     if (!ch) {
       if (chileMesh) { scene.remove(chileMesh); disposeTree(chileMesh); chileMesh = null; chilePower = null; }
@@ -2013,43 +2021,72 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       try { if (on && !muted) audio.mazoStart(); else audio.mazoStop(); } catch { /* optional */ }
     }
   }
-  function startCaballos() {
-    riverT = L.CHILE.duration;
-    say('¡CABALLOS DE AGUA!', t + 3.5);
-    const n = touch ? 10 : 22;
-    const spanZ = BOUNDS.z1 - BOUNDS.z0 - 16;
-    for (let i = 0; i < n; i++) {
-      const h = makeWaterHorse();
-      h.scale.setScalar(3.4);
-      const side = i % 2 === 0 ? 1 : -1;
-      const z = BOUNDS.z0 + 8 + ((i * 11 + 3) % spanZ);
-      const [wx0, wx1] = canyonSpanX(z);
-      const wallX = side > 0 ? wx1 - 0.8 : wx0 + 0.8;
-      h.position.set(wallX, 11 + (i % 5) * 1.8, z);
-      h.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      h.userData = { ...h.userData, side, wallX, z0: z, born: t, phase: i * 0.4 };
-      scene.add(h); horses.push(h);
+  // Use the replicated power clock so spectators and reconnecting players see
+  // the same pass as the server, even if they missed the pickup event.
+  let hoofAt=0;
+  function tickCaballos(dt) {
+    if (riverT<=0 && !horses.length) return;
+    riverT=Math.max(0,riverT-dt);
+    const age=L.CHILE.duration-riverT;
+    river.swell.value=Math.min(1,riverT*3,age*2);
+    if (!riverT) {
+      for (const h of horses) { scene.remove(h); disposeTree(h); }
+      horses.length=0;
+      hoofAt=0;
+      return;
     }
-  }
-  function tickCaballos(dt, now) {
-    if (riverT > 0) {
-      riverT = Math.max(0,riverT-dt);
-      river.swell.value = Math.min(1,riverT,(L.CHILE.duration-riverT)*2);
+    if (!horses.length) {
+      for (let i=0;i<(touch ? 6 : 9);i++) {
+        const h=makeWaterHorse();
+        h.scale.setScalar(i%3===1 ? 1.88 : 1.56);
+        scene.add(h);
+        horses.push(h);
+      }
     }
-    for (let i = horses.length - 1; i >= 0; i--) {
-      const h = horses[i], age = t - (h.userData.born || t);
-      // pour down the canyon wall, then gallop along the swollen creek
-      const fall = Math.min(1, age / 1.1);
-      const wallX = h.userData.wallX ?? (h.userData.side * 23.2);
-      h.position.z = h.userData.z0 + Math.max(0, age - 1.0) * 16;
-      const cx = creekX(h.position.z);
-      const gy = waterAt(cx,h.position.z) ?? creekWaterY(h.position.z);
-      h.position.x = wallX + (cx - wallX) * Math.min(1, fall * 1.2);
-      h.position.y = 16 * (1 - fall) + (gy+.22) * fall + Math.sin((now / 180) + h.userData.phase) * 0.25;
-      h.rotation.y = Math.atan2(-h.userData.side, 1) + (fall > 0.85 ? Math.PI : 0);
-      h.rotation.x = (1 - fall) * -0.7;
-      if (h.userData.mesh) h.userData.mesh.material.opacity = age > 7 ? Math.max(0, 1 - (age - 7) / 1.5) * 0.78 : 0.78;
-      if (age > 8.6 || h.position.z > BOUNDS.z1 + 4) { scene.remove(h); disposeTree(h); horses.splice(i, 1); }
+    const herd=L.stampede(age);
+    let nearest=Infinity, lead;
+    for (let i=0;i<horses.length;i++) {
+      const h=horses[i], lane=i%3-1, row=Math.floor(i/3);
+      const phase=age*12+i*2.31;
+      let x,z,rise=0,alpha=.87;
+      if (!herd) {
+        // Stagger both cliffs, with the first rider crossing the shop doorway.
+        const side=i%2 ? 1 : -1;
+        const u=Math.min(1,Math.max(0,(age-row*.19)/1.25));
+        z=3-side*Math.ceil(i/2)*7+(age-1.32)*4;
+        const [lo,hi]=canyonSpanX(z);
+        const wall=side>0 ? hi-1 : lo+1;
+        x=wall+(creekX(z)-wall)*(1-(1-u)**1.6);
+        rise=15*(1-u*u)**2;
+        const turn=Math.max(0,(u-.7)/.3);
+        h.rotation.set(-.59*(1-u),side*Math.PI*(.5+.5*turn),0,'YXZ');
+        alpha*=Math.min(1,age*4,(2-age)*3);
+        if (u===1 && !h.userData.landed) {
+          h.userData.landed=true;
+          splash({x,y:creekWaterY(z),z},1.3);
+        }
+      } else {
+        z=herd.front-(1+row*4.6+Math.abs(lane)*1.1);
+        x=creekX(z)+lane*2.18+.17*Math.sin(i+age*3);
+        h.rotation.set(0,Math.atan2(creekX(z)-creekX(z+1),-1),0);
+        alpha*=Math.min(1,Math.max(0,(BOUNDS.z1-Math.abs(z))*.32));
+      }
+      h.visible=alpha>.01;
+      if (!h.visible) continue;
+      const y=waterAt(x,z) ?? creekWaterY(z);
+      h.position.set(x,y+rise+.17*Math.sin(phase)+.1,z);
+      h.userData.gallop(phase,alpha);
+      const dist=Math.hypot(x-pos.x,z-pos.z);
+      if (dist<nearest) { nearest=dist; lead=h.position; }
+      if (!reduceMotion && rise<.3 && dist<48 && R()<dt*12) {
+        world.disturb(x,z,.67);
+        emit(x,y+.28,z,touch ? 2 : 5,WATER,{look:'spark',speed:2.8,up:3.6,life:.52,g:9});
+        emit(x,y+.32,z,1,MIST,{look:'puff',speed:1,up:1.8,life:.82,g:.3,size:1.6});
+      }
+    }
+    if (lead && nearest<39 && t>=hoofAt) {
+      hoofAt=t+.52;
+      sfxAt('hooves',lead.x,lead.z,39);
     }
   }
   function tickEarSteam(dt) {
@@ -2650,7 +2687,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
     if (chileMesh) { chileMesh.rotation.y += dt * 2.1; chileMesh.position.y = (chileMesh.userData.y || chileMesh.position.y) + 0.18 + Math.sin(now / 280) * 0.1; }
     tickEarSteam(dt);
-    tickCaballos(dt, now);
+    tickCaballos(dt);
     if (myPower() === 'mazo') setMazo(true);
     else if (mazoOn) setMazo(false);
     if (myPower() === 'schnuttin' && R() < dt * 14) emit(pos.x, pos.y + 0.2, pos.z, 1, PINK, { speed: 0.6, up: 0.4, life: 0.5, g: 1 });

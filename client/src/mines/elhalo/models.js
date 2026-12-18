@@ -1830,28 +1830,83 @@ export function makeFiestaMallet() {
   return root;
 }
 
-// Stylized water horse: a rushing wave given a mane, a snout and a curling tail.
+// The profile runs along a curved centreline in the YZ plane. Each ring
+// describes height, depth, half-width and radius in the plane of the profile.
 export function makeWaterHorse() {
-  const body = [0.25, 0.7, 1], foam = [0.85, 0.95, 1], deep = [0.08, 0.35, 0.75], mane = [0.55, 0.88, 1];
-  const g = [
-    B(0.55, 0.45, 1.3, 0, 0.5, 0, body),
-    B(0.4, 0.35, 0.7, 0, 0.7, -0.7, body),
-    B(0.28, 0.22, 0.4, 0, 0.72, -1.05, deep),
-    B(0.12, 0.1, 0.22, 0, 0.68, -1.28, foam),
-    B(0.08, 0.18, 0.08, -0.1, 0.92, -0.85, foam),
-    B(0.08, 0.18, 0.08, 0.1, 0.92, -0.85, foam),
-    B(0.18, 0.55, 0.12, 0, 1.05, -0.35, mane),
-    B(0.14, 0.4, 0.1, 0.12, 1.0, -0.1, mane),
-    B(0.14, 0.45, 0.1, -0.12, 1.05, 0.15, mane),
-    B(0.12, 0.35, 0.1, 0, 0.95, 0.4, foam),
-    B(0.22, 0.18, 0.35, 0, 0.28, 0.7, deep),
-    B(0.3, 0.22, 0.25, 0.05, 0.45, 0.95, body),
-    B(0.12, 0.28, 0.12, 0.18, 0.7, 1.05, foam),
-  ];
-  const root = new THREE.Group();
-  const mesh = new THREE.Mesh(mergeGeometries(g), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.78, depthWrite: false }));
-  root.add(mesh);
-  root.userData.mesh = mesh;
+  const sea=[.025,.39,.82], surf=[.19,.84,1], foam=[.81,1,1], deep=[.008,.09,.32];
+  const water=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.81,depthWrite:false});
+  function loft(profile,colour,side=0) {
+    const pos=[], rgb=[], index=[], n=12;
+    profile.forEach(([y,z,w,r],i)=>{
+      const a=profile[Math.max(0,i-1)], b=profile[Math.min(i+1,profile.length-1)];
+      const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      for (let j=0;j<n;j++) {
+        const theta=j*2*Math.PI/n, x=Math.cos(theta), v=Math.sin(theta);
+        const up=-Math.sin(angle)*v;
+        pos.push(side+x*w,y+r*up,z+r*Math.cos(angle)*v);
+        const light=.69+.31*up, rim=Math.pow(Math.abs(v),6)*.55;
+        for (const c of colour) rgb.push(c*light+rim);
+        if (i) {
+          const p=i*n+j,q=i*n+(j+1)%n;
+          index.push(p-n,p,q,q,q-n,p-n);
+        }
+      }
+    });
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+    g.setIndex(index);
+    return g;
+  }
+  const root=new THREE.Group();
+  const mesh=(parent,...parts)=>{
+    const m=new THREE.Mesh(mergeGeometries(parts),water);
+    parent.add(m);
+    return m;
+  };
+  const body=mesh(root,
+    loft([[1.19,.97,0,0],[1.21,.83,.28,.3],[1.2,.58,.35,.39],[1.19,.19,.29,.32],
+      [1.16,-.17,.33,.4],[1.2,-.55,.37,.43],[1.28,-.77,.25,.32],[1.4,-.9,0,0]],sea),
+    loft([[1.22,-.46,.28,.28],[1.48,-.64,.31,.36],[1.75,-.79,.22,.27],
+      [1.98,-.96,.16,.19],[2.02,-1.09,.09,.1]],sea),
+    loft([[2,-.84,0,0],[1.94,-1.02,.2,.23],[1.89,-1.19,.18,.2],
+      [1.76,-1.38,.12,.116],[1.69,-1.5,.139,.119],[1.65,-1.59,0,0]],surf),
+    ...[-1,1].flatMap(s=>[
+      loft([[2,-1,.069,.09],[2.15,-.99,.052,.06],[2.32,-1.05,0,0]],surf,s*.105),
+      loft([[1.93,-1.27,0,0],[1.96,-1.236,.04,.042],[1.995,-1.2,0,0]],deep,s*.159),
+      loft([[1.726,-1.49,0,0],[1.73,-1.52,.025,.033],[1.72,-1.55,0,0]],deep,s*.12),
+    ]));
+  const mane=mesh(root,...Array.from({length:8},(_,i)=>{
+    const y=2.08-i*.077,z=-.96+i*.056;
+    return loft([[y,z,.095,.08],[y+.074,z+.19,.074,.09],[y+.04,z+.4,.049,.058],
+      [y+.09*Math.cos(i),z+.67+.095*Math.sin(i*4),0,0]],i%2 ? surf : foam,.05*Math.sin(i*2));
+  }));
+  const tail=mesh(root,...[-1,0,1].map(s=>loft([[0,0,.081,.11],[.09,.26,.115,.149],
+    [.025,.53,.096,.12],[-.17,.81,.064,.088],[-.14+s*.15,1.26-.17*s,0,0]],s ? surf : foam,s*.07)));
+  tail.position.set(0,1.39,.75);
+  const legs=[];
+  for (const rear of [false,true]) for (const side of [-1,1]) {
+    const thigh=mesh(root,loft([[.27,0,0,0],[0,0,.153,.212],[-.26,0,.114,.13],
+      [-.47,0,.068,.074],[-.59,0,.081,.085],[-.66,0,0,0]],sea));
+    thigh.position.set(side*.21,1.15,rear ? .59 : -.54);
+    const shin=mesh(thigh,loft([[.06,0,0,0],[0,0,.07,.075],[-.32,0,.043,.05],
+      [-.46,.018,.057,.062],[-.5,0,0,0]],surf),
+      loft([[-.41,.01,0,0],[-.47,.01,.067,.075],[-.56,-.03,.078,.105],[-.575,-.03,0,0]],foam));
+    shin.position.y=-.58;
+    legs.push({thigh,shin,rear,side});
+  }
+  root.userData.gallop=(phase,alpha)=>{
+    water.opacity=alpha;
+    body.rotation.x=.045*Math.sin(phase);
+    mane.rotation.y=.135*Math.sin(phase*1.5);
+    tail.rotation.x=.23*Math.cos(phase);
+    tail.rotation.y=.28*Math.sin(phase*.5);
+    for (const {thigh,shin,rear,side} of legs) {
+      const beat=phase+side*.49+(rear ? Math.PI : 0);
+      thigh.rotation.x=.81*Math.sin(beat)+(rear ? .18 : -.11);
+      shin.rotation.x=(rear ? .92 : -1.31)*Math.max(0,Math.cos(beat))+(rear ? .16 : -.12);
+    }
+  };
   return root;
 }
 
