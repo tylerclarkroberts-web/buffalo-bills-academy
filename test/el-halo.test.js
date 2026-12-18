@@ -296,7 +296,7 @@ test('match: inputs are checked: speed, bounds, walls, junk, fire rate and messa
   const east = canyonSpanX(0)[1];
   put(m, 't', east - 0.5, 0); send({ p: [east + 2, t.y, 0] }); assert.equal(t.x, east - 0.5);
   // through a mission wall (outside the west wall heading in, no opening there)
-  const wallZ = -24, xOut = -20.8; put(m, 't', xOut, wallZ);
+  const wallZ = -24, xOut = BUILDINGS[0].x0 - .8; put(m, 't', xOut, wallZ);
   send({ p: [xOut + 1.2, t.y + 0.1, wallZ] }); assert.equal(t.x, xOut, 'no walking through walls');
   send({ p: [xOut + 1.2, groundAt(xOut + 1.2, wallZ, 50), wallZ] }); assert.equal(t.x, xOut, 'no hopping up onto the roof');
   // straight through an open doorway is fine (nothing nailed over it)

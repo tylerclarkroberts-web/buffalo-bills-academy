@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
+import { mission } from './mision.js';
 import { buildBufadora } from './bufadora.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { portal, sandstone, ridgeStone, abutment } from './scenery.js';
@@ -25,7 +26,7 @@ import { canyonLight } from './canyonLight.js';
 export { BOUNDS, terrain };
 // Late afternoon: the sun stands over the west rim, a little to the south, so the rim throws a ragged shadow across
 // the west third of the floor and every box shows three tones. At night the same light swings round to the moon.
-const LANTERNS = [...porchLights, [0, 7.6, -48], [0, 7.6, 48], [-11.9, 7.2, -33.2]];
+const LANTERNS = [...porchLights, [0, 7.6, -48], [0, 7.6, 48], [TOWER.x1-.3, TOWER.h+3.66, TOWER.z1-.32]];
 const SUN_DIR = new THREE.Vector3(-0.64, 0.72, 0.28).normalize();
 const MOON_DIR = new THREE.Vector3(60, 70, -80).normalize();
 const HAZE = [0.807, 0.376, 0.235]; // the horizon by day, and so the fog
@@ -67,8 +68,8 @@ export function picadoSpans() {
   const spans = [
     // La Misión east facade brackets flanking the rose-window gable
     // (the wind swings a flag's free edge to the left of a -> end, so facade spans run with the wall on their right)
-    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -25.6], end: [mis.x1 + 0.24, misY + 4.2, -30.5] },
-    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -17.5], end: [mis.x1 + 0.24, misY + 4.2, -22.4] },
+    { b: 'mision', a: [mis.x1 + .45, misY + 4.85, -27.65], end: [mis.x1 + .45, misY + 4.85, -31.28] },
+    { b: 'mision', a: [mis.x1 + .45, misY + 4.85, -18.72], end: [mis.x1 + .45, misY + 4.85, -22.35] },
     // La Michoacana storefront
     { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ - 4.78], end: [mich.x0 - 0.12, michY + 4.18, midZ - 3.62] },
     { b: 'michoacana', a: [mich.x0 - 0.12, michY + 4.18, midZ + 3.62], end: [mich.x0 - 0.12, michY + 4.18, midZ + 4.78] },
@@ -85,7 +86,7 @@ export function picadoSpans() {
 }
 
 import { surface } from './ultra.js';
-import { porchLights, portales } from './portales.js';
+import { porchLights, portales, cargoStack, sidePorch } from './portales.js';
 import { lintel, brushField, riverGardens, stationLights } from './ultraLandscape.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -126,6 +127,21 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   };
   for (const b of MAP.boxes) {
     if (b.k === 'grate' || b.k === 'cave_rock' || b.k === 'cave_roof' || b.k === 'ridge_face') continue;
+    if (b.k === 'crate') { cargoStack(b,box,parts,paint); continue; }
+    if (b.k === 'porchRail') continue; // sloped handrail in sidePorch()
+    if (b.k === 'gable') continue; // continuous curved profile in mission()
+    if (b.k === 'roof' && b.b === 'mision') {
+      // Clay on top, pale plaster below. Keep tiles behind the stone facade.
+      box(b.x0,b.x1,b.y0,b.y1-.09,b.z0,b.z1,[1,.9,.72],finish.stucco);
+      tiled(b.x0,b.x1,b.y1-.09,b.y1,b.z0,b.z1,[1,.94,.85]);
+      continue;
+    }
+    if (b.k === 'porchStep' || b.k === 'tstep') {
+      const porch = b.k === 'porchStep';
+      box(b.x0,b.x1,b.y0,b.y1-.075,b.z0,b.z1,porch ? [.98,.62,.55] : [.62,.39,.21],finish.stucco);
+      box(b.x0,b.x1,b.y1-.075,b.y1,b.z0,b.z1,porch ? [.99,.91,.75] : [.95,.76,.5],finish.tile);
+      continue;
+    }
     if (b.k === 'barricade' || b.k === 'freight') {
       roadsideCover(b,box,parts,paint);
       if (b.k==='barricade' || b.count===2) {
@@ -147,9 +163,10 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       if (b.k === 'wall' || b.k === 'lintel') box(b.x0 - 0.06, b.x1 + 0.06, b.y1 - 0.28, b.y1, b.z0 - 0.06, b.z1 + 0.06, MWHITE);
       continue;
     }
-    const col = b.k === 'roof' ? C.roof : b.k === 'floor' ? indoors([0.6, 0.4, 0.25]) : b.k === 'rail' ? [1, 1, 1] : (b.k === 'step' || b.k === 'tstep') ? tint(base, 0.85) : (b.k === 'deck' || b.k === 'tdeck' || b.k === 'balcony') ? tint(base, 0.92) : b.k === 'parapet' ? tint(base, 0.96) : b.k === 'sill' ? tint(base, 0.9) : (b.k === 'lintel' || b.k === 'tower_cap') ? tint(base, 0.95) : base;
+    const col = b.k === 'roof' ? C.roof : b.k === 'floor' ? indoors([0.6, 0.4, 0.25]) : b.k === 'rail' ? [1, 1, 1] : b.k === 'step' ? tint(base, 0.85) : (b.k === 'deck') ? tint(base, 0.92) : b.k === 'parapet' ? tint(base, 0.96) : b.k === 'sill' ? tint(base, 0.9) : (b.k === 'lintel' || b.k === 'tower_cap' || b.k === 'clock') ? tint(base, 0.95) : base;
     if (b.k === 'roof') { tiled(b.x0 - 0.16, b.x1 + 0.16, b.y0, b.y1, b.z0 - 0.16, b.z1 + 0.16, [1, 0.96, 0.92]); continue; }
-    if (b.k === 'deck' || b.k === 'tdeck' || b.k === 'balcony') { box(b.x0 + 0.02, b.x1 - 0.02, b.y0, b.y1, b.z0 + 0.02, b.z1 - 0.02, col); continue; }
+    if (b.k === 'balcony') { box(b.x0,b.x1,b.y0,b.y1,b.z0,b.z1,[1,.87,.72],finish.tile); continue; }
+    if (b.k === 'deck') { box(b.x0 + 0.02, b.x1 - 0.02, b.y0, b.y1, b.z0 + 0.02, b.z1 - 0.02, col); continue; }
     if (b.k === 'rail') { // a balustrade: a capping rail, a plinth, and turned posts between (it stops you like a wall all the same)
       const alongX = b.x1 - b.x0 > b.z1 - b.z0, len = alongX ? b.x1 - b.x0 : b.z1 - b.z0, n = Math.max(1, Math.round(len / 0.32)), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
       box(b.x0, b.x1, b.y1 - 0.1, b.y1, b.z0, b.z1, col); box(b.x0, b.x1, b.y0, b.y0 + 0.12, b.z0, b.z1, col);
@@ -159,14 +176,14 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     const band = (b.k === 'wall' || b.k === 'sill' || b.k === 'tower') && DADO[b.b] ? floorOf(b.b) + DADO_H : -Infinity;
     if (band > b.y0 + 0.05) box(b.x0 - 0.025, b.x1 + 0.025, b.y0, Math.min(band, b.y1), b.z0 - 0.025, b.z1 + 0.025, DADO[b.b], finish.dado);
     if (band < b.y1) box(b.x0, b.x1, Math.max(band, b.y0), b.y1, b.z0, b.z1, col,
-      b.k==='floor' ? finish.tile : b.k==='deck' || b.k==='tdeck' ? finish.beam : finish.stucco);
+      b.k==='floor' ? finish.tile : b.k==='deck' ? finish.beam : finish.stucco);
   }
   // window and door frames in a trim colour, so the openings read from far away
-  const TRIM = { mision: [0.35, 0.22, 0.14], michoacana: [0.85, 0.12, 0.45], mansion: [1, 1, 1] };
-  timber.add(TRIM.mision);
+  const TRIM = { michoacana: [0.85, 0.12, 0.45], mansion: [1, 1, 1] };
   enamel.add(TRIM.michoacana);
   for (const o of OPENINGS) {
-    if (surfaces && (o.b==='mision' || (o.b==='mansion' && o.side==='n' && o.door))) lintel(o,parts,paint);
+    if (o.b==='mision') continue;
+    if (surfaces && o.b==='mansion' && o.side==='n' && o.door) lintel(o,parts,paint);
     const t = TRIM[o.b], horiz = o.nz !== 0, hw = o.w / 2 + 0.12, d = 0.08;
     const along = (u0, u1, y0, y1) => (horiz ? box(o.x + u0, o.x + u1, y0, y1, o.z + o.nz * 0.25 - d, o.z + o.nz * 0.25 + d, t) : box(o.x + o.nx * 0.25 - d, o.x + o.nx * 0.25 + d, y0, y1, o.z + u0, o.z + u1, t));
     const lip = 0.012; // the frame stands a finger into its opening: a face lying in the wall's own plane would flicker
@@ -183,8 +200,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       tile.translate(o.x + (horiz ? u : o.nx * .337), o.y1 + .064, o.z + (horiz ? o.nz * .337 : u));
       parts.push(paint(tile, glaze));
     }
-    // shutters folded back against the wall beside each window: weathered wood on the mission, turquoise on the mansion
-    const sh = o.door ? null : o.b === 'mision' ? [0.3, 0.19, 0.11] : o.b === 'mansion' ? [0.1, 0.5, 0.52] : null;
+    // Turquoise shutters folded back against the mansion wall.
+    const sh = o.b === 'mansion' && o.y1-o.y0 < 2 ? [0.1, 0.5, 0.52] : null;
     if (sh) timber.add(sh);
     if (sh) for (const sd of [-1, 1]) {
       const u0 = sd < 0 ? -hw - o.w / 2 - 0.04 : hw + 0.04, u1 = u0 + o.w / 2, dd = 0.03, off = 0.29;
@@ -192,99 +209,12 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       for (const fy of [0.18, 0.5, 0.82]) { const yy = o.y0 + (o.y1 - o.y0) * fy; if (horiz) box(o.x + u0, o.x + u1, yy - 0.03, yy + 0.03, o.z + o.nz * (off + 0.04) - dd, o.z + o.nz * (off + 0.04) + dd, tint(sh, 0.7)); else box(o.x + o.nx * (off + 0.04) - dd, o.x + o.nx * (off + 0.04) + dd, yy - 0.03, yy + 0.03, o.z + u0, o.z + u1, tint(sh, 0.7)); }
     }
   }
-  // vigas: the ends of the roof beams poking out through the mission's long walls, just under the eaves
-  for (const b of BUILDINGS) {
-    if (b.id !== 'mision') continue;
-    const roofY = Math.min(...MAP.boxes.filter((q) => q.b === b.id && q.k === 'roof').map((q) => q.y0));
-    if (!Number.isFinite(roofY)) continue;
-    for (let z = b.z0 + 0.9; z < b.z1 - 0.5; z += 1.3) for (const x of [b.x0, b.x1]) {
-      const g = new THREE.CylinderGeometry(0.1, 0.1, 0.7, 7); g.rotateZ(Math.PI / 2); g.translate(x, roofY - 0.32, z); parts.push(paint(g, C.wood));
-    }
-  }
   // building dressing
   for (const b of BUILDINGS) {
     const y = OPENINGS.find((o) => o.b === b.id).y;
     // tiled floor inside
     box(b.x0 + 0.4, b.x1 - 0.4, y - 0.02, y + 0.03, b.z0 + 0.4, b.z1 - 0.4, indoors(b.id === 'mansion' ? [0.92, 0.9, 0.86] : b.id === 'michoacana' ? MWHITE : C.tile), finish.tile);
-    if (b.id === 'mision') {
-      // A glazed cupola, ochre cornices and a hanging bell. The stair and all
-      // four belfry openings retain the map's clearances.
-      const clay = [.68,.23,.094], lapis = [.035,.22,.42], sun = [1,.62,.105], lime = [1,.87,.61];
-      const cx = (TOWER.x0 + TOWER.x1) / 2, cz = (TOWER.z0 + TOWER.z1) / 2;
-      for (const [h, w, c] of [[5.48, 2.28, clay], [5.62, 2.34, lime], [8.66, 2.47, clay], [8.82, 2.52, lime]]) {
-        box(cx-w, cx+w, y+h, y+h+.13, cz-w, cz+w, c);
-      }
-      for (const x of [cx-1.93, cx+1.93]) for (const z of [cz-1.93, cz+1.93]) {
-        for (const h of [6.6, 8.35]) box(x-.34, x+.34, y+h, y+h+.19, z-.34, z+.34, clay);
-        cyl(x, z, .24, .14, y+9.05, y+9.55, lime, 8);
-        cyl(x, z, .16, .02, y+9.55, y+9.92, sun, 8);
-      }
-      cyl(cx, cz, 2.03, 2.03, y+9.05, y+9.32, lapis, 16);
-      cyl(cx, cz, 2.08, 2.02, y+9.32, y+9.46, sun, 16);
-      for (let i = 0; i < 16; i++) {
-        const dome = new THREE.SphereGeometry(1, 3, 6, i*Math.PI/8, Math.PI/8, 0, Math.PI/2);
-        dome.scale(2, 1.79, 2).translate(cx, y+9.46, cz);
-        parts.push(paint(dome, i%2 ? [.015,.455,.49] : lapis));
-      }
-      cyl(cx, cz, .42, .24, y+11.16, y+11.48, sun);
-      box(cx-.085, cx+.085, y+11.48, y+12.65, cz-.085, cz+.085, C.dark);
-      box(cx-.43, cx+.43, y+12.02, y+12.18, cz-.085, cz+.085, C.dark);
-      const bellX = START_BELL.x;
-      box(bellX-.12, bellX+.12, y+8.35, y+8.6, cz-1.73, cz+1.73, C.wood);
-      cyl(bellX, cz, .59, .4, y+7.52, y+8.39, [.85,.39,.055], 12);
-      cyl(bellX, cz, .81, .59, y+7.31, y+7.53, sun, 12);
-      cyl(bellX, cz, .49, .47, y+8, y+8.08, sun, 12);
-      cyl(bellX, cz, .13, .15, y+7.1, y+7.33, C.dark);
-      // Rose window and stepped coping on the existing gable.
-      for (const q of MAP.boxes.filter(q => q.b === b.id && q.k === 'gable')) {
-        box(q.x0-.03, q.x1+.09, q.y1-.1, q.y1+.035, q.z0-.065, q.z1+.065, clay);
-      }
-      const door = OPENINGS.find(o => o.b === b.id && o.door && o.side === 'e'); // the east front; the south door has no trim
-      const face = (g, x, h, col) => parts.push(paint(g.rotateY(Math.PI/2).translate(b.x1+x, h, door.z), col));
-      face(new THREE.CircleGeometry(.62, 16), .205, y+5.83, lapis);
-      face(new THREE.RingGeometry(.58,.68,16), .211, y+5.83, lime);
-      face(new THREE.CircleGeometry(.188, 12), .215, y+5.83, sun);
-      for (let i = 0; i < 8; i++) {
-        const petal = new THREE.CircleGeometry(1, 8).scale(.167,.074,1).translate(.37,0,0);
-        face(petal.rotateZ(i*Math.PI/4), .218, y+5.83, i%2 ? sun : [.14,.86,.81]);
-      }
-      // Painted fanlight, radial stonework and fluted jambs above the walkable door.
-      const spring = door.y1+.15;
-      face(new THREE.CircleGeometry(1.08, 20, 0, Math.PI), .075, spring, lapis);
-      for (let i = 0; i < 13; i++) {
-        const a = i*Math.PI/13;
-        face(new THREE.RingGeometry(1.04, i===6 ? 1.46 : 1.32, 2, 1, a, Math.PI/13-.01), .16, spring, i%2 ? lime : clay);
-        face(new THREE.RingGeometry(.21, 1.06, 1, 1, a, .025), .13, spring, sun);
-      }
-      face(new THREE.CircleGeometry(.29, 12, 0, Math.PI), .14, spring, sun);
-      for (const s of [-1, 1]) {
-        for (const u of [1.19, 6.62]) {
-          const z = door.z + s*u;
-          box(b.x1-.04, b.x1+.14, y, u<2 ? spring : y+b.h, z-.17, z+.17, clay);
-          box(b.x1+.13, b.x1+.18, y+.43, u<2 ? spring : y+b.h, z-.108, z+.108, lime);
-          for (const h of [y+.12, u<2 ? spring-.14 : y+b.h-.35]) {
-            box(b.x1, b.x1+.235, h, h+.14, z-.23, z+.23, lime);
-          }
-        }
-      }
-      for (let z = -29; z <= -20; z += 1.6) { box(-17.5, -16.1, y, y + 0.45, z, z + 0.5, C.wood); box(-13.9, -12.5, y, y + 0.45, z, z + 0.5, C.wood); }
-      for (const bz of [-30.5, -25.6, -22.4, -17.5]) box(b.x1 - 0.02, b.x1 + 0.28, y + 4.14, y + 4.26, bz - 0.06, bz + 0.06, C.dark);
-      // A recessed ammunition tabernacle. The interaction stays at the altar.
-      box(-19.3,-18.3,y,y+.14,-25.5,-22.5,C.dark);
-      box(-19.3,-18.3,y+.91,y+1,-25.5,-22.5,C.wood);
-      box(-19.34,-18.26,y+1,y+1.05,-25.54,-22.46,[.85,.2,.3],finish.enamel);
-      const gilt=[.94,.54,.12];
-      for(const z of [-25.5,-23.49]) {
-        box(-19.3,-18.3,y+.14,y+.91,z,z+.99,C.wood,finish.boards);
-        for(const dz of [.05,.9]) box(-18.31,-18.27,y+.14,y+.91,z+dz,z+dz+.04,gilt);
-        for(const h of [.18,.83]) box(-18.30,-18.26,y+h,y+h+.04,z+.05,z+.94,gilt);
-        for(const dz of [.28,.71]) {
-          cyl(-18.8,z+dz,.104,.069,y+1.05,y+1.11,gilt,10);
-          cyl(-18.8,z+dz,.052,.05,y+1.11,y+1.34,[1,.95,.85],10);
-          if (!surfaces) cyl(-18.8,z+dz,.033,.002,y+1.34,y+1.44,[4,1.73,.15],7);
-        }
-      }
-    }
+    if (b.id === 'mision') mission(b,y,box,cyl,parts,paint,surfaces);
     if (b.id === 'michoacana') {
       // pink-and-white checker floor
       for (let x = b.x0 + 0.5, i = 0; x < b.x1 - 0.5; x += 1, i++) for (let z = b.z0 + 0.5, j = 0; z < b.z1 - 0.5; z += 1, j++) if ((i + j) % 2) box(x, x + 1, y + 0.03, y + 0.04, z, z + 1, indoors([1, 0.72, 0.84]), finish.tile);
@@ -355,6 +285,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     }
     if (b.id === 'mansion') {
       const F = y + b.floor;
+      sidePorch(y,F,box,cyl,parts,paint);
       const teal = [.025,.31,.34], ochre = [.93,.49,.13];
       const porch = b.x1+.6;
       for (const z of [23, 25.6, 30.4, 33]) {

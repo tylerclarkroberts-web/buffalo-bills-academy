@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match } from '../server/elhalo/match.js';
-import { groundAt, rng as seeded } from '../server/elhalo/map.js';
+import { BUILDINGS, groundAt, rng as seeded } from '../server/elhalo/map.js';
 
 
 function setup(names = ['t', 'j'], seed = 7, { lobby = false } = {}) {
@@ -218,10 +218,10 @@ test('the padre still blesses the ones around him, now that he shoots too', () =
 
 test('a thrown thing does not step through a wall it flew over', () => {
   const m = setup(['t']);
-  // straight through the north wall of LA MISION (its wall is 45 cm thick, less than one substep).
-  // x = -18 is solid wall: the doorway on that side is at x = -15.
-  assert.ok(m.segBlocked({ x: -18, y: 2, z: -16 }, { x: -18, y: 2, z: -18 }), 'the wall stops it');
-  assert.ok(m.segBlocked({ x: -18, y: 2, z: -18.5 }, { x: -18, y: 2, z: -17.2 }), 'and the other way');
+  // Cross the mission's thin south wall in both directions, clear of the door.
+  const z = BUILDINGS[0].z1;
+  assert.ok(m.segBlocked({ x: -18, y: 2, z: z+1 }, { x: -18, y: 2, z: z-1 }), 'the wall stops it');
+  assert.ok(m.segBlocked({ x: -18, y: 2, z: z-1.5 }, { x: -18, y: 2, z: z-.2 }), 'and the other way');
   assert.equal(m.segBlocked({ x: 0, y: 2, z: 0 }, { x: 0, y: 2, z: 2 }), false, 'open ground is open');
 });
 

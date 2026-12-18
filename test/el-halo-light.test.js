@@ -10,7 +10,7 @@ import { pottery } from '../client/src/mines/elhalo/weather.js';
 
 test('sunlight gives way to blue fill under cover and recovers on the way out', () => {
   const room = canyonLight({shadows:'live', reduceMotion:false});
-  const open = new Vector3(0,1.7,-37);
+  const open = new Vector3(0,1.7,-42); // beyond the taller mission's afternoon shadow
   const cave = new Vector3(33,2,2);
   room.tick(0,0,open,1);
   const day = room.local.clone();
