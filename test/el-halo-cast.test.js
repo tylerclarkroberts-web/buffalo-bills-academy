@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { holdLongGun, releaseGrip } from '../client/src/mines/elhalo/grip.js';
+import { holdLongGun, releaseGrip, workWeapon } from '../client/src/mines/elhalo/grip.js';
 import { poseHands,alignSleeve } from '../client/src/mines/elhalo/handling.js';
 import { feelOf,reloadPose } from '../client/src/mines/elhalo/gunfeel.js';
 import { animateBody } from '../client/src/mines/elhalo/motion.js';
@@ -12,7 +12,7 @@ import { Vector3 } from 'three';
 import { ENEMY_TYPES, LOOK, MATCH } from '../server/elhalo/rules.js';
 import { loadCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import {
-  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, poseWeapon, fitSunCrest, makeViewModels, makeEloteCart,
+  makeWeaponDisplay, makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, poseWeapon, fitSunCrest, makeViewModels, makeEloteCart,
 } from '../client/src/mines/elhalo/models.js';
 
 const fixed = () => .35;
@@ -406,4 +406,80 @@ test('first person hands track the moving parts and sleeves share the equipped d
       vm.guns[id].traverse(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite),id));
     }
   }
+});
+
+test('the knee tuck survives the apex and compression follows contact only',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    let frame=0;
+    const pose=height=>animateBody(hero,{x:0,z:0,y:height,yaw:0},1/60,frame++/60,
+      'player',true,false,false,false,height);
+    pose(0);
+    for(let i=1;i<=16;i++) pose(i*.08);
+    for(let i=0;i<10;i++) pose(1.28);
+    assert.ok(hero.motion.air>.95);
+    assert.equal(hero.motion.dip,0);
+    for(let i=15;i>0;i--) pose(i*.08);
+    assert.ok(hero.motion.extend>.9);
+    assert.equal(hero.motion.dip,0);
+    for(let i=0;i<5;i++) pose(0);
+    assert.ok(hero.motion.dip>.5);
+    for(let i=0;i<48;i++) pose(0);
+    assert.ok(hero.motion.dip<.01);
+  } finally {disposeCast(cast);}
+});
+
+test('compact reloads keep wrists low and both glove shapes have valid normals',()=>{
+  const vm=makeViewModels({detailed:true,ultra:true});
+  for(const hand of [vm.parts.rifle.leftHand,vm.parts.rifle.rightHand]){
+    const geo=hand.children[0].geometry;
+    for(const key of ['position','normal']){
+      assert.equal(geo.morphAttributes[key].length,2);
+      for(const delta of geo.morphAttributes[key]){
+        assert.equal(delta.count,geo.attributes.position.count);
+        assert.ok(delta.array.every(Number.isFinite));
+        assert.ok(delta.array.some(v=>Math.abs(v)>.001));
+      }
+    }
+  }
+  for(const id of ['rifle','rafaga','pistol','francotirador']) {
+    const gun=vm.guns[id],parts=vm.parts[id];
+    for(let i=1;i<100;i++) {
+      const pose=reloadPose('mag',i/100,id);
+      gun.position.copy(vm.home[id]).add(new Vector3(pose.side,pose.lift,pose.back));
+      gun.rotation.set(pose.pitch,.06+pose.yaw,pose.roll);
+      poseHands(parts,id,pose,0,0,false);
+      for(const hand of [parts.leftHand,parts.rightHand]){
+        alignSleeve(hand,hand===parts.leftHand ? -1 : 1);
+        const wrist=hand.children[0].children[0].getWorldPosition(new Vector3());
+        // Vertical screen coordinate with the standard 55-degree view camera.
+        const y=.5+.5*wrist.y/(wrist.z*Math.tan(55*Math.PI/360));
+        assert.ok(y>.63,id+' wrist reached '+y+' at '+i+'%');
+      }
+    }
+  }
+});
+
+test('reloading a rifle keeps the off hand on its magazine and the pickup intact',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    const pickup=makeWeaponDisplay('rifle').getObjectByName('mag');
+    const mag=hero.gunMount.getObjectByName('mag');
+    const home=mag.position.clone();
+    assert.equal(mag.geometry,pickup.geometry);
+    for(const t of [.22,.39,.56]){
+      const work=workWeapon(hero,'rifle',t);
+      assert.ok(holdLongGun(hero,'rifle',.1,.58,0,work));
+      hero.root.updateMatrixWorld(true);
+      const palm=hero.elbows[0].localToWorld(new Vector3(0,-.302,.137));
+      assert.ok(palm.distanceTo(mag.getWorldPosition(new Vector3()))<.06);
+      assert.ok(mag.position.y<home.y);
+      assert.deepEqual(pickup.position,home);
+      releaseGrip(hero);
+    }
+    assert.equal(workWeapon(hero,'rifle',0),null);
+    assert.deepEqual(mag.position,home);
+  } finally {disposeCast(cast);}
 });

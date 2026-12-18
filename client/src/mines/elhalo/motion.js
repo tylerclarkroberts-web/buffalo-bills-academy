@@ -38,12 +38,16 @@ function playerStep(m, c, i, phase, run, compression, sin, cos, detailed) {
   const bend=Math.acos(clamp((vertical*vertical+forward*forward-thigh*thigh-shin*shin)/(2*thigh*shin)));
   const hip=Math.atan2(-forward,vertical)-Math.atan2(shin*Math.sin(bend),thigh+shin*Math.cos(bend));
   leg.rotation.order='YZX';
-  leg.rotation.x=ease(hip,-.88+side*.26,s.air);
+  // Lead with the knee that was already swinging, then extend the boots
+  // on descent. Freeze the lead until the next takeoff.
+  const lead=side*s.lead;
+  const tuck=1-s.extend;
+  leg.rotation.x=ease(hip,-.37-tuck*(.48+lead*.34),s.air);
   leg.rotation.z=-Math.atan2(lateral,drop);
-  knee.rotation.x=ease(bend,1.12+side*.28,s.air);
+  knee.rotation.x=ease(bend,.54+tuck*(.65-lead*.21),s.air);
 }
 
-export function animateBody(m,c,dt,time,state,active,detailed,calm,crouched=false) {
+export function animateBody(m,c,dt,time,state,active,detailed,calm,crouched=false,clearance=0) {
   if (!m?.spine) return;
   const {root,spine,legs,knees,arms,elbows}=m;
   // The man and wolf share an outer root. Local compression must not accumulate.
@@ -58,19 +62,34 @@ export function animateBody(m,c,dt,time,state,active,detailed,calm,crouched=fals
   s.front=ease(s.front,moving?(-dx*sin-dz*cos)/distance:0,blend);
   s.turn=ease(s.turn,clamp(Math.atan2(Math.sin(yaw),Math.cos(yaw)) / Math.max(.01,dt*4)),blend);
   s.x=c.x; s.z=c.z; s.y=c.y; s.yaw=c.yaw;
-  if (moving) s.phase+=Math.min(distance*3.1,dt*15);
+  if (moving) s.phase+=Math.min(distance*3.1,dt*15)*(1-s.air);
   const seated=state==='seated', down=state==='down', heavy=m.kind==='gordo';
   const charge=state==='windup', airborne=state==='leap', landed=state==='slam';
   if (landed && !s.landed) s.dip=1;
   s.landed=landed;
   s.dip*=Math.exp(-dt*7);
   const player=m.kind==='player' && state==='player';
-  const falling=m.kind==='player' && Math.abs(dy)>dt*2.7 && Math.abs(dy)<1.2 && !seated && !down;
-  if (s.air>.52 && !falling && !s.touching) s.dip=.77;
-  s.touching=!falling;
-  s.air=ease(s.air,falling?1:0,blend);
-  s.duck=player ? ease(s.duck || 0,crouched && !falling ? 1 : 0,blend) : 0;
-  const run=seated||down?0:s.speed, dip=calm?0:s.dip;
+  // A jump has zero vertical speed at its apex. Use distance from the
+  // actual support surface with hysteresis to avoid a false landing there.
+  const flying=player && clearance>(s.flying ? .055 : .15);
+  if (!s.flying && flying) s.lead=Math.cos(s.phase)>0 ? -1 : 1;
+  s.lead ??= 1;
+  if (player && !flying && s.flying && Math.abs(dy)<1.2) {
+    s.impact=Math.min(1,(s.descent || 0)/8);
+    s.landing=0;
+  }
+  s.flying=flying;
+  s.descent=flying ? Math.max(s.descent || 0,-dy/Math.max(dt,.001)) : 0;
+  s.air=player ? ease(s.air,flying ? 1 : 0,blend) : 0;
+  s.extend=ease(s.extend || 0,flying && s.descent>1 ? 1 : 0,blend);
+  s.duck=player ? ease(s.duck || 0,crouched && !flying ? 1 : 0,blend) : 0;
+  if (s.impact) {
+    s.landing+=dt;
+    const u=s.landing/.085;
+    s.dip=s.impact*u*Math.exp(1-u);
+    if (!player || u>7) s.impact=0;
+  }
+  const run=seated||down?0:s.speed*(1-s.air), dip=calm?0:s.dip;
   const walk=state==='walk' || state==='player' || state==='idle' || !state;
   const strideK=walk ? run : 0;
   const lean=calm||seated||down?0:1;

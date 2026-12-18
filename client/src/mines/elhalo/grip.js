@@ -1,3 +1,4 @@
+import { feelOf, reloadPose } from './gunfeel.js';
 import { Vector3, Quaternion, Euler, MathUtils } from 'three';
 
 // Third-person grips in the mount's local coordinates. Moving the weapon
@@ -51,20 +52,76 @@ export function releaseGrip(hero) {
   hero.holding=false;
 }
 
-export function holdLongGun(hero,id,pitch,aim=1,recoil=0) {
-  const grip=grips[id];
+// World weapons share their mesh buffers with pickups. Move only the nodes
+// on this player's clone, and always restore from home after an interruption.
+const sidearms={
+  pistol:[[0,-.06,-.039],[-.055,-.102,-.082]],
+  chispas:[[0,-.069,-.033],[-.05,-.117,-.078]],
+  agujas:[[0,-.071,-.024],[-.052,-.103,-.089]],
+  escopetita:[[0,-.046,.026],[-.044,-.051,-.195]],
+};
+
+export function workWeapon(hero,id,progress) {
+  const gun=hero.gunMount.children[0]?.children[0];
+  if (!gun || (!progress && !hero.working)) return null;
+  hero.working=progress>0;
+  const pose=reloadPose(feelOf(id).reload,progress,id);
+  const {magOut,rack,shellIn,ventOpen}=pose;
+  const feed=hero.feedPoint ||= new Vector3();
+  feed.set(-.045,-.19+.11*shellIn,-.04);
+  for(const part of gun.children) {
+    const h=part.userData.home;
+    if (!h) continue;
+    switch(part.name) {
+      case 'mag':
+      case 'cell': {
+        const launcher=id==='cohetes';
+        part.position.set(h.x-.095*magOut,h.y-(id==='agujas' ? -.15 : .19)*magOut,
+          h.z+(launcher ? .25 : .035)*magOut);
+        feed.copy(part.position);
+        feed.x-=launcher ? .14 : .045;
+        feed.y-=.033;
+        break;
+      }
+      case 'barrels': part.rotation.x=h.rx-.72*ventOpen; break;
+      case 'pump': part.position.z=h.z+.09*rack; break;
+      case 'handle':
+      case 'slide':
+      case 'bolt': part.position.z=h.z+.064*rack; break;
+    }
+  }
+  if (!progress) return null;
+  feed.multiplyScalar(gun.scale.x).add(gun.position);
+  return pose;
+}
+
+export function holdLongGun(hero,id,pitch,aim=1,recoil=0,work=null,draw=0,brace=false) {
+  const grip=grips[id] || (brace && sidearms[id]);
   if (!grip || !hero.elbows?.[1]) return false;
   for (const arm of hero.arms) arm.userData.rest ||= arm.position.clone();
   hero.holding=true;
-  rotation.setFromEuler(angles.set(pitch,(1-aim)*1.08,(1-aim)*-.16,'YXZ'));
+  const away=work?.away || 0;
+  pitch+=.26*away-.64*draw;
+  rotation.setFromEuler(angles.set(pitch,(1-aim)*1.08+.45*away,(1-aim)*-.16-.55*away,'YXZ'));
   // Undo torso lean in the mount before solving either wrist. A planted
   // crouch or a hard strafe must not point the barrel into the ground.
   if (hero.spine) rotation.premultiply(wrist.copy(hero.spine.quaternion).invert());
   const high=Math.sin(pitch), launcher=id==='cohetes';
   trigger.set(launcher ? .208 : .184,1.49+.176*aim+.235*high+(launcher ? .074 : 0),
     -.505+.036*aim+.046*recoil+.073*high*high);
+  trigger.y-=.15*away+.17*draw;
+  trigger.z-=.085*away;
   socket.fromArray(grip[0]).applyQuaternion(rotation);
-  target.fromArray(grip[1]).applyQuaternion(rotation).sub(socket).add(trigger);
+  target.fromArray(grip[1]);
+  if(work) {
+    const p=work.progress;
+    const loading=MathUtils.smoothstep(p,0,.13)*(1-MathUtils.smoothstep(p,.64,.79));
+    const rack=MathUtils.smoothstep(p,.73,.82)*(1-MathUtils.smoothstep(p,.9,1));
+    target.lerp(hero.feedPoint,loading);
+    target.y+=.063*rack;
+    target.z+=.12*rack+.07*work.rack;
+  }
+  target.applyQuaternion(rotation).sub(socket).add(trigger);
   reach(hero,0,target);
   reach(hero,1,trigger);
   const mount=hero.gunMount;

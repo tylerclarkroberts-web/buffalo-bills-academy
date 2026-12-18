@@ -3,6 +3,7 @@
 // sombrero-brim crest that reads as a halo, a striped serape cape) and the first-person guns.
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
+import { fieldGlove } from './gloves.js';
 import { rotaryBarrels } from './minigun.js';
 import { canyonArms } from './canyonArms.js';
 import { receivers, roundCounter, slideTrim, wheelKit } from './ultraKit.js';
@@ -713,7 +714,8 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
     const digits=new Map(), bands=new Map();
     function finger(piece,i) { digits.set(piece,i); return piece; }
     function braid(piece,i) { bands.set(piece,i); return piece; }
-    const gs = [
+    const articulated=detailed || ultra;
+    const gs = articulated ? [] : [
       panel(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
       panel(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
       panel(0.072, 0.014, 0.046, 0, 0.041, -0.022, gold),                             // knuckle guard plate
@@ -748,24 +750,18 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
           braid(B(.006,.008,.034,s*.007+side*.046,-.005,.123,teal),0));
       }
     }
-    if (ultra) {
-      for(let j=0;j<4;j++) {
-        const x=s*(j-1.5)*.019;
-        gs.push(B(.016,.012,.031,x,.049,-.024,iron,-.08),
-          B(.011,.004,.018,x,.055,-.024,steel,-.08),
-          finger(B(.016,.006,.025,x,.031,-.058,iron,.14),j));
-      }
-      for(let j=0;j<5;j++) arm.push(B(.045,.012,.012,s*.008,.034,.088+j*.015,iron,-.11));
-      gs.push(B(.048,.009,.034,0,.046,.019,olive),B(.029,.004,.007,0,.051,.019,gold));
-    }
-    const articulated=detailed || ultra;
+    if (ultra) for(let j=0;j<5;j++) arm.push(B(.045,.012,.012,s*.008,.034,.088+j*.015,iron,-.11));
     const sleeve=articulated ? mergeGeometries(arm).translate(0,0,-.062) : null;
-    const geometry=mergeGeometries(articulated ? gs : [...gs,...arm]);
+    const geometry=articulated ? fieldGlove(s,B,orb) : mergeGeometries([...gs,...arm]);
     let first=articulated ? 0 : geometry.attributes.position.count-arm.reduce((n,g)=>n+g.attributes.position.count,0);
     for(const piece of arm) {
       const end=first+piece.attributes.position.count;
       if(bands.has(piece)) cuffs.push({color:(sleeve || geometry).attributes.color,start:first,end,band:bands.get(piece)});
       first=end;
+    }
+    if (articulated) {
+      gauntlets.set(s,{hand:geometry,sleeve});
+      return gloveMesh(gauntlets.get(s));
     }
     const {position}=geometry.attributes;
     const open=new Float32Array(position.count*3), trigger=new Float32Array(open.length);
@@ -877,7 +873,7 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   const out = { wearPoncho, shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
   // Build articulated sub-parts & gauntlets for every weapon
-  const addPart = (id, name, node) => { out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
+  const addPart = (id, name, node) => { node.name=name; out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
   for (const [id, gs] of Object.entries(G)) {
     const o = new THREE.Group();
     o.add(new THREE.Mesh(mergeGeometries(gs), m));
@@ -1104,7 +1100,9 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
     torreta: { r: [0.13, -0.055, 0.25], l: [-0.13, -0.055, 0.25] },
   };
   for (const [id, hp] of Object.entries(HAND_POSE)) {
-    addPart(id, 'rightHand', handPart(1, hp.r, [0, 0, 0], false));
+    const wrap=(detailed || ultra) && !['martillo','machete','torreta'].includes(id);
+    const grip=wrap ? [hp.r[0]+.027,hp.r[1],hp.r[2]+.016] : hp.r;
+    addPart(id, 'rightHand', handPart(1, grip, [0, 0, wrap ? -1.45 : 0], false));
     addPart(id, 'leftHand', handPart(-1, hp.l.slice(0, 3), hp.l[3] || [0, 0, 0], !!hp.l[4]));
   }
 
