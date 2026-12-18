@@ -455,32 +455,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const ents = { en: new Map(), pl: new Map(), pj: new Map(), gr: new Map(), pk: new Map(), pr: new Map(), br: new Map(), sa: new Map(), eq: new Map() };
   const firstBarrel = makeBarrel();
   const deckBarrels = FORT_BARRELS.map((b,i) => { const m = i ? makeBarrel(firstBarrel) : firstBarrel; m.position.set(b.x, b.y + 0.42, b.z); scene.add(m); return m; });
-  const caveCamo = (() => {
-    const gy = groundAt(CAMO_SPOT.x, CAMO_SPOT.z, 50);
-    const pad = new THREE.Mesh(
-      new THREE.RingGeometry(0.46, 0.72, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x7ef9ff, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    pad.position.set(CAMO_SPOT.x, gy + 0.04, CAMO_SPOT.z);
-    scene.add(pad);
-    const item = makePickup('camo');
-    item.position.set(CAMO_SPOT.x, gy + 0.16, CAMO_SPOT.z);
+  const fixedChiles = Object.entries(L.FIXED_CHILES).map(([key, id]) => {
+    const spot = key === 'cm' ? CAMO_SPOT : OVERSHIELD_SPOT;
+    const item = makeChile(id);
+    item.position.set(spot.x, groundAt(spot.x, spot.z, 50), spot.z);
+    item.visible = false;
     scene.add(item);
-    return { pad, item, baseY: gy };
-  })();
-  const passOvershield = (() => {
-    const gy = groundAt(OVERSHIELD_SPOT.x, OVERSHIELD_SPOT.z, 50);
-    const pad = new THREE.Mesh(
-      new THREE.RingGeometry(0.46, 0.72, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    pad.position.set(OVERSHIELD_SPOT.x, gy + 0.04, OVERSHIELD_SPOT.z);
-    scene.add(pad);
-    const item = makePickup('overshield');
-    item.position.set(OVERSHIELD_SPOT.x, gy + 0.18, OVERSHIELD_SPOT.z);
-    scene.add(item);
-    return { pad, item, baseY: gy };
-  })();
+    return { key, item };
+  });
   const dying = [];
   const sender = inputSender();
   const truck = makeTruck(rich,ultra); truck.root.visible = false; scene.add(truck.root);
@@ -668,7 +650,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     for (const [id, o] of ents.eq) if (!seenEq.has(id)) { scene.remove(o.m); disposeTree(o.m); ents.eq.delete(id); }
     syncChile(s);
-    if (caveCamo) {
+    {
       if (Array.isArray(s.sc)) {
         SECRET.crack = !!s.sc[0]; SECRET.bunker = !!s.sc[1]; SECRET.key = !!s.sc[2];
         SECRET.parked = s.cart && !s.cart[1] ? parkedCart(s.cart[0]) : null;
@@ -689,14 +671,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         }
         if (typeof s.sc[7] === 'string') world.secrets?.setOrbitalCode?.(s.sc[7]);
       }
-      caveCamo.item.visible = !!s.cm;
-      caveCamo.pad.material.opacity = s.cm ? 0.56 : 0.14;
-      if (Array.isArray(s.cm)) { caveCamo.baseY = s.cm[1]; caveCamo.item.position.x = s.cm[0]; caveCamo.item.position.z = s.cm[2]; }
     }
-    if (passOvershield) {
-      passOvershield.item.visible = !!s.os;
-      passOvershield.pad.material.opacity = s.os ? 0.58 : 0.14;
-      if (Array.isArray(s.os)) { passOvershield.baseY = s.os[1]; passOvershield.item.position.x = s.os[0]; passOvershield.item.position.z = s.os[2]; }
+    for (const {key,item} of fixedChiles) {
+      item.visible = !!s[key] || !!s[key+'At'];
+      if (Array.isArray(s[key])) item.position.fromArray(s[key]);
     }
     // the match clock (dogs and the elote man run off it, so everyone sees the same thing)
     serverT = s.t; serverAt = now;
@@ -949,15 +927,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'pk') {
       if (e[2] !== myId) return;
       const amt = Number(e[5]) || 0;
-      if (e[3] === 'camo') sfx('camo');
-      else if (e[3] === 'overshield') sfx('overshield');
-      else if (e[3] === 'equip') sfx('equip', e[4]);
+      if (e[3] === 'equip') sfx('equip', e[4]);
       else sfx('pickup');
       if (e[3] === 'health') pushPick('hp', '✚', (n) => `+${n} SALUD`, (n) => `+${n} HEALTH`, amt || 40);
       else if (e[3] === 'ammo') { if (amt > 0) pushPick('ammo', '▮', (n) => `+${n} BALAS`, (n) => `+${n} AMMO`, amt); }
       else if (e[3] === 'chaleco') pushPick('shield', '◈', (n) => `+${n} ESCUDO`, (n) => `+${n} SHIELD`, amt || L.ARMOR.amount);
-      else if (e[3] === 'overshield') { pushPick('os', '◈', (n) => `+${n} SOBREESCUDO`, (n) => `+${n} OVERSHIELD`, amt || L.OVERSHIELD.bonus); say('¡SOBREESCUDO!', t + 1.6, 'OVERSHIELD!'); }
-      else if (e[3] === 'camo') pushPick('camo', '◇', (n) => `CAMUFLAJE · ${n}S`, (n) => `ACTIVE CAMO · ${n}S`, amt || L.CAVE_CAMO.duration);
       else if (e[3] === 'equip') {
         const eqSpec = L.EQUIP[e[4]];
         if (eqSpec) { pushPick('equip', '⬡', eqSpec.name, eqSpec.en, 0); say(`¡${eqSpec.name}!`, t + 1.5, `¡${eqSpec.en}!`); }
@@ -2119,7 +2093,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const id = P.current, s = P.weapons[id] || { mag: 0, reserve: 0 }, w = L.WEAPONS[id];
     const hpMax = me?.hpMax || L.HEALTH.max, shMax = me?.shMax || L.SHIELD.max;
     set('shield', 'w', Math.min(1, P.shield / shMax).toFixed(3));
-    set('overshield', 'w', Math.max(0, Math.min(1, (P.shield - shMax) / L.OVERSHIELD.bonus)).toFixed(3));
     set('health', 'w', (P.health / hpMax).toFixed(3));
     const down = P.shield <= 0.5, chargingS = P.shield < shMax && P.shield > 0.5;
     set('bars', '.down', down); set('bars', '.charging', chargingS && shieldFlash < 0.2); set('bars', '.flash', shieldFlash > 0.5);
@@ -2180,14 +2153,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       set('chiletime', 'text', Math.max(1,Math.ceil(me.air)) + 's');
       set('chilebar', 'w', (me.air / FLOOD.drownSecs).toFixed(3));
     } else {
-      const pwl = me?.pwl || 0, spec = pw && L.CHILE_BY_ID[pw], cmLeft = me?.cm || 0;
-      const camoOnly = !(spec && pwl > 0) && cmLeft > 0;
-      const camoName = me?.cmr ? 'CAMUFLAJE · ¡VISIBLE!' : 'CAMUFLAJE';
-      const camoEn = me?.cmr ? 'ACTIVE CAMO · REVEALED!' : 'ACTIVE CAMO';
-      set('chile', '.on', (!!spec && pwl > 0) || cmLeft > 0);
-      set('chilename', 'text', camoOnly ? camoName : (spec ? (cmLeft > 0 ? `${spec.name} · CAMUFLAJE` : spec.name) : ''), camoOnly ? camoEn : (spec ? (cmLeft > 0 ? `${spec.en} · ACTIVE CAMO` : spec.en) : null));
-      set('chiletime', 'text', camoOnly ? String(Math.max(0, Math.ceil(cmLeft))) : (spec ? String(Math.max(0, Math.ceil(pwl))) : ''));
-      set('chilebar', 'w', camoOnly ? Math.max(0, Math.min(1, cmLeft / L.CAVE_CAMO.duration)).toFixed(3) : (spec ? Math.max(0, Math.min(1, pwl / L.CHILE.duration)).toFixed(3) : '0'));
+      const pwl = me?.pwl || 0, spec = pw && L.CHILE_BY_ID[pw];
+      const revealed = pw === 'invis' && me?.cmr;
+      set('chile', '.on', !!spec && pwl > 0);
+      set('chilename', 'text', revealed ? '¡VISIBLE!' : spec?.name || '', revealed ? 'REVEALED!' : spec?.en || '');
+      set('chiletime', 'text', String(Math.ceil(pwl)));
+      set('chilebar', 'w', Math.min(1,pwl/L.CHILE.duration).toFixed(3));
     }
     set('schnuttin', 'text', t < schnuttinUntil ? 'LAST MAN SCHNUTTIN HIS PANTS' : '');
     set('schnuttin', '.on', t < schnuttinUntil);
@@ -2591,7 +2562,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const p of ents.pl.values()) {
       const c = cur(p, now), m = p.m, f = p.flags || 0, pw = powerOf(p.id);
       const faded = pw === 'invis' || !!(f & 256);
-      const hasOs = !!(f & 1024);
       const downed = !!(f & 2), seated = !!p.seat;
       const riding = p.seat === 5 && snap.cart ? railAt(cartNow(now)) : null;
       const pPos = riding ? { ...riding, y:riding.y+.2 } : p.seat === 4 ? { ...c, x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz } : (seated && jNow) ? seatAt(jNow, p.seat === 1 ? 'd' : p.seat === 2 ? 'g' : 'p') : c;
@@ -2603,7 +2573,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       for (const mt of (m.mats || [])) {
         if (mt) {
           mt.transparent = pw === 'schnuttin';
-          if (mt.emissive) mt.emissive.set(pw === 'schnuttin' ? 0xff66bb : hasOs ? 0x1d4d32 : 0x000000);
+          if (mt.emissive) mt.emissive.set(pw === 'schnuttin' ? 0xff66bb : pw === 'invuln' ? 0x604510 : 0x000000);
         }
       }
       p.recoil = Math.max(0, (p.recoil || 0) - dt * 5);
@@ -2689,15 +2659,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const o of ents.pj.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind === 2) { o.m.rotation.x = 0; o.m.rotation.y += dt * 5; } else { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } }
     for (const o of ents.gr.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind !== 1) { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } else o.m.rotation.y += dt * 3; }
     let i = 0; for (const k of ents.pk.values()) { if (k.flat) { k.m.position.y = k.y + 0.05; continue; } k.m.rotation.y += dt * 1.6; k.m.position.y = k.y + 0.15 + Math.sin(now / 330 + i++) * 0.08; }
-    if (caveCamo?.item.visible) {
-      caveCamo.item.rotation.y += dt * 1.9;
-      caveCamo.item.position.y = caveCamo.baseY + 0.18 + Math.sin(now / 290) * 0.09;
+    for (const {key,item} of fixedChiles) {
+      if (!item.visible) continue;
+      const remaining = snap[key] ? 0 : Math.max(1, Math.ceil(snap[key+'At'] - snap.t));
+      item.userData.animate(t,camera.position.distanceTo(item.position),englishOn,reduceMotion,remaining);
     }
-    if (passOvershield?.item.visible) {
-      passOvershield.item.rotation.y -= dt * 1.7;
-      passOvershield.item.position.y = passOvershield.baseY + 0.2 + Math.sin(now / 310) * 0.09;
-    }
-
     if (chileMesh) chileMesh.userData.animate(t,camera.position.distanceTo(chileMesh.position),englishOn,reduceMotion);
     tickEarSteam(dt);
     tickCaballos(dt);
@@ -3123,7 +3089,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     world.lighting.tick(t,nightK,camera.position,dt);
 
     for (const p of ents.pl.values()) if (p.flags & 256) camo.apply(p.m.root, p.flags & 512, t);
-    const cloaked = me?.cm > 0 || myPower() === 'invis';
+    const cloaked = myPower() === 'invis';
     if (cloaked && localDriver) camo.apply(localDriver.root, me.cmr, t);
     const atmosphere = scene.fog, eye = camera.position;
     submerged = eye.y < (waterAt(eye.x,eye.z) ?? -Infinity);
@@ -3268,7 +3234,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       foes: [...ents.en.values()].map((e) => { const c = cur(e, performance.now()); return { id: e.id, type: e.type, st: e.st, hp: e.hp, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; }), rings: rings.length,
       dogs: dogs.map((d) => ({ i: d.i, x: +d.m.root.position.x.toFixed(2), z: +d.m.root.position.z.toFixed(2), yaw: +d.m.root.rotation.y.toFixed(2), pair: d.pair || null })), dogT: +dogT.toFixed(3), shop: world.shop?.children.length || 0,
       elote: { x: ELOTE.x, z: ELOTE.z, say: eloteSay, line: eloteSay >= 0 ? ELOTE_LINES[eloteSay] : null },
-      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, camo: me?.cm || 0, camoUp: !!snap?.cm, overshield: Math.max(0, Math.round(P.shield - (me?.shMax || L.SHIELD.max))), overshieldUp: !!snap?.os, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: riverT > 0,
+      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, camo: myPower() === 'invis' ? me.pwl : 0, camoUp: !!snap?.cm, intocableUp: !!snap?.os, overshieldUp: !!snap?.os, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: riverT > 0,
       dmgEdges: (() => { const d = L.damageHudState(pos.x, pos.z, yaw, dmgHits); return { top: +d.top.toFixed(2), right: +d.right.toFixed(2), bottom: +d.bottom.toFixed(2), left: +d.left.toFixed(2), arcs: d.arcs.length }; })(),
       last: snap?.last || null }),
     aimAt(x, y, z) { const o = eye(); yaw = Math.atan2(-(x - o.x), -(z - o.z)); pitch = Math.atan2(y - o.y, Math.hypot(x - o.x, z - o.z)); },

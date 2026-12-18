@@ -352,7 +352,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           <div className="elh-top">
             <div className="elh-score"><b data-h="score" data-test="elhalo-pts">0</b><small data-en="WAVE">{english ? 'WAVE' : 'OLEADA'} <span data-h="wave">1</span></small><small className="elh-left" data-h="left" /></div>
             <div className="elh-bars" data-h="bars" data-test="elhalo-shield">
-              <div className="elh-shield"><i data-h="shield" /><i className="os" data-h="overshield" /></div>
+              <div className="elh-shield"><i data-h="shield" /></div>
               <div className="elh-health"><i data-h="health" /></div>
               <small className="elh-shield-warn" data-h="shieldwarn" data-en="SHIELDS DOWN!">{english ? 'SHIELDS DOWN!' : '¡SIN ESCUDO!'}</small>
               <small className="elh-count" data-h="count" />

@@ -54,11 +54,13 @@ test('spawn time: 10% right as the wave opens, 50% somewhere in the first minute
   assert.equal(pickChileAt(seeded(42)), pickChileAt(seeded(42)));
 });
 
-test('powers are picked at random across all seven', () => {
+test('the shop rolls only the five non-pedestal peppers', () => {
   const counts = Object.fromEntries(CHILE_IDS.map((id) => [id, 0]));
   const N = 700;
   for (let i = 0; i < N; i++) counts[pickChilePower(seeded(i * 31 + 9))]++;
-  for (const id of CHILE_IDS) assert.ok(counts[id] > 40, `${id} showed up ${counts[id]} times`);
+  assert.equal(counts.invis, 0);
+  assert.equal(counts.invuln, 0);
+  for (const id of ['instakill','gigante','schnuttin','mazo','caballos']) assert.ok(counts[id]>40, id);
 });
 
 test('the match schedules one pepper per wave and the first player to eat it takes it', () => {

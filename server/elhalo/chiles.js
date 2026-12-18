@@ -30,10 +30,15 @@ export const CHILE_POWERS = [
 ];
 
 export const CHILE_IDS = CHILE_POWERS.map((p) => p.id);
+// The cave and High Pass have independent, match-wide clocks.
+export const FIXED_CHILES = { cm: 'invis', os: 'invuln' };
+export const SHOP_CHILES = CHILE_IDS.filter(id => !Object.values(FIXED_CHILES).includes(id));
 export const CHILE_BY_ID = Object.fromEntries(CHILE_POWERS.map((p) => [p.id, p]));
 
 export const CHILE = {
   duration: CHILE_DURATION,
+  respawn: 180,
+  reveal: 1.75,
   eatRange: 1.4,
   eatY: 1.8,
   // "300% faster" = four times the usual walk speed.
@@ -69,7 +74,7 @@ export function pickChileAt(rnd) {
 }
 
 export function pickChilePower(rnd) {
-  return CHILE_IDS[Math.min(CHILE_IDS.length - 1, Math.floor(rnd() * CHILE_IDS.length))];
+  return SHOP_CHILES[Math.min(SHOP_CHILES.length - 1, Math.floor(rnd() * SHOP_CHILES.length))];
 }
 
 export function isChilePower(id) {

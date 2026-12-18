@@ -105,7 +105,19 @@ export function makeChile(id) {
   sparks.frustumCulled=false;
   const label=nameplate();
   root.add(pool,aura,sparks,label);
-  root.userData.animate=(time,distance,english,still)=>{
+  root.userData.animate=(time,distance,english,still,remaining=0)=>{
+    pod.visible=aura.visible=sparks.visible=!remaining;
+    label.visible=distance<5.5;
+    if (label.visible) {
+      const spec=CHILE_BY_ID[id];
+      const timer=remaining ? ' · '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0') : '';
+      label.userData.write((english ? spec.en : spec.name)+timer,'#'+color.getHexString());
+      const size=Math.max(1.45,distance*.61);
+      label.scale.set(size,size*104/768,1);
+      label.position.y=remaining ? .55 : 1.42;
+      label.material.opacity=Math.min(1,(5.5-distance)*2);
+    }
+    if (remaining) { pool.material.opacity=.18; return; }
     const t=still ? .4 : time, wave=Math.sin(t*3);
     let lift=.045*wave, yaw=t*.87, tilt=.12;
     switch(id) {
@@ -125,15 +137,6 @@ export function makeChile(id) {
       particles.setXYZ(i,r*Math.cos(a),.08+1.28*f,r*Math.sin(a));
     }
     particles.needsUpdate=true;
-    label.visible=distance<5.5;
-    if (label.visible) {
-      const spec=CHILE_BY_ID[id];
-      label.userData.write(english ? spec.en : spec.name,'#'+color.getHexString());
-      const size=Math.max(1.45,distance*.61);
-      label.scale.set(size,size*104/768,1);
-      label.position.y=1.64;
-      label.material.opacity=Math.min(1,(5.5-distance)*2);
-    }
   };
   return root;
 }

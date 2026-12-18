@@ -104,7 +104,7 @@ export class Match {
   freshStats(p) {
     Object.assign(p, { kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, ready: false, truckGot: -1, eloteAt: -Infinity, eloteWave: 0,
       revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(p.id) || 0,
-      camoUntil: 0, camoReveal: 0, osChargeUntil: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] } });
+      camoReveal: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] } });
     p.state = 'dead'; // a new match: back to the starting guns
     this.respawn(p);
   }
@@ -122,7 +122,7 @@ export class Match {
         w: 'rifle', slots: [...L.START_WEAPONS], wv: 0, moving: 0, firing: 0, lastIn: nowMs, tokens: 3, act: false, actWas: false, rev: 0, revOf: null, prompt: null,
         hist: [], kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, eloteAt: -Infinity, eloteWave: 0, inputs: 0, inWin: 0, until: 0, offT: 0, corr: null, seq: 0,
         revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(id) || 0,
-        camoUntil: 0, camoReveal: 0, osChargeUntil: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] },
+        camoReveal: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] },
         ready: false, joinedAt: 0, seat: null, lungeMs: 0, airT: 0, groundY: 0, look: L.cleanLook(look ?? this.looks?.(id)), needles: null, truckGot: -1 };
       this.players.set(id, p);
       if (this.online().length > MATCH.maxPlayers) { this.players.delete(id); return { error: 'full' }; }
@@ -207,7 +207,7 @@ export class Match {
     this.bufNext = this.t + BF.period;
     if (this.bfPh !== 'blow') this.bfPh = 'idle';
     for (const p of this.online()) {
-      p.ready = false; p.camoUntil = 0; p.camoReveal = 0; p.osChargeUntil = 0; p.equip = null;
+      p.ready = false; p.camoReveal = 0; p.equip = null;
       if (p.state !== 'alive') this.respawn(p);
       else {
         p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1;
@@ -709,7 +709,6 @@ export class Match {
   }
 
   breakShield(p) {
-    p.osChargeUntil = 0;
     p.P.lastHit = this.t;
     if (p.P.shield > 0) this.hurtPlayer(p, p.P.shield, null, null, 'impact');
   }
@@ -724,8 +723,8 @@ export class Match {
       if (this.t - (q.ffT || -Infinity) > 1.5) { q.ffT = this.t; this.ev('ffb', q.id); }
       return;
     }
-    // INTOCABLE or charging Overshield stops horde damage only. Other players can still hurt you in PVP.
-    if ((q.power?.id === 'invuln' || this.t < (q.osChargeUntil || 0)) && !fromPlayer && !environment) { this.ev('blk', q.id); return; }
+    // INTOCABLE stops horde damage only. Other players can still hurt you in PVP.
+    if (q.power?.id === 'invuln' && !fromPlayer && !environment) { this.ev('blk', q.id); return; }
     const r = L.applyDamage(q.P, amount, this.t, !fromPlayer && how !== 'test' && how !== 'agua' && how !== 'pilar'); // the horde can only take health so fast
     if (this.phase === 'lobby') { q.P.health = Math.max(1, q.P.health); q.P.dead = false; return; }
     q.dmg = (q.dmg || 0) + r.toShield + r.toHealth;
@@ -767,8 +766,7 @@ export class Match {
       }
       if (online.some((p) => p.ready)) this.tickBufadora();
       this.tickPowers(dt);
-      this.tickCamo(online.filter((p) => p.ready));
-      this.tickOvershield(online.filter((p) => p.ready));
+      this.tickFixedChiles(online.filter((p) => p.ready));
       this.tickEquips(dt);
       this.projectiles(dt);
       this.flush(); return;
@@ -788,8 +786,7 @@ export class Match {
     this.tickFlood();
     this.tickOrbital();
     this.tickChile(dt);
-    this.tickCamo(online);
-    this.tickOvershield(online);
+    this.tickFixedChiles(online);
     this.tickPowers(dt);
     for (const p of online) this.action(p, dt);
     this.phases(dt);
@@ -2651,6 +2648,7 @@ export class Match {
     if (!p || !L.isChilePower(id)) return { error: 'bad power' };
     if (p.power) this.clearPower(p);
     if (id === 'gigante') this.evacGigante(p); // out of the building (or off a rock) first, then grow, so the body never overlaps
+    p.camoReveal = 0;
     p.power = { id, until: this.t + L.CHILE.duration, swing: 0 };
     if (id === 'gigante') {
       p.hpMax = L.HEALTH.max * L.CHILE.giganteVitals;
@@ -2678,42 +2676,29 @@ export class Match {
   }
   revealCamo(p) {
     if (!p) return;
-    if ((p.camoUntil || 0) > this.t || p.power?.id === 'invis') p.camoReveal = this.t + L.CAVE_CAMO.reveal;
+    if (p.power?.id === 'invis') p.camoReveal = this.t + L.CHILE.reveal;
   }
   isHidden(p) {
-    return !!p && ((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t >= (p.camoReveal || 0);
+    return !!p && (p.power?.id === 'invis') && this.t >= (p.camoReveal || 0);
   }
-  tickCamo(ps = this.alive()) {
-    if (!this.camo) return;
-    if (!this.camo.up && this.t >= this.camo.at) {
-      this.camo.up = true;
-      this.ev('camoUp', r2(this.camo.x), r2(this.camo.y), r2(this.camo.z));
-    }
-    if (!this.camo.up) return;
-    const who = ps.find((p) => p.state === 'alive' && !p.seat && Math.hypot(p.x - this.camo.x, p.z - this.camo.z) <= L.CAVE_CAMO.radius && Math.abs(p.y - this.camo.y) < 1.8);
-    if (!who) return;
-    this.camo.up = false;
-    this.camo.at = this.t + L.CAVE_CAMO.respawn;
-    who.camoUntil = this.t + L.CAVE_CAMO.duration;
-    who.camoReveal = 0;
-    this.ev('pk', 0, who.id, 'camo', 0, L.CAVE_CAMO.duration);
-  }
-  tickOvershield(ps = this.alive()) {
-    if (!this.overshield) return;
-    if (!this.overshield.up && this.t >= this.overshield.at) {
-      this.overshield.up = true;
-      this.ev('osUp', r2(this.overshield.x), r2(this.overshield.y), r2(this.overshield.z));
-    }
-    if (!this.overshield.up) return;
-    const who = ps.find((p) => p.state === 'alive' && !p.seat && Math.hypot(p.x - this.overshield.x, p.z - this.overshield.z) <= L.OVERSHIELD.radius && Math.abs(p.y - this.overshield.y) < 1.8);
-    if (!who) return;
-    this.overshield.up = false;
-    this.overshield.at = this.t + L.OVERSHIELD.respawn;
-    who.osChargeUntil = this.t + L.OVERSHIELD.chargeSecs;
-    const baseMax = who.shMax || this.baseShieldMax(who);
-    who.P.shield = baseMax + L.OVERSHIELD.bonus;
-    who.P.lastHit = this.t;
-    this.ev('pk', 0, who.id, 'overshield', 0, L.OVERSHIELD.bonus);
+  tickFixedChiles(players) {
+    // Retain the cm/os location keys for clients. The wave pepper and its
+    // cleanup never own either of these two pickups.
+    const check = (spot, power, event) => {
+      if (!spot.up) {
+        if (this.t < spot.at) return;
+        spot.up = true;
+        this.ev(event, r2(spot.x), r2(spot.y), r2(spot.z));
+      }
+      const who = players.find(p => p.state === 'alive' && !p.seat &&
+        Math.hypot(p.x - spot.x, p.z - spot.z) < L.CHILE.eatRange && Math.abs(p.y - spot.y) < L.CHILE.eatY);
+      if (!who) return;
+      spot.up = false;
+      spot.at = this.t + L.CHILE.respawn;
+      this.grantPower(who, power);
+    };
+    check(this.camo, L.FIXED_CHILES.cm, 'camoUp');
+    check(this.overshield, L.FIXED_CHILES.os, 'osUp');
   }
   useEquip(p, dir = []) {
     const kind = p.equip;
@@ -2812,11 +2797,6 @@ export class Match {
   }
   tickPowers(dt) {
     for (const p of this.players.values()) {
-      if (p.camoUntil && (this.t >= p.camoUntil || p.state !== 'alive')) { p.camoUntil = 0; p.camoReveal = 0; }
-      const baseMax = p.shMax || L.SHIELD.max;
-      if (p.state === 'alive' && this.t >= (p.osChargeUntil || 0) && p.P.shield > baseMax) {
-        p.P.shield = Math.max(baseMax, p.P.shield - L.OVERSHIELD.decay * dt);
-      }
       if (!p.power) continue;
       if (this.t >= p.power.until || p.state !== 'alive') { this.clearPower(p); continue; }
       if (p.power.id === 'gigante') { // if they somehow ended up indoors or wedged, pop them back into the open
@@ -2921,7 +2901,7 @@ export class Match {
     for (const p of this.players.values()) {
       const here = p.joined && p.online;
       pl.push([p.id, p.name, here ? r2(p.x) : 0, here ? r2(p.y) : 0, here ? r2(p.z) : 0, r2(p.yaw), r2(p.pitch),
-        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') ? 256 : 0) | ((((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0) | (p.P.shield > (p.shMax || L.SHIELD.max) + 0.5 ? 1024 : 0) | (p.crouched && !p.seat ? L.CROUCH_FLAG : 0) |
+        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | ((p.power?.id === 'invis') ? 256 : 0) | (((p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0) | (p.crouched && !p.seat ? L.CROUCH_FLAG : 0) |
         (p.reloadStep && p.reloadGun===p.w && p.reloadVersion===p.wv && this.t<p.reloadExpiry &&
           !p.seat && p.state==='alive' ? p.reloadStep << L.RELOAD_SHIFT : 0),
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
@@ -2950,6 +2930,8 @@ export class Match {
       bf: this.bfPh === 'idle' ? 0 : [this.bfPh === 'blow' ? 1 : 0, r2(this.bfPh === 'blow' ? Math.max(0, this.bfUntil - this.t) : Math.max(0, this.bufNext - this.t))],
       cm: this.camo?.up ? [r2(this.camo.x), r2(this.camo.y), r2(this.camo.z)] : 0,
       os: this.overshield?.up ? [r2(this.overshield.x), r2(this.overshield.y), r2(this.overshield.z)] : 0,
+      cmAt: this.camo.up ? 0 : r2(this.camo.at),
+      osAt: this.overshield.up ? 0 : r2(this.overshield.at),
       ch: this.chile ? [this.chile.id, this.chile.power, r2(this.chile.x), r2(this.chile.y), r2(this.chile.z)] : 0,
       pw: [...this.players.values()].filter((p) => p.power).map((p) => [p.id, p.power.id, r2(Math.max(0, p.power.until - this.t))]),
       sc: [SECRET.crack ? 1 : 0, SECRET.bunker ? 1 : 0, SECRET.key ? 1 : 0, SECRET.flood ? r2(Math.max(0, this.t - SECRET.flood)) : -1, this.abuela || 0, this.refillWave || 0, SECRET.orbital ? r2(Math.max(0, this.t - SECRET.orbital)) : -1, this.orbitalCode || '0000'],
@@ -2963,8 +2945,7 @@ export class Match {
     const me = { id, in: true, st: p.state, sh: Math.round(p.P.shield), hp: Math.round(p.P.health), nd: [p.P.nades.frag, p.P.nades.sticky], sl: p.salsa || 0, eq: p.equip || null, pts: p.pts, ag: p.ammo,
       cd: 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
       pw: p.power?.id || null, pwl: p.power ? r2(Math.max(0, p.power.until - this.t)) : 0,
-      cm: (p.camoUntil || 0) > this.t ? r1(p.camoUntil - this.t) : 0,
-      cmr: (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 1 : 0,
+      cmr: ((p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 1 : 0,
       hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
     const air = this.flood?.submerged.get(p.id);
     if (air) me.air = r2(air.left);
