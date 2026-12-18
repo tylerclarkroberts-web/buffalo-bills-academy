@@ -4,11 +4,10 @@
 // fiery maw, and the narrow arched Bridge of Khazad-dûm over a bottomless dark chasm.
 import * as THREE from 'three';
 import {
-  DEEP, DEEP_RADIUS, HALL_Y, HALL_HEIGHT, deepFloorY, deepBlocked,
+  DEEP, DEEP_RADIUS, HALL_Y, HALL_HEIGHT, deepFloorY, deepBlocked, hallRevealBlend,
   createDeepState, stepDeep, swingDeepGoblins,
 } from './moriaDeep.js';
 import { goblinLift } from './moria.js';
-import { buildGoblin } from './moriaChamber.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { bugTexture } from '../barn/sprite.js';
 import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands } from './hands.js';
@@ -71,6 +70,115 @@ function darkStoneTex(r, repeat, { blocks = true, damp = false } = {}) {
 }
 
 /** Weathered dark basalt & slate checkered stone floor for the enormous vaulted hall. */
+/** Ultra-dark rough basalt/charcoal stone masonry for the claustrophobic descending tunnel (no washed-out blue!). */
+function deepBasaltTex(r, repeat) {
+  return canvasTex(96, 96, (ctx, w, h) => {
+    ctx.fillStyle = '#07080b';
+    ctx.fillRect(0, 0, w, h);
+    const rows = 8;
+    const rh = h / rows;
+    for (let row = 0; row < rows; row++) {
+      const y = row * rh;
+      let x = (row % 2) * -14;
+      while (x < w) {
+        const bw = 18 + Math.floor(r() * 18);
+        const shade = 18 + Math.floor(r() * 18);
+        ctx.fillStyle = `rgb(${shade},${shade + 1},${shade + 4})`;
+        ctx.fillRect(x + 1, y + 1, bw - 2, rh - 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(x + 1, y + rh - 3, bw - 2, 2);
+        ctx.fillStyle = 'rgba(95,105,120,0.08)';
+        ctx.fillRect(x + 2, y + 1, bw - 4, 1);
+        for (let k = 0; k < 5; k++) {
+          ctx.fillStyle = r() < 0.65 ? 'rgba(0,0,0,0.38)' : 'rgba(65,70,82,0.14)';
+          ctx.fillRect(x + 2 + Math.floor(r() * Math.max(1, bw - 4)), y + 2 + Math.floor(r() * Math.max(1, rh - 4)), 2, 2);
+        }
+        x += bw;
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = 'rgba(4,5,8,0.45)';
+      ctx.fillRect(Math.floor(r() * w), 0, 2, h);
+    }
+  }, repeat);
+}
+
+/** Way scarier Deep Moria goblin/orc: gaunt hunched silhouette, darker mottled ash/olive skin, jagged spinal ridges,
+ *  snarling fanged jaw, piercing glowing pale-amber eyes, and notched iron cleaver / spear / bone club. */
+function buildDeepGoblin(skin, stab, eyeMat) {
+  const palettes = ['#2a3127', '#252932', '#332924'];
+  const skinMat = new THREE.MeshLambertMaterial({ color: palettes[skin % palettes.length], flatShading: true });
+  const darkRag = new THREE.MeshLambertMaterial({ color: '#14151a', flatShading: true });
+  const ironMat = new THREE.MeshLambertMaterial({ color: '#454852', flatShading: true });
+  const boneMat = new THREE.MeshLambertMaterial({ color: '#9c927d', flatShading: true });
+  const fangMat = new THREE.MeshBasicMaterial({ color: '#dcd2b8', fog: false });
+  const mawMat = new THREE.MeshBasicMaterial({ color: '#120608' });
+
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  const torso = addMesh(body, new THREE.BoxGeometry(0.46, 0.56, 0.3), skinMat, 0, 0.88, 0.04);
+  torso.rotation.x = 0.28;
+  addMesh(body, new THREE.BoxGeometry(0.48, 0.24, 0.32), darkRag, 0, 0.56, 0.02);
+  for (const sx of [-1, 1]) {
+    const pad = addMesh(body, new THREE.BoxGeometry(0.18, 0.14, 0.26), ironMat, sx * 0.27, 1.1, 0.05);
+    pad.rotation.z = sx * -0.25;
+  }
+  for (let i = 0; i < 4; i++) {
+    const sp = addMesh(body, new THREE.ConeGeometry(0.05, 0.16, 4), boneMat, 0, 1.12 - i * 0.13, -0.14 - i * 0.02);
+    sp.rotation.x = -0.9;
+  }
+
+  const head = new THREE.Group();
+  head.position.set(0, 1.24, 0.16);
+  addMesh(head, new THREE.BoxGeometry(0.36, 0.3, 0.34), skinMat, 0, 0.04, 0);
+  addMesh(head, new THREE.BoxGeometry(0.38, 0.08, 0.14), skinMat, 0, 0.14, 0.14);
+  addMesh(head, new THREE.BoxGeometry(0.28, 0.1, 0.12), mawMat, 0, -0.07, 0.14);
+  for (const fx of [-0.09, -0.03, 0.03, 0.09]) {
+    addMesh(head, new THREE.ConeGeometry(0.018, 0.065, 3), fangMat, fx, -0.04, 0.2).rotation.x = Math.PI;
+    addMesh(head, new THREE.ConeGeometry(0.016, 0.055, 3), fangMat, fx * 0.9, -0.1, 0.19);
+  }
+  for (const sx of [-1, 1]) {
+    addMesh(head, new THREE.BoxGeometry(0.085, 0.05, 0.04), eyeMat, sx * 0.088, 0.06, 0.17);
+    const ear = addMesh(head, new THREE.ConeGeometry(0.055, 0.26, 4), skinMat, sx * 0.24, 0.06, -0.02);
+    ear.rotation.z = sx * -1.25;
+  }
+  body.add(head);
+
+  const legs = [];
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.position.set(sx * 0.14, 0.56, 0);
+    addMesh(leg, new THREE.BoxGeometry(0.14, 0.56, 0.15), skinMat, 0, -0.28, 0);
+    addMesh(leg, new THREE.BoxGeometry(0.15, 0.1, 0.24), darkRag, 0, -0.54, 0.05);
+    body.add(leg);
+    legs.push(leg);
+  }
+
+  const arms = [];
+  for (const [i, sx] of [-1, 1].entries()) {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 0.3, 1.08, 0.06);
+    addMesh(arm, new THREE.BoxGeometry(0.11, 0.54, 0.11), skinMat, 0, -0.24, 0.04);
+    if (i === 1) {
+      if (stab === 'spear') {
+        addMesh(arm, new THREE.CylinderGeometry(0.025, 0.025, 1.35, 5), darkRag, 0, -0.45, 0.45).rotation.x = Math.PI / 2;
+        addMesh(arm, new THREE.ConeGeometry(0.065, 0.28, 4), ironMat, 0, -0.45, 1.15).rotation.x = Math.PI / 2;
+      } else if (stab === 'cleaver') {
+        addMesh(arm, new THREE.BoxGeometry(0.05, 0.14, 0.68), ironMat, 0, -0.46, 0.34);
+        addMesh(arm, new THREE.BoxGeometry(0.05, 0.08, 0.22), ironMat, 0, -0.53, 0.52);
+      } else {
+        addMesh(arm, new THREE.CylinderGeometry(0.06, 0.03, 0.64, 5), boneMat, 0, -0.46, 0.28).rotation.x = Math.PI / 2;
+      }
+    }
+    body.add(arm);
+    arms.push(arm);
+  }
+
+  return { group, body, head, legs, arms };
+}
+
 function checkerFloorTex(repeat) {
   const r = seeded(303);
   return canvasTex(64, 64, (g, w, h) => {
@@ -220,9 +328,10 @@ function buildBalrog() {
   const magmaTex = volcanicMagmaTex();
   const hideMat = new THREE.MeshLambertMaterial({
     map: magmaTex,
-    emissive: new THREE.Color('#ff3c00'),
+    color: new THREE.Color('#221414'),
+    emissive: new THREE.Color('#c82800'),
     emissiveMap: magmaTex,
-    emissiveIntensity: 0.9,
+    emissiveIntensity: 0.28,
     flatShading: true,
   });
   const darkObsidian = new THREE.MeshLambertMaterial({ color: '#0c080a', emissive: '#220500', emissiveIntensity: 0.35, flatShading: true });
@@ -233,7 +342,8 @@ function buildBalrog() {
   const fangMat = new THREE.MeshBasicMaterial({ color: '#d8c4a0', fog: false });
 
   const fireTex = softCloudTex('rgba(255,245,175,0.95)', 'rgba(255,88,0,0.68)', 'rgba(180,15,0,0)');
-  const smokeTex = softCloudTex('rgba(16,8,10,0.88)', 'rgba(28,10,8,0.52)', 'rgba(8,4,6,0)');
+  const smokeTex = softCloudTex('rgba(8,5,7,0.96)', 'rgba(22,10,8,0.78)', 'rgba(8,4,6,0)');
+  const emberSmokeTex = softCloudTex('rgba(36,12,6,0.9)', 'rgba(18,7,7,0.68)', 'rgba(6,4,6,0)');
   const eyeGlowTex = softCloudTex('rgba(255,250,210,1)', 'rgba(255,115,0,0.75)', 'rgba(255,30,0,0)');
 
   // 1. Massive digitigrade/hoofed legs (6.2m tall)
@@ -380,15 +490,21 @@ function buildBalrog() {
     head.add(sp);
     flames.push({ sp, bx, by, bz, sc, ph: r() * Math.PI * 2 });
   }
-  for (let i = 0; i < 14; i++) {
+  // Heavy billowing dark smoke clouds shrouding torso, legs, hips, arms & wings so ONLY his terrifying fiery face
+  // burns clearly out of the smoke while his colossal body is only faintly visible!
+  for (let i = 0; i < 34; i++) {
+    const frontBody = i < 20;
     const sm = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: smokeTex, transparent: true, depthWrite: false, opacity: 0.65 + r() * 0.25,
+      map: i % 3 === 0 ? emberSmokeTex : smokeTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: frontBody ? (0.82 + r() * 0.16) : (0.72 + r() * 0.22),
     }));
-    const bx = (r() - 0.5) * 9.5;
-    const by = 8.5 + r() * 8.0;
-    const bz = -1.2 - r() * 2.5;
+    const bx = frontBody ? (r() - 0.5) * 8.8 : (r() - 0.5) * 14.5;
+    const by = frontBody ? (1.8 + r() * 9.6) : (4.5 + r() * 12.5);
+    const bz = frontBody ? (1.4 + r() * 3.0) : (-0.8 - r() * 3.2);
     sm.position.set(bx, by, bz);
-    const sc = 4.2 + r() * 4.5;
+    const sc = frontBody ? (5.2 + r() * 4.4) : (6.5 + r() * 5.8);
     sm.scale.set(sc, sc, 1);
     body.add(sm);
     smokes.push({ sm, bx, by, bz, sc, ph: r() * Math.PI * 2 });
@@ -436,11 +552,12 @@ function buildBalrog() {
   rightArm.position.set(-4.1, 11.1, 0.4);
   addMesh(rightArm, new THREE.CylinderGeometry(0.85, 0.65, 5.4, 7), hideMat, 0, -2.5, 0.6).rotation.x = -0.32;
   addMesh(rightArm, new THREE.DodecahedronGeometry(0.85, 0), darkObsidian, 0, -5.0, 1.5); // fist
-  // Blazing jagged flame sword (7.5m long!)
+  // Smoldering dark obsidian blade with faint ember edge (shrouded in smoke, never a flat orange stick!)
   const sword = new THREE.Group();
   sword.position.set(0, -5.0, 1.8);
-  addMesh(sword, new THREE.BoxGeometry(0.32, 0.55, 7.6), hotCore, 0, 0, 3.6);
-  addMesh(sword, new THREE.BoxGeometry(0.68, 0.95, 7.4), moltenMat, 0, 0, 3.6);
+  const smolderMat = new THREE.MeshLambertMaterial({ color: '#1c0c08', emissive: '#a82600', emissiveIntensity: 0.45, flatShading: true });
+  addMesh(sword, new THREE.BoxGeometry(0.36, 0.65, 6.2), darkObsidian, 0, 0, 3.0);
+  addMesh(sword, new THREE.BoxGeometry(0.18, 0.25, 6.0), smolderMat, 0, 0, 3.0);
   rightArm.add(sword);
   body.add(rightArm);
 
@@ -449,8 +566,9 @@ function buildBalrog() {
   addMesh(leftArm, new THREE.CylinderGeometry(0.85, 0.65, 5.4, 7), hideMat, 0, -2.5, 0.6).rotation.x = -0.32;
   addMesh(leftArm, new THREE.DodecahedronGeometry(0.85, 0), darkObsidian, 0, -5.0, 1.5);
   const whipSegs = [];
-  for (let i = 0; i < 12; i++) {
-    const seg = addMesh(leftArm, new THREE.BoxGeometry(0.22, 0.22, 0.95), i % 2 ? hotCore : moltenMat, 0, -5.0 - i * 0.2, 1.8 + i * 0.78);
+  const whipMat = new THREE.MeshLambertMaterial({ color: '#240b06', emissive: '#b83200', emissiveIntensity: 0.5 });
+  for (let i = 0; i < 10; i++) {
+    const seg = addMesh(leftArm, new THREE.BoxGeometry(0.18, 0.18, 0.85), i % 3 === 0 ? whipMat : darkObsidian, 0, -5.0 - i * 0.2, 1.8 + i * 0.75);
     whipSegs.push(seg);
   }
   body.add(leftArm);
@@ -542,14 +660,15 @@ export class MoriaDeepScene {
     // Grounded Acid Mines headlamp (tight atmospheric pool that illuminates nearby weathered stone)
     // The glowing stone lashed to your pickaxe (Gandalf's staff light in Moria): a cool pale ice-blue radial light
     // that throws far enough to pick the towering spiral pillars and vaulted ribs out of the darkness.
-    this.lamp = new THREE.PointLight('#d2e9ff', 150, 64, 1.1);
+    this.hallLightBlend = 0;
+    this.lamp = new THREE.PointLight('#cfe4ff', 22, 19, 1.65);
     this.scene.add(this.lamp);
-    // Soft upward bounce from the stone so the light climbs the 20m pillar shafts toward the gothic ribs overhead
-    this.upBounce = new THREE.PointLight('#bcd9f5', 60, 48, 1.2);
+    this.upBounce = new THREE.PointLight('#b0ceef', 5, 12, 1.4);
     this.scene.add(this.upBounce);
-    // Subtle dark slate ambient — NO bright purple/pink wash!
-    this.scene.add(new THREE.AmbientLight('#1d202b', 0.72));
-    this.scene.add(new THREE.HemisphereLight('#2c2e3d', '#09090d', 0.6));
+    this.ambient = new THREE.AmbientLight('#171a22', 0.24);
+    this.scene.add(this.ambient);
+    this.hemi = new THREE.HemisphereLight('#242733', '#060609', 0.18);
+    this.scene.add(this.hemi);
 
     this.eyeMat = new THREE.MeshBasicMaterial({ color: '#ffd23a', fog: false });
     this.buildTunnel();
@@ -559,6 +678,12 @@ export class MoriaDeepScene {
     this.balrogMesh = buildBalrog();
     this.balrogMesh.group.visible = false;
     this.scene.add(this.balrogMesh.group);
+    this.buildUnseenPresence();
+    this.rockMeshes = new Map();
+    this.dustPuffs = [];
+    this.rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    this.rockMat = new THREE.MeshLambertMaterial({ map: darkStoneTex(seeded(808), [2, 2]), color: '#3b3e47', flatShading: true });
+    this.dustTex = softCloudTex('rgba(58,54,52,0.75)', 'rgba(34,32,34,0.42)', 'rgba(12,12,14,0)');
     this.buildMotesAndEmbers();
 
     this.hands = buildMineHands();
@@ -569,43 +694,105 @@ export class MoriaDeepScene {
     this.raf = requestAnimationFrame((t) => this.loop(t));
   }
 
-  /** Zone 1: Long dark descending stone tunnel (z: 1.5 -> -56, sloping down to y = -11.2). */
+  /** Zone 1: Way darker basalt-stone descending hallway with a real 90-degree L-dogleg bend so the
+   *  vaulted hall is completely hidden until you round the final stone corner and step through the archway! */
   buildTunnel() {
-    const s = this.scene, T = DEEP.tunnel, r = seeded(101);
-    const wallMat = new THREE.MeshLambertMaterial({ map: darkStoneTex(r, [16, 2], { damp: true }) });
-    const floorMat = new THREE.MeshLambertMaterial({ map: darkStoneTex(seeded(102), [2, 22]) });
-    const archMat = new THREE.MeshLambertMaterial({ color: '#22252c' });
+    const s = this.scene, T = DEEP.tunnel, hw = T.halfW, h = T.height;
+    const wallMat = new THREE.MeshLambertMaterial({ map: deepBasaltTex(seeded(101), [12, 2]) });
+    const shortWallMat = new THREE.MeshLambertMaterial({ map: deepBasaltTex(seeded(103), [4, 2]) });
+    const floorMat = new THREE.MeshLambertMaterial({ map: deepBasaltTex(seeded(102), [2, 18]) });
+    const shortFloorMat = new THREE.MeshLambertMaterial({ map: deepBasaltTex(seeded(104), [5, 2]) });
+    const ribMat = new THREE.MeshLambertMaterial({ color: '#15171d' });
+    const stepMat = new THREE.MeshLambertMaterial({ color: '#1c1e26' });
 
-    const len = Math.abs(T.zEnd - T.zStart);
-    const slopeAngle = Math.atan(T.slope);
-    const hyp = Math.hypot(len, len * T.slope);
-    const midZ = (T.zStart + T.zEnd) / 2;
-    const midY = (0 + HALL_Y) / 2;
+    const bendSouthZ = T.bendZ + hw;
+    const bendNorthZ = T.bendZ - hw;
+    const yLeg1Start = 0;
+    const yLeg1End = deepFloorY(0, T.bendZ);
+    const yLeg2End = deepFloorY(T.exitX, T.bendZ);
 
-    const fl = addMesh(s, new THREE.PlaneGeometry(T.halfW * 2 + 0.4, hyp), floorMat, 0, midY, midZ);
-    fl.rotation.x = -Math.PI / 2 + slopeAngle;
-    const cl = addMesh(s, new THREE.PlaneGeometry(T.halfW * 2 + 0.4, hyp), wallMat, 0, midY + T.height, midZ);
-    cl.rotation.x = Math.PI / 2 + slopeAngle;
+    // --- LEG 1: Straight dark descending stone passage (z: 1.5 -> -49.9, x in [-1.95, +1.95]) ---
+    const leg1Len = T.zStart - bendNorthZ;
+    const leg1Slope = Math.atan((yLeg1Start - yLeg1End) / (T.zStart - T.bendZ));
+    const leg1Hyp = Math.hypot(leg1Len, leg1Len * Math.tan(leg1Slope));
+    const leg1MidZ = (T.zStart + bendNorthZ) / 2;
+    const leg1MidY = (yLeg1Start + yLeg1End) / 2;
+
+    const fl1 = addMesh(s, new THREE.PlaneGeometry(hw * 2 + 0.4, leg1Hyp), floorMat, 0, leg1MidY, leg1MidZ);
+    fl1.rotation.x = -Math.PI / 2 + leg1Slope;
+    const cl1 = addMesh(s, new THREE.PlaneGeometry(hw * 2 + 0.4, leg1Hyp), wallMat, 0, leg1MidY + h, leg1MidZ);
+    cl1.rotation.x = Math.PI / 2 + leg1Slope;
+
+    const w1L = addMesh(s, new THREE.PlaneGeometry(leg1Hyp, h + 1.4), wallMat, -hw, leg1MidY + h / 2, leg1MidZ);
+    w1L.rotation.y = Math.PI / 2; w1L.rotation.order = 'YXZ'; w1L.rotation.z = leg1Slope;
+
+    const e1Len = T.zStart - bendSouthZ;
+    const e1Hyp = Math.hypot(e1Len, e1Len * Math.tan(leg1Slope));
+    const e1MidZ = (T.zStart + bendSouthZ) / 2;
+    const e1MidY = (yLeg1Start + deepFloorY(0, bendSouthZ)) / 2;
+    const w1R = addMesh(s, new THREE.PlaneGeometry(e1Hyp, h + 1.4), wallMat, hw, e1MidY + h / 2, e1MidZ);
+    w1R.rotation.y = -Math.PI / 2; w1R.rotation.order = 'YXZ'; w1R.rotation.z = -leg1Slope;
+
+    addMesh(s, new THREE.PlaneGeometry(hw * 2 + 0.5, h + 1), shortWallMat, 0, h / 2, T.zStart);
+    addMesh(s, new THREE.PlaneGeometry(hw * 2 + 0.6, h + 1.6), shortWallMat, 0, yLeg1End + h / 2, bendNorthZ);
+
+    for (let z = -2.5; z >= bendSouthZ + 1.5; z -= 5.0) {
+      const fy = deepFloorY(0, z);
+      for (const sx of [-1, 1]) addMesh(s, new THREE.BoxGeometry(0.42, h + 0.2, 0.55), ribMat, sx * (hw - 0.14), fy + h / 2, z);
+      addMesh(s, new THREE.BoxGeometry(hw * 2, 0.45, 0.55), ribMat, 0, fy + h - 0.18, z);
+    }
+    for (let z = -1.2; z >= bendSouthZ + 0.8; z -= 1.55) {
+      const fy = deepFloorY(0, z);
+      addMesh(s, new THREE.BoxGeometry(hw * 1.94, 0.14, 0.36), stepMat, 0, fy + 0.03, z);
+    }
+
+    // --- LEG 2: 90-degree dark bend East (x: -1.95 -> +12.0, z in [-49.9, -46.0]) ---
+    const leg2XMin = -hw, leg2XMax = T.exitX + hw;
+    const leg2Len = leg2XMax - leg2XMin;
+    const leg2MidX = (leg2XMin + leg2XMax) / 2;
+    const leg2MidY = (yLeg1End + yLeg2End) / 2;
+    const leg2Slope = Math.atan((yLeg1End - yLeg2End) / leg2Len);
+    const leg2Hyp = Math.hypot(leg2Len, yLeg1End - yLeg2End);
+
+    const fl2 = addMesh(s, new THREE.PlaneGeometry(leg2Hyp, hw * 2 + 0.4), shortFloorMat, leg2MidX, leg2MidY, T.bendZ);
+    fl2.rotation.x = -Math.PI / 2; fl2.rotation.z = -leg2Slope;
+    const cl2 = addMesh(s, new THREE.PlaneGeometry(leg2Hyp, hw * 2 + 0.4), shortWallMat, leg2MidX, leg2MidY + h, T.bendZ);
+    cl2.rotation.x = Math.PI / 2; cl2.rotation.z = leg2Slope;
+
+    const s2Len = leg2XMax - hw;
+    const s2W = addMesh(s, new THREE.PlaneGeometry(s2Len, h + 1.6), shortWallMat, hw + s2Len / 2, leg2MidY + h / 2, bendSouthZ);
+    s2W.rotation.y = Math.PI;
+    const n2Len = (T.exitX - hw) - leg2XMin;
+    addMesh(s, new THREE.PlaneGeometry(n2Len, h + 1.6), shortWallMat, leg2XMin + n2Len / 2, leg2MidY + h / 2, bendNorthZ);
+    const e2W = addMesh(s, new THREE.PlaneGeometry(hw * 2 + 0.6, h + 1.8), shortWallMat, leg2XMax, yLeg2End + h / 2, T.bendZ);
+    e2W.rotation.y = -Math.PI / 2;
+
+    for (const rx of [3.2, 6.8]) {
+      const fy = deepFloorY(rx, T.bendZ);
+      for (const sz of [-1, 1]) addMesh(s, new THREE.BoxGeometry(0.55, h + 0.2, 0.42), ribMat, rx, fy + h / 2, T.bendZ + sz * (hw - 0.14));
+      addMesh(s, new THREE.BoxGeometry(0.55, 0.45, hw * 2), ribMat, rx, fy + h - 0.18, T.bendZ);
+    }
+
+    // --- LEG 3: Final 90-degree turn North into the Vaulted Hall (x in [8.1, 12.0], z: -49.9 -> -56.0) ---
+    const leg3Len = bendNorthZ - T.zEnd;
+    const leg3MidZ = (bendNorthZ + T.zEnd) / 2;
+    const leg3MidY = (yLeg2End + HALL_Y) / 2;
+    const leg3Slope = Math.atan((yLeg2End - HALL_Y) / leg3Len);
+    const leg3Hyp = Math.hypot(leg3Len, yLeg2End - HALL_Y);
+
+    const fl3 = addMesh(s, new THREE.PlaneGeometry(hw * 2 + 0.4, leg3Hyp), shortFloorMat, T.exitX, leg3MidY, leg3MidZ);
+    fl3.rotation.x = -Math.PI / 2 + leg3Slope;
+    const cl3 = addMesh(s, new THREE.PlaneGeometry(hw * 2 + 0.4, leg3Hyp), shortWallMat, T.exitX, leg3MidY + h, leg3MidZ);
+    cl3.rotation.x = Math.PI / 2 + leg3Slope;
 
     for (const sx of [-1, 1]) {
-      const w = addMesh(s, new THREE.PlaneGeometry(hyp, T.height + 1.2), wallMat, sx * T.halfW, midY + T.height / 2, midZ);
-      w.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
-      w.rotation.order = 'YXZ';
-      w.rotation.z = sx > 0 ? -slopeAngle : slopeAngle;
+      const w3 = addMesh(s, new THREE.PlaneGeometry(leg3Hyp + 0.4, h + 1.4), shortWallMat, T.exitX + sx * hw, leg3MidY + h / 2, leg3MidZ);
+      w3.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+      w3.rotation.order = 'YXZ';
+      w3.rotation.z = sx > 0 ? -leg3Slope : leg3Slope;
     }
-    addMesh(s, new THREE.PlaneGeometry(T.halfW * 2 + 0.5, T.height + 1), wallMat, 0, T.height / 2, T.zStart);
-
-    for (let z = -2; z >= T.zEnd + 1; z -= 5.2) {
-      const fy = deepFloorY(0, z);
-      for (const sx of [-1, 1]) {
-        addMesh(s, new THREE.BoxGeometry(0.42, T.height, 0.55), archMat, sx * (T.halfW - 0.15), fy + T.height / 2, z);
-      }
-      addMesh(s, new THREE.BoxGeometry(T.halfW * 2, 0.45, 0.55), archMat, 0, fy + T.height - 0.2, z);
-    }
-    for (let z = -1; z >= T.zEnd + 1; z -= 1.6) {
-      const fy = deepFloorY(0, z);
-      addMesh(s, new THREE.BoxGeometry(T.halfW * 1.95, 0.12, 0.35), archMat, 0, fy + 0.02, z);
-    }
+    for (const sx of [-1, 1]) addMesh(s, new THREE.BoxGeometry(0.55, h + 0.4, 0.7), ribMat, T.exitX + sx * (hw - 0.1), HALL_Y + h / 2, T.zEnd + 0.25);
+    addMesh(s, new THREE.BoxGeometry(hw * 2 + 0.4, 0.55, 0.7), ribMat, T.exitX, HALL_Y + h - 0.15, T.zEnd + 0.25);
   }
 
   /** Zone 2: Enormous dark 28m Vaulted Hall fading up into abyssal shadow, pierced by distant amber glow. */
@@ -644,12 +831,14 @@ export class MoriaDeepScene {
 
     // North & South walls
     addMesh(s, new THREE.PlaneGeometry(H.halfW * 2, H.height), wallMat, 0, H.y + H.height / 2, H.zEnd);
-    const sSideW = H.halfW - T.halfW;
-    for (const sx of [-1, 1]) {
-      const sw = addMesh(s, new THREE.PlaneGeometry(sSideW, H.height), wallMat, sx * (T.halfW + sSideW / 2), H.y + H.height / 2, H.zStart);
-      sw.rotation.y = Math.PI;
-    }
-    const sTop = addMesh(s, new THREE.PlaneGeometry(T.halfW * 2 + 0.4, H.height - T.height), wallMat, 0, H.y + T.height + (H.height - T.height) / 2, H.zStart);
+    // South wall split around Leg 3 tunnel opening at x = T.exitX (10.05)
+    const sLeftW = (T.exitX - T.halfW) - (-H.halfW);
+    const sRightW = H.halfW - (T.exitX + T.halfW);
+    const swL = addMesh(s, new THREE.PlaneGeometry(sLeftW, H.height), wallMat, -H.halfW + sLeftW / 2, H.y + H.height / 2, H.zStart);
+    swL.rotation.y = Math.PI;
+    const swR = addMesh(s, new THREE.PlaneGeometry(sRightW, H.height), wallMat, (T.exitX + T.halfW) + sRightW / 2, H.y + H.height / 2, H.zStart);
+    swR.rotation.y = Math.PI;
+    const sTop = addMesh(s, new THREE.PlaneGeometry(T.halfW * 2 + 0.4, H.height - T.height), wallMat, T.exitX, H.y + T.height + (H.height - T.height) / 2, H.zStart);
     sTop.rotation.y = Math.PI;
 
     const ceil = addMesh(s, new THREE.PlaneGeometry(H.halfW * 2 + 2, hallLen + 2), vaultMat, 0, H.y + H.height, hallMidZ);
@@ -763,13 +952,13 @@ export class MoriaDeepScene {
     }
 
     // Far stone landing & Cool Pale-Blue Daylight Exit Archway
-    addMesh(s, new THREE.BoxGeometry(8, 3.2, B.landingHalfW * 2 + 0.6), stoneMat, 65, H.y - 1.6, B.z);
+    addMesh(s, new THREE.BoxGeometry(10, 3.2, B.landingHalfW * 2 + 0.6), stoneMat, 66, H.y - 1.6, B.z);
     for (const sz of [-1, 1]) {
-      addMesh(s, new THREE.BoxGeometry(2.2, 12, 1.6), stoneMat, 66.8, H.y + 6.0, B.z + sz * (B.landingHalfW + 0.3));
+      addMesh(s, new THREE.BoxGeometry(2.2, 12, 1.6), stoneMat, 68.4, H.y + 6.0, B.z + sz * (B.landingHalfW + 0.3));
     }
-    addGothicArch(s, stoneMat, 66.8, B.z - B.landingHalfW, 66.8, B.z + B.landingHalfW, H.y + 8.5, H.y + 13.5, 0.9);
+    addGothicArch(s, stoneMat, 68.4, B.z - B.landingHalfW, 68.4, B.z + B.landingHalfW, H.y + 8.5, H.y + 13.5, 0.9);
     const exitGlowMat = new THREE.MeshBasicMaterial({ color: '#cfe8ff', fog: false });
-    const exitPlane = addMesh(s, new THREE.PlaneGeometry(B.landingHalfW * 1.8, 10.5), exitGlowMat, 67.6, H.y + 5.25, B.z);
+    const exitPlane = addMesh(s, new THREE.PlaneGeometry(B.landingHalfW * 1.8, 10.5), exitGlowMat, 69.2, H.y + 5.25, B.z);
     exitPlane.rotation.y = -Math.PI / 2;
     const exitLight = new THREE.PointLight('#a6d4ff', 42, 34, 1.4);
     exitLight.position.set(64.0, H.y + 4.5, B.z);
@@ -821,6 +1010,38 @@ export class MoriaDeepScene {
   }
 
   /** Floating cavern dust motes (Acid Mines atmosphere) + fiery ash/embers when the Balrog approaches. */
+  /** Unseen Balrog presence in the vaulted hall: moving fiery crimson-orange light + 14 huge rolling dark shadow/smoke
+   *  plumes surging across the towering pillars — inferring the Balrog is coming without showing a 3D model yet! */
+  buildUnseenPresence() {
+    const g = new THREE.Group();
+    this.presenceGroup = g;
+    this.presenceLight = new THREE.PointLight('#ff2e00', 0, 88, 1.15);
+    this.presenceLight.position.set(0, 12, 4);
+    g.add(this.presenceLight);
+    this.presenceBackLight = new THREE.PointLight('#ff7b14', 0, 62, 1.25);
+    this.presenceBackLight.position.set(0, 6, -3);
+    g.add(this.presenceBackLight);
+
+    const shadowTex = softCloudTex('rgba(5,3,5,0.92)', 'rgba(18,6,6,0.62)', 'rgba(4,2,4,0)');
+    const r = seeded(777);
+    this.shadowPlumes = [];
+    for (let i = 0; i < 14; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: shadowTex, transparent: true, depthWrite: false, opacity: 0,
+      }));
+      const bx = (r() - 0.5) * 20;
+      const by = 4 + r() * 16;
+      const bz = (r() - 0.5) * 14;
+      const sc = 10 + r() * 11;
+      sp.position.set(bx, by, bz);
+      sp.scale.set(sc, sc, 1);
+      g.add(sp);
+      this.shadowPlumes.push({ sp, bx, by, bz, sc, ph: r() * Math.PI * 2 });
+    }
+    g.position.set(DEEP.balrogSpawn.x, HALL_Y, DEEP.balrogSpawn.z);
+    this.scene.add(g);
+  }
+
   buildMotesAndEmbers() {
     const N = this.reduce ? 50 : 140;
     const pos = new Float32Array(N * 3);
@@ -860,7 +1081,7 @@ export class MoriaDeepScene {
   walk(dt) {
     const { f, s } = this.input;
     const ph = this.state.phase;
-    if (ph === 'escaped' || ph === 'fell' || ph === 'caught' || !(f || s)) return 0;
+    if (ph === 'escaped' || ph === 'fell' || ph === 'crushed' || !(f || s)) return 0;
     const sp = (this.input.run ? DEEP_RUN : DEEP_WALK) * dt * (f && s ? 0.78 : 1);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
@@ -887,7 +1108,7 @@ export class MoriaDeepScene {
     for (const g of this.state.goblins) {
       let m = this.goblins.get(g.id);
       if (!m) {
-        m = buildGoblin(g.skin, g.stab, this.eyeMat);
+        m = buildDeepGoblin(g.skin, g.stab, this.eyeMat);
         this.goblins.set(g.id, m);
         this.scene.add(m.group);
       }
@@ -918,7 +1139,55 @@ export class MoriaDeepScene {
         m.arms[1].rotation.x = g.lunge > 0 ? -2.3 : -1.1 + Math.sin(t * 7) * 0.3;
       }
       m.head.rotation.z = this.reduce ? 0 : Math.sin(t * 5) * 0.18;
-      gr.scale.setScalar(1.08);
+      gr.scale.setScalar(g.scale || 1.22);
+    }
+  }
+
+  /** Render real falling dark-stone boulders from the vaulted ceiling + dust plumes on floor impact! */
+  syncRocks(now, dt) {
+    const activeIds = new Set();
+    for (const rk of this.state.rocks) {
+      activeIds.add(rk.id);
+      let m = this.rockMeshes.get(rk.id);
+      if (!m) {
+        m = new THREE.Mesh(this.rockGeo, this.rockMat);
+        m.scale.set(rk.radius * 1.15, rk.radius * 0.88, rk.radius * 1.05);
+        this.scene.add(m);
+        this.rockMeshes.set(rk.id, m);
+      }
+      m.position.set(rk.x, rk.y, rk.z);
+      m.rotation.set(rk.rotX, rk.rotY, 0);
+      if (rk.landed && !m.userData.puffed) {
+        m.userData.puffed = true;
+        const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: this.dustTex, transparent: true, depthWrite: false, opacity: 0.72,
+        }));
+        puff.position.set(rk.x, rk.groundY + 0.6, rk.z);
+        puff.scale.set(rk.radius * 2.4, rk.radius * 1.8, 1);
+        this.scene.add(puff);
+        this.dustPuffs.push({ sp: puff, age: 0, maxAge: 1.4, baseScale: rk.radius * 2.4 });
+      }
+    }
+    for (const [id, m] of this.rockMeshes.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(m);
+        this.rockMeshes.delete(id);
+      }
+    }
+    for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
+      const p = this.dustPuffs[i];
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        this.scene.remove(p.sp);
+        p.sp.material.dispose();
+        this.dustPuffs.splice(i, 1);
+      } else {
+        const u = p.age / p.maxAge;
+        p.sp.position.y += dt * 1.1;
+        const sc = p.baseScale * (1 + u * 2.2);
+        p.sp.scale.set(sc, sc * 0.78, 1);
+        p.sp.material.opacity = 0.72 * (1 - u);
+      }
     }
   }
 
@@ -929,14 +1198,24 @@ export class MoriaDeepScene {
     const flicker = 1 + Math.sin(t * 9.5) * 0.14 + Math.sin(t * 17) * 0.08;
     this.roarPulse = Math.max(0, this.roarPulse - dt * 1.2);
 
-    // First you see the red light blooming in the pitch blackness!
-    this.redLight.intensity = rl * 210 * flicker;
+    // Unseen Balrog firelight & rolling dark shadow plumes surge across the vaulted hall!
+    this.redLight.intensity = rl * 220 * flicker;
+    if (this.presenceGroup) {
+      this.presenceGroup.position.set(B.x, HALL_Y, B.z);
+      this.presenceLight.intensity = rl * (260 + this.roarPulse * 110) * flicker;
+      this.presenceBackLight.intensity = rl * 130 * flicker;
+      for (const sp of this.shadowPlumes) {
+        sp.sp.material.opacity = B.visible ? 0.28 : Math.min(0.84, rl * 0.88);
+        sp.sp.position.x = sp.bx + Math.sin(t * 0.85 + sp.ph) * 2.4;
+        sp.sp.position.y = sp.by + Math.cos(t * 0.65 + sp.ph) * 1.6;
+      }
+    }
     if (rl > 0.05) {
       this.portalMat.color.set('#ff1e00').lerp(new THREE.Color('#ff8418'), 0.25 + Math.sin(t * 8) * 0.2);
       const fc = this.baseFogColor.clone().lerp(this.redFogColor, rl * 0.85);
       this.scene.background.copy(fc);
       this.scene.fog.color.copy(fc);
-      this.chasmFireLight.intensity = 28 + rl * 185 * flicker;
+      this.chasmFireLight.intensity = 28 + rl * 210 * flicker;
     }
 
     bm.group.visible = B.visible;
@@ -954,8 +1233,8 @@ export class MoriaDeepScene {
       bm.wings[1].rotation.y = 0.2 - Math.sin(t * 1.9) * 0.18;
       bm.rightArm.rotation.x = -0.25 + Math.sin(walkPhase) * 0.3;
       bm.leftArm.rotation.x = -0.2 - Math.sin(walkPhase) * 0.25;
-      bm.fireLight.intensity = (210 + this.roarPulse * 80) * flicker;
-      bm.hideMat.emissiveIntensity = 0.75 + Math.sin(t * 6) * 0.2 + this.roarPulse * 0.4;
+      bm.fireLight.intensity = (240 + this.roarPulse * 95) * flicker;
+      bm.hideMat.emissiveIntensity = 0.24 + Math.sin(t * 5) * 0.08 + this.roarPulse * 0.14;
 
       // Living flame crown & billowing dark smoke
       for (const f of bm.flames) {
@@ -1011,7 +1290,7 @@ export class MoriaDeepScene {
     if (now - (this.sizeAt || 0) > 400) { this.sizeAt = now; this.resize(); }
 
     const ph = this.state.phase;
-    if (ph !== 'escaped' && ph !== 'fell' && ph !== 'caught') {
+    if (ph !== 'escaped' && ph !== 'fell' && ph !== 'crushed') {
       this.yaw -= this.input.t * TURN * dt;
     }
     const moved = this.walk(dt);
@@ -1027,9 +1306,14 @@ export class MoriaDeepScene {
         const dist = ev.dist || 25;
         this.shake = Math.max(this.shake, Math.max(0.45, Math.min(1.85, 2.0 - dist / 35)));
         this.roarPulse = Math.max(this.roarPulse, 0.55);
-      } else if (type === 'balrog-emerge' || type === 'balrog-roar') {
+      } else if (type === 'balrog-reveal' || type === 'balrog-roar' || type === 'balrog-light') {
         if (!this.reduce) this.shake = Math.max(this.shake, 1.8);
         this.roarPulse = 1.0;
+      } else if (type === 'rock-crash') {
+        const dist = ev?.dist ?? 18;
+        if (!this.reduce) this.shake = Math.max(this.shake, Math.max(0.2, Math.min(1.4, 1.5 - dist / 24)));
+      } else if (type === 'rock-crushed') {
+        if (!this.reduce) this.shake = 2.6;
       } else if (type === 'goblin-swipe') {
         if (!this.reduce) this.shake = Math.max(this.shake, 0.8);
       }
@@ -1049,31 +1333,39 @@ export class MoriaDeepScene {
     const sy = this.shake && !this.reduce ? (Math.random() - 0.5) * 0.16 * this.shake : 0;
 
     this.camera.position.set(this.pos.x + sx, fy + EYE + bob + sy, this.pos.y);
-    // Tilt gently up when facing the enormous 16.5m Balrog or soaring 28m vaulted hall!
+    const lookingBackAtBalrog = this.state.balrog.visible && this.pos.x >= DEEP.bridge.revealX - 2 && Math.sin(this.yaw) > 0.35;
     const targetPitch = this.state.phase === 'fell'
       ? this.pitch
-      : (this.state.balrog.visible && this.pos.x < 18 ? 0.24 : (this.pos.y < -54 && this.pos.x < 18 ? 0.14 : 0.02));
+      : (lookingBackAtBalrog ? 0.17 : (this.pos.y < -55 && this.pos.x < 18 ? 0.14 : 0.02));
     if (this.state.phase !== 'fell') this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 3);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
     this.lamp.position.set(this.pos.x, fy + EYE + 0.1, this.pos.y);
     this.upBounce.position.set(this.pos.x, fy + EYE + 3.2, this.pos.y);
+    const targetBlend = hallRevealBlend(this.pos.x, this.pos.y);
+    this.hallLightBlend += (targetBlend - this.hallLightBlend) * Math.min(1, dt * 3.8);
+    const hb = this.hallLightBlend;
+    if (this.ambient) this.ambient.intensity = 0.24 + hb * 0.44;
+    if (this.hemi) this.hemi.intensity = 0.18 + hb * 0.36;
     if (this.pickStone) {
       const t = now / 1000;
       const breathe = this.reduce ? 1 : 1 + Math.sin(t * 2.1) * 0.07 + Math.sin(t * 5.3) * 0.03;
       const rl = this.state.balrog.redLight || 0;
-      // The stone dims slightly under the Balrog's overwhelming crimson glare, but never goes out.
       const dim = 1 - rl * 0.35;
-      this.lamp.intensity = 150 * breathe * dim;
-      this.upBounce.intensity = 60 * breathe * dim;
-      this.pickStone.halo.material.opacity = (0.62 + (breathe - 1) * 1.6) * (1 - rl * 0.2);
-      this.pickStone.halo.scale.setScalar(0.2 * breathe);
+      this.lamp.intensity = (22 + hb * 133) * breathe * dim;
+      this.lamp.distance = 19 + hb * 49;
+      this.lamp.decay = 1.65 - hb * 0.55;
+      this.upBounce.intensity = (5 + hb * 59) * breathe * dim;
+      this.upBounce.distance = 12 + hb * 40;
+      this.pickStone.halo.material.opacity = (0.34 + hb * 0.3 + (breathe - 1) * 1.4) * (1 - rl * 0.2);
+      this.pickStone.halo.scale.setScalar((0.14 + hb * 0.07) * breathe);
     }
 
     this.syncBug(now);
     this.syncGoblins(now);
+    this.syncRocks(now, dt);
     this.syncBalrog(now, dt);
 
-    const hideHands = this.state.phase === 'escaped' || this.state.phase === 'fell' || this.state.phase === 'caught';
+    const hideHands = this.state.phase === 'escaped' || this.state.phase === 'fell' || this.state.phase === 'crushed';
     if (this.hands) stepMineHands(this.hands, dt, { distance: moved, mining: false, hidden: hideHands, reduce: this.reduce });
 
     this.renderer.render(this.scene, this.camera);

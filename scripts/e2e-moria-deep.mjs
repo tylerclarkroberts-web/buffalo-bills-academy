@@ -165,7 +165,7 @@ try {
     c.yaw = -Math.PI / 2; // facing +x (east wall)
   });
   await wait(p, 400);
-  await shot(p, '01-secret-door-chamber');
+  await shot(p, '00-secret-door-chamber');
 
   // Walk into the secret door to enter Deep Moria!
   await p.evaluate(() => {
@@ -177,98 +177,89 @@ try {
   await wait(p, 600);
   check(true, 'Entering secret door transitions cleanly into Deep Moria descending tunnel');
 
-  // Screenshot 2: Dark descending tunnel with goblins chasing behind (look slightly back-angled to see tunnel & chasing goblins!)
+  // Screenshot 1: Inside the way-darker basalt stone tunnel (with scarier goblins chasing behind & blind bend hiding hall)
   await p.evaluate(() => {
     const d = window.__moriaDeep;
-    d.pos.set(0, -14);
-    d.yaw = Math.PI - 0.12; // look back up the sloped dark tunnel at chasing goblins
-    d.state.goblins[0].x = -0.5; d.state.goblins[0].z = -8.2;
-    d.state.goblins[1].x = 0.6;  d.state.goblins[1].z = -6.5;
-    d.state.goblins[2].x = -0.2; d.state.goblins[2].z = -4.8;
+    d.pos.set(0, -16);
+    d.yaw = Math.PI - 0.12; // look back up the dark stone stairs at the chasing scary goblins
+    d.pitch = 0.02;
+    d.state.goblins[0].x = -0.55; d.state.goblins[0].z = -10.5;
+    d.state.goblins[1].x = 0.65;  d.state.goblins[1].z = -8.6;
+    d.state.goblins[2].x = -0.2;  d.state.goblins[2].z = -6.8;
+    d.state.goblins[3].x = 0.45;  d.state.goblins[3].z = -5.2;
   });
-  await wait(p, 350);
-  await shot(p, '02-dark-tunnel-chase');
+  await wait(p, 400);
+  await shot(p, '01-dark-stone-tunnel');
 
-  // Screenshot 3: Entering the Enormous Vaulted Hall (Reference Image 1 vista! Towering ceilings, spiral pillars, checkered floor, distant glow, lost bug!)
+  // Verify hall is still hidden when looking straight down Leg 1 toward the blind bend
   await p.evaluate(() => {
     const d = window.__moriaDeep;
-    d.pos.set(0, -60);
-    d.yaw = 0; // looking straight down the grand checkered central aisle toward the fiery archway & lost bug!
-    d.pitch = 0.16;
+    d.pos.set(0, -34);
+    d.yaw = 0; // looking straight north at the blind dark-stone wall at z=-49.9
+    d.pitch = 0.0;
   });
-  await wait(p, 450);
-  await shot(p, '03-vaulted-hall-bug');
+  await wait(p, 300);
 
-  // Walk to the lost bug -> trigger surrounded -> goblins bolt & climb pillars -> red light & Balrog!
+  // Screenshot 2: Stepping out of Leg 3 into the enormous 28m vaulted hall with towering spiral pillars & 34-goblin horde!
+  await p.evaluate(() => {
+    const d = window.__moriaDeep;
+    d.pos.set(10.05, -59.5);
+    d.yaw = 0.36; // angled across the grand colonnade toward the center aisle & surging goblin horde!
+    d.pitch = 0.15;
+    d.hallLightBlend = 1.0;
+  });
+  await wait(p, 650);
+  await shot(p, '02-hall-reveal-horde');
+
+  // Walk to the lost bug -> surrounded by 34 goblins -> goblins climb pillars -> unseen Balrog firelight, shadows & falling rocks!
   await p.evaluate(() => {
     const d = window.__moriaDeep;
     d.pos.set(0, -96);
-    d.yaw = 0; // facing north toward the far archway where the red light & Balrog emerge!
-    d.pitch = 0.14;
+    d.yaw = 0;
+    d.pitch = 0.15;
   });
-  // Advance simulation cleanly until goblins climb pillars & Balrog emerges!
   await p.waitForFunction(() => {
     const s = window.__moriaDeep?.state;
-    return s && s.balrog.visible && s.balrog.z > -117;
+    return s && s.phase === 'balrog' && s.balrog.redLight > 0.8 && s.rocks.length >= 4;
   }, null, { timeout: 65000 });
-  const balrogCheck = await p.evaluate(() => {
+  const unseenCheck = await p.evaluate(() => {
     const s = window.__moriaDeep.state;
     const climbing = s.goblins.filter(g => g.state === 'climb' && g.y > -10).length;
-    return { phase: s.phase, climbing, balrogVisible: s.balrog.visible, redLight: s.balrog.redLight };
+    return { phase: s.phase, climbing, balrogVisible: s.balrog.visible, redLight: s.balrog.redLight, rocks: s.rocks.length };
   });
-  check(balrogCheck.climbing >= 6, 'Goblins climbed up the stone pillars (' + balrogCheck.climbing + ')');
-  check(balrogCheck.balrogVisible && balrogCheck.redLight > 0.7, 'Red light bloomed and Balrog emerged (' + JSON.stringify(balrogCheck) + ')');
+  check(unseenCheck.climbing >= 15, 'Horde climbed up the stone pillars (' + unseenCheck.climbing + ')');
+  check(!unseenCheck.balrogVisible && unseenCheck.redLight > 0.8 && unseenCheck.rocks >= 4,
+    'Balrog stays HIDDEN in hall while red firelight, shadow plumes & falling rocks rage (' + JSON.stringify(unseenCheck) + ')');
 
-  // Position camera slightly back so we frame the Balrog + spiral pillars + goblins clinging to pillars!
+  // Screenshot 3: Unseen Balrog in vaulted hall — goblins on pillars, crimson firelight, looming shadow plumes & falling rocks (NO visible Balrog!)
   await p.evaluate(() => {
     const d = window.__moriaDeep;
-    d.pos.set(0, -92);
+    d.pos.set(0, -90);
     d.yaw = 0;
+    d.pitch = 0.14;
+  });
+  await wait(p, 450);
+  await shot(p, '03-unseen-balrog-rocks');
+
+  // Cross to the FAR SIDE of the Bridge of Khazad-dûm (x=59.5) -> reveals smokey Balrog at near bridgehead!
+  await p.evaluate(() => {
+    const d = window.__moriaDeep;
+    d.pos.set(59.5, -96);
+    d.yaw = Math.PI / 2; // turn around to look back west across the bridge at the smokey Balrog!
     d.pitch = 0.16;
   });
-  await wait(p, 350);
-  await shot(p, '04-goblins-pillars-balrog');
+  await p.waitForFunction(() => !!window.__moriaDeep?.state?.balrog?.visible, null, { timeout: 10000 });
+  await wait(p, 450);
+  check(true, 'Smokey Balrog revealed at near bridgehead ONLY after reaching far side of the bridge');
+  await shot(p, '04-bridge-firelight-behind');
 
-  // Screenshot 4b: Close-up looking up at the enormous 16.5m Balrog's curved ram horns, glaring eyes & roaring fiery maw!
+  // Step into the illuminated exit archway to complete rescue!
   await p.evaluate(() => {
     const d = window.__moriaDeep;
-    d.pos.set(0, d.state.balrog.z + 17);
-    d.yaw = 0;
-    d.pitch = 0.32;
-    d.roarPulse = 1.0;
-  });
-  await wait(p, 300);
-  await shot(p, '04b-balrog-closeup');
-
-  // Screenshot 5: Narrow Arched Bridge of Khazad-dûm (Reference Image 2 vista!)
-  await p.evaluate(() => {
-    const d = window.__moriaDeep;
-    d.pos.set(30, -96);
-    d.yaw = -Math.PI / 2; // looking east straight across the narrow arched bridge toward the illuminated exit archway!
-    d.pitch = 0.06;
-    d.state.balrog.x = 20; d.state.balrog.z = -96;
-  });
-  await wait(p, 400);
-  await shot(p, '05-bridge-khazad-dum');
-
-  // Also grab a dramatic rear-quarter view of the Bridge + Balrog behind from mid-bridge!
-  await p.evaluate(() => {
-    const d = window.__moriaDeep;
-    d.pos.set(49, -96);
-    d.yaw = Math.PI / 2; // looking back west across the narrow arched bridge at the blazing Balrog & towering arches!
-    d.pitch = 0.08;
-  });
-  await wait(p, 350);
-  await shot(p, '05b-bridge-balrog-behind');
-
-  // Sprint across the exit archway to complete rescue!
-  await p.evaluate(() => {
-    const d = window.__moriaDeep;
-    d.pos.set(66.0, -96);
+    d.pos.set(67.8, -96);
   });
   await p.waitForSelector('[data-test=moria-deep-end][data-kind=escaped]', { timeout: 10000 });
-  await wait(p, 900);
-  await shot(p, '06-escaped-modal');
+  await wait(p, 600);
 
   // Verify the lost bug is BACK in the player's barn on the server!
   const barnRes = await (await fetch(B + '/api/barn', { headers: { cookie: sid } })).json();
@@ -298,10 +289,10 @@ try {
   await dp.waitForFunction(() => !!window.__moriaDeep, null, { timeout: 15000 });
   await dp.evaluate(() => {
     const d = window.__moriaDeep;
-    d.pos.set(0, -64); d.yaw = 0; d.pitch = 0.16;
+    d.pos.set(10.05, -60); d.yaw = 0.32; d.pitch = 0.15; d.hallLightBlend = 1.0;
   });
   await wait(dp, 400);
-  await shot(dp, '07-iphone-duo-unfolded');
+  await shot(dp, '05-iphone-duo-unfolded');
   check(duoErrs.length === 0, 'Zero page errors on iPhone Duo unfolded: ' + duoErrs.join('; '));
   await duoCtx.close();
 

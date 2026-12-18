@@ -10,7 +10,7 @@ import {
   CHAMBER, RADIUS, createAmbush, knockSkeleton, secretDoorUnlocked, secretDoorTriggered,
 } from '../client/src/mines/moria.js';
 import {
-  DEEP, HALL_Y, deepFloorY, deepBlocked, isOffBridge, reachedDeepExit,
+  DEEP, DEEP_TIMING, HALL_Y, deepFloorY, deepBlocked, deepLineBlocked, hallRevealBlend, isOffBridge, reachedDeepExit,
   createDeepState, stepDeep, swingDeepGoblins, deepLine,
 } from '../client/src/mines/moriaDeep.js';
 
@@ -64,94 +64,108 @@ test('secret door is opposite the well, locked before skeleton drop, and unlocks
   assert.equal(secretDoorTriggered(CHAMBER.halfW - RADIUS - 0.1, CHAMBER.secretDoor.z, a), false);
 });
 
-test('Deep Moria geometry: sloped tunnel, 24 vaulted pillars, narrow arched bridge, fall & exit', () => {
-  // Tunnel descends smoothly from y=0 down to HALL_Y (-11.2)
+test('Deep Moria geometry: dark bent tunnel hides hall, 24 vaulted pillars, narrow arched bridge, fall & exit', () => {
+  // 3-leg bent tunnel descends smoothly from y=0 down to HALL_Y (-11.2)
   assert.equal(deepFloorY(0, 0), 0);
-  assert.ok(deepFloorY(0, -28) < -5 && deepFloorY(0, -28) > HALL_Y);
-  assert.equal(deepFloorY(0, -56), HALL_Y);
+  assert.ok(deepFloorY(0, -28) < -4 && deepFloorY(0, -28) > HALL_Y);
+  assert.equal(deepFloorY(DEEP.tunnel.exitX, -56), HALL_Y);
   assert.equal(deepFloorY(0, -96), HALL_Y);
+
+  // Walkable path around the 90-degree bends into the vaulted hall
+  assert.equal(deepBlocked(0, -20), false, 'Leg 1 walkable');
+  assert.equal(deepBlocked(0, DEEP.tunnel.bendZ), false, 'Corner 1 walkable');
+  assert.equal(deepBlocked(5, DEEP.tunnel.bendZ), false, 'Leg 2 walkable');
+  assert.equal(deepBlocked(DEEP.tunnel.exitX, DEEP.tunnel.bendZ), false, 'Corner 2 walkable');
+  assert.equal(deepBlocked(DEEP.tunnel.exitX, -53), false, 'Leg 3 walkable');
+  assert.equal(deepBlocked(DEEP.tunnel.exitX, -58), false, 'Hall entry walkable');
+
+  // Blind bend: straight line of sight from descending Leg 1 cannot see the vaulted hall!
+  assert.equal(deepLineBlocked(0, -10, 0, -70), true, 'straight ahead from Leg 1 hits solid stone');
+  assert.equal(deepLineBlocked(0, -25, DEEP.tunnel.exitX, -62), true, 'diagonal sightline from Leg 1 to hall is blocked');
+  assert.equal(hallRevealBlend(0, -20), 0, 'light stays tight & dark inside Leg 1');
+  assert.equal(hallRevealBlend(DEEP.tunnel.exitX, -60), 1, 'light swells to full inside vaulted hall');
 
   // Vaulted hall pillars block movement
   assert.equal(DEEP.pillars.length, 24);
   for (const p of DEEP.pillars) {
     assert.equal(deepBlocked(p.x, p.z), true, 'pillar is solid');
   }
-  // Open central aisle & east chasm archway
   assert.equal(deepBlocked(0, -96), false);
-  assert.equal(deepBlocked(DEEP.chasmArch.x + 1, DEEP.chasmArch.z), false);
+  assert.equal(deepBlocked(21, -96), false);
+  assert.equal(deepBlocked(43, -96), false, 'bridge span is walkable');
 
-  // Narrow arched bridge rises at center and has no side walls
-  const midX = (DEEP.bridge.spanStart + DEEP.bridge.spanEnd) / 2;
-  assert.ok(deepFloorY(midX, DEEP.bridge.z) > HALL_Y + 2.4, 'bridge arches gracefully upward');
-  assert.equal(deepBlocked(midX, DEEP.bridge.z), false);
-  assert.equal(deepBlocked(midX, DEEP.bridge.z + 2.0), false, 'bridge has no railings');
-  assert.equal(isOffBridge(midX, DEEP.bridge.z), false);
-  assert.equal(isOffBridge(midX, DEEP.bridge.z + 1.3), true, 'stepping off narrow bridge falls into chasm');
-  assert.equal(reachedDeepExit(DEEP.bridge.exitX + 0.5, DEEP.bridge.z), true);
-  assert.equal(reachedDeepExit(midX, DEEP.bridge.z), false);
+  const midY = deepFloorY(43, -96);
+  assert.ok(midY > HALL_Y + 2.0, `bridge mid rises above hall floor (got ${midY})`);
+  assert.equal(isOffBridge(43, -96), false, 'center of bridge is safe');
+  assert.equal(isOffBridge(43, -96 + 1.4), true, 'stepping off narrow bridge triggers chasm fall');
+  assert.equal(reachedDeepExit(68, -96), true, 'far side landing reaches exit');
 });
 
-test('Deep Moria state machine: chase -> lost bug -> surrounded -> goblins climb pillars -> red light -> Balrog -> escape', () => {
-  const s = createDeepState(7, { lostBug: { id: 99, name: 'Bumble', species: 'beetle', level: 4 } });
+test('Deep Moria state machine: 34-goblin horde -> pillar climb -> unseen Balrog & falling rocks -> far-side smokey reveal -> escape', () => {
+  const s = createDeepState(11, { lostBug: { id: 1, name: 'Bumble', species: 'dung-beetle', level: 5 } });
   assert.equal(s.phase, 'tunnel');
-  // Tunnel goblins are slower than player walk (4.6) so you can outrun them with ease
-  for (const g of s.goblins) assert.ok(g.speed < 4.2, 'goblin speed ' + g.speed + ' is outrunnable');
+  assert.ok(s.goblins.length >= 30, `large scary goblin horde spawned (got ${s.goblins.length})`);
 
-  // Enter the enormous vaulted hall
-  stepDeep(s, 0.1, 0, -58);
+  // Pickaxe swing knocks nearby tunnel goblins back
+  s.goblins[0].x = 0; s.goblins[0].z = -2.2;
+  const hit = swingDeepGoblins(s, 0, -0.6, 0);
+  assert.ok(hit >= 1, 'swing knocks back goblin in front');
+
+  // Step out of bent tunnel into enormous vaulted hall
+  stepDeep(s, 0.1, DEEP.tunnel.exitX, -58);
   assert.equal(s.phase, 'hall');
-  assert.ok(deepLine(s).length > 0);
+  assert.ok(deepLine(s).includes('VAULTED HALL'));
 
-  // Find the lost bug -> goblins surround you
-  stepDeep(s, 0.1, DEEP.lostBug.x, DEEP.lostBug.z);
+  // Walk up to lost bug -> triggers surrounded phase
+  stepDeep(s, 0.1, 0, -95.2);
   assert.equal(s.bug.found, true);
   assert.equal(s.phase, 'surrounded');
+  assert.ok(deepLine(s).includes('BUMBLE'));
 
-  // After surround duration -> goblins flee and climb UP the pillars!
-  for (let i = 0; i < 20; i++) stepDeep(s, 0.1, DEEP.lostBug.x, DEEP.lostBug.z);
+  // Advance through surrounded -> goblins flee and climb towering pillars
+  for (let i = 0; i < 25; i++) stepDeep(s, 0.1, 0, -95.2);
   assert.equal(s.phase, 'flee');
-  // Step through flee so goblins bolt to pillars and start climbing vertically
-  for (let i = 0; i < 26; i++) stepDeep(s, 0.1, DEEP.lostBug.x, DEEP.lostBug.z);
-  const climbing = s.goblins.filter(g => g.state === 'climb' && g.y > HALL_Y + 0.5);
-  assert.ok(climbing.length >= 6, 'goblins climb vertically up the pillars: ' + climbing.length);
-
-  // Balrog phase: FIRST red light blooms & giant footsteps sound BEFORE Balrog emerges!
+  for (let i = 0; i < 26; i++) stepDeep(s, 0.1, 0, -95.2);
   assert.equal(s.phase, 'balrog');
-  assert.ok(s.balrog.redLight > 0.25, 'red light blooms first');
-  assert.equal(s.balrog.visible, false, 'Balrog has not fully emerged yet');
+  const climbed = s.goblins.filter((g) => g.state === 'climb' && g.y > HALL_Y + 2);
+  assert.ok(climbed.length >= 15, `horde scrambled vertically up pillars (got ${climbed.length})`);
 
-  // Advance through red light lead -> giant footsteps + Balrog emerges slowly!
-  const seenEvents = [];
-  for (let i = 0; i < 30; i++) {
-    stepDeep(s, 0.1, 10, DEEP.bridge.z);
-    while (s.events.length) seenEvents.push(s.events.shift());
-  }
-  assert.equal(s.balrog.visible, true, 'Balrog emerges after red light');
-  assert.ok(seenEvents.some(e => (typeof e === 'string' ? e : e.type) === 'balrog-step'), 'giant footsteps emitted');
-  assert.ok(s.balrog.z > DEEP.balrogSpawn.z, 'Balrog strides slowly forward into the hall');
+  // In the hall & while running onto the bridge: Balrog is HIDDEN (only footsteps, red firelight & falling rocks!)
+  for (let i = 0; i < 28; i++) stepDeep(s, 0.1, 14, -96);
+  assert.ok(s.balrog.redLight > 0.8, 'crimson firelight surges');
+  assert.equal(s.balrog.visible, false, 'Balrog stays hidden in hall (only inferred by firelight, footsteps & rocks)');
+  assert.ok(s.rocks.length >= 3, `falling rocks spawned (got ${s.rocks.length})`);
+  assert.ok(s.events.some((e) => e?.type === 'balrog-step'));
 
-  // Cross the bridge and reach the exit archway -> escaped!
-  stepDeep(s, 0.1, DEEP.bridge.exitX + 0.4, DEEP.bridge.z);
+  // Sprint across the narrow arched bridge: still hidden mid-bridge, then revealed at far side!
+  for (let x = 20; x <= 54; x += 2) stepDeep(s, 0.1, x, -96);
+  assert.equal(s.balrog.visible, false, 'still hidden while crossing mid-bridge');
+  stepDeep(s, 0.1, DEEP.bridge.revealX + 0.5, -96);
+  assert.equal(s.balrog.visible, true, 'smokey Balrog revealed at near bridgehead once player reaches far side!');
+  assert.ok(s.events.includes('balrog-reveal'));
+
+  // Step into illuminated exit archway
+  stepDeep(s, 0.1, DEEP.bridge.exitX + 0.5, -96);
   assert.equal(s.phase, 'escaped');
+  assert.ok(s.events.includes('escaped'));
 });
 
-test('Deep Moria failure modes: falling off bridge and being caught by Balrog', () => {
-  const s1 = createDeepState(9);
-  stepDeep(s1, 0.1, 42, DEEP.bridge.z + 1.5);
+test('Deep Moria failure modes: falling off bridge and being crushed by falling stones if too slow', () => {
+  // 1. Falling off narrow bridge
+  const s1 = createDeepState(3);
+  stepDeep(s1, 0.1, 40, -96 + 1.5);
   assert.equal(s1.phase, 'fell');
+  assert.ok(s1.events.includes('bridge-fall'));
 
-  const s2 = createDeepState(11);
+  // 2. Lingering too long during the Balrog ceiling collapse -> crushed by falling stone!
+  const s2 = createDeepState(4);
   s2.phase = 'balrog';
-  s2.balrog.visible = true;
-  s2.balrog.x = 0; s2.balrog.z = -96;
-  stepDeep(s2, 0.1, 0.5, -96);
-  assert.equal(s2.phase, 'caught');
-
-  // Pickaxe swing knocks back close chasing goblins
-  const s3 = createDeepState(13);
-  s3.goblins[0].x = 0; s3.goblins[0].z = -2.0;
-  const hit = swingDeepGoblins(s3, 0, -0.5, 0);
-  assert.ok(hit >= 1, 'pickaxe knocks back chasing goblin');
+  for (let i = 0; i < Math.ceil(DEEP_TIMING.collapseLimit / 0.2) + 5; i++) {
+    stepDeep(s2, 0.2, 4, -96);
+    if (s2.phase === 'crushed') break;
+  }
+  assert.equal(s2.phase, 'crushed', 'player crushed when not reaching bridge fast enough');
+  assert.ok(s2.events.includes('rock-crushed'));
 });
 
 test('HTTP round-trip: goblinTaken -> GET /lost-bug -> POST /bug-rescued restores exact bug to barn, idempotent, zero money touched', async t => {
