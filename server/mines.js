@@ -1318,7 +1318,7 @@ export class Mines {
   /**
    * Advance this miner's worms and drain the bucket they are carrying.
    * `pose` is in tiles (the PvP heartbeat). `slash` is one worm id or a list, applied before the drain.
-   * `hold` (or acid in reach, or a bug battle) stops new landings; already-latched worms keep drinking.
+   * `hold`, an empty bucket, or acid in reach stops new landings; already-latched worms keep drinking.
    * A late or skipped heartbeat is billed for at most WORM_SUCK_MAX_GAP_MS.
    * Below Shaft 7 the same beat bills the miner's health: a worm that is drinking also bites, and standing in the pool burns.
    */
@@ -1342,7 +1342,7 @@ export class Mines {
     const ty = pose && Number.isFinite(pose.y) ? Math.round(pose.y) : null;
     const out = tx != null && ty != null ? maze.dist[ty]?.[tx] : undefined;
     const scale = out >= 0 ? 2 * out / far : 1;
-    const noLand = hold || this.acidInReach(cur, pose) || this.busy(player.id);
+    const noLand = hold || !cur.collected || this.acidInReach(cur, pose);
     if (gap > 0) swarm.tick(gap, { hold: noLand || spawn, scale });
     if (spawn) swarm.spawn();
     row.lastAt = now;
@@ -1351,10 +1351,10 @@ export class Mines {
     // Only the sub-thousandth remainder carries to the next beat. A worm that drinks more than the bucket holds (an empty
     // or nearly empty bucket) gets nothing for the rest: it must not run up a tab that eats the next acid you mine.
     row.frac = take < Math.floor(row.frac) ? 0 : row.frac - take;
-    // Health, in whole points. Mining and clocking out tick too, with no pose: the miner is where they last said. Not during a bug battle.
+    // Health, in whole points. Mining and clocking out tick too, with no pose: the miner is where they last said. Pool acid burn pauses during a bug battle.
     if (pose) row.pose = pose;
     const burning = this.acidInReach(cur, row.pose, HARM.acidReach);
-    if ((cur.shaft || '7') !== '7' && !this.busy(player.id)) row.pain = (row.pain || 0) + HARM.worm * units / WORM_SUCK_PER_SEC + (burning ? HARM.acid * gap / 1000 : 0);
+    if ((cur.shaft || '7') !== '7') row.pain = (row.pain || 0) + HARM.worm * units / WORM_SUCK_PER_SEC + (burning && !this.busy(player.id) ? HARM.acid * gap / 1000 : 0);
     const pain = Math.floor(row.pain || 0); row.pain = (row.pain || 0) - pain;
     let suckedJust = 0;
     if (take > 0 || pain > 0) {

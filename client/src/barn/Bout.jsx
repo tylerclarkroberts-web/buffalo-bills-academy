@@ -477,7 +477,7 @@ function Moves({ bout, resolving, onLine, onForfeit, quit, setQuit, onSparAct, o
   );
 }
 
-export default function Bout({ bout, replay = false, reduced, sound, onSound, onClose, onLeave, onLine, onForfeit, onJar, onSparAct, onSparReset, onSparNext, onInspectMove, closeLabel = 'Back to the stall' }) {
+export default function Bout({ bout, replay = false, nonModal = false, reduced, sound, onSound, onClose, onLeave, onLine, onForfeit, onJar, onSparAct, onSparReset, onSparNext, onInspectMove, closeLabel = 'Back to the stall' }) {
   const plan = useMemo(() => planBout(bout), [bout]);
   const ref = useRef(null), dialog = useRef(null), closeButton = useRef(null);
   // The fight's own clock: `vt` advances with the page's frames, `rate` times as fast when fast-forwarding a replay.
@@ -512,9 +512,10 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
   const skip = () => { clock.current.vt = plan.total + 1; };
   // Open the ring before the catch card, including when a finished catch arrives on reconnect.
   useLayoutEffect(() => {
+    if (nonModal) return undefined;
     const el = dialog.current; el.showModal();
     return () => el.close();
-  }, []);
+  }, [nonModal]);
   useEffect(() => { if (done) closeButton.current?.focus(); }, [done]);
   useEffect(() => {
     const c = ref.current; if (!c) return undefined;
@@ -602,8 +603,8 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
   const sparCoach = bout.spar?.coach;
   const sparMath = bout.spar?.math;
   const payment = bout.stake > 0 ? bout.result === 'won' ? `${money(bout.payout)} paid · ${money(bout.net, { sign: true })} profit` : bout.result === 'lost' ? `${money(bout.stake)} stake lost` : `${money(bout.stake)} stake refunded` : 'No money at stake.';
-  return (
-    <dialog ref={dialog} className={`bout${live ? ' live' : ''}${legendary ? ' legendary' : ''}${done && bout.rage && !reduced ? ' raging' : ''}`} data-test="bout" data-kind={bout.kind || 'barn'} data-live={live ? '1' : '0'} data-result={bout.result} data-done={done ? '1' : '0'} aria-label={replay ? 'Bug fight replay' : 'Bug fight'} onCancel={(e) => { e.preventDefault(); if (!live) onClose(); }}>
+  const content = (
+    <dialog ref={dialog} open={nonModal || undefined} aria-modal={nonModal ? 'true' : undefined} className={`bout${live ? ' live' : ''}${legendary ? ' legendary' : ''}${done && bout.rage && !reduced ? ' raging' : ''}`} data-test="bout" data-kind={bout.kind || 'barn'} data-live={live ? '1' : '0'} data-result={bout.result} data-done={done ? '1' : '0'} aria-label={replay ? 'Bug fight replay' : 'Bug fight'} onCancel={(e) => { e.preventDefault(); if (!live) onClose(); }}>
       <div className="bout-top">
         {fighters.map((c, i) => {
           const hidden = i === 1 && bout.dark && live; // too dark to see how hurt it is
@@ -691,7 +692,8 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         {done && bout.spar && sparCoach?.done && onSparNext && <button type="button" className="btn small" onClick={onSparNext} data-test="spar-next-done">Next drill →</button>}
         {done && <button ref={closeButton} className={`btn small${fainted ? ' ghost' : ''}`} onClick={onClose} data-test="bout-close">{bout.spar ? 'Back to Spar' : fainted ? 'Later' : closeLabel}</button>}
       </div>
-      {showFacts && <FactCard species={bout.them.species} bug={{ ...bout.them, ...(bout.over?.shiny ? { shiny: true, style: { ...(bout.them?.style || {}), shiny: true } } : {}) }} caught renameId={bout.over?.caughtId} caughtJar={bout.over?.caughtJar} name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
+      {showFacts && <FactCard species={bout.them.species} bug={{ ...bout.them, ...(bout.over?.shiny ? { shiny: true, style: { ...(bout.them?.style || {}), shiny: true } } : {}) }} caught nonModal={nonModal} renameId={bout.over?.caughtId} caughtJar={bout.over?.caughtJar} name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
     </dialog>
   );
+  return nonModal ? <div className="m-modal-backdrop" onKeyDown={(e) => { if (e.key === 'Escape' && !live) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>{content}</div> : content;
 }

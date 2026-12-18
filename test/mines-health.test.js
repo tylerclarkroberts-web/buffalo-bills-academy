@@ -139,6 +139,7 @@ test('Shaft 13 spawns biting worms even on a Greenhorn Gulch (Tier 1) day', (t) 
   mines.commit('ann', null);
   clock.now = Date.parse('2026-11-12T19:00:00Z');
   const s13 = mines.start(ann, { ...V, shaft: '13' });
+  mines.commit('ann', { ...mines.doc.active.ann, collected: 10000, worth: 10000 });
   const spot13 = s13.pools[1];
   for (let i = 0; i < 6; i++) { mines.tickWorms(ann, { pose: spot13 }); clock.now += 2000; }
   assert.ok(mines.tickWorms(ann, { pose: spot13 }).worms.length >= 1, 'Tier 1 Shaft 13 still lands worms');
