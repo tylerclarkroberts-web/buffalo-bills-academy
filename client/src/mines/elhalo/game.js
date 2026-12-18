@@ -2581,7 +2581,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.arms[1].rotation.z = swK * (p.swingKind === 'bash' ? 0.4 : -0.45);
       m.arms[0].rotation.x = p.throwT > 0 ? -2.2 + thK * 1.4 : (f & 16 || seated ? -1.2 - p.recoil * 0.25 : -0.65 - sw * 0.35);
       m.arms[0].rotation.z = swK * 0.2;
-      animateBody(m,c,dt,tt,downed?'down':sitting?'seated':'player',true,near(c.x,c.z,16),reduceMotion,!!(f & L.CROUCH_FLAG));
+      // Use the same interpolated clock for the boots and the moving truck.
+      const support=!seated && !downed ? Math.max(groundAt(c.x,c.z,c.y),
+        truckTop(truckNow(now),c.x,c.z,c.y)) : c.y;
+      animateBody(m,c,dt,tt,downed?'down':sitting?'seated':'player',true,near(c.x,c.z,16),reduceMotion,!!(f & L.CROUCH_FLAG),c.y-support);
       if (m.hem && m.motion) {
         const stride = seated || downed || reduceMotion ? 0 : m.motion.speed;
         const phase = m.motion.phase;
@@ -2914,7 +2917,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     //   spr.*  the kick (back, rise, roll, twist) and the gun's weight (swx/swy trail the view, lean, dip)
     const ws = P.weapons[vmLast], reloadK = L.streakTier(me?.sk || 0)?.reloadK || 1;
     if (vmLast === 'rifle') vm.rounds?.(ws?.mag ?? 0);
-    const rl = !dropping && L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / ((W.reload || 1) * reloadK), vmLast) : L.reloadPose(F.reload, 0, vmLast);
+    const rl = !dropping && L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / ((W.reload || 1) * reloadK), vmLast, reduceMotion) : L.reloadPose(F.reload, 0, vmLast);
     if (swing >= 0) { swing += dt; if (swing > 0.3) swing = -1; }
     if (atk.t >= 0) { atk.t += dt; if (atk.t >= atk.dur) atk.t = -1; }
     const melee = W.kind === 'melee', ap = L.attackPose(atk.t >= 0 ? atk.kind : 'bash', atk.t >= 0 ? Math.min(1, atk.t / atk.dur) : 0, { lunge: lunge ? 1 : 0 });
@@ -2934,22 +2937,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       spr.rise.x + ap.rx + rl.pitch - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
       0.06 + ap.ry + rl.yaw + spr.twist.x - spr.swx.x * 2,
       spr.roll.x + spr.lean.x + ap.rz + rl.roll + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
-    // Clear space for the rear magazine and keep the working hand in view.
-    if (!reduceMotion && rl.away && (vm.parts[vmLast]?.mag || vm.parts[vmLast]?.cell || vm.parts[vmLast]?.shell)) {
-      const bullpup=vmLast==='rifle' || vmLast==='rafaga';
-      const lift=rl.away;
-      g.position.y+=lift*(bullpup ? .162 : .116);
-      g.position.z-=lift*(bullpup ? .205 : .119);
-      if (F.reload==='shells') g.rotation.x-=lift*.21;
-      if (F.reload==='mag') {
-        g.rotation.z-=lift*1.28;
-        g.rotation.y+=lift*.28;
-        g.position.x-=lift*(bullpup ? .067 : .018);
-        g.position.z-=lift*.069;
-        g.position.y+=lift*(bullpup ? -.013 : .014);
-        g.rotation.x-=lift*.36;
-      }
-    }
     // Lift the hammer into view at rest. The hands follow the same arc.
     if (vmLast === 'martillo') {
       g.rotation.x += .69;

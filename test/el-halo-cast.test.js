@@ -407,3 +407,56 @@ test('first person hands track the moving parts and sleeves share the equipped d
     }
   }
 });
+
+test('the knee tuck survives the apex and compression follows contact only',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    let frame=0;
+    const pose=height=>animateBody(hero,{x:0,z:0,y:height,yaw:0},1/60,frame++/60,
+      'player',true,false,false,false,height);
+    pose(0);
+    for(let i=1;i<=16;i++) pose(i*.08);
+    for(let i=0;i<10;i++) pose(1.28);
+    assert.ok(hero.motion.air>.95);
+    assert.equal(hero.motion.dip,0);
+    for(let i=15;i>0;i--) pose(i*.08);
+    assert.ok(hero.motion.extend>.9);
+    assert.equal(hero.motion.dip,0);
+    for(let i=0;i<5;i++) pose(0);
+    assert.ok(hero.motion.dip>.5);
+    for(let i=0;i<48;i++) pose(0);
+    assert.ok(hero.motion.dip<.01);
+  } finally {disposeCast(cast);}
+});
+
+test('compact reloads keep wrists low and both glove shapes have valid normals',()=>{
+  const vm=makeViewModels({detailed:true,ultra:true});
+  for(const hand of [vm.parts.rifle.leftHand,vm.parts.rifle.rightHand]){
+    const geo=hand.children[0].geometry;
+    for(const key of ['position','normal']){
+      assert.equal(geo.morphAttributes[key].length,2);
+      for(const delta of geo.morphAttributes[key]){
+        assert.equal(delta.count,geo.attributes.position.count);
+        assert.ok(delta.array.every(Number.isFinite));
+        assert.ok(delta.array.some(v=>Math.abs(v)>.001));
+      }
+    }
+  }
+  for(const id of ['rifle','rafaga','pistol','francotirador']) {
+    const gun=vm.guns[id],parts=vm.parts[id];
+    for(let i=1;i<100;i++) {
+      const pose=reloadPose('mag',i/100,id);
+      gun.position.copy(vm.home[id]).add(new Vector3(pose.side,pose.lift,pose.back));
+      gun.rotation.set(pose.pitch,.06+pose.yaw,pose.roll);
+      poseHands(parts,id,pose,0,0,false);
+      for(const hand of [parts.leftHand,parts.rightHand]){
+        alignSleeve(hand,hand===parts.leftHand ? -1 : 1);
+        const wrist=hand.children[0].children[0].getWorldPosition(new Vector3());
+        // Vertical screen coordinate with the standard 55-degree view camera.
+        const y=.5+.5*wrist.y/(wrist.z*Math.tan(55*Math.PI/360));
+        assert.ok(y>.63,id+' wrist reached '+y+' at '+i+'%');
+      }
+    }
+  }
+});

@@ -112,7 +112,7 @@ const ease = (v) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 -
 const bump = (p, at, w) => Math.max(0, 1 - Math.abs(p - at) / w);
 // where the gun is at p (0..1) through its reload: away (0..1 out of the firing position), jolt (each part going
 // in or out), rack (the handle, the pump), plus multi-stage weapon posture, mechanism travels and timing for the hands.
-export function reloadPose(kind, p, id = '') {
+export function reloadPose(kind, p, id = '', calm = false) {
   p = Math.max(0, Math.min(1, p));
   const away = ease(p / 0.14) * (1 - ease((p - 0.88) / 0.12));
   let jolt = 0, rack = 0;
@@ -181,6 +181,28 @@ export function reloadPose(kind, p, id = '') {
     pitch = 0.28 * active + 0.1 * jolt - 0.09 * rack;
     yaw = 0.34 * active;
     roll = 0.48 * active + 0.08 * jolt;
+  }
+
+  // Keep the reload down at the edge of the frame. Dip the receiver
+  // into the off hand on the rack instead of reaching across the sights.
+  if (!calm && kind==='mag') {
+    const rear=id==='rifle' || id==='rafaga';
+    const dip=win(.64,.78,.91,1);
+    lift=(rear ? .014 : .018)*active-.058*dip+.012*jolt;
+    side=-(rear ? .069 : .016)*active;
+    back=-(rear ? .167 : .105)*active+.035*dip;
+    pitch=-.018*active+.046*jolt-.042*rack;
+    yaw=(rear ? .46 : .39)*active-.105*dip;
+    roll=-.61*active+.12*dip+.044*jolt;
+  } else if (!calm && kind==='shells') {
+    lift=.006*active+.017*shellIn;
+    pitch=.038*active+.06*shellIn-.07*rack;
+    back=-.052*active-.02*rack;
+    yaw=.33*active;
+  } else if (!calm && (kind==='cell' || kind==='tube')) {
+    lift=.009*active+.016*jolt;
+    back=-.052*active;
+    pitch*=.62;
   }
 
   return { progress:p, away, jolt, rack, magOut, shellIn, ventOpen, prime, lift, side, back, pitch, yaw, roll, handActive: away };

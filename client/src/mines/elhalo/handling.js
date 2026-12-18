@@ -9,10 +9,13 @@ export function alignSleeve(hand,side) {
   const gun=hand.parent;
   const sleeve=hand.children[0].children[0];
   if (!sleeve) return;
-  direction.set(side*.285,-.345,-.045).sub(gun.position)
+  // Keep the elbow below its own wrist as it crosses the screen.
+  const wrist=direction.copy(sleeve.position).applyQuaternion(hand.quaternion)
+    .add(hand.position).multiplyScalar(gun.scale.x).applyQuaternion(gun.quaternion).add(gun.position);
+  direction.set(wrist.x*.72+side*.084,-.49,-.045).sub(gun.position)
     .applyQuaternion(inverse.copy(gun.quaternion).invert()).divideScalar(gun.scale.x)
     .sub(hand.position).applyQuaternion(inverse.copy(hand.quaternion).invert()).sub(sleeve.position);
-  sleeve.scale.z=Math.max(.87,direction.length()/.4);
+  sleeve.scale.z=Math.min(1.6,Math.max(.87,direction.length()/.4));
   sleeve.quaternion.setFromUnitVectors(forward,direction.normalize());
 }
 
@@ -42,6 +45,7 @@ export function poseHands(parts,id,rl,kick,throwing,calm) {
       h.z+travel*out*(tube ? .32 : id==='pistol' ? .042 : cell ? -.033 : -.024));
     item.rotation.set(h.rx+.21*sweep,h.ry,h.rz-.21*sweep);
   }
+  const fitted=!!left.children[0].children.length;
   const fingers=left.children[0].morphTargetInfluences;
   const trigger=right.children[0].morphTargetInfluences;
   trigger[1]=kick;
@@ -61,17 +65,19 @@ export function poseHands(parts,id,rl,kick,throwing,calm) {
     const x=action ? Math.min(-.054,action.position.x-.018) : -.06;
     const z=action ? action.position.z+.054 : .17+rl.rack*.06;
     left.position.set(mix(mix(home.x,loadX,grip),x,rack)-.054*Math.sin(reach*Math.PI),
-      mix(mix(home.y,loadY,grip),.033,rack),
+      mix(mix(home.y,loadY,grip),slide ? .002 : .017,rack),
       mix(mix(home.z,loadZ,grip),z,rack));
     left.rotation.set(home.rx+.31*grip+.16*rack,home.ry-.36*reach,
-      home.rz-.97*grip-.45*rack+item.rotation.z);
+      home.rz+(fitted ? 1.38 : -.97)*grip+(fitted ? .78 : -.45)*rack+item.rotation.z);
     fingers[0]=Math.sin(Math.PI*reach);
   } else if (shell) {
     const feed=pulse(.035,.115,.68,.79);
-    left.position.set(mix(home.x,shell.position.x-.044,feed),
-      mix(home.y,shell.position.y-.133+.11*rl.shellIn,feed),
-      mix(home.z,shell.position.z+.04,feed)+(pump ? rl.rack*.09 : 0));
-    left.rotation.z=home.rz-.62*feed;
+    const port=direction.copy(shell.position);
+    if (parts.barrels) port.applyQuaternion(parts.barrels.quaternion).add(parts.barrels.position);
+    left.position.set(mix(home.x,port.x-.044,feed),
+      mix(home.y,port.y-.133+.11*rl.shellIn,feed),
+      mix(home.z,port.z+.04,feed)+(pump ? rl.rack*.09 : 0));
+    left.rotation.z=home.rz+(fitted ? 1.12 : -.62)*feed;
     fingers[0]=feed*(1-rl.shellIn)*.78;
   }
 }
