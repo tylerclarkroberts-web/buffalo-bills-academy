@@ -73,8 +73,9 @@ function unpack(node) {
   return { near: g, far, joints, children };
 }
 
-export async function loadCast(load = url => new GLTFLoader().loadAsync(url), ultra = false) {
+export async function loadCast(load = url => new GLTFLoader().loadAsync(url), ultra = false, art = null) {
   const { scene } = await load(new URL('./assets/canyon.glb', import.meta.url).href);
+  const sculpts = await art;
   const cast = Object.create(null);
   const materials = new Set();
   for (const node of scene.children) {
@@ -82,7 +83,7 @@ export async function loadCast(load = url => new GLTFLoader().loadAsync(url), ul
     const shape = unpack(node);
     if (node.name === 'player') {
       // Retain the exported bind pose and pivots, replacing only the skin.
-      cast.player = fieldSuit(shape,ultra);
+      cast.player = fieldSuit(shape,ultra,sculpts);
       shape.near.dispose();
       shape.far.dispose();
     } else cast[node.name] = shape;
