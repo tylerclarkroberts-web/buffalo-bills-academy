@@ -57,6 +57,9 @@ export function holdLongGun(hero,id,pitch,aim=1,recoil=0) {
   for (const arm of hero.arms) arm.userData.rest ||= arm.position.clone();
   hero.holding=true;
   rotation.setFromEuler(angles.set(pitch,(1-aim)*1.08,(1-aim)*-.16,'YXZ'));
+  // Undo torso lean in the mount before solving either wrist. A planted
+  // crouch or a hard strafe must not point the barrel into the ground.
+  if (hero.spine) rotation.premultiply(wrist.copy(hero.spine.quaternion).invert());
   const high=Math.sin(pitch), launcher=id==='cohetes';
   trigger.set(launcher ? .208 : .184,1.49+.176*aim+.235*high+(launcher ? .074 : 0),
     -.505+.036*aim+.046*recoil+.073*high*high);

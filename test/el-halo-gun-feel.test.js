@@ -155,3 +155,12 @@ test('reloadPose & attackPose: multi-stage articulated channels return cleanly t
     assert.ok(Math.abs(poised.rx) + Math.abs(poised.rz) > 0.4, `${kind} holds windup pose on lunge`);
   }
 });
+
+test('crouch travels in the existing remote player flags and clears on release',()=>{
+  const m=at();
+  const flags=()=>m.snapshot().pl.find(row=>row[0]==='t')[7];
+  m.input('t',{crouch:true},150);
+  assert.ok(flags() & L.CROUCH_FLAG);
+  m.input('t',{},210);
+  assert.equal(flags() & L.CROUCH_FLAG,0);
+});

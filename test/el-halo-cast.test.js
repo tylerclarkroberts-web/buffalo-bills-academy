@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { holdLongGun, releaseGrip } from '../client/src/mines/elhalo/grip.js';
+import { poseHands,alignSleeve } from '../client/src/mines/elhalo/handling.js';
+import { feelOf,reloadPose } from '../client/src/mines/elhalo/gunfeel.js';
 import { animateBody } from '../client/src/mines/elhalo/motion.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MAP, rng } from '../server/elhalo/map.js';
@@ -345,4 +347,63 @@ test('both gauntlets follow the rifle through recoil and let go for a throw', as
       assert.equal(arm.userData.lift,undefined);
     }
   } finally { disposeCast(cast); }
+});
+
+test('strafe, crouch and recovery keep both knees and the sight line on the player rig',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    const c={x:0,z:0,y:1,yaw:0};
+    const lateral=[];
+    for(let frame=0;frame<100;frame++) {
+      if(frame<40) c.x+=.05;
+      animateBody(hero,c,1/60,frame/60,'player',true,false,false,frame<55);
+      if(frame<40) lateral.push(hero.legs[0].rotation.z-hero.legs[1].rotation.z);
+      if(frame===40) {
+        assert.ok(Math.max(...lateral)-Math.min(...lateral)>.45);
+        assert.ok(lateral.some(angle=>angle<0) && lateral.some(angle=>angle>0));
+      }
+      if(frame===45) {
+        assert.ok(hero.root.position.y<.6);
+        assert.ok(hero.knees.every(k=>k.rotation.x>1));
+        holdLongGun(hero,'rifle',0,1);
+        hero.root.updateMatrixWorld(true);
+        const forward=new Vector3(0,0,-1).transformDirection(hero.gunMount.matrixWorld);
+        assert.ok(forward.distanceTo(new Vector3(0,0,-1))<1e-5);
+        releaseGrip(hero);
+      }
+    }
+    assert.ok(hero.root.position.y>.94);
+    assert.ok(hero.knees.every(k=>k.rotation.x<.8));
+  } finally {disposeCast(cast);}
+});
+
+test('first person hands track the moving parts and sleeves share the equipped dyes',()=>{
+  const vm=makeViewModels({detailed:true,ultra:true});
+  const cuff=vm.parts.rifle.leftHand.children[0].children[0].geometry;
+  const original=cuff.attributes.color.array.slice();
+  vm.wearPoncho(1);
+  assert.ok(original.some((v,i)=>v!==cuff.attributes.color.array[i]));
+  assert.equal(vm.parts.pistol.leftHand.children[0].children[0].geometry,cuff);
+  for(const [id,parts] of Object.entries(vm.parts)) {
+    const {mag,cell,leftHand,rightHand}=parts;
+    const item=mag||cell;
+    for(const p of [0,.08,.2,.37,.55,.83,1,0]) {
+      const pose=reloadPose(feelOf(id).reload,p,id);
+      poseHands(parts,id,pose,.5,0,false);
+      alignSleeve(leftHand,-1);
+      alignSleeve(rightHand,1);
+      assert.equal(rightHand.children[0].morphTargetInfluences[1],.5);
+      if(item && p===.37) {
+        assert.ok(leftHand.visible,id);
+        assert.ok(leftHand.position.distanceTo(item.position)<(id==='cohetes' ? .23 : .08),id);
+      }
+      if(item && p===0) {
+        const {x,y,z}=item.userData.home;
+        assert.deepEqual(item.position.toArray(),[x,y,z]);
+      }
+      vm.guns[id].updateMatrixWorld(true);
+      vm.guns[id].traverse(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite),id));
+    }
+  }
 });
