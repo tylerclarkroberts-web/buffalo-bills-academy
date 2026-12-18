@@ -1607,6 +1607,7 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
 .lobby5.narrow .lobby-panel .panel-body.tables-tab { gap: 0; }
 .lobby5.narrow .lobby-panel .panel-body.tables-tab > .paged.tables { flex: 1; min-height: 0; }
 .lobby5.narrow .lobby-panel .multi-btn { width: 100%; margin-bottom: 6px; flex: none; }
+.lobby-panel .new-table-btn { align-self: flex-end; margin-bottom: 6px; flex: none; }
 /* Keep each table row fully visible when the pager fits even one */
 .personal-tables { overflow-y: auto; overscroll-behavior: contain; }
 .personal-tables > .paged-box { min-height: 88px; overflow: visible; }

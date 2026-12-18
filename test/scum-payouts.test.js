@@ -1,5 +1,6 @@
 // Async Scum title payouts on the real bankroll: King +$100, Queen +$50, Commoner $0, Baby Scum -$5, Scum -$10;
-// From Scum to King takes the dethroned King's King payouts; under $10 you sit out until the mines pay.
+// a round with any bot pays King +$25 and Queen +$10; From Scum to King takes the dethroned King's King payouts;
+// under $10 you sit out until the mines pay.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Scum } from '../server/scum/index.js';
@@ -86,9 +87,9 @@ test('Scum to King is capped at what the old King has; a bot King is paid out by
 
   const b = svc(); const t2 = open(b.s, b.P, ['a', 'b'], 2); // Ann, Bob, bots Dusty (2) and Slim (3)
   finish(b.s, t2, [2, 0, 1, 3]); // Dusty King (house money, no bankroll), Slim Scum
-  assert.equal(t2.kingPay['scumbot-0'], 100);
+  assert.equal(t2.kingPay['scumbot-0'], 25, 'bot rounds pay the King $25');
   finish(b.s, t2, [3, 0, 1, 2]); // Slim: Scum -> King, a bot; no human money moves for bots
-  assert.deepEqual(t2.lastRound.s2k.house, true); assert.equal(t2.lastRound.s2k.amt, 100);
+  assert.deepEqual(t2.lastRound.s2k.house, true); assert.equal(t2.lastRound.s2k.amt, 25);
   assert.equal(scumTx(b.P.a).length + scumTx(b.P.b).length, 4, 'only the humans’ own titles moved money');
   const v = b.s.view(b.P.a, t2.code); assert.ok(v.seats[3].pay > 0 && v.seats[3].bot);
 });
@@ -99,7 +100,7 @@ test('a human Scum who climbs to King over a bot takes the house-paid haul', () 
   finish(s, t, [2, 0, 1]); // Dusty King, Bob Scum
   const b0 = P.b.bankroll;
   finish(s, t, [1, 0, 2]);
-  assert.equal(P.b.bankroll - b0, 200, '$100 King + Dusty’s $100 from the house');
+  assert.equal(P.b.bankroll - b0, 50, 'bot round: $25 King + Dusty’s $25 from the house'); assert.equal(t.lastRound.botPay, true);
 });
 
 test('under $10 you go to the mines: the seat is saved, you sit out, and you are dealt back in once you can pay', () => {
