@@ -446,7 +446,7 @@ export function stepDeep(s, dt, px, pz) {
 /** Subtitle line for the bottom of the screen during the Deep Moria escape. */
 export function deepLine(s) {
   if (!s) return '';
-  if (s.phase === 'tunnel') return s.t < 4.5 ? 'THE SECRET PASSAGE SLOPES DEEP INTO THE DARK.' : '';
+  if (s.phase === 'tunnel') return s.t < 3.4 ? 'YOU LASH A GLOWING STONE TO YOUR PICKAXE.' : s.t < 7.5 ? 'THE SECRET PASSAGE SLOPES DEEP INTO THE DARK.' : '';
   if (s.phase === 'hall') {
     if (s.phaseT < 3.5) return 'AN ENORMOUS VAULTED HALL OPENS BEFORE YOU.';
     return s.bug.info?.name ? `FIND ${String(s.bug.info.name).toUpperCase()} IN THE HALL!` : 'FIND YOUR LOST BUG IN THE HALL!';

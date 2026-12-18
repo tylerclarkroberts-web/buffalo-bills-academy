@@ -463,6 +463,49 @@ function buildBalrog() {
   return { group, body, head, jaw, legs, wings, rightArm, leftArm, flames, smokes, eyeSprites, whipSegs, fireLight, hideMat };
 }
 
+/**
+ * A glowing stone lashed to the crown of the pickaxe head, Deep Moria only: a faceted pale ice-blue crystal with
+ * a few jagged shards and a soft additive halo, like Gandalf's staff in Moria. Attached only to this scene's own
+ * hands instance, so the normal Acid Mines and Chamber of Mazarbul pickaxe are untouched.
+ */
+function attachGlowingStone(hands) {
+  if (!hands?.pickaxe) return null;
+  const g = new THREE.Group();
+  g.name = 'deep-glow-stone';
+  g.position.set(0, 0.715, 0);
+  const crystalMat = new THREE.MeshBasicMaterial({ color: '#e6f5ff', fog: false });
+  const shardMat = new THREE.MeshBasicMaterial({ color: '#b9dcff', fog: false });
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), crystalMat);
+  crystal.scale.set(0.85, 1.25, 0.85);
+  crystal.rotation.y = 0.5;
+  g.add(crystal);
+  for (const [x, z, h, tilt] of [[-0.038, 0.012, 0.05, 0.45], [0.036, -0.01, 0.042, -0.5], [0.006, 0.036, 0.034, 0.2]]) {
+    const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), shardMat);
+    sh.scale.set(0.7, h / 0.026, 0.7);
+    sh.position.set(x, -0.012, z);
+    sh.rotation.z = tilt;
+    g.add(sh);
+  }
+  // Leather thongs lashing the stone to the pick head
+  const thong = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.007, 4, 10), new THREE.MeshLambertMaterial({ color: '#5a3a22' }));
+  thong.rotation.x = Math.PI / 2;
+  thong.position.y = -0.028;
+  g.add(thong);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: softCloudTex('rgba(240,250,255,0.95)', 'rgba(150,205,255,0.45)', 'rgba(90,160,255,0)'),
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false, opacity: 0.62,
+  }));
+  halo.position.y = 0.012;
+  halo.scale.setScalar(0.2);
+  g.add(halo);
+  // A small cool light inside the hands scene so the pick head itself catches the crystal's glow
+  const glow = new THREE.PointLight('#cfe8ff', 0.55, 0.9, 1.4);
+  glow.position.y = 0.03;
+  g.add(glow);
+  hands.pickaxe.add(g);
+  return { group: g, crystal, halo };
+}
+
 export class MoriaDeepScene {
   constructor(canvas, { reduceMotion = false, lowFlash = false, seed = 7, lostBug = null, onEvent } = {}) {
     this.reduce = reduceMotion;
@@ -491,14 +534,19 @@ export class MoriaDeepScene {
     this.baseFogColor = new THREE.Color('#040407');
     this.redFogColor = new THREE.Color('#190402');
     this.scene.background = this.baseFogColor.clone();
-    this.scene.fog = new THREE.FogExp2(this.baseFogColor.getHex(), 0.0175);
+    this.scene.fog = new THREE.FogExp2(this.baseFogColor.getHex(), 0.0125);
 
     this.camera = new THREE.PerspectiveCamera(78, 1, 0.08, 150);
     this.camera.rotation.order = 'YXZ';
 
     // Grounded Acid Mines headlamp (tight atmospheric pool that illuminates nearby weathered stone)
-    this.lamp = new THREE.PointLight('#d9ffc2', 20, 26, 1.45);
+    // The glowing stone lashed to your pickaxe (Gandalf's staff light in Moria): a cool pale ice-blue radial light
+    // that throws far enough to pick the towering spiral pillars and vaulted ribs out of the darkness.
+    this.lamp = new THREE.PointLight('#d2e9ff', 150, 64, 1.1);
     this.scene.add(this.lamp);
+    // Soft upward bounce from the stone so the light climbs the 20m pillar shafts toward the gothic ribs overhead
+    this.upBounce = new THREE.PointLight('#bcd9f5', 60, 48, 1.2);
+    this.scene.add(this.upBounce);
     // Subtle dark slate ambient — NO bright purple/pink wash!
     this.scene.add(new THREE.AmbientLight('#1d202b', 0.72));
     this.scene.add(new THREE.HemisphereLight('#2c2e3d', '#09090d', 0.6));
@@ -514,6 +562,7 @@ export class MoriaDeepScene {
     this.buildMotesAndEmbers();
 
     this.hands = buildMineHands();
+    this.pickStone = attachGlowingStone(this.hands);
     this.resize();
     this.unwatch = watchViewport(canvas, () => this.resize());
     this.last = performance.now();
@@ -1007,6 +1056,18 @@ export class MoriaDeepScene {
     if (this.state.phase !== 'fell') this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 3);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
     this.lamp.position.set(this.pos.x, fy + EYE + 0.1, this.pos.y);
+    this.upBounce.position.set(this.pos.x, fy + EYE + 3.2, this.pos.y);
+    if (this.pickStone) {
+      const t = now / 1000;
+      const breathe = this.reduce ? 1 : 1 + Math.sin(t * 2.1) * 0.07 + Math.sin(t * 5.3) * 0.03;
+      const rl = this.state.balrog.redLight || 0;
+      // The stone dims slightly under the Balrog's overwhelming crimson glare, but never goes out.
+      const dim = 1 - rl * 0.35;
+      this.lamp.intensity = 150 * breathe * dim;
+      this.upBounce.intensity = 60 * breathe * dim;
+      this.pickStone.halo.material.opacity = (0.62 + (breathe - 1) * 1.6) * (1 - rl * 0.2);
+      this.pickStone.halo.scale.setScalar(0.2 * breathe);
+    }
 
     this.syncBug(now);
     this.syncGoblins(now);
