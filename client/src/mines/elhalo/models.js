@@ -3,6 +3,7 @@
 // sombrero-brim crest that reads as a halo, a striped serape cape) and the first-person guns.
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
+import { rng } from '../../../../server/elhalo/map.js';
 import { fieldGlove } from './gloves.js';
 import { rotaryBarrels } from './minigun.js';
 import { canyonArms } from './canyonArms.js';
@@ -1903,18 +1904,101 @@ export function makeWaterHorse() {
 }
 
 // Oak tepache barrel lying sideways along X so rotating around X rolls it down the stairs along Z.
-export function makeBarrel() {
-  const wood = [0.56, 0.34, 0.16], darkWood = [0.4, 0.22, 0.1], iron = [0.16, 0.16, 0.19], froth = [0.98, 0.8, 0.22], crown = [0.22, 0.65, 0.24];
-  const g = [
-    painted(new THREE.CylinderGeometry(0.42, 0.42, 0.96, 12).rotateZ(Math.PI / 2), wood),
-    painted(new THREE.CylinderGeometry(0.38, 0.38, 1.0, 12).rotateZ(Math.PI / 2), darkWood),
-    painted(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 12).rotateZ(Math.PI / 2).translate(-0.34, 0, 0), iron),
-    painted(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 12).rotateZ(Math.PI / 2).translate(0.34, 0, 0), iron),
-    painted(new THREE.CylinderGeometry(0.08, 0.08, 0.09, 8).translate(0, 0.42, 0), froth),
-    painted(new THREE.ConeGeometry(0.07, 0.18, 5).translate(0, 0.52, 0), crown),
-  ];
-  const root = grounded(new THREE.Group(), 0.55);
-  root.add(new THREE.Mesh(mergeGeometries(g), mat()));
+// One wrap for the whole cask, with opposite stamps for the two stairheads.
+function oakWrap() {
+  const cv=document.createElement('canvas');
+  cv.width=512; cv.height=1280;
+  const ctx=cv.getContext('2d'), random=rng(1962);
+  const oak=['#965226','#b36b32','#a75d2b','#c47d41','#ac602d'];
+  for(let i=0;i<20;i++) {
+    const y=i*64;
+    ctx.fillStyle=oak[Math.floor(random()*oak.length)];
+    ctx.fillRect(0,y,512,64);
+    for(let j=0;j<110;j++) {
+      const start=random()*512, h=y+random()*60+2;
+      ctx.strokeStyle=random()<.5 ? 'rgba(46,18,4,.26)' : 'rgba(255,203,113,.22)';
+      ctx.lineWidth=.4+random()*1.7;
+      ctx.beginPath();
+      ctx.moveTo(start-186,h);
+      ctx.bezierCurveTo(start-46,h+random()*8,start+20,h-7*random(),start+137,h);
+      ctx.stroke();
+    }
+  }
+  for (const flip of [false,true]) {
+    ctx.save();
+    ctx.translate(256,flip ? 427 : 853);
+    if (flip) ctx.rotate(Math.PI);
+    ctx.fillStyle='#492015'; ctx.fillRect(-139,-47,278,94);
+    ctx.strokeStyle='#edb95d'; ctx.lineWidth=4; ctx.strokeRect(-133,-41,266,82);
+    ctx.textAlign='center'; ctx.font='900 55px Georgia, serif'; ctx.fillStyle='#ffe49a';
+    ctx.fillText('TEPACHE',0,18,245);
+    ctx.restore();
+  }
+  for(let i=0;i<20;i++) {
+    ctx.fillStyle='#462511'; ctx.fillRect(0,i*64,512,3);
+    ctx.fillStyle='rgba(255,211,147,.58)'; ctx.fillRect(0,i*64+3,512,1);
+  }
+  for(let i=0;i<5200;i++) {
+    ctx.fillStyle=i%2 ? 'rgba(55,16,4,.28)' : 'rgba(255,205,136,.27)';
+    ctx.fillRect(random()*512,random()*1280,random()*8,random()*1.9);
+  }
+  const map=new THREE.CanvasTexture(cv);
+  map.wrapT=THREE.RepeatWrapping;
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.anisotropy=4;
+  return map;
+}
+
+export function makeBarrel(source) {
+  if (source) {
+    const copy=grounded(source.clone(),.55);
+    copy.visible=true;
+    copy.rotation.set(0,0,0);
+    copy.userData.shared=true;
+    return copy;
+  }
+  const root=grounded(new THREE.Group(),.55);
+  const radius=x=>.411-.234*x*x;
+  const oak=new THREE.CylinderGeometry(1,1,1,60,16,true).rotateZ(Math.PI/2);
+  const {position,uv}=oak.attributes;
+  for (let i=0;i<position.count;i++) {
+    const x=position.getX(i), r=radius(x)-((i%61)%3===0 ? .005 : 0);
+    position.setXYZ(i,x,r*position.getY(i),r*position.getZ(i));
+    uv.setXY(i,x+.5,uv.getX(i)+.25);
+  }
+  oak.computeVertexNormals();
+  const map=oakWrap();
+  root.add(new THREE.Mesh(oak,new THREE.MeshPhongMaterial({map,bumpMap:map,bumpScale:.009,shininess:12,specular:0x241909})));
+  const parts=[], iron=[.075,.081,.087], edge=[.27,.258,.22], brass=[.62,.324,.08];
+  for(const side of [-1,1]) {
+    const disc=new THREE.CylinderGeometry(.358,.358,.042,40).rotateZ(Math.PI/2);
+    parts.push(painted(disc.translate(side*.479,0,0),[.32,.118,.037]));
+    for(let i=-2;i<=2;i++) {
+      const y=i*.121, width=2*Math.sqrt(.32**2-y*y);
+      parts.push(B(.006,.007,width,side*.501,y,0,[.09,.033,.013]));
+    }
+    for (const d of [.314,.468]) {
+      const x=d*side,r=radius(x)+.012,w=d<.4 ? .071 : .058;
+      parts.push(painted(new THREE.CylinderGeometry(r,r,w,40).rotateZ(Math.PI/2).translate(x,0,0),iron));
+      for (const k of [-1,1]) {
+        const lip=new THREE.TorusGeometry(r,.006,5,40).rotateY(Math.PI/2);
+        parts.push(painted(lip.translate(x+k*w/2,0,0),edge));
+      }
+      for (let j=0;j<12;j++) {
+        const a=j*Math.PI/6;
+        parts.push(painted(new THREE.SphereGeometry(.013,7,5).translate(x,r*Math.cos(a),r*Math.sin(a)),brass));
+      }
+    }
+  }
+  // The pineapple stopper turns with the barrel.
+  parts.push(painted(new THREE.CylinderGeometry(.088,.092,.054,16).translate(0,.424,0),brass));
+  for(let j=0;j<7;j++) {
+    const leaf=new THREE.ConeGeometry(.033,.146,5).translate(0,.066,0).rotateZ(j ? .72 : 0);
+    parts.push(painted(leaf.rotateY(j*Math.PI/3).translate(0,.445,0),[.11,.32+.045*j,.038]));
+  }
+  root.add(new THREE.Mesh(mergeGeometries(parts),new THREE.MeshPhongMaterial({
+    vertexColors:true,specular:0x5b5144,shininess:38,
+  })));
   return root;
 }
 

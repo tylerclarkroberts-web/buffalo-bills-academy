@@ -389,7 +389,7 @@ function creekCut(x, z, h) {
 // ---- buildings. Openings: side n|s|e|w, u = metres from the low corner along that side, w = width.
 export const BUILDINGS = [
   { id: 'mision', name: 'LA MISIÓN', en: 'THE MISSION', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
-    openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 5, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.8, door: true }],
+    openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 2.1, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.8, door: true }],
     buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // La Michoacana: a pink-and-white paletería. The storefront (two wide windows either side of the door) faces the creek.
   { id: 'michoacana', name: 'LA MICHOACANA', en: 'THE MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
@@ -411,7 +411,7 @@ export const MANSION_STAIR = { x0: -14.85, x1: -8.45, z0: 31.65, z1: 33.55, n: 8
 export const BALCONY = { x0: -8, x1: -6.4, z0: 22.6, z1: 33.4 };
 // the way up for the horde: the foot of the stair, its top, off the top, the balcony door (in, then out)
 export const MANSION_ROUTE = [{ x: -15.75, z: 32.6 }, { x: -9.0, z: 32.6 }, { x: -9.3, z: 30.6 }, { x: -9.6, z: 28 }, { x: -7.2, z: 28 }];
-export const TOWER = { id: 'tower', x0: -14.1, x1: -9.7, z0: -35.4, z1: -31.0, h: 5.6 };
+export const TOWER = { id: 'tower', x0: -14.1, x1: -10, z0: -35.4, z1: -31.0, h: 5.6 };
 export const TOWER_DECK = TOWER.h + 0.05; // 5.65m above La Misión's floor pad
 export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: 'top' }, { x0: 11.5, x1: 16.5, z0: 6.65, z1: 7.5, h: 1.15, glass: 'front' }];
 // West bank, clear of the truck lane.
@@ -590,21 +590,20 @@ function buildStatic() {
       add({ x0: T.x0, x1: T.x0 + pt, z0: -33.2, z1: T.z1 - 0.55, y0: deckY, y1: deckY + paraH }, 'parapet', bd.id, true, { noStand: true });
       // 2-flight exterior wrap-around masonry staircase (2.0m clear width, 14 steps * 0.404m <= STEP)
       const rise = TOWER_DECK / 14;
-      add({ x0: -10.0, x1: -9.7, z0: T.z1, z1: -29.8, y0: y - 0.6, y1: y + 1.4 }, 'tower', bd.id, true, { noStand: true }); // closes 0.3m seam beside Misión
       for (let i = 0; i < 7; i++) {
         const zb = -29.94 - i * 0.78, za = zb - 0.78, topY = y + (i + 1) * rise;
-        add({ x0: -9.7, x1: -7.7, z0: za, z1: zb, y0: y - 0.6, y1: topY }, 'tstep', bd.id);
-        add({ x0: -7.7, x1: -7.32, z0: za, z1: zb, y0: y - 0.6, y1: topY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
+        add({ x0: T.x1, x1: T.x1 + 2, z0: za, z1: zb, y0: y - 0.6, y1: topY }, 'tstep', bd.id);
+        add({ x0: T.x1 + 2, x1: T.x1 + 2.38, z0: za, z1: zb, y0: y - 0.6, y1: topY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
       }
       // NE turning landing
       const turnY = y + 7 * rise;
-      add({ x0: -9.7, x1: -7.7, z0: -37.4, z1: -35.4, y0: y - 0.6, y1: turnY }, 'tstep', bd.id);
-      add({ x0: -7.7, x1: -7.32, z0: -37.78, z1: -35.4, y0: y - 0.6, y1: turnY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
-      add({ x0: -9.7, x1: -7.7, z0: -37.78, z1: -37.4, y0: y - 0.6, y1: turnY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
+      add({ x0: T.x1, x1: T.x1 + 2, z0: -37.4, z1: -35.4, y0: y - 0.6, y1: turnY }, 'tstep', bd.id);
+      add({ x0: T.x1 + 2, x1: T.x1 + 2.38, z0: -37.78, z1: -35.4, y0: y - 0.6, y1: turnY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
+      add({ x0: T.x1, x1: T.x1 + 2, z0: -37.78, z1: -37.4, y0: y - 0.6, y1: turnY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
       // Flight 2 climbing west along tower north wall
-      const run2 = 4.4 / 6;
+      const run2 = (T.x1 - T.x0) / 6;
       for (let i = 0; i < 6; i++) {
-        const xb = -9.7 - i * run2, xa = xb - run2, topY = y + (7 + i + 1) * rise;
+        const xb = T.x1 - i * run2, xa = xb - run2, topY = y + (7 + i + 1) * rise;
         add({ x0: xa, x1: xb, z0: -37.4, z1: -35.4, y0: y - 0.6, y1: topY }, 'tstep', bd.id);
         add({ x0: xa, x1: xb, z0: -37.78, z1: -37.4, y0: y - 0.6, y1: topY + 1.05 }, 'parapet', bd.id, true, { noStand: true });
       }
@@ -689,7 +688,7 @@ function buildStatic() {
   const ENTRY_SPOTS = [
     ...openings.filter((o) => o.door).map((o) => o.out),
     ...doors.map((d) => d.out),
-    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -8.7, z: -28.8 },
+    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -9, z: -28.8 },
     CAVE.northMouth, CAVE.southMouth, CAMO_SPOT, OVERSHIELD_SPOT,
   ];
   const nearPad = (x, z, m) => PADS.some((p) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m);
@@ -842,8 +841,8 @@ export const FORT_ROUTES = Object.fromEntries(fortRects.map((f) => {
   return [f.id, [[{ x: 7.0 * s, z: -46.8 * s }, { x: 7.0 * s, z: -56.85 * s }, { x: 4.2 * s, z: -56.85 * s }]]];
 }));
 export const TOWER_ROUTE = [
-  { x: -8.7, z: -28.8 },
-  { x: -8.7, z: -36.4 },
+  { x: -9, z: -28.8 },
+  { x: -9, z: -36.4 },
   { x: -15.1, z: -36.4 },
   { x: -15.1, z: -34.2 },
   { x: -11.9, z: -33.2 },
@@ -861,7 +860,7 @@ export const FORT_BARRELS = fortRects.map((f, i) => {
 export const CHOKE_SPOTS = [
   ...OPENINGS.filter((o) => o.door).map((o) => ({ id: `door_${o.b}_${o.i}`, kind: 'door', x: o.x, z: o.z, y: o.y })),
   ...MAP.doors.map((d, i) => ({ id: `fdoor_${d.f}_${i}`, kind: 'door', x: d.x, z: d.z, y: fortRects.find((f) => f.id === d.f).y })),
-  { id: 'stair_mid_tower', kind: 'stair', x: -8.7, z: -33.0, y: groundAt(-8.7, -33.0, misionPadY + 4) },
+  { id: 'stair_mid_tower', kind: 'stair', x: -9, z: -33.0, y: groundAt(-9, -33.0, misionPadY + 4) },
   ...fortRects.flatMap((f) => {
     const s = f.id === 'norte' ? 1 : -1;
     const x = 7.0 * s, zBot = -48.6 * s, zMid = -52.6 * s;

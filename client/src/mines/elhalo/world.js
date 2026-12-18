@@ -461,9 +461,25 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   }
   // the four corner tunnels, square to their rock face: a stone portal arch, jambs and a lintel, and a dark lined bore
   // behind (separated from the portal, nothing coplanar, so nothing flickers). u runs across the mouth, d back into the rock.
+  // A recessed unlit terminus masks the terrain skirt beyond each bore.
+  const darkness = (x,y,z,yaw,w,h,depth) => {
+    const g = new THREE.PlaneGeometry(w,h).translate(0,0,depth).rotateY(yaw).translate(x,y,z);
+    const end = new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x060508,side:THREE.DoubleSide}));
+    scene.add(end);
+  };
   for (const tn of TUNNELS) {
     const y = terrain(tn.x, tn.z), hw = tn.width / 2, H = tn.height, D = tn.depth, yaw = Math.atan2(tn.nx, tn.nz);
-    const L = (u0, u1, y0, y1, d0, d1, col) => { const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, d1 - d0); g.translate((u0 + u1) / 2, (y0 + y1) / 2, (d0 + d1) / 2); g.rotateY(yaw); g.translate(tn.x, 0, tn.z); parts.push(paint(g, col)); };
+    darkness(tn.x,y+H*.5,tn.z,yaw,2*hw+.2,H+.4,4.3);
+    const L = (u0,u1,y0,y1,d0,d1,col) => {
+      const g = paint(new THREE.BoxGeometry(u1-u0,y1-y0,d1-d0,1,1,Math.ceil(d1-d0)),col);
+      g.translate((u0+u1)/2,(y0+y1)/2,(d0+d1)/2);
+      const {position,color}=g.attributes;
+      for(let i=0;i<position.count;i++) {
+        const light=1-.995*smooth(position.getZ(i)/4.2);
+        color.setXYZ(i,col[0]*light,col[1]*light,col[2]*light);
+      }
+      parts.push(g.rotateY(yaw).translate(tn.x,0,tn.z));
+    };
     portal(masonry, tn.x - tn.nx * 0.73, y, tn.z - tn.nz * 0.73, Math.atan2(-tn.nx, -tn.nz), hw, H, D);
     for (const s of [-1, 1]) {
       L(s < 0 ? -hw - 0.75 : hw, s < 0 ? -hw : hw + 0.75, y - 0.5, y + H + 0.6, -0.65, 0.36, C.rock3); // jambs
@@ -488,6 +504,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   // La Boca del Río: South River Cavern outlet arch + recessed drainage bore & iron grate bars at (0, BOUNDS.z1)
   {
     const cz = BOUNDS.z1, wy = creekWaterY(cz), rw = 2.8, rH = 3.2;
+    darkness(0,wy+1,cz,0,2*rw,4.7,3.2);
     portal(masonry, 0, wy, cz-.76, Math.PI, rw, rH, 8);
     box(-rw - 0.85, -rw - 0.05, wy - 1.2, wy + rH + 0.4, cz - 0.65, cz + 0.36, C.rock3);
     box(rw + 0.05, rw + 0.85, wy - 1.2, wy + rH + 0.4, cz - 0.65, cz + 0.36, C.rock3);
@@ -550,9 +567,16 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     // an annular-sector block: radii r0..r1, angles a0..a1, heights y0..y1, cut into straight pieces about a metre wide
     const arcBox = (r0, r1, y0, y1, a0, a1, col, n = Math.max(1, Math.ceil(Math.abs(a1 - a0) * r1 / 1.1))) => {
       for (let i = 0; i < n; i++) {
-        const a = a0 + (a1 - a0) * (i + 0.5) / n, w = Math.abs(a1 - a0) / n * r1 * 1.02;
-        const g = new THREE.BoxGeometry(w, y1 - y0, r1 - r0); g.translate(0, (y0 + y1) / 2, (r0 + r1) / 2);
-        g.rotateY(Math.PI - a); g.translate(CX, 0, CZ); parts.push(paint(g, col));
+        // Neighbouring wedges meet at a radial edge. Overlapping rectangular
+        // segments used to put two differently shaded faces on the same plane.
+        const g=new THREE.BoxGeometry(1,y1-y0,1), p=g.attributes.position;
+        for(let v=0;v<p.count;v++){
+          const a=a0+(a1-a0)*(i+(p.getX(v)>.0 ? 1 : 0))/n;
+          const r=p.getZ(v)>0 ? r0 : r1;
+          p.setXYZ(v,CX+r*Math.sin(a),(y0+y1)/2+p.getY(v),CZ-r*Math.cos(a));
+        }
+        g.computeVertexNormals();
+        parts.push(paint(g,col));
       }
     };
     const deck = GUN_DECK;
@@ -682,7 +706,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   const tall = new THREE.Mesh(mergeGeometries(stalks),new THREE.MeshLambertMaterial({vertexColors:true}));
   const pos = tall.geometry.attributes.position, heights = pos.array.slice();
   const matrix = new THREE.Matrix4();
-  function flattenCacti(jeep, dt) {
+  function flattenCacti(jeep, dt, uproot) {
     const sin = jeep && Math.sin(jeep.yaw), cos = jeep && Math.cos(jeep.yaw);
     for (const c of cacti) {
       const dx=jeep && c.x-jeep.x, dz=jeep && c.z-jeep.z;
@@ -691,6 +715,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
         && Math.abs(dx*sin+dz*cos)<2.65;
       const k = hit ? .055 : Math.min(1,c.k+dt*1.8);
       if (k===c.k) continue;
+      if (c.k===1) uproot?.(c);
       c.k=k;
       if (c.index != null) {
         nopales.getMatrixAt(c.index,matrix);
@@ -704,6 +729,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     }
   }
   scene.add(nopales,tall);
+  const stoneTargets = [];
   const solid = [town, nopales, tall]; // what throws and takes the sun's shadow
   if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true, shadowSide: THREE.FrontSide })); scene.add(roofs); solid.push(roofs); }
 
@@ -809,7 +835,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
         transformed.x += uv.x * (.085*sin(gust) + .024*sin(2.8*gust));
         transformed.z += uv.x * .039*cos(gust*1.8);`);
     };
-    solid.push(bluffs);
+    solid.push(bluffs); stoneTargets.push(bluffs);
   }
   let setPassageOpen;
   {
@@ -1037,7 +1063,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     setPassageOpen = open => rg.setDrawRange(0, open ? openCount : closedCount);
     const rn = rg.attributes.normal, last = (M - 1) * RN, va = new THREE.Vector3(), vb = new THREE.Vector3(); // the join: both ends share one shading
     for (let j = 0; j < RN; j++) { va.fromBufferAttribute(rn, j).add(vb.fromBufferAttribute(rn, last + j)).normalize(); rn.setXYZ(j, va.x, va.y, va.z); rn.setXYZ(last + j, va.x, va.y, va.z); }
-    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs);
+    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs); stoneTargets.push(cliffs);
   }
 
   // Hard cover reaches the server's top plane. Loose fragments stay small.
@@ -1139,7 +1165,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       for (let iz = 0; iz <= NZ; iz++) {
         const tz = iz / NZ, z = -22.5 + 48.0 * tz;
         const arch = mouthArch(z), endSink = smooth((Math.abs(z - 1.5) - 18.5) / 5.5);
-        const browLow = ceilY + 0.12 + 1.45 * arch - 2.6 * endSink;
+        const browLow = ceilY + 0.12 + 1.45 * arch - .24 * endSink;
         const topY = ceilY + 9.2 - 3.4 * endSink + 1.8 * Math.sin(z * 0.16 + 0.5) + 1.2 * fbm2(z * 0.12, 4);
         const lipX = 25.85 + 0.85 * Math.sin(z * 0.22 + 0.9) + 1.1 * smooth((Math.abs(z - 1.5) - 15) / 9) + 0.5 * arch;
         for (let iv = 0; iv <= NV; iv++) {
@@ -1158,17 +1184,48 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
             y = browLow + (topY - browLow) * smooth(k) + 0.35 * (fbm2(x * 0.2, z * 0.2) - 0.5);
           }
           const q = iz * (NV + 1) + iv;
-          browPos.set([x, y, z], q * 3);
+          // Erode the ends in depth so the exposed rims have a broken silhouette.
+          const edge=smooth((Math.abs(z-1.5)-17)/7);
+          const cut=edge*Math.sign(z-1.5)*(.32*Math.sin(x*.45+y*.24)+.15*Math.sin(y*1.92+x*.3));
+          browPos.set([x, y, z+cut], q * 3);
           if (iz < NZ && iv < NV) {
             const a = q, b = a + 1, c = a + NV + 1, d = c + 1;
             browIdx.push(a, c, b, b, c, d);
           }
         }
       }
+      // Complete the cross-section over the crest and down its buried back.
+      // Both portals use the same boundary vertices as the vault. The cap has
+      // its own normals so light can't bleed around the rim into the tunnel.
+      for (let iz=0;iz<NZ;iz++) {
+        const a=iz*(NV+1), b=a+NV, c=a+NV+1, d=c+NV;
+        browIdx.push(b,d,a, a,d,c);
+      }
+      for (const end of [0,NZ]) {
+        const points=[], positions=[];
+        for (let j=0;j<=NV;j++) {
+          const q=(end*(NV+1)+j)*3;
+          points.push(new THREE.Vector2(browPos[q],browPos[q+1]));
+          positions.push(browPos[q],browPos[q+1],browPos[q+2]);
+        }
+        const cap=new THREE.BufferGeometry();
+        cap.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+        const tris=THREE.ShapeUtils.triangulateShape(points,[]).flat();
+        cap.setIndex(end ? tris : tris.reverse());
+        rockParts.push(finishSandstone(cap,ceilY+6.4));
+      }
       const bg = new THREE.BufferGeometry();
       bg.setAttribute('position', new THREE.BufferAttribute(browPos, 3));
       bg.setIndex(browIdx);
       rockParts.push(finishSandstone(bg, ceilY + 6.4));
+    }
+    // Broken beds around the end faces. Keep their lowest points over the path.
+    const capRng=rng(1148);
+    for (const z of [-22.5,25.5]) {
+      for (const [x,dy,r,h] of [[29.6,1.41,2.7,2.48],[33.2,1.48,3.25,2.62],
+        [36.4,1.55,3.06,3.1],[33.9,3.36,2.76,1.93],[37.6,3.98,2.66,2.72]]) {
+        rockParts.push(sandstone(x,ceilY+dy,z-Math.sign(z)*1.44,r,h,C.stoneA,capRng,!lowEnd));
+      }
     }
     // Weathered sandstone shoulders flanking the cave openings (strictly outside walkable paths)
     for (const [sx, sy, sz, sr, sh, col] of [
@@ -1201,7 +1258,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     scene.add(coverMesh,gardenMesh);
     solid.push(coverMesh,gardenMesh);
   }
-  const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
+  const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); rocks.name = "Canyon sandstone"; scene.add(rocks); solid.push(rocks); stoneTargets.unshift(rocks,coverMesh);
 
   // ---- La Presa El Tapón's face: one curved sheet of concrete, wall to wall and from the creek bed to the crest,
   // leaning back as it climbs. Its pour blocks, joints and the seep streaks under the crest are painted on in its shader.
@@ -1215,70 +1272,106 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     }
     for (let j = 0; j < NY; j++) for (let i = 0; i < NA; i++) { const q = j * (NA + 1) + i; ix.push(q, q + 1, q + NA + 2, q, q + NA + 2, q + NA + 1); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals();
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+    // Paint into the concrete shader in arc metres. One continuous stencil
+    // follows the curved batter even where the lean changes across a letter.
+    const cv=document.createElement('canvas');
+    cv.width=lowEnd ? 2048 : 4096; cv.height=cv.width/16;
+    const ctx=cv.getContext('2d'), wear=rng(1962);
+    ctx.scale(cv.width/4096,cv.width/4096);
+    ctx.font='900 174px "Arial Black", Arial, sans-serif';
+    ctx.textAlign='center';
+    ctx.lineJoin='round';
+    for (const [text,x,width] of [['PRESA EL TAPÓN',995,1210],['1962',3096,510]]) {
+      ctx.lineWidth=19;
+      ctx.strokeStyle='#392b24'; ctx.strokeText(text,x,208,width);
+      ctx.strokeStyle='#16373b'; ctx.strokeText(text,x,198,width);
+      ctx.fillStyle='#fff0c5'; ctx.fillText(text,x,198,width);
+      for (const side of [-1,1]) {
+        ctx.fillStyle='#94452c';
+        ctx.fillRect(x+side*(width/2+43)-26,127,52,19);
+        ctx.fillStyle='#16373b';
+        ctx.fillRect(x+side*(width/2+43)-26,155,52,9);
+      }
+    }
+    ctx.globalCompositeOperation='destination-out';
+    for (let i=0;i<5800;i++) {
+      ctx.globalAlpha=.15+.65*wear();
+      ctx.fillRect(wear()*4096,wear()*256,1+wear()*6,1+wear()*4);
+    }
+    const stencil=new THREE.CanvasTexture(cv);
+    stencil.colorSpace=THREE.SRGBColorSpace;
+    stencil.anisotropy=4;
+    const m = new THREE.MeshLambertMaterial({ vertexColors:true, map:stencil });
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.tGrain = { value: tex.plaster };
+      sh.uniforms.tGrain = { value: tex.concrete };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDam;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDam = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrain;\nvarying vec3 vDam;').replace('#include <color_fragment>', `#include <color_fragment>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <common>', '#include <common>\nuniform sampler2D tGrain;\nvarying vec3 vDam;').replace('#include <color_fragment>', `#include <color_fragment>
         float u = atan(vDam.x - ${CX.toFixed(3)}, ${CZ.toFixed(3)} - vDam.z) * ${R.toFixed(2)}; // metres along the arc
-        diffuseColor.rgb *= texture2D(tGrain, vec2(u, vDam.y) * .42).rgb * 1.16;
-        vec2 cell = vec2(u / 2.4, vDam.y / 1.5), e = abs(fract(cell) - .5), fw = fwidth(cell) * 1.3; // pour blocks
-        diffuseColor.rgb *= 1. - .17 * max(smoothstep(.5 - fw.x, .5, e.x), smoothstep(.5 - fw.y, .5, e.y));
-        float c = floor(u / 1.3), h = fract(sin(c * 12.9898) * 43758.5453), len = 3. + 15. * fract(h * 7.13);
-        float streak = step(.6, h) * smoothstep(${Yc.toFixed(1)} - len, ${(Yc - 1).toFixed(1)}, vDam.y) * (1. - smoothstep(.12, .45, abs(fract(u / 1.3) - .5)));
-        // Rust washes out of the joints. Damp concrete darkens near the splash line.
-        float grit = texture2D(tGrain, vec2(u * .73, vDam.y * .075)).g;
-        float runoff = smoothstep(.04, .27, 1. - grit);
-        float wet = 1. - smoothstep(.0, 4.5, vDam.y - runoff * 1.6);
-        diffuseColor.rgb *= 1. - vec3(.22,.36,.43) * streak * (.5 + runoff);
-        diffuseColor.rgb *= 1. - vec3(.43,.35,.32) * wet;
-        diffuseColor.rgb *= .96 + .08 * fract(sin(dot(floor(cell), vec2(13.3,78.1))) * 4123.);`);
+        vec2 slabUV=vec2(u,vDam.y);
+        vec3 paste=texture2D(tGrain,slabUV*.147).rgb;
+        vec3 aggregate=texture2D(tGrain,slabUV.yx*.62).rgb;
+        vec2 stencilUV=vec2(.5+u/42.,.5+(vDam.y-15.75)/2.625);
+        vec4 paint=texture2D(map,stencilUV);
+        diffuseColor.rgb=mix(diffuseColor.rgb,paint.rgb,paint.a);
+        diffuseColor.rgb *= (.38+.62*paste)*(.46+.54*aggregate);
+        // Chamfered pour joints and paired form-tie sockets, filtered at distance.
+        vec2 cell=slabUV/vec2(2.4,1.5);
+        vec2 edge=fract(cell), fw=max(fwidth(cell),vec2(.001));
+        vec2 gap=abs(edge-.5);
+        vec2 joint=smoothstep(.486-fw,.495+fw,gap)*min(vec2(1.),.021/fw);
+        vec2 lip=smoothstep(.966-fw,.988+fw,edge)*min(vec2(1.),.022/fw);
+        diffuseColor.rgb *= 1.-.46*max(joint.x,joint.y)+.18*max(lip.x,lip.y);
+        vec2 tie=(gap-vec2(.34,.28))*vec2(2.4,1.5);
+        float socket=length(tie), blur=max(.004,fwidth(socket));
+        diffuseColor.rgb *= 1.-.65*(1.-smoothstep(.026-blur,.036+blur,socket))*min(1.,.035/blur);
+        float grain=texture2D(tGrain,vec2(u*.36,vDam.y*.025)).g;
+        float run=smoothstep(.015,.4,1.-grain);
+        float streak=(.22+.78*run)*smoothstep(6.,25.,vDam.y);
+        float rust=streak*(1.-smoothstep(.008,.085,abs(edge.x-.5)-.41+grain*.035));
+        float wet=1.-smoothstep(.3,5.8,vDam.y-run*1.9);
+        float spray=1.-smoothstep(2.9,4.6,abs(u+.5)-run*.55);
+        diffuseColor.rgb *= 1.-vec3(.08,.14,.19)*streak-vec3(.1,.22,.3)*rust;
+        diffuseColor.rgb *= 1.-vec3(.48,.36,.32)*max(wet,spray*.83);
+        diffuseColor.rgb *= .93+.14*fract(sin(dot(floor(cell), vec2(13.3,78.1))) * 4123.);`);
     };
     const face = new THREE.Mesh(g, m); scene.add(face); solid.push(face);
-    // its name, painted on letter by letter so each one lies on the curve and leans with the face
-    const paintOn = (text, aMid, y, h) => {
-      const font = 'bold 120px "Arial Black", Impact, sans-serif', cv = document.createElement('canvas'), g2 = cv.getContext('2d'); g2.font = font;
-      const W = Math.ceil(g2.measureText(text).width) + 20; cv.width = W; cv.height = 170;
-      g2.font = font; g2.fillStyle = '#f4efe2'; g2.textBaseline = 'alphabetic'; g2.fillText(text, 10, 150); // low in the canvas: room for the accent over the Ó
-      g2.globalCompositeOperation = 'destination-out'; // weathered: flecks gone from the paint
-      for (let i = 0; i < W; i++) { g2.globalAlpha = Math.random() * 0.8; g2.fillRect(Math.random() * W, Math.random() * 170, 1 + Math.random() * 5, 1 + Math.random() * 3); }
-      const mat = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, alphaTest: 0.35 });
-      const k = h / 170, rf = R - 0.15 + damBack(y), tilt = Math.atan(damBack(y + 0.5) - damBack(y - 0.5));
-      g2.font = font;
-      for (let i = 0; i < text.length; i++) {
-        if (text[i] === ' ') continue;
-        const x0 = 10 + g2.measureText(text.slice(0, i)).width, x1 = 10 + g2.measureText(text.slice(0, i + 1)).width, mid = ((x0 + x1) / 2 - W / 2) * k;
-        const pg = new THREE.PlaneGeometry((x1 - x0) * k, h), uv = pg.attributes.uv;
-        for (let v = 0; v < uv.count; v++) uv.setX(v, (x0 + uv.getX(v) * (x1 - x0)) / W);
-        const a = aMid + mid / rf, [x, z] = damPoint(a, y, 0.06), letter = new THREE.Mesh(pg, mat);
-        letter.position.set(x, y, z); letter.rotation.set(-tilt, -a, 0, 'YXZ'); scene.add(letter);
-      }
-    };
-    paintOn('PRESA EL TAPÓN', -0.215, Yc - 10, 1.6); // under the pillars' feet
-    paintOn('1962', 0.215, Yc - 10, 1.6);
   }
   const creek = buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents: tex.currents, groundGeometry: gg });
   const water = creek.mesh;
 
   // ---- the spillway: a sheet of water down the dam's face, white where it breaks, into a churning pool at its foot
   {
-    const nwy = creekWaterY(BOUNDS.z0), AW = 0.058, XS = 12, YS = 32, p = [], ix = [];
+    const nwy = creekWaterY(BOUNDS.z0), AW = 0.058, XS = lowEnd ? 32 : 88, YS = lowEnd ? 40 : 108, p = [], ix = [];
     for (let j = 0; j <= YS; j++) for (let i = 0; i <= XS; i++) {
       const y = nwy - 0.3 + (DAM.lip + 0.1 - nwy + 0.3) * j / YS, over = smooth((y - DAM.lip + 0.5) / 0.6); // shooting out of the outlet at the top
-      p.push(...(([x, z]) => [x, y, z])(damPoint(DAM.chute - AW + 2 * AW * i / XS, y, 0.14 + 0.35 * over)));
+      p.push(...(([x, z]) => [x, y, z])(damPoint(DAM.chute - AW + 2 * AW * i / XS, y, 0.23 + 0.08 * over)));
     }
     for (let j = 0; j < YS; j++) for (let i = 0; i < XS; i++) { const q = j * (XS + 1) + i; ix.push(q, q + 1, q + XS + 1, q + 1, q + XS + 2, q + XS + 1); }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); sg.setIndex(ix); sg.computeVertexNormals();
+    // Parametrize a continuous discharge by flight time. The crest pushes
+    // water outward, gravity accelerates it, and separate ropes break away.
+    const clock = reduceMotion ? {value:0} : current;
+    const height = DAM.lip + .1 - nwy;
+    const drop = new THREE.Vector3(-Math.sin(DAM.chute),0,Math.cos(DAM.chute));
     const S = DAM.r * AW;
     const wf = new THREE.Mesh(sg, new THREE.MeshLambertMaterial({ color: 0x62dce8, emissive: 0x165564, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
     wf.material.onBeforeCompile = shader => {
-      shader.uniforms.flow = current;
+      shader.uniforms.flow = clock;
+      shader.uniforms.outflow = {value:drop};
       shader.uniforms.foot = creek.flood.foot;
       shader.uniforms.currents = {value:tex.currents};
-      const varying = 'varying vec2 fall;\n';
-      shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>', `
+      const varying = 'varying vec3 fall;\n';
+      shader.vertexShader = 'uniform float flow; uniform vec3 outflow;\n' + varying + shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
-        fall = vec2(position.x, position.y - ${nwy.toFixed(4)});
+        fall = vec3(position.x, position.y - ${nwy.toFixed(4)},0.);
+        float elapsed = sqrt(max(0., 2.*(${height.toFixed(3)} - fall.y)/9.81));
+        float phase = flow - elapsed;
+        float u = fall.x/${S.toFixed(3)};
+        float strand = sin(17.*u+phase*5.)*.13 + sin(36.*u-phase*7.)*.09 + sin(8.*u+phase*3.)*.21;
+        float spread = elapsed*(.66 + strand) + .055*sin(57.*u+phase*11.);
+        transformed += outflow*spread;
+        transformed.x += .055*elapsed*sin(21.*u+phase*4.);
+        fall.z = strand;
       `);
       shader.fragmentShader = 'uniform float flow, foot; uniform sampler2D currents;\n' + varying + shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
@@ -1286,18 +1379,55 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
         float h = fall.y-foot;
         if (h < -.1) discard;
         // Streaks stretch as the falling sheet accelerates toward the pool.
-        float run = sqrt(max(.1,${(DAM.lip-nwy+1).toFixed(2)}-fall.y));
-        vec2 uv = vec2(x*.92,run*.83-flow*.94);
+        float run = sqrt(max(0.,2.*(${height.toFixed(3)}-fall.y)/9.81));
+        vec2 uv = vec2(x*.92,(run-flow)*1.54);
         vec3 jets = texture2D(currents,uv).rgb-.5;
         vec3 lace = texture2D(currents,uv*vec2(2.1,1.47)+jets.xy*.21-vec2(0.,flow*.18)).rgb;
         float rough = smoothstep(.35,.78,lace.b+jets.g);
         float spray = 1. - smoothstep(.1,2.6,h + jets.r);
         float white = smoothstep(-.23,.44,jets.r+.55*lace.g-.19);
-        diffuseColor.rgb = mix(vec3(.05,.42,.56), vec3(.86,1.,1.), min(1., .2+.5*white+.3*rough+.3*spray));
-        diffuseColor.a = (.66 + .26*white + .1*spray) * (1.-smoothstep(.95,1.02,abs(x)));
+        diffuseColor.rgb = mix(vec3(.05,.42,.56), vec3(.86,1.,1.), min(1., .12+.48*white+.32*rough+.55*spray+.56*fall.z+.1*run));
+        diffuseColor.a = (.68 + .21*white + .12*spray + .26*fall.z) * (1.-smoothstep(.95,1.02,abs(x)));
       `);
     };
     scene.add(wf);
+    // Droplets rebound from the foot of the sheet with a ballistic arc.
+    // The same rise uniform keeps their launch points on the flooded pool.
+    if (!reduceMotion) {
+      const count=lowEnd ? 96 : 440, random=rng(842), origins=[];
+      const drops=new THREE.BufferGeometry();
+      for(let i=0;i<count;i++) origins.push((random()*2-1)*S*.93,random(),random());
+      drops.setAttribute('position',new THREE.Float32BufferAttribute(origins,3));
+      const [,z]=damPoint(DAM.chute,nwy,1.6);
+      const spray=new THREE.Points(drops,new THREE.ShaderMaterial({
+        uniforms:{clock,foot:creek.flood.foot},
+        transparent:true, depthWrite:false,
+        vertexShader:`
+          uniform float clock,foot;
+          varying float opacity;
+          void main(){
+            float speed=2.+position.z*4.;
+            float t=fract(clock*4.905/speed+position.y);
+            float age=t*speed/4.905;
+            vec3 p=vec3(position.x,foot+age*(speed-4.905*age),age*(1.+position.y*2.6));
+            p.x+=age*sin(position.y*77.);
+            vec4 mv=modelViewMatrix*vec4(p,1.);
+            gl_Position=projectionMatrix*mv;
+            gl_PointSize=clamp((50.+position.y*125.)/max(1.,-mv.z),1.,32.);
+            opacity=(1.-t*t)*.62;
+          }`,
+        fragmentShader:`
+          varying float opacity;
+          void main(){
+            float r=length(gl_PointCoord-.5);
+            gl_FragColor=vec4(.8,.97,1.,opacity*(1.-smoothstep(.04,.5,r)));
+            #include <colorspace_fragment>
+          }`,
+      }));
+      spray.position.set(0,nwy,z);
+      spray.frustumCulled=false;
+      scene.add(spray);
+    }
   }
 
   // ---- La Bufadora: a rocky blowhole near the south mouth of the creek
@@ -1347,14 +1477,14 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   const beyond = buildBeyond(tex, lowEnd,!!surfaces); scene.add(beyond);
 
   // ---- light: a warm sun, a cool fill from the sky and a little pink bounce off the rock
-  scene.fog = new THREE.Fog(new THREE.Color().setRGB(...HAZE), 45, 160);
+  scene.fog = new THREE.Fog(new THREE.Color().setRGB(...HAZE), 46, 246);
   const hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1); scene.add(hemi);
   const sunLight = new THREE.DirectionalLight(0xffffff, 1); sunLight.position.copy(SUN_DIR).multiplyScalar(140); scene.add(sunLight, sunLight.target);
   // the sunlit east wall throws a little warm light back across the canyon, so things standing in the rim's shade keep their shape
   const bounce = new THREE.DirectionalLight(0xffffff, 0); bounce.position.set(0.8, 0.25, -0.35); scene.add(bounce);
   const shade = sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, shadows });
   const lighting = canyonLight({shadows,reduceMotion,lamps:LANTERNS});
-  const air = reduceMotion || shadows==='baked' ? null : canyonAir(scene,nopales,picado,creek.flood.foot);
+  const air = reduceMotion || shadows==='baked' ? null : canyonAir(scene,picado,creek.flood.foot);
   if (!lowEnd) {
     cactusSkin(nopales.material);
     cactusSkin(tall.material);
@@ -1392,7 +1522,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t, sky.skyMesh.material.map); blobs.tick(night.k);
     secrets.tickLake(t, night.k);
   };
-  return { brush, coverMesh, gardenMesh, patch, water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
+  return { cacti, tall, stoneTargets, brush, coverMesh, gardenMesh, patch, water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
@@ -1557,7 +1687,7 @@ function ringedPlanet() {
 }
 
 // ---- the sky: a dome that warms toward the sun, a paper-cut sun with rays, flat-bottomed clouds drifting, and two
-// rings of mountains and mesas shaded by hand (unlit, so the fog never eats them; their feet fade into the haze).
+// rings of mountains and mesas shaded by hand, sharing the canyon fog.
 function buildSky(scene, R, { lowEnd, ultra }) {
   const RAD = 280, flat = Math.hypot(SUN_DIR.x, SUN_DIR.z);
   // the disc hangs lower than the light it stands for: it sits in the rose band and peeks over the west rim
@@ -1644,12 +1774,24 @@ function buildSky(scene, R, { lowEnd, ultra }) {
         p.setXYZ(vi, px * kink, py + (py > 0 ? 0.12 * h * Math.sin(px * 0.11 + pz * 0.09) : 0), pz * kink);
       }
       geo.scale(1 + R() * 0.5, 1, 1); geo.rotateY(R() * 6); geo.translate(Math.cos(a) * r, h * 0.27 - 3, Math.sin(a) * r);
-      if (Math.sin(a) > -.53) far.push(shaded(geo, base, lit, h * 0.72, ultra ? hazeK*.84 : hazeK));
+      if (Math.sin(a) > -.53) far.push(shaded(geo, base, lit, h * 0.72, hazeK*.24));
     }
   };
   ring(lowEnd ? 12 : 18, 172, 196, 15, 32, [0.25, 0.085, 0.13], [0.88, 0.34, 0.15], 0.64);
   ring(lowEnd ? 16 : 24, 212, 244, 28, 56, [0.3, 0.13, 0.32], [0.9, 0.44, 0.28], 0.82);
-  const farMesh = new THREE.Mesh(mergeGeometries(far), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); farMesh.renderOrder = -1; scene.add(farMesh);
+  const farMesh = new THREE.Mesh(mergeGeometries(far), new THREE.MeshBasicMaterial({vertexColors:true}));
+  // Use radial distance for the encircling range. Otherwise a mountain gets
+  // progressively clearer as it moves to the edge of a wide field of view.
+  farMesh.material.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <fog_vertex>', `
+      #ifdef USE_FOG
+        // Let a trace of relief survive even at the farthest skyline.
+        float rangeDist = length(mvPosition.xyz);
+        vFogDepth = min(rangeDist, 170.) + 38. * (1. - exp(-max(0., rangeDist - 170.) / 38.));
+      #endif
+    `);
+  };
+  farMesh.renderOrder = -1; scene.add(farMesh);
 
   // clouds: a few squashed lumps each, peach on top and mauve underneath, wheeling slowly round the canyon
   const lumps = [], top = [.27, .2, .42], under = [1, .55, .34];
@@ -1891,7 +2033,7 @@ function buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents, 
 // only faded, so turning night on costs no shader recompiles mid-fight. This also owns the hour's light levels by day.
 function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, ultra }) {
   const C3 = (r, g, b) => new THREE.Color().setRGB(r, g, b);
-  const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(.41, .61, .96), hemiGround: C3(.68, .38, .27), hemiI: 1.49, sun: C3(1, .765, .523), sunI: 3.74, water: C3(0.9, 0.42, 0.36) };
+  const DAY = { fog: C3(...HAZE), near: 46, far: 246, hemiSky: C3(.41, .61, .96), hemiGround: C3(.68, .38, .27), hemiI: 1.49, sun: C3(1, .765, .523), sunI: 3.74, water: C3(0.9, 0.42, 0.36) };
   if (shade.kind === 'live') {
     DAY.hemiI = 1.03;
     DAY.sunI = 4.35;
@@ -1899,8 +2041,8 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, 
     DAY.fog = C3(.8, .61, .48);
     if (ultra) {
       DAY.fog = C3(.49,.514,.59);
-      DAY.near=27;
-      DAY.far=195;
+      DAY.near=48;
+      DAY.far=256;
       DAY.sunI=5.06;
     }
   }

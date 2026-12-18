@@ -1,16 +1,17 @@
+import { impactScars } from '../client/src/mines/elhalo/impactScars.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { Match } from '../server/elhalo/match.js';
 import {
-  BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  MAP, CAVE, terrain, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
 import { picadoSpans, buildWorld } from '../client/src/mines/elhalo/world.js';
-import { makeViewModels, makePickup, makeEquipField, makeNeedle, makeRocket } from '../client/src/mines/elhalo/models.js';
+import { makeBarrel, makeViewModels, makePickup, makeEquipField, makeNeedle, makeRocket } from '../client/src/mines/elhalo/models.js';
 import { reloadCues, reloadPose, RELOADS } from '../client/src/mines/elhalo/gunfeel.js';
 import { inlay } from '../client/src/mines/elhalo/finishes.js';
 
@@ -57,6 +58,63 @@ test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   const worldSrc = fs.readFileSync(new URL('../client/src/mines/elhalo/world.js', import.meta.url), 'utf8');
   const skySrc = worldSrc.slice(worldSrc.indexOf('function buildSky'));
   assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
+});
+
+test('impacts follow cactus and rock surfaces and both portals have solid brows over open passages', () => {
+  withCanvas(() => {
+    const scene = new THREE.Scene();
+    const world=buildWorld(scene);
+    const scars=impactScars(scene,true);
+    for (const k of ['nopal','saguaro','rock']) {
+      const target=k==='rock' ? MAP.circles.find(c=>c.k===k) : MAP.plants.find(c=>c.k===k);
+      const {x,z}=target, y=k==='rock' ? (target.y0+target.y1)/2 : target.y+.55;
+      const ray=new THREE.Vector3(0,0,1);
+      const o=new THREE.Vector3(x,y,z-4);
+      const proxy=o.clone().addScaledVector(ray,4-(target.r ?? .4));
+      const hit=scars.conform(world,o,ray,proxy.z-o.z,.08,proxy);
+      assert.ok(hit, k+' has a visible surface');
+      assert.ok(hit.n.dot(ray)<=0);
+      const patch=scene.children.at(-1).geometry;
+      const pos=patch.attributes.position;
+      const face=new THREE.Triangle(), q=new THREE.Vector3();
+      let min=Infinity;
+      for(let i=0;i<patch.drawRange.count;i+=3) {
+        face.setFromAttributeAndIndices(pos,i,i+1,i+2);
+        min=Math.min(min,face.closestPointToPoint(hit.p,q).distanceTo(hit.p));
+      }
+      assert.ok(min<.0001,k+' stamp touches the hit surface');
+      scars.clear();
+    }
+    const rock = scene.getObjectByName('Canyon sandstone');
+    const floor = terrain(CAVE.mid.x, CAVE.mid.z);
+    for (const dir of [1, -1]) {
+      const hits = (x, height) => new THREE.Raycaster(
+        new THREE.Vector3(x, floor + height, dir === 1 ? -30 : 33),
+        new THREE.Vector3(0, 0, dir), 0, 12,
+      ).intersectObject(rock);
+      for (const x of [32, 34, 36]) {
+        assert.ok(hits(x, CAVE.roof.clearH + 2).length, 'sky gap above portal at x=' + x);
+        assert.equal(hits(x, 1.65).length, 0, 'blocked portal at x=' + x);
+      }
+    }
+  });
+});
+
+test('rolling tepache barrels share the deck artwork but reset hidden state and rotation', () => {
+  withCanvas(() => {
+    const deck = makeBarrel();
+    deck.visible = false;
+    deck.rotation.x = 1;
+    const roll = makeBarrel(deck);
+    assert.equal(roll.visible, true);
+    assert.equal(roll.rotation.x, 0);
+    assert.equal(roll.children[0].geometry, deck.children[0].geometry);
+    assert.equal(roll.children[0].material, deck.children[0].material);
+    assert.equal(deck.rotation.x, 1);
+  });
+});
+
+function withCanvas(run) {
   const prevDoc = globalThis.document;
   const ctxProxy = () => new Proxy({}, {
     get: (_, k) => {
@@ -68,12 +126,12 @@ test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   });
   globalThis.document = { createElement: () => ({ width: 64, height: 64, getContext: ctxProxy }) };
   try {
-    assert.doesNotThrow(() => buildWorld(new THREE.Scene()), 'world geometry builds cleanly headlessly');
+    run();
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
   }
-});
+}
 
 test('enemies always spawn from cliff or road tunnels, never in open mid-canyon', () => {
   assert.ok(ENEMY_TUNNELS.length === 4 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);

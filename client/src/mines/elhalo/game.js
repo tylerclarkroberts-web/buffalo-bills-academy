@@ -453,7 +453,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const rings = []; // landing marks on the ground
   let serverT = 0, serverAt = 0;
   const ents = { en: new Map(), pl: new Map(), pj: new Map(), gr: new Map(), pk: new Map(), pr: new Map(), br: new Map(), sa: new Map(), eq: new Map() };
-  const deckBarrels = FORT_BARRELS.map((b) => { const m = makeBarrel(); m.position.set(b.x, b.y + 0.42, b.z); scene.add(m); return m; });
+  const firstBarrel = makeBarrel();
+  const deckBarrels = FORT_BARRELS.map((b,i) => { const m = i ? makeBarrel(firstBarrel) : firstBarrel; m.position.set(b.x, b.y + 0.42, b.z); scene.add(m); return m; });
   const caveCamo = (() => {
     const gy = groundAt(CAMO_SPOT.x, CAMO_SPOT.z, 50);
     const pad = new THREE.Mesh(
@@ -648,7 +649,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const seenB = new Set();
     for (const [id, x, y, z, dir] of brData.slice(1)) {
       seenB.add(id); let o = ents.br.get(id);
-      if (!o) { o = { m: makeBarrel(), dir }; o.m.position.set(x, y + 0.42, z); scene.add(o.m); ents.br.set(id, o); }
+      if (!o) { o = { m: makeBarrel(firstBarrel), dir }; o.m.position.set(x, y + 0.42, z); scene.add(o.m); ents.br.set(id, o); }
       lerpTo(o, x, y + 0.42, z, 0, s.t); o.dir = dir;
     }
     for (const [id, o] of ents.br) if (!seenB.has(id)) { scene.remove(o.m); disposeTree(o.m); ents.br.delete(id); }
@@ -1301,7 +1302,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   // a round lands on a wall or the ground: a puff of dust, a spark, and a mark that stays a while
   function scuff(o, d, dist, size = 0.1, dust = touch ? 3 : 5) {
-    const s = surface(o, d, dist), p = s.p, n = s.n;
+    const proxy = surface(o,d,dist);
+    const patch = scars.conform(world,o,d,dist,size,proxy.p);
+    const {p,n} = patch || proxy;
     pots.impact(p);
     if (rich && dist < 42) {
       if (Math.abs(n.y) < .45 && hardImpact(p)) {
@@ -1316,6 +1319,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     emit(p.x + n.x * 0.06, p.y + n.y * 0.06, p.z + n.z * 0.06, dust, DUST, { speed: 1.6, up: 1.2, life: 0.6, g: 5 });
     pop(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05, 0xfff1c0, size * 1.5 * Math.min(1, dist / 3), 0.06); // smaller up close, where it would fill the view
+    if (patch !== undefined) return; // no floating stamp if the ray missed the visible mesh
     // the mark only goes where the wall you see is the wall the map knows: flat walls and the ground. A boulder is a
     // rough box to the map and the canyon face is lumpier than its slab, so a mark there would float or sink.
     const q = { x: p.x, z: p.z }; collide(q, 0.01, p.y - 0.5, 1);
@@ -2746,7 +2750,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
       jeep.turret.visible = me?.seat !== 'g';
     }
-    world.flattenCacti(j,dt);
+    world.flattenCacti(j,dt, scars.uproot);
     world.brush?.tick(dt,me?.st==='alive' && !me.seat ? pos : null,j);
     pots.tick(dt,j,pos);
     tracks?.tick(dt);
