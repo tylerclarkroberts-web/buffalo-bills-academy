@@ -5,7 +5,7 @@ import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
 import { lifetimeRate } from '../engine/creatures.js';
-import { acidWork, equipPick, dropPick, findAcid, acidMarker, leadToAcid, swingPick, lowerPick, stepCut, miningView, atCart } from './acid.js';
+import { acidWork, equipPick, dropPick, findAcid, nextAcid, acidMarker, leadToAcid, swingPick, lowerPick, stepCut, miningView, atCart } from './acid.js';
 import { JAR_IDS, JAR_TIERS } from '../engine/jars.js';
 import { isShinySeed } from '../engine/shiny.js';
 import {
@@ -16,6 +16,7 @@ import {
   powers,
   materials,
   acidCart,
+  acidValueTier,
   firstAcidValue,
   medic,
   upgrades,
@@ -27,6 +28,7 @@ import {
   conditions,
   cards,
 } from './catalog.js';
+import { seepGuard } from './dinosaurField.js';
 import {
   region,
   regions,
@@ -348,6 +350,14 @@ const seepSites = regions.map((_, area) => {
   }
   return sites;
 });
+function syncSeep(n) {
+  const guard = seepGuard(n);
+  n.dangerMult = guard.mult;
+  n.value = firstAcidValue(null, n);
+  n.tier = acidValueTier(n.value);
+  return n;
+}
+
 function seep(area, nodes) {
   const sites = seepSites[area];
   // Favour the ribs without increasing the number of canisters or
@@ -531,7 +541,7 @@ export class World {
       if (doc.nodes.some((n) => n.id === id)) continue;
       const site = seep(area, doc.nodes);
       if (site) {
-        doc.nodes.push({ id, kind: 'acid', area, ...site, value: firstAcidValue(null, site) });
+        doc.nodes.push(syncSeep({ id, kind: 'acid', area, ...site }));
         this.dirty = true;
       }
     }
@@ -564,7 +574,7 @@ export class World {
         this.dirty = true;
       }
       unstick(n, true);
-      if (n.kind === 'acid') n.value = firstAcidValue(null, n);
+      if (n.kind === 'acid') syncSeep(n);
       if (materials.includes(n.kind) && n.area !== region(n.x, n.z)) {
         n.area = region(n.x, n.z);
         this.dirty = true;
@@ -644,9 +654,9 @@ export class World {
     // reports but never brought an ordinary specimen across the ring.
     issueClearance(h, p);
     if (h.notebook && !h.countyCatch && !p.haul.some((c) => c.county)) p.guardian ??= this.countyHunt(p);
-    if (p.acid) say(p, 'First Acid in your pack. Take it to the cart by the lift.', this.t);
+    if (p.acid) say(p, 'First Acid in your pack. Take it to the Mine Cart by the lift to get paid.', this.t);
     else if (p.safe && h.acid) {
-      say(p, h.acid.loaded ? 'Your cart is loaded. Send it through the lift.' : 'First Acid secured. Load the cart by the lift.', this.t);
+      say(p, 'First Acid at the cart ($' + h.acid.value.toLocaleString('en-US') + '). Press E to load & send.', this.t);
     } else if (p.safe && !h.waypoint && !h.followCase && countyGuide(h, p)) {
       say(p, h.notebook ? 'The millipede is still guarding the survey stake.' : '63 million years earlier. The portal goes both ways. Follow the rails to the county lamp.', this.t);
     } else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
@@ -1013,6 +1023,15 @@ export class World {
     if (m.act === 'exit' && p.safe && p.acid) return note('Take your canister to the cart by the lift first.');
     if ((m.act === 'exit' && p.safe) || m.act === 'evacuate') return this.leave(p);
     if (m.act === 'findAcid') return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    if (m.act === 'nextAcid') return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    if (m.act === 'acidLesson') {
+      const next = m.skip === true ? 3 : Number.isInteger(m.step) ? Math.max(0, Math.min(3, m.step)) : null;
+      if (next != null && next > (h.acidLessons || 0)) {
+        h.acidLessons = next;
+        this.dirty = true;
+      }
+      return;
+    }
     if (m.act === 'mine') {
       if (this.dinosaurs.hunting(p)) return;
       const node = this.doc.nodes.find(n => n.id === m.id && n.kind === 'acid');
@@ -1325,12 +1344,13 @@ export class World {
         this.dirty = true;
         return note('Canister latched. Send the cart through the lift.');
       }
-      if (m.act === 'ship' && h.acid.loaded && this.ship) {
+      if ((m.act === 'ship' || m.act === 'use') && this.ship) {
+        h.acid.loaded = true;
         const paid = this.ship(p.id, h.acid);
         h.lastShipment = paid;
         delete h.acid;
         this.dirty = true;
-        return note('First Acid delivered · +$' + paid.value.toLocaleString('en-US'));
+        return note('+$' + paid.value.toLocaleString('en-US') + ' banked · First Acid sent');
       }
       return;
     }
@@ -1434,7 +1454,7 @@ export class World {
           p.haul = [];
           p.run = randomUUID();
         }
-        if (p.acid) receipt += ' Take the canister to the cart by the lift.';
+        if (p.acid) receipt += ' Take the canister to the Mine Cart by the lift to get paid.';
         const filed = fileReports(h, p);
         if (filed && h.lastTrip?.at === t) h.lastTrip.filed = filed;
         say(p, filed ? receipt.replace(/\.$/, '') + ' · ' + (filed === 1 ? 'Survey filed' : filed + ' surveys filed') : receipt, t);
@@ -1445,7 +1465,7 @@ export class World {
       }
       if (p.acid && !h.acid && atCart(p)) {
         const { suppliesAt, ...cargo } = p.acid;
-        const receipt = 'First Acid secured. Load the cart.';
+        const receipt = 'First Acid at the cart. Press E to load & send ($' + cargo.value.toLocaleString('en-US') + ').';
         if (suppliesAt != null && h.lastTrip?.at === suppliesAt) {
           h.lastTrip.supplies = [h.lastTrip.supplies, 'First Acid'].filter(Boolean).join(' · ');
           h.lastTrip.receipt += ' ' + receipt;
@@ -1481,7 +1501,7 @@ export class World {
       // Relocate and bank the shared cooldown in the same save as the
       // miner's pack. Another cut here can no longer claim this canister.
       Object.assign(mined, seep(mined.area, this.doc.nodes), { until: t + 4 * 60 });
-      mined.value = firstAcidValue(null, mined);
+      syncSeep(mined);
       this.dirty = true;
       say(p, 'First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Run and predators hear the canister.', t);
     }
@@ -2034,7 +2054,7 @@ export class World {
           dodge,
           hurt,
           partner,
-          mining: miningView(q),
+          mining: q === p ? miningView(q, this.doc.nodes, this.t, this.sky.sea, this.dinosaurs.hunting(q)) : miningView(q),
           chimera: acidWork(q)?.chimera || undefined,
           hauling: q.acid ? true : undefined,
           duel,

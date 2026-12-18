@@ -40,6 +40,7 @@ function validSave(doc) {
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
   const cargo = a => record(a) && Number.isSafeInteger(a.value) &&
     (a.origin === undefined || (record(a.origin) && validOrigin(a.origin))) &&
+    (a.dangerMult === undefined || (Number.isFinite(a.dangerMult) && a.dangerMult >= 1 && a.dangerMult <= 2.5)) &&
     (a.lifetimePartner === undefined || typeof a.lifetimePartner === 'boolean') && a.value === shipmentValue(a);
   const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
     list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
@@ -47,6 +48,7 @@ function validSave(doc) {
   const journal = (h) =>
     record(h) && (doc.version < 6 || stock(h.stock)) &&
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
+    (h.acidLessons === undefined || (Number.isInteger(h.acidLessons) && h.acidLessons >= 0 && h.acidLessons <= 3)) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
     validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
     validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&

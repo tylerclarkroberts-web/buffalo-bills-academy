@@ -643,11 +643,17 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
         bell(at + 0.12, 54, 0.055);
         break;
       case 'pickCut':
-      case 'chimeraCut':
-        if (!play('railJoint0', at, .24, 0, vary(.88, 1.08))) tone(at, 630, 142, .14, .094);
-        noise(at, 2430, 450, .15, .085);
-        if (kind === 'chimeraCut') play('chitinClick', at + .045, .16, 0, vary(.7, .94));
+      case 'chimeraCut': {
+        // Steel pick striking rock: crisp stone crack, brief metallic clink,
+        // low rock thud, and a short grit scatter — no downward squeak sweep.
+        noise(at, vary(2500, 3300), vary(1850, 2350), 0.032, 0.16, 0, 0.002);
+        tone(at, vary(1850, 2150), vary(1760, 2040), 0.052, 0.034, 'triangle', 0, 0.002);
+        tone(at, vary(3050, 3500), vary(2920, 3340), 0.038, 0.02, 'sine', 0, 0.002);
+        tone(at, vary(160, 200), vary(88, 110), 0.052, 0.092, 'triangle', 0, 0.003);
+        noise(at + 0.036, vary(1120, 1420), vary(660, 860), 0.072, 0.052, vary(-0.18, 0.18), 0.007);
+        if (kind === 'chimeraCut') play('chitinClick', at + .045, .11, 0, vary(.7, .94));
         break;
+      }
       case 'shipment':
         if (!play('mineCart', at, 0.38)) {
           // Two axles, picking up speed until the time clock swallows them.

@@ -3,30 +3,16 @@ import { grassAt, fieldGrass } from './dinosaurField.js';
 import { blocked, clearLine, distance, inCamp, region, remoteness, surface, waterDepth } from './land.js';
 import { lavaDistance } from './lava.js';
 import { cutting } from './acid.js';
-import { dinosaurs, isPredator, lampReaches, nearbyHide, predator, crossings, sightLine } from './dinosaurField.js';
+import { dinosaurs, guardChance, isPredator, lampReaches, nearbyHide, predator, crossings, seepGuard, sightLine } from './dinosaurField.js';
 import { dinosaurTrails, riverTrails } from './dinosaurTrails.js';
 
+export { guardChance };
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
 const facing = (a, b) => Math.cos(a.yaw - face(a, b));
 const { min, max, cos, sin, abs } = Math;
 const herbivores = Object.keys(dinosaurs).filter((id) => !isPredator(id));
 const dilo = 'dilophosaurus',
   allo = 'allosaurus';
-export function guardChance(d) {
-  const curve = [
-    [165, 0.45],
-    [300, 0.45],
-    [500, 0.7],
-    [700, 0.85],
-    [810, 0.9],
-  ];
-  for (let i = 1; i < curve.length; i++) {
-    const [x, y] = curve[i],
-      [a, b] = curve[i - 1];
-    if (d <= x) return b + (y - b) * max(0, (d - a) / (x - a));
-  }
-  return 0.9;
-}
 const raptor = 'velociraptor',
   spino = 'spinosaurus';
 const responses = {
@@ -148,10 +134,15 @@ function patrol(a, t, dt, sea) {
       if (a.guard) {
         a.route = [...a.route].reverse();
         a.next = 1;
+        a.mode = 'graze';
+        a.until = t + (isPredator(a.species) ? 3.5 : 5);
       } else depart(a, t);
     } else if (!isPredator(a.species)) {
       a.mode = 'graze';
       a.until = t + 4 + (a.next % 3) * 2;
+    } else if (a.guard && a.next > 1) {
+      a.mode = 'graze';
+      a.until = t + 3 + (a.next % 2) * 2.5;
     }
   }
   if (!a.guard && t > a.start + 185) depart(a, t);
@@ -545,7 +536,7 @@ function defend(a, animals, players, t, dt, sea, rescue, busy) {
     // A pick ringing against a seep makes its grazing guards come look.
     // Stop outside contact range. Quiet miners can leave before the herd arrives.
     if (a.guard && !a.inspect && !(t < a.listenAgain)) {
-      const miner = players.find((p) => free(p) && cutting(p) && distance(a, p) < 46 && clearLine(a, p, sea));
+      const miner = players.find((p) => free(p) && cutting(p) && distance(a, p) < 36 && clearLine(a, p, sea));
       if (miner) {
         a.inspect = { x: miner.x, z: miner.z, until: t + 12 };
         a.listenAgain = t + 25;
@@ -733,47 +724,57 @@ export class DinosaurVisits {
       if (n.until > t) continue;
       if (!site) {
         // A site has one roll across reconnects and server restarts.
-        let seed = 2166136261;
-        for (const c of [n.x, n.z, n.until].join('/')) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
-        const roll = (seed >>> 0) / 4294967296 / guardChance(Math.hypot(n.x, n.z));
-        site = { x: n.x, z: n.z, until: n.until, roll, grass: grassAt(n) };
+        const guard = seepGuard(n);
+        site = { x: n.x, z: n.z, until: n.until, seed: guard.seed, roll: guard.roll, species: guard.species, grass: grassAt(n) };
         this.sites.set(key, site);
       }
       grass.push(...site.grass);
       if (site.done || site.roll >= 1 || this.visits.has(key) || blocked(n.x, n.z, false, sea)) continue;
       if (!players.some((p) => distance(p, n) < 295) || t < site.retry) continue;
       site.retry = t + 2;
+      // Vary territory width per seep: most guards roam a wide 42–88 m loop
+      // that only crosses near the seep occasionally; hotter sites patrol tighter.
+      const tight = ((site.seed >>> 8) & 3) === 0;
+      const outerMin = tight ? 28 : 44;
+      const outerSpan = tight ? 28 : 44;
+      const minGap = tight ? 16 : 26;
       const route = [];
-      for (let i = 0; i < 90 && route.length < 3; i++) {
-        const pt = towards(n, i * 2.4 + n.z, 15 + (i % 25));
+      for (let i = 0; i < 120 && route.length < 4; i++) {
+        const passNear = route.length === 0;
+        const reach = passNear ? 20 + (i % 18) : outerMin + ((i * 13) % outerSpan);
+        const pt = towards(n, i * 1.9 + n.z + (site.seed & 15) * 0.4, reach);
         if (
+          Math.hypot(pt.x, pt.z) < 76 ||
           blocked(pt.x, pt.z, false, 1.04) ||
           lavaDistance(pt.x, pt.z) < 4 ||
-          !clearLine(n, pt, sea) ||
-          route.some((q) => distance(q, pt) < 8) ||
+          (passNear && !clearLine(n, pt, sea)) ||
+          route.some((q) => distance(q, pt) < minGap) ||
           (route.length && !clearLine(route.at(-1), pt, sea))
         )
           continue;
         route.push(pt);
+      }
+      if (route.length < 2) {
+        for (let i = 0; i < 90 && route.length < 3; i++) {
+          const pt = towards(n, i * 2.4 + n.z, 18 + (i % 30));
+          if (
+            Math.hypot(pt.x, pt.z) < 76 ||
+            blocked(pt.x, pt.z, false, 1.04) ||
+            lavaDistance(pt.x, pt.z) < 4 ||
+            !clearLine(n, pt, sea) ||
+            route.some((q) => distance(q, pt) < 10) ||
+            (route.length && !clearLine(route.at(-1), pt, sea))
+          )
+            continue;
+          route.push(pt);
+        }
       }
       if (route.length < 2 || players.some((p) => distance(p, route[0]) < 58)) continue;
       if (site.roll >= 0.75 && borrow(n, towards(n, face(n, route[0]), 7))) {
         site.done = true;
         continue;
       }
-      const choices = [
-        dilo,
-        raptor,
-        allo,
-        dilo,
-        Math.hypot(n.x, n.z) > 450 ? predator : allo,
-        'triceratops',
-        'stegosaurus',
-        'ankylosaurus',
-        'pachycephalosaurus',
-        'stegosaurus',
-      ];
-      const a = createVisit('dino-' + ++this.serial, choices[Math.floor(site.roll * 10)], t, route);
+      const a = createVisit('dino-' + ++this.serial, site.species, t, route);
       a.guard = true;
       this.visits.set(key, a);
       site.done = true;

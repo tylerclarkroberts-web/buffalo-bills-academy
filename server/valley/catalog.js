@@ -92,11 +92,14 @@ export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1500 };
 export function firstAcidValue(source, origin) {
   const metres = origin ? Math.hypot(origin.x - acidCart.x, origin.z - acidCart.z) : 0;
   const bands = Math.max(0, Math.min(30, Math.floor((metres - 165) / 25)));
-  return Math.round((acidCart.value + bands * 120) * lifetimeRate(source));
+  const danger = origin?.dangerMult > 1 ? origin.dangerMult : 1;
+  return Math.round((acidCart.value + bands * 120) * danger * lifetimeRate(source));
 }
 
+export const acidValueTier = (value) => (value >= 4200 ? 'high' : value >= 2600 ? 'medium' : 'low');
+
 export const shipmentValue = cargo => cargo.origin
-  ? firstAcidValue(cargo, cargo.origin)
+  ? firstAcidValue(cargo, { ...cargo.origin, ...(cargo.dangerMult > 1 ? { dangerMult: cargo.dangerMult } : {}) })
   : Math.round(1300 * lifetimeRate(cargo));
 
 // Even a Chimera and Shop-Vac must spend time cutting through the rock.
