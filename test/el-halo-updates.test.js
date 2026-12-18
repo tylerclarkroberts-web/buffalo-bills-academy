@@ -81,7 +81,7 @@ test('higher Spartan jump clears step tolerance cleanly while multi-meter roof s
   assert.ok(peak - y0 >= 1.75, `jump peaks at ~2m (${(peak - y0).toFixed(2)}m)`);
 
   // Instant +4m teleport snap onto a building roof from outside is still rejected
-  const wallZ = -24, xOut = -20.8;
+  const wallZ = -24, xOut = BUILDINGS[0].x0 - .8;
   put(m, 't', xOut, wallZ);
   m.personal('t');
   m.input('t', { p: [xOut + 1.2, groundAt(xOut + 1.2, wallZ, 50), wallZ] }, (now += 100));
@@ -145,8 +145,8 @@ test('every building has at least two ground-floor doors on distinct sides', () 
 });
 
 test('cave invisibility lasts 30s, respawns every 180s, hides stationary/quiet players and reveals when firing', () => {
-  assert.equal(L.CAVE_CAMO.duration, 30);
-  assert.equal(L.CAVE_CAMO.respawn, 180);
+  assert.equal(L.CHILE.duration, 30);
+  assert.equal(L.CHILE.respawn, 180);
 
   const m = setup(['t']);
   m.calm = true;
@@ -164,7 +164,10 @@ test('cave invisibility lasts 30s, respawns every 180s, hides stationary/quiet p
   e.target = p;
 
   m.tick(0.1);
-  assert.equal(m.camo.up, false, 'cave camo picked up');
+  assert.equal(m.camo.up, false, 'cave pepper picked up');
+  assert.equal(p.power.id, 'invis');
+  assert.equal(p.chiles, 1);
+  assert.equal(m.snapshot().cmAt, Number((m.t+180).toFixed(2)));
   assert.ok(m.isHidden(p), 'player hidden immediately after picking up camo');
   assert.equal(e.target, null, 'enemy loses sight of cloaked player who is not shooting');
   assert.equal(e.state, 'idle');
@@ -176,16 +179,16 @@ test('cave invisibility lasts 30s, respawns every 180s, hides stationary/quiet p
   assert.ok(e.target === p, 'enemy acquires revealed player');
 
   // Holding fire drops the reveal window before 30s camo ends
-  run(m, L.CAVE_CAMO.reveal + 0.3);
+  run(m, L.CHILE.reveal + 0.3);
   assert.ok(m.isHidden(p), 'player becomes hidden again after reveal window');
   m.tick(0.1);
   assert.equal(e.target, null, 'enemy drops target again once cloak re-engages');
 
   // After 30s camo wears off; step clear of pedestal and wait 180s for cave respawn
-  run(m, L.CAVE_CAMO.duration);
+  run(m, L.CHILE.duration);
   assert.equal(m.isHidden(p), false, '30s camo expired');
   put(m, 't', CAMO_SPOT.x - 4, CAMO_SPOT.z);
-  run(m, L.CAVE_CAMO.respawn);
+  run(m, L.CHILE.respawn);
   assert.equal(m.camo.up, true, '180s cave camo respawned');
 });
 
@@ -197,22 +200,30 @@ test('rooftop AI: ranged foes stay or exit outdoors with LOS and shoot up while 
   m.enemies = [];
 
   // Put Spartan right in the middle of La Michoacana's roof
-  const t = put(m, 't', 15.5, 3, groundAt(15.5, 3, 50));
+  const t = put(m, 't', -16.5, 3, groundAt(-16.5, 3, 50));
   assert.equal(onBuildingRoof(t.x, t.z, t.y)?.id, 'michoacana');
 
   // Ranged mariachi starts outdoors, granjero starts inside under roof, melee luchador starts outdoors
   const mariachi = m.spawn('mariachi');
-  mariachi.x = 6; mariachi.z = 3; mariachi.y = groundAt(6, 3, 50); mariachi.hist = [];
+  mariachi.x = 0; mariachi.z = 3; mariachi.y = groundAt(0, 3, 50); mariachi.hist = [];
   const granjero = m.spawn('granjero');
-  granjero.x = 15.5; granjero.z = 3; granjero.y = floorAt(15.5, 3); granjero.hist = [];
+  granjero.x = -16.5; granjero.z = 3; granjero.y = floorAt(-16.5, 3); granjero.hist = [];
   const luchador = m.spawn('luchador');
-  luchador.x = 6; luchador.z = 3; luchador.y = groundAt(6, 3, 50); luchador.hist = [];
+  luchador.x = -7; luchador.z = 3; luchador.y = groundAt(-7, 3, 50); luchador.hist = [];
 
-  run(m, 12);
+  // Garden cover breaks sight briefly as the shooter strafes. Check that
+  // it can keep a firing lane for most of the chase, across multiple passes.
+  let visible=0, fired=false;
+  for(let i=0;i<120;i++) {
+    m.tick(.1);
+    if(mariachi.los) visible++;
+    if(m.notes.length) fired=true;
+    assert.equal(buildingAt(mariachi.x,mariachi.z),null);
+  }
   assert.equal(buildingAt(mariachi.x, mariachi.z), null, 'mariachi stays outdoors instead of crowding inside');
-  assert.equal(mariachi.los, true, 'mariachi holds clear rooftop line of sight');
+  assert.ok(visible>80, 'mariachi holds clear rooftop line of sight for most of the chase');
   assert.equal(buildingAt(granjero.x, granjero.z), null, 'pitchfork farmer exits building for a rooftop shot');
-  assert.ok(m.notes.length > 0 || granjero.los || mariachi.los, 'ranged foes actively fire up toward rooftop');
+  assert.ok(fired, 'ranged foes actively fire up toward rooftop');
   assert.equal(buildingAt(luchador.x, luchador.z)?.id, 'michoacana', 'pure melee luchador still takes cover indoors');
 });
 
@@ -274,9 +285,9 @@ test('assists, end-of-round gains board, and furthest wave + difficulty on site 
   assert.equal(look.body.bestWave, 6);
   assert.equal(look.body.bestDiff, 'heroico');
 
-  const lb = await client(base, hero.token).get('/leaderboard');
+  const lb = await client(base, hero.token).get('/games/elhalo');
   assert.equal(lb.status, 200);
-  const el = lb.body.elHalo;
+  const el = lb.body.status.leaders;
   assert.equal(el.length, 3);
   assert.deepEqual(
     el.map((r) => [r.name, r.wave, r.difficulty, r.difficultyLabel]),

@@ -44,6 +44,28 @@ export function easeClock(cur, target, dt, rate = 0.03) {
   return !(Math.abs(d) <= 0.25) ? target : cur + Math.max(-rate * dt, Math.min(rate * dt, d));
 }
 
+// A short dip and rebound in radians. Use real seconds like the audio
+// clock and keep only the strongest kick when pressure waves overlap.
+export function createBlastShake(reduceMotion) {
+  const pulses = [];
+  return {
+    hit(at, strength) {
+      if (!reduceMotion && strength > 0) pulses.push({ at, strength });
+    },
+    sample(now) {
+      let pitch = 0;
+      for (let i = pulses.length - 1; i >= 0; i--) {
+        const age = now - pulses[i].at;
+        if (age < 0) continue;
+        if (age >= .22) { pulses.splice(i, 1); continue; }
+        const kick = -pulses[i].strength * Math.cos(38 * age) * (1 - age / .22) ** 2;
+        if (Math.abs(kick) > Math.abs(pitch)) pitch = kick;
+      }
+      return pitch;
+    },
+  };
+}
+
 // ---- render scale
 // Start sharp, and give up pixels only when that buys frames. Once a second it hears the frame rate. Two slow seconds
 // and it tries a step down, then checks the step helped: if it did not, something other than pixels is holding the game

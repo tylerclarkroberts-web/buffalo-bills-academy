@@ -3,16 +3,59 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
+import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
+import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
+import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  inCanyon, clampInCanyon, canyonCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
+  SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, SPILL_SLAB, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
+  inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
+import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
 import { dogsAt, eloteShout } from './critters.js';
 
+// Route around the three west-bank buildings and the rear cargo.
+const westWalls = OBSTACLES.filter(b => ['mision','mision_crates','mansion','michoacana','paso_alto'].includes(b.id));
+const westClear = (a,b,r) => !westWalls.some(w => segHitsRect(a,b,w,r));
+const distanceXZ = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const corners = westWalls.flatMap(w => [w.x0-1.15,w.x1+1.15].flatMap(x =>
+  [w.z0-1.15,w.z1+1.15].map(z => ({x,z})))).filter(p => westClear(p,p,.81));
+
+function viaCorners(door) {
+  const left = corners.map(p => ({ ...p, distance:Infinity })), routes = [];
+  let next = { ...door, distance:0 };
+  while (next && Number.isFinite(next.distance)) {
+    routes.push(next);
+    for (const c of left) {
+      if (westClear(c,next,.81)) c.distance = Math.min(c.distance,next.distance+distanceXZ(c,next));
+    }
+    next = left.sort((a,b) => b.distance-a.distance).pop();
+  }
+  return routes;
+}
+const approaches = new Map(OPENINGS.filter(o=>o.door).map(({out})=>[out,viaCorners(out)]));
+
+function westApproach(e,door) {
+  const routes = approaches.get(door);
+  if (!routes || e.x > -4 || Math.abs(e.z) > 42) return null;
+  let best = null, cost = Infinity;
+  for (const c of routes) {
+    const d = distanceXZ(e,c);
+    if (d > .4 && d+c.distance < cost && westClear(e,c,e.st.radius-.015)) {
+      best = c;
+      cost = d+c.distance;
+    }
+  }
+  return best && { x:best.x, z:best.z, via:true };
+}
+
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
-export const EYE = 1.62;
+export const EYE = L.EYE;
+const behindShutter = p => !SECRET.radioOpen && inRadio(p.x,p.y,p.z);
 const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
 const TYPE_IDX = Object.fromEntries(L.ENEMY_TYPES.map((t, i) => [t, i]));
 const atLocker = (p) => p.z - LOCKER.z < LOCKER.reach && p.z > LOCKER.z && p.x > LOCKER.slots[0] - 1 && p.x < LOCKER.slots.at(-1) + 1 && Math.abs(p.y - LOCKER.y) < 1.6;
+const jeepSeats = { d:'driver', g:'gunner', p:'passenger' };
+const jeepOrder = ['d','g','p'];
+const gunSeat = (p) => p.seat === 'g' || p.seat === 'm'; // the jeep's turret, or LA ABUELA on the dam
 const W_IDX = Object.fromEntries(L.WEAPON_IDS.map((t, i) => [t, i]));
 const RIDGE_TOP = { x0: -Infinity, x1: RIDGE_FACE.x1, z0: -Infinity, z1: Infinity };
 const STATE_IDX = { walk: 0, hit: 1, grab: 2, tackle: 3, shoot: 4, bless: 5, idle: 6, climb: 7, swoop: 8, wail: 9, windup: 10, leap: 11, slam: 12 };
@@ -23,6 +66,51 @@ const finite = (...a) => a.every((v) => typeof v === 'number' && Number.isFinite
 const COLORS = 8;
 const fwdOf = (yaw) => ({ x: -Math.sin(yaw), z: -Math.cos(yaw) });
 const rightOf = (yaw) => ({ x: Math.cos(yaw), z: -Math.sin(yaw) });
+
+// Position along either route, including the last flight to the crest.
+// Compare elevation too, since the road passes over both stairwells.
+function inWorks(p) {
+  return p.z < -41 && p.y < CREST.y-.25 && (p.x>41 || (p.x>17 && p.z<-69 && p.y>7));
+}
+function passageIndex(p,passage) {
+  if (p.y >= CREST.y-.25 && p.z < -74) return passage.segs.length;
+  if(passage===PLANT ? !inWorks(p) : p.y<3 || (p.x>-32 && p.z>-74)) return -1;
+  let best=passage===PLANT && p.x>46 ? 9 : 2.1, index=-1;
+  for (const [i,s] of passage.segs.entries()) {
+    const u = Math.max(0,Math.min(s.len,(p.x-s.ax)*s.tx+(p.z-s.az)*s.tz));
+    const d = Math.hypot(p.x-s.ax-s.tx*u,p.z-s.az-s.tz*u,p.y-s.ay-(s.by-s.ay)*u/s.len);
+    if (d < best) { best = d; index = i + u/s.len; }
+  }
+  return index;
+}
+
+// From the hatch, pass both back corners of the gatehouse before turning
+// toward the gun. Take the same route in reverse when the gunner leaves.
+function crestGoal(e, target) {
+  const g = GATEHOUSE, entry = MINIGUN.approach;
+  const from = crestPolar(e.x,e.z), to = crestPolar(target.x,target.z);
+  const onPad = p => onGunDeck(p) && p.r < CREST.r0;
+  const via = (x,z) => ({x,z,direct:false});
+  if (onPad(from) && !onGunDeck(to)) return via(entry.x,entry.z);
+
+  const inside = q => q.x > g.x0 && q.x < g.x1 && q.z > g.z0 && q.z < g.z1;
+  const door = (g.door.z0+g.door.z1)/2;
+  const entering = !inside(e) && inside(target);
+  if (inside(e) && !inside(target)) return via(g.x0+(Math.abs(e.z-door) > .38 ? .8 : -.8),door);
+  if (inside(e)) return { x:target.x,z:target.z,direct:true };
+
+  const back = g.z0-1.5, west = g.x0-1.4, east = g.x1+1.4;
+  const endX = entering ? west : target.x;
+  // Clear the near corner before heading across, then clear the far corner
+  // before turning down either side. Never divert someone in the doorway.
+  if (endX > g.x0 && e.x < g.x0 && e.z > back+.4) return via(west,back);
+  if (endX < g.x1 && e.x > g.x1 && e.z > back+.4) return via(east,back);
+  if (endX >= g.x1 && e.x < east-.4 && e.z < g.z0) return via(east,back);
+  if (endX <= g.x0 && e.x > west+.4 && e.z < g.z0) return via(west,back);
+  if (entering) return via(g.x0+(Math.abs(e.z-door) > .38 ? -.9 : .8), door);
+  if (onPad(to) && Math.abs(from.a-MINIGUN.a) > .022) return via(entry.x,entry.z);
+  return { x:target.x,z:target.z,direct:true };
+}
 
 export class Match {
   constructor({ rnd = Math.random, looks = null, onWaveClear = null, bestWave = null } = {}) {
@@ -40,13 +128,14 @@ export class Match {
     this.idleT = 0; this.last = this.last || null;
     this.truck = null; this.truckBody = null; this.jeep = null; this.night = false; this.ammoT = 6; this.nadeT = 12; this.host = null; this.forceNight = null;
     this.bufNext = null; this.bfPh = 'idle'; this.bfUntil = 0;
-    this.chile = null; this.chileAt = null; this.chileWave = 0; this.caballosUntil = 0;
+    this.chile = null; this.chileAt = null; this.chileWave = 0;
     this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = [];
     this.equips = [];
     this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
     this.overshield = { up: true, at: 0, x: OVERSHIELD_SPOT.x, y: floorAt(OVERSHIELD_SPOT.x, OVERSHIELD_SPOT.z), z: OVERSHIELD_SPOT.z };
     this.dogGiftT = 22 + this.rnd() * 14;
     this.lastWaveKiller = null;
+    this.shutSecrets();
     if (hard) { this.players.clear(); return; }
     for (const [id, p] of this.players) { if (!p.joined) this.players.delete(id); else this.freshStats(p); }
     if (this.online().length) this.phase = 'lobby';
@@ -56,7 +145,8 @@ export class Match {
   freshStats(p) {
     Object.assign(p, { kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, ready: false, truckGot: -1, eloteAt: -Infinity, eloteWave: 0,
       revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(p.id) || 0,
-      camoUntil: 0, camoReveal: 0, osChargeUntil: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] } });
+      camoReveal: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] } });
+    p.act = p.actWas = p.actTap = false;
     p.state = 'dead'; // a new match: back to the starting guns
     this.respawn(p);
   }
@@ -74,7 +164,7 @@ export class Match {
         w: 'rifle', slots: [...L.START_WEAPONS], wv: 0, moving: 0, firing: 0, lastIn: nowMs, tokens: 3, act: false, actWas: false, rev: 0, revOf: null, prompt: null,
         hist: [], kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, eloteAt: -Infinity, eloteWave: 0, inputs: 0, inWin: 0, until: 0, offT: 0, corr: null, seq: 0,
         revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(id) || 0,
-        camoUntil: 0, camoReveal: 0, osChargeUntil: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] },
+        camoReveal: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] },
         ready: false, joinedAt: 0, seat: null, lungeMs: 0, airT: 0, groundY: 0, look: L.cleanLook(look ?? this.looks?.(id)), needles: null, truckGot: -1 };
       this.players.set(id, p);
       if (this.online().length > MATCH.maxPlayers) { this.players.delete(id); return { error: 'full' }; }
@@ -93,11 +183,11 @@ export class Match {
   }
   leave(id) {
     const p = this.players.get(id); if (!p || !p.joined) return;
-    this.exitJeep(p); p.joined = false; p.act = false; p.ready = false; this.ev('l', id); this.pickHost();
+    this.exitJeep(p); this.dropKey(p); p.joined = false; p.act = p.actTap = false; p.ready = false; this.ev('l', id); this.pickHost();
   }
   setOnline(id, on) {
     const p = this.players.get(id); if (!p) return;
-    p.online = !!on; p.offT = 0; if (!on) { p.act = false; this.exitJeep(p); }
+    p.online = !!on; p.offT = 0; if (!on) { p.act = p.actTap = false; this.exitJeep(p); }
     this.pickHost();
   }
   pickHost() {
@@ -127,12 +217,16 @@ export class Match {
   // how many of them may press an attack at the same time
   get shooters() { return L.diffOf(this.diff).shooters; }
 
-  // ---- the lobby: enter to walk/play around in the canyon; the host or the plaza trouble bell starts the waves
+  // ---- the lobby: enter to walk/play around in the canyon; the host or the mission bell starts the waves
   setReady(id, on) {
     const p = this.players.get(id);
     if (!p || !p.joined) return { error: 'not in the match' };
     if (this.phase !== 'lobby') return { ok: true, phase: this.phase };
     p.ready = !!on;
+    if (p.ready) {
+      p.practiced = true;
+      if (!this.jeep) this.spawnJeep();
+    } else this.exitJeep(p,true);
     if (p.ready && p.state !== 'alive') this.respawn(p);
     this.ev('rd', id, p.ready ? 1 : 0);
     return { ok: true, phase: this.phase };
@@ -148,21 +242,25 @@ export class Match {
     // Entering free-roam (`ready`) lets players walk/practice until the host clicks Start or someone rings the bell.
   }
   countdown() {
+    // End all practice rides before rebuilding the world. Respawn the crew
+    // together so nobody is sealed behind a shutter or inside the mine crates.
+    const practiced = [...this.players.values()].some(p => p.practiced || p.ready);
+    this.shutSecrets(!practiced && this.phase === 'lobby');
+    this.jeep = null;
+    this.pickups = []; this.rollingBarrels = []; this.salsas = [];
+    for (const b of this.barrels) b.ready = true;
     this.phase = 'break'; this.wave = 0; this.phaseUntil = this.t + MATCH.lobbyCountdown;
     this.nades = []; this.shots = []; this.equips = [];
     this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
     this.overshield = { up: true, at: 0, x: OVERSHIELD_SPOT.x, y: floorAt(OVERSHIELD_SPOT.x, OVERSHIELD_SPOT.z), z: OVERSHIELD_SPOT.z };
     this.dogGiftT = 22 + this.rnd() * 14;
     this.bufNext = this.t + BF.period;
-    if (this.bfPh !== 'blow') this.bfPh = 'idle';
-    for (const p of this.online()) {
-      p.ready = false; p.camoUntil = 0; p.camoReveal = 0; p.osChargeUntil = 0; p.equip = null;
-      if (p.state !== 'alive') this.respawn(p);
-      else {
-        p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1;
-        p.P = L.createPlayer(p.slots);
-        p.salsa = L.SALSA.start; p.eloteWave = 0;
-      }
+    this.bfPh = 'idle'; this.bfUntil = 0;
+    for (const p of this.players.values()) if (p.joined) {
+      this.clearPower(p);
+      p.prompt = null; p.codeAt = 0; p.launchAt = null; delete p.launched;
+      if (p.practiced || p.ready || p.state !== 'alive') this.freshStats(p);
+      p.practiced = false;
     }
     this.ev('go');
   }
@@ -176,6 +274,7 @@ export class Match {
     if (!p.slots || p.state === 'dead' || !p.wv) { p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1; }
     const nades = p.P?.nades; p.P = L.createPlayer(p.slots); if (nades && p.state === 'downed') p.P.nades = nades;
     p.state = 'alive'; p.until = 0; p.hist = []; p.rev = 0;
+    this.flood?.submerged.delete(p.id);
     p.corr = [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw)];
   }
 
@@ -191,17 +290,31 @@ export class Match {
     const dt = Math.min(1, dtMs / 1000);
     if (finite(msg.yaw)) p.yaw = ((msg.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     if (finite(msg.pitch)) p.pitch = Math.max(-1.5, Math.min(1.5, msg.pitch));
-    if (typeof msg.w === 'string' && (msg.wv === undefined || msg.wv === p.wv) && (p.slots.includes(msg.w) || (msg.w === 'torreta' && p.seat === 'g'))) p.w = msg.w;
-    if (p.seat !== 'g' && p.w === 'torreta') p.w = p.slots[0];
+    if (gunSeat(p)) p.w = 'torreta';
+    else if (typeof msg.w === 'string' && (msg.wv === undefined || msg.wv === p.wv) && p.slots.includes(msg.w)) p.w = msg.w;
+    if (!gunSeat(p) && p.w === 'torreta') p.w = p.slots[0];
     if ((!p.seat || p.seat === 'p') && p.state === 'alive' && (msg.wv === undefined || msg.wv === p.wv) && Array.isArray(msg.am) && msg.am.length === 2 && finite(msg.am[0], msg.am[1])) {
       const slot = p.P.weapons[p.w], curW = WEAPONS[p.w];
-      if (slot && curW && !curW.mounted) {
+      // A beam has no reload. Its packet already includes the shot below,
+      // so count it only once, on the authoritative firing event.
+      if (slot && curW && !curW.mounted && curW.kind!=='beam') {
         const mag = Math.max(0, Math.min(curW.mag, Math.floor(msg.am[0])));
         const res = Math.max(0, Math.min((curW.reserve || 0) * 2, Math.floor(msg.am[1])));
         if (mag + res <= slot.mag + slot.reserve) { slot.mag = mag; slot.reserve = res; }
       }
     }
+    // A press and release can arrive between ticks. Keep the tap, never the hold.
+    if (msg.act && !p.act && p.state === 'alive' && (this.phase !== 'lobby' || p.ready)) p.actTap = true;
     p.act = !!msg.act;
+    p.crouched = !!msg.crouch && !p.seat;
+    // Cosmetic only. A delayed input cannot animate a replacement weapon.
+    p.reloadStep = !p.seat && p.state==='alive' && msg.w===p.w && msg.wv===p.wv &&
+      Number.isInteger(msg.rp) && msg.rp>0 && msg.rp<=L.RELOAD_STEPS ? msg.rp : 0;
+    if (p.reloadStep) {
+      p.reloadGun=p.w;
+      p.reloadVersion=p.wv;
+      p.reloadExpiry=this.t+.4;
+    }
     const evs = Array.isArray(msg.ev) ? msg.ev.slice(0, 24) : [];
     // a lunge arrives with the first fast step: open the window before the move is checked
     if (!p.seat && p.state === 'alive' && WEAPONS[p.w]?.kind === 'melee' && evs.some((e) => Array.isArray(e) && e[0] === 'L')) p.lungeMs = nowMs + 700;
@@ -223,7 +336,16 @@ export class Match {
       else if (e[0] === 'g' && e.length >= 4 && finite(...e.slice(1, 4)) && (!p.seat || p.seat === 'p')) this.throwNade(p, { x: e[1], y: e[2], z: e[3] }, e[4] === 'sticky' ? 'sticky' : 'frag');
       else if (e[0] === 'm' && (!p.seat || p.seat === 'p')) { if (e[1] === 'w' && WEAPONS[p.w].kind === 'melee') this.weaponMelee(p); else this.melee(p); }
       else if (e[0] === 'eq' && p.seat !== 'd') this.useEquip(p, e.slice(1, 4));
+      else if (e[0] === 'seat' && !p.act && !p.actTap) this.switchSeat(p,e[1]);
+      else if (e[0] === 'dk' && !p.seat) this.dropKey(p);
       else if (e[0] === 'd' && !p.seat) this.dropWeapon(p);
+      else if (e[0] === 'bell' && this.phase === 'lobby') {
+        const c = Math.cos(p.pitch);
+        const ray = { x:-Math.sin(p.yaw)*c, y:Math.sin(p.pitch), z:-Math.cos(p.yaw)*c };
+        const height = (p.crouched ? L.CROUCH_EYE : EYE) * (p.power?.id === 'gigante' ? L.CHILE.giganteScale : 1);
+        if (aimingAtBell({ x:p.x, y:p.y + height, z:p.z }, ray)) { this.ev('bel', p.id); this.countdown(); }
+      }
+      else if (e[0] === 'code' && e[2] === 'orbital' && typeof e[1] === 'string') this.tryCode(p,e[1],'orbital');
     }
     if (this.phase === 'lobby' && p.ready) {
       const slot = p.P.weapons[p.w], cw = WEAPONS[p.w];
@@ -243,30 +365,36 @@ export class Match {
     const reject = () => { p.corr = [r2(p.x), r2(p.y), r2(p.z)]; };
     // A launched player may request a pose a few metres past the face (the geyser throws them);
     // we clamp them onto the rock rather than snapping them back mid-air. Anyone else that far
-    // out is a teleport and gets rejected. The body never sits in the rock: see canyonCollide.
-    if (!inCanyon(x, z, p.launched ? -8 : -0.2)) return reject();
+    // out is a teleport and gets rejected. The body never sits in the rock: see boundsCollide.
+    const carved = inVoid(x, z, y); // in the passage, on the crest, in the bunker
+    if (!carved && !inCanyon(x, z, p.launched ? -8 : -0.2)) return reject();
     const dist = Math.hypot(x - p.x, z - p.z);
     const boost = p.power?.id === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1;
     const top = (nowMs < p.lungeMs ? LUNGE_SPEED : MAX_SPEED) * boost; // a sword or hammer lunge covers ground fast
     const tb = this.phase === 'truck' ? this.truckBody : null; // the truck carries its riders and shoves whoever it meets
-    const ride = tb && !tb.stopped && Math.hypot(p.x - tb.x, p.z - tb.z) < 7 ? TRUCK_SPEED * Math.max(0.1, dt) + 1 : 0;
+    const poses = this.nearbyTruck(x, z); // judged by the truck the client saw (it lags ours, and swings its tail on a turn)
+    // Only someone standing on the moving truck is carried by it, and only as far as it really moved since their last message.
+    // Either end of the message counts, so a gap between messages never drops a rider who is still on the mattress.
+    const onTruck = poses.some((b) => truckTop(b, p.x, p.z, p.y, 0.6) > -Infinity || truckTop(b, x, z, y, 0.6) > -Infinity);
+    const ride = tb && !tb.stopped && onTruck ? TRUCK_SPEED * dt + 1 : 0;
     if (dist > top * Math.max(0.1, dt) + MOVE_SLACK + ride) return reject();
-    const poses = this.nearbyTruck(x, z);
     const topAt = (x, z) => poses.reduce((h, b) => Math.max(h, truckTop(b, x, z, y, 0.6)), -Infinity);
     const g = Math.max(groundAt(x, z, y), topAt(x, z));
-    if (y < terrain(x, z) - 0.6) return reject();
+    // voidFloor already allows a step up. Extra slack here selects the landing above the stairs.
+    if (y < (carved ? voidFloor(x, z, y) ?? terrain(x, z) : terrain(x, z)) - 0.6) return reject();
     // La Bufadora: a launched player is allowed to go very high and come down. No fall damage, and no 3s hover snap.
-    // Walls, fort decks (stair-only entry), and canyon faces still stop them.
+    // Walls, fort deck edges, and canyon faces still stop them.
     if (p.launched) {
       const q = { x: p.x, z: p.z };
       stepBody(q, x - p.x, z - p.z, P_RADIUS, y, 1.8);
       fortStairOnly(q, p.x, p.z, p.y, P_RADIUS, y);
-      canyonCollide(q, P_RADIUS);
+      boundsCollide(q, P_RADIUS, y);
       if (Math.hypot(q.x - x, q.z - z) > 1e-4) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
       const g2 = groundAt(x, z, y);
       p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
       const air = y - g2;
-      if (air < 0.3) { p.launched = false; p.groundY = y; p.airT = 0; }
+      // A ground packet sent before the blast can arrive before the launch event reaches the client.
+      if (air < 0.3 && (p.launchAt == null || this.t - p.launchAt >= .35)) { p.launched = false; p.groundY = y; p.airT = 0; }
       else p.airT = 0; // keep the launch until they land; the usual hover snap must not cancel it
       return;
     }
@@ -276,7 +404,7 @@ export class Match {
     if (y > Math.max(g + (high ? 9 : 2.9), p.groundY + (high ? 8 : 2.45))) return reject();
     if (y - p.y > (high ? 4 : 1.85) + 2.2 * Math.min(dt, 0.5)) return reject();
     // no walking through walls: check the path at shin, chest and head height, then sub-step the body
-    if (dist > 0.05) {
+    if (dist > 0.05 && !carved && !inVoid(p.x, p.z, p.y)) { // through a way in, the body's push does the walls
       const d = { x: (x - p.x) / dist, y: 0, z: (z - p.z) / dist };
       for (const h of [0.55, 1.15, 1.72]) { const o = { x: p.x, y: Math.max(p.y, y) + h, z: p.z }; if (wallDist(o, d, dist + 0.1, true) < dist - 0.05) return reject(); }
     }
@@ -284,10 +412,11 @@ export class Match {
     const rad = bulky ? P_RADIUS * L.CHILE.giganteRadius : P_RADIUS;
     const tall = bulky ? L.CHILE.giganteHeight : 1.8;
     const q = { x: p.x, z: p.z };
-    stepBody(q, x - p.x, z - p.z, rad * 0.85, y, tall);
+    slideDam(q,rad,p.y,y);
+    stepBody(q, x - q.x, z - q.z, rad * 0.85, y, tall);
     if (bulky) sealIndoors(q, rad, y, tall); // the whole building is solid: a giant never walks in and gets stuck
     fortStairOnly(q, p.x, p.z, p.y, rad, y);
-    canyonCollide(q, rad); // full body radius against the rock face, even if building collide was looser
+    boundsCollide(q, rad, y); // full radius, respecting the same open tunnels as stepBody
     // Only correct penetration when even the lagged truck positions agree.
     if (poses.length && poses.every(b => truckPush(b, { ...q }, rad, y, tall))) {
       truckPush(tb, q, rad, y, tall);
@@ -295,12 +424,24 @@ export class Match {
     }
     const pushed = Math.hypot(q.x - x, q.z - z);
     if (pushed > 1.2) return reject();
-    if (pushed > 1e-4) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
+    // Inputs round each axis to centimetres. Keep the collision result on
+    // the server, but don't rewind a moving client for rounding at a curve.
+    if (pushed > 1e-4) { x = q.x; z = q.z; }
+    if (pushed > .008) p.corr = [r2(x), r2(y), r2(z)];
     const gNow = Math.max(groundAt(x, z, y), topAt(x, z));
     p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
     const air = y - gNow;
-    if (air < 0.25) { p.groundY = y; p.airT = 0; } else p.airT += dt;
-    if (p.airT > 3) { p.y = gNow; p.groundY = gNow; p.airT = 0; p.corr = [r2(p.x), r2(p.y), r2(p.z)]; } // nobody hovers
+    if (air >= 0.25) p.airT += dt;
+    if (air < 0.25 || p.airT > 3) {
+      if (p.airT > 3) { p.y = gNow; p.corr = [r2(p.x), r2(p.y), r2(p.z)]; } // nobody hovers
+      // groundY stays at the takeoff point in flight, but follows the stairs on foot.
+      if (p.groundY >= SPILL_SLAB.y - .25 && p.y < CREST.y - 6 && pointInPoly(x, z)) {
+        this.breakShield(p);
+        const water = surfaceAt(x,z,this.flood ? this.t-this.flood.at : -1);
+        if (water !== null && p.y <= water + .15) this.ev('plunge', r2(x), r2(water), r2(z));
+      }
+      p.groundY = p.y; p.airT = 0;
+    }
   }
 
   // ---- the jeep (wave 15+): the driver's client drives it like its own feet, the server checks the moves
@@ -312,24 +453,86 @@ export class Match {
   seatPos(seat) {
     const j = this.jeep, f = fwdOf(j.yaw), r = rightOf(j.yaw);
     if (seat === 'd') return { x: j.x + f.x * 0.25 - r.x * 0.45, y: j.y - 0.25, z: j.z + f.z * 0.25 - r.z * 0.45 };
-    if (seat === 'p') return { x: j.x + f.x * 0.25 + r.x * 0.45, y: j.y - 0.25, z: j.z + f.z * 0.25 + r.z * 0.45 };
+    if (seat === 'p') return { x: j.x + f.x * 0.25 + r.x * 0.45, y: j.y + 0.15, z: j.z + f.z * 0.25 + r.z * 0.45 };
     return { x: j.x - f.x * 1.15, y: j.y + 0.85, z: j.z - f.z * 1.15 };
   }
+  availableSeat(p) {
+    const j=this.jeep;
+    if (!j) return null;
+    if (p.seat) {
+      const here=jeepOrder.indexOf(p.seat);
+      if (here<0 || j[jeepSeats[p.seat]]!==p.id) return null;
+      for (const offset of [1,2]) {
+        const next=jeepOrder[(here+offset)%3];
+        if (!j[jeepSeats[next]]) return next;
+      }
+      return null;
+    }
+    // The tailgate boards the gun even when the cab is empty.
+    const dx=p.x-j.x, dz=p.z-j.z;
+    if (!j.gunner && Math.hypot(dx,dz)<MATCH.jeep.enter && dx*Math.sin(j.yaw)+dz*Math.cos(j.yaw)>1.15) return 'g';
+    return jeepOrder.find(seat=>!j[jeepSeats[seat]]) || null;
+  }
+  occupySeat(p,seat) {
+    const j=this.jeep;
+    j[jeepSeats[seat]]=p.id;
+    if (seat==='g') {
+      p.w='torreta'; p.P.weapons.torreta=L.loadout('torreta');
+      j.ty=p.yaw=j.yaw; j.tp=p.pitch=0;
+    }
+    p.seat=seat; Object.assign(p,this.seatPos(seat)); p.hist=[];
+    p.prompt=null;
+    this.ev('je',p.id,seat);
+  }
+  releaseSeat(p) {
+    const j=this.jeep;
+    if (j.driver===p.id) { j.driver=null; j.spd=0; j.corr=null; }
+    if (j.gunner===p.id) { j.gunner=null; j.ty=j.yaw; j.tp=0; }
+    if (j.passenger===p.id) j.passenger=null;
+    delete p.P.weapons.torreta;
+    if (p.w==='torreta') p.w=p.slots[0];
+  }
   enterJeep(p) {
-    const j = this.jeep; if (!j || p.seat) return false;
-    const seat = !j.driver ? 'd' : !j.gunner ? 'g' : !j.passenger ? 'p' : null; if (!seat) return false;
-    if (seat === 'd') j.driver = p.id;
-    else if (seat === 'p') j.passenger = p.id;
-    else { j.gunner = p.id; p.w = 'torreta'; p.P.weapons.torreta = L.loadout('torreta'); }
-    p.seat = seat; Object.assign(p, this.seatPos(seat)); p.hist = [];
-    this.ev('je', p.id, seat); return true;
+    if (p.seat) return false;
+    const seat=this.availableSeat(p);
+    if (!seat) return false;
+    this.occupySeat(p,seat);
+    return true;
+  }
+  switchSeat(p,next) {
+    // Recheck the requested seat at input time. A late packet must never
+    // displace another rider or move the sender to a different seat.
+    if (!p.seat || !next || p.seatReady>this.t || this.availableSeat(p)!==next) return;
+    this.releaseSeat(p);
+    this.occupySeat(p,next);
+    p.seatReady=this.t+.35;
   }
   exitJeep(p, quiet = false) {
+    if (p.seat === 'c') {
+      const q = railAt(this.cart.d);
+      this.cart.rider = null; p.seat = null;
+      // Step clear of the buffer at either platform, facing the way out.
+      const offset = this.cart.dir ? 0 : (this.cart.d === CART.top ? 1.5 : -1.5);
+      p.x = q.x + q.tx*offset; p.z = q.z + q.tz*offset;
+      if (!this.cart.dir && this.cart.d === CART.top) {
+        // Step onto the platform beside the car, clear of the closed stair door.
+        p.x = q.x+.36; p.z = VOIDS[0].segs.at(-1).az;
+      }
+      if (!this.cart.dir && this.cart.d === CART.bottom && !SECRET.crack) p.x = q.x-1.5;
+      p.groundY = p.y = groundAt(p.x, p.z, q.y); p.airT = 0; p.hist = [];
+      p.corr = [r2(p.x), r2(p.y), r2(p.z)];
+      return;
+    }
+    if (p.seat === 'm') { // off LA ABUELA, standing where you stood
+      if (this.abuela === p.id) this.abuela = null;
+      delete p.P.weapons.torreta; if (p.w === 'torreta') p.w = p.slots[0];
+      p.seat = null; p.x = MINIGUN.sx; p.z = MINIGUN.sz; p.y = MINIGUN.y; p.groundY = p.y; p.airT = 0; p.hist = [];
+      p.corr = [r2(p.x), r2(p.y), r2(p.z)];
+      if (!quiet) this.ev('jx', p.id);
+      return;
+    }
     const j = this.jeep; if (!p.seat || !j) { p.seat = null; return; }
-    if (j.driver === p.id) { j.driver = null; j.spd = 0; }
-    if (j.gunner === p.id) j.gunner = null;
-    if (j.passenger === p.id) j.passenger = null;
-    delete p.P.weapons.torreta; if (p.w === 'torreta') p.w = p.slots[0];
+    this.releaseSeat(p);
     const r = rightOf(j.yaw), side = p.seat === 'd' ? -1 : 1, fy = groundAt(j.x, j.z, j.y + 1);
     let spot = null;
     for (const s of [side, -side]) {
@@ -349,14 +552,14 @@ export class Match {
     if (!inCanyon(x, z, -0.5)) return reject();
     const dist = Math.hypot(x - j.x, z - j.z);
     if (dist > MATCH.jeep.maxSpeed * Math.max(0.1, dt) + 1.5) return reject();
-    const g = groundAt(x, z, j.y + 0.6);
+    const g = jeepGround(x, z, j.y + 0.6);
     if (Math.abs(y - g) > 1.2) return reject();
-    const q = { x, z }; collide(q, 1.0, g, 1.6);
+    const q = { x, z }; collideJeep(q, g);
     canyonCollide(q, 1.0);
     const shoved = Math.hypot(q.x - x, q.z - z);
     if (shoved > 0.35) {
       // ramming the canyon face: park on the clamped pose rather than sinking into the rock
-      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = groundAt(q.x, q.z, j.y + 0.6); j.yaw = yaw; j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
+      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = jeepGround(q.x, q.z, j.y + 0.6); j.yaw = yaw; j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
       return reject();
     }
     if (shoved > 1e-4) { x = q.x; z = q.z; j.corr = [r2(x), r2(g), r2(z), r2(yaw)]; }
@@ -371,15 +574,9 @@ export class Match {
     for (const f of this.equips) {
       if (f.kind !== 'burbuja') continue;
       const r = L.EQUIP.burbuja.radius, c = { x: f.x, y: f.y + 0.6, z: f.z };
+      // raySphere answers 0 for a ray that starts inside the dome, so a shot from within it is stopped at once.
       const tEnter = L.raySphere(o, d, c, r);
       if (tEnter < wd) wd = tEnter;
-      else {
-        const ocx = o.x - c.x, ocy = o.y - c.y, ocz = o.z - c.z, c2 = ocx * ocx + ocy * ocy + ocz * ocz;
-        if (c2 < r * r) {
-          const b = ocx * d.x + ocy * d.y + ocz * d.z, disc = b * b - (c2 - r * r);
-          if (disc > 0) { const tExit = -b + Math.sqrt(disc); if (tExit > 0.01 && tExit < wd) wd = tExit; }
-        }
-      }
     }
     const hits = [];
     for (const e of this.enemies) {
@@ -414,6 +611,7 @@ export class Match {
   // draw on the client, but the server never applied damage. Accept a plausible client origin;
   // if it is inside a wall or wildly far, fire from the server eye instead of silently eating it.
   aimOrigin(p, o, d) {
+    if (p.seat === 'm') return { x: MINIGUN.x, y: MINIGUN.y + EYE, z: MINIGUN.z };
     const eye = { x: p.x, y: p.y + EYE, z: p.z };
     if (!o || !finite(o.x, o.y, o.z)) return eye;
     const off = Math.hypot(o.x - eye.x, o.y - eye.y, o.z - eye.z);
@@ -431,14 +629,16 @@ export class Match {
       if (clipped(src)) src = { ...eye };
       if (clipped(src)) src = { x: eye.x + d.x * 0.45, y: eye.y + d.y * 0.45, z: eye.z + d.z * 0.45 };
     }
-    return src;
+    return crossesArmor(eye,src) ? eye : src;
   }
   shot(p, o, d) {
     const len = Math.hypot(d.x, d.y, d.z); if (len < 0.5 || len > 1.5) return;
     d = { x: d.x / len, y: d.y / len, z: d.z / len };
     o = this.aimOrigin(p, o, d);
     if (p.tokens < 1) return; p.tokens -= 1;
-    const id = p.w, w = WEAPONS[id]; p.firing = 2;
+    const id = p.w, w = WEAPONS[id];
+    if (w?.kind==='beam' && !p.P.weapons[id]?.mag) return;
+    p.firing = 2;
     this.revealCamo(p);
     if (!w || w.kind === 'melee') return;
     const slot = p.P.weapons[id];
@@ -477,6 +677,7 @@ export class Match {
     const w = WEAPONS[p.w], r = rightOf(p.yaw);
     let sx = o.x + d.x * 0.55 + r.x * 0.14, sy = o.y + d.y * 0.55 - 0.12, sz = o.z + d.z * 0.55 + r.z * 0.14;
     if (insideSolid({ x: sx, y: sy, z: sz })) { sx = o.x + d.x * 0.45; sy = o.y + d.y * 0.45 - 0.08; sz = o.z + d.z * 0.45; }
+    if (crossesArmor(o,{x:sx,y:sy,z:sz})) { sx=o.x; sy=o.y; sz=o.z; }
     const s = { id: this.nextId++, kind, by: p.id, x: sx, y: sy, z: sz, vx: d.x * w.speed, vy: d.y * w.speed, vz: d.z * w.speed, life: kind === 'rocket' ? 5.5 : 1.8, age: 0, w: p.w, tgt: null };
     if (kind === 'needle') {
       let best = null, bs = 0.32;
@@ -485,7 +686,7 @@ export class Match {
       for (const q of this.players.values()) if (q !== p && q.joined && q.online && q.state === 'alive') consider({ q }, { x: q.x, y: q.y + 1, z: q.z });
       s.tgt = best;
     }
-    this.shots.push(s); this.ev(kind === 'rocket' ? 'rk' : 'nd', p.id);
+    this.shots.push(s); this.ev(kind === 'rocket' ? 'rk' : 'nd', p.id, s.id);
   }
   throwNade(p, o, kind = 'frag') {
     const cp = Math.cos(p.pitch), f = { x: -Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: -Math.cos(p.yaw) * cp };
@@ -495,7 +696,7 @@ export class Match {
     const G = kind === 'sticky' ? L.STICKY : L.GRENADES;
     const n = { id: this.nextId++, kind, by: p.id, x: o.x + f.x * 0.6, y: o.y - 0.15 + f.y * 0.6, z: o.z + f.z * 0.6,
       vx: f.x * G.speed, vy: f.y * G.speed + G.lift, vz: f.z * G.speed, fuse: G.fuse, on: null, age: 0 };
-    if (insideSolid(n)) { n.x = o.x; n.y = o.y - 0.2; n.z = o.z; }
+    if (insideSolid(n) || crossesArmor(o,n)) { n.x = o.x; n.y = o.y - 0.2; n.z = o.z; }
     this.nades.push(n); this.ev('g', p.id, NADE_IDX[kind]);
   }
   melee(p) {
@@ -511,7 +712,8 @@ export class Match {
   }
   cone(p, range, dmg, how, back = false) {
     const f = fwdOf(p.yaw);
-    const inCone = (x, z, y, r) => { const dx = x - p.x, dz = z - p.z, dd = Math.hypot(dx, dz); return dd < range + r && Math.abs(y - p.y) < 8 && (dx * f.x + dz * f.z) / (dd || 1) > 0.45; };
+    const inCone = (x, z, y, r) => { const dx = x - p.x, dz = z - p.z, dd = Math.hypot(dx, dz); return dd < range + r && Math.abs(y - p.y) < 8 && (dx * f.x + dz * f.z) / (dd || 1) > 0.45 &&
+      !crossesArmor({x:p.x,y:p.y+1,z:p.z},{x,y:y+1,z}); };
     let n = 0;
     for (const e of this.enemies) if (!e.dead && inCone(e.x, e.z, this.lift(e) + (e.st.fly ? -0.6 : 0), e.st.radius)) {
       const b = back && this.behind(e.x, e.z, e.yaw, p.x, p.z);
@@ -536,12 +738,14 @@ export class Match {
   // kinds: 0 frag, 1 sticky, 2 rocket, 3 needle supercombine, 4 hammer slam
   blast(at, radius, damage, by, kindName, how = 'grenade', selfK = 0.5, push = 0.8) {
     const kind = { frag: 0, sticky: 1, rocket: 2, combine: 3, slam: 4 }[kindName] ?? 0;
+    if (kind===4 && by && crossesArmor({x:by.x,y:by.y+.4,z:by.z},at)) at={x:by.x,y:by.y+.4,z:by.z};
     this.ev('x', r2(at.x), r2(at.y), r2(at.z), kind);
-    for (const e of this.enemies) { if (e.dead) continue; const dmg = L.splash(Math.hypot(e.x - at.x, this.lift(e) + e.st.height * 0.5 - at.y, e.z - at.z), radius, damage); if (dmg > 0) this.hurtEnemy(e, dmg, how, by, at, { push: push * (kind === 4 ? 1 : 0.4 + 0.6 * Math.min(1, dmg / damage)) }); }
+    if (!SECRET.crack && kind !== 4 && Math.hypot(at.x - CRACK.x, at.z - CRACK.z) < CRACK.blast && Math.abs(at.y - CRACK.y - 1) < 3) this.openSecret('crack', by);
+    for (const e of this.enemies) { if (e.dead) continue; const dmg = L.splash(Math.hypot(e.x - at.x, this.lift(e) + e.st.height * 0.5 - at.y, e.z - at.z), radius, damage); if (dmg > 0 && !crossesArmor(at,{x:e.x,y:this.lift(e)+e.st.height*.5,z:e.z})) this.hurtEnemy(e, dmg, how, by, at, { push: push * (kind === 4 ? 1 : 0.4 + 0.6 * Math.min(1, dmg / damage)) }); }
     for (const q of this.players.values()) {
       if (!q.joined || !q.online || q.state !== 'alive') continue;
       let dmg = L.splash(Math.hypot(q.x - at.x, q.y + 1 - at.y, q.z - at.z), radius, damage); if (by && q.id === by.id) dmg = Math.round(dmg * selfK);
-      if (dmg > 0) this.hurtPlayer(q, dmg, { x: at.x, z: at.z }, by && by !== q ? by : null, how);
+      if (dmg > 0 && !crossesArmor(at,{x:q.x,y:q.y+1,z:q.z})) this.hurtPlayer(q, dmg, { x: at.x, z: at.z }, by && by !== q ? by : null, how);
     }
   }
   explode(n) {
@@ -564,7 +768,7 @@ export class Match {
     // a hit spoils their aim: the shot you land while they are lining you up is worth taking
     if (e.aiming && this.rnd() < 0.7) { e.aiming = false; e.aimT = 0; e.burstLeft = 0; e.ncool = Math.max(e.ncool, 0.4); }
     else if (dmg > 0 && this.rnd() < 0.18) e.stunUntil = Math.max(e.stunUntil, this.t + 0.14);
-    if (from && !e.st.etereo) { // shoved back from where it came, stepped so big shoves stop at walls and windows instead of passing through
+    if (from && push !== 0 && !e.st.etereo) { // shoved back from where it came, stepped so big shoves stop at walls and windows instead of passing through
       const k = (push ?? (how === 'melee' ? L.SHOVE.melee : how === 'grenade' ? 0.8 : L.SHOVE.gun)) * (e.st.heavy ? 0.2 : 1) * (e.leapS?.ph === 'air' ? 0 : 1); const dx = e.x - from.x, dz = e.z - from.z, dd = Math.hypot(dx, dz) || 1;
       if (e.st.fly) { e.x += dx / dd * k; e.z += dz / dd * k; canyonCollide(e, e.st.radius); }
       else {
@@ -582,7 +786,8 @@ export class Match {
     const pts = L.killPoints(e.type, how);
     if (by) { by.kills++; by.pts += pts; by.score += pts; if (head) by.heads++; if (how === 'melee') by.melee = (by.melee || 0) + 1; }
     if (e.damagers) for (const aid of e.damagers) if (aid !== by?.id) { const helper = this.players.get(aid); if (helper) helper.assists = (helper.assists || 0) + 1; }
-    this.ev('k', e.id, TYPE_IDX[e.type], r2(e.x), r2(this.lift(e)), r2(e.z), by ? by.id : null, how);
+    this.ev('k', e.id, TYPE_IDX[e.type], r2(e.x), r2(this.lift(e)), r2(e.z), by ? by.id : null, how,
+      ...(how === 'pilar' && from ? [r2(from.x), r2(from.z)] : []));
     const roll = this.rnd();
     const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
     if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
@@ -605,24 +810,36 @@ export class Match {
     }
   }
 
+  breakShield(p) {
+    p.P.lastHit = this.t;
+    if (p.P.shield > 0) this.hurtPlayer(p, p.P.shield, null, null, 'impact');
+  }
+
   hurtPlayer(q, amount, from, by, how, head = false, back = false) {
     if (q.state !== 'alive') return;
-    if (this.calm && !(by && by.id)) return; // test hook: the horde is all bark
+    // Window glass stops shots, but proximity attacks and existing hazards
+    // can ignore line of sight. Shelter the whole crew during the strike.
+    if (behindShutter(q)) return;
+    const environment = how === 'impact' || how === 'agua' || how === 'pilar';
+    if (this.calm && !environment && !(by && by.id)) return; // test hook: the horde is all bark
     const fromPlayer = by && by.id && this.players.has(by.id);
     // Friendly fire is off by default: a stray grenade should not end a friendship. The host can turn it on.
     if (fromPlayer && by !== q && !this.ff) {
       if (this.t - (q.ffT || -Infinity) > 1.5) { q.ffT = this.t; this.ev('ffb', q.id); }
       return;
     }
-    // INTOCABLE or charging Overshield stops horde damage only. Other players can still hurt you in PVP.
-    if ((q.power?.id === 'invuln' || this.t < (q.osChargeUntil || 0)) && !fromPlayer) { this.ev('blk', q.id); return; }
-    const r = L.applyDamage(q.P, amount, this.t, !fromPlayer && how !== 'test'); // the horde can only take health so fast
+    // INTOCABLE stops horde damage only. Other players can still hurt you in PVP.
+    if (q.power?.id === 'invuln' && !fromPlayer && !environment) { this.ev('blk', q.id); return; }
+    const r = L.applyDamage(q.P, amount, this.t, !fromPlayer && how !== 'test' && how !== 'agua' && how !== 'pilar'); // the horde can only take health so fast
     if (this.phase === 'lobby') { q.P.health = Math.max(1, q.P.health); q.P.dead = false; return; }
     q.dmg = (q.dmg || 0) + r.toShield + r.toHealth;
-    this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);
+    // Continuous drowning has its own countdown. Don't shake the camera ten times a second.
+    if (how !== 'agua') this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);
     if (by && by.id && by !== q) this.ev('hm', by.id, head ? 1 : 0, back ? 1 : 0);
     if (!r.dead) return;
+    this.flood?.submerged.delete(q.id);
     this.exitJeep(q, true);
+    this.dropKey(q);
     q.state = 'downed'; q.until = Infinity; q.deaths++; q.act = false;
     q.downedWave = true;
     if ((q.streak || 0) >= L.STREAK.paradoAt) this.ev('st0', q.id, q.streak, fromPlayer ? by.id : null);
@@ -635,10 +852,13 @@ export class Match {
   tick(dt) {
     this.t += dt;
     const t = this.t;
+    for (const [i,k] of this.keys.entries()) {
+      if (k.homeAt <= t) this.keys[i] = { ...KEY_HOOKS[i] };
+    }
     // offline players drop out after a while; an empty match resets
     for (const p of this.players.values()) {
       if (!p.joined) continue;
-      if (!p.online) { p.offT += dt; if (p.offT >= MATCH.offlineDropSecs) { p.joined = false; p.ready = false; this.ev('l', p.id); this.pickHost(); } }
+      if (!p.online) { p.offT += dt; if (p.offT >= MATCH.offlineDropSecs) { this.dropKey(p); p.joined = false; p.ready = false; this.ev('l', p.id); this.pickHost(); } }
     }
     const online = this.online();
     if (!online.length) {
@@ -647,16 +867,23 @@ export class Match {
     }
     this.idleT = 0;
     if (this.phase === 'lobby') {
+      this.vehicles(dt);
+      this.tickCart();
+      this.tickFlood();
+      this.tickOrbital();
+      this.tickBarrels(dt);
+      this.tickSalsas(dt);
       for (const p of online) {
         p.hist.unshift([p.x, p.y, p.z]); p.hist.length = Math.min(p.hist.length, 5);
         if (p.firing > 0) p.firing--;
         if (p.state === 'alive') L.tickShield(p.P, t, dt, p.shMax || L.SHIELD.max, L.SHIELD.delay);
+        if (p.seat && p.seat!=='c' && p.seat!=='m' && this.jeep) Object.assign(p,this.seatPos(p.seat));
         if (p.ready) this.action(p, dt); else p.prompt = null;
+        if (this.phase !== 'lobby') break; // the bell reset the world
       }
       if (online.some((p) => p.ready)) this.tickBufadora();
       this.tickPowers(dt);
-      this.tickCamo(online.filter((p) => p.ready));
-      this.tickOvershield(online.filter((p) => p.ready));
+      this.tickFixedChiles(online.filter((p) => p.ready));
       this.tickEquips(dt);
       this.projectiles(dt);
       this.flush(); return;
@@ -669,11 +896,14 @@ export class Match {
     for (const p of online) {
       if (p.state === 'alive') { p.alive = (p.alive || 0) + dt; L.tickShield(p.P, t, dt, p.shMax || L.SHIELD.max, L.streakTier(p.streak)?.delay || L.SHIELD.delay); }
       else if (p.power) this.clearPower(p);
-      if (p.seat && this.jeep) Object.assign(p, this.seatPos(p.seat));
+      if (p.seat === 'm') { p.x = MINIGUN.sx; p.y = MINIGUN.y; p.z = MINIGUN.sz; }
+      else if (p.seat && p.seat !== 'c' && this.jeep) Object.assign(p, this.seatPos(p.seat));
     }
+    this.tickCart();
+    this.tickFlood();
+    this.tickOrbital();
     this.tickChile(dt);
-    this.tickCamo(online);
-    this.tickOvershield(online);
+    this.tickFixedChiles(online);
     this.tickPowers(dt);
     for (const p of online) this.action(p, dt);
     this.phases(dt);
@@ -753,7 +983,7 @@ export class Match {
       if (this.truckBody && inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - this.truckBody.y) < 3.4) this.gift(p);
       if (j && !j.driver) { // a parked jeep gets shoved out of the way
         const q = { x: j.x, z: j.z };
-        if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collide(q, 1.0, j.y, 1.6); j.x = q.x; j.z = q.z; j.y = groundAt(q.x, q.z, j.y + 0.6); }
+        if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collideJeep(q, j.y); j.x = q.x; j.z = q.z; j.y = jeepGround(q.x, q.z, j.y + 0.6); }
       }
       if (tk.done) { this.truck = null; this.truckBody = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0'); }
       return;
@@ -1060,14 +1290,26 @@ export class Match {
     for (const e of this.enemies) {
       if (e.dead) continue;
       if (e.fling) { this.tickFling(e, dt); continue; }
-      if (e.blowVy) {
+      if (e.blowVy != null) {
+        // Integrate constant gravity exactly, even if a tick ends at the apex.
+        e.y += (e.blowVy - 8 * dt) * dt;
         e.blowVy -= 16 * dt;
-        e.y += e.blowVy * dt;
         const floor = groundAt(e.x, e.z, e.y);
-        if (e.y <= floor) { e.y = floor; e.blowVy = 0; }
+        if (e.y <= floor) { e.y = floor; e.blowVy = null; }
         else continue; // in the air off La Bufadora: no walking or leaping this tick
       }
       const st = e.st;
+      // Ground attackers can operate the same latches from either side.
+      // The separate orbital shutter remains sealed during a strike.
+      if (!st.fly && !(e.stunUntil > t)) {
+        for (const [i,d] of BLAST_DOORS.entries()) {
+          if ((SECRET.doors & d.bit) || this.t < this.doorReady[i] || Math.abs(e.y-d.floor)>1.5) continue;
+          const dx=Math.abs(e.x-d.x), dz=Math.abs(e.z-d.z);
+          if ((d.south ? dz : dx) > st.radius+.85 || (d.south ? dx : dz)>d.hw) continue;
+          SECRET.doors |= d.bit;
+          this.doorReady[i]=this.t+.6;
+        }
+      }
       e.cool -= dt; e.tcool -= dt; e.ncool -= dt; e.bcool -= dt; e.strafeT -= dt; e.lcool -= dt;
       if (e.gcool > 0) e.gcool -= dt;
       if (e.reposLeft > 0) e.reposLeft -= dt;
@@ -1115,7 +1357,12 @@ export class Match {
         for (const p of ps) if (Math.hypot(p.x - e.x, p.z - e.z) < st.reach + 0.3 && Math.abs(p.y - e.y) < 1.6) { this.hurtPlayer(p, st.tackle.damage * e.dmg, e, null, 'tackle'); e.tackle = 0; e.cool = st.every; break; }
       } else if (close) {
         e.state = 'hit';
-        if (e.cool <= 0 && st.hit > 0) { e.cool = st.every; e.act = 0.3; this.hurtPlayer(tg, st.hit * e.dmg, e, null, e.type); }
+        if (e.cool <= 0 && st.hit > 0) {
+          e.cool = st.every; e.act = 0.3;
+          // 'hit' can last several seconds. Cue each swing, even against a shield.
+          if (e.type === 'luchador' || e.type === 'volador') this.ev('cl',e.id,r2(e.x),r2(e.z));
+          this.hurtPlayer(tg, st.hit * e.dmg, e, null, e.type);
+        }
       } else if (st.tackle && direct && e.los && !eStair && Math.abs(tg.y - e.y) < 1.1 && d < st.tackle.range && d > 2.2 && e.tcool <= 0 && (!st.shift || e.wolf)
         && wallDist({ x: e.x, y: e.y + 0.55, z: e.z }, { x: tdx / d, y: 0, z: tdz / d }, Math.min(d, 3.2), true) >= Math.min(d, 3.2) - 0.15) {
         e.tackle = st.tackle.time; e.tcool = st.tackle.cool; e.tdir = { x: tdx / d, z: tdz / d }; e.state = 'tackle'; this.ev('tk', e.id);
@@ -1416,7 +1663,7 @@ export class Match {
       if (!tg || tg.state !== 'alive' || !this.leapOk(e, tg)) { e.leapS = null; e.lcool = 1.5; return; }
       // take off: the landing spot is wherever the target is right now (capped at the leap's range)
       let dx = tg.x - e.x, dz = tg.z - e.z; const d = Math.hypot(dx, dz) || 1, far = Math.min(d, Lp.range + 1.5);
-      const to = { x: e.x + dx / d * far, z: e.z + dz / d * far }; canyonCollide(to, st.radius); to.y = groundAt(to.x, to.z, tg.y + 0.5);
+      const to = { x: e.x + dx / d * far, z: e.z + dz / d * far }; boundsCollide(to, st.radius, tg.y); to.y = groundAt(to.x, to.z, tg.y + 0.5);
       const inside = buildingAt(e.x, e.z), apex = inside ? Math.min(Lp.apex, Math.max(0.6, inside.h - st.height - 0.5)) : Lp.apex;
       e.leapS = { ph: 'air', t: 0, dur: Lp.air, from: { x: e.x, y: e.y, z: e.z }, to, apex };
       e.state = 'leap'; this.ev('lp', e.id, r2(to.x), r2(to.y), r2(to.z), Lp.air, r2(Lp.radius), r2(apex), r2(e.x), r2(e.y), r2(e.z));
@@ -1433,7 +1680,7 @@ export class Match {
     collide(e, st.radius, e.y, st.height, true); e.y = groundAt(e.x, e.z, e.y + 0.3);
     this.ev('lx', r2(e.x), r2(e.y), r2(e.z), r2(Lp.radius), e.type === 'gordo' ? 1 : 0, e.id);
     for (const p of ps) {
-      if (p.seat || p.state !== 'alive') continue;
+      if (p.seat || p.state !== 'alive' || behindShutter(p)) continue;
       const dd = Math.hypot(p.x - e.x, p.z - e.z); if (dd > Lp.radius || Math.abs(p.y - e.y) > 1.8) continue;
       const f = dd <= Lp.radius * 0.4 ? 1 : 1 - 0.67 * (dd - Lp.radius * 0.4) / (Lp.radius * 0.6);
       this.hurtPlayer(p, Lp.damage * f * e.dmg, e, null, e.type === 'gordo' ? 'flop' : 'aguila');
@@ -1580,12 +1827,48 @@ export class Match {
     }
   }
 
-  // La Mansión's upper floor and balcony: one way up, MANSION_ROUTE (stair foot, stair top, off the top, balcony door in,
-  // out). Someone already in the house walks along it toward the target's storey, up or down; null when on the same one.
-  mansionGoal(e, tg) {
-    const AT = { ground: -0.5, stair: 0.5, up: 2.5, balcony: 4.5 }; // between route points: ground is before the foot of the stair
-    const ez = mansionZone(e.x, e.z, e.y), tz = mansionZone(tg.x, tg.z, tg.y) || 'ground';
-    if (!ez || ez === tz) { e.mRoute = null; return ez && ez !== 'ground' ? { x: tg.x, z: tg.z, direct: true } : null; } // same storey: straight at them
+  // The interior flights connect the nave to the west arch. Turn through
+  // the south arch before heading across the roof (or reverse when leaving).
+  missionGoal(e, tg) {
+    const level = p => {
+      if (onTowerDeck(p.x,p.z,p.y)) return 2.5;
+      if (onTowerStair(p.x,p.z,p.y)) return p.x > TOWER_STAIR.turn ? 1.5 : .5;
+      return onBuildingRoof(p.x,p.z,p.y)?.id === 'mision' ? 4.5 : -.5;
+    };
+    const from = level(e), to = level(tg);
+    if (from === to) {
+      e.towerPath = null;
+      return from > 0 ? { x:tg.x, z:tg.z, direct:true } : null;
+    }
+    const dir = Math.sign(to-from);
+    if (e.towerPath?.dir !== dir) e.towerPath = { dir, i:dir > 0 ? Math.ceil(from) : Math.floor(from) };
+    const path = e.towerPath;
+    let pt = TOWER_ROUTE[path.i];
+    if (pt && Math.hypot(e.x-pt.x,e.z-pt.z) < .35) {
+      path.i += dir;
+      pt = TOWER_ROUTE[path.i];
+    }
+    if (!pt || (path.i-to)*dir > 0) return { x:tg.x, z:tg.z, direct:true };
+    return { ...pt, direct:false };
+  }
+
+  // Both ends of the north gallery lead back through the house. Follow the
+  // open balcony corner when moving between the bridge and the east porch.
+  mansionGoal(e,tg) {
+    const AT = { ground:-.5, stair:.5, up:2.5, balcony:4.5, northBalcony:5.5, bridge:6.5 };
+    const ez=mansionZone(e.x,e.z,e.y), tz=mansionZone(tg.x,tg.z,tg.y)||'ground';
+    const outside = z => z==='northBalcony' || z==='bridge';
+    const z=(MANSION_BRIDGE.z0+MANSION_BRIDGE.z1)/2;
+    if (!ez && outside(tz) && overRidgeFace(e.x,e.z,e.y)) {
+      return Math.abs(e.z-z)>.4 ? this.around(e,{x:-33.5,z},null) : {x:-19,z};
+    }
+    if (outside(ez) || (ez==='balcony' && outside(tz))) {
+      e.mRoute=null;
+      if(outside(ez) && outside(tz)) return {x:tg.x,z:tg.z,direct:true};
+      if(ez==='balcony') return {x:-7.2,z};
+      return Math.abs(e.x+7.2)<.42 ? MANSION_ROUTE.at(-1) : {x:-7.2,z};
+    }
+    if (!ez || ez === tz) { e.mRoute = null; return ez && ez !== 'ground' ? { x: tg.x, z: tg.z, direct: true } : null; }
     const dir = AT[tz] > AT[ez] ? 1 : -1;
     if (!e.mRoute || e.mRoute.dir !== dir) e.mRoute = { dir, k: dir > 0 ? Math.ceil(AT[ez]) : Math.floor(AT[ez]) };
     const r = e.mRoute; // square up to the foot of the stair (k 0) closely: the big ones only just fit up it
@@ -1596,37 +1879,78 @@ export class Match {
   // Where should e head for to reach tg? Returns a point ({x,z,direct}).
   // Ground enemies only enter and leave buildings through doorways (never windows), and climb forts via their single staircase.
   goalFor(e, tg, dt) {
-    const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z) || (mansionZone(tg.x, tg.z, tg.y) === 'balcony' ? BUILDINGS[2] : null);
+    const bunker=bunkerGoal(e,tg,SECRET.doors);
+    if (bunker?.approach) {
+      const {x,z}=bunker.approach;
+      tg={x,z,y:terrain(x,z)};
+    } else if (bunker) return bunker;
+    const mine=VOIDS[0], below=p=>p.y<CREST.y-.25 && p.x<-17 &&
+      (p.x<MINE_CRATES.x0 || p.z<-74) && passageIndex(p,mine)>=0;
+    const inMine=below(e), intoMine=below(tg);
+    if (inMine || intoMine || SECRET.crack || inWorks(e) || inWorks(tg) || e.y>=CREST.y-.25 || tg.y>=CREST.y-.25) {
+      // With the crates intact the only approach to the mine is over the
+      // crest. Switch staircases there instead of steering into the rock.
+      const west=inMine || (intoMine && (e.y>=CREST.y-.25 || (SECRET.crack && !inWorks(e))));
+      const passage = west || (SECRET.crack && !inWorks(e) && !inWorks(tg)) ? mine : PLANT;
+      const leave = passage===PLANT ? {x:38,z:-48,direct:false} : {x:-31,z:-4,direct:false};
+      const from=passageIndex(e,passage), top=passage.segs.length;
+      const viaTop=passage===PLANT ? intoMine : inWorks(tg) || (!SECRET.crack && !intoMine);
+      const to=viaTop ? top : passageIndex(tg,passage);
+      if (from < 0 && to >= 0) {
+        const [x,z,y] = passage.nodes[0];
+        return { ...this.around(e, {x,z,y}, null), direct:false };
+      }
+      if (from >= 0) {
+        if (from === top) {
+          if (to === top) return crestGoal(e,tg);
+          const [x,z] = passage.nodes[top];
+          if (Math.hypot(e.x-x,e.z-z) >= .55) return crestGoal(e,{x,z});
+        }
+        if (to < 0 && from === 0) return leave;
+        const step = to > from ? 1 : -1;
+        let i = step > 0 ? Math.floor(from)+1 : Math.ceil(from)-1;
+        if (i >= 0 && i <= top && Math.hypot(e.x-passage.nodes[i][0],e.z-passage.nodes[i][1]) < .55) i += step;
+        if (i < 0) return leave;
+        if (!viaTop && to>=0 && (i-to)*step > 0) return { x:tg.x, z:tg.z, direct:true };
+        // Complete the last half-step before handing off to the other
+        // hatch. The waypoint look-ahead may already be past the top.
+        const [x,z] = passage.nodes[Math.min(i,top)];
+        return { x,z,direct:false };
+      }
+    }
+    const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z) || (['balcony','northBalcony','bridge'].includes(mansionZone(tg.x,tg.z,tg.y)) ? BUILDINGS[2] : null);
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
     const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
-    const tgOnTower = !!(onTowerDeck(tg.x, tg.z, tg.y) || onTowerStair(tg.x, tg.z, tg.y));
-    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id)
-      || (tgOnTower ? towerRect : null);
+    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id);
     const near = (pt, r) => Math.hypot(pt.x - e.x, pt.z - e.z) < r;
-    // on top of a fort or bell tower (or on its stair) while target is down below: descend the staircase BEFORE routing into any ground building
-    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6)
-      || (onTowerDeck(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y));
+    // Descend before routing into a different building.
+    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6);
+    if (onHighFort?.id === 'sur' && e.y > RADIO.y-.65) {
+      const inside = inRadio(e.x,e.y,e.z), visit = inRadio(tg.x,tg.y,tg.z);
+      if (inside !== visit) {
+        const door = (RADIO.door0 + RADIO.door1)/2;
+        if (e.x > RADIO.x0 && e.z > RADIO.z1) return { x: -1, z: RADIO.z1+1.15, via:true };
+        if (Math.abs(e.z-door) > .42 || Math.abs(e.x-RADIO.x0) > 1.3)
+          return { x: RADIO.x0 + (inside ? 1.1 : -1.1), z:door, via:true };
+        return { x: RADIO.x0 + (inside ? -1.1 : 1.1), z:door, via:true };
+      }
+    }
     if (onHighFort && (!fort || fort.id !== onHighFort.id)) {
       e.route = null; e.door = null; e.fortRoute = null;
-      const down = onHighFort.id === 'tower' ? [...TOWER_ROUTE].reverse() : [...FORT_ROUTES[onHighFort.id][0]].reverse();
+      const down = [...FORT_ROUTES[onHighFort.id][0]].reverse();
       if (!e.fortDown || e.fortDown.f !== onHighFort.id) {
-        let step = 0;
-        if (onHighFort.id === 'tower') {
-          const hi = e.y - onHighFort.y;
-          if (onTowerDeck(e.x, e.z, e.y)) step = 1;
-          else if (hi > TOWER.h - 0.65) step = 2;
-          else if (hi > 2.6) step = 3;
-          else step = 4;
-        } else {
-          const onStair = Math.abs(e.x) > 5.8;
-          step = onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0;
-        }
+        const onStair = Math.abs(e.x) > 5.8;
+        const step = onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0;
         e.fortDown = { f: onHighFort.id, down, step };
       }
       const fd = e.fortDown;
       if (fd.step < down.length - 1 && near(down[fd.step], 0.9)) fd.step++;
       return { x: down[fd.step].x, z: down[fd.step].z, direct: false };
     } else e.fortDown = null;
+    if (eb?.id === 'mision') {
+      const next = this.missionGoal(e,tg);
+      if (next) return next;
+    } else e.towerPath = null;
     const upstairs = this.mansionGoal(e, tg);
     if (upstairs) return upstairs;
     const pickOp = (bid) => {
@@ -1644,13 +1968,13 @@ export class Match {
       const op = OPENINGS[e.route.op], from = e.route.dir === 'in' ? op.out : op.in, to = e.route.dir === 'in' ? op.in : op.out;
       if (e.route.stage === 1 && !near(from, 1.8)) e.route.stage = 0;
       if (e.route.stage === 0) {
-        if (!near(from, 0.9)) return this.around(e, from, e.route.dir === 'in' ? null : eb.id);
+        if (!near(from, 0.9)) return westApproach(e,from) || this.around(e, from, e.route.dir === 'in' ? null : eb.id);
         e.route.stage = 1;
       }
       return to;
     }
     const doorStep = (f, out) => {
-      const dest = out ? (fort?.id && FORT_ROUTES[fort.id] ? FORT_ROUTES[fort.id][0][0] : fort?.id === 'tower' ? TOWER_ROUTE[0] : tg) : null;
+      const dest = out ? (fort?.id && FORT_ROUTES[fort.id] ? FORT_ROUTES[fort.id][0][0] : tg) : null;
       if (!e.door || e.door.f !== f.id || e.door.out !== out) {
         const dd = f.doors.map((d) => ({
           d,
@@ -1672,26 +1996,16 @@ export class Match {
       e.door = null; e.fortDown = null;
       return { x: tgStair.id === 'norte' ? 7.0 : -7.0, z: tg.z, direct: false };
     }
-    // a player up on a fort deck, fort stair, bell tower belfry, or bell tower stair: climb the staircase
-    const isTower = fort?.id === 'tower';
+    // Ground enemies take the stairs. The crate jumps are for players.
     const clearX = e.fortRoute?.f === fort?.id ? 5.05 : 5.55;
-    const upTop = fort && (isTower
-      ? (e.y > fort.y + TOWER.h - 0.6 && e.x > fort.x0 + 0.5 && e.x < fort.x1 - 0.5 && e.z > fort.z0 + 0.5 && e.z < fort.z1 - 0.5)
-      : (e.y > fort.y + 2.5 && e.x > fort.x0 && e.x < fort.x1 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1));
+    const upTop = fort && e.y > fort.y + 2.5 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1;
     if (fort && !upTop) {
       e.door = null; e.fortDown = null;
-      const way = isTower ? TOWER_ROUTE : FORT_ROUTES[fort.id][0];
+      const way = FORT_ROUTES[fort.id][0];
       if (!e.fortRoute || e.fortRoute.f !== fort.id) {
         const hi = e.y - fort.y;
-        let step = 0;
-        if (isTower) {
-          if (hi > TOWER.h - 0.65 && e.x <= -13.9 && e.z >= -37.5 && e.z <= -32.8) step = 3;
-          else if (hi > 2.6 && onTowerStair(e.x, e.z, e.y)) step = 2;
-          else if (hi > 0.3 && onTowerStair(e.x, e.z, e.y)) step = 1;
-        } else {
-          const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
-          step = onTopLanding ? 2 : hi > 0.3 ? 1 : 0;
-        }
+        const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
+        const step = onTopLanding ? 2 : hi > 0.3 ? 1 : 0;
         e.fortRoute = { f: fort.id, way, step };
       }
       const fr = e.fortRoute;
@@ -1715,11 +2029,23 @@ export class Match {
   }
   // Head for p, walking round any building or fort in the way (except the one we are in or heading into).
   around(e, p, skip) {
+    // Aim at the end opening from the forecourt. A direct line to the
+    // far alcove threads between a boulder and the solid west cave wall.
+    if(p.x>30.6 && Math.abs(p.z)>33 && Math.abs(p.z)<54 &&
+       e.x>12 && e.x<25.8 && Math.sign(p.z)===Math.sign(e.z) && Math.abs(e.z)>30)
+      p={x:31.8,z:Math.sign(p.z)*51};
+    // Follow the clear strip behind the cover rocks. Cut toward the
+    // destination only after clearing the last projection along the way.
+    if(e.x<-28.75 && p.x<-28.75 && Math.abs(e.z-p.z)>3 && Math.abs(p.z)<51) {
+      if(Math.abs(e.x+33.5)>.4 && !OBSTACLES.some(b=>b.id==='outcrop' && segHitsRect(e,{x:-33.5,z:e.z},b,e.st.radius)))
+        return {x:-33.5,z:e.z,via:true};
+      if(Math.abs(e.x+33.5)<=.4) return {x:-33.5,z:p.z,via:true};
+    }
     const to = p; if (p.y !== undefined && overRidgeFace(p.x, p.z, p.y)) p = { x: Math.min(p.x, RIDGE_FACE.x0 - 0.9), z: p.z }; // on El Paso Alto's lip: up top, just behind it
     const rad = e.st?.radius || 0.5, pad = rad + 0.15;
     const hitObs = (pt, self) => OBSTACLES.some((o) => o !== self && o.id !== skip && pt.x > o.x0 - rad && pt.x < o.x1 + rad && pt.z > o.z0 - rad && pt.z < o.z1 + rad);
     const segHitObs = (a, b) => OBSTACLES.some((o) => o.id !== skip && segHitsRect(a, b, o, rad * 0.9));
-    const rocks = MAP.circles.map((c) => ({ x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r, rock: true }));
+    const rocks = MAP.circles.filter(c=>c.k!=='cave_rock').map((c) => ({ x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r, rock: true }));
     const nearDist = (r) => Math.hypot(Math.max(r.x0 - e.x, 0, e.x - r.x1), Math.max(r.z0 - e.z, 0, e.z - r.z1));
     for (const r of [...OBSTACLES, ...rocks].sort((a, b) => nearDist(a) - nearDist(b))) {
       if (r.id && r.id === skip) continue;
@@ -1758,10 +2084,10 @@ export class Match {
         if (n.grav) n.vy -= n.grav * (dt / 3);
         const was = { x: n.x, y: n.y, z: n.z };
         n.x += n.vx * dt / 3; n.y += n.vy * dt / 3; n.z += n.vz * dt / 3;
+        if (n.y < (voidFloor(n.x,n.z,n.y) ?? terrain(n.x, n.z)) || this.segBlocked(was, n)) { gone = true; break; }
         const hit = ps.find((p) => Math.hypot(n.x - p.x, (n.y - p.y - 1.0) * 0.8, n.z - p.z) < 0.65);
         if (hit) { this.hurtPlayer(hit, n.dmg, { x: n.fx, z: n.fz }, null, 'note'); gone = true; }
         else if (crossesBubble(was, n)) { this.ev('blk', null); gone = true; }
-        else if (n.y < terrain(n.x, n.z) || this.segBlocked(was, n)) gone = true;
       }
       if (gone) this.notes.splice(i, 1);
     }
@@ -1777,7 +2103,13 @@ export class Match {
         }
         const wasS = { x: s.x, y: s.y, z: s.z };
         const nx = s.x + s.vx * h, ny = s.y + s.vy * h, nz = s.z + s.vz * h;
-        const domeHit = crossesBubble(wasS, { x: nx, y: ny, z: nz });
+        const next = { x:nx, y:ny, z:nz };
+        if (crossesArmor(wasS,next)) {
+          if (s.kind === 'rocket') this.blast(s, w.radius, w.damage, by, 'rocket', 'grenade', .38, L.SHOVE.rocket);
+          gone = true;
+          break;
+        }
+        const domeHit = crossesBubble(wasS, next);
         let hitE = null, hitQ = null, head = false;
         if (!domeHit) {
           for (const e of this.enemies) {
@@ -1786,7 +2118,7 @@ export class Match {
           }
           if (!hitE) for (const q of ps) { if (q.id === s.by && s.age < 0.4) continue; if (q.id === s.by && s.kind === 'needle') continue; if (Math.hypot(nx - q.x, (ny - q.y - 1) * 0.7, nz - q.z) < 0.6) { hitQ = q; head = ny > q.y + 1.4; break; } }
         }
-        const wall = insideSolid({ x: nx, y: ny, z: nz }) || ny < terrain(nx, nz);
+        const wall = insideSolid(next) || ny < (voidFloor(nx,nz,ny) ?? terrain(nx,nz));
         s.x = nx; s.y = ny; s.z = nz;
         if (s.kind === 'rocket' && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, 'rocket', 'grenade', 0.38, L.SHOVE.rocket); gone = true; }
         else if (s.kind === 'needle' && domeHit) gone = true;
@@ -1812,12 +2144,21 @@ export class Match {
       } else for (let s = 0; s < 4; s++) { // four short steps a tick: a throw covers 40 cm in one, a thin wall is not much more
         const h = dt / 4, was = { x: g.x, y: g.y, z: g.z };
         g.vy -= 18 * h; g.x += g.vx * h; g.y += g.vy * h; g.z += g.vz * h;
+        // Sample at grenade substeps so a fast skip across the water counts.
+        // Keep the grenade's fuse and never restart an active warning or jet.
+        if (this.bfPh === 'idle' && g.vy <= 0 &&
+            Math.hypot(g.x - BUFADORA.x, g.z - BUFADORA.z) <= BUFADORA.r &&
+            g.y <= (surfaceAt(g.x,g.z,this.flood ? this.t-this.flood.at : -1) ?? creekWaterY(BUFADORA.z)) + .15) {
+          this.bufNext = Math.min(this.bufNext ?? Infinity, this.t + BF.warn);
+          this.bfPh = 'warn';
+          this.ev('bfw');
+        }
         if (g.kind === 'sticky') {
           const e = this.enemies.find((q) => !q.dead && Math.hypot(g.x - q.x, (g.y - this.lift(q) - q.st.height * 0.55) * 0.7, g.z - q.z) < q.st.radius + L.STICKY.grab);
           const pl = !e && [...this.players.values()].find((q) => q.joined && q.online && q.state === 'alive' && (q.id !== g.by || g.age > 0.5) && Math.hypot(g.x - q.x, (g.y - q.y - 1) * 0.7, g.z - q.z) < 0.7);
           if (e || pl) { const o = e || pl, oy = e ? this.lift(e) : pl.y; g.on = { e, q: pl, dx: (g.x - o.x) * 0.5, dy: Math.max(0.4, g.y - oy), dz: (g.z - o.z) * 0.5 }; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, e ? 1 : pl ? 2 : 0); break; }
         }
-        const floor = Math.max(terrain(g.x, g.z), groundAt(g.x, g.z, was.y)) + 0.12;
+        const floor = groundAt(g.x, g.z, was.y) + 0.12;
         const solid = blocked(was, g);
         if (g.kind === 'sticky' && (g.y < floor || solid)) { if (solid) { g.x = was.x; g.y = was.y; g.z = was.z; } else g.y = floor; g.on = { wall: true }; g.vx = g.vy = g.vz = 0; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, 0); break; }
         if (g.y < floor) { // the ground, a roof, a crate: a real drop bounces (and says so), a slow one just rolls to a stop
@@ -1829,15 +2170,405 @@ export class Match {
           const sx = blocked(was, { x: g.x, y: was.y, z: was.z }), sz = blocked(was, { x: was.x, y: was.y, z: g.z }), sy = !sx && !sz && blocked(was, { x: was.x, y: g.y, z: was.z });
           const pace = Math.hypot(g.vx, g.vz);
           g.x = was.x; g.y = was.y; g.z = was.z;
-          if (sx || sz) { g.vx *= sx ? -B.wall : B.slide; g.vz *= sz ? -B.wall : B.slide; }
+          // Loose stone absorbs a direct hit on either face. Let a frag
+          // drop at the crates and run down its normal fuse.
+          const crateHit = !SECRET.crack && sx && g.x>=MINE_CRATES.x0-.6 && g.x<=MINE_CRATES.x1+.6
+            && g.z>MINE_CRATES.z0 && g.z<MINE_CRATES.z1 && g.y>MINE_CRATES.y0 && g.y<MINE_CRATES.y1;
+          if (sx || sz) { g.vx *= sx ? (crateHit ? -.06 : -B.wall) : B.slide; g.vz *= sz ? -B.wall : B.slide; }
           else if (sy) { g.vy *= -B.wall; g.vx *= B.slide; g.vz *= B.slide; }
           else { g.vx *= -B.wall; g.vz *= -B.wall; } // clipped a corner: straight back
           if (pace > 4) this.ev('bn', g.id, r1(Math.min(1, pace / 15)));
         }
-        clampInCanyon(g, 0.12);
+        // Projectiles inside a carved passage must stay in that passage.
+        if (!inVoid(g.x,g.z,g.y-.12)) clampInCanyon(g,.12);
       }
       if (g.fuse <= 0) { this.explode(g); this.nades.splice(i, 1); }
     }
+  }
+  // ---- La Presa's secrets (map.js SECRET): opened in a match, shut again for the next one
+  rollOrbitalCode() {
+    let code = '';
+    while (!code || /^(\d)\1{3}$/.test(code)) {
+      code = '';
+      for (let i = 0; i < 4; i++) code += Math.floor(this.rnd() * 10);
+    }
+    return code;
+  }
+  shutSecrets(keepCode = false) {
+    for (const p of this.players.values()) if (p.seat === 'c' || p.seat === 'm') this.exitJeep(p, true);
+    this.doorReady = BLAST_DOORS.map(() => 0);
+    Object.assign(SECRET, { crack: false, doors: 0, flood: 0, orbital: 0, radioOpen: true, parked: parkedCart(CART.top) });
+    this.cart = { d: CART.top, dir: 0, at: 0, rider: null, hit: new Set() };
+    this.flood = null;
+    this.orbital = null;
+    if (!keepCode) this.orbitalCode = this.rollOrbitalCode();
+    this.refillWave = 0;
+    this.refillAt = 0;
+    this.abuela = null;
+    this.keys = KEY_HOOKS.map(hook => ({ ...hook }));
+    this.gunReady = POWER_GUNS.map(() => 0);
+  }
+  openSecret(k, by) {
+    if (k !== 'crack' || SECRET[k]) return false;
+    SECRET[k] = true;
+    this.ev('sc', k, by?.id ?? null);
+    return true;
+  }
+  tryCode(p, code, target) {
+    if (p.state !== 'alive') return false;
+    if (target === 'orbital') {
+      if ((this.phase === 'lobby' && !p.ready) || !inRadio(p.x,p.y,p.z) || SECRET.orbital || Math.hypot(p.x - ORBITAL_CONSOLE.x, p.z - ORBITAL_CONSOLE.z) > ORBITAL_CONSOLE.range + 0.6 || Math.abs(p.y - ORBITAL_CONSOLE.y) > 1.8) return false;
+      if (this.t < (p.codeAt || 0)) return false;
+      p.codeAt = this.t + 1;
+      if (code === this.orbitalCode) return this.startOrbital(p);
+      this.ev('cx', p.id); return false;
+    }
+    return false;
+  }
+  // A key occupies exactly one hook, carrier, dropped location or refill slot.
+  carriedKey(p) {
+    return this.keys.find(k => k.owner === p.id);
+  }
+  dropKey(p) {
+    const k = this.carriedKey(p);
+    if (!k) return;
+    const { x,z } = p;
+    const y = groundAt(x,z,p.y);
+    Object.assign(k,{ x,y,z,owner:null,homeAt:this.t+60 });
+  }
+  canReachPickup(p,k,r) {
+    if (Math.abs(k.y-p.y)>1.6 || Math.hypot(k.x-p.x,k.z-p.z)>r) return false;
+    return !this.segBlocked({x:p.x,y:p.y+1,z:p.z},{x:k.x,y:k.y+.9,z:k.z});
+  }
+  keyAction(p,edge) {
+    if (this.carriedKey(p)) return false;
+    let nearest=null, range=1.55;
+    for (const k of this.keys) {
+      if (k.spent || k.owner!=null || !this.canReachPickup(p,k,range)) continue;
+      nearest=k;
+      range=Math.hypot(k.x-p.x,k.z-p.z);
+    }
+    if (!nearest) return false;
+    if (edge) {
+      nearest.owner=p.id;
+      delete nearest.homeAt;
+      this.ev('sc','key',p.id);
+    } else p.prompt={ k:'key', label:'TOMAR LLAVE' };
+    return true;
+  }
+  doorAction(p, edge) {
+    for (const [i, door] of BLAST_DOORS.entries()) {
+      const dx = Math.abs(p.x-door.x), dz = Math.abs(p.z-door.z);
+      if (Math.abs(p.y-door.floor)>1.5 || (door.south ? dx : dz)>door.hw+.12 ||
+          (door.south ? dz : dx)>(door.id==='mine' ? 1.42 : 2.25)) continue;
+      const open = !!(SECRET.doors & door.bit);
+      const inWay = (q,r) => q.y < door.y1 && q.y+2 > door.y0 &&
+        q.x>door.x0-r && q.x<door.x1+r && q.z>door.z0-r && q.z<door.z1+r;
+      const blocked = open && (this.alive().some(q=>inWay(q,P_RADIUS*(q.power?.id==='gigante' ? L.CHILE.giganteRadius : 1))) ||
+        this.enemies.some(e=>!e.dead && inWay(e,e.st.radius)));
+      const ready = !blocked && this.t>=this.doorReady[i];
+      if (edge && ready) {
+        SECRET.doors ^= door.bit;
+        this.doorReady[i] = this.t+.6;
+      }
+      p.prompt = { k:'blastDoor', ready:ready && !edge, label:blocked ? 'DESPEJAR PUERTA' :
+        (SECRET.doors & door.bit) ? 'CERRAR PUERTA' : 'ABRIR PUERTA' };
+      return true;
+    }
+    return false;
+  }
+  armoryAction(p,edge) {
+    const key = this.carriedKey(p);
+    const g=GATEHOUSE;
+    if (p.x>g.x0+g.wall && p.x<g.x1-g.wall && p.z>g.z0+g.wall && p.z<g.z1-g.wall &&
+        Math.abs(p.y-LEVER.y)<1.6 && Math.hypot(p.x-LEVER.x,p.z-LEVER.z)<LEVER.range) {
+      if (edge && key && this.startFlood(p)) {
+        key.owner = null;
+        key.spent = true;
+      }
+      p.prompt = { k: 'lever', ready: !!key && !SECRET.flood,
+        label: SECRET.flood ? this.floodWaitLabel() : key ? 'INSERTAR LLAVE' : 'FALTA LLAVE · BÚNKER SUR' };
+      return true;
+    }
+    if (!this.fixedWeapons()) return false;
+    for(const [i,gun] of POWER_GUNS.entries()) {
+      if(this.t<this.gunReady[i] || !this.canReachPickup(p,gun,1.8)) continue;
+      const {w,reserve,delay}=gun, mag=WEAPONS[w].mag;
+      const held=p.P.weapons[w];
+      if(held && held.mag+held.reserve>=mag+reserve) continue;
+      if(edge) {
+        const ammo=held ? {mag:mag+reserve-held.mag-held.reserve,reserve:0} : {mag,reserve};
+        if(this.takeWeapon(p,w,ammo)) {
+          this.gunReady[i]=this.t+delay;
+          this.ev('pk',-1-i,p.id,'weapon',w);
+        }
+      } else p.prompt={ k:held || p.slots.length<2?'pickup':'swap', w,label:WEAPONS[w].name };
+      return true;
+    }
+    return false;
+  }
+  startOrbital(p) {
+    if (SECRET.orbital) return false;
+    SECRET.orbital = Math.max(0.001, this.t);
+    SECRET.radioOpen = false;
+    // Settle a player straddling the threshold on the nearer side, even
+    // if they aren't sending movement. Never push them into a jamb.
+    const d = RADIO_DOOR;
+    for (const q of this.players.values()) {
+      if (!q.joined || q.y+1.8<=d.y0 || q.y>=d.y1 || q.z<d.z0 || q.z>d.z1 ||
+          q.x<=d.x0-P_RADIUS || q.x>=d.x1+P_RADIUS) continue;
+      q.x = q.x<(d.x0+d.x1)/2 ? d.x0-P_RADIUS : d.x1+P_RADIUS;
+      q.hist = [];
+      q.corr = [r2(q.x),r2(q.y),r2(q.z)];
+    }
+    const strikes = [];
+    // Sweep four lanes in a serpentine pattern. The last quarter of the
+    // pass doubles back and corrects for survivors as the shells land.
+    const count = ORBITAL.impacts, rows = count / 4;
+    for (let i = 0; i < count; i++) {
+      const row = Math.floor(i / 4), lane = row % 2 ? 3 - i % 4 : i % 4;
+      const mop = row >= rows - 4;
+      const z = (mop ? 54 - (row - rows + 4)*36 : -68 + row*136/(rows-5)) + (this.rnd()-.5)*5;
+      const [left,right] = canyonSpanX(z);
+      const x = left + (lane + .5 + (this.rnd()-.5)*.36)*(right-left)/4;
+      strikes.push({ at: ORBITAL.warn + i*ORBITAL.barrage/count, x, y:this.dropAt(x,z), z, big:i%5===0 || mop ? 1 : 0, mop });
+    }
+    strikes.push({ at: ORBITAL.warn + ORBITAL.barrage, x:0, y:this.dropAt(0,0), z:0, big:1 });
+    this.orbital = { at: this.t, by: p?.id ?? null, strikes, next: 0 };
+    this.ev('ob', p?.id ?? null);
+    return true;
+  }
+  dropAt(x,z) {
+    return 75 - wallDist({ x, y:75, z }, { x:0, y:-1, z:0 }, 85);
+  }
+  orbitalSplash(st, by) {
+    const rad = ORBITAL.blastRadius * (st.big ? 1.3 : 1);
+    const dmgMax = st.big ? ORBITAL.bigDamage : ORBITAL.damage;
+    const o = { x: st.x, y: st.y + 0.65, z: st.z };
+    const losDmg = (tx, ty, tz) => {
+      const dx = tx - o.x, dy = ty - o.y, dz = tz - o.z, dist = Math.hypot(dx, dy, dz);
+      if (dist > rad) return 0;
+      if (dist > 0.35 && wallDist(o, { x: dx / dist, y: dy / dist, z: dz / dist }, dist, true) < dist - 0.25) return 0;
+      return L.splash(dist, rad, dmgMax);
+    };
+    for (const br of this.barrels) if (br.ready && losDmg(br.x, br.y + 0.5, br.z) > 0) { br.ready = false; this.ev('brx', r2(br.x), r2(br.y), r2(br.z)); }
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dmg = losDmg(e.x, this.lift(e) + e.st.height * 0.5, e.z);
+      if (dmg > 0) this.hurtEnemy(e, dmg, 'pilar', by, o, { quietHit: true, push: dmg >= e.hp ? 0 : st.big ? 4.2 : 3.0 });
+    }
+    for (const p of this.alive()) {
+      if (inOrbitalShelter(p.x, p.y, p.z)) continue;
+      const dmg = losDmg(p.x, p.y + 1.0, p.z);
+      if (dmg > 0) {
+        if (dmg >= p.P.shield + p.P.health && p.seat) this.exitJeep(p, true);
+        this.hurtPlayer(p, dmg, o, null, 'pilar');
+      }
+    }
+  }
+  tickOrbital() {
+    const ob = this.orbital;
+    if (!ob) return;
+    const since = this.t - ob.at;
+    const by = this.players.get(ob.by) || null;
+    while (ob.next < ob.strikes.length && ob.strikes[ob.next].at <= since) {
+      const st = ob.strikes[ob.next++];
+      if (st.mop) {
+        // Retarget live enemies only under open sky. Aim at the surface
+        // below a flier, never teleport an explosion through a roof.
+        for (const e of this.enemies) {
+          if (e.dead || !pointInPoly(e.x,e.z)) continue;
+          const y = this.dropAt(e.x,e.z);
+          if (y > this.lift(e)+.45) continue;
+          st.x = e.x; st.z = e.z; st.y = y;
+          break;
+        }
+      }
+      this.ev('bi', r2(st.x), r2(st.y), r2(st.z), st.big);
+      this.orbitalSplash(st, by);
+    }
+    if (since >= ORBITAL.duration) {
+      SECRET.radioOpen = true;
+      this.orbital = null;
+    }
+  }
+  fixedWeapons() {
+    // Team/FFA matches use a PvP phase. The arenas run a single, non-advancing wave.
+    return this.phase === 'pvp' || (this.phase === 'wave' && (this.mode === 'canyon' || this.mode === 'mercado'));
+  }
+  floodSecondsLeft() {
+    // Fractional ticks can leave a few picoseconds at the deadline.
+    return Math.max(0, Math.ceil(this.refillAt - this.t - 1e-7));
+  }
+  floodWaitLabel() {
+    if (this.refillAt) {
+      const left = this.floodSecondsLeft();
+      return 'DISPONIBLE EN ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    }
+    return this.wave < this.refillWave ? 'DISPONIBLE EN OLEADA ' + this.refillWave : 'VACIANDO PRESA';
+  }
+  startFlood(p) {
+    if (SECRET.flood) return false;
+    const timed = this.phase === 'lobby' || this.fixedWeapons();
+    this.refillAt = timed ? this.t + FLOOD.pvpCooldown : 0;
+    this.refillWave = timed ? 0 : Math.max(1, this.wave) + 3;
+    SECRET.flood = Math.max(0.001, this.t);
+    this.flood = { at: this.t, by: p?.id ?? null, hit: new Set(), submerged: new Map() };
+    this.ev('fl', p?.id ?? null); return true;
+  }
+  shoveDownstream(p) {
+    if (p.seat) this.exitJeep(p, true);
+    const giant = p.power?.id === 'gigante';
+    const r = P_RADIUS * (giant ? L.CHILE.giganteRadius : 1);
+    const height = giant ? L.CHILE.giganteHeight : 1.8;
+    const q = stepBody({ x: p.x, z: p.z }, 0, FLOOD.shove, r, p.y, height);
+    if (giant) sealIndoors(q, r, p.y, height);
+    fortStairOnly(q, p.x, p.z, p.y, r, p.y);
+    boundsCollide(q, r, p.y);
+    p.x = q.x; p.z = q.z; p.y = groundAt(q.x, q.z, p.y);
+    p.groundY = p.y; p.airT = 0; p.hist = [];
+    p.corr = [r2(p.x), r2(p.y), r2(p.z)];
+    this.breakShield(p);
+    this.ev('sw8', p.id);
+  }
+  tickFlood() {
+    if (!SECRET.flood) return;
+    // A rapid wave change must never cancel a surge in progress.
+    if (this.flood && this.t - this.flood.at >= FLOOD.duration) this.flood = null;
+    if (!this.flood) {
+      if (this.refillAt ? this.floodSecondsLeft() > 0 : this.wave < this.refillWave) return;
+      SECRET.flood = 0;
+      for (const [i, k] of this.keys.entries()) if (k.spent) this.keys[i] = { ...KEY_HOOKS[i] };
+      this.refillWave = 0;
+      this.refillAt = 0;
+      return;
+    }
+    const since = this.t - this.flood.at;
+    if (since < FLOOD.delay) return;
+    const by = this.players.get(this.flood.by) || null;
+    // The breaking surge sweeps the horde away. Water behind it can still drown players.
+    const under = (q) => {
+      if (!pointInPoly(q.x,q.z)) return false;
+      const at = arrival(q.x,q.z);
+      return since > at && since < at+3 && q.y < floodHeight(q.x,q.z,since,at);
+    };
+    const swept = q => {
+      if (!SECRET.crack) return false;
+      const d = railDistance(q);
+      return d !== null && tunnelDepth(d,since) > .22;
+    };
+    for (const e of this.enemies) if (!e.dead && (swept(e) || (!e.st.fly && under(e)))) {
+      this.hurtEnemy(e, e.hp + 1e6, 'agua', by, null, { quietHit: true });
+    }
+    const { hit, submerged } = this.flood;
+    for (const p of this.alive()) {
+      // In the confined passage there is no air gap to escape into.
+      if (swept(p)) {
+        this.hurtPlayer(p,p.P.shield+p.P.health,null,null,'agua');
+        continue;
+      }
+      if (!hit.has(p.id) && under(p) && (p.seat || p.y <= groundAt(p.x, p.z, p.y) + .25)) {
+        hit.add(p.id);
+        this.shoveDownstream(p);
+      }
+      // Test the new location after the shove. A jump, stairs or receding water can give air back.
+      const eye = (p.crouched && !p.seat ? L.CROUCH_EYE : EYE) * (p.power?.id === 'gigante' ? L.CHILE.giganteScale : 1);
+      const at = arrival(p.x, p.z);
+      if (since <= at || !pointInPoly(p.x, p.z) || p.y + eye >= floodHeight(p.x, p.z, since, at)) {
+        submerged.delete(p.id);
+        continue;
+      }
+      this.breakShield(p);
+      const air = submerged.get(p.id);
+      if (!air) {
+        submerged.set(p.id, { until: this.t + FLOOD.drownSecs, left: FLOOD.drownSecs });
+        continue;
+      }
+      // Drain the remaining health over the remaining time, even for a wounded or healed player.
+      const left = Math.max(0, air.until - this.t);
+      const fraction = left < 1e-6 ? 1 : 1 - left / air.left;
+      air.left = left;
+      if (fraction > 0) this.hurtPlayer(p, p.P.health * fraction, null, null, 'agua');
+    }
+  }
+  dispatchCart(p = null) {
+    const c = this.cart;
+    if (c.dir) return;
+    c.rider = p?.id ?? null; c.at = this.t; c.dir = c.d === CART.top ? -1 : 1;
+    c.hit.clear();
+    SECRET.parked = null;
+    if (!p) {
+      this.ev('cartCall', c.dir);
+      return;
+    }
+    p.seat = 'c'; p.hist = []; p.launched = false; p.airT = 0;
+    const q = railAt(c.d);
+    p.x = q.x; p.z = q.z; p.y = q.y + .2;
+    p.yaw = Math.atan2(-q.tx*c.dir, -q.tz*c.dir);
+    p.corr = [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw)];
+  }
+  tickCart() {
+    const c = this.cart;
+    if (!c.dir) return;
+    const rider = this.players.get(c.rider), down = c.dir < 0;
+    const d = cartDistance(c.dir, this.t - c.at);
+    // Sweep along the bends even when the whole cart travels more than its own length in one tick.
+    const steps = Math.max(1, Math.ceil(Math.abs(d-c.d)/.45));
+    for (let i=1; i<=steps; i++) {
+      const q = railAt(c.d + (d-c.d)*i/steps);
+      for (const e of this.enemies) {
+        if (e.dead || c.hit.has(e.id) || e.y > q.y+1.2 || e.y+e.st.height < q.y) continue;
+        const dx=e.x-q.x, dz=e.z-q.z, side=dx*q.tz-dz*q.tx;
+        if (Math.abs(side) > CART.halfWidth+e.st.radius || Math.abs(dx*q.tx+dz*q.tz) > CART.halfLength+e.st.radius) continue;
+        c.hit.add(e.id);
+        if (down) this.hurtEnemy(e, e.hp, 'cart', rider, null);
+        else {
+          const shift = (side < 0 ? -1 : 1)*(CART.halfWidth+e.st.radius+.12) - side;
+          stepBody(e, q.tz*shift, -q.tx*shift, e.st.radius, e.y, e.st.height, true);
+          e.y = groundAt(e.x, e.z, e.y);
+          this.hurtEnemy(e, 8, 'cart', rider, null, { stun: .55 });
+        }
+      }
+    }
+    c.d = d;
+    if (rider) {
+      const q = railAt(d);
+      rider.x = q.x; rider.y = q.y+.2; rider.z = q.z;
+    }
+    if (down ? d <= CART.bottom+.001 : d >= CART.top-.001) {
+      c.d = down ? CART.bottom : CART.top;
+      c.dir = 0;
+      SECRET.parked = parkedCart(c.d);
+      if (rider) this.exitJeep(rider);
+      this.ev('cartStop', c.d);
+    }
+  }
+  secretAction(p, edge) {
+    const near = (q, r) => Math.hypot(q.x - p.x, q.z - p.z) < r && Math.abs(q.y - p.y) < 1.6;
+    if (!this.cart.dir && near(railAt(this.cart.d), 1.65)) {
+      if (edge) this.dispatchCart(p);
+      else p.prompt = { k: 'cart', label: this.cart.d === CART.top ? 'BAJAR EN VAGONETA' : 'SUBIR EN VAGONETA' };
+      return true;
+    }
+    for (const box of CALL_BOXES) {
+      if (Math.hypot(box.x-p.x, box.z-p.z) > 1.94 || Math.abs(box.y-p.y-EYE) > 1.4) continue;
+      const state = stationState(box.stop, this.cart.d, this.cart.dir);
+      if (state === 'parked') continue;
+      if (edge && state === 'call') this.dispatchCart();
+      else p.prompt = { k:'cartCall', ready:state === 'call', label:state === 'call' ? 'LLAMAR VAGONETA'
+        : state === 'arriving' ? 'VAGONETA EN CAMINO' : 'VAGONETA EN USO' };
+      return true;
+    }
+    if (!this.abuela && near({ x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz }, MINIGUN.range)) {
+      if (edge) { this.abuela = p.id; p.seat = 'm'; p.w = 'torreta'; p.P.weapons.torreta = L.loadout('torreta'); p.x = MINIGUN.sx; p.y = MINIGUN.y; p.z = MINIGUN.sz; p.hist = []; this.ev('je', p.id, 'm'); }
+      else p.prompt = { k: 'minigun', label: 'LA ABUELA' };
+      return true;
+    }
+    if (inRadio(p.x,p.y,p.z) && near(ORBITAL_CONSOLE, ORBITAL_CONSOLE.range)) {
+      p.prompt = { k: 'orbital', label: SECRET.orbital ? 'SIN MUNICIÓN ORBITAL' : 'RADIO ORBITAL · CÓDIGO', ready: !SECRET.orbital };
+      return true;
+    }
+    return false;
   }
   vehicles() {
     const j = this.jeep; if (!j) return;
@@ -1876,32 +2607,27 @@ export class Match {
   // ---- ACTION: leave the jeep > get in the jeep > grab from the truck > revive a downed friend > an elote > buy
   action(p, dt) {
     p.prompt = null;
-    const edge = p.act && !p.actWas;
+    const edge = p.actTap || (p.act && !p.actWas);
+    p.actTap = false;
     if (p.state !== 'alive') { p.actWas = p.act; return; }
-    if (this.phase === 'lobby') {
-      const atBell = Math.hypot(START_BELL.x - p.x, START_BELL.z - p.z) < START_BELL.range && Math.abs(p.y - terrain(START_BELL.x, START_BELL.z)) < 1.8;
+    if (p.seat === 'c') { p.actWas = p.act; return; }
+    if (!p.seat && this.doorAction(p,edge)) { p.actWas = p.act; return; }
+    if (this.phase === 'lobby' && !p.seat) {
+      const atBell = Math.hypot(START_BELL.x - p.x, START_BELL.z - p.z) < START_BELL.range && Math.abs(p.y - START_BELL.deck) < 1.8;
       if (atBell) {
         if (edge) { this.ev('bel', p.id); this.countdown(); }
         else p.prompt = { k: 'start', label: 'TOCAR CAMPANA · EMPEZAR' };
         p.actWas = p.act; return;
       }
-      const atEloteLobby = Math.hypot(ELOTE.x - p.x, ELOTE.z - p.z) < ELOTE.range && Math.abs(p.y - terrain(ELOTE.x, ELOTE.z)) < 1.6;
-      if (atEloteLobby) {
-        if (edge) {
-          const hp0 = p.P.health;
-          L.heal(p.P, L.HEALTH.max); L.refillWeapon(p.P, p.w);
-          const gotN = L.addGrenade(p.P, MATCH.elote.grenades || 2, 'frag', 0);
-          const s = p.P.weapons[p.w];
-          this.ev('el', p.id, 1, p.w, s ? s.mag : 0, s ? s.reserve : 0, gotN, Math.round(p.P.health - hp0));
-        }
-        p.prompt = { k: 'elote', label: 'ELOTE Y BALAS +2 PIÑATAS', ready: true };
-      }
-      p.actWas = p.act; return;
     }
-    if (p.seat) { if (edge) this.exitJeep(p); else p.prompt = { k: 'exit', label: p.seat === 'd' ? 'CONDUCIENDO' : p.seat === 'g' ? 'EN LA TORRETA' : 'DE COPILOTO' }; p.actWas = p.act; return; }
+    if (p.seat) { if (edge) this.exitJeep(p); else p.prompt = { k: 'exit', next:this.availableSeat(p), label: p.seat === 'd' ? 'CONDUCIENDO' : p.seat === 'g' ? 'EN LA TORRETA' : p.seat === 'm' ? 'EN LA ABUELA' : 'DE COPILOTO' }; p.actWas = p.act; return; }
+    // A tap takes a fallen player's key. Holding ACTION can still revive them.
+    if (this.keyAction(p,edge)) { p.actWas=p.act; return; }
+    if (this.secretAction(p, edge)) { p.actWas = p.act; return; }
     const j = this.jeep;
     if (j && Math.hypot(j.x - p.x, j.z - p.z) < MATCH.jeep.enter && Math.abs(j.y - p.y) < 2 && (!j.driver || !j.gunner || !j.passenger)) {
-      if (edge) this.enterJeep(p); else p.prompt = { k: 'jeep', label: !j.driver ? 'CONDUCIR' : !j.gunner ? 'TORRETA' : 'COPILOTO' };
+      if (edge) this.enterJeep(p);
+      else p.prompt = { k:'jeep', label:({d:'CONDUCIR',g:'TORRETA',p:'COPILOTO'})[this.availableSeat(p)] };
       p.actWas = p.act; return;
     }
     if (this.truck && p.truckGot !== this.truck.n) {
@@ -1922,6 +2648,7 @@ export class Match {
       p.actWas = p.act; return;
     }
     p.rev = 0; p.revOf = null;
+    if (this.armoryAction(p,edge)) { p.actWas=p.act; return; }
     // a ground gun: press ACTION to swap with your held gun (or pick up into open slot)
     let wpk = null, wpkDist = Infinity;
     for (const k of this.pickups) {
@@ -1931,7 +2658,8 @@ export class Match {
     }
     // the elote man: a heal plus a full refill of the gun in hand, once per wave per player (server-authoritative)
     const atElote = Math.hypot(ELOTE.x - p.x, ELOTE.z - p.z) < ELOTE.range && Math.abs(p.y - terrain(ELOTE.x, ELOTE.z)) < 1.6;
-    const stn = STATIONS.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < MATCH.buyRange && Math.abs(p.y - s.y) < 1.6);
+    const stn = STATIONS.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < MATCH.buyRange && Math.abs(p.y - s.y) < 1.6 &&
+      (p.x-s.mx)*Math.sin(s.yaw)+(p.z-s.mz)*Math.cos(s.yaw)>0);
     const br = this.barrels.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < L.BARREL.range && Math.abs(b.y - p.y) < 1.35);
     const activeBr = br && !this.rollingBarrels.some((r) => r.f === br.f) ? br : null;
     if (wpk && (wpkDist < 1.25 || (!atElote && !stn && !activeBr))) {
@@ -1940,10 +2668,10 @@ export class Match {
       p.actWas = p.act; return;
     }
     if (atElote) {
-      const used = p.eloteWave === this.wave, hpMax = p.hpMax || L.HEALTH.max, full = p.P.health >= hpMax;
+      const used = this.phase !== 'lobby' && p.eloteWave === this.wave, hpMax = p.hpMax || L.HEALTH.max, full = p.P.health >= hpMax;
       if (edge && !used) {
         const hp0 = p.P.health;
-        if (!full) L.heal(p.P, MATCH.elote.heal, hpMax);
+        if (!full) L.heal(p.P, this.phase === 'lobby' ? hpMax : MATCH.elote.heal, hpMax);
         L.refillWeapon(p.P, p.w);
         const extraNade = L.streakTier(p.streak)?.extraNade || 0;
         const gotN = L.addGrenade(p.P, MATCH.elote.grenades || 2, 'frag', extraNade);
@@ -2088,11 +2816,15 @@ export class Match {
   // ---- what every client sees (built once a tick) and the bit only you see
 
   // ---- La Bufadora: a shared blowhole. Everyone hears the same rumble, then the same geyser.
-  overBufadora(x, z, y = 0) {
-    const d = Math.hypot(x - BUFADORA.x, z - BUFADORA.z);
-    if (d > BUFADORA.r + 0.15) return false;
-    const g = groundAt(BUFADORA.x, BUFADORA.z, 50);
-    return y < g + 5; // standing on it, or just above it (a jump, a jeep, a floater)
+  ventSpeed(actor, speed) {
+    // The lip gets less lift. Arrivals in the last surge get the remaining
+    // pressure, and each body can only catch the jet once per eruption.
+    if (actor.blastUntil === this.bfUntil) return 0;
+    const d = Math.hypot(actor.x - BUFADORA.x, actor.z - BUFADORA.z) / (BUFADORA.r + .15);
+    if (d > 1 || actor.y >= groundAt(BUFADORA.x, BUFADORA.z, 50) + 5) return 0;
+    actor.blastUntil = this.bfUntil;
+    const pressure = this.bfPh === 'blow' ? Math.min(1, (this.bfUntil - this.t) / BF.fade) : 1;
+    return r2(speed * (1 - .36 * d * d) * Math.sqrt(pressure));
   }
   tickBufadora() {
     if (this.phase === 'idle' || this.phase === 'over' || (this.phase === 'lobby' && !this.online().some((p) => p.ready))) {
@@ -2106,25 +2838,28 @@ export class Match {
       this.bfPh = 'blow';
       this.bfUntil = this.t + BF.blast;
       this.ev('bfb');
-      this.launchBufadora();
       this.bufNext += BF.period;
     } else if (this.t >= warnAt && this.bfPh !== 'warn' && this.bfPh !== 'blow') {
       this.bfPh = 'warn';
       this.ev('bfw');
     }
+    if (this.bfPh === 'blow') this.launchBufadora();
   }
   launchBufadora() {
     for (const p of this.alive()) {
       if (p.seat) continue; // riding EL TORO: stay in the jeep
-      if (!this.overBufadora(p.x, p.z, p.y)) continue;
+      const lift = this.ventSpeed(p, BF.launchVy);
+      if (!lift) continue;
+      p.launchAt = this.t;
       p.launched = true; p.airT = 0; p.launches = (p.launches || 0) + 1;
-      this.ev('bfl', p.id, BF.launchVy);
+      this.ev('bfl', p.id, lift);
     }
     for (const e of this.enemies) {
       if (e.dead || e.st.fly) continue;
-      if (!this.overBufadora(e.x, e.z, e.y)) continue;
-      e.blowVy = BF.enemyVy;
-      this.ev('bfe', e.id, BF.enemyVy);
+      const lift = this.ventSpeed(e, BF.enemyVy);
+      if (!lift) continue;
+      e.blowVy = lift;
+      this.ev('bfe', e.id, lift);
     }
   }
   // dev / e2e: start the warning now so the blast lands in `warn` seconds (same path as the timer).
@@ -2192,6 +2927,7 @@ export class Match {
     if (!p || !L.isChilePower(id)) return { error: 'bad power' };
     if (p.power) this.clearPower(p);
     if (id === 'gigante') this.evacGigante(p); // out of the building (or off a rock) first, then grow, so the body never overlaps
+    p.camoReveal = 0;
     p.power = { id, until: this.t + L.CHILE.duration, swing: 0 };
     if (id === 'gigante') {
       p.hpMax = L.HEALTH.max * L.CHILE.giganteVitals;
@@ -2219,42 +2955,29 @@ export class Match {
   }
   revealCamo(p) {
     if (!p) return;
-    if ((p.camoUntil || 0) > this.t || p.power?.id === 'invis') p.camoReveal = this.t + L.CAVE_CAMO.reveal;
+    if (p.power?.id === 'invis') p.camoReveal = this.t + L.CHILE.reveal;
   }
   isHidden(p) {
-    return !!p && ((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t >= (p.camoReveal || 0);
+    return !!p && (behindShutter(p) || (p.power?.id === 'invis' && this.t >= (p.camoReveal || 0)));
   }
-  tickCamo(ps = this.alive()) {
-    if (!this.camo) return;
-    if (!this.camo.up && this.t >= this.camo.at) {
-      this.camo.up = true;
-      this.ev('camoUp', r2(this.camo.x), r2(this.camo.y), r2(this.camo.z));
-    }
-    if (!this.camo.up) return;
-    const who = ps.find((p) => p.state === 'alive' && !p.seat && Math.hypot(p.x - this.camo.x, p.z - this.camo.z) <= L.CAVE_CAMO.radius && Math.abs(p.y - this.camo.y) < 1.8);
-    if (!who) return;
-    this.camo.up = false;
-    this.camo.at = this.t + L.CAVE_CAMO.respawn;
-    who.camoUntil = this.t + L.CAVE_CAMO.duration;
-    who.camoReveal = 0;
-    this.ev('pk', 0, who.id, 'camo', 0, L.CAVE_CAMO.duration);
-  }
-  tickOvershield(ps = this.alive()) {
-    if (!this.overshield) return;
-    if (!this.overshield.up && this.t >= this.overshield.at) {
-      this.overshield.up = true;
-      this.ev('osUp', r2(this.overshield.x), r2(this.overshield.y), r2(this.overshield.z));
-    }
-    if (!this.overshield.up) return;
-    const who = ps.find((p) => p.state === 'alive' && !p.seat && Math.hypot(p.x - this.overshield.x, p.z - this.overshield.z) <= L.OVERSHIELD.radius && Math.abs(p.y - this.overshield.y) < 1.8);
-    if (!who) return;
-    this.overshield.up = false;
-    this.overshield.at = this.t + L.OVERSHIELD.respawn;
-    who.osChargeUntil = this.t + L.OVERSHIELD.chargeSecs;
-    const baseMax = who.shMax || this.baseShieldMax(who);
-    who.P.shield = baseMax + L.OVERSHIELD.bonus;
-    who.P.lastHit = this.t;
-    this.ev('pk', 0, who.id, 'overshield', 0, L.OVERSHIELD.bonus);
+  tickFixedChiles(players) {
+    // Retain the cm/os location keys for clients. The wave pepper and its
+    // cleanup never own either of these two pickups.
+    const check = (spot, power, event) => {
+      if (!spot.up) {
+        if (this.t < spot.at) return;
+        spot.up = true;
+        this.ev(event, r2(spot.x), r2(spot.y), r2(spot.z));
+      }
+      const who = players.find(p => p.state === 'alive' && !p.seat &&
+        Math.hypot(p.x - spot.x, p.z - spot.z) < L.CHILE.eatRange && Math.abs(p.y - spot.y) < L.CHILE.eatY);
+      if (!who) return;
+      spot.up = false;
+      spot.at = this.t + L.CHILE.respawn;
+      this.grantPower(who, power);
+    };
+    check(this.camo, L.FIXED_CHILES.cm, 'camoUp');
+    check(this.overshield, L.FIXED_CHILES.os, 'osUp');
   }
   useEquip(p, dir = []) {
     const kind = p.equip;
@@ -2264,7 +2987,8 @@ export class Match {
     this.revealCamo(p);
     let vx = 0, vy = 0, vz = 0, grounded = true;
     const x = p.x, z = p.z;
-    let y = floorAt(x, z);
+    // The field lands on whatever the caster stands on: an upper floor or a roof, not the ground floor under them.
+    let y = groundAt(x, z, p.y + 0.4);
     if (kind === 'drenaje') {
       const f = fwdOf(p.yaw);
       const dx = finite(dir[0]) ? dir[0] : f.x, dy = finite(dir[1]) ? dir[1] : 0.12, dz = finite(dir[2]) ? dir[2] : f.z;
@@ -2352,20 +3076,15 @@ export class Match {
   }
   tickPowers(dt) {
     for (const p of this.players.values()) {
-      if (p.camoUntil && (this.t >= p.camoUntil || p.state !== 'alive')) { p.camoUntil = 0; p.camoReveal = 0; }
-      const baseMax = p.shMax || L.SHIELD.max;
-      if (p.state === 'alive' && this.t >= (p.osChargeUntil || 0) && p.P.shield > baseMax) {
-        p.P.shield = Math.max(baseMax, p.P.shield - L.OVERSHIELD.decay * dt);
-      }
       if (!p.power) continue;
       if (this.t >= p.power.until || p.state !== 'alive') { this.clearPower(p); continue; }
       if (p.power.id === 'gigante') { // if they somehow ended up indoors or wedged, pop them back into the open
         const r = P_RADIUS * L.CHILE.giganteRadius, h = L.CHILE.giganteHeight;
         if (!outdoorClear(p.x, p.z, p.y, r, h)) this.evacGigante(p);
       }
+      if (p.power.id === 'caballos') this.tickStampede(p);
       if (p.power.id === 'mazo') this.tickMazo(p, dt);
     }
-    if (this.caballosUntil && this.t >= this.caballosUntil) this.caballosUntil = 0;
   }
   tickMazo(p, dt) {
     p.power.swing = (p.power.swing || 0) - dt;
@@ -2415,16 +3134,23 @@ export class Match {
     e.x = nx; e.y = ny; e.z = nz;
   }
   washHorde(by) {
-    this.caballosUntil = this.t + L.CHILE.duration;
-    this.ev('caballos', by ? by.id : null);
-    // washes away the horde on the map right now. Other human players are not
-    // swept away — this is a horde-clear, not a PVP wipe.
+    this.ev('caballos', by.id);
+    for (const e of this.enemies) if (!e.dead) this.sweepAway(e, by);
+  }
+  tickStampede(p) {
+    const herd = L.stampede(L.CHILE.duration - (p.power.until - this.t));
+    if (!herd) return;
     for (const e of this.enemies) {
-      if (e.dead) continue;
-      e.fling = null;
-      this.ev('wash', e.id, r2(e.x), r2(e.y), r2(e.z));
-      this.hurtEnemy(e, Math.max(e.hp, 9999), 'caballos', by, { x: e.x, z: e.z });
+      if (e.dead || e.z > herd.front || e.z < herd.back) continue;
+      const above = e.y - creekWaterY(e.z);
+      if (above < -1.4 || above > 3.6 || Math.abs(e.x-creekX(e.z)) > 3.6+e.st.radius) continue;
+      this.sweepAway(e, p);
     }
+  }
+  sweepAway(e, by) {
+    e.fling = null;
+    this.ev('wash', e.id, r2(e.x), r2(e.y), r2(e.z));
+    this.hurtEnemy(e, e.hp, 'caballos', by, { x: e.x, z: e.z });
   }
 
 
@@ -2454,9 +3180,11 @@ export class Match {
     for (const p of this.players.values()) {
       const here = p.joined && p.online;
       pl.push([p.id, p.name, here ? r2(p.x) : 0, here ? r2(p.y) : 0, here ? r2(p.z) : 0, r2(p.yaw), r2(p.pitch),
-        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') ? 256 : 0) | ((((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0) | (p.P.shield > (p.shMax || L.SHIELD.max) + 0.5 ? 1024 : 0),
+        (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0) | ((p.power?.id === 'invis') ? 256 : 0) | (((p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 512 : 0) | (p.crouched && !p.seat ? L.CROUCH_FLAG : 0) |
+        (p.reloadStep && p.reloadGun===p.w && p.reloadVersion===p.wv && this.t<p.reloadExpiry &&
+          !p.seat && p.state==='alive' ? p.reloadStep << L.RELOAD_SHIFT : 0),
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
-        p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
+        p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : p.seat === 'c' ? 5 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
       (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0)]);
@@ -2466,12 +3194,16 @@ export class Match {
       t: r2(this.t), ph: this.phase, wv: this.wave, cd: ['break', 'over', 'truck'].includes(this.phase) ? Math.max(0, Math.ceil(this.phaseUntil - this.t)) : 0,
       left: this.queue.length + this.enemies.filter((e) => !e.dead).length, pl, en, host: this.host, nt: this.night ? 1 : 0,
       df: this.diff, ff: this.ff ? 1 : 0,
+      cart: [this.cart.d, this.cart.dir, this.cart.at],
       dg: dogsAt(this.t).map((d) => [r2(d.x), r2(d.z), r2(d.yaw), d.gait]), el: eloteShout(this.t),
       pj: this.notes.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z), n.kind || 0]), gr: this.nades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z), NADE_IDX[g.kind], g.on ? 1 : 0]),
       pr: this.shots.map((q) => [q.id, q.kind === 'rocket' ? 0 : 1, r2(q.x), r2(q.y), r2(q.z), r1(q.vx), r1(q.vy), r1(q.vz)]),
-      pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || k.eq || 0, k.rack ? 1 : 0]),
+      doors: SECRET.doors,
+      fk: this.keys.map(k=>k.owner!=null || k.spent ? null : [r2(k.x),r2(k.y),r2(k.z),k.homeAt ? 1 : 0]),
+      pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || k.eq || 0, k.rack ? 1 : 0])
+        .concat(this.fixedWeapons() ? POWER_GUNS.flatMap((g,i)=>this.t>=this.gunReady[i] ? [[-1-i,'weapon',g.x,g.y,g.z,g.w,0]] : []) : []),
       tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0, r2(this.truck.t)] : 0,
-      jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.ty), r2(j.tp), j.passenger] : 0,
+      jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.gunner ? j.ty : j.yaw), j.gunner ? r2(j.tp) : 0, j.passenger] : 0,
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],
       sa: this.salsas.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r1(Math.max(0, q.until - this.t))]),
       eq: this.equips.map((f) => [f.id, f.kind, r2(f.x), r2(f.y), r2(f.z), r1(Math.max(0, f.until - this.t))]),
@@ -2480,8 +3212,11 @@ export class Match {
       bf: this.bfPh === 'idle' ? 0 : [this.bfPh === 'blow' ? 1 : 0, r2(this.bfPh === 'blow' ? Math.max(0, this.bfUntil - this.t) : Math.max(0, this.bufNext - this.t))],
       cm: this.camo?.up ? [r2(this.camo.x), r2(this.camo.y), r2(this.camo.z)] : 0,
       os: this.overshield?.up ? [r2(this.overshield.x), r2(this.overshield.y), r2(this.overshield.z)] : 0,
+      cmAt: this.camo.up ? 0 : r2(this.camo.at),
+      osAt: this.overshield.up ? 0 : r2(this.overshield.at),
       ch: this.chile ? [this.chile.id, this.chile.power, r2(this.chile.x), r2(this.chile.y), r2(this.chile.z)] : 0,
       pw: [...this.players.values()].filter((p) => p.power).map((p) => [p.id, p.power.id, r2(Math.max(0, p.power.until - this.t))]),
+      sc: [SECRET.crack ? 1 : 0, 1, 1, SECRET.flood ? r2(Math.max(0, this.t - SECRET.flood)) : -1, this.abuela || 0, this.refillWave || 0, SECRET.orbital ? r2(Math.max(0, this.t - SECRET.orbital)) : -1, this.orbitalCode || '0000'],
     };
     if (events) this.events = [];
     return s;
@@ -2490,11 +3225,12 @@ export class Match {
     const p = this.players.get(id);
     if (!p || !p.joined) return { id, in: false, look: p ? L.lookStr(p.look) : undefined };
     const me = { id, in: true, st: p.state, sh: Math.round(p.P.shield), hp: Math.round(p.P.health), nd: [p.P.nades.frag, p.P.nades.sticky], sl: p.salsa || 0, eq: p.equip || null, pts: p.pts, ag: p.ammo,
-      cd: 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
+      hasKey: !!this.carriedKey(p), cd: 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
       pw: p.power?.id || null, pwl: p.power ? r2(Math.max(0, p.power.until - this.t)) : 0,
-      cm: (p.camoUntil || 0) > this.t ? r1(p.camoUntil - this.t) : 0,
-      cmr: (((p.camoUntil || 0) > this.t || p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 1 : 0,
+      cmr: ((p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 1 : 0,
       hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
+    const air = this.flood?.submerged.get(p.id);
+    if (air) me.air = r2(air.left);
     if (p.corr) { me.corr = p.corr; p.corr = null; }
     if (p.seat === 'd' && this.jeep?.corr) { me.vc = this.jeep.corr; this.jeep.corr = null; }
     return me;

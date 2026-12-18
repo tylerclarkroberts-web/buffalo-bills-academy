@@ -56,7 +56,7 @@ function mockWebAudio() {
         frequency: param(440),
         detune: param(0),
         start(t) { oscStarted.push({ t, type: this.type, f: this.frequency.value, osc: this }); },
-        stop() {},
+        stop() { this.stopped = true; },
       });
       return o;
     }
@@ -95,8 +95,9 @@ function mockWebAudio() {
 
 test('El Halo foley & voice clips: every entry is present in client/public, compact, and credited', () => {
   assert.equal(FOLEY_URL, '/elhalo/foley/');
-  assert.equal(FOLEY_CLIPS.length, 67);
-  assert.equal(Object.keys(ELHALO_FOLEY).length, 57);
+  assert.equal(FOLEY_CLIPS.length, 74);
+  assert.equal(Object.keys(ELHALO_FOLEY).length, 64);
+  assert.equal(Object.values(ELHALO_FOLEY).filter(s=>s.source==='supplied').length,7);
   assert.equal(Object.keys(ELHALO_VOICES).length, 10);
 
   const dir = path.join(ROOT, 'client/public/elhalo/foley');
@@ -155,6 +156,9 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.equal(audio.hasLyria('mazo'), false);
     audio.torta();
     audio.boom();
+    audio.shutter(false);
+    audio.orbitalBoom(-.6,1,0,false);
+    audio.shutter(true);
     audio.gun('machete');
     audio.gun('martillo');
     audio.gun('cohetes');
@@ -178,6 +182,11 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.equal(audio.hasFoley('rocketLaunch'), true);
     assert.equal(audio.hasFoley('waterfallLoop'), true);
     assert.equal(audio.hasLyria('mazo'), true);
+
+    audio.orbitalBoom(.65,.95,.6,true,true,68,true);
+    const echo=mock.started.find(s=>s.buf?.bytes && Buffer.from(s.buf.bytes).toString().endsWith('/foley/boom.mp3'));
+    assert.ok(echo && Math.abs(echo.args[0]-10.215)<.001,'the booth hears the impact after the flash');
+    assert.ok(mock.panners.some(p=>p.pan.value===.65));
 
     const playedNames = () => mock.started.filter((s) => s.buf?.bytes).map((s) => Buffer.from(s.buf.bytes).toString());
 
@@ -221,6 +230,8 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     const wind = mock.started[0];
     assert.ok(wind.loop && wind.args.length === 1 && playedNames()[0].endsWith('/foley/canyonWindLoop.mp3'));
     const dayGain = wind.src.next.gain.value;
+    audio.setAmbience({ climb: 1 });
+    assert.ok(wind.src.next.gain.value > dayGain, 'stronger wind on the crest');
     audio.setAmbience({ night: 1 });
     const night = mock.started[1];
     assert.ok(night.loop && night.args.length === 1 && playedNames()[1].endsWith('/foley/canyonNightLoop.mp3'));
@@ -233,6 +244,10 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.equal(night.src.next.gain.value, 0);
     audio.setAmbience({ night: 1 });
     assert.equal(mock.started.length, 2, 'resume reuses the same two loops');
+    audio.plunge();
+    audio.railClack(true);
+    audio.railClack(false);
+    assert.ok(mock.started.length > 2, 'splash and wheel sounds');
 
     // 3D stereo panning + CC0 gun handling, casings, movement, and olla break clips
     mock.started.length = 0;
@@ -282,19 +297,108 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
   }
 });
 
+test('bunker machinery fades with distance and combat, reuses motors and stops on exit', async () => {
+  const mock = mockWebAudio();
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    audio.setAmbience();
+    assert.equal(mock.oscStarted.length, 0);
+    audio.setAmbience({ machinery: 1 });
+    const motors = mock.oscStarted.map(({ osc }) => osc);
+    const gain = motors[0].next.gain, full = gain.value;
+    assert.ok(full > 0);
+    audio.setAmbience({ machinery: .5 });
+    assert.equal(gain.value, full / 2);
+    audio.setAmbience({ machinery: 1, combat: 1 });
+    assert.ok(gain.value < full);
+    audio.setAmbience({ active: false });
+    assert.equal(gain.value, 0);
+    audio.setAmbience({ machinery: 1 });
+    assert.equal(mock.oscStarted.length, motors.length);
+    audio.pipeDrop(-.5, .7);
+    assert.ok(mock.panners.some(p => p.pan.value < 0));
+    audio.close();
+    assert.ok(motors.every(m => m.stopped));
+  } finally { mock.restore(); }
+});
+
+test('bunker leaks strike separately and reduced motion preserves only the sound', async () => {
+  const { buildLeaks } = await import('../client/src/mines/elhalo/secrets.js');
+  const { Group } = await import('three');
+  const room = new Group(), tick = buildLeaks(room, () => 1), hits = [];
+  const hit = (x,z) => hits.push([x,z]);
+  tick(.1, false, hit);
+  const drops = room.children.filter(m => m.geometry.type === 'SphereGeometry');
+  assert.ok(drops.some(d => d.visible));
+  tick(.26, false, hit);
+  assert.equal(hits.length, 1);
+  tick(.9, true, hit);
+  assert.equal(hits.length, 2);
+  assert.notDeepEqual(hits[0], hits[1]);
+  assert.ok(drops.every(d => !d.visible));
+  assert.ok(room.children.filter(m => m.material.uniforms).every(m => m.material.uniforms.age.value > 1));
+});
+
+test('the supplied recordings play for the gates, surge, wrestling attacks, pump and sniper', async t => {
+  const mock = mockWebAudio();
+  t.mock.method(globalThis,'fetch', async url=>new Response(String(url)));
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    await audio.loadExtra();
+    audio.siren();
+    assert.equal(mock.oscStarted.length,0,'the old horns do not double the recording');
+    audio.floodRoar();
+    audio.surge();
+    audio.grunt(false,-.8,1);
+    audio.grunt(true,.7,.9);
+    audio.grunt(false,.3,.6);
+    audio.mech('pump');
+    audio.gun('francotirador',.8);
+    const clips = mock.started.filter(s=>s.buf?.bytes).map(s=>Buffer.from(s.buf.bytes).toString());
+    assert.deepEqual(clips, ['gateSiren','spillway','surge','luchaPunch','luchaCharge','luchaPunch',
+      'pumpRack','sniperCrack'].map(n=>FOLEY_URL+n+'.mp3'));
+    assert.ok(mock.panners.some(p=>p.pan.value===-.8) && mock.panners.some(p=>p.pan.value===.7));
+    audio.close();
+  } finally {
+    mock.restore();
+  }
+});
+
+test('the fallback flood alarm starts two staggered horns and winds both down', async () => {
+  const mock = mockWebAudio();
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    audio.siren();
+    const [left,right] = mock.oscStarted;
+    assert.deepEqual(mock.oscStarted.map(h=>h.type),['triangle','sawtooth']);
+    assert.ok(right.t>left.t);
+    for (const horn of [left,right]) {
+      assert.ok(horn.osc.stopped);
+      assert.equal(horn.osc.next.gain.value,0);
+    }
+    audio.close();
+  } finally {
+    mock.restore();
+  }
+});
+
 test('El Halo laser winds down on cancel and rocket and beam have a local punch without decoded audio', async () => {
   const mock = mockWebAudio();
   try {
     const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
     const audio = createAudio();
     audio.charge();
-    assert.equal(mock.oscStarted.length, 2);
+    assert.equal(mock.oscStarted.length, 4);
     const bus = mock.oscStarted[0].osc.next.next;
     audio.stopCharge();
     assert.equal(bus.gain.value, 0);
     audio.charge();
     assert.equal(mock.oscStarted.at(-1).osc.next.next.gain.value, 1);
     audio.stopCharge();
+    audio.laserImpact(.4,.8);
     for (const id of ['laser', 'cohetes']) {
       const start = mock.oscStarted.length;
       audio.gun(id, 0.8);
@@ -378,7 +482,7 @@ test('Match keeps rocket fire on rk and emits rkl when the butler hangs dropped 
   t.w = 'cohetes';
   m.launch(t, { x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: -1 }, 'rocket');
   const rk = m.snapshot().ev.filter((e) => e[0] === 'rk');
-  assert.deepEqual(rk, [['rk', 't']]);
+  assert.deepEqual(rk, [['rk', 't', m.shots[0].id]]);
 
   t.w = 'escopeta';
   assert.ok(m.dropWeapon(t));

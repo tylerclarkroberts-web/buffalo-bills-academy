@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BOUNDS, fortRects, groundAt, insideSolid, rng as seeded } from '../server/elhalo/map.js';
+import { canyonSpanX, fortRects, groundAt, insideSolid, rng as seeded } from '../server/elhalo/map.js';
 
 const FRAME = 1 / 60;
 // hold the trigger for `secs`, then let go and wait `rest`: returns where the view ended up and the highest it got
@@ -115,11 +115,11 @@ test('piñatas: bounce off the ground and say so, come off a wall the way they m
   assert.ok(Math.hypot(g.vx, g.vz) < 2 && g.vy === 0, `it is rolling to a stop (${Math.hypot(g.vx, g.vz)})`);
   assert.ok(Math.hypot(g.x, g.z - 30) > 13 && Math.hypot(g.x, g.z - 30) < 20, `about as far as it always went (${Math.hypot(g.x, g.z - 30)})`);
   // the east canyon wall at an angle (inside La Cueva del Eco flat x=38 wall): comes off the wall and keeps going south
-  ({ m, g } = throwIt(BOUNDS.x1 - 5, 0, -Math.PI / 2 - 0.6, 0.25));
+  ({ m, g } = throwIt(canyonSpanX(0)[1] - 5, 0, -Math.PI / 2 - 0.6, 0.25));
   assert.ok(g.vx > 0 && g.vz > 0, 'thrown east and a little south');
   let turned = false; for (let k = 0; k < 10 && !turned; k++) { m.tick(0.1); turned = g.vx < 0; }
-  assert.ok(turned, 'came off the wall'); assert.ok(g.vz > 0, 'and kept going along it'); assert.ok(g.x < BOUNDS.x1, 'inside the canyon');
-  // square at the fort masonry wall between left door and central river arch, below its top: it stays outside
+  assert.ok(turned, 'came off the wall'); assert.ok(g.vz > 0, 'and kept going along it'); assert.ok(g.x < canyonSpanX(g.z)[1], 'inside the canyon');
+  // square at the fort masonry wall left of the central river grate, below its top: it stays outside
   const f = fortRects[0], mid = -2.2, south = f.z1 < 0;
   ({ m, g } = throwIt(mid, south ? f.z1 + 7 : f.z0 - 7, south ? 0 : Math.PI, 0.1));
   for (let k = 0; k < 16 && m.nades.length; k++) { m.tick(0.1); assert.ok(south ? g.z > f.z1 - 0.01 : g.z < f.z0 + 0.01, `outside the fort wall (z ${g.z})`); assert.ok(!insideSolid(g), 'never inside anything'); }
@@ -154,4 +154,36 @@ test('reloadPose & attackPose: multi-stage articulated channels return cleanly t
     const poised = L.attackPose(kind, 0, { lunge: 1 });
     assert.ok(Math.abs(poised.rx) + Math.abs(poised.rz) > 0.4, `${kind} holds windup pose on lunge`);
   }
+});
+
+test('crouch travels in the existing remote player flags and clears on release',()=>{
+  const m=at();
+  const flags=()=>m.snapshot().pl.find(row=>row[0]==='t')[7];
+  m.input('t',{crouch:true},150);
+  assert.ok(flags() & L.CROUCH_FLAG);
+  m.input('t',{},210);
+  assert.equal(flags() & L.CROUCH_FLAG,0);
+});
+
+test('reload progress stays cosmetic and expires on stale or invalid input',()=>{
+  const m=at(), p=m.players.get('t');
+  const read=()=>L.remoteReload(m.snapshot().pl.find(row=>row[0]==='t')[7]);
+  let ms=1000;
+  const send=(rp,wv=p.wv)=>m.input('t',{w:p.w,wv,rp},ms+=80);
+  const ammo=p.P.weapons[p.w].mag;
+  send(L.reloadStep(.5));
+  assert.ok(Math.abs(read()-.5)<.01);
+  assert.equal(p.P.weapons[p.w].mag,ammo);
+  for(const invalid of [undefined,-1,64,2.5,'4',Infinity]){
+    send(invalid);
+    assert.equal(read(),0);
+  }
+  send(12,p.wv-1);
+  assert.equal(read(),0);
+  send(12);
+  m.t+=.5;
+  assert.equal(read(),0);
+  send(12);
+  p.w='pistol';
+  assert.equal(read(),0);
 });

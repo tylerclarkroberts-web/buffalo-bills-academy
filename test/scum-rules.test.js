@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../server/scum/rules.js';
+import { botMove } from '../server/scum/brain.js';
 
 /** A round in play with fixed hands. order = seats in turn order; the first seat leads unless `turn` says otherwise. */
 function round(hands, { order = Object.keys(hands).map(Number), turn = order[0] } = {}) {
@@ -407,7 +408,8 @@ test('a whole bot game always finishes with a full order', () => {
     let k = g * 7 + 1; const rng = (n) => (k = (k * 1103515245 + 12345) % 2147483648) % n;
     const n = 3 + (g % 5);
     const r = S.newRound({ no: 1, order: [...Array(n).keys()], rng });
-    for (let i = 0; i < 2000 && r.phase === 'play'; i++) { const m = S.autoMove(r, r.turn, { bot: true }); if (m.play) S.play(r, r.turn, m.play); else S.pass(r, r.turn); }
+    // Odd games use the bots' brain: every move it picks must be legal (play and pass throw otherwise).
+    for (let i = 0; i < 2000 && r.phase === 'play'; i++) { const m = g % 2 ? botMove(r, r.turn, { rng, playouts: 40 }) : S.autoMove(r, r.turn, { bot: true }); if (m.play) S.play(r, r.turn, m.play); else S.pass(r, r.turn); }
     assert.equal(r.phase, 'done', `game ${g}`); assert.equal(r.finished.length, n);
   }
 });

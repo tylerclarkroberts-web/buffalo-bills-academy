@@ -85,6 +85,56 @@ export const lampReaches = (p, a) =>
 export const predator = 'tyrannosaurus';
 export const isPredator = (species) => !!dinosaurs[species]?.predator;
 
+export function guardChance(d) {
+  const curve = [
+    [165, 0.45],
+    [300, 0.45],
+    [500, 0.7],
+    [700, 0.85],
+    [810, 0.9],
+  ];
+  for (let i = 1; i < curve.length; i++) {
+    const [x, y] = curve[i],
+      [a, b] = curve[i - 1];
+    if (d <= x) return b + (y - b) * Math.max(0, (d - a) / (x - a));
+  }
+  return 0.9;
+}
+
+const GUARD_MULT = {
+  triceratops: 1.15,
+  stegosaurus: 1.15,
+  ankylosaurus: 1.15,
+  pachycephalosaurus: 1.15,
+  dilophosaurus: 1.4,
+  allosaurus: 1.45,
+  velociraptor: 1.75,
+  tyrannosaurus: 1.8,
+};
+
+export function seepGuard(n) {
+  if (!n || !Number.isFinite(n.x) || !Number.isFinite(n.z)) return { seed: 0, roll: 1, species: null, mult: 1 };
+  let seed = 2166136261;
+  for (const c of [n.x, n.z, n.until].join('/')) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
+  const dist = Math.hypot(n.x, n.z);
+  const roll = (seed >>> 0) / 4294967296 / guardChance(dist);
+  if (roll >= 1) return { seed, roll, species: null, mult: 1 };
+  const choices = [
+    'dilophosaurus',
+    'velociraptor',
+    'allosaurus',
+    'dilophosaurus',
+    dist > 450 ? predator : 'allosaurus',
+    'triceratops',
+    'stegosaurus',
+    'ankylosaurus',
+    'pachycephalosaurus',
+    'stegosaurus',
+  ];
+  const species = choices[Math.floor(roll * 10)];
+  return { seed, roll, species, mult: GUARD_MULT[species] || 1 };
+}
+
 // Shared by observation, pursuit and footfalls. Facing is deliberately
 // separate so a miner can turn towards a sound and see its source.
 export function sightLine(a, p, sea) {

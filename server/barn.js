@@ -768,6 +768,67 @@ export class Barn {
     return { pens: { ...this.doc.pens, [playerId]: pen } };
   }
   commitPen(playerId, pen) { this.commitDoc(this.slot(playerId, pen)); }
+  /**
+   * The goblins in the Chamber of Mazarbul dragged this player's partner bug down the well. It leaves the barn and
+   * the mine, and the whole record is kept in goblinTaken (additive; nothing else in the barn changes) so it can be
+   * brought back later. Returns the archived record, or null if there was no hatched partner to take.
+   */
+  takeByGoblins(playerId, { shiftId = null, at = this.now() } = {}) {
+    const pen = this.doc.pens[playerId];
+    if (!pen || pen.stage !== 'creature') return null;
+    const record = { pen: structuredClone(pen), takenByGoblinsAt: at, shiftId, where: 'partner' };
+    const pens = { ...this.doc.pens }; delete pens[playerId];
+    const goblinTaken = { ...(this.doc.goblinTaken || {}), [playerId]: [...(this.doc.goblinTaken?.[playerId] || []), record] };
+    this.commitDoc({ pens, goblinTaken });
+    return record;
+  }
+  /** The bugs the goblins have taken from this player, oldest first (kept for bringing them back later). */
+  goblinTakenOf(playerId) { return this.doc.goblinTaken?.[playerId] || []; }
+  /** Most recently taken goblin bug summary for rendering in the deep hall of Moria, or null if none. */
+  latestGoblinTaken(playerId) {
+    const list = this.doc.goblinTaken?.[playerId] || [];
+    if (!list.length) return null;
+    const rec = list[list.length - 1];
+    if (!rec?.pen) return null;
+    return {
+      id: idOf(rec.pen),
+      name: rec.pen.name || null,
+      species: rec.pen.species,
+      style: rec.pen.style || null,
+      level: rec.pen.level || 1,
+      takenByGoblinsAt: rec.takenByGoblinsAt || null,
+    };
+  }
+  /**
+   * Rescued a lost bug from the deep vaulted hall of Moria and escaped across the Bridge of Khazad-dûm.
+   * Moves the archived pen back from goblinTaken into the player's partner slot (if empty) or bench (if partner slot
+   * is occupied), preserving every field intact. Idempotent and never touches balances.
+   */
+  rescueFromGoblins(playerId, { bugId = null, at = this.now() } = {}) {
+    const list = this.doc.goblinTaken?.[playerId] || [];
+    if (!list.length) return null;
+    let idx = -1;
+    if (bugId != null) {
+      idx = list.findIndex((rec) => rec?.pen && idOf(rec.pen) === Number(bugId));
+    } else {
+      idx = list.length - 1;
+    }
+    if (idx < 0 || !list[idx]?.pen) return null;
+    const rec = list[idx];
+    const restored = structuredClone(rec.pen);
+    const remaining = list.filter((_, i) => i !== idx);
+    const goblinTaken = { ...(this.doc.goblinTaken || {}), [playerId]: remaining };
+    const partnerOccupied = !!this.doc.pens[playerId];
+    if (!partnerOccupied) {
+      const pens = { ...this.doc.pens, [playerId]: restored };
+      this.commitDoc({ pens, goblinTaken });
+      return { pen: structuredClone(restored), where: 'partner', rescuedAt: at };
+    }
+    const benchList = [...(this.doc.bench?.[playerId] || []), restored];
+    const bench = { ...(this.doc.bench || {}), [playerId]: benchList };
+    this.commitDoc({ bench, goblinTaken });
+    return { pen: structuredClone(restored), where: 'bench', rescuedAt: at };
+  }
   /** Written before it replaces what is in memory, so a failed write leaves the last saved barn in place. */
   commitDoc(changes) {
     const next = { ...this.doc, ...changes };
@@ -1178,7 +1239,7 @@ export class Barn {
     this.commitDoc({ stalls: { ...this.doc.stalls, [playerId]: built + 1 } });
     return this.view(playerId);
   }
-  /** Choose the bug that comes with you. The old partner takes its stall, and its clock slows from now. */
+  /** Choose the bug that comes with you. The old partner takes its stall, and keeps the partner's clock. */
   setPartner(playerId, bug, { guideDuty } = {}) {
     this.refresh(playerId);
     const pen = this.refresh(playerId, bug), partner = this.doc.pens[playerId];
@@ -1200,7 +1261,7 @@ export class Barn {
     }
     if (guideDuty) changes.guideDuty = guideDuty;
     this.commitDoc(changes);
-    if (!guideDuty) return this.view(playerId);
+    return this.view(playerId);
   }
   /** The partner's place is never left empty while a stall has someone in it: the first living bug steps up. */
   promote(playerId) {

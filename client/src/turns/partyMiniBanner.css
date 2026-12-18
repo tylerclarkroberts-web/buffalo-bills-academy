@@ -1,0 +1,46 @@
+/* GFR Party mini game banner: floats under the top bar, centered, never pushes the page or adds scroll. */
+.gfr-mini {
+  position: fixed; z-index: 60; top: var(--gfr-mini-top, calc(60px + env(safe-area-inset-top, 0px))); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: stretch; width: min(440px, calc(100vw - 20px));
+  border: 1px solid rgba(242, 198, 90, .7); border-radius: 14px;
+  background: linear-gradient(180deg, #2e1030, #1d0920);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 61, 139, .18), inset 0 1px 0 rgba(255, 231, 160, .18);
+  animation: gfr-mini-in .32s cubic-bezier(.2, .9, .3, 1.2) both;
+}
+@keyframes gfr-mini-in { from { opacity: 0; transform: translate(-50%, -10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .gfr-mini { animation: none; } }
+.gfr-mini-go {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px;
+  padding: 8px 6px 8px 12px; border: 0; background: none; color: #fff3dc; text-align: left; cursor: pointer; font: inherit;
+  border-radius: 14px 0 0 14px;
+}
+.gfr-mini-go:focus-visible, .gfr-mini-x:focus-visible { outline: 2px solid #ffe7a0; outline-offset: 2px; }
+.gfr-mini-logo { flex: 0 0 auto; width: 62px; display: grid; place-items: center; }
+.gfr-mini-logo .hd-word { width: 62px; margin: 0; }
+.gfr-mini-logo .hd-word svg { display: block; width: 100%; height: auto; }
+.gfr-mini-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gfr-mini-title { font-family: var(--display, inherit); font-size: 16px; line-height: 1.15; letter-spacing: .01em; color: #ffe7a0; white-space: nowrap; }
+.gfr-mini-sub { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.2; color: rgba(255, 243, 220, .72); }
+.gfr-mini-sub .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gfr-mini-table { flex: 0 1 auto; }
+.gfr-mini-dot { opacity: .6; }
+.gfr-mini-more { flex: 0 0 auto; font: 600 10px var(--mono, monospace); padding: 1px 5px; border-radius: 8px; background: rgba(242, 198, 90, .18); color: #ffe7a0; }
+.gfr-mini-count {
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 52px;
+  padding: 4px 8px; border-radius: 10px; background: rgba(242, 198, 90, .12); border: 1px solid rgba(242, 198, 90, .35);
+}
+.gfr-mini-count b { font-size: 18px; line-height: 1; color: #fff5c9; font-variant-numeric: tabular-nums; }
+.gfr-mini-count b i { font-style: normal; font-size: 13px; color: rgba(255, 245, 201, .65); }
+.gfr-mini-count span { margin-top: 2px; font: 600 9px var(--mono, monospace); letter-spacing: .14em; text-transform: uppercase; color: #f2c65a; }
+.gfr-mini-arr { flex: 0 0 auto; color: #f2c65a; font-size: 16px; }
+.gfr-mini-x {
+  flex: 0 0 auto; width: 32px; border: 0; border-left: 1px solid rgba(242, 198, 90, .2); background: none;
+  color: rgba(255, 243, 220, .6); font-size: 18px; line-height: 1; cursor: pointer; border-radius: 0 14px 14px 0;
+}
+.gfr-mini-x:hover { color: #fff3dc; }
+@media (max-width: 420px) {
+  .gfr-mini-go { gap: 9px; padding-left: 10px; }
+  .gfr-mini-logo, .gfr-mini-logo .hd-word { width: 52px; }
+  .gfr-mini-title { font-size: 15px; }
+}
+@media (max-width: 420px) { .gfr-mini-wide { display: none; } }

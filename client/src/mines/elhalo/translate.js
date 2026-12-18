@@ -25,6 +25,21 @@ export function saveEnglish(on, storage = globalThis.localStorage) {
 export const ES_EN = {
   'HORDA EN EL CAÑÓN': 'HORDE IN THE CANYON',
   'OLEADA': 'WAVE',
+  'DISPONIBLE EN': 'READY IN',
+  'DISPONIBLE EN OLEADA': 'READY ON WAVE',
+  'VACIANDO PRESA': 'DRAINING RESERVOIR',
+  'TOMAR LLAVE': 'TAKE KEY',
+  'FALTA LLAVE · BÚNKER SUR': 'KEY REQUIRED · SOUTH BUNKER',
+  'INSERTAR LLAVE': 'INSERT KEY',
+  'ABRIR PUERTA': 'OPEN BLAST DOOR',
+  'CERRAR PUERTA': 'CLOSE BLAST DOOR',
+  'DESPEJAR PUERTA': 'CLEAR DOORWAY',
+  'ABRIR LAS COMPUERTAS': 'OPEN FLOODGATES',
+  'BAJAR EN VAGONETA': 'RIDE CART DOWN',
+  'SUBIR EN VAGONETA': 'RIDE CART UP',
+  'LLAMAR VAGONETA': 'CALL MINECART',
+  'VAGONETA EN CAMINO': 'CART ON ITS WAY',
+  'VAGONETA EN USO': 'CART IN USE',
   'EN CAMINO': 'ON THE WAY',
   'SIGUIENTE EN': 'NEXT IN',
   'EMPIEZA EN': 'STARTS IN',
@@ -33,11 +48,11 @@ export const ES_EN = {
   '✓ EN CANCHA': '✓ IN CANYON',
   'EN CANCHA': 'IN CANYON',
   'ENTRAR': 'ENTER',
-  'PASEO · TOCA LA CAMPANA': 'FREE ROAM · RING THE BELL',
+  'PASEO · APUNTA A LA CAMPANA DE LA TORRE': 'FREE ROAM · AIM AT THE TOWER BELL',
   'TOCAR CAMPANA · EMPEZAR': 'RING BELL · START',
   'TOCAR CAMPANA': 'RING BELL',
   'TOCÓ LA CAMPANA': 'RANG THE BELL',
-  '¡A PASEAR! TOCA LA CAMPANA': 'ROAM FREE! RING THE BELL',
+  '¡A PASEAR! DISPARA A LA CAMPANA DE LA TORRE': 'ROAM FREE! SHOOT THE TOWER BELL',
   'ENTRA A PASEAR · LA CAMPANA EMPIEZA': 'ENTER TO ROAM · THE BELL STARTS IT',
   'EMPEZAR OLEADAS': 'START WAVES',
   'CAMBIAR LOOK': 'CHANGE LOOK',
@@ -128,7 +143,8 @@ export const ES_EN = {
   '¡A DARLE!': "LET'S GO!",
   '¡ZAS!': 'SLICE!',
   '¡ARMA!': 'WEAPON!',
-  '¡PARQUE!': 'PARK!',
+  '¡PARQUE!': 'AMMO!',
+  'MUNICIÓN': 'AMMO',
   '¡SALSA BRAVA!': 'SALSA BRAVA!',
   '¡OTRO BARRIL!': 'ANOTHER BARREL!',
   '¡PIÑATAS!': 'PIÑATAS!',
@@ -192,6 +208,7 @@ export const ES_EN = {
   'DE COPILOTO': 'RIDING SHOTGUN',
   'VA DE COPILOTO': 'RIDES SHOTGUN',
   'CONDUCIR': 'DRIVE',
+  'TORRETA': 'GUNNER',
   '¡BUEN PERRO!': 'GOOD DOG!',
   'TRAJO SALUD': 'BROUGHT HEALTH',
   'TRAJO PARQUE': 'BROUGHT AMMO',
@@ -217,6 +234,12 @@ export const ES_EN = {
   '¡CON CHILE Y LIMÓN!': 'WITH CHILI AND LIME!',
   '¡PÁSELE, PÁSELE!': 'STEP RIGHT UP!',
   '¡HAY ELOTES!': 'FRESH CORN!',
+  'RADIO ORBITAL · CÓDIGO': 'ORBITAL RADIO · CODE',
+  'SIN MUNICIÓN ORBITAL': 'NO ORBITAL AMMO',
+  'CÓDIGO ORBITAL': 'ORBITAL CODE',
+  '¡EL PILAR DE OTOÑO!': 'THE PILLAR OF AUTUMN!',
+  'EL PILAR DE OTOÑO': 'THE PILLAR OF AUTUMN',
+  'BOMBARDEO': 'BOMBARDMENT',
 };
 
 // Longer phrases first, so "EN LA CANCHA" is not chewed up by "LA" or "EN".
@@ -273,6 +296,9 @@ export function mountTooltips(root) {
     if (isEn()) { hide(); return; }
     const en = el.getAttribute('data-en');
     if (!en) return;
+    // A seat change (or any other changing action) invalidates the old translation.
+    labelObserver?.disconnect();
+    labelObserver?.observe(el, { attributes:true, attributeFilter:['data-en'] });
     current = el;
     host.textContent = en;
     host.hidden = false;
@@ -280,6 +306,7 @@ export function mountTooltips(root) {
     place(el);
   };
   const hide = () => {
+    labelObserver?.disconnect();
     touchHeld = false; clearTimeout(touchTimer);
     if (current) current.removeAttribute('aria-describedby');
     current = null;
@@ -290,6 +317,7 @@ export function mountTooltips(root) {
     ? new MutationObserver(() => { if (isEn()) hide(); })
     : null;
   obs?.observe(root, { attributes: true, attributeFilter: ['data-lang'] });
+  const labelObserver = obs && new MutationObserver(hide);
   // A finger fires over, down, up and out in one go: the out would take away what the tap just showed, so a touch
   // pointer never hides anything. Only its timer (or a scroll) does.
   const over = (e) => { if (e.pointerType === 'touch' || touchHeld) return; const el = e.target.closest?.('[data-en]'); if (el) show(el); else if (!e.relatedTarget?.closest?.('[data-en]')) hide(); };
@@ -317,6 +345,7 @@ export function mountTooltips(root) {
   return () => {
     clearTimeout(touchTimer);
     obs?.disconnect();
+    labelObserver?.disconnect();
     root.removeEventListener('pointerover', over);
     root.removeEventListener('pointerout', out);
     root.removeEventListener('pointerdown', tap);

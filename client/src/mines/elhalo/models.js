@@ -3,6 +3,11 @@
 // sombrero-brim crest that reads as a halo, a striped serape cape) and the first-person guns.
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
+import { rng } from '../../../../server/elhalo/map.js';
+import { fieldGlove } from './gloves.js';
+import { rotaryBarrels } from './minigun.js';
+import { canyonArms } from './canyonArms.js';
+import { receivers, roundCounter, slideTrim, wheelKit } from './ultraKit.js';
 import { inlay } from './finishes.js';
 import { suspension } from './ride.js';
 import { rig } from './cast.js';
@@ -136,65 +141,186 @@ export const ENEMY_MAKERS = { luchador: makeLuchador, mariachi: makeMariachi, gr
 
 // ---- other players (and your lobby preview): the armoured hero in your colours, dressed in the look you picked
 export const PLAYER_COLORS = [[0.1, 0.65, 0.65], [0.95, 0.35, 0.55], [1, 0.75, 0.15], [0.55, 0.4, 0.95], [0.4, 0.8, 0.3], [1, 0.5, 0.15], [0.3, 0.55, 1], [0.95, 0.95, 0.95]];
-const PONCHO = [[[0.95, 0.35, 0.55], [1, 0.85, 0.2]], [[0.1, 0.68, 0.66], [0.95, 0.95, 0.9]], [[1, 0.65, 0.1], [0.85, 0.15, 0.2]], [[0.12, 0.1, 0.12], [0.9, 0.2, 0.3]], null, [[0.95, 0.9, 0.8], [0.3, 0.2, 0.6]]];
+const PONCHO = [[[.415,.077,.086], [.78,.37,.13]], [[0.1, 0.68, 0.66], [0.95, 0.95, 0.9]], [[1, 0.65, 0.1], [0.85, 0.15, 0.2]], [[0.12, 0.1, 0.12], [0.9, 0.2, 0.3]], null, [[0.95, 0.9, 0.8], [0.3, 0.2, 0.6]]];
 const HAT = [[0.93, 0.8, 0.5], [0.12, 0.1, 0.12], [0.96, 0.95, 0.9], [0.8, 0.15, 0.2], [0.2, 0.55, 0.3], [0.2, 0.35, 0.8]];
 const NECK = [[0.85, 0.12, 0.2], [0.2, 0.4, 0.85], [0.12, 0.1, 0.12], [0.55, 0.25, 0.75], [0.25, 0.65, 0.3], [1, 0.55, 0.1]];
 const BOOT = [[0.42, 0.25, 0.13], [0.1, 0.09, 0.1], [0.72, 0.62, 0.35], [1, 0.8, 0.22]];
-export const LOOK_SWATCH = { poncho: [[0.95, 0.35, 0.55], [0.1, 0.68, 0.66], [1, 0.65, 0.1], [0.12, 0.1, 0.12], [0.62, 0.36, 0.95], [0.95, 0.9, 0.8]], hatColor: HAT, cuelloColor: NECK, botas: BOOT };
+export const LOOK_SWATCH = { poncho: [PONCHO[0][0], [0.1, 0.68, 0.66], [1, 0.65, 0.1], [0.12, 0.1, 0.12], [0.62, 0.36, 0.95], [0.95, 0.9, 0.8]], hatColor: HAT, cuelloColor: NECK, botas: BOOT };
+// A short shoulder fold overlaps the hanging panels. Rings start at the
+// collar and roll over the pauldrons. The lower panels fall inside the arms.
+function ponchoFold(stripes, checks, warp, sculpted) {
+  const positions = [], colors = [], lifts = [[],[]];
+  const segments = sculpted ? 96 : 48;
+  // half width, depth, height at centre, height over arm, forward reach when raised
+  const shoulder = [
+    [.206,.205,1.943,1.963,0],
+    [.31,.253,1.922,1.98,0],
+    [.493,.276,1.862,1.993,.018],
+    [.586,.291,1.823,1.935,.04],
+    [.614,.297,1.808,1.902,.061],
+    [.636,.303,1.771,1.846,.08],
+    [.66,.318,1.687,1.718,.1],
+    [.668,.328,1.643,1.631,.12],
+    [.672,.333,1.626,1.604,.126],
+  ];
+  const skirt = [
+    [.366,.245,1.803,1.823],
+    [.401,.277,1.624,1.674],
+    [.424,.285,1.529,1.587],
+    [.428,.293,1.501,1.554],
+    [.441,.306,1.303,1.387],
+    [.454,.316,1.238,1.339],
+    [.46,.326,1.157,1.285],
+    [.47,.33,1.108,1.246],
+  ];
+  function vertex(row, i, col, top) {
+    const [w,d,y,edge,reach] = row;
+    const a = (i%segments)*2*Math.PI/segments, sin = Math.sin(a), cos = Math.cos(a);
+    const u = Math.sign(sin)*Math.pow(Math.abs(sin),.82);
+    const v = Math.sign(cos)*Math.pow(Math.abs(cos),.78);
+    const pleat = .6*Math.cos(8*a+.36) + .4*Math.sin(13*a-.15)
+      + (sculpted ? .37*Math.sin(17*a+4*y)+.21*Math.sin(22*a-6*y) : 0);
+    const fold = pleat*(top ? reach*(sculpted ? .105 : .17) : (1.86-y)*.055);
+    const taper = sculpted && top ? .106*reach/.126 : 0;
+    const x = u*(w+fold-taper), z = v*(d+fold+(top ? .59*reach*u*u : 0));
+    let height = y + (edge-y)*u*u + fold*.38;
+    if (sculpted) {
+      // Let the hem hang past the elbows instead of forming a shelf.
+      const drop=top ? reach/.126 : (1.81-y)*.53;
+      height+=drop*(.014*Math.sin(6*a+.6)+.009*Math.sin(11*a)-.086*u*u)
+        -.092*Math.pow(Math.abs(u),4);
+      height+=.021*Math.sin(2*a)*drop;
+    }
+    positions.push(x,height,z);
+    colors.push(...col);
+    // Pull up only the near shoulder. The neck, back and fringe stay put.
+    for (let side=0;side<2;side++) {
+      const arm = side ? x : -x;
+      const weight = top ? reach * THREE.MathUtils.smoothstep(arm,.185,.468) : 0;
+      // Gather the outside edge as the elbow moves across the chest.
+      const outer = THREE.MathUtils.smoothstep(arm,.44,.67);
+      lifts[side].push(-u*weight*(.16+.53*outer), weight*(1.53-.7*v-.81*outer), -weight*(.49-.46*v));
+    }
+  }
+  for (const rows of [shoulder,skirt]) {
+    const top = rows===shoulder;
+    for(let j=0;j<rows.length-1;j++) for(let i=0;i<segments;i++) {
+      const band = top ? [0,1,1,2,3,4,5,0][j] : j+5;
+      const col = checks ? checks[(Math.floor(i*12/segments)+Math.floor(band/2))%2] : stripes[band];
+      if (!checks && !top && j===3) {
+        // A woven diamond in every other panel, following the pleats.
+        const along = k => rows[j].map((n,b)=>n+(rows[j+1][b]-n)*k);
+        const upper=along(.23), middle=along(.5), lower=along(.77);
+        const tip=i%2 ? 0 : 1, outside=1-tip;
+        const point=(n,row)=>vertex(row,i+n,col,false);
+        const panel=(a,b,c)=>{ for(const [u,row] of (tip ? [a,b,c] : [a,c,b])) point(u,row); };
+        panel([outside,rows[j]],[outside,middle],[tip,upper]);
+        panel([outside,rows[j]],[tip,upper],[tip,rows[j]]);
+        panel([outside,middle],[outside,rows[j+1]],[tip,lower]);
+        panel([outside,rows[j+1]],[tip,rows[j+1]],[tip,lower]);
+        vertex(upper,i+tip,stripes[1],false);
+        if (tip) vertex(middle,i+outside,stripes[2],false);
+        vertex(lower,i+tip,stripes[1],false);
+        if (!tip) vertex(middle,i+outside,stripes[2],false);
+      } else {
+        for(const [di,dj] of [[0,0],[0,1],[1,1],[0,0],[1,1],[1,0]]) vertex(rows[j+dj],i+di,col,top);
+      }
+    }
+  }
+  const cloth = new THREE.BufferGeometry();
+  cloth.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  cloth.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  cloth.computeVertexNormals();
+  cloth.userData.lifts = lifts;
+  const fringe = [];
+  for(let i=0;i<segments;i+=2) {
+    const index = positions.length/3 - 6*(segments-i) + 1;
+    const p=cloth.attributes.position;
+    const x=p.getX(index), y=p.getY(index), z=p.getZ(index);
+    for (const sign of [-1,1]) fringe.push(painted(new THREE.BoxGeometry(.009,.071,.009)
+      .rotateZ(.115*sign).translate(x+sign*.006,y-.03,z),warp));
+  }
+  return [cloth,...fringe];
+}
+
+function fitPoncho(hero, outfit, material) {
+  const geometry = mergeGeometries(outfit);
+  // The fold comes first in the merged draw. Pad the rest with zero motion.
+  const lifts = outfit[0].userData.lifts;
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = lifts.map(offsets=>{
+    const data = new Float32Array(geometry.attributes.position.array.length);
+    data.set(offsets);
+    return new THREE.BufferAttribute(data,3);
+  });
+  const mesh = new THREE.Mesh(geometry,material);
+  mesh.onBeforeRender = () => {
+    for (let i=0;i<2;i++) mesh.morphTargetInfluences[i] =
+      hero.arms[i].userData.lift ?? THREE.MathUtils.smoothstep(-hero.arms[i].rotation.x,.08,1.35);
+  };
+  hero.body.add(mesh);
+}
+
 // the outfit as merged geometry: poncho over the armour, a sombrero, a mustache on the visor, a bandana or serape
-export function outfitGeoms(look, c, drape = false) {
+export function outfitGeoms(look, c, drape = false, sculpted = false) {
   const [poncho, hat, hatC, stache, neck, neckC] = look; const g = [];
   const hc = HAT[hatC] || HAT[0], trim = hatC === 1 ? [0.85, 0.85, 0.9] : [0.85, 0.15, 0.2];
   // poncho: a wide drape over the shoulders with bands and fringe
   const pc = PONCHO[poncho];
   const bandCols = pc ? [pc[0], pc[1], pc[0], pc[1], pc[0]] : SERAPE.slice(0, 5);
-  const fabric = (u, v, side) => {
-    const fold = Math.cos(u * Math.PI * 5);
-    return [u * (.51 + v * .05), 1.94 - v * .6 - Math.abs(u) * .075 + v * fold * .025,
-      side * (.24 + v * .065 + fold * .02 - u * u * .052)];
-  };
+  const warp = [.041,.027,.023], cotton = [.82,.69,.45];
+  const stripes = poncho === 5 ? bandCols : [
+    warp,bandCols[0],bandCols[1],cotton,warp,bandCols[2],
+    poncho === 0 ? [.025,.16,.083] : bandCols[3],cotton,bandCols[4],warp,bandCols[1],warp,
+  ];
   if (drape) {
-    // Fold each band over the shoulders. Matching edge samples leave no cracks
-    // between the checks, and the scalloped edge follows the fringe.
-    const positions = [], colors = [];
-    function stitch(u, v, side, col) {
-      positions.push(...fabric(u, v, side));
-      colors.push(...col);
-    }
-    for (const side of [-1, 1]) {
-      for (let j = 0; j < 5; j++) for (let i = 0; i < 24; i++) {
-        const col = poncho === 5 ? pc[(Math.floor(i / 4) + j + 1) % 2] : bandCols[j];
-        for (const [du, dv] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
-          stitch(-side * ((i + du) / 12 - 1), (j + dv) / 5, side, col);
-        }
-      }
-    }
-    for (let i = 0; i < 24; i++) {
-      for (const [du, side] of [[0,-1],[0,1],[1,1],[0,-1],[1,1],[1,-1]]) {
-        stitch((i + du) / 12 - 1, 0, side, bandCols[0]);
-      }
-    }
-    const cloth = new THREE.BufferGeometry();
-    cloth.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    cloth.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    cloth.computeVertexNormals();
-    g.push(cloth);
+    g.push(...ponchoFold(stripes,poncho===5 ? pc : null,warp,sculpted));
   } else for (let i = 0; i < 5; i++) {
     const y = 1.86 - i * 0.12, w = 0.96 + i * 0.02;
     if (poncho === 5) { for (let k = 0; k < 6; k++) g.push(B(w / 6, 0.12, 0.6, -w / 2 + w / 12 + k * w / 6, y, 0, (k + i) % 2 ? pc[0] : pc[1])); }
     else g.push(B(w, 0.12, 0.58, 0, y, 0, bandCols[i]));
   }
-  for (let i = 0; i < 10; i++) for (const side of [-1, 1]) {
-    const [x, y, z] = drape ? fabric((i + 1.5) / 6 - 1, 1, side) : [-.45 + i * .1, 1.31, side * .27];
-    g.push(B(.03, .1, .03, x, y - .04, z, pc ? pc[1] : SERAPE[i % SERAPE.length]));
+  if (!drape) for (let i=0;i<10;i++) for (const side of [-1,1]) {
+    g.push(B(.016,.08,.016,-.45+i*.1,1.278,side*.27,bandCols[i%5]));
   }
-  g.push(B(0.2, 0.06, 0.6, 0, 1.94, 0, pc ? pc[1] : [1, 0.85, 0.2])); // neck hole edge
+  if (sculpted && neck!==1) g.push(painted(new THREE.TorusGeometry(.215,.026,10,48).rotateX(Math.PI/2).translate(0,1.917,0),warp));
+  else if(!sculpted) g.push(B(.414,.062,.464,0,1.929,0,warp)); // neck hole edge
+  // Fitted piping follows the armour instead of cutting through the visor.
+  function cord(points, radius, color) {
+    const path = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+    g.push(painted(new THREE.TubeGeometry(path, points.length * 3, radius, 7), color));
+  }
+  function band(y, radius, thickness, color) {
+    g.push(painted(new THREE.TorusGeometry(radius, thickness, 8, 36).rotateX(Math.PI/2).translate(0,y,0),color));
+  }
   // sombrero (plus Wave 5 / 10 / 15 milestone crowns & masks)
   if (hat === 0) { // charro: wide brim with a rolled edge, tall crown, trim
-    g.push(painted(new THREE.CylinderGeometry(0.62, 0.64, 0.05, 16).translate(0, 2.34, 0), hc));
-    g.push(painted(new THREE.TorusGeometry(0.62, 0.04, 4, 18).rotateX(Math.PI / 2).translate(0, 2.38, 0), hc));
-    g.push(painted(new THREE.CylinderGeometry(0.16, 0.22, 0.34, 10).translate(0, 2.53, 0), hc));
-    g.push(painted(new THREE.TorusGeometry(0.21, 0.025, 4, 12).rotateX(Math.PI / 2).translate(0, 2.4, 0), trim));
+    const brimStart=g.length;
+    // Turned straw brim, bound rim and a low rounded crown.
+    const lathe = (points,col) => g.push(painted(new THREE.LatheGeometry(
+      points.map(([r,y])=>new THREE.Vector2(r,y)),32),col));
+    lathe([[0,2.305],[.38,2.31],[.547,2.351],[.554,2.407],[.53,2.395],[.38,2.339],[.21,2.336],[.20,2.438],[.166,2.525],[.104,2.57],[0,2.592]],hc);
+    const braid = [.074,.034,.018];
+    lathe([[.548,2.346],[.557,2.358],[.56,2.398],[.552,2.414],[.537,2.413],[.53,2.398]],braid);
+    lathe([[.558,2.362],[.561,2.395]],hc);
+    lathe([[.213,2.335],[.212,2.38]],trim);
+    for(let i=0;i<40;i++){
+      const stitch=new THREE.BoxGeometry(.045,.01,.009).rotateZ(i%2 ? .7 : -.7)
+        .translate(0,2.38,.56).rotateY(i*Math.PI/20);
+      g.push(painted(stitch,braid));
+    }
+    if (sculpted) {
+      // A bound inner band seats the crown on the dome of the helmet.
+      lathe([[.158,2.275],[.198,2.287],[.205,2.322],[.173,2.331]],braid);
+      for (const piece of g.slice(brimStart)) {
+        const p=piece.attributes.position;
+        for(let i=0;i<p.count;i++){
+          const x=p.getX(i),z=p.getZ(i);
+          p.setY(i,p.getY(i)-.043+.133*x*x+.026*z+.018*x);
+        }
+        piece.computeVertexNormals();
+      }
+    }
   } else if (hat === 1) { // ranchero: medium brim, pinched crown
     g.push(painted(new THREE.CylinderGeometry(0.42, 0.44, 0.04, 14).translate(0, 2.33, 0), hc));
     g.push(B(0.36, 0.22, 0.34, 0, 2.45, 0, hc)); g.push(B(0.06, 0.06, 0.36, 0, 2.56, 0, hc.map((v) => v * 0.8)));
@@ -204,55 +330,130 @@ export function outfitGeoms(look, c, drape = false) {
     g.push(painted(new THREE.ConeGeometry(0.26, 0.5, 10).translate(0, 2.6, 0), hc));
     for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; g.push(painted(new THREE.SphereGeometry(0.035, 4, 3).translate(Math.cos(a) * 0.86, 2.3, Math.sin(a) * 0.86), BRIGHT[i % BRIGHT.length])); }
   } else if (hat === 4) { // lucha mask crest + angled eye wings (Wave 5 unlock)
-    g.push(B(0.46, 0.44, 0.48, 0, 2.09, 0, hc));
-    g.push(B(0.06, 0.26, 0.52, 0, 2.32, 0, trim));
-    for (const s of [-1, 1]) {
-      g.push(painted(new THREE.BoxGeometry(0.16, 0.09, 0.04).rotateZ(s * 0.35).translate(s * 0.11, 2.15, -0.25), trim));
-      g.push(painted(new THREE.ConeGeometry(0.05, 0.18, 4).rotateZ(s * 1.1).translate(s * 0.26, 2.24, 0), trim));
+    band(2.235,.219,.029,hc);
+    cord([[0,2.2,-.258],[0,2.32,-.146],[0,2.362,.01],[0,2.31,.148],[0,2.23,.204]],.035,hc);
+    for (const side of [-1,1]) {
+      const wing = [[0,2.17,-.28],[.1,2.22,-.252],[.203,2.25,-.165],
+        [.23,2.17,-.09],[.196,2.08,-.163],[.118,2.048,-.235]];
+      const arc = wing.map(([x,y,z])=>[side*x,y,z]);
+      cord(arc,.031,hc);
+      cord(arc.map(([x,y,z])=>[x*1.08,y,z-.026]),.009,trim);
+      g.push(painted(new THREE.ConeGeometry(.056,.19,8).rotateZ(-side*.65).translate(side*.241,2.315,-.128),hc));
     }
-  } else if (hat === 5) { // corona de flores de La Doña (Wave 10 unlock)
-    g.push(painted(new THREE.TorusGeometry(0.24, 0.055, 5, 14).rotateX(Math.PI / 2).translate(0, 2.32, 0), [0.12, 0.08, 0.06]));
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      g.push(painted(new THREE.DodecahedronGeometry(0.075, 0).translate(Math.cos(a) * 0.26, 2.36 + (i % 2) * 0.03, Math.sin(a) * 0.26), BRIGHT[i % BRIGHT.length]));
+  } else if (hat === 5) { // La Doña's flower crown
+    band(2.29,.211,.036,hc);
+    for (let i=0;i<10;i++) {
+      const a = i*Math.PI/5, x=Math.sin(a), z=Math.cos(a);
+      for (let j=0;j<5;j++) {
+        const b=j*2*Math.PI/5;
+        const petal = new THREE.SphereGeometry(.039,7,5).scale(1,1,.55).rotateY(a);
+        petal.translate(.244*x+.041*z*Math.cos(b),2.332+.041*Math.sin(b),.244*z-.041*x*Math.cos(b));
+        g.push(painted(petal,i%2 ? hc : BRIGHT[i%BRIGHT.length]));
+      }
+      g.push(painted(new THREE.SphereGeometry(.029,7,5).translate(.264*x,2.332,.264*z),[1,.55,.042]));
     }
-  } else if (hat === 6) { // cuernos de El Toro (Wave 15 unlock)
-    g.push(B(0.46, 0.09, 0.48, 0, 2.26, 0, [0.85, 0.15, 0.2]));
-    g.push(B(0.14, 0.11, 0.06, 0, 2.26, -0.25, [1, 0.82, 0.2]));
-    for (const s of [-1, 1]) {
-      g.push(painted(new THREE.CylinderGeometry(0.045, 0.065, 0.28, 7).rotateZ(s * -1.3).translate(s * 0.3, 2.28, -0.02), [0.95, 0.9, 0.78]));
-      g.push(painted(new THREE.ConeGeometry(0.045, 0.28, 7).rotateZ(s * -0.45).translate(s * 0.44, 2.42, -0.05), [0.95, 0.9, 0.78]));
+  } else if (hat === 6) { // El Toro
+    band(2.253,.222,.044,hc);
+    band(2.291,.209,.012,trim);
+    for (const side of [-1,1]) {
+      const horn=new THREE.CatmullRomCurve3([[.192,2.253,0],[.34,2.273,-.008],[.468,2.36,-.05],[.51,2.532,-.136]]
+        .map(([x,y,z])=>new THREE.Vector3(side*x,y,z)));
+      const tube=new THREE.TubeGeometry(horn,16,.079,10);
+      const p=tube.attributes.position;
+      for(let i=0;i<=16;i++) {
+        const center=horn.getPointAt(i/16);
+        for(let j=0;j<=10;j++){
+          const k=i*11+j;
+          const v=new THREE.Vector3().fromBufferAttribute(p,k).lerp(center,(i/16)**1.4);
+          p.setXYZ(k,v.x,v.y,v.z);
+        }
+      }
+      tube.computeVertexNormals();
+      g.push(painted(tube,[.95,.83,.6]));
+      g.push(painted(new THREE.CylinderGeometry(.083,.083,.06,16).rotateZ(Math.PI/2).translate(side*.256,2.257,0),hc));
     }
-  } else g.push(B(0.06, 0.18, 0.4, 0, 2.32, 0, c)); // no hat: the helmet ridge shows
-  // mustache or calavera visor grin
-  const mc = [0.18, 0.1, 0.05], z = -0.245;
-  if (stache === 0) { g.push(B(0.22, 0.045, 0.03, 0, 1.97, z, mc)); for (const s of [-1, 1]) g.push(B(0.05, 0.12, 0.03, s * 0.13, 2.02, z, mc)); }
-  else if (stache === 1) { g.push(B(0.22, 0.05, 0.03, 0, 1.97, z, mc)); for (const s of [-1, 1]) g.push(B(0.045, 0.2, 0.03, s * 0.11, 1.88, z, mc)); }
-  else if (stache === 2) g.push(B(0.2, 0.018, 0.03, 0, 1.97, z, mc));
-  else if (stache === 4) { // sugar-skull grin + marigold cheek dots (Wave 10 unlock)
-    g.push(B(0.26, 0.09, 0.03, 0, 1.93, z, [0.97, 0.96, 0.92]));
-    for (let k = -2; k <= 2; k++) g.push(B(0.02, 0.07, 0.034, k * 0.05, 1.93, z, [0.12, 0.08, 0.1]));
-    for (const s of [-1, 1]) g.push(B(0.05, 0.05, 0.032, s * 0.16, 2.02, z, [1, 0.68, 0.15]));
+  } else { // bare helmet with a dyed racing stripe
+    cord([[0,2.217,-.233],[0,2.314,-.119],[0,2.323,.092],[0,2.21,.204]],.026,hc);
+  }
+  // Stay above the scarf roll and follow the curve of the chin guard.
+  const ink=[.045,.019,.011];
+  for (const side of [-1,1]) {
+    const line = (points,r,color=ink) => cord(points.map(([x,y,z])=>[side*x,y,z]),r,color);
+    if (stache===0) line([[0,2.006,-.276],[.055,2.012,-.276],[.128,1.992,-.25],[.16,2.008,-.231],[.15,2.04,-.22]],.019);
+    if (stache===1) line([[0,2.015,-.277],[.088,2.011,-.272],[.112,1.983,-.265],[.124,1.922,-.29]],.022);
+    if (stache===2) line([[0,2.009,-.273],[.055,2.004,-.27],[.112,2.008,-.243]],.009);
+    if (stache===4) {
+      for(let k=0;k<4;k++) {
+        const tooth=new THREE.BoxGeometry(.027,.054-.005*k,.019).rotateY(-side*.12*k);
+        g.push(painted(tooth.translate(side*(k+.5)*.032,1.999+.004*k,-.275+.0028*k*k),[.97,.96,.92]));
+      }
+      g.push(painted(new THREE.SphereGeometry(.024,8,5).translate(side*.146,2.041,-.218),[1,.52,.02]));
+    }
   }
   // around the neck
   const nc = NECK[neckC] || NECK[0];
-  if (neck === 1) { g.push(painted(new THREE.ConeGeometry(0.22, 0.26, 3).rotateX(Math.PI).rotateY(Math.PI / 6).scale(1, 1, 0.35).translate(0, 1.76, -0.3), nc)); g.push(B(0.46, 0.06, 0.46, 0, 1.93, 0, nc)); }
-  else if (neck === 2) { for (let i = 0; i < 5; i++) g.push(painted(new THREE.BoxGeometry(0.16, 1.0, 0.04).rotateZ(0.7).translate(-0.05 + i * 0.03, 1.55 - i * 0.02, -0.31 - i * 0.002), i % 2 ? nc : SERAPE[(i + 2) % SERAPE.length])); }
+  if (neck===0) band(1.927,.225,.021,nc);
+  if(sculpted && neck===1) {
+    // Roll the collar around the helmet seal, then fan out a separate
+    // triangular bib. Its side seams lie on top of the moving mantle.
+    const collar=new THREE.TorusGeometry(.223,.043,12,56).rotateX(Math.PI/2);
+    collar.scale(1,.77,1.08).translate(0,1.94,0);
+    g.push(painted(collar,nc));
+    const rows=[];
+    for(let j=0;j<=16;j++) {
+      const t=j/16;
+      const row=[];
+      for(let i=-12;i<=12;i++){
+        const u=i/12;
+        const x=u*(.178-.174*t)+.017*t;
+        const y=1.943-.257*t+.015*u*(1-t)+.007*Math.cos(6*u)*t;
+        const z=-.268-.101*(1-Math.exp(-3.5*t))+.043*u*u*(1-t)
+          +.007*Math.cos(8*u+t*4)*(1-t);
+        row.push([x,y,z]);
+      }
+      rows.push(row);
+    }
+    const xyz=[];
+    for(let j=0;j<16;j++) for(let i=0;i<24;i++){
+      for(const p of [rows[j][i],rows[j][i+1],rows[j+1][i],rows[j+1][i],rows[j][i+1],rows[j+1][i+1]]) xyz.push(...p);
+    }
+    const scarf=new THREE.BufferGeometry();
+    scarf.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    scarf.computeVertexNormals();
+    g.push(painted(scarf,nc));
+    const binding=nc.map(c=>c*.51);
+    for(const index of [0,24]){
+      const seam=rows.map(row=>new THREE.Vector3(...row[index]));
+      g.push(painted(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam),16,.005,6),binding));
+    }
+  } else if (neck === 1) { g.push(painted(new THREE.ConeGeometry(0.22, 0.26, 3).rotateX(Math.PI).rotateY(Math.PI / 6).scale(1, 1, 0.35).translate(0, 1.76, -0.3), nc)); g.push(B(0.46, 0.06, 0.46, 0, 1.93, 0, nc)); }
+  else if (neck === 2) {
+    band(1.925,.229,.035,nc);
+    // Woven sash curves over the shoulder, chest and lower hem.
+    for (let i=-4;i<=4;i++) {
+      const x=.019*i;
+      cord([[.275+x,1.894,-.079],[.26+x,1.822,-.262],[.16+x,1.693,-.376],
+        [-.064+x,1.49,-.393],[-.29+x,1.254,-.353],[-.333+x,1.093,-.342]],
+        .014,Math.abs(i)===3 ? [.94,.68,.28] : Math.abs(i)===4 ? warp : nc);
+    }
+  }
   return g;
 }
-export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], cast) {
+export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], cast, detailed = true) {
   const c = PLAYER_COLORS[colorIdx % PLAYER_COLORS.length];
-  const armor = [0.78, 0.45, 0.28].map((v, i) => v * 0.6 + c[i] * 0.4), armor2 = armor.map((v) => v * 0.75), under = [0.2, 0.18, 0.2], gold = [1, 0.78, 0.25];
+  const armor = [.65,.68,.62].map((v, i) => v * .92 + c[i] * .08), armor2 = armor.map((v) => v * 0.75), under = [0.2, 0.18, 0.2], gold = [1, 0.78, 0.25];
   const boot = BOOT[look[6]] || BOOT[0];
   if (cast?.player) {
     const straps = look[6] === 2 ? [.35, .28, .12] : boot;
     const hero = rig(cast.player, [armor, c, boot, straps], 'player');
     grounded(hero.root, 0.52);
     const cloth = mat();
-    hero.body.add(new THREE.Mesh(mergeGeometries(outfitGeoms(look, c, true)), cloth));
+    const outfit = outfitGeoms(look,c,true,cast.player.sculpted);
+    if (!detailed) hero.lod(true);
+    fitPoncho(hero, outfit, cloth);
     hero.mesh.material.addEventListener('dispose', () => cloth.dispose());
     hero.mats.push(cloth);
-    return equip(hero, name, c);
+    return equip(hero, name, c,cast.player.weaponKit);
   }
   const g = [
     B(0.6, 0.34, 0.34, 0, 1.2, 0, under), B(0.72, 0.55, 0.42, 0, 1.6, 0, armor), B(0.5, 0.18, 0.06, 0, 1.68, -0.23, c),
@@ -273,7 +474,19 @@ export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], ca
   return equip({ root, body, legs, arms, mats: [m] }, name, c);
 }
 
-function equip(hero, name, c) {
+// Keep the grip in the palm as the forearm lifts. The hand has a half
+// turn in the bind pose, so pitch is applied after its yaw correction.
+export function poseWeapon(hero, pitch) {
+  const { gunMount, arms, elbows } = hero;
+  if (!elbows?.[1]) return;
+  const angle = arms[1].rotation.x + elbows[1].rotation.x + pitch;
+  gunMount.rotation.set(angle,Math.PI,0,'YXZ');
+  gunMount.position.set(0,.091,.066).applyQuaternion(gunMount.quaternion);
+  gunMount.position.y -= .626 + elbows[1].position.y;
+  gunMount.position.z += .137;
+}
+
+function equip(hero, name, c,kit) {
   const { root, arms } = hero;
   const gunMount = new THREE.Group();
   gunMount.position.set(0, -0.58, -0.16);
@@ -285,10 +498,12 @@ function equip(hero, name, c) {
   const wrist=hero.elbows?.[1] || arms[1];
   if (wrist !== arms[1]) gunMount.position.sub(wrist.position);
   wrist.add(gunMount);
-  gunMount.add(makeThirdPersonGun('rifle'));
+  gunMount.add(makeThirdPersonGun('rifle',kit));
   let tag = null;
   if (name) { tag = makeNameTag(name, c); tag.position.set(0, 2.95, 0); root.add(tag); }
-  return { ...hero, tag, gunMount };
+  const equipped = { ...hero, tag, gunMount };
+  poseWeapon(equipped,-.38);
+  return equipped;
 }
 export function makeNameTag(name, c = [1, 1, 1]) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 48; const x = cv.getContext('2d');
@@ -368,6 +583,11 @@ function enamel(shader, shield, shelter) {
     vPaint = position;
   `);
   shader.fragmentShader = 'uniform vec2 shieldPulse; uniform vec4 localLight;\n' + varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    #ifdef ULTRA_ALLOY
+    float edge = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+    if (vColor.b > .4 && vColor.g < .12 && vColor.r > .42) outgoingLight += vColor.rgb * (.4 + .65*edge);
+    if (vColor.r < .04 && min(vColor.g, vColor.b) > .48) outgoingLight += vec3(.04,.8,1.);
+    #else
     vec3 p = fract(floor(vPaint * vec3(1300., 1300., 255.)) * .1031);
     p += dot(p, p.yzx + 33.33);
     float grain = fract((p.x + p.y) * p.z) - .5;
@@ -380,11 +600,26 @@ function enamel(shader, shield, shelter) {
     float horizon = 1. - smoothstep(.0,.19,abs(reflected.y-.18));
     float gleam = smoothstep(.21, .85, reflected.y);
     vec3 light = mix(localLight.rgb * vec3(.32,.62,.92), vec3(1.), localLight.a);
-    outgoingLight += light * (sky * edge * edge * .56 + gloss *
+    outgoingLight += light * localLight.a * (sky * edge * edge * .56 + gloss *
       (vec3(.29,.42,.62) * gleam + vec3(.66,.54,.39) * horizon));
     if (vColor.b > .4 && vColor.g < .12 && vColor.r > .42)
       outgoingLight += vColor.rgb * (.4 + .65*edge);
     if (vColor.r < .04 && min(vColor.g, vColor.b) > .48) outgoingLight += vec3(.04,.8,1.);
+    #ifdef WORN_ENAMEL
+      // Anisotropic tooling lines and irregular patches of exposed alloy.
+      vec2 plate = vec2(vPaint.z, vPaint.y + vPaint.x*.63);
+      vec2 cell = floor(plate * vec2(37.,920.));
+      vec3 h = fract(cell.xyx * vec3(.1031,.103,.0973));
+      h += dot(h,h.yzx+33.33);
+      float scratch = smoothstep(.944,.999,fract((h.x+h.y)*h.z));
+      float bevel = smoothstep(.19,.84,edge);
+      float rubbed = scratch*(.12+.34*bevel) + .21*bevel*smoothstep(.22,.49,grain);
+      float line = sin(plate.y*1900.);
+      outgoingLight *= .83+.088*grain+.032*line;
+      outgoingLight = mix(outgoingLight,light*vec3(.91,.82,.71)*(.63+gleam),rubbed);
+      outgoingLight += light * vec3(.11,.17,.23)*pow(max(0.,reflected.y),12.);
+    #endif
+    #endif
     // Shield contact catches the edges. A full recharge sends one line of
     // light away from the visor, continuous across the hands and the casing.
     float sweep = 1. - smoothstep(.0, .075, abs(vViewPosition.z - shieldPulse.y));
@@ -400,7 +635,8 @@ export function fitSunCrest(vm, sol) {
   const body = vm.rifle.children[0], crest = sol.near.toNonIndexed();
   const { color } = crest.attributes;
   const paint = new Float32Array(color.count * 3);
-  for (let i = 0; i < paint.length; i++) paint[i] = color.array[i] / 255;
+  for (let i = 0; i < paint.length; i++) paint[i] = color.array[i] / 255 * (i % 3 === 2 ? .32 : .26);
+  crest.scale(.76,.88,.8).translate(0,.018,.014);
   crest.setAttribute('color', new THREE.BufferAttribute(paint, 3));
   const original = body.geometry;
   body.geometry = mergeGeometries([original, crest]);
@@ -408,12 +644,12 @@ export function fitSunCrest(vm, sol) {
   crest.dispose();
 }
 
-// First-person weapons, built pointing down -Z, sitting lower right of the camera. Seven take their shape from open
+// First-person weapons, built pointing down -Z, sitting lower right of the camera. Several take their shape from open
 // models (above); the two alien guns, the machete, launcher, hammer and jeep gun are sculptural canyon hardware.
 // Each weapon group keeps `children[0]` as its pure main body mesh, with articulated moving sub-parts and sculpted
 // gauntlets attached as child nodes in `out.parts[id]`.
-export function makeViewModels({ display = false } = {}) {
-  const sand = [0.82, 0.68, 0.48], dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.52, 0.28, 0.18], palm = [0.36, 0.2, 0.13];
+export function makeViewModels({ display = false, detailed = false, ultra = false } = {}) {
+  const dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.52, 0.28, 0.18], palm = [0.36, 0.2, 0.13];
   const steel = [0.62, 0.64, 0.7], violet = [0.48, 0.22, 0.82], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16], iron = [0.11, 0.11, 0.13];
   const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 12)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
   const cone = (r, h, seg, x, y, z, c, rot = 'x', dir = 1) => { const g = new THREE.ConeGeometry(r, h, Math.max(seg, 6)); if (rot === 'x') g.rotateX(dir * Math.PI / 2); else if (rot === 'z') g.rotateZ(dir * Math.PI / 2); return painted(g.translate(x, y, z), c); };
@@ -424,6 +660,8 @@ export function makeViewModels({ display = false } = {}) {
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 68, specular: 0x766c62 });
   const shield = { value: new THREE.Vector2(0, -1) };
   const shelter = { value: new THREE.Vector4(1,1,1,1) };
+  if (ultra) m.defines = { ULTRA_ALLOY: 1 };
+  else if (detailed) m.defines = { WORN_ENAMEL: 1 };
   if (!display) m.onBeforeCompile = shader => enamel(shader, shield, shelter);
   const glowMat = (color, opacity = 0.95) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, fog: false });
   const shellGeom = (scale = 1) => mergeGeometries([
@@ -447,32 +685,109 @@ export function makeViewModels({ display = false } = {}) {
   // Sculpted armored gauntlet + serape cuff forearm (`side = 1` right trigger hand, `-1` left support/reload hand).
   // Across all poses only the two mirrored gloves need vertex buffers.
   const gauntlets = new Map();
+  function gloveMesh({hand,sleeve}) {
+    const gloveMesh=new THREE.Mesh(hand,m);
+    if (!sleeve) return gloveMesh;
+    const arm=new THREE.Mesh(sleeve,m);
+    arm.position.z=.062;
+    gloveMesh.add(arm);
+    return gloveMesh;
+  }
+  const cuffs = [];
+  let currentCloth;
+  function wearPoncho(index) {
+    if (index===currentCloth) return;
+    currentCloth=index;
+    const palette=PONCHO[index] || SERAPE;
+    for(const {color,start,end,band} of cuffs) {
+      const dye=palette[band%palette.length];
+      for(let i=start;i<end;i++) color.setXYZ(i,...dye);
+      color.needsUpdate=true;
+    }
+  }
   const makeGauntlet = s => {
-    if (gauntlets.has(s)) return new THREE.Mesh(gauntlets.get(s), m);
-    const gs = [
-      B(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
-      B(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
-      B(0.072, 0.014, 0.046, 0, 0.041, -0.022, gold),                             // knuckle guard plate
+    if (gauntlets.has(s)) return gloveMesh(gauntlets.get(s));
+    // Two shared blend shapes. The off hand spreads to release a magazine,
+    // while the trigger finger curls independently of the other three.
+    // Flat glove details and a rigid cuff keep the lightweight tier in one draw.
+    const panel=detailed || ultra ? B : (w,h,d,x,y,z,color,rx=0,ry=0)=>
+      painted(new THREE.BoxGeometry(w,h,d).rotateX(rx).rotateY(ry).translate(x,y,z),color);
+    const digits=new Map(), bands=new Map();
+    function finger(piece,i) { digits.set(piece,i); return piece; }
+    function braid(piece,i) { bands.set(piece,i); return piece; }
+    const articulated=detailed || ultra;
+    const gs = articulated ? [] : [
+      panel(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
+      panel(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
+      panel(0.072, 0.014, 0.046, 0, 0.041, -0.022, gold),                             // knuckle guard plate
       // Individually curled digits and four inlaid knuckles share the glove draw.
       ...Array.from({length:4}, (_,i) => {
         const x = s * (i - 1.5) * .019, z = -.069 + .003 * Math.abs(i-1);
         return [
-          painted(new THREE.BoxGeometry(.017, .033, .043).rotateX(-.32).translate(x,-.009,z), glove),
-          painted(new THREE.BoxGeometry(.016, .024, .029).rotateX(.52).translate(x,-.03,z+.008), palm),
-          painted(new THREE.BoxGeometry(.015,.012,.029).translate(x,.024,-.059), i===0 ? gold : teal),
+          finger(panel(.017,.033,.043,x,-.009,z,glove,-.32),i),
+          finger(panel(.016,.024,.029,x,-.03,z+.008,palm,.52),i),
+          finger(panel(.015,.012,.029,x,.024,-.059,i===0 ? gold : teal),i),
         ];
       }).flat(),
-      B(0.03, 0.032, 0.064, -s * 0.046, 0.014, -0.026, glove, 0.18, s * 0.3),     // wrapped thumb
-      B(0.068, 0.056, 0.04, 0, -0.002, 0.068, iron),                              // wrist joint
+      panel(0.03, 0.032, 0.064, -s * 0.046, 0.014, -0.026, glove, 0.18, s * 0.3),     // wrapped thumb
+      panel(0.068, 0.056, 0.04, 0, -0.002, 0.068, iron),                              // wrist joint
+    ];
+    const arm = [
+      ...(detailed || ultra ? [orb(.038,.033,.034,0,0,.067,iron)] : []),
       painted(new THREE.CylinderGeometry(.039, .047, .096, 8).scale(1,1,.83)
         .rotateX(Math.PI/2).translate(s*.008,-.006,.122), olive),                    // tapered bracer
-      B(0.098, 0.076, 0.038, s * 0.01, -0.006, 0.182, SERAPE[1]),                 // serape band 1
-      B(0.102, 0.078, 0.038, s * 0.012, -0.006, 0.224, SERAPE[3]),                // serape band 2
-      B(0.094, 0.068, 0.14, s * 0.015, -0.01, 0.305, dark),                       // sleeve extension
+      ...Array.from({length:8},(_,i)=>braid(panel(.098+i*.001,.076+i*.001,.012,
+        s*.01,-.006,.171+i*.01,SERAPE[i]),[0,1,0,0,1,1,0,1][i])),
+      panel(.109,.084,.016,s*.012,-.006,.252,iron),
+      panel(.103,.078,.23,s*.015,-.01,.37,dark),
     ];
-    const geometry = mergeGeometries(gs);
-    gauntlets.set(s, geometry);
-    return new THREE.Mesh(geometry, m);
+    if (detailed || ultra) {
+      // Ribbed fabric between the wrist bearing and the hard forearm shell.
+      arm.push(cyl(.04,.044,.012,16,s*.004,-.004,.092,iron),
+        cyl(.044,.046,.009,16,s*.006,-.005,.151,iron));
+      for (const side of [-1,1]) {
+        arm.push(B(.011,.042,.051,s*.007+side*.037,-.006,.123,iron),
+          B(.005,.025,.043,s*.007+side*.043,-.005,.123,steel),
+          braid(B(.006,.008,.034,s*.007+side*.046,-.005,.123,teal),0));
+      }
+    }
+    if (ultra) for(let j=0;j<5;j++) arm.push(B(.045,.012,.012,s*.008,.034,.088+j*.015,iron,-.11));
+    const sleeve=articulated ? mergeGeometries(arm).translate(0,0,-.062) : null;
+    const geometry=articulated ? fieldGlove(s,B,orb) : mergeGeometries([...gs,...arm]);
+    let first=articulated ? 0 : geometry.attributes.position.count-arm.reduce((n,g)=>n+g.attributes.position.count,0);
+    for(const piece of arm) {
+      const end=first+piece.attributes.position.count;
+      if(bands.has(piece)) cuffs.push({color:(sleeve || geometry).attributes.color,start:first,end,band:bands.get(piece)});
+      first=end;
+    }
+    if (articulated) {
+      gauntlets.set(s,{hand:geometry,sleeve});
+      return gloveMesh(gauntlets.get(s));
+    }
+    const {position}=geometry.attributes;
+    const open=new Float32Array(position.count*3), trigger=new Float32Array(open.length);
+    let start=0;
+    for(const piece of gs) {
+      const end=start+piece.attributes.position.count;
+      if(digits.has(piece)) {
+        const index=digits.get(piece);
+        for(let i=start;i<end;i++) {
+          const y=position.getY(i), z=position.getZ(i)+.043;
+          const flex=(target,angle,spread)=>{
+            target[3*i]=spread;
+            target[3*i+1]=y*(Math.cos(angle)-1)-z*Math.sin(angle);
+            target[3*i+2]=z*(Math.cos(angle)-1)+y*Math.sin(angle);
+          };
+          flex(open,.88-index*.075,s*(index-1.5)*.006);
+          if(index===0) flex(trigger,-.42,0);
+        }
+      }
+      start=end;
+    }
+    geometry.morphTargetsRelative=true;
+    geometry.morphAttributes.position=[open,trigger].map(data=>new THREE.BufferAttribute(data,3));
+    gauntlets.set(s,{hand:geometry,sleeve});
+    return gloveMesh(gauntlets.get(s));
   };
   const handPart = (side, [x, y, z], rot = [0, 0, 0], hidden = false) => {
     const g = groupPart([x, y, z], rot, { isHand: true });
@@ -482,18 +797,11 @@ export function makeViewModels({ display = false } = {}) {
     return g;
   };
 
-  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.34], agujas: [0, 0.01, -0.34], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
-    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [0.03, 0.03, -0.64], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.86] };
+  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.29], agujas: [0, 0.006, -0.30], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
+    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [-0.068, 0.03, -0.616], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.84] };
 
   const G = {
-    rifle: [ // RIFLE DE ASALTO: bullpup workhorse with gold trim & lit counter
-      gunModel('rifle', muzzle.rifle, 0.9, 1.6, { Main: sand, MainLight: teal, MainDark: iron }),
-      B(0.012, 0.02, 0.38, 0.062, 0.03, -0.09, gold), B(0.012, 0.02, 0.38, -0.062, 0.03, -0.09, gold),
-      B(0.048, 0.016, 0.068, 0, 0.082, 0.12, [0.25, 0.96, 0.92]),
-    ],
-    pistol: [ // PISTOLA: heavy chrome & gold sidearm
-      gunModel('pistol', muzzle.pistol, 0.5, 1.3, { Metal: [0.78, 0.8, 0.84], LightMetal: gold, Black: [0.95, 0.9, 0.78] }),
-    ],
+    ...canyonArms(painted, cyl, detailed),
     chispas: [ // PISTOLA DE CHISPAS: sculpted twin-cowl alien plasma pistol
       orb(0.064, 0.056, 0.155, 0, 0.004, -0.03, violet),
       orb(0.046, 0.032, 0.14, 0, 0.048, -0.02, [0.34, 0.14, 0.56]),
@@ -512,18 +820,6 @@ export function makeViewModels({ display = false } = {}) {
       ring(0.044, 0.01, 0, 0.006, -0.18, pink), ring(0.038, 0.009, 0, 0.006, -0.24, teal),
       B(0.06, 0.145, 0.075, 0, -0.115, 0.085, [0.24, 0.13, 0.35], 0.28),
       B(0.068, 0.02, 0.082, 0, -0.175, 0.108, pink, 0.28),
-    ],
-    rafaga: [ // RIFLE DE RÁFAGA: bone-white tactical bullpup with prominent 2x optic on raised rail
-      gunModel('rafaga', muzzle.rafaga, 1.16, 1.5, { Main: [0.9, 0.88, 0.8], MainLight: red, MainDark: iron }),
-      B(0.038, 0.026, 0.28, 0, 0.092, -0.18, dark),
-      gunModel('scope', [0, 0.122, -0.42], 0.48, 1.15, { Black: iron, DarkMetal: iron, Glass: teal }), // the mesh runs back from its front end: seated on the rail
-      painted(new THREE.TorusGeometry(0.031, 0.005, 5, 16).scale(1.15, 1, 1).translate(0, 0.122, -0.418), teal), // objective bezel
-      painted(new THREE.TorusGeometry(0.031, 0.005, 5, 16).scale(1.15, 1, 1).translate(0, 0.122, 0.055), steel), // eyepiece trim
-    ],
-    escopeta: [ // ESCOPETA: clean tactical pump gun with under-barrel tube & front bead
-      gunModel('escopeta', muzzle.escopeta, 1.22, 1.85, { LightMetal: steel, Metal: dark, DarkMetal: iron }),
-      cyl(0.015, 0.015, 0.44, 12, 0, -0.014, -0.44, dark),
-      cyl(0.004, 0.004, 0.01, 8, 0, 0.036, -0.705, gold, 'y'),
     ],
     escopetita: [ // LA ESCOPETITA: clean oiled-walnut stock & steel frame (barrels pivot separately below)
       gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { Wood: wood, Metal: steel, Black: iron }, ['Wood', 'Metal', 'Black']),
@@ -546,21 +842,6 @@ export function makeViewModels({ display = false } = {}) {
       cyl(0.062, 0.062, 0.11, 16, 0, 0.02, -0.54, iron),
       ring(0.064, 0.01, 0, 0.02, -0.51, gold),
     ],
-    cohetes: [ // LANZACOHETES: heavy twin-tube shoulder rocket launcher
-      cyl(0.078, 0.084, 0.96, 16, -0.068, 0.03, -0.12, olive),
-      cyl(0.078, 0.084, 0.96, 16, 0.128, 0.03, -0.12, olive),
-      cyl(0.058, 0.058, 0.98, 12, -0.068, 0.03, -0.12, iron),
-      cyl(0.058, 0.058, 0.98, 12, 0.128, 0.03, -0.12, iron),
-      ring(0.086, 0.016, -0.068, 0.03, -0.60, dark), ring(0.086, 0.016, 0.128, 0.03, -0.60, dark),
-      cone(0.098, 0.16, 12, -0.068, 0.03, 0.41, dark, 'x', -1), cone(0.098, 0.16, 12, 0.128, 0.03, 0.41, dark, 'x', -1), // exhaust cones
-      B(0.37, 0.055, 0.1, 0.03, 0.03, -0.48, [1, 0.65, 0.1]),                     // marigold band
-      B(0.36, 0.045, 0.09, 0.03, 0.03, 0.08, dark),                               // rear clamp
-      B(0.055, 0.1, 0.16, -0.18, 0.07, -0.18, dark), cyl(0.026, 0.026, 0.18, 10, -0.18, 0.07, -0.18, olive),
-      cyl(0.02, 0.02, 0.02, 10, -0.18, 0.07, -0.275, teal),                       // side optical sight
-      B(0.075, 0.16, 0.08, 0.03, -0.135, -0.08, dark, 0.15),                      // grip
-      B(0.075, 0.12, 0.075, -0.08, -0.11, -0.34, dark, -0.15),                    // foregrip
-      B(0.24, 0.07, 0.24, 0.03, -0.09, 0.26, [0.16, 0.14, 0.14]),                 // padded shoulder rest
-    ],
     martillo: [ // MARTILLO DE GRAVEDAD: iron-shod oak haft & bronze collars
       cyl(0.028, 0.032, 0.94, 12, 0, -0.05, -0.08, wood),
       ...[0, 1, 2, 3, 4].map((i) => ring(0.034, 0.008, 0, -0.05, 0.04 + i * 0.055, [0.22, 0.13, 0.08])),
@@ -568,25 +849,32 @@ export function makeViewModels({ display = false } = {}) {
       cyl(0.038, 0.038, 0.07, 12, 0, -0.05, 0.36, steel),                         // pommel ferrule
       cone(0.034, 0.12, 8, 0, -0.05, 0.45, steel, 'x', -1),                       // spike pommel
     ],
-    torreta: [ // AMETRALLADORA: armoured receiver, spade grips, gun shield & carry frame
-      B(0.22, 0.17, 0.48, 0, 0, 0.02, olive),
-      B(0.24, 0.045, 0.42, 0, 0.105, 0.02, dark),
-      B(0.32, 0.26, 0.03, 0, 0.07, -0.28, olive), B(0.18, 0.09, 0.035, 0, 0.16, -0.28, dark), // shield
-      B(0.26, 0.035, 0.035, 0, -0.03, 0.27, dark),
-      cyl(0.022, 0.022, 0.12, 8, -0.12, 0.03, 0.27, iron, 'y'), cyl(0.022, 0.022, 0.12, 8, 0.12, 0.03, 0.27, iron, 'y'), // spade grips
-      B(0.05, 0.06, 0.04, 0, 0.02, 0.27, red),                                    // butterfly trigger
+    torreta: [ // Split jacket leaves the rotating cluster and sight line open.
+      B(.22,.17,.48,0,0,.02,olive), B(.24,.046,.42,0,.105,.02,dark),
+      B(.077,.059,.4,0,.126,.024,iron), B(.046,.018,.28,0,.158,.029,steel),
+      ...[-1,1].flatMap(s => [
+        B(.1,.2,.047,s*.152,.042,-.22,olive,0,-s*.29),
+        B(.011,.196,.054,s*.192,.042,-.208,gold,0,-s*.29),
+        B(.022,.057,.044,s*.037,.167,-.123,iron),
+        B(.011,.01,.013,s*.037,.188,-.1,teal),
+        cyl(.021,.022,.14,8,s*.126,.012,.27,wood,'y'),
+        ...[-1,1].map(k=>B(.058,.023,.087,s*.117,.012+k*.068,.248,steel)),
+        ...[0,1,2].map(i=>cyl(.009,.009,.018,6,s*.146,.002+i*.045,-.195,steel)),
+      ]),
+      B(.26,.035,.035,0,-.03,.27,dark), B(.05,.052,.04,0,.02,.27,red),
     ],
   };
 
   inlay(G, painted);
-  const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.16, -0.16, -0.4, 0.58],
+  if (ultra) receivers(G,{B,cyl,ring});
+  const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.18, -0.183, -0.425, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.44, -0.27, -0.41, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
 
-  const out = { shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
+  const out = { wearPoncho, shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
   // Build articulated sub-parts & gauntlets for every weapon
-  const addPart = (id, name, node) => { out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
+  const addPart = (id, name, node) => { node.name=name; out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
   for (const [id, gs] of Object.entries(G)) {
     const o = new THREE.Group();
     o.add(new THREE.Mesh(mergeGeometries(gs), m));
@@ -597,31 +885,47 @@ export function makeViewModels({ display = false } = {}) {
     o.scale.setScalar(home[id][3]);
   }
 
-  // ---- 7 baked guns: moving parts (pump & bolt from baked pack + slide/mag/handle/barrels/latch/cell/fins/shell)
-  addPart('escopeta', 'pump', meshPart([gunModel('escopeta_pump', muzzle.escopeta, 1.22, 1.85, { Black: wood })]));
+  if (ultra) out.rounds = roundCounter(out.guns.rifle);
+
+  // ---- Guns: moving parts (pump & bolt from baked pack + slide/mag/handle/barrels/latch/cell/fins/shell)
+  addPart('escopeta', 'pump', meshPart([
+    cyl(.046,.046,.295,12,0,-.046,-.35,dark),
+    ...Array.from({length:11},(_,i)=>cyl(.053,.053,.016,12,0,-.046,-.48+i*.026,[.025,.028,.03])),
+  ]));
   addPart('escopeta', 'shell', meshPart([shellGeom(1.35)], [0, -0.14, 0.02], [0.2, 0, 0], { reloadOnly: true }));
   out.parts.escopeta.shell.visible = false;
 
   addPart('francotirador', 'bolt', meshPart([gunModel('francotirador_bolt', muzzle.francotirador, 1.48, 1.4, { DarkMetal: steel })]));
-  addPart('francotirador', 'mag', meshPart([B(0.06, 0.14, 0.14, 0, 0, 0, iron, 0.08), B(0.066, 0.025, 0.148, 0, -0.068, 0.005, olive, 0.08)], [0, -0.15, -0.04]));
+  // Stamped spines, inspection ports and a brass witness mark on the
+  // exposed rear of the magazine. These merge into the moving part.
+  function magazineBack(depth,angle,width) {
+    const face=(w,h,x,y,z,color)=>painted(new THREE.BoxGeometry(w,h,.005).translate(x,y,z).rotateX(angle),color);
+    const z=depth/2;
+    return [
+      face(width*.77,.104,0,0,z,iron),
+      ...[-1,1].map(side=>face(.004,.111,side*width*.38,0,z+.003,steel)),
+      ...[0,1,2,3].map(i=>face(.012,.008,0,.036-i*.023,z+.004,i===2 ? gold : [.021,.024,.027])),
+    ];
+  }
+  addPart('francotirador', 'mag', meshPart([...magazineBack(.14,.08,.06), B(0.06, 0.14, 0.14, 0, 0, 0, iron, 0.08), B(0.066, 0.025, 0.148, 0, -0.068, 0.005, olive, 0.08)], [0, -0.15, -0.04]));
 
   addPart('pistol', 'slide', meshPart([
-    B(0.072, 0.044, 0.34, 0, 0, 0, [0.84, 0.86, 0.9]),
-    B(0.02, 0.022, 0.032, -0.018, 0.026, 0.135, gold), B(0.02, 0.022, 0.032, 0.018, 0.026, 0.135, gold),
-    B(0.018, 0.02, 0.026, 0, 0.025, -0.145, [0.3, 0.95, 0.9]),
-    // Cloisonné and a line of turquoise inlay on the white enamel.
-    B(.045, .005, .246, 0, .021, .002, iron),
-    B(.008, .006, .229, 0, .022, .002, [.01, .85, 1]),
-    ...[-1, 1].flatMap(s => [B(.004, .004, .231, s*.017, .023, .002, gold),
-      ...Array.from({ length: 5 }, (_, i) => B(.007, .029, .009, s*.035, 0, .045+i*.018, iron, -.4))]),
+    ...(ultra ? slideTrim(B,cyl) : []),
+    B(.072,.044,.34,0,0,0,[.107,.123,.15]),
+    B(.018,.02,.026,0,.025,-.145,[.025,.71,.63]),
+    ...[-1,1].flatMap(s=>[
+      B(.02,.022,.032,s*.02,.026,.135,dark),
+      B(.008,.007,.003,s*.02,.029,.151,gold),
+      ...Array.from({length:ultra ? 0 : 3},(_,i)=>B(.007,.029,.009,s*.035,0,.075+i*.018,dark,-.4)),
+    ]),
   ], [0, 0.036, 0.01]));
-  addPart('pistol', 'mag', meshPart([B(0.046, 0.14, 0.064, 0, 0, 0, dark, 0.25), B(0.056, 0.022, 0.072, 0, -0.065, 0.018, gold, 0.25)], [0, -0.11, 0.165]));
+  addPart('pistol', 'mag', meshPart([...magazineBack(.064,.25,.046), B(0.046, 0.14, 0.064, 0, 0, 0, dark, 0.25), B(0.056, 0.022, 0.072, 0, -0.065, 0.018, gold, 0.25)], [0, -0.11, 0.165]));
 
-  addPart('rifle', 'mag', meshPart([B(0.06, 0.16, 0.11, 0, 0, 0, dark, -0.16), B(0.064, 0.025, 0.114, 0, -0.075, -0.01, teal, -0.16)], [0, -0.14, 0.24]));
+  addPart('rifle', 'mag', meshPart([...magazineBack(.11,-.16,.06), B(0.06, 0.16, 0.11, 0, 0, 0, dark, -0.16), B(0.064, 0.025, 0.114, 0, -0.075, -0.01, iron, -0.16)], [0, -0.124, 0.267]));
   addPart('rifle', 'handle', meshPart([B(0.05, 0.026, 0.028, 0, 0, 0, steel), cyl(0.012, 0.012, 0.045, 8, -0.028, 0, 0, dark, 'z')], [-0.064, 0.036, -0.17]));
 
-  addPart('rafaga', 'mag', meshPart([B(0.054, 0.15, 0.105, 0, 0, 0, dark, -0.14), B(0.058, 0.025, 0.11, 0, -0.07, -0.01, red, -0.14)], [0, -0.14, 0.40]));
-  addPart('rafaga', 'handle', meshPart([B(0.048, 0.024, 0.026, 0, 0, 0, steel), cyl(0.012, 0.012, 0.042, 8, -0.026, 0, 0, red, 'z')], [-0.056, 0.036, -0.10]));
+  addPart('rafaga', 'mag', meshPart([...magazineBack(.105,-.14,.054), B(0.054, 0.15, 0.105, 0, 0, 0, dark, -0.14), B(0.058, 0.025, 0.11, 0, -0.07, -0.01, iron, -0.14)], [0, -0.122, 0.36]));
+  addPart('rafaga', 'handle', meshPart([B(0.048, 0.024, 0.026, 0, 0, 0, steel), cyl(0.012, 0.012, 0.042, 8, -0.026, 0, 0, iron, 'z')], [-0.056, 0.036, -0.10]));
 
   addPart('escopetita', 'latch', meshPart([B(0.022, 0.016, 0.068, 0, 0, 0, steel), B(0.04, 0.012, 0.022, 0, 0.006, 0.028, steel)], [0, 0.028, 0.075]));
   const dbBarrels = groupPart([0, -0.024, 0.055]);
@@ -686,11 +990,11 @@ export function makeViewModels({ display = false } = {}) {
   // The edge bends up into a single luminous plume. Give both sides real
   // facets and keep the bright vein attached during the existing swing.
   const bladeG = [];
-  const arc = [[-.01,.003,.025],[-.16,.014,.065],[-.39,.044,.079],[-.54,.096,.064],[-.646,.187,.002]];
+  const arc = [[-.01,.003,.025],[-.16,.014,.065],[-.38,.045,.086],[-.5,.09,.096],[-.585,.141,.071],[-.646,.231,0]];
   for (let i=1; i<arc.length; i++) {
     const [az,ay,aw] = arc[i-1], [bz,by,bw] = arc[i];
     for (const s of [-1,1]) {
-      const a = [s*.02,ay,az], b = [s*.02,by,bz];
+      const a = [s*.018,ay,az], b = [bw ? s*.018 : 0,by,bz];
       for (const side of [-1,1]) {
         const edgeA = [0,ay+side*aw,az], edgeB = [0,by+side*bw,bz];
         const tri = [a,b,edgeA, edgeA,b,edgeB];
@@ -698,19 +1002,31 @@ export function makeViewModels({ display = false } = {}) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(tri.flat(),3));
         g.computeVertexNormals();
-        const face = painted(g,side===1 ? [.07,.54,.89] : [.03,.15,.39]);
+        const face = painted(g,side===1 ? [.044,.24,.84] : [.018,.059,.36]);
         for (let v=0; v<tri.length; v++) {
-          if (tri[v][0] === 0) face.attributes.color.setXYZ(v,.01,.98,1);
+          if (tri[v][0] === 0) face.attributes.color.setXYZ(v,.57,1,1);
         }
         bladeG.push(face);
       }
     }
   }
-  for (let i=0; i<6; i++) {
-    const p = new THREE.OctahedronGeometry(1).scale(.03,.013,.02).translate(0,.012+i*.009,-.121-i*.062);
-    bladeG.push(painted(p,i%2 ? gold : [.095,.165,.323]));
-  }
-  addPart('machete', 'blade', meshPart(bladeG, [0, 0, -0.08]));
+  // Keep the electrical filaments attached to the blade throughout the swing.
+  const plasma = new THREE.MeshBasicMaterial({vertexColors:true, toneMapped:false});
+  plasma.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec2 arcPos;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\narcPos=position.zy;');
+    sh.fragmentShader = 'varying vec2 arcPos;\n'+sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float t=-arcPos.x;
+      float y=arcPos.y-t*t*.29;
+      float ripple=.004*sin(193.*t)+.002*sin(392.*t);
+      float vein=abs(y-.021*sin(45.*t)-ripple);
+      float fork=abs(fract(8.*t+y*2.8+ripple*13.)-.5)*.12;
+      float d=min(vein,fork+max(.0,-y));
+      diffuseColor.rgb+=vec3(.44,.85,1.)*(.48*exp(-d*390.)+.13*exp(-d*85.));
+    `);
+  };
+  const blade = new THREE.Mesh(mergeGeometries(bladeG),plasma);
+  addPart('machete', 'blade', meshPart(blade, [0, 0, -0.08]));
   const macheteCore = new THREE.Mesh(new THREE.OctahedronGeometry(.027), glowMat(0xc6ffff));
   macheteCore.position.set(0,.034,-.178);
   addPart('machete', 'core', macheteCore);
@@ -720,7 +1036,12 @@ export function makeViewModels({ display = false } = {}) {
     B(0.27, 0.06, 0.08, 0, 0, 0.18, [1, 0.65, 0.1]),
     cone(0.045, 0.11, 8, -0.098, 0, -0.26, steel, 'x', -1), cone(0.045, 0.11, 8, 0.098, 0, -0.26, steel, 'x', -1),
   ], [0.03, 0.03, -0.18]));
-  addPart('cohetes', 'handle', meshPart([B(0.16, 0.035, 0.055, 0, 0, 0, steel), B(0.045, 0.05, 0.045, 0, 0.03, 0, [1, 0.65, 0.1])], [0.03, 0.145, -0.06]));
+  addPart('cohetes', 'handle', meshPart([
+    B(.069,.023,.164,0,.044,0,[.055,.064,.075]),
+    B(.065,.053,.031,0,.015,-.07,iron,-.29),
+    B(.065,.053,.031,0,.015,.07,iron,.29),
+    B(.071,.024,.012,0,.044,.037,[.56,.25,.032]),
+  ], [0.03, 0.145, -0.06]));
 
   // The slam sweeps through the YZ plane. Turn the two end plates into
   // that arc, with the mask on the left cheek and its horns along the haft.
@@ -749,26 +1070,27 @@ export function makeViewModels({ display = false } = {}) {
   mHead.add(mCore);
   out.parts.martillo.core = mCore;
 
-  const tBarrel = groupPart([0, 0.02, -0.5]);
-  const tBars = [cyl(0.046, 0.046, 0.06, 12, 0, 0, -0.26, dark), cyl(0.046, 0.046, 0.05, 12, 0, 0, 0.1, dark), ring(0.048, 0.008, 0, 0, -0.1, gold)];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    tBars.push(cyl(0.013, 0.013, 0.56, 8, Math.cos(a) * 0.024, Math.sin(a) * 0.024, -0.06, steel));
-  }
-  tBarrel.add(new THREE.Mesh(mergeGeometries(tBars), m));
+  const tBarrel = groupPart([0,.02,-.22]);
+  const cluster = new THREE.Mesh(rotaryBarrels(painted),m);
+  cluster.scale.setScalar(.62);
+  tBarrel.add(cluster);
   addPart('torreta', 'barrel', tBarrel);
   addPart('torreta', 'belt', meshPart([
-    B(0.08, 0.12, 0.14, -0.15, -0.04, 0, olive),
-    ...[0, 1, 2, 3].map((i) => B(0.042, 0.014, 0.016, -0.11 + i * 0.024, 0.03 + (i % 2) * 0.006, 0, gold)),
-  ], [0, 0, 0]));
+    B(.13,.18,.19,-.219,-.018,.04,olive), B(.14,.03,.2,-.219,.069,.04,iron),
+    ...Array.from({length:7},(_,i) => {
+      const x = -.252+i*.024, y = .096+.03*Math.sin(i*.49);
+      return [cyl(.01,.01,.084,8,x,y,.063,gold),cyl(.011,.011,.014,8,x,y,.06,dark),
+        cyl(.004,.01,.023,8,x,y,.012,wood)];
+    }).flat(),
+  ]));
 
   // Attach articulated gauntlets onto every weapon
   const HAND_POSE = {
-    rifle: { r: [0.02, -0.115, 0.08], l: [-0.028, -0.105, -0.34] },
+    rifle: { r: [0.02, -0.115, 0.08], l: [-0.024, -0.101, -0.28] },
     pistol: { r: [0.01, -0.115, 0.18], l: [-0.02, -0.34, 0.18, [0, 0, 0], true] },
     chispas: { r: [0.01, -0.12, 0.09], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
     agujas: { r: [0.01, -0.125, 0.10], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
-    rafaga: { r: [0.02, -0.115, 0.11], l: [-0.03, -0.115, -0.32] },
+    rafaga: { r: [0.02, -0.115, 0.11], l: [-0.024, -0.101, -0.27] },
     escopeta: { r: [0.02, -0.085, 0.24], l: [-0.02, -0.085, -0.35] },
     escopetita: { r: [0.01, -0.085, 0.21], l: [-0.02, -0.34, 0.18, [0, 0, 0], true] },
     francotirador: { r: [0.02, -0.105, 0.22], l: [-0.03, -0.085, -0.16] },
@@ -779,17 +1101,20 @@ export function makeViewModels({ display = false } = {}) {
     torreta: { r: [0.13, -0.055, 0.25], l: [-0.13, -0.055, 0.25] },
   };
   for (const [id, hp] of Object.entries(HAND_POSE)) {
-    addPart(id, 'rightHand', handPart(1, hp.r, [0, 0, 0], false));
+    const wrap=(detailed || ultra) && !['martillo','machete','torreta'].includes(id);
+    const grip=wrap ? [hp.r[0]+.027,hp.r[1],hp.r[2]+.016] : hp.r;
+    addPart(id, 'rightHand', handPart(1, grip, [0, 0, wrap ? -1.45 : 0], false));
     addPart(id, 'leftHand', handPart(-1, hp.l.slice(0, 3), hp.l[3] || [0, 0, 0], !!hp.l[4]));
   }
 
-  // Enhanced multi-plane muzzle flash: forward plasma cone + crisp 6-point star + light
-  const fm = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
+  // Thin tapered sparks leave the edge of the barrel and the tracer visible.
+  const fm = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: .62, depthWrite: false, blending: THREE.AdditiveBlending });
   const flash = new THREE.Group();
-  const fCone = new THREE.ConeGeometry(0.062, 0.22, 6); fCone.rotateX(-Math.PI / 2); fCone.translate(0, 0, -0.10);
-  flash.add(new THREE.Mesh(fCone, fm));
-  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), fm); core.scale.set(1, 1, 2.2); flash.add(core);
-  for (const a of [0, Math.PI / 3, (Math.PI * 2) / 3]) { const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.045), fm); ray.rotation.z = a; flash.add(ray); }
+  const flame = new THREE.ConeGeometry(.034, .17, 7).rotateX(-Math.PI / 2).translate(0, 0, -.085);
+  const core = new THREE.OctahedronGeometry(.025).scale(1, 1, 1.7);
+  const sparks = (detailed ? [.129,.058,.092,.07,.041] : [.095,.061,.079]).map((length,i) =>
+    new THREE.OctahedronGeometry(1).scale(length,.008,.008).rotateZ(i*Math.PI/(detailed ? 5 : 3)));
+  flash.add(new THREE.Mesh(mergeGeometries([flame.toNonIndexed(), core, ...sparks]), fm));
   flash.visible = false; out.flash = flash; out.flashMat = fm;
   out.glow = new THREE.PointLight(0xffd060, 0, 1.8, 1.4);
 
@@ -809,26 +1134,41 @@ export function makeViewModels({ display = false } = {}) {
   out.throwRig = throwRig;
 
   // spent brass and shotgun shells: thrown from the port, gone in half a second
-  const brassGeo = B(0.014, 0.014, 0.042, 0, 0, 0, [0.95, 0.74, 0.28]), shellGeo = shellGeom(1.3);
+  const brassGeo = detailed ? mergeGeometries([
+    cyl(.007,.007,.042,12,0,0,0,[.84,.46,.09],'z'),
+    cyl(.008,.008,.003,12,0,0,.021,gold,'z'),
+    cyl(.003,.003,.002,12,0,0,.023,steel,'z'),
+    cyl(.005,.005,.002,12,0,0,-.021,iron,'z'),
+  ]) : B(0.014, 0.014, 0.042, 0, 0, 0, [0.95, 0.74, 0.28]), shellGeo = shellGeom(1.3);
   const spent = (geo, n) => Array.from({ length: n }, () => { const c = new THREE.Mesh(geo, m); c.visible = false; return c; });
   out.casings = { brass: spent(brassGeo, 6), shell: spent(shellGeo, 2) };
   // back-compat names
   out.rifle = out.guns.rifle; out.pistol = out.guns.pistol;
+  out.wearPoncho(0);
   return out;
 }
 // one gun as a world object (on the truck, ground, or in third-person hands): hands & transient reload props stripped
 let displayKit = null; // built once; displays share its geometry (never dispose a display's geometry)
-function cloneCleanGun(id) {
+function cloneCleanGun(id,kit) {
   if (!displayKit) displayKit = makeViewModels({ display: true });
   const src = displayKit.guns[id] || displayKit.guns.rifle, g = src.clone(true);
+  // Share just the sculpted receiver and slide. A world pickup must never
+  // inherit camera-space recoil, lights or the live magazine display.
+  if (kit && ['rifle','rafaga','pistol'].includes(id)) {
+    g.children[0].geometry=kit.guns[id].children[0].geometry;
+    if(id==='pistol') {
+      const slide=src.children.indexOf(displayKit.parts.pistol.slide);
+      g.children[slide].geometry=kit.parts.pistol.slide.geometry;
+    }
+  }
   const drop = [];
   g.traverse((c) => { if (c.userData?.isHand || c.userData?.reloadOnly) drop.push(c); });
   for (const c of drop) c.parent?.remove(c);
   g.visible = true; g.position.set(0, 0, 0); g.rotation.set(0, 0, 0);
   return g;
 }
-export function makeWeaponDisplay(id) {
-  const g = cloneCleanGun(id);
+export function makeWeaponDisplay(id,kit) {
+  const g = cloneCleanGun(id,kit);
   g.scale.setScalar(2.2);
   const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
 }
@@ -837,11 +1177,27 @@ const TP_CFG = {
   rafaga: [0.8, [0, 0.02, -0.16]], escopeta: [0.82, [0, 0.01, -0.18]], escopetita: [0.95, [0, 0.03, -0.16]], francotirador: [0.76, [0, 0.02, -0.18]],
   machete: [0.95, [0, 0.02, -0.12]], laser: [0.78, [0, 0.02, -0.12]], cohetes: [0.82, [0.02, 0.08, -0.05]], martillo: [0.92, [0, 0.04, -0.18]], torreta: [0.8, [0, 0.02, -0.12]],
 };
-export function makeThirdPersonGun(id = 'rifle') {
-  const g = cloneCleanGun(id);
+export function makeThirdPersonGun(id = 'rifle',kit) {
+  const g = cloneCleanGun(id,kit);
   const [sc, [x, y, z]] = TP_CFG[id] || TP_CFG.rifle;
   g.scale.setScalar(sc); g.position.set(x, y, z);
-  const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
+  const o = new THREE.Group(); o.add(g); o.userData.shared = true;
+  o.userData.muzzle = (displayKit.muzzle[id] || displayKit.muzzle.rifle).clone().multiplyScalar(sc).add(g.position);
+  return o;
+}
+
+// The hands and the world use different lenses. Match the screen position of
+// the animated barrel, keeping its view-space depth in the world camera.
+export function viewMuzzle(gun, tip, hands, camera) {
+  camera.updateWorldMatrix(true, false);
+  if (!gun) return camera.localToWorld(new THREE.Vector3(0, 0, -0.5)); // scoped
+  hands.updateWorldMatrix(true, false);
+  const p = gun.localToWorld(tip.clone()).applyMatrix4(hands.matrixWorldInverse);
+  const depth = Math.max(camera.near + 0.01, -p.z);
+  p.applyMatrix4(hands.projectionMatrix);
+  p.z = 0;
+  p.applyMatrix4(camera.projectionMatrixInverse);
+  return p.multiplyScalar(-depth / p.z).applyMatrix4(camera.matrixWorld);
 }
 
 export function makePinata(color) { // the grenade: a little star piñata with points
@@ -1272,11 +1628,41 @@ export function fitTrim(vehicle, shape) {
   for (let i = 0; i < c.count; ++i) paint.setXYZ(i, c.getX(i), c.getY(i), c.getZ(i));
   trim.setAttribute('color', paint);
   const original = body.geometry;
+  if (original.attributes.wheel && !trim.attributes.wheel) {
+    // The original delivery GLB predates wheel IDs. Only the four hub
+    // assemblies sit outside the axle ends at this height.
+    const pos = trim.attributes.position, ids = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      if (Math.abs(x) > 1.03 && Math.hypot(pos.getY(i) - .42, z - (z < 0 ? -1.85 : 1.6)) < .3)
+        ids[i] = 1 + Number(x > 0) + 2 * Number(z > 0);
+    }
+    trim.setAttribute('wheel', new THREE.BufferAttribute(ids, 1));
+  }
   body.geometry = mergeGeometries([original, trim]);
   original.dispose();
 }
 
-export function makeTruck() {
+function tagWheels(parts) {
+  for (const part of parts) {
+    const ids = new Uint8Array(part.attributes.position.count).fill(part.userData.wheel || 0);
+    part.setAttribute('wheel', new THREE.BufferAttribute(ids, 1));
+  }
+}
+
+// Tread blocks rotate on the same wheel IDs in the shadow and colour passes.
+function tyreLugs(g,x,z,radius,width,color) {
+  for (let i=0;i<18;i++) {
+    const a=i*Math.PI/9;
+    const tread=painted(new THREE.BoxGeometry(width,.048,.098)
+      .rotateY(i%2 ? .13 : -.13).rotateX(a)
+      .translate(x,radius+Math.cos(a)*radius,z+Math.sin(a)*radius),color);
+    tread.userData.wheel = 1 + Number(x>0) + 2*Number(z>0);
+    g.push(tread);
+  }
+}
+
+export function makeTruck(detailed = false, ultra = false) {
   const white = [0.94, 0.94, 0.92], maroon = [0.62, 0.1, 0.16], black = [0.08, 0.08, 0.09], glass = [0.18, 0.24, 0.3], chrome = [0.75, 0.76, 0.8], tire = [0.1, 0.1, 0.1], rope = [1, 0.85, 0.15];
   const g = [
     B(1.9, 0.55, 1.4, 0, 0.95, -2.0, white), B(1.92, 0.25, 0.1, 0, 0.75, -2.72, chrome), B(1.4, 0.2, 0.06, 0, 1.0, -2.71, black), // hood, bumper, grille
@@ -1287,7 +1673,15 @@ export function makeTruck() {
     B(1.9, 0.08, 0.7, 0, 0.62, 2.95, maroon), // the tailgate, dropped open
     B(1.94, 0.12, 4.6, 0, 0.55, 0.15, black), // chassis
   ];
-  for (const [x, z] of [[-0.9, -1.85], [0.9, -1.85], [-0.9, 1.6], [0.9, 1.6]]) { g.push(painted(new THREE.CylinderGeometry(0.42, 0.42, 0.32, 10).rotateZ(Math.PI / 2).translate(x, 0.42, z), tire)); g.push(painted(new THREE.CylinderGeometry(0.2, 0.2, 0.34, 8).rotateZ(Math.PI / 2).translate(x, 0.42, z), chrome)); }
+  for (const x of [-.9, .9]) for (const z of [-1.85, 1.6]) {
+    if (ultra) wheelKit(g,painted,x,z,.42,.32);
+    if (detailed) tyreLugs(g,x,z,.42,.31,black);
+    for (const [r, width, sides, color] of [[.42, .32, 10, tire], [.2, .34, 8, chrome]]) {
+      const part = painted(new THREE.CylinderGeometry(r, r, width, sides).rotateZ(Math.PI / 2).translate(x, .42, z), color);
+      part.userData.wheel = 1 + Number(x > 0) + 2 * Number(z > 0);
+      g.push(part);
+    }
+  }
   // roof rack: posts up from the bed rails and a frame over the cab
   for (const [x, z] of [[-0.92, -0.2], [0.92, -0.2], [-0.92, 2.5], [0.92, 2.5], [-0.92, 1.1], [0.92, 1.1]]) g.push(B(0.07, 1.25, 0.07, x, 1.95, z, black));
   for (const z of [-0.2, 1.1, 2.5]) g.push(B(1.92, 0.07, 0.07, 0, 2.55, z, black));
@@ -1305,47 +1699,81 @@ export function makeTruck() {
     const len = Math.hypot(bx - ax, by - ay, bz - az), geo = new THREE.BoxGeometry(0.035, 0.035, len);
     const o = new THREE.Object3D(); o.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2); o.lookAt(bx, by, bz); o.updateMatrix(); geo.applyMatrix4(o.matrix); g.push(painted(geo, rope));
   }
+  tagWheels(g);
   const root = grounded(new THREE.Group(), 1.3, 3.0); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
   const show = new THREE.Group(); show.position.set(0, 3.6, 0.7); root.add(show); // the gun on offer spins up here
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffc23a, transparent: true, opacity: 0.8, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.y = -0.3; show.add(ring);
-  return { root, show };
+  return { root, show, ride: suspension(root.children[0], .9, .42, -1.85, 1.6) };
 }
 
 // ---- EL TORO: an open 4x4 with bull horns on the grille, a roll cage and a gun on a post in the back. Faces -Z.
-export function makeJeep() {
+export function makeJeep(detailed = false, ultra = false) {
   const body = [.045, .36, .38], body2 = [.018, .26, .31], black = [.026, .022, .034], horn = [0.95, 0.9, 0.78], red = [0.85, 0.15, 0.2];
   const g = [B(1.9, 0.55, 3.8, 0, 0.85, 0, body), B(1.8, 0.4, 1.2, 0, 1.25, -1.2, body2), B(1.6, 0.25, 0.08, 0, 1.0, -1.92, black), B(1.94, 0.1, 3.84, 0, 1.13, 0, red),
     B(0.25, 0.4, 0.4, -0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, -0.4, 1.0, 0.0, black), B(0.25, 0.4, 0.4, 0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, 0.4, 1.0, 0.0, black), // seats
     B(0.32, 0.035, 0.035, 0.4, 1.32, -0.62, [0.75, 0.76, 0.8])]; // shotgun seat grab handle
   for (const s of [-1, 1]) { const h = new THREE.ConeGeometry(0.08, 0.7, 5); h.rotateZ(s * -1.2); h.translate(s * 0.45, 1.25, -2.0); g.push(painted(h, horn)); }
   for (const [x, z] of [[-1, -1.25], [1, -1.25], [-1, 1.25], [1, 1.25]]) {
+    if (ultra) wheelKit(g,painted,x,z,.5,.38);
+    if (detailed) tyreLugs(g,x,z,.5,.38,[.059,.052,.055]);
     const tyre = painted(new THREE.CylinderGeometry(.5, .5, .38, 10).rotateZ(Math.PI/2).translate(x, .5, z), black);
     tyre.userData.wheel = 1 + Number(x > 0) + 2 * Number(z > 0);
     g.push(tyre);
   }
+  if (detailed) {
+    const alloy = [.28,.25,.21];
+    for (let i=-5;i<=5;i++) g.push(B(.035,.213,.047,i*.125,1,-1.976,alloy));
+    for (const side of [-1,1]) {
+      g.push(B(.08,.17,1.32,side*.97,.73,0,black),
+        B(.13,.061,1.38,side*1.01,.66,0,alloy),
+        B(.23,.13,.074,side*.69,1.1,-1.98,[1,.78,.36]));
+      for (let i=-2;i<=2;i++) g.push(B(.015,.037,.037,side*1.02,.73,i*.24,alloy));
+    }
+  }
   for (const [x, z] of [[-0.9, -0.5], [0.9, -0.5], [-0.9, 0.5], [0.9, 0.5]]) g.push(B(0.07, 1.1, 0.07, x, 1.65, z, black));
   g.push(B(1.9, 0.07, 0.07, 0, 2.2, -0.5, black), B(1.9, 0.07, 0.07, 0, 2.2, 0.5, black), B(0.07, 0.07, 1.0, -0.9, 2.2, 0, black), B(0.07, 0.07, 1.0, 0.9, 2.2, 0, black));
-  g.push(painted(new THREE.CylinderGeometry(0.1, 0.12, 0.8, 6).translate(0, 1.5, 1.15), black)); // gun post
-  for (const part of g) {
-    const ids = new Uint8Array(part.attributes.position.count).fill(part.userData.wheel || 0);
-    part.setAttribute('wheel', new THREE.BufferAttribute(ids, 1));
-  }
+  // Floor plate, telescoping pedestal and traverse bearing. The cluster
+  // clears the roll cage when parked straight ahead.
+  const iron=[.095,.112,.123], steel=[.31,.33,.32], olive=[.21,.244,.123], brass=[.83,.48,.119];
+  const pivot=2.44;
+  for(const [y,r,h,c] of [[1.2,.35,.12,iron],[1.32,.226,.18,olive],[1.71,.143,.75,iron],
+      [1.64,.158,.064,brass],[2.08,.185,.19,steel],[2.195,.256,.083,black],[2.25,.25,.055,olive]])
+    g.push(painted(new THREE.CylinderGeometry(r,r,h,16).translate(0,y,1.15),c));
+  for(let i=0;i<8;i++) g.push(painted(new THREE.CylinderGeometry(.026,.026,.041,6)
+    .translate(.29*Math.cos(i*Math.PI/4),1.267,1.15+.29*Math.sin(i*Math.PI/4)),steel));
+  tagWheels(g);
   const root = grounded(new THREE.Group(), 1.35, 2.4); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
-  const turret = new THREE.Group(); turret.position.set(0, 1.95, 1.15); root.add(turret);
-  const tj = [
-    B(0.28, 0.24, 0.65, 0, 0, -0.05, [0.4, 0.42, 0.25]),
-    B(0.32, 0.06, 0.56, 0, 0.14, -0.05, black),
-    B(0.58, 0.38, 0.04, 0, 0.1, -0.42, [0.4, 0.42, 0.25]),
-    B(0.14, 0.18, 0.22, -0.21, -0.02, -0.02, [0.35, 0.37, 0.22]),
-    B(0.32, 0.04, 0.04, 0, -0.02, 0.32, black),
+  const turret = new THREE.Group(); turret.position.set(0,pivot,1.15); root.add(turret);
+  const tj=[
+    B(.338,.334,.75,0,0,0,iron), B(.36,.082,.61,0,.17,-.015,olive),
+    B(.308,.208,.158,0,-.015,.397,black), B(.43,.063,.067,0,-.015,.491,steel),
+    B(.101,.045,.31,0,.224,.018,iron), B(.06,.025,.017,0,.253,.165,[.19,.91,.83]),
+    B(.216,.29,.32,-.341,.01,.115,olive), B(.241,.049,.348,-.341,.15,.115,black),
+    B(.087,.194,.37,.196,-.034,-.068,body2),
   ];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    tj.push(painted(new THREE.CylinderGeometry(0.024, 0.024, 0.85, 8).rotateX(Math.PI / 2).translate(Math.cos(a) * 0.036, 0.02 + Math.sin(a) * 0.036, -0.78), [0.55, 0.57, 0.62]));
+  for(const side of [-1,1]){
+    // Two angled armour cheeks with a clear centre sight line.
+    const plate=(w,h,d,x,y,z,c)=>tj.push(painted(new THREE.BoxGeometry(w,h,d)
+      .translate(side*x,y,z).rotateY(-side*.27).translate(side*.174,0,-.352),c));
+    plate(.291,.42,.05,.145,.042,0,olive);
+    plate(.026,.438,.066,.277,.042,0,brass);
+    plate(.27,.037,.06,.141,-.154,0,iron);
+    for(const x of [.038,.231]) for(const y of [-.084,.191]) plate(.023,.023,.078,x,y,0,steel);
+    tj.push(B(.056,.208,.065,side*.195,-.046,.494,black),
+      B(.064,.04,.069,side*.195,.041,.494,red),
+      B(.049,.104,.085,side*.052,.25,-.12,iron));
+    for(let j=0;j<5;j++) tj.push(B(.029,.022,.051,side*.177,.094,-.103+j*.093,steel));
   }
-  tj.push(painted(new THREE.CylinderGeometry(0.072, 0.072, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0.02, -1.1), black));
-  turret.add(new THREE.Mesh(mergeGeometries(tj), mat()));
-  return { root, turret, ride: suspension(root.children[0]) };
+  for(let i=0;i<9;i++){
+    const x=-.423+i*.039,y=.2+.044*Math.sin(i*Math.PI/8);
+    for(const [r,h,z,c] of [[.016,.124,.053,brass],[.019,.024,.048,iron],[.01,.05,-.03,steel]])
+      tj.push(painted(new THREE.CylinderGeometry(r,r,h,8).rotateX(Math.PI/2).translate(x,y,z),c));
+  }
+  const rotor=new THREE.Mesh(rotaryBarrels(painted),mat());
+  rotor.position.set(0,.02,-.36);
+  turret.add(new THREE.Mesh(mergeGeometries(tj),mat()),rotor);
+  turret.userData.muzzle = new THREE.Vector3(0,.02,-1.36);
+  return { root, turret, rotor, ride: suspension(root.children[0]) };
 }
 
 // ---- grenades and projectiles
@@ -1392,15 +1820,7 @@ export function setBleed(ring, k) {
 }
 
 // ---- La Michoacana chili peppers and their powers (all original art)
-export function makeChile(color = [0.9, 0.15, 0.12]) {
-  const c = color, dark = c.map((v) => v * 0.65), shine = c.map((v) => Math.min(1, v * 1.25 + 0.08));
-  const body = painted(new THREE.ConeGeometry(0.22, 0.82, 7).translate(0, 0.41, 0), c);
-  const tip = painted(new THREE.SphereGeometry(0.1, 6, 4).translate(0, 0.03, 0.02), dark);
-  const mid = painted(new THREE.SphereGeometry(0.22, 7, 5).translate(0, 0.26, 0), shine);
-  const stem = painted(new THREE.CylinderGeometry(0.035, 0.05, 0.2, 5).translate(0.03, 0.9, 0), [0.22, 0.42, 0.14]);
-  const leaf = B(0.22, 0.04, 0.11, 0.14, 0.9, 0, [0.28, 0.62, 0.2]);
-  return new THREE.Mesh(mergeGeometries([body, tip, mid, stem, leaf]), mat());
-}
+export { makeChile } from './chilePickup.js';
 
 // A festive carnival mallet: round candy-striped head, a little chile on top, a gold star on the face.
 // An original shape — not a rectangular mascot mallet from any other game.
@@ -1426,51 +1846,182 @@ export function makeFiestaMallet() {
   return root;
 }
 
-// Stylized water horse: a rushing wave given a mane, a snout and a curling tail.
+// The profile runs along a curved centreline in the YZ plane. Each ring
+// describes height, depth, half-width and radius in the plane of the profile.
 export function makeWaterHorse() {
-  const body = [0.25, 0.7, 1], foam = [0.85, 0.95, 1], deep = [0.08, 0.35, 0.75], mane = [0.55, 0.88, 1];
-  const g = [
-    B(0.55, 0.45, 1.3, 0, 0.5, 0, body),
-    B(0.4, 0.35, 0.7, 0, 0.7, -0.7, body),
-    B(0.28, 0.22, 0.4, 0, 0.72, -1.05, deep),
-    B(0.12, 0.1, 0.22, 0, 0.68, -1.28, foam),
-    B(0.08, 0.18, 0.08, -0.1, 0.92, -0.85, foam),
-    B(0.08, 0.18, 0.08, 0.1, 0.92, -0.85, foam),
-    B(0.18, 0.55, 0.12, 0, 1.05, -0.35, mane),
-    B(0.14, 0.4, 0.1, 0.12, 1.0, -0.1, mane),
-    B(0.14, 0.45, 0.1, -0.12, 1.05, 0.15, mane),
-    B(0.12, 0.35, 0.1, 0, 0.95, 0.4, foam),
-    B(0.22, 0.18, 0.35, 0, 0.28, 0.7, deep),
-    B(0.3, 0.22, 0.25, 0.05, 0.45, 0.95, body),
-    B(0.12, 0.28, 0.12, 0.18, 0.7, 1.05, foam),
-  ];
-  const root = new THREE.Group();
-  const mesh = new THREE.Mesh(mergeGeometries(g), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.78, depthWrite: false }));
-  root.add(mesh);
-  root.userData.mesh = mesh;
+  const sea=[.025,.39,.82], surf=[.19,.84,1], foam=[.81,1,1], deep=[.008,.09,.32];
+  const water=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.81,depthWrite:false});
+  function loft(profile,colour,side=0) {
+    const pos=[], rgb=[], index=[], n=12;
+    profile.forEach(([y,z,w,r],i)=>{
+      const a=profile[Math.max(0,i-1)], b=profile[Math.min(i+1,profile.length-1)];
+      const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      for (let j=0;j<n;j++) {
+        const theta=j*2*Math.PI/n, x=Math.cos(theta), v=Math.sin(theta);
+        const up=-Math.sin(angle)*v;
+        pos.push(side+x*w,y+r*up,z+r*Math.cos(angle)*v);
+        const light=.69+.31*up, rim=Math.pow(Math.abs(v),6)*.55;
+        for (const c of colour) rgb.push(c*light+rim);
+        if (i) {
+          const p=i*n+j,q=i*n+(j+1)%n;
+          index.push(p-n,p,q,q,q-n,p-n);
+        }
+      }
+    });
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+    g.setIndex(index);
+    return g;
+  }
+  const root=new THREE.Group();
+  const mesh=(parent,...parts)=>{
+    const m=new THREE.Mesh(mergeGeometries(parts),water);
+    parent.add(m);
+    return m;
+  };
+  const body=mesh(root,
+    loft([[1.19,.97,0,0],[1.21,.83,.28,.3],[1.2,.58,.35,.39],[1.19,.19,.29,.32],
+      [1.16,-.17,.33,.4],[1.2,-.55,.37,.43],[1.28,-.77,.25,.32],[1.4,-.9,0,0]],sea),
+    loft([[1.22,-.46,.28,.28],[1.48,-.64,.31,.36],[1.75,-.79,.22,.27],
+      [1.98,-.96,.16,.19],[2.02,-1.09,.09,.1]],sea),
+    loft([[2,-.84,0,0],[1.94,-1.02,.2,.23],[1.89,-1.19,.18,.2],
+      [1.76,-1.38,.12,.116],[1.69,-1.5,.139,.119],[1.65,-1.59,0,0]],surf),
+    ...[-1,1].flatMap(s=>[
+      loft([[2,-1,.069,.09],[2.15,-.99,.052,.06],[2.32,-1.05,0,0]],surf,s*.105),
+      loft([[1.93,-1.27,0,0],[1.96,-1.236,.04,.042],[1.995,-1.2,0,0]],deep,s*.159),
+      loft([[1.726,-1.49,0,0],[1.73,-1.52,.025,.033],[1.72,-1.55,0,0]],deep,s*.12),
+    ]));
+  const mane=mesh(root,...Array.from({length:8},(_,i)=>{
+    const y=2.08-i*.077,z=-.96+i*.056;
+    return loft([[y,z,.095,.08],[y+.074,z+.19,.074,.09],[y+.04,z+.4,.049,.058],
+      [y+.09*Math.cos(i),z+.67+.095*Math.sin(i*4),0,0]],i%2 ? surf : foam,.05*Math.sin(i*2));
+  }));
+  const tail=mesh(root,...[-1,0,1].map(s=>loft([[0,0,.081,.11],[.09,.26,.115,.149],
+    [.025,.53,.096,.12],[-.17,.81,.064,.088],[-.14+s*.15,1.26-.17*s,0,0]],s ? surf : foam,s*.07)));
+  tail.position.set(0,1.39,.75);
+  const legs=[];
+  for (const rear of [false,true]) for (const side of [-1,1]) {
+    const thigh=mesh(root,loft([[.27,0,0,0],[0,0,.153,.212],[-.26,0,.114,.13],
+      [-.47,0,.068,.074],[-.59,0,.081,.085],[-.66,0,0,0]],sea));
+    thigh.position.set(side*.21,1.15,rear ? .59 : -.54);
+    const shin=mesh(thigh,loft([[.06,0,0,0],[0,0,.07,.075],[-.32,0,.043,.05],
+      [-.46,.018,.057,.062],[-.5,0,0,0]],surf),
+      loft([[-.41,.01,0,0],[-.47,.01,.067,.075],[-.56,-.03,.078,.105],[-.575,-.03,0,0]],foam));
+    shin.position.y=-.58;
+    legs.push({thigh,shin,rear,side});
+  }
+  root.userData.gallop=(phase,alpha)=>{
+    water.opacity=alpha;
+    body.rotation.x=.045*Math.sin(phase);
+    mane.rotation.y=.135*Math.sin(phase*1.5);
+    tail.rotation.x=.23*Math.cos(phase);
+    tail.rotation.y=.28*Math.sin(phase*.5);
+    for (const {thigh,shin,rear,side} of legs) {
+      const beat=phase+side*.49+(rear ? Math.PI : 0);
+      thigh.rotation.x=.81*Math.sin(beat)+(rear ? .18 : -.11);
+      shin.rotation.x=(rear ? .92 : -1.31)*Math.max(0,Math.cos(beat))+(rear ? .16 : -.12);
+    }
+  };
   return root;
 }
 
-export function makeRiverSwell(length = 80, width = 8) {
-  const geo = new THREE.BoxGeometry(width, 0.7, length);
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x2a88dd, transparent: true, opacity: 0.45, depthWrite: false }));
-  m.userData.shared = false;
-  return m;
+// Oak tepache barrel lying sideways along X so rotating around X rolls it down the stairs along Z.
+// One wrap for the whole cask, with opposite stamps for the two stairheads.
+function oakWrap() {
+  const cv=document.createElement('canvas');
+  cv.width=512; cv.height=1280;
+  const ctx=cv.getContext('2d'), random=rng(1962);
+  const oak=['#965226','#b36b32','#a75d2b','#c47d41','#ac602d'];
+  for(let i=0;i<20;i++) {
+    const y=i*64;
+    ctx.fillStyle=oak[Math.floor(random()*oak.length)];
+    ctx.fillRect(0,y,512,64);
+    for(let j=0;j<110;j++) {
+      const start=random()*512, h=y+random()*60+2;
+      ctx.strokeStyle=random()<.5 ? 'rgba(46,18,4,.26)' : 'rgba(255,203,113,.22)';
+      ctx.lineWidth=.4+random()*1.7;
+      ctx.beginPath();
+      ctx.moveTo(start-186,h);
+      ctx.bezierCurveTo(start-46,h+random()*8,start+20,h-7*random(),start+137,h);
+      ctx.stroke();
+    }
+  }
+  for (const flip of [false,true]) {
+    ctx.save();
+    ctx.translate(256,flip ? 427 : 853);
+    if (flip) ctx.rotate(Math.PI);
+    ctx.fillStyle='#492015'; ctx.fillRect(-139,-47,278,94);
+    ctx.strokeStyle='#edb95d'; ctx.lineWidth=4; ctx.strokeRect(-133,-41,266,82);
+    ctx.textAlign='center'; ctx.font='900 55px Georgia, serif'; ctx.fillStyle='#ffe49a';
+    ctx.fillText('TEPACHE',0,18,245);
+    ctx.restore();
+  }
+  for(let i=0;i<20;i++) {
+    ctx.fillStyle='#462511'; ctx.fillRect(0,i*64,512,3);
+    ctx.fillStyle='rgba(255,211,147,.58)'; ctx.fillRect(0,i*64+3,512,1);
+  }
+  for(let i=0;i<5200;i++) {
+    ctx.fillStyle=i%2 ? 'rgba(55,16,4,.28)' : 'rgba(255,205,136,.27)';
+    ctx.fillRect(random()*512,random()*1280,random()*8,random()*1.9);
+  }
+  const map=new THREE.CanvasTexture(cv);
+  map.wrapT=THREE.RepeatWrapping;
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.anisotropy=4;
+  return map;
 }
 
-// Oak tepache barrel lying sideways along X so rotating around X rolls it down the stairs along Z.
-export function makeBarrel() {
-  const wood = [0.56, 0.34, 0.16], darkWood = [0.4, 0.22, 0.1], iron = [0.16, 0.16, 0.19], froth = [0.98, 0.8, 0.22], crown = [0.22, 0.65, 0.24];
-  const g = [
-    painted(new THREE.CylinderGeometry(0.42, 0.42, 0.96, 12).rotateZ(Math.PI / 2), wood),
-    painted(new THREE.CylinderGeometry(0.38, 0.38, 1.0, 12).rotateZ(Math.PI / 2), darkWood),
-    painted(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 12).rotateZ(Math.PI / 2).translate(-0.34, 0, 0), iron),
-    painted(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 12).rotateZ(Math.PI / 2).translate(0.34, 0, 0), iron),
-    painted(new THREE.CylinderGeometry(0.08, 0.08, 0.09, 8).translate(0, 0.42, 0), froth),
-    painted(new THREE.ConeGeometry(0.07, 0.18, 5).translate(0, 0.52, 0), crown),
-  ];
-  const root = grounded(new THREE.Group(), 0.55);
-  root.add(new THREE.Mesh(mergeGeometries(g), mat()));
+export function makeBarrel(source) {
+  if (source) {
+    const copy=grounded(source.clone(),.55);
+    copy.visible=true;
+    copy.rotation.set(0,0,0);
+    copy.userData.shared=true;
+    return copy;
+  }
+  const root=grounded(new THREE.Group(),.55);
+  const radius=x=>.411-.234*x*x;
+  const oak=new THREE.CylinderGeometry(1,1,1,60,16,true).rotateZ(Math.PI/2);
+  const {position,uv}=oak.attributes;
+  for (let i=0;i<position.count;i++) {
+    const x=position.getX(i), r=radius(x)-((i%61)%3===0 ? .005 : 0);
+    position.setXYZ(i,x,r*position.getY(i),r*position.getZ(i));
+    uv.setXY(i,x+.5,uv.getX(i)+.25);
+  }
+  oak.computeVertexNormals();
+  const map=oakWrap();
+  root.add(new THREE.Mesh(oak,new THREE.MeshPhongMaterial({map,bumpMap:map,bumpScale:.009,shininess:12,specular:0x241909})));
+  const parts=[], iron=[.075,.081,.087], edge=[.27,.258,.22], brass=[.62,.324,.08];
+  for(const side of [-1,1]) {
+    const disc=new THREE.CylinderGeometry(.358,.358,.042,40).rotateZ(Math.PI/2);
+    parts.push(painted(disc.translate(side*.479,0,0),[.32,.118,.037]));
+    for(let i=-2;i<=2;i++) {
+      const y=i*.121, width=2*Math.sqrt(.32**2-y*y);
+      parts.push(B(.006,.007,width,side*.501,y,0,[.09,.033,.013]));
+    }
+    for (const d of [.314,.468]) {
+      const x=d*side,r=radius(x)+.012,w=d<.4 ? .071 : .058;
+      parts.push(painted(new THREE.CylinderGeometry(r,r,w,40).rotateZ(Math.PI/2).translate(x,0,0),iron));
+      for (const k of [-1,1]) {
+        const lip=new THREE.TorusGeometry(r,.006,5,40).rotateY(Math.PI/2);
+        parts.push(painted(lip.translate(x+k*w/2,0,0),edge));
+      }
+      for (let j=0;j<12;j++) {
+        const a=j*Math.PI/6;
+        parts.push(painted(new THREE.SphereGeometry(.013,7,5).translate(x,r*Math.cos(a),r*Math.sin(a)),brass));
+      }
+    }
+  }
+  // The pineapple stopper turns with the barrel.
+  parts.push(painted(new THREE.CylinderGeometry(.088,.092,.054,16).translate(0,.424,0),brass));
+  for(let j=0;j<7;j++) {
+    const leaf=new THREE.ConeGeometry(.033,.146,5).translate(0,.066,0).rotateZ(j ? .72 : 0);
+    parts.push(painted(leaf.rotateY(j*Math.PI/3).translate(0,.445,0),[.11,.32+.045*j,.038]));
+  }
+  root.add(new THREE.Mesh(mergeGeometries(parts),new THREE.MeshPhongMaterial({
+    vertexColors:true,specular:0x5b5144,shininess:38,
+  })));
   return root;
 }
 

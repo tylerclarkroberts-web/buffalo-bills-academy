@@ -3,13 +3,18 @@
 // shuffle around the plaza as one awkward pair, each tugging its own way. Everything is a pure function of the match
 // clock, so every player (and anyone joining late) sees exactly the same dogs in the same places. Nothing here can be
 // shot, bitten or blocked: no colliders, enemies ignore them, bullets pass straight through.
-import { BOUNDS, OBSTACLES, ELOTE, insideSolid, segHitsRect, terrain, rng } from './map.js';
+import { BOUNDS, OBSTACLES, MAP, ELOTE, insideSolid, segHitsRect, terrain, rng } from './map.js';
 
 export const DOG_COUNT = { free: 4, phone: 2 }; // plus the stuck pair, always
 const GAITS = { sniff: 0, walk: 1, trot: 2, run: 3, tug: 4 };
 const SPEED = { walk: 1.2, trot: 2.4, run: 5.6 };
 
+// A thin cactus can fall between successive terrain samples on a long leg.
+const plants = [...MAP.stops, ...MAP.circles.filter(c => c.k === 'tree' || c.k === 'yucca')].filter(c => c.r).map(c => ({
+  x0:c.x-c.r, x1:c.x+c.r, z0:c.z-c.r, z1:c.z+c.r,
+}));
 const clear = (a, b) => {
+  if (plants.some(r => segHitsRect(a,b,r,.15))) return false;
   if (OBSTACLES.some((r) => segHitsRect(a, b, r, 1.0))) return false;
   const d = Math.hypot(b.x - a.x, b.z - a.z);
   for (let s = 0; s <= d; s += 0.5) { const k = d ? s / d : 0, x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k; if (insideSolid({ x, y: terrain(x, z) + 0.35, z })) return false; }

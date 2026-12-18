@@ -367,6 +367,7 @@ export class PokerService {
   act(code, player, action) { return this.mutate(code, (t, ctx) => G.act(t, player.id, action, ctx), player.id); }
   rebuy(code, player) { this.requireBuyIn(code, player, 'a rebuy'); return this.mutate(code, (t, ctx) => G.rebuy(t, player.id, ctx), player.id); }
   autoCheck(code, player, on) { return this.mutate(code, (t, ctx) => G.setAutoCheck(t, player.id, on, ctx), player.id); }
+  checkFold(code, player, on, opts) { return this.mutate(code, (t, ctx) => G.setCheckFold(t, player.id, on, ctx, opts), player.id); }
   sitOut(code, player, sitOut) { return this.mutate(code, (t, ctx) => G.setSittingOut(t, player.id, sitOut, ctx), player.id); }
   leave(code, player) { return this.mutate(code, (t, ctx) => G.leaveTable(t, player.id, ctx), player.id); }
   showdownSeen(code, player, number) { return this.mutate(code, (t) => G.markShowdownSeen(t, player.id, number), player.id); }

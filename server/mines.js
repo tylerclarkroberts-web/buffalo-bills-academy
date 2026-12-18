@@ -756,6 +756,61 @@ export class Mines {
    * cannot hand the bug back free. Finding acid on this same shift (or a later completed acid shift) releases
    * it and the Foreman brings it back. Or chase it down, hit it and answer its three riddles (server/mazodeChase.js). Idempotent.
    */
+  /**
+   * The Chamber of Mazarbul: the goblins dragged the bug you brought down the well. The partner is archived in the
+   * barn (barn.takeByGoblins) and this shift remembers it, so it stays gone after waking up and after a reload.
+   * Touches no bucket, pay or balance. Idempotent: a second call changes nothing.
+   */
+  moriaBugTaken(player, shiftId) {
+    const cur = this.current(player, shiftId);
+    if (cur.settlement) throw new GameError('That shift has already ended.', 409);
+    if (String(cur.shaft || '7') !== '7') throw new GameError('There is no Chamber of Mazarbul down here.', 409);
+    if (cur.moriaBugTaken) return { ...this.publicShift(cur, true, player.id, this.guideBug(player.id)), moriaBug: { taken: true, name: cur.moriaBugTaken.name } };
+    const guide = this.guideBug(player.id);
+    if (!guide || guide.fainted || guide.held || cur.heesheeStolen || cur.solo) return { ...this.publicShift(cur, true, player.id, guide), moriaBug: { taken: false } };
+    const rec = this.barn?.takeByGoblins?.(player.id, { shiftId: cur.id, at: this.now() });
+    if (!rec) return { ...this.publicShift(cur, true, player.id, guide), moriaBug: { taken: false } };
+    const next = { ...cur, moriaBugTaken: { name: rec.pen.name || 'Your bug', id: idOf(rec.pen), at: rec.takenByGoblinsAt } };
+    this.commit(player.id, next);
+    return { ...this.publicShift(next, true, player.id, this.guideBug(player.id)), moriaBug: { taken: true, name: next.moriaBugTaken.name } };
+  }
+  /** The player's most recently goblin-taken bug, so the deep Moria hall can render their actual lost bug. */
+  moriaLostBug(player) {
+    return { bug: this.barn?.latestGoblinTaken?.(player.id) || null };
+  }
+  /**
+   * Escaped across the Bridge of Khazad-dûm with the lost bug: restores it from goblinTaken back into the barn
+   * (partner slot if free, otherwise bench), preserving every field. Idempotent and touches no money.
+   */
+  moriaBugRescued(player, shiftId, { bugId = null } = {}) {
+    let cur = null;
+    if (shiftId) {
+      cur = this.current(player, shiftId);
+      if (cur.settlement) throw new GameError('That shift has already ended.', 409);
+      if (String(cur.shaft || '7') !== '7') throw new GameError('There is no Bridge of Khazad-dûm down here.', 409);
+    }
+    const res = this.barn?.rescueFromGoblins?.(player.id, { bugId, at: this.now() }) || null;
+    if (!res) {
+      const baseView = cur ? this.publicShift(cur, true, player.id, this.guideBug(player.id)) : {};
+      return { ...baseView, rescued: false, bug: null };
+    }
+    const summary = {
+      id: idOf(res.pen),
+      name: res.pen.name || null,
+      species: res.pen.species,
+      style: res.pen.style || null,
+      level: res.pen.level || 1,
+    };
+    let next = cur;
+    if (cur) {
+      next = { ...cur };
+      delete next.moriaBugTaken;
+      next.moriaBugRescued = { id: summary.id, name: summary.name || 'Your bug', at: res.rescuedAt, where: res.where };
+      this.commit(player.id, next);
+    }
+    const baseView = next ? this.publicShift(next, true, player.id, this.guideBug(player.id)) : {};
+    return { ...baseView, rescued: true, where: res.where, bug: summary };
+  }
   stealBug(player, shiftId) {
     const cur = this.current(player, shiftId);
     if (cur.settlement) throw new GameError('That shift has already ended.', 409);
@@ -1318,7 +1373,8 @@ export class Mines {
   /**
    * Advance this miner's worms and drain the bucket they are carrying.
    * `pose` is in tiles (the PvP heartbeat). `slash` is one worm id or a list, applied before the drain.
-   * `hold`, an empty bucket, or acid in reach stops new landings; already-latched worms keep drinking.
+   * `hold`, an empty bucket, acid in reach, or a bug battle stops new landings; already-latched worms keep drinking.
+   * A full bucket is never drained: it settles at 100%.
    * A late or skipped heartbeat is billed for at most WORM_SUCK_MAX_GAP_MS.
    * Below Shaft 7 the same beat bills the miner's health: a worm that is drinking also bites, and standing in the pool burns.
    */
@@ -1346,8 +1402,11 @@ export class Mines {
     if (gap > 0) swarm.tick(gap, { hold: noLand || spawn, scale });
     if (spawn) swarm.spawn();
     row.lastAt = now;
-    row.frac = (row.frac || 0) + units * 1000;
-    const take = Math.min(cur.collected, Math.floor(row.frac));
+    // A full bucket is paid at 100%: no worm drinks from one. A bucket topped off by a raid, or left behind by a crash
+    // between the commit and the settle, used to be billed down to a partial before it was settled.
+    const full = cur.collected >= cap(cur);
+    row.frac = full ? 0 : (row.frac || 0) + units * 1000;
+    const take = full ? 0 : Math.min(cur.collected, Math.floor(row.frac));
     // Only the sub-thousandth remainder carries to the next beat. A worm that drinks more than the bucket holds (an empty
     // or nearly empty bucket) gets nothing for the rest: it must not run up a tab that eats the next acid you mine.
     row.frac = take < Math.floor(row.frac) ? 0 : row.frac - take;

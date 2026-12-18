@@ -2,8 +2,8 @@
 // before the view poses, wall displays and other players use it.
 import * as T from 'three';
 
-const coal = [.027,.038,.064], slate = [.105,.173,.221], brass = [.95,.542,.104];
-const blue = [.024,.093,.31], ruby = [.68,.026,.053], pearl = [.88,.855,.686];
+const coal = [.027,.038,.064], brass = [.95,.542,.104];
+const ruby = [.68,.026,.053];
 const plum = [.125,.027,.247], jade = [.016,.294,.305], mint = [.016,.91,.97];
 const rose = [.98,.071,.505], violet = [.48,.09,.926];
 
@@ -22,18 +22,6 @@ export function inlay(g, painted) {
     band(parts, c, x,y,z, w,h,d);
     for (const s of [-1,1]) band(parts, brass, x,y,z+s*d*.42, w*1.045,h*1.045,.006);
   };
-
-  // El Sol's long turquoise pinstripe continues beneath the Blender mask.
-  for (const side of [-1,1]) {
-    tile(g.rifle, coal, side*.061,.004,-.105,.012,.016,.384);
-    tile(g.rifle, jade, side*.067,.006,-.105,.006,.01,.362);
-    for (let i=0; i<5; i++) gem(g.rifle, brass, side*.072,.033,-.26+i*.048,.007,.011,.015);
-  }
-  // The porcelain sidearm has a cobalt-and-gold Talavera border.
-  for (const s of [-1,1]) {
-    tile(g.pistol, blue, s*.041,.013,.013,.005,.03,.313);
-    for (let i=0; i<8; i++) gem(g.pistol, i%2 ? pearl : brass, s*.044,.013,-.117+i*.036,.004,.011,.014);
-  }
 
   // Beetle backs. Overlapping convex plates with bright seams, gold settings
   // and a split crown flanking the moving crystals.
@@ -63,7 +51,6 @@ export function inlay(g, painted) {
 
   // Racing enamel, a tiny gold border and chevrons that follow the paint.
   for (const [parts, x, y, front, color, trim] of [
-    [g.rafaga,.049,.038,-.299,ruby,pearl],
     [g.laser,.066,.04,-.353,ruby,brass],
     [g.francotirador,.046,.002,-.241,jade,brass],
   ]) {
@@ -75,7 +62,7 @@ export function inlay(g, painted) {
       gem(parts,trim,s*(x+.014),y+.005,front+.264,.007,.018,.034);
     }
   }
-  for (const [parts,y,z,r,c] of [[g.rafaga,.122,.075,.034,ruby],[g.francotirador,.073,.25,.05,jade]]) {
+  for (const [parts,y,z,r,c] of [[g.francotirador,.073,.25,.05,jade]]) {
     border(parts,0,y,z,r,r,.069,c);
     band(parts,coal,0,y,z+.038,r*.85,r*.85,.014);
     band(parts,jade,0,y,z+.046,r*.68,r*.68,.006);
@@ -87,10 +74,6 @@ export function inlay(g, painted) {
     tile(g.laser,brass,0,.101,-.36+i*.114,.015,.003,.078);
   }
   for (const s of [-1,1]) {
-    const x = .03+s*.098;
-    for (const z of [-.43,-.225,.051]) border(g.cohetes,x,.03,z,.092,.092,.056,slate);
-    tile(g.cohetes,coal,x,.112,-.111,.054,.01,.248);
-    for (let i=0; i<6; i++) tile(g.cohetes,i<4 ? mint : brass,x,.119,-.205+i*.036,.032,.006,.016);
     tile(g.torreta,jade,s*.078,.142,.021,.071,.025,.34);
     for (let i=0; i<4; i++) tile(g.torreta,brass,s*.078,.157,.031+i*.04,.058,.006,.017,s*.31);
   }

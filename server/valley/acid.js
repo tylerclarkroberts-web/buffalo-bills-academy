@@ -15,8 +15,15 @@ export const validOrigin = n => !!n && Number.isFinite(n.x) && Number.isFinite(n
   Math.abs(n.x) <= LIMIT && Math.abs(n.z) <= LIMIT && rimDistance(n.x, n.z) >= 0 && !inCamp(n);
 
 export function equipPick(p, { rate = 1, chimera } = {}) {
-  sessions.set(p, { seconds: firstAcidSeconds(rate * (chimera ? CHIMERA_MINE_MULT : 1)), chimera });
+  sessions.set(p, {
+    seconds: firstAcidSeconds(rate * (chimera ? CHIMERA_MINE_MULT : 1)),
+    chimera,
+    progress: new Map(),
+    skipped: new Set(),
+  });
 }
+
+const seepKey = (n) => `${n.id}:${n.x}:${n.z}:${n.until || 0}`;
 
 function available(n, t, sea) {
   return n.kind === 'acid' && !(n.until > t) && validOrigin(n) && !blocked(n.x, n.z, false, sea);
@@ -26,28 +33,58 @@ const near = (p, n, t, sea, extra = 0) =>
   !busy(p) && !p.safe && !p.hurt && !p.dodge && !p.swimming && !p.acid &&
   available(n, t, sea) && distance(p, n) <= SEEP_REACH + extra && clearLine(p, n, sea);
 
+function noSeepNote(nodes, t, note) {
+  let ready = Infinity;
+  for (const n of nodes) {
+    if (n.kind === 'acid' && n.until > t) ready = Math.min(ready, n.until);
+  }
+  if (!Number.isFinite(ready)) return note('No seep above the waterline. Try after the tide turns.');
+  const left = Math.ceil(ready - t);
+  return note('All seeps dry. Next one in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '.');
+}
+
 export function findAcid(p, h, nodes, t, sea, note) {
   const work = acidWork(p);
   if (!work) return;
   if (work.target) {
     delete work.target;
+    work.skipped.clear();
     return note(p.partner.name + ' comes back to your side.');
   }
   if (p.acid || h.acid) return note('Take the canister to the cart first.');
   if (busy(p)) return note('Your guide needs a breather.');
-  let nearest, ready = Infinity;
+  let nearest;
   for (const n of nodes) {
-    if (n.kind !== 'acid') continue;
-    if (n.until > t) ready = Math.min(ready, n.until);
     if (available(n, t, sea) && (!nearest || distance(p, n) < distance(p, nearest))) nearest = n;
   }
-  if (!nearest) {
-    if (!Number.isFinite(ready)) return note('No seep above the waterline. Try after the tide turns.');
-    const left = Math.ceil(ready - t);
-    return note('All seeps dry. Next one in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '.');
-  }
+  if (!nearest) return noSeepNote(nodes, t, note);
+  work.skipped.clear();
   work.target = nearest;
   note(p.partner.name + ' has the scent. Follow along.');
+}
+
+export function nextAcid(p, h, nodes, t, sea, note) {
+  const work = acidWork(p);
+  if (!work) return;
+  if (p.acid || h.acid) return note('Take the canister to the cart first.');
+  if (busy(p)) return note('Your guide needs a breather.');
+  const open = nodes.filter((n) => available(n, t, sea)).sort((a, b) => distance(p, a) - distance(p, b));
+  if (!open.length) return noSeepNote(nodes, t, note);
+  const current = work.target || open.find((n) => distance(p, n) <= 6);
+  if (open.length === 1) {
+    if (current && open[0] === current) return note('Only one active seep right now.');
+    work.target = open[0];
+    return note(p.partner.name + ' has the scent. Follow along.');
+  }
+  if (current) work.skipped.add(seepKey(current));
+  let pick = open.find((n) => !work.skipped.has(seepKey(n)));
+  if (!pick) {
+    work.skipped.clear();
+    if (current) work.skipped.add(seepKey(current));
+    pick = open.find((n) => n !== current) || open[0];
+  }
+  work.target = pick;
+  note(`${p.partner.name} catches another scent · ${Math.round(distance(p, pick))} m away.`);
 }
 
 export function acidMarker(p, h) {
@@ -55,6 +92,7 @@ export function acidMarker(p, h) {
   if (!n) return;
   return { kind: n.kind, id: n.id, x: n.x, z: n.z, distance: Math.round(distance(p, n)),
     label: n === acidCart ? 'Mine cart' : 'First Acid',
+    ...(n !== acidCart && n.tier ? { tier: n.tier } : {}),
     value: p.acid?.value ?? h.acid?.value ?? firstAcidValue(p.partner, n) };
 }
 
@@ -83,8 +121,10 @@ export function swingPick(p, h, n, t, sea) {
   if (!work || h.acid || !n) return;
   const cut = work.cut, same = cut?.node === n && cut.x === n.x && cut.z === n.z && t <= cut.until + GRACE;
   if (!near(p, n, t, sea, same ? .4 : 0) || p.speed > .45) return;
-  if (!same) work.cut = { node: n, x: n.x, z: n.z, elapsed: 0, last: t };
-  else if (!cut.active || cut.until < t) cut.last = t;
+  if (!same) {
+    const saved = work.progress.get(seepKey(n)) || 0;
+    work.cut = { node: n, x: n.x, z: n.z, key: seepKey(n), elapsed: saved, last: t };
+  } else if (!cut.active || cut.until < t) cut.last = t;
   work.cut.active = true;
   work.cut.until = t + HOLD;
 }
@@ -98,18 +138,26 @@ export function lowerPick(p, t) {
 }
 
 // Only simulation ticks advance work. Requests can sustain a hold, never
-// add time or reserve a shared seep against another miner.
+// add time or reserve a shared seep against another miner. Partial progress
+// stays saved per active seep until that seep is harvested or relocated.
 export function stepCut(p, h, t, sea, dt, chased, note) {
   const work = acidWork(p);
   if (!work) return;
   if (work.target && (!p.partner.hp || !available(work.target, t, sea))) {
+    work.progress.delete(seepKey(work.target));
     delete work.target;
     if (p.partner.hp) note('Somebody beat you there. Ask your guide for another seep.');
   }
   const cut = work.cut;
   if (!cut) return;
   const n = cut.node;
-  if (chased || h.acid || t > cut.until + GRACE || n.x !== cut.x || n.z !== cut.z || !near(p, n, t, sea, .4)) {
+  const moved = n.x !== cut.x || n.z !== cut.z || seepKey(n) !== cut.key;
+  if (moved) {
+    work.progress.delete(cut.key);
+    delete work.cut;
+    return;
+  }
+  if (chased || h.acid || t > cut.until + GRACE || !near(p, n, t, sea, .4)) {
     delete work.cut;
     return;
   }
@@ -118,17 +166,33 @@ export function stepCut(p, h, t, sea, dt, chased, note) {
   p.sneaking = false;
   cut.elapsed += Math.min(dt, Math.max(0, t - cut.last));
   cut.last = t;
+  work.progress.set(cut.key, cut.elapsed);
   if (cut.elapsed + 1e-6 < work.seconds) return;
+  work.progress.delete(cut.key);
+  work.skipped.clear();
   delete work.cut;
   delete work.target;
   p.acid = { origin: { x: n.x, z: n.z }, value: firstAcidValue(p.partner, n),
+    ...(n.dangerMult > 1 ? { dangerMult: n.dangerMult } : {}),
     ...(p.partner.lifetimePartner ? { lifetimePartner: true } : {}) };
   return n;
 }
 
-export function miningView(p) {
-  const work = acidWork(p), cut = work?.cut;
-  if (!cut) return;
-  return { id: cut.node.id, x: cut.x, z: cut.z, seconds: work.seconds, progress: cut.elapsed / work.seconds,
-    ...(!cut.active ? { paused: true } : {}) };
+export function miningView(p, nodes, t, sea, chased = false) {
+  const work = acidWork(p);
+  if (!work) return;
+  const cut = work.cut;
+  if (cut) {
+    return { id: cut.node.id, x: cut.x, z: cut.z, seconds: work.seconds, progress: cut.elapsed / work.seconds,
+      ...(!cut.active ? { paused: true } : {}) };
+  }
+  if (!nodes || chased || busy(p) || p.hurt || p.dodge || p.swimming || p.acid || p.safe || !work.progress.size) return;
+  for (const n of nodes) {
+    if (!available(n, t, sea) || distance(p, n) > SEEP_REACH + 2.5) continue;
+    const saved = work.progress.get(seepKey(n));
+    if (saved > 0) {
+      return { id: n.id, x: n.x, z: n.z, seconds: work.seconds,
+        progress: Math.min(0.999, saved / work.seconds), paused: true };
+    }
+  }
 }

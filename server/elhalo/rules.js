@@ -5,6 +5,14 @@
 export * from './chiles.js';
 export * from './badges.js';
 
+// The flood reaches the player's head at the same height as the first-person camera.
+export const CROUCH_FLAG = 2048;
+// Six high bits in the existing player flags. Zero means no reload.
+export const RELOAD_SHIFT = 12, RELOAD_STEPS = 63;
+export const reloadStep = progress => Math.min(RELOAD_STEPS,Math.max(1,Math.round(progress*RELOAD_STEPS)));
+export const remoteReload = flags => ((flags >>> RELOAD_SHIFT) & RELOAD_STEPS)/RELOAD_STEPS;
+export const EYE = 1.62, CROUCH_EYE = 1.05;
+
 export const SHIELD = { max: 100, delay: 2.8, rate: 55 };   // waits `delay` after the last hit, then refills at `rate`/s
 export const HEALTH = { max: 100, burst: 50, drain: 30 };   // health never refills by itself: drops, revives and new rounds do
 // The horde takes health only so fast: up to `burst` at once, then `drain` a second. Swarmed with no shield, the last
@@ -50,7 +58,7 @@ export const WEAPONS = {
   escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE DOUBLE-BARREL', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, spread: 0.085, reload: 1.65, auto: false, range: 15, head: 1.5, kind: 'pellets', tier: 5 },
   francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
   machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
-  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
+  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 10, reserve: 0, zoom: 2.5, scope: 'optic', rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 1.35, pierce: 6, tier: 8 },
   cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 10, rate: 1, damage: 340, radius: 6.8, speed: 24, reload: 2.0, auto: false, head: 1, kind: 'rocket', tier: 9 },
   martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
   // the jeep's mounted gun: endless belt, it just gets hot
@@ -134,13 +142,7 @@ export function headOf(type, x, y, z, yaw = 0) {
 
 // La Bufadora: a shared, server-timed geyser. Everyone sees the same rumble, then the same blast.
 // period is seconds between blows (from the moment the match leaves the lobby); warn is the gurgle lead-in.
-export const BUFADORA_RULES = { period: 60, warn: 4, blast: 2.4, launchVy: 28, enemyVy: 24 };
-
-// Cave invisibility power-up: lasts 30 s, respawns every 180 s (3 min), reveals briefly on firing.
-export const CAVE_CAMO = { duration: 30, respawn: 180, reveal: 1.75, radius: 1.35 };
-
-// West-side High Pass Overshield power-up: +100 shield capacity that decays smoothly over time.
-export const OVERSHIELD = { bonus: 100, decay: 2.2, chargeSecs: 1.2, respawn: 180, radius: 1.35 };
+export const BUFADORA_RULES = { period: 60, warn: 4, blast: 4.8, fade: .65, launchVy: 28, enemyVy: 24 };
 
 // One-shot tactical equipment drops (carried singly, consumed on use).
 export const EQUIP = {
@@ -190,7 +192,7 @@ export const LOOK_EN = {
   bigote: ['HANDLEBAR', 'HORSESHOE', 'PENCIL', 'NONE', 'SKULL'],
   cuello: ['NONE', 'NECKERCHIEF', 'SARAPE'],
   cuelloColor: ['RED', 'BLUE', 'BLACK', 'PURPLE', 'GREEN', 'ORANGE'],
-  botas: ['BROWN', 'BLACK', 'GOAD', 'GOLD'],
+  botas: ['BROWN', 'BLACK', 'PYTHON', 'GOLD'],
 };
 export const LOOK_KEYS = Object.keys(LOOK);
 export const DEFAULT_LOOK = [0, 0, 0, 0, 1, 0, 0];

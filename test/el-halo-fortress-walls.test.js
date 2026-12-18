@@ -58,7 +58,7 @@ test('enemies only enter and exit buildings through doorways, never windows, whi
   }
 
   // shoving an enemy straight into an open window stops at the sill/window plane
-  const win = windows.find((o) => o.b === 'michoacana' && o.side === 'w');
+  const win = windows.find((o) => o.b === 'michoacana' && o.side === 'e');
   const m = at(2);
   const p = put(m, 't', win.in.x, win.in.z);
   const e = foe(m, 'luchador', win.out.x, win.out.z, { spd: 0 });
@@ -74,7 +74,7 @@ test('enemies only enter and exit buildings through doorways, never windows, whi
 test('anti-wall-glitch: stepBody, fast sprints, lunges, knockbacks, window jumps, Bufadora air and jeep exits never pass through walls', () => {
   // 1. stepBody stops fast 2m horizontal displacement across a 0.45m mission wall
   const bd = BUILDINGS.find((b) => b.id === 'mision');
-  const wallZ = -24; // solid west wall at x = -20..-19.55
+  const wallZ = -24; // solid west wall, clear of the rear crates
   const o = { x: bd.x0 - 0.9, z: wallZ };
   const y = groundAt(o.x, o.z, 50);
   stepBody(o, 2.2, 0, 0.38, y, 1.8);
@@ -130,10 +130,10 @@ test('anti-wall-glitch: stepBody, fast sprints, lunges, knockbacks, window jumps
   // 6. Ceiling stops jump inside a doorway at the lintel
   const door = OPENINGS.find((o2) => o2.b === 'mision' && o2.door);
   const ceil = ceilingAt(door.x, door.z, door.y, 1.8);
-  assert.ok(ceil < door.y + 2.5, `doorway lintel ceiling detected (${ceil})`);
+  assert.ok(ceil === door.y1, `doorway lintel ceiling detected (${ceil})`);
 });
 
-test('fortresses have one staircase, stair-only deck entry, higher cover battlements, and enemies walk back down when you drop', () => {
+test('fortresses have one staircase, guarded deck edges, higher cover battlements, and enemies walk back down when you drop', () => {
   for (const f of fortRects) {
     assert.equal(FORT_ROUTES[f.id].length, 1, `${f.id} has exactly one staircase`);
     const steps = MAP.boxes.filter((b) => b.b === f.id && b.k === 'step');
@@ -165,7 +165,7 @@ test('fortresses have one staircase, stair-only deck entry, higher cover battlem
     assert.ok(wallDist(standEye, { x: toCan.x / lc, y: toCan.y / lc, z: toCan.z / lc }, lc) >= lc - 0.2, `${f.id} standing eye shoots cleanly over embrasure`);
   }
 
-  // fortStairOnly blocks landing on a fort deck from outside (unless entering from the top stair landing)
+  // fortStairOnly blocks landing on a fort deck from outside (unless entering from the stairs or crates)
   const fn = fortRects[0];
   const outsidePos = { x: 0, z: fn.z1 - 0.5 };
   fortStairOnly(outsidePos, 0, fn.z1 + 1.5, fn.y, 0.38, fn.y + FORT_DECK + 0.1);

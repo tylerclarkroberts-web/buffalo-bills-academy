@@ -11,11 +11,11 @@ import { regions, region, distance, waterDepth } from '../../../server/valley/la
 import { atFossil, diveSite, diveThreshold } from '../../../server/valley/diving.js';
 import { nearestPass } from '../../../server/valley/traces.js';
 import { lavaDistance } from '../../../server/valley/lava.js';
-import { Lesson } from './FieldGuide.jsx';
+import { Lesson, AcidLesson } from './FieldGuide.jsx';
 import { approach } from './inspector.js';
 import { inspector } from '../../../server/valley/mystery.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
-import { species, capacity, firstAcidValue, SEEP_REACH } from '../../../server/valley/catalog.js';
+import { species, capacity, acidValueTier, firstAcidValue, SEEP_REACH } from '../../../server/valley/catalog.js';
 import {
   firstSurveys,
   learning,
@@ -142,7 +142,7 @@ function info(s, selection) {
     main === 'use'
       ? {
           inspector: 'Take notebook',
-          cart: !s.home.acid ? 'Read' : s.home.acid.loaded ? 'Send' : 'Load cart',
+          cart: !s.home.acid ? 'Read' : 'Load & send',
           case: 'Inspect',
           keepsake: 'Inspect',
           trace: 'Read trace',
@@ -288,6 +288,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const [cartDir, setCartDir] = useState(0);
   const [cartCommitted, setCartCommitted] = useState(false);
   const [cartMoved, setCartMoved] = useState(false);
+  const [acidDismissed, setAcidDismissed] = useState(0);
   const [stranded, setStranded] = useState(false);
   const [s, set] = useState(),
     [selection, select] = useState(null),
@@ -322,6 +323,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const cart = target?.kind === 'cart';
   const cartAway = cart && !s.home.acid && s.home.lastShipment && Math.abs(s.time - s.home.lastShipment.at) < 2;
   const seep = target?.kind === 'acid';
+  const seepValue = seep ? firstAcidValue(me.partner, target) : 0;
+  const seepTier = seep ? (target.tier || acidValueTier(seepValue)) : null;
   const full = seep && !!(s.acid || s.home.acid);
   const canSearch = !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
     !me.swimming && !pursued && !me.duel && !hunt && !s.target;
@@ -578,6 +581,14 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       }
       return;
     }
+    if (action === 'nextAcid') {
+      if (canSearch && (s.findingAcid || seep)) {
+        select(null);
+        send({ act: 'nextAcid' });
+        audio.cue('tap');
+      }
+      return;
+    }
     if (action === 'lamp') {
       send({ act: 'lamp' });
       return;
@@ -640,7 +651,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (seep) return swingPick('KeyE');
       if (cartAway || !pet.hp || distance(me, target) > 5) return;
       if (s.home.acid) {
-        send({ act: s.home.acid.loaded ? 'ship' : 'load' });
+        send({ act: 'ship' });
         audio.cue('tap');
         return;
       }
@@ -1007,6 +1018,18 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   }
   const wild = target?.species && species[target.species];
   const fighting = !!(hunt || s?.target || me?.duel);
+  const acidStep = Math.max(s?.home?.acidLessons || 0, acidDismissed);
+  const acidLesson =
+    !s || s.lesson || s.drill || panel || playing || pursued || incoming || fighting || me?.swimming || s.clearing
+      ? null
+      : acidStep < 3 && s.safe && (s.acid || s.home.acid)
+        ? 'acidCart'
+        : acidStep < 1 && (s.findingAcid || seep)
+          ? 'acidMine'
+          : acidStep === 1 && !s.safe && (seep || !!me.mining || (visitor && distance(me, visitor) < 60))
+            ? 'acidHide'
+            : null;
+  cam.panel = s?.lesson || acidLesson || (card ? 'card' : panel);
   const exploring = inField && !pursued && !s.clearing;
   const focusable = exploring && near.filter(a => distance(a, me) <= (a.kind ? 5 : 21)).length > 1;
   const title =
@@ -1222,6 +1245,15 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           </div>
         ) : s.lesson ? (
           <Lesson key={s.lesson} page={s.lesson} carrying={!!s.haul.length} send={send} />
+        ) : acidLesson ? (
+          <AcidLesson
+            key={acidLesson}
+            page={acidLesson}
+            onDismiss={(step, skip) => {
+              setAcidDismissed(skip ? 3 : step);
+              send({ act: 'acidLesson', step, skip });
+            }}
+          />
         ) : s.drill ? (
           <DrillHud s={s} pet={pet} act={(a) => act.current(a)} />
         ) : playing ? (
@@ -1433,17 +1465,26 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 )}
                 {seep && (
                   <>
-                    <small>{full ? 'Ship your canister first' :
-                      !canMine ? 'Move within ' + SEEP_REACH + ' m' :
-                      '$' + firstAcidValue(me.partner, target).toLocaleString('en-US') + ' at cart · ' +
-                        Math.ceil((1 - (me.mining?.progress || 0)) * s.miningSeconds) + 's'}
+                    <small>
+                      {full ? 'Ship your canister first' : (
+                        <>
+                          <span className={'ev-tier ev-tier-' + seepTier}>
+                            {seepTier === 'high' ? 'High value' : seepTier === 'medium' ? 'Medium value' : 'Low value'}
+                          </span>
+                          {' · '}
+                          {!canMine
+                            ? '$' + seepValue.toLocaleString('en-US') + ' · Move within ' + SEEP_REACH + ' m'
+                            : '$' + seepValue.toLocaleString('en-US') + ' at cart · ' +
+                              Math.ceil((1 - (me.mining?.progress || 0)) * s.miningSeconds) + 's'}
+                        </>
+                      )}
                     </small>
                     {me.mining && <progress aria-label="First Acid mined" value={me.mining.progress} max="1" />}
                   </>
                 )}
                 {cart && (
                   <small>
-                    {s.home.acid?.loaded ? 'Loaded' : s.home.acid ? 'At cart' : 'From'} · $
+                    {s.home.acid ? 'Ready to ship → bank' : 'From'} · $
                     {(s.home.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')}
                   </small>
                 )}
@@ -1534,7 +1575,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (s.clearing && !s.safe ? (s.haul.length ? 'Cross the gold ring to keep your catch' :
                     s.notice?.startsWith('Missed') ? 'Missed · Try again for free' : null) :
                   s.notice ||
-                  (s.safe && s.acid && 'Take the canister to the cart beside the lift') ||
+                  (s.safe && s.acid && 'Take First Acid to the Mine Cart by the lift to get paid ($' + s.acid.value.toLocaleString('en-US') + ')') ||
+                  (s.safe && s.home.acid && 'Mine Cart ready · Press E to load & send ($' + s.home.acid.value.toLocaleString('en-US') + ' to your bank)') ||
                   (s.safe && guide?.label === 'Inspector' && (
                       <>63 million years earlier. The portal leads back to Shaft 13.<br />Follow the rails north to the Inspector.</>
                     )) ||
@@ -1607,6 +1649,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         <path fill="currentColor" d="M5 6a3 3 0 0 1 6 0zm-1 1h3.4v8C4 14 3 11 4 7m8 0H8.6v8C12 14 13 11 12 7"/>
                       </svg>
                       {s.findingAcid ? 'Stop search' : 'Find acid'}
+                    </button>
+                  )}
+                  {canSearch && (s.findingAcid || seep) && !incoming && (
+                    <button data-act="nextAcid" onClick={() => act.current('nextAcid')}
+                      aria-label={pet.name + ', find a different acid seep'}>
+                      Other seep
                     </button>
                   )}
                   {canSneak &&

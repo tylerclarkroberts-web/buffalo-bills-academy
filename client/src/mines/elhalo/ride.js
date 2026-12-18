@@ -1,25 +1,29 @@
-// El Toro stays one draw. The chassis, wheel tread and hubs share the
+// Each vehicle stays one draw. The chassis, wheel tread and hubs share the
 // same transform in the colour and shadow passes, even before the GLB loads.
 import * as T from 'three';
-import { groundAt, creekX, creekWaterY } from '../../../../server/elhalo/map.js';
+import { groundAt, waterAt } from '../../../../server/elhalo/map.js';
 
 const clamp=(x,k)=>Math.min(k,Math.max(-k,x));
-export function suspension(body) {
-  const roll={value:0}, steer={value:0}, springs={value:new T.Vector4(0,0,0,0)};
+export function suspension(body, halfTrack = 1, radius = .5, front = -1.25, rear = 1.25) {
+  const axle = {value:new T.Vector4(halfTrack,radius,front,rear)};
+  const wheelbase = rear - front;
+  const roll={value:new T.Vector4(0,0,0,0)}, steer={value:0}, springs={value:new T.Vector4(0,0,0,0)};
   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
   body.customDepthMaterial=depth;
   body.material.addEventListener('dispose',()=>depth.dispose());
   for (const m of [body.material,depth]) {
-    m.customProgramCacheKey=()=>'toro-suspension';
+    m.customProgramCacheKey=()=>'vehicle-suspension';
     m.onBeforeCompile=s=>{
-      Object.assign(s.uniforms,{roll,steer,springs});
+      Object.assign(s.uniforms,{roll,steer,springs,axle});
       s.vertexShader=`
         attribute float wheel;
-        uniform float roll, steer;
-        uniform vec4 springs;
+        uniform float steer;
+        uniform vec4 roll;
+        uniform vec4 springs, axle;
         mat3 spinWheel() {
           float a=wheel<2.5 ? steer : 0.;
-          float c=cos(a), s=sin(a), x=cos(roll), y=sin(roll);
+          float r=roll[int(wheel)-1];
+          float c=cos(a), s=sin(a), x=cos(r), y=sin(r);
           return mat3(c,0.,-s, s*y,x,c*y, s*x,-y,c*x);
         }
       `+s.vertexShader.replace('#include <beginnormal_vertex>',`
@@ -29,7 +33,7 @@ export function suspension(body) {
         #include <begin_vertex>
         if (wheel>.5) {
           int i=int(wheel)-1;
-          vec3 hub=vec3(i%2==0 ? -1. : 1.,.5,i<2 ? -1.25 : 1.25);
+          vec3 hub=vec3(i%2==0 ? -axle.x : axle.x,axle.y,i<2 ? axle.z : axle.w);
           transformed=spinWheel()*(position-hub)+hub;
           transformed.y+=springs[i];
         }
@@ -39,7 +43,7 @@ export function suspension(body) {
 
   let lastYaw, distance=0;
   const points=Array.from({length:4},()=>new T.Vector3());
-  return function ride(j,old,dt,calm,print,splash) {
+  return function ride(j,old,dt,calm,print,splash,water=waterAt) {
     const dx=j.x-old.x, dz=j.z-old.z, delta=Math.hypot(dx,dz);
     const reset=lastYaw==null || delta>2 || dt<=0;
     const sin=Math.sin(j.yaw), cos=Math.cos(j.yaw);
@@ -48,32 +52,41 @@ export function suspension(body) {
     const velocity=reset?0:-(dx*sin+dz*cos)/dt;
     const corner=reset?0:Math.atan2(Math.sin(turn),Math.cos(turn))/dt;
     lastYaw=j.yaw;
-    roll.value=(roll.value-velocity*dt*2)%(2*Math.PI);
-    steer.value+=(clamp(corner*.2*Math.sign(velocity),.48)-steer.value)*amount;
+    // Remote riders only receive poses. Infer steering from curvature there.
+    const inferred=Math.abs(velocity)>.5 ? clamp(Math.atan(wheelbase*corner/velocity),.56) : 0;
+    steer.value=j.steer ?? steer.value+(inferred-steer.value)*amount;
+    for (let i=0;i<4;i++) {
+      const travel=velocity+halfTrack*(i%2?corner:-corner);
+      const tread=i<2 ? travel/Math.cos(steer.value) : travel+(j.spin ?? 0);
+      roll.value.setComponent(i,(roll.value.getComponent(i)-tread*dt/radius)%(2*Math.PI));
+    }
     if (reset) distance=0;
     else distance+=delta;
     const mark=Math.abs(velocity)>2 && distance>.39;
     if (mark) distance=0;
     let bank=0, pitch=0;
     for (let i=0;i<4;i++) {
-      const x=i%2?1:-1, z=i<2?-1.25:1.25;
+      const x=i%2?halfTrack:-halfTrack, z=i<2?front:rear;
       const p=points[i];
       p.set(j.x+x*cos+z*sin,0,j.z-x*sin+z*cos);
       p.y=groundAt(p.x,p.z,j.y+.4);
       const h=clamp(p.y-j.y,.28);
-      bank+=h*x*.25;
-      pitch-=h*z*.16;
+      bank+=h*Math.sign(x)/(4*halfTrack);
+      pitch-=h*Math.sign(z)/(2*wheelbase);
       if (mark && i>=2 && Math.abs(p.y-j.y)<.45) {
-        const wet=Math.abs(p.x-creekX(p.z))<2.9 && p.y<creekWaterY(p.z)+.1;
+        const y=water(p.x,p.z), wet=y!=null && p.y<y+.1;
         if (wet) splash?.(p); // Reduced motion only suppresses the visual marks.
-        if (!calm) print(p,j.yaw,wet);
+        if (!calm) print(p,j.yaw,wet,y);
       }
     }
-    if (!calm) bank+=clamp(-velocity*corner*.003,.085);
+    if (!calm) {
+      bank+=clamp(-velocity*corner*.003,.085);
+      pitch+=clamp((j.accel ?? 0)*.004,.065);
+    }
     body.rotation.z+=(bank-body.rotation.z)*amount;
     body.rotation.x+=(pitch-body.rotation.x)*amount;
     for (let i=0;i<4;i++) {
-      const base=body.rotation.z*(i%2?1:-1)-body.rotation.x*(i<2?-1.25:1.25);
+      const base=body.rotation.z*(i%2?halfTrack:-halfTrack)-body.rotation.x*(i<2?front:rear);
       const h=springs.value.getComponent(i);
       springs.value.setComponent(i,h+(clamp(points[i].y-j.y-base,.145)-h)*amount);
     }

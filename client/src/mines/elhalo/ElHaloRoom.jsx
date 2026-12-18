@@ -137,7 +137,7 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
           {joined && <button className={`m-btn${info?.ready ? ' on' : ''}`} onClick={() => act(() => game()?.enter())} data-test="elhalo-ready" data-en="ENTER">▸ {english ? 'ENTER' : 'ENTRAR'}</button>}
           {joined && info?.host && <button className="m-btn alt" onClick={() => act(() => game()?.begin())} data-test="elhalo-begin" data-en="START">▸ {english ? 'START' : 'EMPEZAR'}</button>}
         </div>
-        {joined && <p className="elh-keys" data-en="ENTER TO ROAM · RING THE BELL TO START">{english ? 'ENTER TO ROAM · RING THE BELL TO START' : 'ENTRA A PASEAR · LA CAMPANA EMPIEZA'}</p>}
+        {joined && <p className="elh-keys" data-en="ROAM · SHOOT THE TOWER BELL TO START">{english ? 'ROAM · SHOOT THE TOWER BELL TO START' : 'PASEO · DISPARA A LA CAMPANA DE LA TORRE'}</p>}
         {gpad && <p className="elh-keys" data-test="elhalo-gamepad-hint">{joined ? `A enter${info?.host ? ' · Menu start' : ''}` : GP_HINT}</p>}
         {!touch && !gpad && !joined && <p className="elh-keys">WASD · mouse · click fire · right-click zoom · E action / pickup · X drop · G grenade · T grenade type · F smack · R reload · Q swap · Tab scores</p>}
       </div>
@@ -189,6 +189,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   const [rotateOk, setRotateOk] = useState(false);
   const [help, setHelp] = useState(null); // 'auto' the first time the pad shows, 'open' from the menu
   const saveT = useRef(0);
+  const equipped = useRef(DEFAULT_LOOK);
   const exitRef = useRef(onExit); exitRef.current = onExit;
   const fsOnce = useRef(false);
 
@@ -233,11 +234,11 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
       const bw = meta.bestWave || 0;
       setBestWave(bw);
       setBestDiff(meta.bestDiff || null);
-      if (meta.look) { const c = cleanLook(meta.look, bw); setLook(c); g.setLook(c); }
+      if (meta.look) { const c = cleanLook(meta.look, bw); equipped.current = c; setLook(c); g.setLook(c); }
     });
     const onKey = (e) => {
       if (e.key === 'Tab' && g.mode === 'playing') { e.preventDefault(); if (e.type === 'keydown') setBoard(g.board()); else setBoard(null); return; }
-      if (e.type !== 'keydown' || e.key !== 'Escape') return;
+      if (e.defaultPrevented || e.type !== 'keydown' || e.key !== 'Escape') return;
       if (g.locked() || g.justUnlocked()) return; // that Esc just released the mouse: the menu shows, you stay
       e.preventDefault(); exitRef.current();
     };
@@ -251,12 +252,17 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   useEffect(() => { game.current?.setPadMode(touch); }, [touch]);
   const setLookAt = (i, v) => {
     const bw = Math.max(bestWave, info?.bestWave || 0);
-    setLook((cur) => {
-      const next = cur.slice(); next[i] = v; game.current?.setLook(next, info?.myColor ?? undefined);
-      const saved = cleanLook(next, bw);
-      clearTimeout(saveT.current); saveT.current = setTimeout(() => saveLook(saved), 250); // locked previews stay local until unlocked
-      return next;
-    });
+    const next = look.slice();
+    next[i] = v;
+    setLook(next);
+    game.current?.setLook(next, info?.myColor ?? undefined);
+    // A locked preview must neither replace an equipped slot nor cancel a pending save.
+    if (!lookUnlocked(LOOK_KEYS[i], v, bw)) return;
+    const saved = equipped.current.slice();
+    saved[i] = v;
+    equipped.current = saved;
+    clearTimeout(saveT.current);
+    saveT.current = setTimeout(() => saveLook(saved), 250);
   };
   const cycleMusic = () => { const n = (music + 1) % MUSIC_LEVELS.length; setMusic(n); localStorage.setItem('bba.elhalo.music', String(n)); game.current?.setMusicLevel(n); };
   const changeControls = (partial) => { const next = saveSettings({ ...settings, ...partial }); setSettings(next); game.current?.setControls(next); };
@@ -346,7 +352,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           <div className="elh-top">
             <div className="elh-score"><b data-h="score" data-test="elhalo-pts">0</b><small data-en="WAVE">{english ? 'WAVE' : 'OLEADA'} <span data-h="wave">1</span></small><small className="elh-left" data-h="left" /></div>
             <div className="elh-bars" data-h="bars" data-test="elhalo-shield">
-              <div className="elh-shield"><i data-h="shield" /><i className="os" data-h="overshield" /></div>
+              <div className="elh-shield"><i data-h="shield" /></div>
               <div className="elh-health"><i data-h="health" /></div>
               <small className="elh-shield-warn" data-h="shieldwarn" data-en="SHIELDS DOWN!">{english ? 'SHIELDS DOWN!' : '¡SIN ESCUDO!'}</small>
               <small className="elh-count" data-h="count" />
@@ -368,8 +374,13 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           </div>
           <div className="elh-radar" data-test="elhalo-radar"><canvas data-h="radar" className="elh-radarcv" /></div>
           <div className="elh-feed" data-h="feed" data-test="elhalo-feed" />
+          <button type="button" className="elh-keydrop" data-h="keyDrop" aria-label={english ? 'Drop floodgate key' : 'Soltar llave'}>
+            <svg viewBox="0 0 32 24" width="30" height="23" fill="none" stroke="currentColor" strokeWidth="3.5"><circle cx="8" cy="12" r="6" /><path d="M14 12H30M27 12V20M21 12V18" /></svg>
+            <span data-h="keyLabel" />
+          </button>
+          <button type="button" className="elh-seat-switch" data-h="seatSwitch" data-test="elhalo-seat" />
           <div className="elh-scope" data-h="scope" data-test="elhalo-scope" />
-          <div className="elh-optic" data-h="optic" data-test="elhalo-optic"><span className="elh-optic-ring"><i className="t" /><i className="r" /><i className="b" /><i className="l" /><em /></span><small>2×</small></div>
+          <div className="elh-optic" data-h="optic" data-test="elhalo-optic"><span className="elh-optic-ring"><i className="t" /><i className="r" /><i className="b" /><i className="l" /><em /></span><small data-h="opticLabel">2×</small></div>
           <div className="elh-reticle" data-h="reticle" data-test="elhalo-reticle"><span /></div>
           <div className="elh-hs" data-h="hs" data-test="elhalo-headshot" data-en="HEADSHOT!">{english ? 'HEADSHOT!' : '¡CABEZA!'}</div>
           <div className="elh-bleed" data-h="bleed" data-test="elhalo-bleed"><i /></div>

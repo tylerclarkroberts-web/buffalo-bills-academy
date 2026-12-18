@@ -21,7 +21,8 @@ import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
-import { backfillMoneyTotals, moneyFrom } from './moneyTotals.js';
+import { backfillMoneyTotals } from './moneyTotals.js';
+import { tableNets, earningsOf, gameBoard, bugStats, hasBugActivity } from './gameBoards.js';
 import { Trades } from './trades.js';
 import { Circuit } from './circuit.js';
 import { Shop, SMOKE } from './shop.js';
@@ -57,13 +58,14 @@ import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
 import { Colonia, coloniaTurns } from './colonia/index.js';
 import { Throwdown } from './throwdown/index.js';
-import { Party, partyTurns } from './party/index.js';
+import { Party, partyTurns, partyMinigameFor } from './party/index.js';
 import { loadCast } from './party/cast.js';
 import { partyGate } from './party/gate.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
 import { dataFiles } from './admin/report.js';
+import { UsageLog } from './admin/usage.js';
 import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { applyHtmlMeta } from './pageMeta.js';
@@ -87,6 +89,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const sessions = new Sessions({ store: service.store, now: service.now });
   // v74 admin dashboard: visits, IPs, devices and a full money ledger from here on (server/admin/)
   const telemetry = new Telemetry({ store: service.store, now: service.now });
+  const usageLog = new UsageLog({ store: service.store, now: service.now }); // the Usage tab's page views and foreground time (usage-YYYY-MM.json)
   service.accounts.onLog = (p, e) => telemetry.ledger(p, e);
   const adminCfg = adminConfig(env, service.store.dir);
   const { middleware: auth, googleOn } = setupAuth(app, { service, sessions, config, fetchImpl, limits: authLimits,
@@ -267,6 +270,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.use(auth);
   api.use((req, res, next) => { if (req.player) alerts.touch(req.player.id); next(); }); // anyone active in the last 3 minutes is looking: no email or push
   api.use((req, res, next) => { try { telemetry.hit(req); } catch { /* never block a request */ } next(); });
+  // Page views and foreground time from the browser (client/src/usageBeacon.js). Admin stats only: never fails, never answers with data.
+  api.post('/usage/beat', (req, res) => { try { usageLog.beat(req.player, req.body, req.get('user-agent')); } catch { /* admin stats only */ } res.status(204).end(); });
 
   const netWorth = (p) => {
     accounts.ensure(p);
@@ -364,7 +369,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.
   const partyQueue = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables)).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id && f.phase === 'turn' && !t.g?.turn?.rolled) // turns list: only while it is your roll
     .map((f) => ({ game: 'party', code: t.code, name: t.name, path: `/party/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline ?? null })));
-  api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]) })));
+  // Pending GFR Party mini games for the signed-in player: the top banner reads these (never part of the turns list itself).
+  const partyMinigames = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables).map((t) => partyMinigameFor(t, player.id, service.now())).filter(Boolean))
+    .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
+  api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]), partyMinigames: partyMinigames(req.player) })));
   // Tourney: always-open house tables, one per stakes level (server/tourney.js)
   api.get('/tourney', wrap((req) => tourney.lobby(req.player ? accounts.ensure(req.player) : null)));
   api.post('/tourney/:level/sit', needPlayer, wrap((req) => tourney.sit(accounts.ensure(req.player), String(req.params.level))));
@@ -389,6 +397,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   tableAction('rebuy', (c, p) => service.rebuy(c, accounts.ensure(p)));
   tableAction('sitout', (c, p, b) => service.sitOut(c, p, b.sitOut !== false));
   tableAction('autocheck', (c, p, b) => service.autoCheck(c, p, b.on !== false)); // v42
+  tableAction('checkfold', (c, p, b) => service.checkFold(c, p, b.on !== false, { handNumber: b.handNumber, street: b.street }));
   tableAction('leave', (c, p) => service.leave(c, p));
   tableAction('show', (c, p, b) => service.show(c, p, b.which, b.handNumber));
   tableAction('showdown-seen', (c, p, b) => service.showdownSeen(c, p, b.number)); // v49
@@ -458,6 +467,28 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/poker/board', wrap((req) => pokerBoard.board(req.player?.id || null)));
   api.post('/poker/watch/ack', needPlayer, wrap((req) => { pokerBoard.ack(req.player.id, Number(req.body?.id) || 0); return { watch: pokerBoard.viewFor(req.player.id) }; }));
   let elhalo = null;
+  // Every board reads the same players: signed in (when Google sign-in is on), with a bankroll, and not hidden.
+  const boardEligible = (p) => !!p && !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true);
+  // The game boards' shared context, built per request (never at boot: El Halo is created further down). The helpers are
+  // memoized for that one request only, so a board never serves a figure from before the last hand or bet.
+  const once = (fn) => { let done = false, value; return () => (done ? value : ((done = true), (value = fn()))); };
+  const boards = () => ({
+    service, avatars, tourney, bj, slots, scum, bichos, colonia, throwdown, party, foff, npcs, foreman, valley, pokerBoard, barn, circuit,
+    get elhalo() { return elhalo; },
+    eligible: boardEligible,
+    tableNets: once(() => tableNets(service)),
+    foffAces: once(() => { const out = {}; for (const a of foff.doc.aces || []) out[a.pid] = (out[a.pid] || 0) + 1; return out; }),
+    typing: once(() => {
+      const out = {};
+      for (const e of foreman.doc.typingLog || []) {
+        if (e.k !== 'submit' || !e.p) continue;
+        const row = (out[e.p] ||= { wpm: 0, passes: 0 });
+        if (Number(e.wpm) > row.wpm) row.wpm = Number(e.wpm);
+        if (e.passed) row.passes += 1;
+      }
+      return out;
+    }),
+  });
   api.get('/leaderboard', wrap(async (req) => {
     const sort = req.query.sort ?? 'wealth';
     const direction = req.query.direction ?? 'desc';
@@ -465,45 +496,39 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       throw new GameError('Choose a leaderboard category and sort direction.', 400);
     }
     await market.quotes().catch(() => null); // refresh prices (cached 60s)
+    const ctx = boards();
     const rows = Object.values(service.store.players)
-      .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? (p.google || p.login) : true))
+      .filter(boardEligible)
       .map((p) => {
         const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, partyEscrow: _privatePartyEscrow, ...worth } = netWorth(p);
-        const blackjack = bj.earnings(p.id);
-        const slotLife = slots.doc.players[p.id]?.life;
-        const earnings = {
-          mining: p.mining?.earned || 0,
-          poker: cents(gamesFor(p.id).filter((g) => g.economy).reduce((sum, g) => sum + g.net, 0) + moneyFrom(p, 'poker')),
-          blackjack: cents(blackjack.net + moneyFrom(p, 'blackjack')),
-          slots: cents((slotLife?.won || 0) - (slotLife?.wagered || 0)),
-          investing: p.invest?.realized || 0,
-          bugs: moneyFrom(p, 'bugs'),
-          games: moneyFrom(p, 'games'),
-          gifts: moneyFrom(p, 'gifts'),
-        };
-        earnings.total = cents(Object.values(earnings).reduce((sum, value) => sum + value, 0));
-        return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...worth, earnings, blackjackPartial: blackjack.partial, hands: p.stats?.handsPlayed || 0, shifts: p.mining?.shifts || 0, cups: tourney.champs.total(p.id) };
+        const { earnings, blackjackPartial } = earningsOf(p, ctx); // every source, server/gameBoards.js
+        return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...worth, earnings, blackjackPartial, hands: p.stats?.handsPlayed || 0, shifts: p.mining?.shifts || 0, cups: tourney.champs.total(p.id) };
       })
       .sort((a, b) => {
         const value = (r) => sort === 'wealth' ? r.total : r.earnings[sort === 'earnings' ? 'total' : sort];
         return (direction === 'asc' ? 1 : -1) * (value(a) - value(b)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
       });
-    const elHalo = elhalo ? elhalo.leaderboard(
-      Object.values(service.store.players)
-        .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true))
-        .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p) })),
-    ) : [];
-    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction, elHalo };
+    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction };
+  }));
+  // One board per game, for the leaderboard's Games section. Reading is open like /leaderboard, except THE GFR Party,
+  // which stays as hidden as its own pages: anyone the party gate turns away gets the same 404 as a made-up game.
+  api.get('/games/:game', wrap((req) => {
+    const game = String(req.params.game || '').toLowerCase();
+    if (game === 'party' && !partyOk.can(req.player)) throw new GameError('No board for that game.', 404);
+    const board = gameBoard(game, boards(), req.player?.id || null);
+    if (!board) throw new GameError('No board for that game.', 404);
+    return board;
   }));
 
   // ----- bug battles on the leaderboard (server/battles.js) -----
-  const battleEligible = (p) => p && !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true);
   api.get('/battles', wrap((req) => {
-    const rows = Object.values(service.store.players).filter(battleEligible)
-      .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...barn.battleLog.statsOf(p.id) }))
-      .filter((r) => r.total.n > 0);
+    const ctx = boards();
+    // Everyone with anything bug-shaped to their name: fights, a barn, the Bugdex, the Circuit or bug money.
+    const rows = Object.values(service.store.players).filter(boardEligible)
+      .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...barn.battleLog.statsOf(p.id), stats: bugStats(p, ctx) }))
+      .filter((r) => hasBugActivity(r.stats));
     // the strongest bug trainer: whoever owns the living hatched bug with the highest level (XP stays private)
-    const bugTrainers = strongestTrainers(barn, { eligible: battleEligible }).map((row) => {
+    const bugTrainers = strongestTrainers(barn, { eligible: boardEligible }).map((row) => {
       const { xp: _xp, ...bug } = row.bug;
       return { id: row.id, name: row.name, picture: row.picture, avatar: avatars.info(row.player), bug };
     });
@@ -512,7 +537,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // A player's fights in detail: what signed-in players can already see of a bug's record and recent fights, pot included.
   api.get('/battles/:id', needPlayer, wrap((req) => {
     const p = service.getPlayer(req.params.id);
-    if (!battleEligible(p)) throw new GameError('No such player', 404);
+    if (!boardEligible(p)) throw new GameError('No such player', 404);
     const type = BATTLE_TYPES.includes(req.query.type) ? req.query.type : null;
     return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), self: req.player.id === p.id,
       ...barn.battleLog.statsOf(p.id), history: barn.battleLog.historyOf(p.id, { type }), coverage: barn.battleLog.coverage() };
@@ -628,6 +653,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/evo-news/ack', needPlayer, wrap((req) => barn.ackEvoNews(req.player.id, req.body?.bug ?? null))); // one-time Stage II recap: stamps evoNewsSeen, charges nothing
   api.post('/barn/foreman-note/ack', needPlayer, wrap((req) => foreman.ackNote(req.player.id, req.body?.id))); // dismiss a Foreman note; no money moves
   api.post('/mines/quit', needPlayer, wrap((req) => { pvp.forfeit(req.player.id); return mines.quit(accounts.ensure(req.player), req.body?.shiftId, req.body); })); // clocking out mid-battle forfeits it
+  api.post('/mines/moria/bug-taken', needPlayer, wrap((req) => mines.moriaBugTaken(accounts.ensure(req.player), req.body?.shiftId)));
+  api.get('/mines/moria/lost-bug', needPlayer, wrap((req) => mines.moriaLostBug(accounts.ensure(req.player))));
+  api.post('/mines/moria/bug-rescued', needPlayer, wrap((req) => mines.moriaBugRescued(accounts.ensure(req.player), req.body?.shiftId, req.body || {})));
   api.post('/mines/heeshee/steal', needPlayer, wrap((req) => mines.stealBug(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/hit', needPlayer, wrap((req) => mazode.hit(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/answer', needPlayer, wrap((req) => mazode.answer(accounts.ensure(req.player), req.body?.shiftId, req.body?.n, req.body?.pick)));
@@ -936,7 +964,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
   });
 
-  mountAdmin({ api, wrap, telemetry, geo, cfg: adminCfg, mines, getCtx: () => ({
+  mountAdmin({ api, wrap, telemetry, geo, cfg: adminCfg, mines, getUsageCtx: () => ({
+    now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, sessions: sessions.doc.sessions,
+    battles: barn.battleLog?.doc?.entries || [], tables: service.store.allTables(), tracked: usageLog.days(), trackedSince: usageLog.since }), getCtx: () => ({
     now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, worth: netWorth,
     docs: { mines: mines.doc, pvp: pvp.doc, fawn: fawn.doc, foff: foff.doc, slots: slots.doc, blackjack: bj.doc, sessions: sessions.doc },
     stickDay: mines.stickDayInfo(), files: dataFiles(service.store.dir) }) });
@@ -1044,6 +1074,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
   return { app, service, shutdown, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, npcs };
 }

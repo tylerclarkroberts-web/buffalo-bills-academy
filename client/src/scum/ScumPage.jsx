@@ -64,6 +64,7 @@ const RULES = [
 /** Title pay is on your real bankroll; listed only while the payouts flag is on. */
 const PAY_RULES = [
   'Free to play. Each round’s titles pay: King +$100, Queen +$50, Commoner $0, Baby Scum −$5, Scum −$10.',
+  'Bots play to win. A round with any bot in it pays King +$25 and Queen +$10; dues stay the same.',
   'From Scum straight to King? You also take every King payout the old King collected at this table.',
   'Under $10 you sit out (seat saved) until a shift in the Acid Mines covers the dues.',
 ];
@@ -99,7 +100,7 @@ function ScumLobby({ me }) {
   const [name, setName] = useState(`${me.name}'s scum table`);
   const [st, setSt] = useState({ bots: 2, turnSec: 86400, maxSeats: 6 });
   const narrow = useMedia('(max-width: 899px) and (not ((orientation: landscape) and (max-height: 520px)))');
-  useEffect(() => { api('GET', '/scum').then((r) => { setInfo(r); if (r.tables.length) setTab('tables'); }).catch((e) => setErr(e.message)); }, []);
+  useEffect(() => { api('GET', '/scum').then((r) => { setInfo(r); if (r.tables.length && !new URLSearchParams(location.search).has('new')) setTab('tables'); }).catch((e) => setErr(e.message)); }, []);
   if (!info) return <div className="screen bj"><div className="panel bj-empty">{err || 'Shuffling…'}</div></div>;
   const S = (k, v) => setSt({ ...st, [k]: v, ...(k === 'maxSeats' ? { bots: Math.min(st.bots, v - 1) } : {}) });
   const create = async ({ deal = false } = {}) => {
@@ -140,7 +141,7 @@ function ScumLobby({ me }) {
   return (
     <div className="screen bj">
       <div className="panel bj-lobby sc-lobby">
-        <div className="bj-head"><button className="btn ghost small" onClick={() => navigate('/')}>← Lobby</button><h1 className="western">SCUM</h1><span className="bj-sub">{info.payouts ? 'Free to play · King +$100 · Scum −$10' : 'Aces are trump · Play for pride'}</span>
+        <div className="bj-head"><button className="btn ghost small" onClick={() => navigate('/')}>← Lobby</button><h1 className="western">SCUM</h1><span className="bj-sub">{info.payouts ? 'Free to play · King +$100 · Bot games +$25' : 'Aces are trump · Play for pride'}</span>
           <div className="bj-head-r"><button className="btn ghost small" onClick={() => setRules(true)} data-test="scum-rules">Rules</button></div></div>
         {err && <p className="error" role="alert">{err}</p>}
         {narrow ? <>
@@ -239,6 +240,8 @@ function ScumTable({ code, me }) {
   const [muted, setMute] = useState(isMuted());
   const [copied, setCopied] = useState(false);
   const [sayOpen, setSayOpen] = useState(false);
+  const [closing, setClosing] = useState(false); // Close asks once more before it ends the table
+  useEffect(() => { if (!closing) return undefined; const id = setTimeout(() => setClosing(false), 4000); return () => clearTimeout(id); }, [closing]);
   const [royalPlay, setRoyalPlay] = useState(null); // { ev, ack: bool } ack=false means rewatch, do not mark seen
   const [royalStep, setRoyalStep] = useState('pick');
   const royalSeen = useRef(new Set());
@@ -430,7 +433,9 @@ function ScumTable({ code, me }) {
             <RoyalRewatch history={v.royal?.history} onRewatch={(ev) => setRoyalPlay({ ev, ack: false })} />
             <button className="btn ghost small" onClick={() => setShow(show === 'rules' ? null : 'rules')} data-test="scum-rules" aria-label="Rules">{tiny ? '?' : 'Rules'}</button>
             <button className="btn ghost small" aria-pressed={muted} onClick={() => { setMuted(!muted); setMute(!muted); }} title="Sound">{muted ? '🔇' : '♪'}</button>
-            {v.isHost ? <button className="btn ghost small" onClick={() => post('close')} data-test="scum-close">Close</button>
+            <button className="btn ghost small" onClick={() => navigate('/scum?new')} data-test="scum-new" title="Start another table" aria-label="Start another table">{tiny ? '+' : 'New table'}</button>
+            {v.isHost ? closing ? <button className="btn danger small" disabled={busy} onClick={() => { setClosing(false); post('close'); }} data-test="scum-close-confirm" autoFocus>{tiny ? 'Close?' : 'Confirm close'}</button>
+              : <button className="btn ghost small" onClick={() => setClosing(true)} data-test="scum-close">Close</button>
               : mine ? <button className="btn ghost small" onClick={leave} data-test="scum-leave">Leave</button> : null}
           </div>
         </div>
@@ -600,10 +605,15 @@ function Exchange({ v, owe, gets, giving, sel, beg, setBeg, busy, post, onSent }
   const { safe: family } = useModes();
   const nm = (s) => { const n = v.seats[s]?.name || 'them'; return family ? familyHandle(n) : n; };
   if (owe && !owe.paid) return (
-    <form className="sc-ex" data-test="scum-beg" onSubmit={async (e) => { e.preventDefault(); if (await post('tribute', { beg })) onSent(); }}>
-      <span className="small"><b>{owe.n === 2 ? 'Your 2 best cards' : 'Your best card'}</b> go to {nm(owe.to)}:</span>
-      <span className="sc-mini">{(owe.owe || []).map((c) => <Card key={c} card={c} size="sm" />)}</span>
-      <input value={beg} onChange={(e) => setBeg(e.target.value.slice(0, 140))} maxLength={140} placeholder={`Beg ${nm(owe.to)} for a card…`} aria-label="Beg for a card" data-test="scum-beg-input" />
+    <form className="sc-ex sc-ex-beg" data-test="scum-beg" onSubmit={async (e) => { e.preventDefault(); if (await post('tribute', { beg })) onSent(); }}>
+      <div className="sc-owe-row">
+        <span className="small"><b>{owe.n === 2 ? 'Your 2 best cards' : 'Your best card'}</b> go to {nm(owe.to)}:</span>
+        <span className="sc-mini">{(owe.owe || []).map((c) => <Card key={c} card={c} size="sm" />)}</span>
+      </div>
+      <label className="sc-begbox">
+        <span className="sc-begtag western" aria-hidden="true">Beg {nm(owe.to)}</span>
+        <input value={beg} onChange={(e) => setBeg(e.target.value.slice(0, 140))} maxLength={140} placeholder="Ask for a better card back…" aria-label="Beg for a card" data-test="scum-beg-input" />
+      </label>
       <button className="btn primary" disabled={busy} data-test="scum-tribute">{beg.trim() ? 'Beg & hand over' : 'Hand over'}</button>
     </form>
   );
@@ -611,7 +621,7 @@ function Exchange({ v, owe, gets, giving, sel, beg, setBeg, busy, post, onSent }
   if (gets && !gets.paid) return <div className="sc-ex small">Waiting for {nm(gets.from)} to hand over {gets.n === 2 ? 'their 2 best' : 'their best'}…</div>;
   if (giving) return (
     <div className="sc-ex" data-test="scum-give">
-      {gets.beg ? <span className="sc-begbub" data-test="scum-begbub">{nm(gets.from)}: “{gets.beg}”</span> : <span className="small dim">{nm(gets.from)} didn't even beg.</span>}
+      {gets.beg ? <div className="sc-begbub" data-test="scum-begbub"><span className="sc-begtag">{nm(gets.from)} begs</span><span className="sc-begquote">“{gets.beg}”</span></div> : <span className="small dim">{nm(gets.from)} didn't even beg.</span>}
       <span className="small">Got <span className="sc-mini">{(gets.tribute || []).map((c) => <Card key={c} card={c} size="sm" />)}</span> Pick {gets.n === 2 ? '2 cards' : '1 card'} for {nm(gets.from)}.</span>
       <button className="btn primary" disabled={busy || sel.length !== gets.n} onClick={async () => { if (await post('give', { cards: sel })) onSent(); }} data-test="scum-give-btn">Give {sel.length}/{gets.n}</button>
     </div>

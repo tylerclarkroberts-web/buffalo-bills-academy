@@ -1,10 +1,10 @@
 // El Halo: solid roofs, La Mansión's upstairs (stair, upper floor, balcony you can jump off, real windows), and the
-// spawn alcoves sitting on the rock face.
+// corner tunnels sitting on the rock face.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../server/elhalo/match.js';
 import {
-  BUILDINGS, OPENINGS, STEP, MAP, MANSION_ROUTE, BALCONY, SPAWN_ALCOVES, ENEMY_SPAWNS,
+  BUILDINGS, OPENINGS, STEP, MAP, MANSION_ROUTE, BALCONY, TUNNELS, ENEMY_SPAWNS,
   groundAt, floorAt, ceilingAt, stepBody, mansionZone, canyonOutDist, inCanyon, rng as seeded,
 } from '../server/elhalo/map.js';
 
@@ -13,7 +13,8 @@ const mansion = BUILDINGS.find((b) => b.id === 'mansion');
 
 test('roofs are solid: you land on them from above, and things set down indoors stay on the ground floor', () => {
   for (const b of BUILDINGS) {
-    const x = (b.x0 + b.x1) / 2, z = b.z0 + 1.5, y = padY(b.id);
+    // The mission's north edge is now an open stairwell.
+    const x = (b.x0 + b.x1) / 2, z = b.id === 'mision' ? (b.z0 + b.z1) / 2 : b.z0 + 1.5, y = padY(b.id);
     assert.ok(Math.abs(groundAt(x, z, y + b.h + 3) - (y + b.h + 0.3)) < 1e-6, `${b.id}: falling onto the roof lands on it`);
     assert.ok(floorAt(x, z) < y + 1.2, `${b.id}: floorAt is the ground floor`);
   }
@@ -63,10 +64,12 @@ test('the horde follows a player up La Mansión\'s stair onto the balcony, and b
   assert.ok(down, `luchador came back down and out (at ${e.x.toFixed(1)}, ${e.y.toFixed(1)}, ${e.z.toFixed(1)})`);
 });
 
-test('the spawn alcoves are set into the rock face, with their spawn points just in front', () => {
-  for (const [i, a] of SPAWN_ALCOVES.entries()) {
-    assert.ok(canyonOutDist(a.x + a.nx * 0.01, a.z + a.nz * 0.01) < 0.05 && !inCanyon(a.x + a.nx * 0.05, a.z + a.nz * 0.05), `alcove ${i} sits on the cliff line`);
+test('the four tunnels are set into the corners\' rock face, with their spawn points just in front', () => {
+  assert.equal(TUNNELS.length, 4);
+  for (const [i, a] of TUNNELS.entries()) {
+    assert.ok(Math.abs(a.nx) > 0.5 && Math.abs(a.nz) > 0.5, `tunnel ${i} is in a corner`);
+    assert.ok(canyonOutDist(a.x + a.nx * 0.01, a.z + a.nz * 0.01) < 0.05 && !inCanyon(a.x + a.nx * 0.05, a.z + a.nz * 0.05), `tunnel ${i} sits on the cliff line`);
     const [sx, sz] = ENEMY_SPAWNS[i];
-    assert.ok(inCanyon(sx, sz, 1), `spawn ${i} is open ground in front of its alcove`);
+    assert.ok(inCanyon(sx, sz, 1), `spawn ${i} is open ground in front of its tunnel`);
   }
 });

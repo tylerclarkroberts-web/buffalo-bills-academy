@@ -5,7 +5,7 @@ export const GUIDE_TRIPS = 5;
 
 export function shaftQuote(playerId, partnerId, bugs, reason) {
   bugs.sort((a, b) => b.level - a.level || a.id - b.id);
-  const eligible = bugs.length, count = Math.max(1, Math.floor(eligible / 2));
+  const eligible = bugs.length, count = Math.min(2, Math.max(1, Math.floor(eligible / 2)));
   // Holds count toward the price, but any free spare can accompany the guide.
   if (bugs.filter(b => !b.blocked).length < count) {
     reason ||= bugs.find(b => b.blocked && b.where !== 'partner')?.blocked || 'Free another level 10+ spare first.';

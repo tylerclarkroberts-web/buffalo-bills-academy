@@ -10,7 +10,7 @@ import { pottery } from '../client/src/mines/elhalo/weather.js';
 
 test('sunlight gives way to blue fill under cover and recovers on the way out', () => {
   const room = canyonLight({shadows:'live', reduceMotion:false});
-  const open = new Vector3(0,1.7,-37);
+  const open = new Vector3(0,1.7,-42); // beyond the taller mission's afternoon shadow
   const cave = new Vector3(33,2,2);
   room.tick(0,0,open,1);
   const day = room.local.clone();
@@ -25,6 +25,24 @@ test('sunlight gives way to blue fill under cover and recovers on the way out', 
   assert.ok(room.local.clone().sub(day).length() < .01);
   room.tick(3,1,new Vector3(100,200,-200),.05);
   assert.ok(room.local.toArray().every(Number.isFinite));
+  room.dispose();
+});
+
+test('the closed rooms suppress sunlight beyond the probe grid and recover above the roof', () => {
+  const room = canyonLight({ shadows:'live', reduceMotion:true });
+  const eye = new Vector3();
+  for (const p of [[70,-.4,57], [20,-4.9,90], [-12,3,78], [55,12,-74], [32,20,-73],
+      [0,27.6,-85], [2,5,51], [-16,2,-25], [0,1.8,-52]]) {
+    room.tick(0,0,eye.set(...p),.016);
+    assert.equal(room.indoors,true,'covered at '+p);
+    assert.equal(room.local.w,0);
+    assert.ok(room.local.y>0,'interior fill stays on');
+  }
+  for (const p of [[0,31,-85], [20,27,-85], [-16,8,-25], [0,1.7,-42]]) {
+    room.tick(1,0,eye.set(...p),.016);
+    assert.equal(room.indoors,false,'open at '+p);
+  }
+  assert.ok(room.local.w>.9);
   room.dispose();
 });
 

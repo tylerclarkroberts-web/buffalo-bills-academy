@@ -1,0 +1,123 @@
+/* The Chamber of Mazarbul (MoriaChamber.jsx). Moonlight blue against the mine's acid green. */
+.m-moria { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #000; animation: m-moria-in .9s ease-out both; }
+@keyframes m-moria-in { from { opacity: 0; } to { opacity: 1; } }
+.m-moria-bar { border-bottom-color: #1d2a38; background: #04070b; color: #a9d4ff; }
+.m-moria-bar .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.4), inset 0 -4px 0 rgba(0,0,0,.25); }
+.m-moria-bar .m-btn:hover, .m-moria-bar .m-btn:focus-visible { background: #e6f4ff; }
+.m-moria-barred { font-size: 16px; letter-spacing: .12em; color: #ff8a7a; padding: 6px 4px; }
+.m-moria-view { position: relative; flex: 1; overflow: hidden; }
+.m-moria-canvas { filter: contrast(1.12) saturate(1.1); }
+.m-moria-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.55) 100%), radial-gradient(ellipse at center, transparent calc(70% - var(--hurt, 0) * 45%), rgba(150,0,0,calc(var(--hurt, 0) * .75)) 100%); }
+.m-moria-hit { position: absolute; inset: 0; pointer-events: none; background: rgba(200,10,0,.45); animation: m-moria-hit .32s ease-out both; }
+.m-moria.calm .m-moria-hit { background: rgba(200,10,0,.16); }
+@keyframes m-moria-hit { from { opacity: 1; } to { opacity: 0; } }
+.m-moria-card { position: absolute; top: 12%; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; animation: m-moria-card 3.6s ease-in-out both; width: max-content; max-width: 92vw; }
+.m-moria-card p { margin: 0; }
+.m-moria-card-title { font-size: clamp(26px, 5vw, 46px); letter-spacing: .18em; color: #d8eeff; text-shadow: 0 0 18px rgba(140,200,255,.65), 0 2px 0 #000; }
+.m-moria-card .m-dim { color: #8fb3d4; font-size: 18px; letter-spacing: .14em; }
+@keyframes m-moria-card { 0% { opacity: 0; } 18%, 72% { opacity: 1; } 100% { opacity: 0; } }
+.m-moria-aim { position: absolute; left: 50%; bottom: 20%; transform: translateX(-50%); pointer-events: none; color: #d8eeff; font-size: 18px; letter-spacing: .1em; text-shadow: 0 0 10px rgba(140,200,255,.6), 0 2px 0 #000; white-space: nowrap; animation: m-moria-breathe 1.8s ease-in-out infinite; }
+@keyframes m-moria-breathe { 50% { opacity: .55; } }
+.m-moria-line { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); margin: 0; pointer-events: none; font-size: clamp(30px, 6vw, 60px); letter-spacing: .2em; color: #f2e6d0; text-shadow: 0 0 24px rgba(255,90,40,.55), 0 3px 0 #000; white-space: nowrap; animation: m-moria-in .5s ease-out both; }
+.m-moria-line.swarm { color: #ff7a5a; }
+.m-moria-pad { z-index: 26; }
+.m-moria-dead { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; background: radial-gradient(ellipse at center, rgba(40,0,0,.72), rgba(0,0,0,.94)); animation: m-moria-in 1.2s ease-out both; }
+.m-moria-dead-title { margin: 0; font-size: clamp(44px, 10vw, 104px); letter-spacing: .08em; line-height: 1; color: #ff5a3a; text-shadow: 0 0 30px rgba(255,60,20,.6), 0 4px 0 #000; }
+.m-moria-dead-line { margin: 0; max-width: 34ch; font-size: clamp(18px, 3vw, 26px); letter-spacing: .1em; color: #f2e6d0; }
+.m-moria-dead-small { margin: 4px 0 10px; max-width: 46ch; font-size: 17px; color: #9aa7b3; }
+.m-moria-dead .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.4), inset 0 -4px 0 rgba(0,0,0,.25); font-size: 22px; }
+.m-moria-dead .m-btn:hover, .m-moria-dead .m-btn:focus-visible { background: #e6f4ff; }
+.m-door-prompt.m-moria-prompt .m-btn { background: #9fd4ff; box-shadow: 0 0 18px rgba(159,212,255,.45), inset 0 -4px 0 rgba(0,0,0,.25); }
+.m-door-prompt.m-moria-prompt .m-btn:hover, .m-door-prompt.m-moria-prompt .m-btn:focus-visible { background: #e6f4ff; }
+.m-door-prompt.m-moria-prompt .m-dim { color: #9fc4e6; }
+@media (pointer: coarse), (max-width: 800px) { .m-moria-aim { bottom: 34%; } .m-moria-line { bottom: 42%; } }
+
+/* Touch/coarse-pointer devices only (never rendered on desktop): subtle [ SPEAK ] pill and compact iOS-keyboard bar. */
+.m-moria-speak-pill {
+  position: absolute; left: 50%; bottom: calc(196px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 28; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 6px 20px; border: 1.5px solid rgba(159,212,255,.75); border-radius: 999px;
+  background: rgba(4, 10, 18, .78); color: #d8eeff;
+  font: inherit; font-size: 22px; letter-spacing: .14em; line-height: 1;
+  text-shadow: 0 0 10px rgba(159,212,255,.75);
+  box-shadow: 0 0 18px rgba(140,200,255,.32), inset 0 0 12px rgba(140,200,255,.14);
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none;
+  animation: m-moria-in .28s ease-out both;
+}
+.m-moria-speak-pill:active { background: rgba(159,212,255,.26); transform: translateX(-50%) scale(.96); }
+@media (min-width: 761px) {
+  .m-moria-speak-pill { bottom: calc(68px + env(safe-area-inset-bottom)); }
+}
+
+.m-moria-speak-bar {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--moria-kb, 0px) + 12px + env(safe-area-inset-bottom));
+  z-index: 35; width: min(360px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px;
+  border: 1.5px solid rgba(159,212,255,.85); border-radius: 10px;
+  background: rgba(4, 9, 16, .92);
+  box-shadow: 0 6px 26px rgba(0,0,0,.7), 0 0 18px rgba(140,200,255,.32);
+  pointer-events: auto; touch-action: manipulation;
+}
+.m-moria-speak-bar.has-kb { bottom: calc(var(--moria-kb, 0px) + 8px); }
+.m-moria-speak-bar:not(.is-open) {
+  left: 50%; top: 42%; bottom: auto; width: 180px; height: 44px; padding: 0; border-color: transparent;
+  background: transparent; box-shadow: none; overflow: hidden; opacity: 1; pointer-events: none;
+}
+
+.m-moria-typed {
+  flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 4px; border: 0; outline: none;
+  background: transparent; color: #e8f5ff; caret-color: #9fd4ff;
+  font-family: 'JetBrains Mono', monospace; font-size: 16px; line-height: 1.25; letter-spacing: .04em;
+  user-select: text; -webkit-user-select: text; -webkit-appearance: none; appearance: none;
+}
+.m-moria-typed::placeholder { color: rgba(159,212,255,.55); }
+.m-moria-speak-bar:not(.is-open) .m-moria-typed { color: transparent; caret-color: transparent; }
+.m-moria-speak-bar:not(.is-open) .m-moria-typed::placeholder { color: transparent; }
+
+.m-moria-speak-go, .m-moria-speak-close {
+  flex: none; min-height: 36px; min-width: 40px; padding: 0 10px; border: 0; border-radius: 6px;
+  font: inherit; font-size: 18px; letter-spacing: .08em; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.m-moria-speak-go { background: #9fd4ff; color: #04070b; box-shadow: 0 0 10px rgba(159,212,255,.4); }
+.m-moria-speak-go:active { background: #e6f4ff; }
+.m-moria-speak-close { background: rgba(159,212,255,.14); color: #b8dcfa; min-width: 36px; padding: 0 8px; }
+.m-moria-speak-close:active { background: rgba(159,212,255,.3); }
+.m-moria-speak-bar:not(.is-open) .m-moria-speak-go,
+.m-moria-speak-bar:not(.is-open) .m-moria-speak-close { display: none; }
+
+.m-moria-fire {
+  position: fixed; inset: 0; pointer-events: none; z-index: 4;
+  background: radial-gradient(circle at 50% 45%, transparent 38%, rgba(255, 42, 0, .42) 78%, rgba(180, 12, 0, .78) 100%);
+  transition: opacity .25s ease;
+}
+.m-moria-run {
+  position: fixed; top: max(18px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  z-index: 9; pointer-events: none;
+  padding: 6px 16px; border: 1.5px solid rgba(255, 110, 40, .85); border-radius: 6px;
+  background: rgba(34, 6, 4, .82); color: #ffcf99;
+  font-family: 'VT323', monospace; font-size: clamp(20px, 3vw, 28px); letter-spacing: .12em;
+  text-shadow: 0 0 12px rgba(255, 70, 0, .9);
+  box-shadow: 0 0 22px rgba(255, 45, 0, .45);
+  animation: m-moria-pulse 0.85s ease-in-out infinite alternate;
+}
+@keyframes m-moria-pulse {
+  from { transform: translateX(-50%) scale(1); }
+  to { transform: translateX(-50%) scale(1.04); }
+}
+.m-moria-escaped h1 {
+  color: #cfeaff;
+  text-shadow: 0 0 18px rgba(159, 212, 255, .7);
+}
+
+.m-moria-deep-line {
+  position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: 9; pointer-events: none;
+  max-width: min(88vw, 680px); padding: 7px 16px; border-radius: 6px;
+  background: rgba(10, 6, 16, .74); border: 1px solid rgba(255, 224, 194, .22);
+  color: #f4e6d4; font-family: 'JetBrains Mono', monospace;
+  font-size: clamp(13px, 1.7vw, 17px); line-height: 1.35; letter-spacing: .09em;
+  text-align: center; text-shadow: 0 1px 8px rgba(0,0,0,.9);
+}

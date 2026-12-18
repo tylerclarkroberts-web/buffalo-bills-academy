@@ -6,6 +6,7 @@ import { BoScreen, BO_BUTTON } from './AdminBoundary.jsx';
 import { adminGate } from './gate.js';
 import { navigate } from '../App.jsx';
 import { Bars, Diverging, HBars, SRC_COLORS } from './charts.jsx';
+import UsageTab from './UsageTab.jsx';
 import './admin.css';
 
 const TZ = 'America/Denver';
@@ -38,7 +39,7 @@ const TABS = [['overview', 'Overview'], ['players', 'Players'], ['money', 'Money
 const SRC = { start: 'Starting bankroll', poker: 'Poker', blackjack: 'Blackjack', mines: 'Acid Mines', pvp: 'Mine PvP', fawn: 'Faun gifts', golf: 'Foff golf', slots: 'Slots', scum: 'SCUM', store: 'General Store', invest: 'Investing', barn: 'Barn bouts', risk: 'Risk bets', admin: 'Admin / dev', other: 'Other' };
 const AREA = { poker: 'Poker', blackjack: 'Blackjack', mines: 'Acid Mines', golf: 'Foff golf', slots: 'Slots', store: 'Store', barn: 'Barn', faun: 'Faun', risk: 'Risk bets', invest: 'Invest', room: 'Bunkhouse', lobby: 'Lobby / profile' };
 
-function useLoad(url, deps = []) {
+export function useLoad(url, deps = []) {
   const [s, set] = useState({ loading: true, data: null, error: null });
   const load = useCallback(() => {
     set((x) => ({ ...x, loading: true }));
@@ -47,14 +48,14 @@ function useLoad(url, deps = []) {
   useEffect(load, [load, ...deps]);
   return { ...s, reload: load };
 }
-function Seg({ value, onChange, opts }) {
+export function Seg({ value, onChange, opts }) {
   return <div className="bo-seg" role="tablist">{opts.map(([k, l]) => <button key={k} role="tab" aria-selected={value === k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>)}</div>;
 }
-const Kpi = ({ label, value, sub, tone }) => <div className="bo-kpi"><span className="kicker">{label}</span><b className={`num ${tone || ''}`}>{value}</b>{sub ? <small className="muted">{sub}</small> : null}</div>;
-const Panel = ({ title, right, children, className = '' }) => <section className={`bo-panel ${className}`}><header><h3>{title}</h3>{right}</header>{children}</section>;
+export const Kpi = ({ label, value, sub, tone }) => <div className="bo-kpi"><span className="kicker">{label}</span><b className={`num ${tone || ''}`}>{value}</b>{sub ? <small className="muted">{sub}</small> : null}</div>;
+export const Panel = ({ title, right, children, className = '' }) => <section className={`bo-panel ${className}`}><header><h3>{title}</h3>{right}</header>{children}</section>;
 
 /** A sortable table. cols: [{ k, label, fmt?, val?, r?, w? }] */
-function Grid({ cols, rows, onRow, initial, empty = 'Nothing yet.', rowKey = (r) => r.id, compact }) {
+export function Grid({ cols, rows, onRow, initial, empty = 'Nothing yet.', rowKey = (r) => r.id, compact }) {
   const [sort, setSort] = useState(initial || null);
   const sorted = useMemo(() => {
     if (!sort) return rows;
@@ -337,49 +338,7 @@ function Mines({ data, pick }) {
   );
 }
 
-// ------------------------------------------------------------------ Usage
-function Usage({ data, pick }) {
-  const [sub, setSub] = useState('activity');
-  const u = data.usage;
-  const areaTotal = u.areas.reduce((a, x) => a + x.ms, 0);
-  const hl = (h) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
-  return (
-    <div className="bo-tab bo-fill">
-      <Seg value={sub} onChange={setSub} opts={[['activity', 'Activity'], ['time', 'Time by area'], ['devices', 'Devices'], ['visits', 'Visits']]} />
-      {sub === 'activity' && <>
-        <div className="bo-kpis">
-          <Kpi label="Visits tracked" value={u.visits} sub="15 min gap = new visit" />
-          <Kpi label="Avg visit" value={dur(u.avgVisitMs)} sub={`median ${dur(u.medianVisitMs)}`} />
-          <Kpi label="Sign-ins tracked" value={u.logins} sub={Object.entries(u.loginHow).map(([k, v]) => `${k} ${v}`).join(' · ') || '—'} />
-          <Kpi label="Live sessions" value={u.sessionsActive} sub="signed-in cookies" />
-        </div>
-        <div className="bo-cols">
-          <Panel title="Daily active players" right={<small className="muted">30 days</small>}><Bars data={u.dau.map((d) => ({ label: d.day.slice(8), value: d.n, title: `${d.day}: ${d.n} players, ${d.visits} visits` }))} height={120} every={5} /></Panel>
-          <Panel title="Busiest hours" right={<small className="muted">Denver time</small>}><Bars data={u.hours.map((v, h) => ({ label: hl(h), value: v }))} height={120} every={3} color="var(--amber)" /></Panel>
-          <Panel title="Busiest days"><Bars data={Object.entries(u.dows).map(([k, v]) => ({ label: k, value: v }))} height={100} color="var(--amber)" /></Panel>
-        </div>
-      </>}
-      {sub === 'time' && <div className="bo-cols">
-        <Panel title="Where the time goes" right={<small className="muted">{dur(areaTotal)} total</small>}>
-          {u.areas.length ? <HBars rows={u.areas.map((a) => ({ key: a.area, label: AREA[a.area] || a.area, value: Math.round(a.ms / 60000), color: 'var(--teal)', sub: areaTotal ? `${Math.round((100 * a.ms) / areaTotal)}%` : '' }))} fmt={(v) => dur(v * 60000)} /> : <p className="muted small bo-empty">Starts filling in after the deploy.</p>}
-        </Panel>
-        <Panel title="Playtime per player" className="bo-wide">
-          <Grid compact rows={u.perPlayer.filter((r) => r.playMs || r.visits)} onRow={(r) => pick(r.id)} initial={{ k: 'playMs', dir: -1 }} empty="No tracked visits yet."
-            cols={[{ k: 'name', label: 'Player', fmt: (v) => <b>{v}</b> }, { k: 'visits', label: 'Visits', r: 1 }, { k: 'playMs', label: 'Total', r: 1, fmt: (v) => dur(v) },
-              ...['poker', 'blackjack', 'mines', 'slots', 'golf', 'barn', 'store', 'lobby'].map((k) => ({ k, label: AREA[k], r: 1, val: (r) => r.areas[k] || 0, fmt: (v, r) => (r.areas[k] ? dur(r.areas[k]) : <span className="muted">·</span>) })),
-              { k: 'lastSeen', label: 'Last seen', r: 1, fmt: (v) => ago(v) }]} />
-        </Panel>
-      </div>}
-      {sub === 'devices' && <Panel title="Devices" right={<small className="muted">{u.devices.filter((d) => d.mobile).reduce((a, d) => a + d.n, 0)} phone · {u.devices.filter((d) => !d.mobile).reduce((a, d) => a + d.n, 0)} other (players per device)</small>}>
-        {u.devices.length ? <HBars rows={u.devices.map((d) => ({ key: d.device, label: d.device, value: d.n, color: d.mobile ? 'var(--coral)' : 'var(--teal)' }))} fmt={(v) => v} /> : <p className="muted small bo-empty">Starts filling in after the deploy.</p>}
-      </Panel>}
-      {sub === 'visits' && (u.recentVisits.length ? <ul className="bo-feed bo-visits">{u.recentVisits.map((v, i) => (
-        <li key={i} onClick={() => pick(v.p)}><span className="muted num">{when(v.s)}</span>
-          <span className="ell"><b>{v.name}</b> · {dur(v.e - v.s)} · {v.location} <small className="muted num">{v.ip} · {v.dev}</small><small className="muted"> {Object.entries(v.areas || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, ms]) => `${AREA[k] || k} ${dur(ms)}`).join(', ')}</small></span>
-          <span className="num muted">{v.n} req</span></li>))}</ul> : <p className="muted small bo-empty">No tracked visits yet: they start with the deploy.</p>)}
-    </div>
-  );
-}
+// ------------------------------------------------------------------ Usage: client/src/admin/UsageTab.jsx
 
 // ------------------------------------------------------------------ Flags
 function Flags({ data, pick }) {
@@ -504,7 +463,7 @@ export default function AdminPage() {
         {data && tab === 'players' && <Players data={data} pick={pick} narrow={narrow} />}
         {data && tab === 'money' && <Money data={data} pick={pick} />}
         {data && tab === 'mines' && <Mines data={data} pick={pick} />}
-        {data && tab === 'usage' && <Usage data={data} pick={pick} />}
+        {data && tab === 'usage' && <UsageTab pick={pick} legacy={data.usage} />}
         {data && tab === 'anomalies' && <Flags data={data} pick={pick} />}
       </main>
       {drill && data && <Drill id={drill} onClose={close} players={data.players} />}

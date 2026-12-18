@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { OPENINGS, BOUNDS, TRUCK, TRUCK_PATH, TRUCK_STOPS, TRUCK_TUNNELS, TRUCK_PARTS, TRUCK_HALF, SOLIDS, START_BELL, truckAt, truckBody, truckTop, truckPush, truckCarry, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded, floorAt } from '../server/elhalo/map.js';
+import { OPENINGS, BOUNDS, TRUCK, TRUCK_PATH, TRUCK_STOPS, TRUCK_TUNNEL, TRUCK_PARTS, TRUCK_HALF, SOLIDS, START_BELL, truckAt, truckBody, truckTop, truckPush, truckCarry, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded, floorAt } from '../server/elhalo/map.js';
 
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 // a match past the lobby, at the start of wave n, nobody spawning unless we say so
@@ -144,17 +144,47 @@ test('the truck blocks walking through its hood and carries a rider around the b
   assert.ok(p.z > 40);
 });
 
-test('the supply truck: comes out of the north tunnel, stops twice and goes back in the same tunnel', () => {
-  assert.ok(TRUCK.secs > 24 && TRUCK.secs < 32, `truck takes ${TRUCK.secs.toFixed(1)}s`);
+test('the truck only carries riders: someone on the road beside it is held to their own speed', () => {
+  const m = at();
+  m.startTruck({ skipExternal: true });
+  const first = TRUCK.legs.find(l => l.stop);
+  m.truck.t = first.t1 + 0.5; // rolling again after its first stop
+  m.tick(0.2);
+  const b = m.truckBody;
+  assert.equal(b.stopped, false, 'the truck is moving');
+  const along = (v) => ({ x: b.x + v * b.s, z: b.z + v * b.c }); // down the road the truck is driving
+  // Six metres from the truck's centre, on the road: near enough to be carried under the old seven-metre rule, but not on it.
+  const p = put(m, 't', along(6).x, along(6).z);
+  const walk = along(7);
+  m.move(p, walk.x, floorAt(walk.x, walk.z), walk.z, 0.2);
+  assert.equal(p.corr, null, 'a legal walk on the road is accepted');
+  put(m, 't', along(6).x, along(6).z);
+  const dash = along(9.5); // 3.5 m in one 0.2 s message: faster than anyone runs, slower than the truck
+  m.move(p, dash.x, floorAt(dash.x, dash.z), dash.z, 0.2);
+  assert.ok(p.corr, 'a dash beside the truck is corrected: it is not carried');
+  // A rider the truck moved 3.2 m in the same 0.2 s is not corrected.
+  const rider = { x: b.x - 2 * b.s, z: b.z - 2 * b.c, y: b.y + 1.25 };
+  put(m, 't', rider.x, rider.z, rider.y);
+  const prev = m.truckBody;
+  m.tick(0.2);
+  truckCarry(prev, m.truckBody, rider);
+  m.move(p, rider.x, rider.y, rider.z, 0.2);
+  assert.equal(p.corr, null, 'the rider is carried as far as the truck moved');
+  assert.ok(Math.abs(p.y - truckTop(m.truckBody, p.x, p.z, p.y)) < 1e-6, 'and is still standing on it');
+});
+
+test('the supply truck: comes out of the north-west tunnel, stops twice and goes back in the same tunnel', () => {
+  assert.equal(TRUCK_TUNNEL.id, 'noroeste');
+  assert.ok(TRUCK.secs > 24 && TRUCK.secs < 34, `truck takes ${TRUCK.secs.toFixed(1)}s`);
   assert.ok(TRUCK_STOPS.every((s) => s.secs === 7), '7s stops (+3s)');
-  assert.equal(TRUCK_TUNNELS.length, 1);
-  assert.ok(truckAt(0).z < BOUNDS.z0 && Math.abs(truckAt(0).x - TRUCK_TUNNELS[0].x) < 1, 'starts inside north tunnel');
-  assert.ok(truckAt(TRUCK.secs).z < BOUNDS.z0 && Math.abs(truckAt(TRUCK.secs).x - TRUCK_TUNNELS[0].x) < 1, 'goes back in the north tunnel');
+  const inBore = (p) => { const dx = p.x - TRUCK_TUNNEL.x, dz = p.z - TRUCK_TUNNEL.z; return !inCanyon(p.x, p.z, 0) && Math.abs(dx * TRUCK_TUNNEL.tx + dz * TRUCK_TUNNEL.tz) < 1 && dx * TRUCK_TUNNEL.nx + dz * TRUCK_TUNNEL.nz < TRUCK_TUNNEL.depth; };
+  assert.ok(inBore(truckAt(0)), 'starts inside the north-west tunnel');
+  assert.ok(inBore(truckAt(TRUCK.secs)), 'goes back in the north-west tunnel');
   for (let t = 0; t < TRUCK.secs; t += 0.1) { // the whole truck, turning corners included, clears every building, rock and cactus
     const b = truckBody(truckAt(t));
     for (const p of TRUCK_PARTS) for (const u of [-TRUCK_HALF, 0, TRUCK_HALF]) for (const v of [p.v0, (p.v0 + p.v1) / 2, p.v1]) {
       const x = b.x + u * b.c + v * b.s, z = b.z - u * b.s + v * b.c;
-      if (z >= BOUNDS.z0) assert.ok(terrain(x, z) < b.y + 0.55, `bank clips truck at ${t}, ${x}, ${z}`);
+      if (inCanyon(x, z, 0)) assert.ok(terrain(x, z) < b.y + 0.55, `bank clips truck at ${t}, ${x}, ${z}`);
       const hit = SOLIDS.find((q) => !q.over && q.y1 > b.y + 0.45 && q.y0 < b.y + 2.9 && (q.r ? Math.hypot(x - q.x, z - q.z) < q.r : x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1));
       assert.ok(!hit, `truck clips ${hit?.k} at ${t.toFixed(1)}s`);
     }
@@ -282,6 +312,54 @@ test('wave 5 brings chupacabras, wave 10 the night and the folklore, wave 15 EL 
   assert.ok(p);
 });
 
+test('EL TORO: the tailgate boards a parked gun, and switching never takes another rider’s seat', () => {
+  const m = at(15, ['a', 'b', 'c']);
+  const j = m.jeep;
+  j.yaw = Math.PI / 2;
+  const a = put(m, 'a', j.x + 2.5, j.z);
+  const b = put(m, 'b', j.x, j.z + 2);
+  const c = put(m, 'c', j.x, j.z - 2);
+  const swap = (id, seat) => send(m, id, { ev: [['seat', seat]] });
+  m.tick(.1);
+  assert.equal(m.personal('a').pr.label, 'TORRETA');
+  assert.equal(m.personal('b').pr.label, 'CONDUCIR');
+  swap('b', 'd');
+  assert.equal(b.seat, null, 'switch does not let a pedestrian enter');
+  send(m, 'a', { act:true }); m.tick(.1);
+  send(m, 'a', { act:false }); m.tick(.1);
+  assert.equal(j.gunner, 'a');
+  assert.equal(j.driver, null);
+  assert.equal(a.w, 'torreta');
+  assert.equal(m.personal('a').pr.next, 'p');
+  swap('a', 'p');
+  assert.equal(j.passenger, 'a');
+  assert.equal(a.w, a.slots[0]);
+  assert.equal(a.P.weapons.torreta, undefined);
+  j.yaw = .7; j.ty = 1; j.tp = .3;
+  assert.deepEqual(m.snapshot().jp.slice(6,8), [.7,0], 'empty gun follows the cab');
+  swap('a', 'd');
+  assert.equal(a.seat, 'p', 'ignore repeat inputs');
+  run(m, .5);
+  assert.equal(m.personal('a').pr.next, 'd');
+  put(m, 'b', j.x - 2, j.z);
+  m.enterJeep(b);
+  swap('a', 'd');
+  assert.equal(j.driver, 'b');
+  assert.equal(a.seat, 'p', 'late request refused');
+  m.tick(.1);
+  assert.equal(m.personal('a').pr.next, 'g');
+  swap('a', 'g');
+  assert.equal(j.gunner, 'a');
+  assert.equal(a.w, 'torreta');
+  assert.equal(j.ty, j.yaw);
+  m.enterJeep(c);
+  run(m, .5);
+  assert.equal(m.personal('a').pr.next, null);
+  swap('a', 'p');
+  assert.equal(j.passenger, 'c');
+  assert.equal(j.gunner, 'a');
+});
+
 test('EL TORO: driver, turret, and shotgun passenger seat, ACTION in and out, the server checks the driving', () => {
   const m = at(15, ['a', 'b', 'c', 'd']); const j = m.jeep;
   put(m, 'a', j.x + 2, j.z); put(m, 'b', j.x - 2, j.z); put(m, 'c', j.x, j.z + 2.5); put(m, 'd', j.x, j.z - 2.5);
@@ -349,7 +427,7 @@ test('ammo drops from enemies, and a box tops up every gun you carry', () => {
   assert.equal(L.ammoPack('rifle'), Math.ceil(L.WEAPONS.rifle.reserve / 3)); assert.equal(L.ammoPack('machete'), 0);
 });
 
-test('the lobby: enter free-roam to walk/play, trigger waves via host start or plaza bell; late joiners', () => {
+test('the lobby: enter free-roam to walk/play, trigger waves via host start or tower bell; late joiners', () => {
   const saved = { t: [1, 2, 3, 0, 2, 5, 1] };
   const m = new Match({ rnd: seeded(2), looks: (id) => saved[id] || L.DEFAULT_LOOK });
   m.join('t', { name: 'T' }); m.join('j', { name: 'J' });
@@ -367,11 +445,11 @@ test('the lobby: enter free-roam to walk/play, trigger waves via host start or p
   const roamer = m.players.get('j');
   m.input('j', { p: [roamer.x, roamer.y, roamer.z], ev: [['g', roamer.x, roamer.y + EYE, roamer.z, 'frag']] }, (clock += 100));
   assert.equal(m.nades.length, 1, 'free-roamers can throw pinatas while waiting');
-  // walking up to the plaza bell and pressing ACTION starts the waves
-  put(m, 'j', START_BELL.x, START_BELL.z);
+  // walking up to the tower bell and pressing ACTION starts the waves
+  put(m, 'j', START_BELL.x, START_BELL.z, START_BELL.deck);
   m.tick(0.1);
   assert.equal(m.personal('j').pr?.k, 'start', 'bell prompt offered during free-roam');
-  m.input('j', { p: [START_BELL.x, terrain(START_BELL.x, START_BELL.z), START_BELL.z], act: true }, (clock += 100));
+  m.input('j', { p: [START_BELL.x, START_BELL.deck, START_BELL.z], act: true }, (clock += 100));
   m.tick(0.1);
   assert.equal(m.phase, 'break', 'ringing the bell starts the wave countdown');
   assert.equal(m.nades.length, 0, 'warmup grenades cleared when waves start');

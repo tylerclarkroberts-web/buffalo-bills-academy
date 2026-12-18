@@ -1234,10 +1234,30 @@ export function Details({
                 </div>
                 <div className="ev-kit-exit">
                   {s.safe && s.acid ? (
-                    <button onClick={() => face(acidCart)}>Face cart to secure First Acid</button>
+                    <button onClick={() => face(acidCart)}>Face cart to secure First Acid (${s.acid.value.toLocaleString('en-US')})</button>
                   ) : s.safe ? (
                     <>
-                      <button onClick={() => send({ act: 'exit' })}>Return to office</button>
+                      {s.home.acid && (
+                        <button className="ev-bright" onClick={() => face(acidCart)}>
+                          Face cart · Load &amp; send (${s.home.acid.value.toLocaleString('en-US')})
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          if (
+                            s.home.acid &&
+                            !window.confirm(
+                              'You still have $' +
+                                s.home.acid.value.toLocaleString('en-US') +
+                                ' of First Acid waiting at the Mine Cart. Return to the office without shipping it? (It stays safe at the cart until you send it.)'
+                            )
+                          )
+                            return;
+                          send({ act: 'exit' });
+                        }}
+                      >
+                        Return to office
+                      </button>
                       {!me.duel && !s.invite && (
                         <button onClick={replay} data-test="arrival-replay">Replay arrival</button>
                       )}

@@ -295,7 +295,7 @@ export function startHand(t, ctx) {
   t.hand = h;
   for (const i of eligible) {
     const s = t.seats[i];
-    h.players[i] = { playerId: s.playerId, hole: [], bet: 0, total: 0, folded: false, allIn: false, acted: false, lastLevel: null, startStack: s.stack, autoCheck: !s.bot && (s.nextAutoCheck ?? !!t.settings.autoCheck) };
+    h.players[i] = { playerId: s.playerId, hole: [], bet: 0, total: 0, folded: false, allIn: false, acted: false, lastLevel: null, startStack: s.stack, autoCheck: !s.bot && (s.nextAutoCheck ?? !!t.settings.autoCheck), checkFold: false };
     delete s.nextAutoCheck;
   }
   // deal two cards each, one at a time, starting left of the button
@@ -383,8 +383,15 @@ function setTurn(t, seat, ctx) {
   const s = t.seats[seat];
   if (s.say) delete s.say; // a speech bubble lasts until its owner's next turn begins
   if (s.sittingOut || s.leaving) return autoAct(t, seat, ctx, 'is away'); // don't make everyone wait for an absent player
+  const p = h.players[seat];
+  // Per-street Check / Fold pre-action: clear before acting so it can never loop, and only ever check or fold.
+  if (!s.bot && p.checkFold) {
+    p.checkFold = false;
+    const free = h.currentBet - p.bet <= 0;
+    return applyAction(t, seat, { type: free ? 'check' : 'fold' }, ctx, free ? ' (auto-check)' : ' (auto-fold)');
+  }
   // v42 auto-check: a free check is taken for the player (bots decide for themselves; a player can opt out)
-  if (!s.bot && h.players[seat].autoCheck && h.currentBet - h.players[seat].bet <= 0) applyAction(t, seat, { type: 'check' }, ctx, ' (auto-check)');
+  if (!s.bot && p.autoCheck && h.currentBet - p.bet <= 0) applyAction(t, seat, { type: 'check' }, ctx, ' (auto-check)');
 }
 /** v43: a player's per-hand "Check if free" box (private: not logged, not shown to others). Resets every hand to the
  *  table default. Ticking it on your own free turn checks right away. */
@@ -396,10 +403,29 @@ export function setAutoCheck(t, playerId, on, ctx) {
   p.autoCheck = !!on;
   if (on && h.toAct === i && h.currentBet - p.bet <= 0) { s.timeouts = 0; applyAction(t, i, { type: 'check' }, ctx, ' (auto-check)'); }
 }
+/** Per-street "Check / Fold" pre-action (private: not logged, not shown to others). Clears on execution, street advance, or hand end. */
+export function setCheckFold(t, playerId, on, ctx, opts = {}) {
+  const i = requireSeat(t, playerId); const s = t.seats[i];
+  const h = t.hand; const p = h?.players[i];
+  if (!on) {
+    if (p) p.checkFold = false;
+    return;
+  }
+  if (!h) throw new GameError('No hand in progress');
+  if (opts?.handNumber !== undefined && Number(opts.handNumber) !== h.number) throw new GameError('That hand is over');
+  if (opts?.street !== undefined && opts.street !== h.street) throw new GameError('That betting round is over');
+  if (s.bot) throw new GameError('Bots decide for themselves');
+  if (s.sittingOut || s.leaving) throw new GameError("You're sitting out");
+  if (!p || p.folded) throw new GameError("You're not in this hand");
+  if (p.allIn) throw new GameError("You're already all-in");
+  if (h.toAct === i) throw new GameError("It's already your turn");
+  s.timeouts = 0;
+  p.checkFold = true;
+}
 
 function endStreet(t, ctx) {
   const h = t.hand;
-  for (const p of h.players) if (p) { p.bet = 0; p.acted = false; p.lastLevel = null; }
+  for (const p of h.players) if (p) { p.bet = 0; p.acted = false; p.lastLevel = null; p.checkFold = false; }
   h.currentBet = 0; h.minRaise = t.settings.bigBlind; h.toAct = null; h.deadline = null;
   const order = ['preflop', 'flop', 'turn', 'river'];
   const runOut = canBetSeats(h).length <= 1;
@@ -491,6 +517,7 @@ function applyAction(t, seat, action, ctx, note = '') {
     throw new GameError('Unknown action');
   }
   p.acted = true;
+  p.checkFold = false;
   p.lastLevel = h.currentBet;
   h.actStreet = h.street;
   advance(t, seat, ctx);
@@ -736,6 +763,7 @@ export function setSittingOut(t, playerId, sitOut, ctx) {
   s.timeouts = 0; // pressing sit out / sit in is a real action
   if (!sitOut && s.afkBoot && s.leaving) { s.afkBoot = false; s.leaving = false; log(t, ctx, `${s.name} is back and keeps the seat`); }
   else log(t, ctx, sitOut ? `${s.name} is sitting out` : `${s.name} is back`);
+  if (sitOut && t.hand?.players[i]) t.hand.players[i].checkFold = false;
   if (sitOut && t.hand?.toAct === i) autoAct(t, i, ctx, 'is away');
   maybeScheduleHand(t, ctx);
 }
@@ -744,6 +772,7 @@ export function leaveTable(t, playerId, ctx) {
   const i = requireSeat(t, playerId);
   if (t.hand?.players[i]) {
     t.seats[i].leaving = true;
+    t.hand.players[i].checkFold = false;
     log(t, ctx, `${t.seats[i].name} will leave after this hand`);
     if (t.hand.toAct === i) autoAct(t, i, ctx, 'is leaving');
   } else {
@@ -843,7 +872,7 @@ export function viewFor(t, playerId, now) {
   return {
     code: t.code, name: t.name, status: t.status, hostId: t.hostId, settings: t.settings,
     handNumber: t.handNumber, buttonSeat: t.buttonSeat, nextHandAt: t.nextHandAt, version: t.version,
-    me: { playerId, seat: mySeat >= 0 ? mySeat : null, autoCheck: mySeat < 0 ? false : h && h.players[mySeat] ? !!h.players[mySeat].autoCheck : (t.seats[mySeat].nextAutoCheck ?? !!t.settings.autoCheck), isHost: playerId === t.hostId,
+    me: { playerId, seat: mySeat >= 0 ? mySeat : null, autoCheck: mySeat < 0 ? false : h && h.players[mySeat] ? !!h.players[mySeat].autoCheck : (t.seats[mySeat].nextAutoCheck ?? !!t.settings.autoCheck), checkFold: mySeat >= 0 && h?.players[mySeat] ? !!h.players[mySeat].checkFold : false, isHost: playerId === t.hostId,
       afkMoved: mySeat < 0 && t.status !== 'closed' ? t.afkMoved?.[playerId] || null : null,
       pastCards,
       canShow: t.muck && t.muck.playerId === playerId && t.lastHand?.number === t.muck.number

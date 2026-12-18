@@ -4,8 +4,54 @@
 // non-square canyon outline, East Side Cave loop (La Cueva del Eco), and West High Pass (El Paso Alto).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { abutment, ridgeStone } from '../client/src/mines/elhalo/scenery.js';
+import { fbm2 } from '../client/src/mines/elhalo/textures.js';
+import { CREST, DAM, RIDGE_FACE, TUNNELS } from '../server/elhalo/map.js';
 import { Match } from '../server/elhalo/match.js';
-import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
+import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, REAR_CRATES, MANSION_BRIDGE, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
+
+test('El Paso Alto has a closed shell with both ends facing out', () => {
+  for (const low of [true, false]) {
+    const ridge = new THREE.Mesh(ridgeStone(RIDGE_FACE, MAP.boxes.filter(b => b.k === 'ridge_face'), terrain, fbm2, low));
+    const pos = ridge.geometry.attributes.position;
+    const edges = new Set();
+    for (let i = 0; i < pos.count; i += 3) {
+      const tri = [0,1,2].map(j => new THREE.Vector3().fromBufferAttribute(pos,i+j).toArray().join(','));
+      for (let j = 0; j < 3; j++) {
+        const a = tri[j], b = tri[(j+1)%3];
+        if (!edges.delete(b+'>'+a)) edges.add(a+'>'+b);
+      }
+    }
+    assert.equal(edges.size, 0, 'every triangle edge has an opposing edge');
+    for (const sign of [-1,1]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(-28.5,2,sign*(RIDGE_FACE.z1+2)), new THREE.Vector3(0,0,-sign), 0, 3);
+      assert.ok(ray.intersectObject(ridge).length, 'visible from the approach at z='+sign*(RIDGE_FACE.z1+2));
+    }
+  }
+});
+
+test('rock seals the crest at both ends without crossing the truck tunnels', () => {
+  for (const low of [true,false]) for (const side of [-1,1]) {
+    const rock = new THREE.Mesh(abutment(DAM,side,fbm2,low));
+    const a = side*DAM.th;
+    const tangent = new THREE.Vector3(side*Math.cos(a),0,side*Math.sin(a));
+    for (let r = CREST.r0; r < CREST.r1; r += .25) {
+      for (const h of [0,1.6]) {
+        const end = new THREE.Vector3(DAM.cx+r*Math.sin(a), CREST.y+h, DAM.cz-r*Math.cos(a));
+        const ray = new THREE.Raycaster(end.addScaledVector(tangent,-1),tangent,0,h ? 2 : 1);
+        assert.ok(ray.intersectObject(rock).length, 'road end at radius '+r);
+      }
+    }
+    const t = TUNNELS.find(t => t.z < 0 && t.x*side > 0);
+    const dir = new THREE.Vector3(t.nx,0,t.nz);
+    for (const u of [-2.5,0,2.5]) {
+      const eye = new THREE.Vector3(t.x+u*t.tx,terrain(t.x,t.z)+2,t.z+u*t.tz);
+      const ray = new THREE.Raycaster(eye.addScaledVector(dir,-2),dir,0,t.depth+2);
+      assert.equal(ray.intersectObject(rock).length,0,'truck clearance');
+    }
+  }
+});
 
 function setup(names = ['t'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });
@@ -35,13 +81,13 @@ const run = (m, secs, dt = 0.05) => { for (let t = 0; t < secs - 1e-9; t += dt) 
 test('boulders and solid cacti clear building walls, doors, and fort/tower stairs so enemies do not snag', () => {
   const pads = [
     ...BUILDINGS.map((b) => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
-    { x0: -16.2, x1: -7.4, z0: -37.5, z1: -29.8 }, // Misión bell tower + stair wrap
+    REAR_CRATES, MANSION_BRIDGE,
     ...fortRects.map((f) => ({ x0: f.x0 - 2.3, x1: f.x1 + 2.3, z0: f.z0, z1: f.z1 })),
   ];
   const entries = [
     ...OPENINGS.filter((o) => o.door).map((o) => o.out),
     ...MAP.doors.map((d) => d.out),
-    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -8.7, z: -28.8 },
+    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -18, z: -9.2 },
     CAVE.northMouth, CAVE.southMouth,
   ];
   const rocks = MAP.circles.filter((c) => c.k === 'rock');
@@ -71,8 +117,8 @@ test('Misión Bell Tower is climbable via 2-flight masonry stairs for both playe
   assert.equal(onTowerDeck(-12, -33, towerRect.y + TOWER_DECK), towerRect);
   // player walks smoothly step-by-step up TOWER_ROUTE waypoints without getting blocked or stuck
   const pos = { x: TOWER_ROUTE[0].x, z: TOWER_ROUTE[0].z };
-  let feet = groundAt(pos.x, pos.z, 50);
-  for (let i = 1; i < TOWER_ROUTE.length; i++) {
+  let feet = terrain(pos.x, pos.z); // The lower flight starts inside the nave.
+  for (let i = 1; i <= 2; i++) {
     const dest = TOWER_ROUTE[i];
     const dist = Math.hypot(dest.x - pos.x, dest.z - pos.z);
     const steps = Math.max(1, Math.ceil(dist / 0.25));
@@ -87,10 +133,10 @@ test('Misión Bell Tower is climbable via 2-flight masonry stairs for both playe
   assert.ok(onTowerDeck(pos.x, pos.z, feet), `player reached belfry deck (${pos.x.toFixed(2)}, ${feet.toFixed(2)}, ${pos.z.toFixed(2)})`);
   assert.ok(ceilingAt(pos.x, pos.z, feet, 1.8) > feet + 2.5 && ceilingAt(pos.x, pos.z, feet, 1.8) < Infinity, 'belfry overhead canopy encloses roof headroom');
 
-  // fortStairOnly blocks hopping directly from plaza level onto tower top from outside NW landing
+  // A vertical snap from the ground still bypasses both valid routes.
   const blocked = { x: -12, z: -33 };
   fortStairOnly(blocked, -12, -29, towerRect.y, 0.38, towerRect.y + TOWER_DECK);
-  assert.ok(blocked.z >= -31 || blocked.x <= -14.1, 'cannot hop directly onto bell tower belfry without using stairs');
+  assert.ok(blocked.z >= -31 || blocked.x <= -14.1, 'cannot snap onto bell tower belfry from ground level');
 
   // Enemy AI climbs the bell tower stairs to reach a player in the belfry, then walks back down when player drops
   const m = setup();
@@ -120,7 +166,7 @@ test('canyon is an organic non-square polygon with East Cave loop and West High 
   assert.equal(inCanyon(BOUNDS.x1 - 1, BOUNDS.z0 + 1, 0.4), false, 'NE bounding corner is outside tapered canyon wall');
   assert.equal(inCanyon(BOUNDS.x0 + 1, BOUNDS.z1 - 1, 0.4), false, 'SW bounding corner is outside tapered canyon wall');
 
-  // East Side Cave (La Cueva del Eco): central pillar is solid, roof spans x=[25.8..38.6], gallery at x=34.2 is walkable
+  // East Side Cave (La Cueva del Eco): central pillar is solid, roof spans the gallery, gallery at x=34.2 is walkable
   assert.equal(insideSolid({ x: (CAVE.pillar.x0 + CAVE.pillar.x1) / 2, y: 2.0, z: 1.5 }), true, 'cave headland pillar is solid');
   const caveFloor = groundAt(CAVE.mid.x, CAVE.mid.z, 50);
   assert.equal(insideSolid({ x: CAVE.mid.x, y: caveFloor + 1.2, z: CAVE.mid.z }), false, 'cave gallery is open inside');
@@ -130,7 +176,7 @@ test('canyon is an organic non-square polygon with East Cave loop and West High 
   // Walk through East Cave from northMouth around pillar to southMouth
   const p = { x: CAVE.northMouth.x, z: CAVE.northMouth.z };
   let feet = groundAt(p.x, p.z, 50);
-  for (const wp of [CAVE.mid, CAVE.southMouth]) {
+  for (const wp of [{x:35.9,z:-15.2},{x:35.9,z:-4},CAVE.mid,{x:32.8,z:6},{x:32.8,z:17.8}, CAVE.southMouth]) {
     const steps = Math.ceil(Math.hypot(wp.x - p.x, wp.z - p.z) / 0.3);
     const sx = (wp.x - p.x) / steps, sz = (wp.z - p.z) / steps;
     for (let i = 0; i < steps; i++) {

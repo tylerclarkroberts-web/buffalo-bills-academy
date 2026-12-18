@@ -119,7 +119,9 @@ export class ElHalo {
       cash: prev?.cash || 0,
       xp: prev?.xp || 0,
       targetCash: Math.max(prevClaimedCash, wantCash),
-      targetXp: Math.max(prevClaimedXp, wantXp),
+      // XP is not claimed until it is granted: a grant that fails (no lead bug, or no Barn) leaves it for the next
+      // claim today. The receipt below stops a retry after a crash paying it twice.
+      targetXp: prevClaimedXp,
       diff: d, diffs,
     };
     if (cash && this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: w, diff: d, cash, tag: noteTag, at: this.now() };
@@ -136,7 +138,7 @@ export class ElHalo {
     const bug = this.leadBug(pid);
     if (xp && bug && typeof this.barn?.grantXp === 'function') {
       try {
-        const got = this.barn.grantXp(pid, bug.bornAt, xp);
+        const got = this.barn.grantXp(pid, bug.bornAt, xp, `elhalo:${day}:w${w}:${d}:${bug.bornAt}`);
         if (got) { paidXp = xp; bugName = bug.name; if (got.levelAfter > got.levelBefore) leveledUp = got.levelAfter; }
       } catch (e) { console.error('[elhalo] wave xp', pid, w, e.message); }
     }
@@ -145,7 +147,7 @@ export class ElHalo {
       cash: (prev?.cash || 0) + paidCash,
       xp: (prev?.xp || 0) + paidXp,
       targetCash: Math.max(prevClaimedCash, wantCash),
-      targetXp: Math.max(prevClaimedXp, wantXp),
+      targetXp: Math.max(prevClaimedXp, (prev?.xp || 0) + paidXp),
       diff: d, diffs,
     };
     this.saveProg();
@@ -263,6 +265,9 @@ export class ElHalo {
       if (b.calm !== undefined) m.calm = !!b.calm;
       if (b.night !== undefined) { m.forceNight = b.night === null ? null : !!b.night; m.night = m.forceNight ?? m.wave >= MATCH.nightWave; }
       if (b.give && p) { p.truckGot = -1; m.truck = m.truck || null; const save = m.truck; m.truck = { weapon: b.give, n: -99 }; m.gift(p); m.truck = save; }
+      if (b.secrets?.crack) m.openSecret('crack', p);
+      if (b.flood && p) m.startFlood(p);
+      if (b.orbital && p) m.startOrbital(p);
       if (b.nades && p) { p.P.nades.frag = b.nades[0] | 0; p.P.nades.sticky = b.nades[1] | 0; }
       if (b.salsa !== undefined && p) p.salsa = +b.salsa;
       if (b.jeep) { if (!m.jeep) m.spawnJeep(); if (b.jeep.x !== undefined) { m.jeep.x = +b.jeep.x; m.jeep.z = +b.jeep.z; m.jeep.y = floorAt(m.jeep.x, m.jeep.z); m.jeep.yaw = +(b.jeep.yaw || 0); } }

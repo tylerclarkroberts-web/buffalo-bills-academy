@@ -1,16 +1,17 @@
+import { impactScars } from '../client/src/mines/elhalo/impactScars.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { Match } from '../server/elhalo/match.js';
 import {
-  BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
-  OVERSHIELD_SPOT, fortRects, groundAt, insideSolid, inCanyon,
+  MAP, CAVE, PLANT, PLANT_ROOMS, terrain, damPoint, wallDist, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
-import { WEAPONS, SHOVE, ENEMIES, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
+import { WEAPONS, SHOVE, ENEMIES, CHILE, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
 import { picadoSpans, buildWorld } from '../client/src/mines/elhalo/world.js';
-import { makeViewModels, makePickup, makeEquipField, makeNeedle, makeRocket } from '../client/src/mines/elhalo/models.js';
+import { makeBarrel, makeViewModels, makePickup, makeEquipField, makeNeedle, makeRocket } from '../client/src/mines/elhalo/models.js';
 import { reloadCues, reloadPose, RELOADS } from '../client/src/mines/elhalo/gunfeel.js';
 import { inlay } from '../client/src/mines/elhalo/finishes.js';
 
@@ -37,13 +38,12 @@ function aimAt(from, tx, ty, tz) {
   return ['s', ox, oy, oz, dx / l, dy / l, dz / l];
 }
 
-test('papel picado spans anchor cleanly to canyon buildings, bell finial, and forts', () => {
+test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   const spans = picadoSpans();
   assert.ok(spans.length >= 9, 'each structure keeps its anchored bunting spans');
   const boxes = new Map();
   for (const b of BUILDINGS) boxes.set(b.id, { x0: b.x0 - 1.2, x1: b.x1 + 1.2, z0: b.z0 - 1.2, z1: b.z1 + 1.2 });
   for (const f of fortRects) boxes.set(f.id, { x0: f.x0 - 1.5, x1: f.x1 + 1.5, z0: f.z0 - 1.5, z1: f.z1 + 1.5 });
-  const nearBell = (pt) => Math.hypot(pt[0] - START_BELL.x, pt[2] - START_BELL.z) < 0.6;
   const inBox = (pt, r) => pt[0] >= r.x0 && pt[0] <= r.x1 && pt[2] >= r.z0 && pt[2] <= r.z1;
 
   for (const sp of spans) {
@@ -51,13 +51,156 @@ test('papel picado spans anchor cleanly to canyon buildings, bell finial, and fo
     assert.ok(sp.a[1] > 2.2 && sp.end[1] > 2.2, `${sp.b} bunting sits overhead`);
     const b = boxes.get(sp.b);
     assert.ok(b, `span references real structure ${sp.b}`);
-    assert.ok(inBox(sp.a, b) || nearBell(sp.a), `${sp.b} start point attaches to structure or bell mast`);
-    assert.ok(inBox(sp.end, b) || nearBell(sp.end), `${sp.b} end point attaches to structure or bell mast`);
+    assert.ok(inBox(sp.a, b), `${sp.b} start point attaches to structure`);
+    assert.ok(inBox(sp.end, b), `${sp.b} end point attaches to structure`);
   }
 
   const worldSrc = fs.readFileSync(new URL('../client/src/mines/elhalo/world.js', import.meta.url), 'utf8');
   const skySrc = worldSrc.slice(worldSrc.indexOf('function buildSky'));
   assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
+});
+
+test('interior bullet holes and burns land on the visible wall, floor or ceiling in both detail tiers', () => {
+  withCanvas(() => {
+    const world=buildWorld(new THREE.Scene());
+    for (const rich of [true,false]) {
+      const scene=new THREE.Scene(), scars=impactScars(scene,rich);
+      const patch=scene.children.at(-1).geometry;
+      for (const [name,eye,dir,distance] of [
+        ['vault',[71.4,-.38,56.4],[0,0,-1],2.3],
+        ['barracks hall',[53,-.38,16],[-1,0,0],2],
+        ['generator floor',[20,-4.88,90],[0,-1,0],1.62],
+        ['generator ceiling',[20,-4.88,90],[0,1,0],2.48],
+        ['pump room concrete',[32,20.3,-73.2],[0,0,1],2.2-.12],
+        ['pump room steel rib',[31.7,20.3,-73.2],[0,0,1],2.2-.215],
+      ]) {
+        const o=new THREE.Vector3(...eye), d=new THREE.Vector3(...dir);
+        const dist=wallDist(o,d,90), proxy=o.clone().addScaledVector(d,dist);
+        const hit=scars.conform(world,o,d,dist,.1,proxy);
+        assert.ok(hit && Math.abs(o.distanceTo(hit.p)-distance)<.02,name+' bullet at '+hit?.p.toArray());
+        assert.ok(hit.n.dot(d)<-.95,name+' normal');
+        assert.ok(patch.drawRange.count>0);
+        const burn=scars.laser(world,o,d,dist);
+        assert.ok(burn && burn.p.distanceTo(hit.p)<.001,name+' laser');
+        scars.clear();
+        assert.equal(patch.drawRange.count,0);
+      }
+    }
+  });
+});
+
+test('impacts follow cactus and rock surfaces and both ends of the cave remain open', () => {
+  withCanvas(() => {
+    const scene = new THREE.Scene();
+    const world=buildWorld(scene);
+    const scars=impactScars(scene,true);
+    for (const k of ['nopal','saguaro','rock']) {
+      const target=k==='rock' ? MAP.circles.find(c=>c.k===k) : MAP.plants.find(c=>c.k===k);
+      const {x,z}=target, y=k==='rock' ? (target.y0+target.y1)/2 : target.y+.55;
+      const ray=new THREE.Vector3(0,0,1);
+      const o=new THREE.Vector3(x,y,z-4);
+      const proxy=o.clone().addScaledVector(ray,4-(target.r ?? .4));
+      const hit=scars.conform(world,o,ray,proxy.z-o.z,.08,proxy);
+      assert.ok(hit, k+' has a visible surface');
+      assert.ok(hit.n.dot(ray)<=0);
+      const patch=scene.children.at(-1).geometry;
+      const pos=patch.attributes.position;
+      const face=new THREE.Triangle(), q=new THREE.Vector3();
+      let min=Infinity;
+      for(let i=0;i<patch.drawRange.count;i+=3) {
+        face.setFromAttributeAndIndices(pos,i,i+1,i+2);
+        min=Math.min(min,face.closestPointToPoint(hit.p,q).distanceTo(hit.p));
+      }
+      assert.ok(min<.0001,k+' stamp touches the hit surface');
+      scars.clear();
+    }
+    // The collision boundary stops at the canyon rim. A burn has to reach
+    // the sloped concrete several metres beyond that boundary.
+    const [x,z]=damPoint(.18,12);
+    const eye=new THREE.Vector3(x,12,-54), aim=new THREE.Vector3(0,0,-1);
+    const distance=wallDist(eye,aim,220);
+    for (const marks of [scars,impactScars(new THREE.Scene(),false)]) {
+      const burn=marks.laser(world,eye,aim,distance);
+      assert.ok(burn && Math.abs(burn.p.z-z)<.12 && burn.n.z>.8,'laser scorch on dam face');
+      marks.clear();
+    }
+    // Behind the new east door the ornamental cliffs, dam buttress
+    // and skyline must leave the stairs clear in *both* directions.
+    scene.updateMatrixWorld(true);
+    for(const group of [world.secrets.armory,world.secrets.plant]) {
+      const walls=group.children.filter(m=>m.isMesh && !m.name);
+      const signs=group.children.filter(m=>m.name && m.isMesh);
+      assert.ok(signs.length,'expected mounted signs');
+      for(const label of signs) {
+        const normal=label.getWorldDirection(new THREE.Vector3());
+        const {width,height}=label.geometry.parameters;
+        let blocked=0;
+        for(const dx of [-.44,-.29,-.15,0,.15,.29,.44]) for(const dy of [-.32,0,.32]) {
+          const point=label.localToWorld(new THREE.Vector3(width*dx,height*dy,0));
+          if(new THREE.Raycaster(point.add(normal),normal.clone().negate(),.001,.998).intersectObjects(walls,false).length) blocked++;
+        }
+        assert.equal(blocked,0,'clear view of '+label.name);
+      }
+    }
+    const surfaces = scene.children.filter(c=>c.visible && (c.isMesh || c===world.secrets.plant));
+    for(const s of PLANT.segs) {
+      const a=new THREE.Vector3(s.ax,s.ay+1.6,s.az);
+      const b=new THREE.Vector3(s.bx,s.by+1.6,s.bz);
+      for(const [start,end] of [[a,b],[b,a]]) {
+        const ray=new THREE.Raycaster(start,end.clone().sub(start).normalize(),.01,start.distanceTo(end));
+        const hits=ray.intersectObjects(surfaces,true).filter(hit=>hit.object.visible);
+        assert.equal(hits.length,0,'clear dam passage from '+start.toArray()+' to '+end.toArray());
+      }
+    }
+    // Check the entire room volume, including the high pipe runs in 03.
+    const rooms=PLANT_ROOMS.map(r=>new THREE.Box3(
+      new THREE.Vector3(r.x0+.04,r.y+.04,r.z0+.04),
+      new THREE.Vector3(r.x1-.04,r.y+r.height-.04,r.z1-.04)));
+    const triangle=new THREE.Triangle();
+    const bluffs=scene.getObjectByName('Canyon bluffs');
+    assert.ok(bluffs);
+    for (const obj of [bluffs,scene.getObjectByName('Canyon sandstone')]) {
+      const {index,attributes:{position}}=obj.geometry;
+      for(let j=0;j<(index?.count ?? position.count);j+=3){
+        const a=index?index.getX(j):j;
+        if(position.getX(a)<12)continue;
+        triangle.setFromAttributeAndIndices(position,a,index?index.getX(j+1):j+1,index?index.getX(j+2):j+2);
+        assert.ok(!rooms.some(b=>b.intersectsTriangle(triangle)),obj.name+' clear of rooms');
+      }
+    }
+    // Looking toward the reservoir, the stair wall must hide the dam skirt.
+    const side=new THREE.Raycaster(new THREE.Vector3(26.48,20.69,-83.877),new THREE.Vector3(0,0,-1),0,1.65);
+    assert.ok(side.intersectObjects(surfaces,true).find(h=>h.object.visible)?.object.parent===world.secrets.plant,'unobstructed concrete stair wall');
+    const rock = scene.getObjectByName('Canyon sandstone');
+    const floor = terrain(CAVE.mid.x, CAVE.mid.z);
+    for (const dir of [1, -1]) {
+      const hits = (x, height) => new THREE.Raycaster(
+        new THREE.Vector3(x, floor + height, dir===1 ? CAVE.roof.z0-6 : CAVE.roof.z1+6),
+        new THREE.Vector3(0, 0, dir), 0, 12,
+      ).intersectObject(rock);
+      for (const x of [32, 34, 36]) {
+        assert.ok(hits(x, CAVE.roof.clearH + 2).length, 'sky gap above portal at x=' + x);
+        assert.equal(hits(x,1.65).length,0,'portal blocked at x='+x+' dir='+dir);
+      }
+    }
+  });
+});
+
+test('rolling tepache barrels share the deck artwork but reset hidden state and rotation', () => {
+  withCanvas(() => {
+    const deck = makeBarrel();
+    deck.visible = false;
+    deck.rotation.x = 1;
+    const roll = makeBarrel(deck);
+    assert.equal(roll.visible, true);
+    assert.equal(roll.rotation.x, 0);
+    assert.equal(roll.children[0].geometry, deck.children[0].geometry);
+    assert.equal(roll.children[0].material, deck.children[0].material);
+    assert.equal(deck.rotation.x, 1);
+  });
+});
+
+function withCanvas(run) {
   const prevDoc = globalThis.document;
   const ctxProxy = () => new Proxy({}, {
     get: (_, k) => {
@@ -69,15 +212,15 @@ test('papel picado spans anchor cleanly to canyon buildings, bell finial, and fo
   });
   globalThis.document = { createElement: () => ({ width: 64, height: 64, getContext: ctxProxy }) };
   try {
-    assert.doesNotThrow(() => buildWorld(new THREE.Scene()), 'world geometry builds cleanly headlessly');
+    run();
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
   }
-});
+}
 
 test('enemies always spawn from cliff or road tunnels, never in open mid-canyon', () => {
-  assert.ok(ENEMY_TUNNELS.length === 8 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);
+  assert.ok(ENEMY_TUNNELS.length === 4 && ENEMY_SPAWNS.length === ENEMY_TUNNELS.length);
   const m = setup(['a', 'b']);
   put(m, 'a', 0, 0);
   put(m, 'b', 18, -34);
@@ -122,33 +265,47 @@ test('la escopetita: 2-round rapid break-action double barrel with heavy punch a
   assert.ok(mid.ventOpen > 0.7 && mid.shellIn > 0.5, 'break-action tilts open and feeds twin shells');
 });
 
-test('overshield spawns on West High Pass, adds +100 fading shield, shields horde hits briefly while charging, and respawns', () => {
-  const m = setup(['a']);
-  const p = put(m, 'a', 0, 0);
-  const s0 = m.snapshot();
-  assert.ok(Array.isArray(s0.os), 'overshield starts ready on West High Pass');
-  assert.equal(Math.hypot(s0.os[0] - OVERSHIELD_SPOT.x, s0.os[2] - OVERSHIELD_SPOT.z) < 0.1, true);
-
-  p.x = OVERSHIELD_SPOT.x; p.z = OVERSHIELD_SPOT.z; p.y = groundAt(p.x, p.z, 50);
-  m.tick(0.1);
-  assert.equal(Math.round(p.P.shield), 100 + OVERSHIELD.bonus, 'player gains +100 overshield');
-  assert.equal(m.snapshot().os, 0, 'pedestal empties once claimed');
-  assert.ok(m.snapshot().pl.find((r) => r[0] === 'a')[7] & 1024, 'snapshot broadcasts active overshield bit');
-
-  // While charging, horde hits bounce without stripping shield/HP
-  m.calm = false;
-  m.hurtPlayer(p, 50, { x: p.x, z: p.z - 2 }, null, 'melee');
-  assert.equal(Math.round(p.P.shield), 100 + OVERSHIELD.bonus, 'charge window blocks horde hit');
-  m.calm = true;
-
-  // Past charge window, overshield decays steadily back down to normal shMax (100)
-  for (let i = 0; i < 60; i++) m.tick(1);
-  assert.equal(p.P.shield, 100, 'overshield decays down to base shield cap, never below');
-
-  // Respawns after full respawn timer (stepped off the pedestal, or it is taken straight back)
-  put(m, 'a', 0, 0);
-  for (let i = 0; i < Math.ceil(OVERSHIELD.respawn); i++) m.tick(1);
-  assert.ok(Array.isArray(m.snapshot().os), 'overshield respawns on pedestal');
+test('West High Pass grants Intocable once, independent of the cave and shop timers', () => {
+  const m = setup(['a','b']);
+  const p = put(m,'a',OVERSHIELD_SPOT.x,OVERSHIELD_SPOT.z);
+  const other = put(m,'b',p.x,p.z);
+  m.spawnChile('mazo');
+  m.grantPower(p,'invis');
+  const shop=m.chile;
+  m.spawn('luchador'); // keep the wave active so its shop pickup stays put
+  m.tick(.1);
+  assert.equal(p.power.id,'invuln');
+  assert.equal(m.isHidden(p),false);
+  assert.ok(!other.power);
+  assert.equal(p.chiles,2);
+  assert.equal(m.chile,shop);
+  assert.equal(m.snapshot().os,0);
+  assert.ok(m.snapshot().cm);
+  assert.equal(m.snapshot().osAt,180.1);
+  assert.equal(p.P.shield,100);
+  m.calm=false;
+  m.t+=29;
+  m.hurtPlayer(p,50,{x:p.x,z:p.z-2},null,'melee');
+  assert.equal(p.P.shield,100);
+  m.t+=1;
+  m.tickPowers(.1);
+  assert.equal(p.power,null);
+  m.hurtPlayer(p,50,{x:p.x,z:p.z-2},null,'melee');
+  assert.ok(p.P.shield<100);
+  m.clearChile();
+  put(m,'b',m.camo.x,m.camo.z);
+  m.tickFixedChiles([other]);
+  assert.equal(other.power.id,'invis');
+  assert.equal(m.snapshot().cmAt,210.1);
+  put(m,'b',0,0);
+  m.t=CHILE.respawn;
+  m.tickFixedChiles([]);
+  assert.equal(m.snapshot().os,0);
+  m.t+=.1;
+  m.tickFixedChiles([]);
+  assert.ok(m.snapshot().os);
+  assert.equal(m.snapshot().osAt,0);
+  assert.equal(m.snapshot().cm,0, 'cave is still cooling down');
 });
 
 test('El Toro third seat lets a shotgun rider keep, swap, and fire carried weapons and throw grenades', () => {
@@ -226,6 +383,29 @@ test('one-shot equipment: bubble shield blocks shots, regenerator heals, power d
   }, 'equipment pickups and field meshes build cleanly for every equipment kind');
 });
 
+test('equipment cast from an upper floor or a roof deploys where the caster stands', () => {
+  const m = setup(['a']);
+  const x = -15, z = 28; // inside La Mansión
+  const ground = floorAt(x, z), upstairs = groundAt(x, z, ground + BUILDINGS.find((b) => b.id === 'mansion').floor);
+  assert.ok(upstairs - ground > 2, 'La Mansión has a storey above its ground floor');
+
+  const a = put(m, 'a', x, z);
+  a.y = a.groundY = upstairs;
+  a.equip = 'burbuja';
+  m.input('a', { ev: [['eq', 0, 0, -1]] }, (clock += 100));
+  assert.equal(m.equips[0].y, upstairs, 'the dome sits on the floor the caster stands on, not the ground floor');
+
+  const roof = groundAt(x, z, 50);
+  assert.ok(roof - ground > 4, 'and the roof is higher still');
+  a.y = a.groundY = roof;
+  m.equips = [];
+  a.P.health = 40; a.P.shield = 20;
+  a.equip = 'regenerador';
+  m.input('a', { ev: [['eq', 0, 0, -1]] }, (clock += 100));
+  for (let i = 0; i < 4; i++) m.tick(0.3);
+  assert.ok(a.P.health > 45 && a.P.shield > 30, 'the regenerator reaches the caster on the roof');
+});
+
 test('street dogs occasionally bring health or ammo to needy nearby players while dogsAt stays deterministic', () => {
   const s1 = dogsAt(12.5);
   const s2 = dogsAt(12.5);
@@ -269,7 +449,8 @@ test('needles shoot straight out of the barrel with snapshot velocity before hom
   const foe = m.spawn('granjero');
   foe.x = 2.0; foe.z = -5; foe.y = groundAt(foe.x, foe.z, 50); foe.hp = 9999; foe.hist = [];
   m.input('a', { yaw: 0, ev: [['s', p.x, p.y + 1.62, p.z, 0, 0, -1]] }, (clock += 100));
-  const row = m.snapshot().pr[0];
+  const snap = m.snapshot(), row = snap.pr[0];
+  assert.ok(snap.ev.some(([k, by, shot]) => k === 'nd' && by === 'a' && shot === row[0]), 'launch identifies the needle to draw from the shooter’s gun');
   assert.equal(row.length, 8, 'snapshot projectile entry includes velocity [id, kind, x, y, z, vx, vy, vz]');
   assert.equal(Math.abs(row[5]), 0, 'needle leaves barrel straight with zero sideways velocity');
   assert.ok(row[7] < -20, 'needle velocity points downrange along aim vector');

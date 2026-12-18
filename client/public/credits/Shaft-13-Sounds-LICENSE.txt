@@ -2,9 +2,11 @@ Shaft 13 • The Early Shift
 
 The player supplied five Suno downloads for public/shaft13/ (silence,
 pursuit, fifth, falling and exhale). The walk to the pyramid (stairs)
-uses Google Lyria. Fixed dialogue for the office and pyramid and four
-effects were generated offline with ElevenLabs. Lines that use a player’s
-bug name are captioned locally. No generation services are called in play.
+uses Google Lyria. The Follower’s line in the pyramid (two recordings)
+and four effects were generated offline with ElevenLabs. The Foreman,
+the nurse and the crew speak in synthesized hums. Lines that use a
+player’s bug name are captioned locally. No generation services are
+called in play.
 
 The distorted Foreman line was synthesized offline with eSpeak NG and mixed
 with the girder recording. No speech service or microphone is used in play.

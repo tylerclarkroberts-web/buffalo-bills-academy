@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BUILDINGS, OPENINGS, BOUNDS, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, floorAt, terrain, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
+import { BUILDINGS, OPENINGS, BOUNDS, canyonSpanX, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, floorAt, terrain, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
 import { HALL_DOORS } from '../client/src/mines/doorHall.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -16,11 +16,20 @@ const SDIR = path.join(ROOT, 'server/elhalo');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 // Scan all source files, including future subfolders. Inspect the binary
-// library separately in el-halo-cast.test.js instead of decoding it as text.
+// library and packed surface maps separately instead of decoding them as text.
 function gameSources() {
-  const library = path.join(DIR, 'assets', 'canyon.glb');
+  const binaries = new Set(['canyon.glb','sierra.glb'].map(name=>path.join(DIR, 'assets', name)));
+  for (const name of ['dry_riverbed_rock','rock_face_03','rough_plaster_03','rusty_metal_02','sandstone_cracks','weathered_brown_planks']) {
+    const file = path.join(DIR, 'assets', name + '.webp');
+    const bytes = fs.readFileSync(file);
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+    assert.equal(bytes.readUInt32LE(4), bytes.length - 8);
+    assert.ok(src('client/public/credits/El-Halo-Canyon-LICENSE.txt').includes('https://polyhaven.com/a/' + name));
+    binaries.add(file);
+  }
   return [DIR, SDIR].flatMap(dir => fs.readdirSync(dir, { recursive: true })
-    .filter(f => path.join(dir, f) !== library && fs.statSync(path.join(dir, f)).isFile())
+    .filter(f => !binaries.has(path.join(dir, f)) && fs.statSync(path.join(dir, f)).isFile())
     .map(f => [dir, f]));
 }
 
@@ -284,10 +293,10 @@ test('match: inputs are checked: speed, bounds, walls, junk, fire rate and messa
   send({ p: [2, groundAt(2, -8.6, 50), -8.6] }); assert.ok(Math.abs(t.z - -8.6) < 1e-9); assert.equal(m.personal('t').corr, undefined);
   // teleporting is refused and corrected
   send({ p: [2, t.y, 10] }); assert.ok(Math.abs(t.z - -8.6) < 1e-9); assert.ok(m.personal('t').corr);
-  // out of the canyon (east canyon wall at z=0 sits at BOUNDS.x1)
-  put(m, 't', BOUNDS.x1 - 0.5, 0); send({ p: [BOUNDS.x1 + 2, t.y, 0] }); assert.equal(t.x, BOUNDS.x1 - 0.5);
+  const east = canyonSpanX(0)[1];
+  put(m, 't', east - 0.5, 0); send({ p: [east + 2, t.y, 0] }); assert.equal(t.x, east - 0.5);
   // through a mission wall (outside the west wall heading in, no opening there)
-  const wallZ = -24, xOut = -20.8; put(m, 't', xOut, wallZ);
+  const wallZ = -24, xOut = BUILDINGS[0].x0 - .8; put(m, 't', xOut, wallZ);
   send({ p: [xOut + 1.2, t.y + 0.1, wallZ] }); assert.equal(t.x, xOut, 'no walking through walls');
   send({ p: [xOut + 1.2, groundAt(xOut + 1.2, wallZ, 50), wallZ] }); assert.equal(t.x, xOut, 'no hopping up onto the roof');
   // straight through an open doorway is fine (nothing nailed over it)
@@ -327,6 +336,7 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
     // Only this locally generated Blender library may accompany the recordings.
     const mediaStripped = s
       .replaceAll("'./assets/canyon.glb'", "''")
+      .replaceAll("'./assets/sierra.glb'", "''")
       .replaceAll('/elhalo/musica.mp3', '')
       .replaceAll('`${SFX_URL}${name}.mp3`', '')
       .replaceAll('`${FOLEY_URL}${name}.mp3`', '')

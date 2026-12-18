@@ -20,8 +20,9 @@ export default function BugFriendship({ sceneRef, miner, bug, blocked, still, tr
     // Only the little reunion hearts follow the guide. Once a thought is
     // on screen, the player can look around while reading it.
     function tick() {
+      if (document.hidden) return; // a hidden tab shows nothing: no timer until it comes back
       const now = performance.now();
-      const scene = document.hidden ? null : sceneRef.current;
+      const scene = sceneRef.current;
       if (story.line && now < story.until && quietGuide(scene)) {
         timer = setTimeout(tick, 100);
         return;
@@ -43,12 +44,18 @@ export default function BugFriendship({ sceneRef, miner, bug, blocked, still, tr
       hearts.style.setProperty('--guide-y', Math.round(sight.y * window.innerHeight) + 'px');
       frame = requestAnimationFrame(tick);
     }
+    const onVisibility = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      if (document.hidden) { hide(); return; }
+      tick();
+    };
     tick();
-    document.addEventListener('visibilitychange', hide);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       clearTimeout(timer);
       cancelAnimationFrame(frame);
-      document.removeEventListener('visibilitychange', hide);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [story, blocked, sceneRef]);
 

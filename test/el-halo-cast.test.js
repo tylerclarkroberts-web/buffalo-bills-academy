@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { holdLongGun, releaseGrip, workWeapon } from '../client/src/mines/elhalo/grip.js';
+import { poseHands,alignSleeve } from '../client/src/mines/elhalo/handling.js';
+import { feelOf,reloadPose } from '../client/src/mines/elhalo/gunfeel.js';
 import { animateBody } from '../client/src/mines/elhalo/motion.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MAP, rng } from '../server/elhalo/map.js';
@@ -9,7 +12,7 @@ import { Vector3 } from 'three';
 import { ENEMY_TYPES, LOOK, MATCH } from '../server/elhalo/rules.js';
 import { loadCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import {
-  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, fitSunCrest, makeViewModels, makeEloteCart,
+  makeWeaponDisplay, makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, poseWeapon, fitSunCrest, makeViewModels, makeEloteCart,
 } from '../client/src/mines/elhalo/models.js';
 
 const fixed = () => .35;
@@ -159,7 +162,7 @@ test('player outfit changes keep the mount, dogs retain moving parts and vehicle
     const before = meshes(vehicle.root);
     const count = before[0].geometry.attributes.position.count;
     fitTrim(vehicle, detail);
-    if (detail === cast.toro) {
+    if (detail === cast.toro || detail === cast.troca) {
       const wheel = before[0].geometry.attributes.wheel;
       assert.deepEqual(new Set(wheel.array.slice(0,count)), new Set([0,1,2,3,4]));
       assert.deepEqual(new Set(wheel.array.slice(count)), new Set([0,1,2,3,4]));
@@ -277,4 +280,206 @@ test('the tunnel stonework leaves the central road clear in either direction', (
       g.dispose();
     }, 0, 0, 0, yaw, 2.2, 4.6, 9);
   }
+});
+
+test('player armour shares a skin, shoulders lift independently and the gun follows aim', async () => {
+  const cast = await library();
+  try {
+    const a = makePlayerModel(0,null,undefined,cast,true);
+    const b = makePlayerModel(1,null,[5,1,2,1,1,1,1],cast,false);
+    assert.equal(a.mesh.geometry,cast.player.near);
+    assert.equal(b.mesh.geometry,cast.player.far);
+    assert.ok(cast.player.far.drawRange.count < cast.player.near.index.count);
+    assert.ok(cast.player.near.index.count < 18000);
+    const cloth = a.body.children.find(o=>o.morphTargetInfluences);
+    const offsets = cloth.geometry.morphAttributes.position;
+    assert.equal(offsets.length,2);
+    for (const [i,side] of offsets.entries()) {
+      assert.equal(side.count,cloth.geometry.attributes.position.count);
+      assert.ok(side.array.every(Number.isFinite));
+      assert.ok(side.array.some(n=>n>.1));
+      for(let j=0;j<side.count;j++) if(side.getY(j)) {
+        assert.equal(cloth.geometry.attributes.position.getX(j)>0,i===1);
+      }
+    }
+    a.arms[1].rotation.x=-1.5;
+    a.elbows[1].rotation.x=-.25;
+    cloth.onBeforeRender();
+    assert.deepEqual(cloth.morphTargetInfluences,[0,1]);
+    for(const pitch of [-.55,0,.38]) {
+      poseWeapon(a,pitch);
+      a.root.updateMatrixWorld(true);
+      const forward=new Vector3(0,0,-1).transformDirection(a.gunMount.matrixWorld);
+      assert.ok(forward.distanceTo(new Vector3(0,Math.sin(pitch),-Math.cos(pitch)))<1e-5);
+    }
+  } finally { disposeCast(cast); }
+});
+
+test('both gauntlets follow the rifle through recoil and let go for a throw', async () => {
+  const cast = await library();
+  try {
+    const hero = makePlayerModel(0,null,undefined,cast);
+    const rest = hero.arms.map(arm=>arm.position.clone());
+    const palm = new Vector3(0,-.302,.137);
+    const sockets = [new Vector3(-.041,-.073,-.316),new Vector3(0,-.085,-.055)];
+    for (const pitch of [-1.35,-.27,0,.34,1.35]) for(const aim of [0,.6,1]) {
+      assert.ok(holdLongGun(hero,'rifle',pitch,aim,.73));
+      hero.root.updateMatrixWorld(true);
+      for(const [i,elbow] of hero.elbows.entries()) {
+        const hand = elbow.localToWorld(palm.clone());
+        const grip = hero.gunMount.localToWorld(sockets[i].clone());
+        assert.ok(hand.distanceTo(grip)<1e-5);
+      }
+      if (aim===1) {
+        const forward = new Vector3(0,0,-1).transformDirection(hero.gunMount.matrixWorld);
+        assert.ok(forward.distanceTo(new Vector3(0,Math.sin(pitch),-Math.cos(pitch)))<1e-5);
+      }
+    }
+    for (const id of ['rafaga','cohetes','laser','escopeta','francotirador']) {
+      assert.ok(holdLongGun(hero,id,.12));
+      hero.root.updateMatrixWorld(true);
+      assert.ok(hero.gunMount.matrixWorld.elements.every(Number.isFinite));
+    }
+    releaseGrip(hero);
+    assert.equal(holdLongGun(hero,'pistol',0),false);
+    for(const [i,arm] of hero.arms.entries()) {
+      assert.deepEqual(arm.position,rest[i]);
+      assert.equal(arm.userData.lift,undefined);
+    }
+  } finally { disposeCast(cast); }
+});
+
+test('strafe, crouch and recovery keep both knees and the sight line on the player rig',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    const c={x:0,z:0,y:1,yaw:0};
+    const lateral=[];
+    for(let frame=0;frame<100;frame++) {
+      if(frame<40) c.x+=.05;
+      animateBody(hero,c,1/60,frame/60,'player',true,false,false,frame<55);
+      if(frame<40) lateral.push(hero.legs[0].rotation.z-hero.legs[1].rotation.z);
+      if(frame===40) {
+        assert.ok(Math.max(...lateral)-Math.min(...lateral)>.45);
+        assert.ok(lateral.some(angle=>angle<0) && lateral.some(angle=>angle>0));
+      }
+      if(frame===45) {
+        assert.ok(hero.root.position.y<.6);
+        assert.ok(hero.knees.every(k=>k.rotation.x>1));
+        holdLongGun(hero,'rifle',0,1);
+        hero.root.updateMatrixWorld(true);
+        const forward=new Vector3(0,0,-1).transformDirection(hero.gunMount.matrixWorld);
+        assert.ok(forward.distanceTo(new Vector3(0,0,-1))<1e-5);
+        releaseGrip(hero);
+      }
+    }
+    assert.ok(hero.root.position.y>.94);
+    assert.ok(hero.knees.every(k=>k.rotation.x<.8));
+  } finally {disposeCast(cast);}
+});
+
+test('first person hands track the moving parts and sleeves share the equipped dyes',()=>{
+  const vm=makeViewModels({detailed:true,ultra:true});
+  const cuff=vm.parts.rifle.leftHand.children[0].children[0].geometry;
+  const original=cuff.attributes.color.array.slice();
+  vm.wearPoncho(1);
+  assert.ok(original.some((v,i)=>v!==cuff.attributes.color.array[i]));
+  assert.equal(vm.parts.pistol.leftHand.children[0].children[0].geometry,cuff);
+  for(const [id,parts] of Object.entries(vm.parts)) {
+    const {mag,cell,leftHand,rightHand}=parts;
+    const item=mag||cell;
+    for(const p of [0,.08,.2,.37,.55,.83,1,0]) {
+      const pose=reloadPose(feelOf(id).reload,p,id);
+      poseHands(parts,id,pose,.5,0,false);
+      alignSleeve(leftHand,-1);
+      alignSleeve(rightHand,1);
+      assert.equal(rightHand.children[0].morphTargetInfluences[1],.5);
+      if(item && p===.37) {
+        assert.ok(leftHand.visible,id);
+        assert.ok(leftHand.position.distanceTo(item.position)<(id==='cohetes' ? .23 : .08),id);
+      }
+      if(item && p===0) {
+        const {x,y,z}=item.userData.home;
+        assert.deepEqual(item.position.toArray(),[x,y,z]);
+      }
+      vm.guns[id].updateMatrixWorld(true);
+      vm.guns[id].traverse(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite),id));
+    }
+  }
+});
+
+test('the knee tuck survives the apex and compression follows contact only',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    let frame=0;
+    const pose=height=>animateBody(hero,{x:0,z:0,y:height,yaw:0},1/60,frame++/60,
+      'player',true,false,false,false,height);
+    pose(0);
+    for(let i=1;i<=16;i++) pose(i*.08);
+    for(let i=0;i<10;i++) pose(1.28);
+    assert.ok(hero.motion.air>.95);
+    assert.equal(hero.motion.dip,0);
+    for(let i=15;i>0;i--) pose(i*.08);
+    assert.ok(hero.motion.extend>.9);
+    assert.equal(hero.motion.dip,0);
+    for(let i=0;i<5;i++) pose(0);
+    assert.ok(hero.motion.dip>.5);
+    for(let i=0;i<48;i++) pose(0);
+    assert.ok(hero.motion.dip<.01);
+  } finally {disposeCast(cast);}
+});
+
+test('compact reloads keep wrists low and both glove shapes have valid normals',()=>{
+  const vm=makeViewModels({detailed:true,ultra:true});
+  for(const hand of [vm.parts.rifle.leftHand,vm.parts.rifle.rightHand]){
+    const geo=hand.children[0].geometry;
+    for(const key of ['position','normal']){
+      assert.equal(geo.morphAttributes[key].length,2);
+      for(const delta of geo.morphAttributes[key]){
+        assert.equal(delta.count,geo.attributes.position.count);
+        assert.ok(delta.array.every(Number.isFinite));
+        assert.ok(delta.array.some(v=>Math.abs(v)>.001));
+      }
+    }
+  }
+  for(const id of ['rifle','rafaga','pistol','francotirador']) {
+    const gun=vm.guns[id],parts=vm.parts[id];
+    for(let i=1;i<100;i++) {
+      const pose=reloadPose('mag',i/100,id);
+      gun.position.copy(vm.home[id]).add(new Vector3(pose.side,pose.lift,pose.back));
+      gun.rotation.set(pose.pitch,.06+pose.yaw,pose.roll);
+      poseHands(parts,id,pose,0,0,false);
+      for(const hand of [parts.leftHand,parts.rightHand]){
+        alignSleeve(hand,hand===parts.leftHand ? -1 : 1);
+        const wrist=hand.children[0].children[0].getWorldPosition(new Vector3());
+        // Vertical screen coordinate with the standard 55-degree view camera.
+        const y=.5+.5*wrist.y/(wrist.z*Math.tan(55*Math.PI/360));
+        assert.ok(y>.63,id+' wrist reached '+y+' at '+i+'%');
+      }
+    }
+  }
+});
+
+test('reloading a rifle keeps the off hand on its magazine and the pickup intact',async()=>{
+  const cast=await library();
+  try {
+    const hero=makePlayerModel(0,null,undefined,cast);
+    const pickup=makeWeaponDisplay('rifle').getObjectByName('mag');
+    const mag=hero.gunMount.getObjectByName('mag');
+    const home=mag.position.clone();
+    assert.equal(mag.geometry,pickup.geometry);
+    for(const t of [.22,.39,.56]){
+      const work=workWeapon(hero,'rifle',t);
+      assert.ok(holdLongGun(hero,'rifle',.1,.58,0,work));
+      hero.root.updateMatrixWorld(true);
+      const palm=hero.elbows[0].localToWorld(new Vector3(0,-.302,.137));
+      assert.ok(palm.distanceTo(mag.getWorldPosition(new Vector3()))<.06);
+      assert.ok(mag.position.y<home.y);
+      assert.deepEqual(pickup.position,home);
+      releaseGrip(hero);
+    }
+    assert.equal(workWeapon(hero,'rifle',0),null);
+    assert.deepEqual(mag.position,home);
+  } finally {disposeCast(cast);}
 });

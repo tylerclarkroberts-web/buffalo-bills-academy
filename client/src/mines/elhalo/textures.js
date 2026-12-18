@@ -1,6 +1,7 @@
 // EL HALO surfaces, painted at load: desert earth, dry scrub, sand, sandstone and plaster. No image files: each is a small
 // canvas grown from noise that repeats without a seam, so the canyon has blades, grit and bedding up close with
 // nothing to download. world.js lays them over the ground, the cliffs and the town.
+import { surfaceShader } from './townSurfaces.js';
 import * as THREE from 'three';
 import { rng } from '../../../../server/elhalo/map.js';
 
@@ -142,7 +143,22 @@ export function buildTextures(size = 512) {
       return [206 * k, 104 * k, 66 * k];
     };
   });
-  return { earth, scrub, sand, rock, plaster, tiles };
+  // Pitted service concrete. Long thin rust runs break up the broad damp patches.
+  const concrete = make(S, 1962, (R) => {
+    const damp = tiling(R, 4, 4), pits = tiling(R, 23, 3), runs = tiling(R, 6, 4);
+    return (u, v, grain) => {
+      const wet = sstep(.47, .76, damp(u, v) + .09 * (grain - .5));
+      const rust = wet * sstep(.53, .75, runs(u * 5, v));
+      const k = .99 - .15 * wet - .12 * sstep(.65, .82, pits(u, v) + .09 * (grain - .5)) - .08 * grain;
+      return [255 * k, 255 * (k - .09 * rust), 255 * (k - .16 * rust)];
+    };
+  }, cracks(8, 'rgba(42,32,26,.32)', false));
+  const currents = make(Math.min(S,256), 541, R => {
+    const swell = tiling(R, 4, 4), froth = tiling(R, 11, 4);
+    return (u,v) => [255*swell(u,v), 255*swell(u+.35,v+.52), 255*froth(u,v)];
+  });
+  currents.colorSpace = THREE.NoColorSpace;
+  return { earth, scrub, sand, rock, plaster, concrete, tiles, currents };
 }
 
 // ---- the three ways world.js wears them. All are ordinary lit materials with a few lines added to their shaders, so
@@ -151,13 +167,16 @@ const WPOS_V = ['#include <common>', '#include <common>\nvarying vec3 vWPos;'], 
 
 // The ground: baked earth by default; `splat` on each vertex says how much scrub, sand and bare rock shows there.
 // Each surface's own grain decides who wins along an edge, so a patch of scrub ends raggedly, not in a blur.
-export function groundMaterial(tex) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+// road: segments [ax, az, bx, bz] of a dirt road worn paler than the ground round it, with two wheel ruts
+export function groundMaterial(tex, road = [], current, physical = false) {
+  const m = new (physical ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial)({ vertexColors: true });
+  const segs = (road.length ? road : [[1e4, 1e4, 1e4, 1e4]]).map(([a, b, c, d]) => new THREE.Vector4(a, b, c, d));
+  m.customProgramCacheKey = () => `ground-road-${segs.length}-${!!current}`;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { tGrass: { value: tex.scrub }, tDirt: { value: tex.earth }, tSand: { value: tex.sand }, tRock: { value: tex.rock } });
+    Object.assign(sh.uniforms, { tGrass: { value: tex.scrub }, tDirt: { value: tex.earth }, tSand: { value: tex.sand }, tRock: { value: tex.rock }, uRoad: { value: segs } });
     sh.vertexShader = sh.vertexShader.replace(WPOS_V[0], `${WPOS_V[1]}\nattribute vec3 splat;\nvarying vec3 vSplat;`).replace(WPOS_V2[0], `${WPOS_V2[1]}\nvSplat = splat;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass;\nuniform sampler2D tDirt;\nuniform sampler2D tSand;\nuniform sampler2D tRock;\nvarying vec3 vWPos;\nvarying vec3 vSplat;')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D tGrass;\nuniform sampler2D tDirt;\nuniform sampler2D tSand;\nuniform sampler2D tRock;\nuniform vec4 uRoad[${segs.length}];\nvarying vec3 vWPos;\nvarying vec3 vSplat;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 gu = vWPos.xz;
         vec3 cg = texture2D(tGrass, gu * 0.29).rgb, cd = texture2D(tDirt, gu * 0.21).rgb;
@@ -165,25 +184,87 @@ export function groundMaterial(tex) {
         float wg = vSplat.x, ws = vSplat.y, wr = vSplat.z, wd = max(0.0, 1.0 - wg - ws - wr);
         vec4 w = vec4(wg * (0.3 + cg.g * 3.4), wd * (0.4 + cd.r * 1.5), ws * (0.5 + cs.g * 1.2), wr * (0.6 + cr.r * 2.0));
         w = w * w * w; w /= max(1e-4, w.x + w.y + w.z + w.w);
-        diffuseColor.rgb *= cg * w.x + cd * w.y + cs * w.z + cr * w.w;`);
+        float rd = 1e3;
+        for (int i = 0; i < ${segs.length}; i++) {
+          vec2 a = uRoad[i].xy, ab = uRoad[i].zw - a, pa = gu - a;
+          rd = min(rd, length(pa - ab * clamp(dot(pa, ab) / max(dot(ab, ab), 1e-4), 0., 1.)));
+        }
+        float shoulder = (cd.g-.5)*.89 + (cs.r-.5)*.54 + (cg.g-.3)*.23;
+        float onRoad = 1. - smoothstep(1.14, 2.15, rd + shoulder); // a ragged edge where the scrub starts
+        float rut = 1. - .14 * (1. - smoothstep(.1, .28, abs(rd - .74)));
+        vec3 dirt = vec3(.78, .58, .4) * (.8 + .4 * cd.r) * (.94 + .12 * cs.g) * rut; // pale packed dirt, a shade lighter than the earth round it
+        float gravel = smoothstep(1.1,1.86,rd+shoulder)*(1.-smoothstep(1.86,2.8,rd+shoulder));
+        dirt *= mix(vec3(1.),vec3(.79,.68,.58)*(.61+cr.r*1.65),gravel);
+        diffuseColor.rgb *= mix(cg * w.x + cd * w.y + cs * w.z + cr * w.w, dirt, onRoad);`);
+    if (current) {
+      sh.uniforms.waterTime = current;
+      sh.uniforms.currents = {value:tex.currents};
+      sh.vertexShader = 'attribute vec2 wet; varying vec2 vWet;\n'+sh.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\nvWet = wet;');
+      sh.fragmentShader = 'uniform float waterTime; uniform sampler2D currents; varying vec2 vWet;\n'
+        +sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          diffuseColor.rgb *= 1.-.31*vWet.y;
+          if (vWet.x>.01) {
+            vec2 uv = vWPos.xz*.23;
+            vec3 bend = texture2D(currents,uv + waterTime*vec2(.022,-.052)).rgb-.5;
+            float light = texture2D(currents,uv*1.5 + bend.xy*.23 + waterTime*vec2(-.061,.03)).g;
+            float caustic = 1.-smoothstep(.0,.115,abs(light-.5+bend.b*.33));
+            float depth = smoothstep(.01,.55,vWet.x);
+            diffuseColor.rgb *= mix(vec3(1.),vec3(.53,.87,.98)+caustic*vec3(.27,.47,.48),depth);
+          }`);
+    }
   };
   return m;
 }
 
 // The town and anything else built from plain coloured boxes: its own colours, with plaster grain laid on from
 // whichever side each face looks out of.
-export function grainMaterial(base, tex) {
+export function grainMaterial(base, tex, dam, detailed = false) {
+  if (detailed) base.defines = { TOWN_FINISH:1 };
   base.onBeforeCompile = (sh) => {
+    if (detailed) {
+      sh.vertexShader = 'attribute vec3 surface; varying vec3 vSurface;\n'+sh.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface=surface;');
+      sh.fragmentShader = 'varying vec3 vSurface;\n'+sh.fragmentShader;
+    }
     sh.uniforms.tGrain = { value: tex.plaster };
+    sh.uniforms.tPour = { value: tex.concrete };
+    sh.uniforms.crest = { value: new THREE.Vector4(dam.cx,dam.cz,dam.rf,dam.crest) };
     sh.vertexShader = sh.vertexShader.replace(...WPOS_V).replace(...WPOS_V2);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrain;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrain, tPour; uniform vec4 crest;\nvarying vec3 vWPos;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec3 gn = abs(inverseTransformDirection(normal, viewMatrix));
         vec2 guv = gn.y > 0.6 ? vWPos.xz : (gn.x > gn.z ? vWPos.zy : vWPos.xy);
         vec3 grain = texture2D(tGrain, guv * .42).rgb;
         diffuseColor.rgb *= grain * 1.16;
+        // Damp joints, worn paint and two tracks left by the maintenance truck.
+        if (vWPos.y >= crest.w-.9 && vWPos.z < -74.) {
+          vec2 offset = vWPos.xz-crest.xy;
+          float u = atan(offset.x,-offset.y)*crest.z, v = length(offset)-crest.z;
+          vec3 pour = texture2D(tPour,guv*.31).rgb;
+          float dirt = smoothstep(.05,.31,1.-pour.g);
+          diffuseColor.rgb *= pour * (1.05-.16*dirt);
+          if (abs(vWPos.y-crest.w)<.01 && gn.y>.95) {
+            float side = min(v-.3,6.6-v);
+            float joint = abs(fract(u/3.5+.5)-.5)*3.5;
+            float band = abs(side-.61);
+            float worn = smoothstep(.74,.94,pour.g*grain.g);
+            float paint = (1.-smoothstep(.045,.065,band))*worn;
+            vec3 tar = vec3(.39,.385,.36);
+            tar *= .57+.43*smoothstep(.0,.8,side);
+            tar *= 1.-.19*(1.-smoothstep(.08,.39,abs(abs(v-3.4)-.86)));
+            tar *= .6+.4*smoothstep(.01,.032+fwidth(u),joint);
+            tar *= .93+.13*fract(sin(floor(u/3.5+.5)*51.)*437.);
+            diffuseColor.rgb *= mix(tar,vec3(1.33,.87,.21),paint);
+          } else if(gn.y<.5) {
+            float streaks = texture2D(tPour,vec2(u*.52,vWPos.y*.07)).g;
+            diffuseColor.rgb *= 1. - vec3(.22,.41,.51)*smoothstep(.11,.34,1.-streaks);
+            diffuseColor.rgb *= .6+.4*smoothstep(.0,.45,vWPos.y-crest.w);
+          }
+        }
         float ridges = grain.g;
+        ${surfaceShader}
         normal = normalize(normal - vec3(dFdx(ridges),dFdy(ridges),0.)*1.65);`);
   };
   return base;

@@ -26,8 +26,8 @@ const DESK = (process.env.E2E_DESKTOP || '1280x720').split('x').map(Number);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-e2e-elhalo-'));
 const vidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-e2e-elhalo-vid-'));
 // Bind an isolated loopback port so concurrent test runs cannot join each other's lobby.
-const { app, shutdown, valley } = createApp({
-  dataDir: dir, staticDir: path.join(ROOT, 'dist'),
+const { app, shutdown, valley, elhalo } = createApp({
+  dataDir: dir, staticDir: process.env.ELHALO_DIST || path.join(ROOT, 'dist'),
   env: { ...process.env, DEV_LOGIN: '1', MINE_TRAINING: '0', SLACK_BOT_TOKEN: '' },
   marketSources: {}, snapshots: false,
 });
@@ -179,7 +179,12 @@ async function main() {
     }, start);
     check(arrived, `Tyler: starts outside the ${side} door of La Michoacana`);
     await T.evaluate(({ x, z }) => window.__elHalo.walkTo(x, z), door.in);
-    check(await until(T, () => { const p = window.__elHalo.state().pos; return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5; }, null, 30000),
+    // Finish the walk before placing Tyler elsewhere. Crossing the threshold
+    // alone can leave him walking back to the shop during the rifle test.
+    check(await until(T, ({ x, z }) => {
+      const p = window.__elHalo.state().pos;
+      return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5 && Math.hypot(p.x-x,p.z-z) <= .4;
+    }, door.in, 30000),
       `Tyler: walks through the ${side} door of La Michoacana, nothing boarded (${JSON.stringify((await st(T)).pos)})`);
   }
   a = await st(T);
@@ -297,4 +302,81 @@ async function main() {
   await browser.close();
   console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL OK');
 }
-main().catch((e) => { console.error(e); fails.push(String(e)); }).finally(() => { shutdown(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(fails.length ? 1 : 0); });
+// ELHALO_FIREFIGHT=1 npm run e2e:elhalo after a production build.
+// Three independent clients. Keep captures outside the measured intervals.
+async function firefight() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME || '/usr/bin/google-chrome',
+    args: ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+  });
+  const pages = [], match = elhalo.match;
+  let timer;
+  try {
+    for (const name of ['Dust', 'Smoke', 'Sparks']) {
+      const p = await open(browser, await login(name, name + '@example.test'), { w: DESK[0], h: DESK[1], n: name });
+      if (!await start(p)) throw Error(name + ' failed to join');
+      pages.push(p);
+      await hook(p, { calm: true });
+    }
+    const host = pages[0];
+    await hook(host, { clear: true, night: false, jeep: { x: 4, z: -31, yaw: -.7 },
+      spawn: Array.from({length: 24}, (_, i) => ({
+        type: ['luchador','mariachi','granjero','padre'][i%4], x: -5 + (i%6)*1.65,
+        z: -21 + Math.floor(i/6)*2.4, hp: 50000, still: true, yaw: Math.PI,
+      })) });
+    await Promise.all(pages.map((p,i) => place(p, [0,-3,2][i], [-39,-34,-34][i], Math.PI)));
+    await sleep(700);
+    const counts = [0,0,0], ids = (await Promise.all(pages.map(st))).map(s => s.myId);
+    const emit = match.ev.bind(match);
+    match.ev = (...event) => {
+      const i = ids.indexOf(event[1]);
+      if (event[0] === 's' && i >= 0) counts[i]++;
+      emit(...event);
+    };
+    await Promise.all(pages.map((p,i) => p.evaluate(i => {
+      const game = window.__elHalo;
+      let step = 0;
+      setInterval(() => {
+        game.aimAt(-1 + 3*Math.sin(step++*.12+i), 1, -20);
+        game.fire(true);
+      }, 90);
+    },i)));
+    // Schedule the same mix of blast events without killing the test clients.
+    const blasts = [[-1.5,-.55,-28,2],[3,1,-23,0],[-5,1,-24,2],[1,1,-19,1]];
+    let n = 0;
+    timer = setInterval(() => match.ev('x', ...blasts[n++ % blasts.length]), 410);
+    await sleep(2400);
+    console.log('GPU', await host.evaluate(() => {
+      const gl = document.querySelector('.elh-canvas').getContext('webgl2');
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return [ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL), gl.drawingBufferWidth, gl.drawingBufferHeight];
+    }));
+    for (let pass = 0; pass < 3; pass++) {
+      const metrics = await Promise.all(pages.map(p => p.evaluate(async () => {
+        const samples = [], start = performance.now();
+        let last = start;
+        while (last - start < 5000) {
+          await new Promise(requestAnimationFrame);
+          const now = performance.now();
+          samples.push(now - last);
+          last = now;
+        }
+        samples.sort((a,b) => a-b);
+        const s = window.__elHalo.state();
+        return { mean: +((last-start)/samples.length).toFixed(3), p95: +samples[Math.floor(.95*samples.length)].toFixed(2),
+          tier: s.gfxTier, scale: s.gfxScale, others: s.others.length, enemies: s.enemies, jeep: !!s.jeep, mode: s.mode };
+      })));
+      console.log('pass', pass, JSON.stringify(metrics));
+      check(metrics.every(m => m.mode === 'playing' && m.enemies >= 24 && m.others === 2 && m.jeep), 'full firefight');
+      await shot(host, 'battle'+pass);
+    }
+    console.log('rifle shots', counts, 'blast events', n);
+    check(counts.every(c => c > 60), 'all clients shooting');
+    for (const p of pages) check(!p.errs.length, p.n + ' errors ' + p.errs.slice(0,2).join(' '));
+  } finally {
+    clearInterval(timer);
+    await browser.close();
+  }
+}
+
+(process.env.ELHALO_FIREFIGHT ? firefight() : main()).catch((e) => { console.error(e); fails.push(String(e)); }).finally(() => { shutdown(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(fails.length ? 1 : 0); });

@@ -47,6 +47,8 @@ const SETS = { 1: 'single', 2: 'pair', 3: 'three', 4: 'four' };
 export const sortHand = (cards) => cards.slice().sort((a, b) => rank(a) - rank(b) || 'cdhs'.indexOf(a[1]) - 'cdhs'.indexOf(b[1]));
 /** Bankroll per title, settled when the titles are set at the end of each round (no buy-in; bots are house-funded). */
 export const PAY = { king: 100, queen: 50, commoner: 0, babyScum: -5, scum: -10 };
+/** A round with any bot dealt in pays less at the top: the house funds the bots, so beating them is no money tree. */
+export const PAY_BOTS = { king: 25, queen: 10, commoner: 0, babyScum: -5, scum: -10 };
 /** You need this much to be dealt in: enough to cover the worst title (Scum). Below it, off to the mines. */
 export const DUES_MAX = 10;
 export const TITLES = { king: 'King', queen: 'Queen', commoner: 'Commoner', babyScum: 'Baby Scum', scum: 'Scum' };
