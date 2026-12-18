@@ -1,21 +1,19 @@
 import * as T from 'three';
 import { finish } from './townSurfaces.js';
-import { OPENINGS, terrain, OUTSIDE_STAIR, NORTH_BALCONY } from '../../../../server/elhalo/map.js';
+import { OPENINGS, terrain, NORTH_BALCONY } from '../../../../server/elhalo/map.js';
 
 // The six front sconces share their locations with the night lighting pass.
-export const porchLights=OPENINGS.filter(o=>o.door && (
-  (o.b==='michoacana' && o.side==='w') || o.side==='e'
-)).flatMap(o=>[-1,1].map(side=>{
+export const porchLights=OPENINGS.filter(o=>o.door && o.side==='e').flatMap(o=>[-1,1].map(side=>{
   const x=o.x+.59*o.nx,z=o.z+side*(o.w/2+(o.b==='michoacana' ? .26 : .49));
   return [x,o.y0+1.86-terrain(x,z),z];
 }));
 
 export function portales(parts,paint) {
   const dark=[.041,.028,.021], brass=[.59,.254,.046], ivory=[.82,.684,.465];
-  for(const [i,[x,h,z]] of porchLights.entries()) {
-    const y=h+terrain(x,z), normal=i===2 || i===3 ? -1 : 1;
+  for(const [x,h,z] of porchLights) {
+    const y=h+terrain(x,z);
     function add(g,u,v,w,color) {
-      parts.push(paint(g.translate(x+normal*u,y+v,z+w),color));
+      parts.push(paint(g.translate(x+u,y+v,z+w),color));
     }
     add(new T.BoxGeometry(.074,.47,.146),-.33,.108,0,dark);
     add(new T.BoxGeometry(.44,.044,.052),-.16,.313,0,dark);
@@ -77,8 +75,8 @@ export function cargoStack(b,box,parts,paint) {
   }
 }
 
-export function sidePorch(y,F,box,cyl,parts,paint) {
-  const N=NORTH_BALCONY, A=OUTSIDE_STAIR;
+export function sidePorch(y,F,box,cyl) {
+  const N=NORTH_BALCONY;
   const white=[1,.94,.85], teal=[.025,.31,.34], ochre=[.93,.49,.13];
   box(N.x0,N.x1,F-.18,F-.02,N.z0-.053,N.z0,teal);
   box(N.x0,N.x1,F-.074,F-.034,N.z0-.066,N.z0,ochre);
@@ -90,23 +88,5 @@ export function sidePorch(y,F,box,cyl,parts,paint) {
       cyl(x,z,.234,.234,h,h+.082,teal);
       cyl(x,z,.219,.219,h+.082,h+.14,ochre);
     }
-  }
-  const run=(A.z1-A.z0)/A.n, rise=(F-y)/A.n;
-  for(let i=0;i<A.n;i++){
-    const z=A.z0+i*run, h=y+i*rise;
-    box(A.x0,A.x1,h+.03,h+rise-.09,z-.018,z,teal,finish.enamel);
-    for(let j=-4;j<=4;j++) parts.push(paint(new T.BoxGeometry(.108,.108,.024)
-      .rotateZ(Math.PI/4).translate((A.x0+A.x1)/2+j*.219,h+.15,z-.026),j%2 ? white : ochre));
-  }
-  for(const x of [A.x0+.06,A.x1-.06]) {
-    const len=A.z1-A.z0;
-    for(let i=0;i<A.n;i++){
-      const h=y+(i+1)*rise;
-      cyl(x,A.z0+(i+.5)*run,.062,.055,h,h+.79,white,8);
-    }
-    parts.push(paint(new T.BoxGeometry(.142,.131,Math.hypot(len,F-y))
-      .rotateX(-Math.atan2(F-y,len)).translate(x,(y+F+rise)/2+.78,(A.z0+A.z1)/2),white));
-    cyl(x,A.z0,.093,.093,y-.05,y+.99,teal);
-    cyl(x,A.z0,.15,.12,y+.99,y+1.11,ochre);
   }
 }

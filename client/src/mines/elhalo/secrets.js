@@ -4,13 +4,14 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, KEYPAD, KEY_SPOT, RADIO, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, BUNKER_OFFSET, DAM, CRACK, MINE_SLAB, KEYPAD, KEY_SPOT, RADIO, RADIO_DOOR, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
 import { sandstone } from './scenery.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
 import { FALL_TIME, SPILL_SECONDS } from '../../../../server/elhalo/flood.js';
 import { buildAbuela } from './minigun.js';
 import { buildRailway } from './railway.js';
+import { buildPlant } from './central.js';
 import { buildSluice } from './sluice.js';
 import { buildSpillways } from './spillways.js';
 import { reservoir } from './reservoir.js';
@@ -48,6 +49,12 @@ export function secretParts({ box, cyl, arcBox }) {
   const [h0, h1] = [-0.425, -0.325], r0 = DAM.rf + 3.1, r1 = DAM.rf + 5.6;
   for (const r of [r0, r1]) { arcBox(r - 0.04, r + 0.04, Yc, Yc + 1, h0, h1, STEEL, 4); for (const a of [h0, (h0 + h1) / 2, h1]) arcBox(r - 0.05, r + 0.05, Yc, Yc + 1, a - 0.001, a + 0.001, STEEL, 1); }
   arcBox(r0, r1, Yc + 0.92, Yc + 1, h0 - 0.0008, h0 + 0.0008, STEEL, 1);
+  // The works emerge on the upstream side, clear of the gun approach.
+  for(const r of [DAM.rf+4.95,DAM.rf+7.45]){
+    for(const h of [.4,.96]) arcBox(r-.04,r+.04,Yc+h,Yc+h+.07,.325,.425,[.98,.53,.063],6);
+    for(const a of [.325,.375,.425])arcBox(r-.06,r+.06,Yc,Yc+1,a-.001,a+.001,STEEL,1);
+  }
+  arcBox(DAM.rf+4.95,DAM.rf+7.45,Yc+.94,Yc+1.02,.424,.426,STEEL,1);
   // the gatehouse: walls (a door gap on the west), windows over the canyon, roof
   const g = GATEHOUSE, top = g.y + g.h, w = g.wall;
   box(g.x0+w, g.x1-w, g.y - .2, g.y + LOOKOUT.sill - .06, g.z1 - w, g.z1, CREAM);
@@ -91,15 +98,17 @@ export function secretParts({ box, cyl, arcBox }) {
   cyl(1.86,-86.28,.071,.08,g.y+.8,g.y+.97,CREAM);
   cyl(1.86,-86.28,.068,.068,g.y+.97,g.y+.974,[.12,.05,.02]);
   // A shallow stone reveal returns into the corridor. The latch side carries the keypad.
-  for (const z of [5.58, 7.3]) box(37.974, 38.36, .34, 3.1, z, z + .12, ROCKD);
-  box(37.974, 38.36, 2.98, 3.14, 5.7, 7.3, ROCKD);
-  box(37.974, 38.36, .32, .58, 5.7, 7.3, ROCKD);
-  const k = KEYPAD.panel;
-  box(37.94, 38.02, k.y - .19, k.y + .16, k.z - .113, k.z + .113, [.24,.18,.14]);
-  box(37.933, 37.95, k.y + .06, k.y + .125, k.z - .08, k.z + .08, [.27,.42,.29]);
+  const {x:dx,y:dy,z:dz}=BUNKER_OFFSET;
+  const frame=(x0,x1,y0,y1,z0,z1,c)=>box(x0+dx,x1+dx,y0+dy,y1+dy,z0+dz,z1+dz,c);
+  for (const z of [5.58, 7.3]) frame(37.974, 38.36, .34, 3.1, z, z + .12, ROCKD);
+  frame(37.974, 38.36, 2.98, 3.14, 5.7, 7.3, ROCKD);
+  frame(37.974, 38.36, .32, .58, 5.7, 7.3, ROCKD);
+  const k = {y:KEYPAD.panel.y-dy,z:KEYPAD.panel.z-dz};
+  frame(37.94, 38.02, k.y - .19, k.y + .16, k.z - .113, k.z + .113, [.24,.18,.14]);
+  frame(37.933, 37.95, k.y + .06, k.y + .125, k.z - .08, k.z + .08, [.27,.42,.29]);
   for (let i = 0; i < 4; i++) for (let j = -1; j <= 1; j++) {
     const y = k.y - .155 + i * .05, z = k.z + j * .053;
-    box(37.93, 37.95, y, y + .033, z - .02, z + .02, [.61,.52,.4]);
+    frame(37.93, 37.95, y, y + .033, z - .02, z + .02, [.61,.52,.4]);
   }
 }
 // Recessed instruments face the player. The work light stays on after sundown.
@@ -336,7 +345,8 @@ export function buildBunker(map) {
   const pieces = [], lights = [], f = 0.58, lo = -1.4, ceil = 1.4;
   const room = { x0: 46.6, x1: 54.4, z0: 3.6, z1: 9.4 };
   // corridor and stair down (along the bunker chain's first stretches), then the room
-  const [c1, c2] = VOIDS[1].segs;
+  const {x:dx,y:dy,z:dz}=BUNKER_OFFSET;
+  const [c1,c2]=VOIDS[1].segs.map(s=>({...s,ax:s.ax-dx,az:s.az-dz,ay:s.ay-dy,by:s.by-dy}));
   for (const s of [c1, c2]) {
     const L = Math.hypot(s.len, s.by - s.ay), segs = Math.ceil(L / .45);
     const start = s === c1 ? 1.7 : 0;
@@ -399,7 +409,7 @@ export function buildBunker(map) {
     W(x-.09,x+.09,y-.17,y-.12,z-.5,z+.5,tint === COOL ? [1.3,2,2.5] : [3,1.7,.54]);
     lights.push({ p: new THREE.Vector3(x,y-.32,z), r: tint === COOL ? 7 : 5, k: 2.4, tint });
   }
-  return interior(pieces, lights, map, ({x,y,z}) => {
+  const roomMesh = interior(pieces, lights, map, ({x,y,z}) => {
     if (x < room.x0) return 1;
     const edge = Math.min(54.4-x, z-3.6, 9.4-z, z < 5.7 || z > 7.3 ? x-46.6 : 1);
     const under = Math.min(Math.max(52.2-x,z-4.5), Math.max(x-48.3,z-5.32));
@@ -408,6 +418,8 @@ export function buildBunker(map) {
     const damp = y < lo+.02 ? .48 + .52 * THREE.MathUtils.smoothstep(leak,.45,1.26) : 1;
     return damp * (.36 + .64 * THREE.MathUtils.smoothstep(distance,0,.52));
   });
+  roomMesh.position.set(dx,dy,dz);
+  return roomMesh;
 }
 
 // Shallow standing water. Trace only the two overhead pipes and strip lights
@@ -422,15 +434,18 @@ export function buildLeaks(bunker, random = rng(2701)) {
     const age = { value: 2 };
     const water = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 1.85), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { age, impact: { value: new THREE.Vector2(x,z) } },
+      uniforms: { shift:{value:new THREE.Vector3().copy(BUNKER_OFFSET)}, age, impact: { value: new THREE.Vector2(x,z) } },
       vertexShader: `
+        uniform vec3 shift;
         varying vec3 point;
         void main() {
           point = (modelMatrix * vec4(position,1.)).xyz;
           gl_Position = projectionMatrix * viewMatrix * vec4(point,1.);
+          point -= shift;
         }`,
       fragmentShader: `
         uniform float age;
+        uniform vec3 shift;
         uniform vec2 impact;
         varying vec3 point;
         float strip(vec2 offset) {
@@ -447,7 +462,7 @@ export function buildLeaks(bunker, random = rng(2701)) {
           float wave = (d - age*.72)*55.;
           float ring = (1.-smoothstep(0.,11.,abs(wave))) * (1.-smoothstep(.1,.9,age));
           vec3 n = normalize(vec3(q.x*.22*ring*cos(wave),1.,q.y*.22*ring*cos(wave)));
-          vec3 ray = reflect(normalize(point-cameraPosition),n);
+          vec3 ray = reflect(normalize(point+shift-cameraPosition),n);
           vec2 slope = ray.xz/max(.05,ray.y);
           vec2 ceiling = p + slope*2.63;
           vec2 pipe = p + slope*2.49;
@@ -485,7 +500,7 @@ export function buildLeaks(bunker, random = rng(2701)) {
       age.value = reduced ? 2 : Math.min(2, age.value + dt);
       leak.remaining -= dt;
       if (leak.remaining <= 0) {
-        hit(x,z);
+        hit(x+BUNKER_OFFSET.x,z+BUNKER_OFFSET.z);
         if (!reduced) age.value = 0;
         leak.remaining = fall + .42 + random()*2.9;
       }
@@ -601,7 +616,45 @@ function buildRadio(scene,mat) {
     const light = new THREE.Mesh(new THREE.SphereGeometry(r,10,8),lamp);
     light.position.set(x,a,z); scene.add(light);
   }
-  return lamp;
+
+  // Eight linked steel leaves retract behind the lintel. Hide each one
+  // as it passes the drum, keeping the hazard paint and rivets rigid.
+  const d=RADIO_DOOR, pitch=(d.y1-y)/8, leaf=[];
+  const panel=(...a)=>leaf.push(boxG(...a));
+  panel(d.x0+.02,d.x1-.02,0,pitch,door0+.02,door1-.02,iron);
+  panel(d.x0,d.x1,.018,pitch-.034,door0+.04,door1-.04,STEEL);
+  panel(d.x0-.012,d.x1+.012,.044,.075,door0+.08,door1-.08,teal);
+  for(const z of [door0+.16,door1-.16]) {
+    panel(d.x0-.014,d.x1+.014,.092,pitch-.052,z-.057,z+.057,iron);
+    leaf.push(paint(new THREE.CylinderGeometry(.033,.033,RADIO.wall+.04,6)
+      .rotateZ(Math.PI/2).translate((d.x0+d.x1)/2,.177,z),brass));
+  }
+  const steel=new THREE.InstancedMesh(mergeGeometries(leaf),mat,8);
+  steel.name='Radio shutter';
+  steel.castShadow=steel.receiveShadow=true;
+  const shoe=[boxG(d.x0-.03,d.x1+.03,0,.205,door0+.06,door1-.06,iron)];
+  for(let z=door0+.21;z<door1-.13;z+=.235) {
+    shoe.push(paint(new THREE.BoxGeometry(RADIO.wall+.074,.208,.106)
+      .rotateX(.56).translate((d.x0+d.x1)/2,.108,z),[1,.59,.016]));
+  }
+  const lock=new THREE.Mesh(mergeGeometries(shoe),mat);
+  scene.add(steel,lock);
+  const matrix=new THREE.Matrix4();
+  let last;
+  function shutter(amount) {
+    if (last===amount) return;
+    last=amount;
+    steel.visible=lock.visible=amount>0;
+    if (!amount) return;
+    lock.position.y=d.y1-amount*(d.y1-y);
+    steel.count=Math.ceil(amount*8);
+    for(let i=0;i<steel.count;i++)
+      steel.setMatrixAt(i,matrix.makeTranslation(0,lock.position.y+pitch*i,0));
+    steel.instanceMatrix.needsUpdate=true;
+    steel.computeBoundingSphere();
+  }
+  shutter(0);
+  return {lamp,shutter};
 }
 
 // ---- the pieces that change: the slab (or its rubble), the bunker's door, the key, the control room's door and lever,
@@ -619,6 +672,21 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   const chalk = group([-.73, .86].map((angle, i) => paint(
     new THREE.BoxGeometry(.006, .31 + i * .04, .032).rotateX(angle).translate(-35.981 + i*.008, fy + 1.39, CRACK.z),
     [.86,.76,.6])));
+  // The outside blends into the wall mesh. Give the inside a solid back
+  // with a split through the sandstone and a faded demolition mark.
+  const slab=MINE_SLAB, x=slab.x0, z=CRACK.z;
+  const back = [boxG(x,slab.x1-.012,slab.y0,slab.y1,slab.z0,slab.z1,SAND)];
+  const fissure = [[-.52,3.1],[-.19,2.54],[-.44,2.18],[.01,1.74],[-.23,1.52],
+    [.15,1.13],[.16,.82],[.55,.26],[.51,-.08]];
+  for(let i=1;i<fissure.length;i++){
+    const [a,b]=fissure[i-1], [c,d]=fissure[i];
+    back.push(paint(new THREE.BoxGeometry(.016,Math.hypot(c-a,d-b)+.025,.036)
+      .rotateX(Math.atan2(c-a,d-b)).translate(x-.005,fy+(b+d)/2,z+(a+c)/2),[.13,.063,.042]));
+  }
+  for(const a of [-.75,.77]) back.push(paint(new THREE.BoxGeometry(.018,.56,.075)
+    .rotateX(a).translate(x-.026,fy+1.48,z+.55),[1,.72,.32]));
+  const innerSlab = interior(back,[{p:new THREE.Vector3(x-1.8,fy+2.2,z),r:5,k:1.4,tint:[1,.71,.42]}],tex.rock);
+  scene.add(innerSlab);
   const R = rng(99), rubbleParts = [];
   for (let i=0;i<18;i++) {
     const r = .13 + R()**2*.4, x = CRACK.x+.68+R()*1.8;
@@ -642,8 +710,9 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     for (const z of [5.77,5.92]) doorParts.push(paint(new THREE.SphereGeometry(.017,6,4).translate(38.13,y+.037,z), CONC_D));
   }
   const bunkerDoor = group(doorParts);
+  bunkerDoor.position.copy(BUNKER_OFFSET);
   const plaque = sign(['EL AÑO DE LA PRESA…', '…AL REVÉS'], .54, .18, { bg: '#42352a', fg: '#ccba99', font: 'bold 25px VT323, monospace' });
-  plaque.position.set(37.99, KEYPAD.panel.y - .34, KEYPAD.panel.z); plaque.rotation.y = -Math.PI / 2; scene.add(plaque);
+  plaque.position.set(37.99+BUNKER_OFFSET.x, KEYPAD.panel.y - .34, KEYPAD.panel.z); plaque.rotation.y = -Math.PI / 2; scene.add(plaque);
   const key = new THREE.Mesh(mergeGeometries([paint(new THREE.TorusGeometry(0.07, 0.018, 6, 12), [1, 0.78, 0.25]).translate(0, 0, 0), paint(new THREE.BoxGeometry(0.03, 0.22, 0.03).translate(0, -0.17, 0), [1, 0.78, 0.25]), paint(new THREE.BoxGeometry(0.03, 0.03, 0.07).translate(0, -0.24, 0.04), [1, 0.78, 0.25])]), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
   key.position.set(KEY_SPOT.hook.x - 0.08, KEY_SPOT.hook.y - 0.08, KEY_SPOT.hook.z); key.rotation.y = Math.PI / 2; scene.add(key);
   // the control room: a steel door (gone once the key turns up), the lever, and a note from the engineer
@@ -666,9 +735,12 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   scene.add(abuela);
   const spillways = buildSpillways(scene,tex.concrete,tex.currents,lowEnd,reduceMotion);
   const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion,tex.currents), bunker = buildBunker(tex.concrete);
-  const railway = buildRailway(passage,tex.concrete);
+  const equipment = new THREE.Group();
+  equipment.userData.flicker = passage.userData.flicker;
+  passage.add(equipment);
+  const railway = buildRailway(equipment,tex.concrete);
   const leaks = buildLeaks(bunker);
-  const orbitalLampMat = buildRadio(scene,mat);
+  const {lamp:orbitalLampMat,shutter} = buildRadio(scene,mat);
   // 4 painted code stencil plaques around the canyon (updated per match when orbitalCode arrives)
   const clueSigns = ORBITAL_CLUES.map((c) => {
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 180;
@@ -720,7 +792,8 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   shipLabel.position.set(0, -4.65, 2); shipLabel.rotation.x = Math.PI / 2; pillar.add(shipLabel);
   pillar.visible = false;
   scene.add(pillar);
-  scene.add(passage, bunker, switchboard(tex.plaster));
+  const plant=buildPlant(tex.concrete,{paint,along,interior,sign,riser});
+  scene.add(plant,passage,bunker,switchboard(tex.plaster));
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
   // what the match has open, and the flood's clock
   let seen = '';
@@ -728,8 +801,8 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     const now = `${SECRET.crack}${SECRET.bunker}${SECRET.key}${SECRET.flood > 0}${SECRET.orbital > 0}`;
     if (now !== seen) {
       seen = now;
-      // The sealed interiors cannot be seen from the canyon.
-      passage.visible = SECRET.crack;
+      innerSlab.visible = !SECRET.crack;
+      equipment.visible = SECRET.crack;
       bunker.visible = SECRET.bunker;
       setPassageOpen(SECRET.crack);
       chalk.visible = !SECRET.crack; rubble.visible = SECRET.crack;
@@ -742,6 +815,11 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     passage.userData.sluice.set(SECRET.crack && SECRET.flood ? since : -1);
     flood.set(SECRET.flood ? since : -1);
     spillways.set(SECRET.flood ? since : -1);
+    // Use the replicated strike clock so joining mid-barrage never
+    // replays the closing animation or leaves the shutter locked.
+    const sealed = !SECRET.radioOpen;
+    const travel = sealed ? orbSince : orbSince>=ORBITAL.duration ? ORBITAL.duration+.48-orbSince : 0;
+    shutter(orbSince<0 ? 0 : reduceMotion ? Number(sealed) : THREE.MathUtils.smoothstep(travel,0,.48));
     const orbActive = SECRET.orbital > 0 && orbSince >= 0 && orbSince < ORBITAL.duration + 3.5;
     pillar.visible = orbActive;
     if (orbActive) {
@@ -749,7 +827,7 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
       pillar.position.set(Math.sin(u * Math.PI) * 8, 74 - Math.sin(u * Math.PI) * 6, -230 + u * 490);
       pillar.rotation.z = Math.sin(u * Math.PI * 2) * 0.05;
     }
-    orbitalLampMat.color.setHex(orbActive ? (Math.floor(orbSince * 6) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
+    orbitalLampMat.color.setHex(sealed ? (reduceMotion || Math.floor(orbSince * 4) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { set, setOrbitalCode, tickLake, leaks, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
+  return { set, setOrbitalCode, tickLake, leaks, plant, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
 }

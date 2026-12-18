@@ -1,20 +1,20 @@
 import * as T from 'three';
 import { CHILE_BY_ID } from '../../../../server/elhalo/chiles.js';
 
-// Skin tone, length, bend, lobe count and radii from calyx down to tip.
+// Length, bend, lobe count and radii from calyx down to tip.
 // The narrow cayenne, squat bonnet and hooked scorpion read at a distance.
 const varieties = {
-  invis:     [0x75db30,.91,.29,3,[.02,.135,.148,.145,.133,.113,.09,.061,.034,0]],
-  invuln:    [0xffc509,.65,.08,4,[.03,.23,.285,.298,.29,.272,.263,.24,.183,0]],
-  instakill: [0xf3170e,1.03,.47,3,[.02,.14,.163,.145,.113,.091,.08,.056,.032,0]],
-  gigante:   [0x9723e6,.86,.18,5,[.03,.245,.313,.307,.271,.217,.176,.134,.078,0]],
-  schnuttin: [0xff238b,.76,.27,5,[.02,.177,.211,.198,.245,.231,.146,.057,.038,0]],
-  mazo:      [0xff6304,.87,.19,4,[.02,.21,.276,.252,.159,.105,.087,.082,.057,0]],
-  caballos:  [0x009fee,.94,.43,3,[.02,.123,.19,.197,.153,.113,.065,.04,.031,0]],
+  invis:     [.91,.29,3,[.02,.135,.148,.145,.133,.113,.09,.061,.034,0]],
+  invuln:    [.65,.08,4,[.03,.23,.285,.298,.29,.272,.263,.24,.183,0]],
+  instakill: [1.03,.47,3,[.02,.14,.163,.145,.113,.091,.08,.056,.032,0]],
+  gigante:   [.86,.18,5,[.03,.245,.313,.307,.271,.217,.176,.134,.078,0]],
+  schnuttin: [.76,.27,5,[.02,.177,.211,.198,.245,.231,.146,.057,.038,0]],
+  mazo:      [.87,.19,4,[.02,.21,.276,.252,.159,.105,.087,.082,.057,0]],
+  caballos:  [.94,.43,3,[.02,.123,.19,.197,.153,.113,.065,.04,.031,0]],
 };
 
 export function chileSkin(id) {
-  const [,length,bend,lobes,radii]=varieties[id];
+  const [length,bend,lobes,radii]=varieties[id];
   const vertices=[],colors=[],indices=[], n=40, rings=54;
   const curve=t=>bend*(t**2.6-.28*t)+(id==='caballos' ? .102*Math.sin(2*Math.PI*t) : 0);
   const height=t=>length*(.5-t+.22*bend*t**6);
@@ -68,7 +68,7 @@ function nameplate() {
 }
 
 export function makeChile(id) {
-  const [hex,length]=varieties[id], color=new T.Color(hex);
+  const [length]=varieties[id], color=new T.Color(CHILE_BY_ID[id].color);
   const root=new T.Group(), pod=new T.Group();
   root.add(pod);
   const skin=new T.MeshPhongMaterial({color:color.clone().multiplyScalar(.48),vertexColors:true,

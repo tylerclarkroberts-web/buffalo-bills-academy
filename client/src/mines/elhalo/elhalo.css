@@ -350,20 +350,27 @@
 /* chili power timer + the big schnuttin title. Kept out of the bottom pad on phones. */
 .elh-chile { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); width: min(320px, 72vw);
   display: none; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: end; z-index: 4;
-  padding: 6px 10px 8px; background: rgba(20,8,24,.62); border: 1px solid rgba(255,194,58,.55);
+  padding: 6px 10px 8px; background: rgba(20,8,24,.62); border: 1px solid var(--pepper,var(--sun));
   pointer-events: none; }
 .elh-chile.on { display: grid; }
 .elh-chilename { font-family: 'Rye', serif; font-size: clamp(13px, 3.2vw, 18px); color: var(--sun); letter-spacing: .06em;
   text-shadow: 0 2px 0 #7a1f3a; line-height: 1.1; grid-column: 1; }
 .elh-chiletime { font-size: 22px; color: #fff; letter-spacing: .08em; font-variant-numeric: tabular-nums; grid-column: 2; }
 .elh-chilebar { grid-column: 1 / -1; display: block; height: 5px; background: rgba(255,255,255,.16); overflow: hidden; }
-.elh-chilebar em { display: block; height: 100%; width: 100%; transform-origin: left center; background: linear-gradient(90deg, var(--rosa), var(--sun)); }
+.elh-chilebar em { display: block; height: 100%; width: 100%; transform-origin: left center; background: var(--pepper,var(--sun)); }
 .elh-chile.drowning { background: rgba(4,26,38,.87); border-color: #72d4dc; }
 .elh-chile.drowning .elh-chilebar em { background: linear-gradient(90deg,#1cb7c4,#d2ffff); }
 .elh-hud:has(.elh-chile.on) ~ .elh-help:not(.open) { display: none; }
 @media (max-width: 700px) {
   .elh-chile { top: 58px; width: min(260px, 64vw); padding: 4px 8px 6px; }
   .elh-chiletime { font-size: 18px; }
+}
+/* Keep the booth windows clear on short screens. */
+@media (max-height: 540px) {
+  .elh-chile.watching:not(.drowning) { top: 39px; width: min(280px, 42vw); gap: 0 5px; padding: 2px 5px; align-items: center; }
+  .elh-chile.watching .elh-chilename { font-size: 12px; }
+  .elh-chile.watching .elh-chiletime { font-size: 17px; }
+  .elh-chile.watching .elh-chilebar { height: 3px; }
 }
 .elh-schnuttin { position: absolute; left: 6%; right: 6%; top: 30%; text-align: center; font-family: 'Rye', serif;
   font-size: clamp(22px, 6.2vw, 54px); line-height: 1.05; color: #ff76c8; letter-spacing: .03em;

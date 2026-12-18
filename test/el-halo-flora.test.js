@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAP, OBSTACLES, TRUCK_PATH, segHitsRect, terrain, wallDist, collide } from '../server/elhalo/map.js';
-import { pricklyPear, saguaro, undergrowth } from '../client/src/mines/elhalo/flora.js';
+import { pricklyPear, saguaro, undergrowth, parkTree } from '../client/src/mines/elhalo/flora.js';
 
 test('the two roadside cover groups leave the truck lane and overhead sightlines open', () => {
   const shoot = (x,z,h) => wallDist({x,y:terrain(x,z)+h,z:z-2},{x:0,y:0,z:1},4);
-  for (const [x,z,tall] of [[-7.7,-44.5,false],[9,33,false],[11,33,true]]) {
+  for (const [x,z,tall] of [[-4.25,-44.5,false],[9,33,false],[11,33,true]]) {
     assert.ok(shoot(x,z,.7)<2);
     assert.equal(shoot(x,z,1.55)<2,tall);
     assert.equal(shoot(x,z,2.2),4);
@@ -42,5 +42,28 @@ test('both vegetation tiers fit the static and jeep-flattened batches', () => {
       }
     }
     assert.ok(triangles <= (low?9000:21000));
+  }
+});
+
+test('tree roots meet the bank and both foliage tiers fit the batched geometry', () => {
+  const trees=MAP.circles.filter(c=>c.k==='tree');
+  for(const low of [false,true]) {
+    let triangles=0;
+    for(const [i,t] of trees.entries()) {
+      const {wood,crown}=parkTree(t,i,low);
+      wood.computeBoundingBox();
+      crown.computeBoundingBox();
+      assert.ok(wood.boundingBox.min.y<terrain(t.x,t.z));
+      assert.ok(crown.boundingBox.max.y>t.y1 && crown.boundingBox.min.y<wood.boundingBox.max.y);
+      assert.ok(!wood.attributes.uv && crown.attributes.uv.array.every(v=>v>=0 && v<=1));
+      for(const g of [wood,crown]) {
+        triangles+=g.attributes.position.count/3;
+        for(const a of Object.values(g.attributes)) {
+          assert.equal(a.count,g.attributes.position.count);
+          assert.ok(a.array.every(Number.isFinite));
+        }
+      }
+    }
+    assert.ok(triangles<(low?17000:28000),String(triangles));
   }
 });

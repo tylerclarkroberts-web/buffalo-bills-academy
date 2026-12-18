@@ -7,15 +7,12 @@ import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
 import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  SECRET, VOIDS, GATEHOUSE, BUNKER_CODE, CRACK, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, RADIO, inRadio, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
-  inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, OUTSIDE_STAIR } from './map.js';
+  SECRET, VOIDS, PLANT, GATEHOUSE, BUNKER_CODE, CRACK, MINE_SLAB, KEYPAD, KEY_SPOT, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, BUNKER_RACK, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
+  inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
-// The porch and rear crates make concave corners on the west bank. A
-// greedy turn around one wall can lead straight back to the previous wall.
-// Precompute routes between the clear corners and the five fixed entrances.
-const porchFoot = { x:(OUTSIDE_STAIR.x0+OUTSIDE_STAIR.x1)/2, z:OUTSIDE_STAIR.z0-.95 };
-const westWalls = OBSTACLES.filter(b => ['mision','mision_crates','mansion','porch','paso_alto'].includes(b.id));
+// Route around the three west-bank buildings and the rear cargo.
+const westWalls = OBSTACLES.filter(b => ['mision','mision_crates','mansion','michoacana','paso_alto'].includes(b.id));
 const westClear = (a,b,r) => !westWalls.some(w => segHitsRect(a,b,w,r));
 const distanceXZ = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const corners = westWalls.flatMap(w => [w.x0-1.15,w.x1+1.15].flatMap(x =>
@@ -33,8 +30,7 @@ function viaCorners(door) {
   }
   return routes;
 }
-const approaches = new Map([porchFoot,...OPENINGS.filter(o => o.door && (o.b === 'mansion' || o.b === 'mision'))
-  .map(o => o.out)].map(door => [door,viaCorners(door)]));
+const approaches = new Map(OPENINGS.filter(o=>o.door).map(({out})=>[out,viaCorners(out)]));
 
 function westApproach(e,door) {
   const routes = approaches.get(door);
@@ -52,6 +48,7 @@ function westApproach(e,door) {
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
 export const EYE = L.EYE;
+const behindShutter = p => !SECRET.radioOpen && inRadio(p.x,p.y,p.z);
 const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
 const TYPE_IDX = Object.fromEntries(L.ENEMY_TYPES.map((t, i) => [t, i]));
 const atLocker = (p) => p.z - LOCKER.z < LOCKER.reach && p.z > LOCKER.z && p.x > LOCKER.slots[0] - 1 && p.x < LOCKER.slots.at(-1) + 1 && Math.abs(p.y - LOCKER.y) < 1.6;
@@ -67,13 +64,15 @@ const COLORS = 8;
 const fwdOf = (yaw) => ({ x: -Math.sin(yaw), z: -Math.cos(yaw) });
 const rightOf = (yaw) => ({ x: Math.cos(yaw), z: -Math.sin(yaw) });
 
-// Position along the miners' passage, including the last flight to the crest.
-// A target above the tunnel can be very close in plan, so compare elevation too.
-const passage = VOIDS[0];
-function passageIndex(p) {
-  if (p.y < 3 || (p.x > -32 && p.z > -74)) return -1;
+// Position along either route, including the last flight to the crest.
+// Compare elevation too, since the road passes over both stairwells.
+function inWorks(p) {
+  return p.z < -41 && p.y < CREST.y-.25 && (p.x>41 || (p.x>17 && p.z<-69 && p.y>7));
+}
+function passageIndex(p,passage) {
   if (p.y >= CREST.y-.25 && p.z < -74) return passage.segs.length;
-  let best = 2.1, index = -1;
+  if(passage===PLANT ? !inWorks(p) : p.y<3 || (p.x>-32 && p.z>-74)) return -1;
+  let best=passage===PLANT && p.x>46 ? 9 : 2.1, index=-1;
   for (const [i,s] of passage.segs.entries()) {
     const u = Math.max(0,Math.min(s.len,(p.x-s.ax)*s.tx+(p.z-s.az)*s.tz));
     const d = Math.hypot(p.x-s.ax-s.tx*u,p.z-s.az-s.tz*u,p.y-s.ay-(s.by-s.ay)*u/s.len);
@@ -754,6 +753,9 @@ export class Match {
 
   hurtPlayer(q, amount, from, by, how, head = false, back = false) {
     if (q.state !== 'alive') return;
+    // Window glass stops shots, but proximity attacks and existing hazards
+    // can ignore line of sight. Shelter the whole crew during the strike.
+    if (behindShutter(q)) return;
     const environment = how === 'impact' || how === 'agua' || how === 'pilar';
     if (this.calm && !environment && !(by && by.id)) return; // test hook: the horde is all bark
     const fromPlayer = by && by.id && this.players.has(by.id);
@@ -1591,7 +1593,7 @@ export class Match {
     collide(e, st.radius, e.y, st.height, true); e.y = groundAt(e.x, e.z, e.y + 0.3);
     this.ev('lx', r2(e.x), r2(e.y), r2(e.z), r2(Lp.radius), e.type === 'gordo' ? 1 : 0, e.id);
     for (const p of ps) {
-      if (p.seat || p.state !== 'alive') continue;
+      if (p.seat || p.state !== 'alive' || behindShutter(p)) continue;
       const dd = Math.hypot(p.x - e.x, p.z - e.z); if (dd > Lp.radius || Math.abs(p.y - e.y) > 1.8) continue;
       const f = dd <= Lp.radius * 0.4 ? 1 : 1 - 0.67 * (dd - Lp.radius * 0.4) / (Lp.radius * 0.6);
       this.hurtPlayer(p, Lp.damage * f * e.dmg, e, null, e.type === 'gordo' ? 'flop' : 'aguila');
@@ -1763,28 +1765,21 @@ export class Match {
     return { ...pt, direct:false };
   }
 
-  // Follow the north stairs for the side gallery. Turn the corner before
-  // crossing the front balcony, so the house never cuts across the path.
-  mansionGoal(e, tg) {
-    const AT = { ground: -.5, stair: .5, up: 2.5, balcony: 4.5, northBalcony: 5.5, outsideStair: 6.5 };
-    const ez = mansionZone(e.x, e.z, e.y), tz = mansionZone(tg.x, tg.z, tg.y) || 'ground';
-    const outside = z => z === 'northBalcony' || z === 'outsideStair';
-    const foot = porchFoot, x = foot.x, z = 20.8;
-    if (!ez && outside(tz) && !buildingAt(e.x,e.z) && !fortAt(e.x,e.z,e.y)) {
-      if (Math.hypot(e.x-foot.x,e.z-foot.z) > .55 && !(Math.abs(e.x-x)<.62 && e.z>=foot.z && e.z<=OUTSIDE_STAIR.z0))
-        return westApproach(e,foot) || this.around(e,foot,null);
-      return { x,z,direct:false };
+  // Both ends of the north gallery lead back through the house. Follow the
+  // open balcony corner when moving between the bridge and the east porch.
+  mansionGoal(e,tg) {
+    const AT = { ground:-.5, stair:.5, up:2.5, balcony:4.5, northBalcony:5.5, bridge:6.5 };
+    const ez=mansionZone(e.x,e.z,e.y), tz=mansionZone(tg.x,tg.z,tg.y)||'ground';
+    const outside = z => z==='northBalcony' || z==='bridge';
+    const z=(MANSION_BRIDGE.z0+MANSION_BRIDGE.z1)/2;
+    if (!ez && outside(tz) && overRidgeFace(e.x,e.z,e.y)) {
+      return Math.abs(e.z-z)>.4 ? this.around(e,{x:-33.5,z},null) : {x:-19,z};
     }
-    if (outside(ez) || (ez === 'balcony' && outside(tz))) {
-      e.mRoute = null;
-      if (ez === tz) return { x:tg.x,z:tg.z,direct:true };
-      if (tz === 'ground' || tz === 'outsideStair') {
-        if (ez === 'balcony') return { x:-7.2,z,direct:false };
-        return ez === 'outsideStair' || Math.abs(e.x-x)<.42 ? foot : {x,z};
-      }
-      if (ez === 'outsideStair') return {x,z};
-      if (ez === 'balcony') return { x:-7.2,z,direct:false };
-      return Math.abs(e.x+7.2)<.42 ? MANSION_ROUTE.at(-1) : { x:-7.2,z };
+    if (outside(ez) || (ez==='balcony' && outside(tz))) {
+      e.mRoute=null;
+      if(outside(ez) && outside(tz)) return {x:tg.x,z:tg.z,direct:true};
+      if(ez==='balcony') return {x:-7.2,z};
+      return Math.abs(e.x+7.2)<.42 ? MANSION_ROUTE.at(-1) : {x:-7.2,z};
     }
     if (!ez || ez === tz) { e.mRoute = null; return ez && ez !== 'ground' ? { x: tg.x, z: tg.z, direct: true } : null; }
     const dir = AT[tz] > AT[ez] ? 1 : -1;
@@ -1797,8 +1792,18 @@ export class Match {
   // Where should e head for to reach tg? Returns a point ({x,z,direct}).
   // Ground enemies only enter and leave buildings through doorways (never windows), and climb forts via their single staircase.
   goalFor(e, tg, dt) {
-    if (SECRET.crack) {
-      const from = passageIndex(e), to = passageIndex(tg), top = passage.segs.length;
+    const mine=VOIDS[0], below=p=>p.y<CREST.y-.25 && p.x<-17 &&
+      (p.x<MINE_SLAB.x0 || p.z<-74) && passageIndex(p,mine)>=0;
+    const inMine=below(e), intoMine=below(tg);
+    if (inMine || intoMine || SECRET.crack || inWorks(e) || inWorks(tg) || e.y>=CREST.y-.25 || tg.y>=CREST.y-.25) {
+      // With the slab intact the only approach to the mine is over the
+      // crest. Switch staircases there instead of steering into the rock.
+      const west=inMine || (intoMine && (e.y>=CREST.y-.25 || (SECRET.crack && !inWorks(e))));
+      const passage = west || (SECRET.crack && !inWorks(e) && !inWorks(tg)) ? mine : PLANT;
+      const leave = passage===PLANT ? {x:38,z:-48,direct:false} : {x:-31,z:-4,direct:false};
+      const from=passageIndex(e,passage), top=passage.segs.length;
+      const viaTop=passage===PLANT ? intoMine : inWorks(tg) || (!SECRET.crack && !intoMine);
+      const to=viaTop ? top : passageIndex(tg,passage);
       if (from < 0 && to >= 0) {
         const [x,z,y] = passage.nodes[0];
         return { ...this.around(e, {x,z,y}, null), direct:false };
@@ -1809,17 +1814,19 @@ export class Match {
           const [x,z] = passage.nodes[top];
           if (Math.hypot(e.x-x,e.z-z) >= .55) return crestGoal(e,{x,z});
         }
-        if (to < 0 && from === 0) return { x:-31, z:-4, direct:false };
+        if (to < 0 && from === 0) return leave;
         const step = to > from ? 1 : -1;
         let i = step > 0 ? Math.floor(from)+1 : Math.ceil(from)-1;
         if (i >= 0 && i <= top && Math.hypot(e.x-passage.nodes[i][0],e.z-passage.nodes[i][1]) < .55) i += step;
-        if (i < 0) return { x:-31, z:-4, direct:false };
-        if ((i-to)*step > 0) return { x:tg.x, z:tg.z, direct:true };
-        const [x,z] = passage.nodes[i];
+        if (i < 0) return leave;
+        if (!viaTop && to>=0 && (i-to)*step > 0) return { x:tg.x, z:tg.z, direct:true };
+        // Complete the last half-step before handing off to the other
+        // hatch. The waypoint look-ahead may already be past the top.
+        const [x,z] = passage.nodes[Math.min(i,top)];
         return { x,z,direct:false };
       }
     }
-    const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z) || (mansionZone(tg.x, tg.z, tg.y) === 'balcony' ? BUILDINGS[2] : null);
+    const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z) || (['balcony','northBalcony','bridge'].includes(mansionZone(tg.x,tg.z,tg.y)) ? BUILDINGS[2] : null);
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
     const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
     const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id);
@@ -1930,11 +1937,23 @@ export class Match {
   }
   // Head for p, walking round any building or fort in the way (except the one we are in or heading into).
   around(e, p, skip) {
+    // Aim at the end opening from the forecourt. A direct line to the
+    // far alcove threads between a boulder and the solid west cave wall.
+    if(p.x>30.6 && Math.abs(p.z)>33 && Math.abs(p.z)<54 &&
+       e.x>12 && e.x<25.8 && Math.sign(p.z)===Math.sign(e.z) && Math.abs(e.z)>30)
+      p={x:31.8,z:Math.sign(p.z)*51};
+    // Follow the clear strip behind the cover rocks. Cut toward the
+    // destination only after clearing the last projection along the way.
+    if(e.x<-28.75 && p.x<-28.75 && Math.abs(e.z-p.z)>3 && Math.abs(p.z)<51) {
+      if(Math.abs(e.x+33.5)>.4 && !OBSTACLES.some(b=>b.id==='outcrop' && segHitsRect(e,{x:-33.5,z:e.z},b,e.st.radius)))
+        return {x:-33.5,z:e.z,via:true};
+      if(Math.abs(e.x+33.5)<=.4) return {x:-33.5,z:p.z,via:true};
+    }
     const to = p; if (p.y !== undefined && overRidgeFace(p.x, p.z, p.y)) p = { x: Math.min(p.x, RIDGE_FACE.x0 - 0.9), z: p.z }; // on El Paso Alto's lip: up top, just behind it
     const rad = e.st?.radius || 0.5, pad = rad + 0.15;
     const hitObs = (pt, self) => OBSTACLES.some((o) => o !== self && o.id !== skip && pt.x > o.x0 - rad && pt.x < o.x1 + rad && pt.z > o.z0 - rad && pt.z < o.z1 + rad);
     const segHitObs = (a, b) => OBSTACLES.some((o) => o.id !== skip && segHitsRect(a, b, o, rad * 0.9));
-    const rocks = MAP.circles.map((c) => ({ x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r, rock: true }));
+    const rocks = MAP.circles.filter(c=>c.k!=='cave_rock').map((c) => ({ x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r, rock: true }));
     const nearDist = (r) => Math.hypot(Math.max(r.x0 - e.x, 0, e.x - r.x1), Math.max(r.z0 - e.z, 0, e.z - r.z1));
     for (const r of [...OBSTACLES, ...rocks].sort((a, b) => nearDist(a) - nearDist(b))) {
       if (r.id && r.id === skip) continue;
@@ -2041,7 +2060,7 @@ export class Match {
           const pl = !e && [...this.players.values()].find((q) => q.joined && q.online && q.state === 'alive' && (q.id !== g.by || g.age > 0.5) && Math.hypot(g.x - q.x, (g.y - q.y - 1) * 0.7, g.z - q.z) < 0.7);
           if (e || pl) { const o = e || pl, oy = e ? this.lift(e) : pl.y; g.on = { e, q: pl, dx: (g.x - o.x) * 0.5, dy: Math.max(0.4, g.y - oy), dz: (g.z - o.z) * 0.5 }; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, e ? 1 : pl ? 2 : 0); break; }
         }
-        const floor = Math.max(terrain(g.x, g.z), groundAt(g.x, g.z, was.y)) + 0.12;
+        const floor = groundAt(g.x, g.z, was.y) + 0.12;
         const solid = blocked(was, g);
         if (g.kind === 'sticky' && (g.y < floor || solid)) { if (solid) { g.x = was.x; g.y = was.y; g.z = was.z; } else g.y = floor; g.on = { wall: true }; g.vx = g.vy = g.vz = 0; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, 0); break; }
         if (g.y < floor) { // the ground, a roof, a crate: a real drop bounces (and says so), a slow one just rolls to a stop
@@ -2053,12 +2072,17 @@ export class Match {
           const sx = blocked(was, { x: g.x, y: was.y, z: was.z }), sz = blocked(was, { x: was.x, y: was.y, z: g.z }), sy = !sx && !sz && blocked(was, { x: was.x, y: g.y, z: was.z });
           const pace = Math.hypot(g.vx, g.vz);
           g.x = was.x; g.y = was.y; g.z = was.z;
-          if (sx || sz) { g.vx *= sx ? -B.wall : B.slide; g.vz *= sz ? -B.wall : B.slide; }
+          // Loose stone absorbs a direct hit on either face. Let a frag
+          // drop at the slab and run down its normal fuse.
+          const slabHit = !SECRET.crack && sx && g.x>=MINE_SLAB.x0-.6 && g.x<=MINE_SLAB.x1+.6
+            && g.z>MINE_SLAB.z0 && g.z<MINE_SLAB.z1 && g.y>MINE_SLAB.y0 && g.y<MINE_SLAB.y1;
+          if (sx || sz) { g.vx *= sx ? (slabHit ? -.06 : -B.wall) : B.slide; g.vz *= sz ? -B.wall : B.slide; }
           else if (sy) { g.vy *= -B.wall; g.vx *= B.slide; g.vz *= B.slide; }
           else { g.vx *= -B.wall; g.vz *= -B.wall; } // clipped a corner: straight back
           if (pace > 4) this.ev('bn', g.id, r1(Math.min(1, pace / 15)));
         }
-        clampInCanyon(g, 0.12);
+        // Projectiles inside a carved passage must stay in that passage.
+        if (!inVoid(g.x,g.z,g.y-.12)) clampInCanyon(g,.12);
       }
       if (g.fuse <= 0) { this.explode(g); this.nades.splice(i, 1); }
     }
@@ -2074,7 +2098,7 @@ export class Match {
   }
   shutSecrets() {
     for (const p of this.players.values()) if (p.seat === 'c' || p.seat === 'm') this.exitJeep(p, true);
-    Object.assign(SECRET, { crack: false, bunker: false, key: false, flood: 0, orbital: 0, parked: null });
+    Object.assign(SECRET, { crack: false, bunker: false, key: false, flood: 0, orbital: 0, radioOpen: true, parked: null });
     this.cart = { d: CART.top, dir: 0, at: 0, rider: null, hit: new Set() };
     this.flood = null;
     this.orbital = null;
@@ -2109,6 +2133,17 @@ export class Match {
   startOrbital(p) {
     if (SECRET.orbital) return false;
     SECRET.orbital = Math.max(0.001, this.t);
+    SECRET.radioOpen = false;
+    // Settle a player straddling the threshold on the nearer side, even
+    // if they aren't sending movement. Never push them into a jamb.
+    const d = RADIO_DOOR;
+    for (const q of this.players.values()) {
+      if (!q.joined || q.y+1.8<=d.y0 || q.y>=d.y1 || q.z<d.z0 || q.z>d.z1 ||
+          q.x<=d.x0-P_RADIUS || q.x>=d.x1+P_RADIUS) continue;
+      q.x = q.x<(d.x0+d.x1)/2 ? d.x0-P_RADIUS : d.x1+P_RADIUS;
+      q.hist = [];
+      q.corr = [r2(q.x),r2(q.y),r2(q.z)];
+    }
     const strikes = [];
     // Sweep four lanes in a serpentine pattern. The last quarter of the
     // pass doubles back and corrects for survivors as the shells land.
@@ -2175,7 +2210,10 @@ export class Match {
       this.ev('bi', r2(st.x), r2(st.y), r2(st.z), st.big);
       this.orbitalSplash(st, by);
     }
-    if (since >= ORBITAL.duration) this.orbital = null;
+    if (since >= ORBITAL.duration) {
+      SECRET.radioOpen = true;
+      this.orbital = null;
+    }
   }
   startFlood(p) {
     if (SECRET.flood) return false;
@@ -2738,7 +2776,7 @@ export class Match {
     if (p.power?.id === 'invis') p.camoReveal = this.t + L.CHILE.reveal;
   }
   isHidden(p) {
-    return !!p && (p.power?.id === 'invis') && this.t >= (p.camoReveal || 0);
+    return !!p && (behindShutter(p) || (p.power?.id === 'invis' && this.t >= (p.camoReveal || 0)));
   }
   tickFixedChiles(players) {
     // Retain the cm/os location keys for clients. The wave pepper and its

@@ -44,7 +44,7 @@ test('grass and loose gravel leave both truck tracks unobstructed', () => {
   const [ax, az] = TRUCK_PATH[1], [bx, bz] = TRUCK_PATH[2];
   let marks = 0;
   const shoulders = roadShoulders((x, z, r) => {
-    assert.ok(r > 0 && x > 0 && x < 32 && z > -66 && z < -34);
+    assert.ok(r > 0 && x < 0 && x > -32 && z > -76 && z < -44);
     marks++;
   });
   checkBatch(shoulders, 26000);

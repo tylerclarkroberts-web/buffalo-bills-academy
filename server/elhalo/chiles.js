@@ -17,16 +17,16 @@ export const CHILE_WINDOWS = [
 
 // Mid-floor of La Michoacana (the paletería), clear of the ice-cream cases
 // and the elote cart. The server still snaps Y to the pad with groundAt.
-export const CHILE_SPOT = { x: 15.2, z: 2.8 };
+export const CHILE_SPOT = { x: -16.2, z: 2.8 };
 
 export const CHILE_POWERS = [
-  { id: 'invis', name: 'INVISIBLE', en: 'INVISIBLE', color: [0.82, 0.95, 0.55] },
-  { id: 'invuln', name: 'INTOCABLE', en: 'UNTOUCHABLE', color: [1, 0.82, 0.18] },
-  { id: 'instakill', name: 'UN TIRO', en: 'ONE SHOT', color: [0.85, 0.07, 0.12] },
-  { id: 'gigante', name: 'GIGANTISMO', en: 'GIGANTISM', color: [0.55, 0.16, 0.86] },
-  { id: 'schnuttin', name: 'LAST MAN SCHNUTTIN HIS PANTS', en: 'LAST MAN SCHNUTTIN HIS PANTS', color: [1, 0.38, 0.78] },
-  { id: 'mazo', name: 'EL MAZO DE LA FERIA', en: 'THE FAIRGROUND HAMMER', color: [1, 0.7, 0.08] },
-  { id: 'caballos', name: 'CABALLOS DE AGUA', en: 'WATER HORSES', color: [0.18, 0.7, 0.95] },
+  { id: 'invis', name: 'INVISIBLE', en: 'INVISIBLE', color: '#1871ff' },
+  { id: 'invuln', name: 'INTOCABLE', en: 'UNTOUCHABLE', color: '#ff191e' },
+  { id: 'instakill', name: 'UN TIRO', en: 'ONE SHOT', color: '#a1e310' },
+  { id: 'gigante', name: 'GIGANTISMO', en: 'GIGANTISM', color: '#9035f5' },
+  { id: 'schnuttin', name: 'LAST MAN SCHNUTTIN HIS PANTS', en: 'LAST MAN SCHNUTTIN HIS PANTS', color: '#ff4faa' },
+  { id: 'mazo', name: 'EL MAZO DE LA FERIA', en: 'THE FAIRGROUND HAMMER', color: '#ffad09' },
+  { id: 'caballos', name: 'CABALLOS DE AGUA', en: 'WATER HORSES', color: '#07ddaa' },
 ];
 
 export const CHILE_IDS = CHILE_POWERS.map((p) => p.id);

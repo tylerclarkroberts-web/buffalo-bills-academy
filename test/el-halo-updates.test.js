@@ -200,22 +200,30 @@ test('rooftop AI: ranged foes stay or exit outdoors with LOS and shoot up while 
   m.enemies = [];
 
   // Put Spartan right in the middle of La Michoacana's roof
-  const t = put(m, 't', 15.5, 3, groundAt(15.5, 3, 50));
+  const t = put(m, 't', -16.5, 3, groundAt(-16.5, 3, 50));
   assert.equal(onBuildingRoof(t.x, t.z, t.y)?.id, 'michoacana');
 
   // Ranged mariachi starts outdoors, granjero starts inside under roof, melee luchador starts outdoors
   const mariachi = m.spawn('mariachi');
-  mariachi.x = 6; mariachi.z = 3; mariachi.y = groundAt(6, 3, 50); mariachi.hist = [];
+  mariachi.x = 0; mariachi.z = 3; mariachi.y = groundAt(0, 3, 50); mariachi.hist = [];
   const granjero = m.spawn('granjero');
-  granjero.x = 15.5; granjero.z = 3; granjero.y = floorAt(15.5, 3); granjero.hist = [];
+  granjero.x = -16.5; granjero.z = 3; granjero.y = floorAt(-16.5, 3); granjero.hist = [];
   const luchador = m.spawn('luchador');
-  luchador.x = 6; luchador.z = 3; luchador.y = groundAt(6, 3, 50); luchador.hist = [];
+  luchador.x = -7; luchador.z = 3; luchador.y = groundAt(-7, 3, 50); luchador.hist = [];
 
-  run(m, 12);
+  // Garden cover breaks sight briefly as the shooter strafes. Check that
+  // it can keep a firing lane for most of the chase, across multiple passes.
+  let visible=0, fired=false;
+  for(let i=0;i<120;i++) {
+    m.tick(.1);
+    if(mariachi.los) visible++;
+    if(m.notes.length) fired=true;
+    assert.equal(buildingAt(mariachi.x,mariachi.z),null);
+  }
   assert.equal(buildingAt(mariachi.x, mariachi.z), null, 'mariachi stays outdoors instead of crowding inside');
-  assert.equal(mariachi.los, true, 'mariachi holds clear rooftop line of sight');
+  assert.ok(visible>80, 'mariachi holds clear rooftop line of sight for most of the chase');
   assert.equal(buildingAt(granjero.x, granjero.z), null, 'pitchfork farmer exits building for a rooftop shot');
-  assert.ok(m.notes.length > 0 || granjero.los || mariachi.los, 'ranged foes actively fire up toward rooftop');
+  assert.ok(fired, 'ranged foes actively fire up toward rooftop');
   assert.equal(buildingAt(luchador.x, luchador.z)?.id, 'michoacana', 'pure melee luchador still takes cover indoors');
 });
 

@@ -10,7 +10,7 @@ const GAITS = { sniff: 0, walk: 1, trot: 2, run: 3, tug: 4 };
 const SPEED = { walk: 1.2, trot: 2.4, run: 5.6 };
 
 // A thin cactus can fall between successive terrain samples on a long leg.
-const plants = MAP.stops.filter(c => c.r).map(c => ({
+const plants = [...MAP.stops, ...MAP.circles.filter(c => c.k === 'tree' || c.k === 'yucca')].filter(c => c.r).map(c => ({
   x0:c.x-c.r, x1:c.x+c.r, z0:c.z-c.r, z1:c.z+c.r,
 }));
 const clear = (a, b) => {

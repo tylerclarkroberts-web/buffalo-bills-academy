@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chileSkin } from '../client/src/mines/elhalo/chilePickup.js';
 import { Match } from '../server/elhalo/match.js';
 import { creekX, BUILDINGS, CASES, buildingAt, collide, outdoorClear, bodyClear, indoorAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
-import { stampede, CHILE, CHILE_SPOT, CHILE_IDS, CHILE_WINDOWS, pickChileAt, pickChileWindow, pickChilePower } from '../server/elhalo/chiles.js';
+import { stampede, CHILE, CHILE_SPOT, CHILE_IDS, CHILE_BY_ID, FIXED_CHILES, CHILE_WINDOWS, pickChileAt, pickChileWindow, pickChilePower } from '../server/elhalo/chiles.js';
 import { HEALTH, SHIELD, MELEE } from '../server/elhalo/rules.js';
 
 function setup(names = ['t', 'j'], seed = 7) {
@@ -370,8 +370,8 @@ test('GIGANTISMO: eating the pepper inside La Michoacana pops you outside first,
 
 test('GIGANTISMO: growing against a wall or a rock pops you to clear ground first', () => {
   const m = setup(['t']);
-  // tight against La Michoacana's west wall, just inside, where the giant body would overlap the wall
-  const t = put(m, 't', 9.6, 0);
+  // tight against La Michoacana's east wall, just inside, where the giant body would overlap the wall
+  const t = put(m, 't', -10.6, 0);
   assert.equal(buildingAt(t.x, t.z)?.id, 'michoacana');
   const q = { x: t.x, z: t.z }; collide(q, GIGANTE_R, t.y, CHILE.giganteHeight);
   assert.ok(Math.hypot(q.x - t.x, q.z - t.z) > 0.05, 'would overlap if they grew in place');
@@ -390,6 +390,12 @@ test('GIGANTISMO: once big you cannot walk back into a building and get stuck', 
   walkToward(m, 't', 15.2, 2.8);
   assert.ok(!buildingAt(t.x, t.z), `walked inside to ${t.x.toFixed(2)}, ${t.z.toFixed(2)}`);
   assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight) || !indoorAt(t.x, t.z, t.y), 'still not stuck indoors');
+});
+
+test('the cave and ridge peppers reserve blue and red and each shop power has its own hue', () => {
+  assert.equal(CHILE_BY_ID[FIXED_CHILES.cm].color,'#1871ff');
+  assert.equal(CHILE_BY_ID[FIXED_CHILES.os].color,'#ff191e');
+  assert.equal(new Set(CHILE_IDS.map(id=>CHILE_BY_ID[id].color)).size,7);
 });
 
 test('all seven pickup silhouettes are distinct with finite, outward-facing skin', () => {

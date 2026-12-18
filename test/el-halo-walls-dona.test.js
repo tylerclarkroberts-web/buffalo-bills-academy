@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { BOUNDS, canyonSpanX, CANYON_POLY, groundAt, collide, wallDist, insideSolid, inCanyon, canyonCollide, CANYON_WALLS, damBack, rng as seeded } from '../server/elhalo/map.js';
+import { PLANT, BOUNDS, canyonSpanX, CANYON_POLY, groundAt, collide, wallDist, insideSolid, inCanyon, canyonCollide, CANYON_WALLS, damBack, rng as seeded } from '../server/elhalo/map.js';
 
 const [west, east] = canyonSpanX(0); // The widest bends are now beyond the cave and the high pass.
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -78,6 +78,11 @@ test('players cannot walk, sprint, jump or clip into the canyon walls at many po
     for (const step of [0.6, 1.6, 2.0]) {
       const y = t.y + (step === 2.0 ? 1.1 : 0);
       send(t.x + pt.dx * step, y, t.z + pt.dz * step);
+      const entry=PLANT.segs[0];
+      if(t.x>BOUNDS.x1-P_RADIUS && Math.abs(t.z-entry.az)<entry.hw) {
+        assert.ok(t.x<entry.bx && Math.abs(t.z-entry.az)<=entry.hw-P_RADIUS+.02,'inside the open east doorway');
+        continue;
+      }
       assert.ok(inCanyon(t.x, t.z, P_RADIUS - 0.02), `walk ${pt.name} step ${step}: (${t.x.toFixed(2)}, ${t.z.toFixed(2)}) still a body-radius inside the face`);
     }
   }

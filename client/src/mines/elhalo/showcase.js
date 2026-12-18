@@ -1,8 +1,9 @@
-// The northeast truck road. The buttresses sit behind the collision walls.
+// The northwest truck road. The buttresses sit behind the collision walls.
 // Their facing profiles share bedding planes but fracture independently.
 import * as T from 'three';
 import { CANYON_WALLS, TRUCK_PATH, terrain, rng } from '../../../../server/elhalo/map.js';
 import { fbm2 } from './textures.js';
+import { carveEastWorks } from './scenery.js';
 
 function batch() {
   const pos = [], colors = [], uv = [], indices = [];
@@ -14,7 +15,8 @@ function batch() {
       return pos.length / 3 - 1;
     },
     indices,
-    finish() {
+    finish(carve=false) {
+      if(carve) carveEastWorks(pos,indices,true);
       const geometry = new T.BufferGeometry();
       geometry.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
       geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
@@ -90,6 +92,7 @@ export function eastBluffs(ultra=false) {
     for (let i = 0; i < 165; i++) {
       const along = random() * w.len, d = random() ** 2 * 2.9;
       const x = w.ax + along * w.tx - d * w.nx, z = w.az + along * w.tz - d * w.nz;
+      if (x>41 && Math.abs(z+48)<3.5) continue;
       const y = terrain(x, z), r = .07 + random() ** 3 * (.65 - .17 * d);
       const k = .4 + random() * .51;
       const p = mesh.vertex(x, y + r * .62, z, k, k*.64, k*.47, x/3, z/3);
@@ -103,7 +106,7 @@ export function eastBluffs(ultra=false) {
       }
     }
   }
-  return mesh.finish();
+  return mesh.finish(true);
 }
 
 // Low tufts and broken stone along the two verges. All blades share a
@@ -130,12 +133,12 @@ export function roadShoulders(contact, grass = []) {
   }
   const [ax, az] = TRUCK_PATH[1], [bx, bz] = TRUCK_PATH[2];
   const length = Math.hypot(bx - ax, bz - az);
-  for (let i = 0; i < 640; i++) {
+  for (let i = 0; i < 440; i++) {
     const t = random(), side = (random() > .5 ? 1 : -1) * (2.2 + random() ** 2 * 5);
     const x = ax + t * (bx - ax) + side * (bz - az) / length;
     const z = az + t * (bz - az) - side * (bx - ax) / length;
     const density = fbm2(x * .38, z * .38);
-    if (density > .508) {
+    if (density > .535) {
       const h = .08 + random() ** 2 * .39, dry = random();
       tuft(x,z,h,dry,27);
     } else {
