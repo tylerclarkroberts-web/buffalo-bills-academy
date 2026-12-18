@@ -110,7 +110,7 @@ test('a ground enemy can reach the new roof walk and north gallery, then leave',
   chase(-21,10,7,[-15,20.8,terrain(-15,22)+3],[-21,10]);
 });
 
-test('the dam is reachable from the cave while the mine and southern bunker are locked',()=>{
+test('the dam is reachable from the cave while the mine is sealed',()=>{
   const {go,p}=runner(34,-48);
   for(const [x,z] of PLANT.nodes) go(x,z);
   assert.equal(p.y,26);

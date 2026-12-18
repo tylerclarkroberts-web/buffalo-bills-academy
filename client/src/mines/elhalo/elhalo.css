@@ -433,7 +433,19 @@
   .m-elh.elh-inline .elh-sel small { font-size: 10px; }
 }
 
-/* La Presa: the bunker keypad */
+/* The floodgate key is also a touch target for handing it off. */
+.elh-keydrop { position:absolute; top:clamp(137px,28%,170px); left:max(12px,env(safe-area-inset-left)); z-index:5;
+  display:none; align-items:center; gap:6px; padding:0 10px; min-height:44px; color:#ffdc66; font:19px 'VT323', monospace;
+  border:1px solid #ffcb4a99; background:#201915cf; border-radius:7px; touch-action:none; }
+.elh-keydrop.on { display:flex; pointer-events:auto; }
+.elh-keydrop svg { filter:drop-shadow(0 0 5px #ffa60088); }
+.elh-optic.laser .elh-optic-ring { border-color:#ff8d73; box-shadow:inset 0 0 30px #e91b1644; }
+.elh-optic.laser .elh-optic-ring i, .elh-optic.laser .elh-optic-ring em { background:#ff4545; }
+.elh-optic.laser .elh-optic-ring::after { content:""; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  width:66px; height:66px; border-radius:50%; background:conic-gradient(#ffcf89,#ff3434 calc(var(--charge,0) * 360deg),#ffc8c03d 0);
+  mask:radial-gradient(closest-side,transparent 86%,black 89%); }
+.elh-optic.laser small { color:#ffd0bf; }
+/* La Presa: the radio keypad */
 .elh-keypad { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: rgba(10, 6, 4, .45); pointer-events: auto; font-family: 'VT323', monospace; color: #e8f5e0; z-index: 30; }
 .elh-keypad .kp-title { font-size: 22px; letter-spacing: .2em; color: #ffc23a; }
 .elh-keypad .kp-screen { min-width: 180px; padding: 6px 12px; background: #0e2a16; border: 2px solid #3a5a3a; color: #6dff8f; font-size: 40px; text-align: center; letter-spacing: .1em; }

@@ -1,3 +1,4 @@
+import { BUNKER_CELLS } from '../../../../server/elhalo/bunker.js';
 // Warm broken sandstone and the cut-stone portals built into it. The town
 // and rocks each keep their existing batch and shadow pass.
 import * as THREE from 'three';
@@ -193,7 +194,7 @@ function bore(s){
 const works=[
   ...PLANT_ROOMS.map(b=>volume(b.x0-.05,b.y-.05,b.z0-.05,b.x1+.05,b.y+b.height+.05,b.z1+.05)),
   ...PLANT.segs.filter(s=>!s.room).map(bore),
-  ...VOIDS[1].segs.map(bore),
+  ...BUNKER_CELLS.map(b=>volume(b.x0+.04,-2.1,b.z0+.04,b.x1-.04,b.roof-.04,b.z1-.04)),
 ];
 const mines=VOIDS[0].segs.map(bore);
 export function carveEastWorks(pos,faces,includeWest=false) {

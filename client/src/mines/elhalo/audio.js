@@ -603,7 +603,10 @@ export function createAudio() {
         nz(shot, t + 0.075, 1.85, { type: 'lowpass', f: 720, f2: 105, v: 1.1 });
         nz(shot, t + 0.32, 2.1, { f: 1250, f2: 135, q: 0.8, v: 0.44 });
       } else if (mine && id === 'laser') {
-        driveShot(shot, d, 1.55);
+        driveShot(shot, d, 1.75);
+        nz(shot,t,.068,{f:6400,f2:1400,q:.64,v:.92});
+        tone(shot,t+.026,.68,92,{f2:32,v:.72});
+        nz(shot,t+.23,1.28,{type:'lowpass',f:880,f2:135,v:.55});
         // A low pulse under the beam and two descending harmonics ringing out behind it.
         tone(shot, t, 0.52, 148, { f2: 39, v: 0.61 });
         for (const f of [440, 665]) tone(shot, t + 0.018, 0.74, f, { f2: f * 0.29, type: 'triangle', v: 0.22 });
@@ -716,12 +719,18 @@ export function createAudio() {
       const f = 4600 + Math.random() * 1400; [0, 0.07, 0.12].forEach((dt, k) => tone(d, t + dt, 0.05, f * (1 + k * 0.04), { v: 0.035 / (k + 1) }));
     },
     kill() { const t = ctx.currentTime; tone(sfx, t, 0.06, 620, { type: 'triangle', v: 0.13 }); tone(sfx, t + 0.055, 0.12, 930, { type: 'triangle', v: 0.12 }); },
+    laserImpact(pan = 0, vol = 1) {
+      const t=ctx.currentTime, d=canyonSend(.34,pan,vol*.67,1-vol);
+      nz(d,t,.14,{f:4700,f2:720,q:.62,v:.84});
+      tone(d,t+.02,.42,122,{f2:38,v:.58});
+      nz(d,t+.06,.8,{f:1330,f2:186,q:.7,v:.44});
+    },
     charge() {
       api.stopCharge();
       const t = ctx.currentTime, dur = WEAPONS.laser.charge;
       chargeBus = ctx.createGain();
       chargeBus.connect(sfx);
-      for (const f of [110, 221]) {
+      for (const f of [87, 174, 352]) {
         const osc = ctx.createOscillator(), envelope = ctx.createGain();
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(f, t);
@@ -870,7 +879,7 @@ export function createAudio() {
       for (let k = 0; k < 8; k++) tone(d, t + 0.15 + k * 0.18, 0.3, 180 + (k % 3) * 40, { f2: 70, type: 'sine', v: 0.1 });
       horn(t + 0.2, 62, 0.8, 0.18); horn(t + 0.7, 67, 1.1, 0.2);
     },
-    // La Presa: the floodgate siren, the wall of water, and the bunker keypad's beep, buzz and clunk
+    // La Presa: the floodgate siren, the wall of water, and the radio keypad's beep, buzz and clunk
     siren(vol = 1) {
       // Lock pins kick out in pairs, followed by the drop gates hitting their stops.
       const steel = canyonSend(.39,0,vol);

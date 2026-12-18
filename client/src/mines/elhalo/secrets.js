@@ -1,11 +1,11 @@
-// EL HALO: La Presa's secrets, drawn. The cracked slab on El Paso Alto and the miners' passage behind it, the hatch and
-// LA ABUELA on the crest, the gatehouse (the control room), the bunker behind the cave's steel door, the lake, and the
+// EL HALO: La Presa's secrets, drawn. The mine crates on El Paso Alto and the miners' passage behind it, the hatch and
+// LA ABUELA on the crest, the gatehouse (the control room), the open armory, the lake, and the
 // flood. Where things are and what is open live in server/elhalo/map.js; world.js calls these and game.js moves them.
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, BUNKER_OFFSET, DAM, CRACK, MINE_SLAB, KEYPAD, KEY_SPOT, RADIO, RADIO_DOOR, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
-import { sandstone } from './scenery.js';
+import { rng, SECRET, VOIDS, DAM, CRACK, RADIO, RADIO_DOOR, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { mineCrates } from './mineCrates.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
 import { FALL_TIME, SPILL_SECONDS } from '../../../../server/elhalo/flood.js';
@@ -14,6 +14,8 @@ import { buildRailway } from './railway.js';
 import { buildPlant } from './central.js';
 import { buildSluice } from './sluice.js';
 import { buildSpillways } from './spillways.js';
+import { BUNKER_OFFSET } from '../../../../server/elhalo/bunker.js';
+import { ARSENAL, buildArmory, buildKeys } from './armory.js';
 import { reservoir } from './reservoir.js';
 
 function paint(g, c) {
@@ -40,7 +42,7 @@ const CONC_D = [0.55, 0.53, 0.49], SAND = [0.74, 0.46, 0.3], ROCKD = [0.36, 0.22
 // ---- the bits that never move: merged into the town. box/cyl are world.js's helpers.
 export function secretParts({ box, cyl, arcBox }) {
   const { crest: Yc } = DAM;
-  // El Paso Alto: a timber portal just inside the crack (you see it once the slab is gone)
+  // El Paso Alto: a timber portal behind the old freight
   const fy = CRACK.y;
   const hw = VOIDS[0].segs[0].hw;
   for (const z of [CRACK.z-hw, CRACK.z+hw]) box(-37.6, -36.3, fy - 0.1, fy + 2.75, z - 0.13, z + 0.13, WOOD);
@@ -97,19 +99,6 @@ export function secretParts({ box, cyl, arcBox }) {
   }
   cyl(1.86,-86.28,.071,.08,g.y+.8,g.y+.97,CREAM);
   cyl(1.86,-86.28,.068,.068,g.y+.97,g.y+.974,[.12,.05,.02]);
-  // A shallow stone reveal returns into the corridor. The latch side carries the keypad.
-  const {x:dx,y:dy,z:dz}=BUNKER_OFFSET;
-  const frame=(x0,x1,y0,y1,z0,z1,c)=>box(x0+dx,x1+dx,y0+dy,y1+dy,z0+dz,z1+dz,c);
-  for (const z of [5.58, 7.3]) frame(37.974, 38.36, .34, 3.1, z, z + .12, ROCKD);
-  frame(37.974, 38.36, 2.98, 3.14, 5.7, 7.3, ROCKD);
-  frame(37.974, 38.36, .32, .58, 5.7, 7.3, ROCKD);
-  const k = {y:KEYPAD.panel.y-dy,z:KEYPAD.panel.z-dz};
-  frame(37.94, 38.02, k.y - .19, k.y + .16, k.z - .113, k.z + .113, [.24,.18,.14]);
-  frame(37.933, 37.95, k.y + .06, k.y + .125, k.z - .08, k.z + .08, [.27,.42,.29]);
-  for (let i = 0; i < 4; i++) for (let j = -1; j <= 1; j++) {
-    const y = k.y - .155 + i * .05, z = k.z + j * .053;
-    frame(37.93, 37.95, y, y + .033, z - .02, z + .02, [.61,.52,.4]);
-  }
 }
 // Recessed instruments face the player. The work light stays on after sundown.
 function switchboard(map) {
@@ -168,8 +157,7 @@ function interior(pieces, lights, map, contact) {
   return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map, fog: false }));
 }
 const AMBER = [1, .54, .21], COOL = [.57, .84, 1];
-function riser(pieces, x, y, z, yaw) {
-  const colors = { iron: [.12,.32,.29], brass: [.86,.52,.16], red: [.92,.075,.028], rust: [.43,.17,.08] };
+function riser(pieces, x, y, z, yaw, colors = { iron: [.12,.32,.29], brass: [.86,.52,.16], red: [.92,.075,.028], rust: [.43,.17,.08] }) {
   for (const [name, [vertices, indices]] of Object.entries(valve)) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
@@ -259,10 +247,13 @@ export function buildPassage(map, gravel = map, concrete = map, reduceMotion = f
   const runs = VOIDS[0].segs.map((s,i,all) => ({
     ...s, start: mitre(s,all[i-1]), end: mitre(s,all[i+1]),
   }));
-  const first = runs[0];
-  first.ax = -36;
-  first.len = first.ax - first.bx;
+  // The rail reaches the cliff face. Only the lining is recessed.
   mineTrack(pieces,runs.slice(0,-1));
+  const first = runs[0];
+  // Recess the end caps behind the outer cliff. Otherwise the lining
+  // and the sealed rock share the exact same plane at the mouth.
+  first.ax = -36.09;
+  first.len = first.ax - first.bx;
   runs.forEach(s => {
     const L = Math.hypot(s.len, s.by - s.ay), hw = s.hw, open = !s.ceil, H = s.ceil;
     if (!open) ballast.push(tunnelBox(s,-hw,hw,-.35,0,[.83,.77,.72]));
@@ -342,72 +333,55 @@ export function buildPassage(map, gravel = map, concrete = map, reduceMotion = f
   return tunnel;
 }
 export function buildBunker(map) {
-  const pieces = [], lights = [], f = 0.58, lo = -1.4, ceil = 1.4;
+  const {concrete,deck,steel,olive,brass,amber,cool}=ARSENAL;
+  const pieces = [], lights = [], lo = -1.4, ceil = 1.4;
   const room = { x0: 46.6, x1: 54.4, z0: 3.6, z1: 9.4 };
-  // corridor and stair down (along the bunker chain's first stretches), then the room
   const {x:dx,y:dy,z:dz}=BUNKER_OFFSET;
-  const [c1,c2]=VOIDS[1].segs.map(s=>({...s,ax:s.ax-dx,az:s.az-dz,ay:s.ay-dy,by:s.by-dy}));
-  for (const s of [c1, c2]) {
-    const L = Math.hypot(s.len, s.by - s.ay), segs = Math.ceil(L / .45);
-    const start = s === c1 ? 1.7 : 0;
-    pieces.push(along(s, -1.0, 1.0, start, L, -0.3, 0, [0.42, 0.42, 0.4], segs));
-    for (const sd of [-1, 1]) pieces.push(along(s, sd < 0 ? -1.2 : 0.8, sd < 0 ? -0.8 : 1.2, start, L, -0.3, 2.9, CONC, segs));
-    pieces.push(along(s, -1.2, 1.2, start, L, s.ceil, s.ceil+.3, CONC, segs));
-    for (const side of [-1, 1]) {
-      const u = side * .77;
-      pieces.push(along(s,u-.04,u+.04,start,L,.83,1.01,[.85,.37,.04],segs));
-      pieces.push(along(s,u-.045,u+.045,start,L,.1,.8,[.07,.23,.24],segs));
-    }
-    if (s === c2) for (let i = 0; i < 12; i++) {
-      const y = (s.by - s.ay) * i / 12;
-      pieces.push(along(s,-.8,.8,i*.3,(i+1)*.3,y-.22,y,CONC,1,true));
-      pieces.push(along(s,-.78,.78,i*.3+.26,(i+1)*.3,y,y+.01,STEEL,1,true));
-    }
-  }
-  const W = (x0, x1, y0, y1, z0, z1, c = CONC) => pieces.push(paint(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0, Math.ceil((x1 - x0) * 3), Math.ceil((y1 - y0) * 3), Math.ceil((z1 - z0) * 3)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), c));
-  W(room.x0, room.x1, lo - 0.3, lo, room.z0, room.z1, [0.46, 0.46, 0.43]); // floor
+  const W = (x0, x1, y0, y1, z0, z1, c = concrete) => pieces.push(paint(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0, Math.ceil((x1 - x0) * 3), Math.ceil((y1 - y0) * 3), Math.ceil((z1 - z0) * 3)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), c));
+  W(room.x0, room.x1, lo - 0.3, lo, room.z0, room.z1, deck); // floor
   W(room.x0, room.x1, ceil, ceil + 0.3, room.z0, room.z1); // ceiling
   W(room.x0, room.x1, lo, ceil, room.z0 - 0.3, room.z0); W(room.x0, room.x1, lo, ceil, room.z1, room.z1 + 0.3);
   W(room.x1, room.x1 + 0.3, lo, ceil, room.z0, room.z1);
   W(room.x0 - 0.3, room.x0, lo, ceil, room.z0, 5.7); W(room.x0 - 0.3, room.x0, lo, ceil, 7.3, room.z1);
-  W(room.x0,room.x0+.12,c2.by+c2.ceil,ceil,5.7,7.3);
+
   // Two-tone wainscot, expansion joints and the water supply behind the cot.
-  const teal = [.08,.29,.27], ochre = [.91,.46,.06];
-  for (const [bottom, top, color] of [[lo,-.46,teal],[-.46,-.39,ochre]]) {
+  for (const [bottom, top, color] of [[lo,-.46,olive],[-.46,-.39,brass]]) {
     for (const z of [3.61,9.39]) W(46.6,54.4,bottom,top,z-.015,z+.015,color);
     W(54.36,54.4,bottom,top,3.6,9.4,color);
     for (const [a,b] of [[3.6,5.7],[7.3,9.4]]) W(46.6,46.64,bottom,top,a,b,color);
   }
   for (const z of [3.64,9.36]) for (let x = 47; x < 54; x += 1.6)
-    W(x,x+.07,lo,ceil,z-.038,z+.038,STEEL);
-  riser(pieces,49.4,0,3.8,0);
-  riser(pieces,54.2,0,8.5,-Math.PI/2);
+    W(x,x+.07,lo,ceil,z-.038,z+.038,steel);
+  riser(pieces,49.4,0,3.8,0,ARSENAL.valve);
+  riser(pieces,54.2,0,8.5,-Math.PI/2,ARSENAL.valve);
   for (const z of [4,8.9]) {
-    pieces.push(paint(new THREE.CylinderGeometry(.085,.085,7.8,10).rotateZ(Math.PI/2).translate(50.5,1.1,z),teal));
-    for (let x = 47; x < 54; x += 1.6) W(x,x+.075,.99,ceil,z-.1,z+.1,STEEL);
+    pieces.push(paint(new THREE.CylinderGeometry(.085,.085,7.8,10).rotateZ(Math.PI/2).translate(50.5,1.1,z),olive));
+    for (let x = 47; x < 54; x += 1.6) W(x,x+.075,.99,ceil,z-.1,z+.1,steel);
   }
   for (const y of [lo+.15,lo+1.25]) W(48,52,y,y+.1,9.05,9.4,WOOD);
-  for (const x of [48,50,51.9]) W(x,x+.09,lo,.12,9.22,9.34,STEEL);
+  for (const x of [48,50,51.9]) W(x,x+.09,lo,.12,9.22,9.34,steel);
   for (const [x,z,y] of [[47.3,4.3,lo],[48,4.2,lo],[47.4,5,lo],[47.35,4.4,lo+.6]]) {
-    W(x-.32,x+.32,y,y+.6,z-.32,z+.32,[.55,.31,.12]);
-    for (const u of [-.23,.23]) W(x+u-.03,x+u+.03,y,y+.61,z-.33,z+.33,STEEL);
+    W(x-.32,x+.32,y,y+.6,z-.32,z+.32,[.26,.194,.091]);
+    for (const u of [-.23,.23]) W(x+u-.03,x+u+.03,y,y+.61,z-.33,z+.33,steel);
   }
-  for (const x of [52.26,54.06]) for (const z of [3.75,4.38]) W(x,x+.065,lo,-.84,z,z+.065,STEEL);
-  W(52.2,54.2,-1.08,-1,3.7,4.5,STEEL);
-  W(52.2,54.2,-1,-.87,3.7,4.5,[.34,.42,.19]);
+  for (const x of [52.26,54.06]) for (const z of [3.75,4.38]) W(x,x+.065,lo,-.84,z,z+.065,steel);
+  W(52.2,54.2,-1.08,-1,3.7,4.5,steel);
+  W(52.2,54.2,-1,-.87,3.7,4.5,[.16,.188,.091]);
   W(53.72,54.13,-.87,-.75,3.8,4.4,CREAM);
-  for (const x of [52.4,52.5]) W(x,x+.045,-1.02,-.86,3.69,4.51,ochre);
+  for (const x of [52.4,52.5]) W(x,x+.045,-1.02,-.86,3.69,4.51,brass);
   // Slotted trench drain below the leaking riser.
   W(49,49.76,lo,lo+.006,4.52,4.83,[.03,.04,.04]);
-  for (let x = 49; x < 49.76; x += .07) W(x,x+.032,lo+.006,lo+.012,4.52,4.83,STEEL);
-  // Brass key against dark enamel, with its own inspection lamp.
-  W(54.32,54.39,-.51,.22,6.19,6.81,ochre);
-  W(54.31,54.32,-.47,.18,6.23,6.77,[.045,.07,.08]);
-  W(54.24,54.32,-.07,-.04,6.48,6.52,STEEL);
-  for (const [x,y,z,tint] of [[40.5,f+2.5,6.5,AMBER],[49,ceil,6.1,COOL],[53.9,ceil,6.5,AMBER]]) {
-    W(x-.17,x+.17,y-.12,y,z-.57,z+.57,STEEL);
-    W(x-.09,x+.09,y-.17,y-.12,z-.5,z+.5,tint === COOL ? [1.3,2,2.5] : [3,1.7,.54]);
-    lights.push({ p: new THREE.Vector3(x,y-.32,z), r: tint === COOL ? 7 : 5, k: 2.4, tint });
+  for (let x = 49; x < 49.76; x += .07) W(x,x+.032,lo+.006,lo+.012,4.52,4.83,steel);
+  // Three enamel backplates under a brass strip, one per physical key.
+  W(54.27,54.39,-.63,.38,5.36,7.64,brass);
+  for(const hook of [5.82,6.5,7.18]) {
+    W(54.24,54.27,-.56,.32,hook-.31,hook+.31,ARSENAL.dark);
+    W(54.01,54.24,.09,.13,hook-.025,hook+.025,CREAM);
+  }
+  for (const [x,y,z,tint] of [[47,ceil,6.5,amber],[49,ceil,6.1,cool],[53.6,ceil,6.5,amber]]) {
+    W(x-.17,x+.17,y-.12,y,z-.57,z+.57,steel);
+    W(x-.09,x+.09,y-.17,y-.12,z-.5,z+.5,tint === cool ? [1.3,2,2.5] : [3,1.7,.54]);
+    lights.push({ p: new THREE.Vector3(x,y-.32,z), r: tint === cool ? 7 : 5, k: 1.98, tint });
   }
   const roomMesh = interior(pieces, lights, map, ({x,y,z}) => {
     if (x < room.x0) return 1;
@@ -657,11 +631,11 @@ function buildRadio(scene,mat) {
   return {lamp,shutter};
 }
 
-// ---- the pieces that change: the slab (or its rubble), the bunker's door, the key, the control room's door and lever,
+// ---- the pieces that change: the crates (or their splinters), the keys, the control room lever,
 // LA ABUELA (who turns with her gunner), the lake and the flood
-export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, lowEnd = false, reduceMotion = false }) {
+export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowEnd = false, reduceMotion = false }) {
   const { crest: Yc } = DAM, group = (parts) => { const m = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(m); return m; };
-  // Only the chalk sits on top. The removable stone is part of the canyon mesh.
+  const crates=mineCrates(scene,paint,walls,detailedTown,reduceMotion,sign);
   const fy = CRACK.y;
   // Two rusty ends run out of the sealed face and disappear into the dirt.
   group([-1,1].map(side => {
@@ -669,60 +643,12 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     const rail = { ax:-36, ay:fy, az:CRACK.z+.46*side, tx:1, tz:0, len, by:fy-len*.5 };
     return along(rail,-.037,.037,0,Math.hypot(len,len*.5),.02,.105,[.34,.21,.14]);
   }));
-  const chalk = group([-.73, .86].map((angle, i) => paint(
-    new THREE.BoxGeometry(.006, .31 + i * .04, .032).rotateX(angle).translate(-35.981 + i*.008, fy + 1.39, CRACK.z),
-    [.86,.76,.6])));
-  // The outside blends into the wall mesh. Give the inside a solid back
-  // with a split through the sandstone and a faded demolition mark.
-  const slab=MINE_SLAB, x=slab.x0, z=CRACK.z;
-  const back = [boxG(x,slab.x1-.012,slab.y0,slab.y1,slab.z0,slab.z1,SAND)];
-  const fissure = [[-.52,3.1],[-.19,2.54],[-.44,2.18],[.01,1.74],[-.23,1.52],
-    [.15,1.13],[.16,.82],[.55,.26],[.51,-.08]];
-  for(let i=1;i<fissure.length;i++){
-    const [a,b]=fissure[i-1], [c,d]=fissure[i];
-    back.push(paint(new THREE.BoxGeometry(.016,Math.hypot(c-a,d-b)+.025,.036)
-      .rotateX(Math.atan2(c-a,d-b)).translate(x-.005,fy+(b+d)/2,z+(a+c)/2),[.13,.063,.042]));
-  }
-  for(const a of [-.75,.77]) back.push(paint(new THREE.BoxGeometry(.018,.56,.075)
-    .rotateX(a).translate(x-.026,fy+1.48,z+.55),[1,.72,.32]));
-  const innerSlab = interior(back,[{p:new THREE.Vector3(x-1.8,fy+2.2,z),r:5,k:1.4,tint:[1,.71,.42]}],tex.rock);
-  scene.add(innerSlab);
-  const R = rng(99), rubbleParts = [];
-  for (let i=0;i<18;i++) {
-    const r = .13 + R()**2*.4, x = CRACK.x+.68+R()*1.8;
-    const z = CRACK.z+(i%2 ? 1 : -1)*(1.05+r+R()*.76);
-    const y = Math.min(terrain(x,z),terrain(x+r,z))-.065;
-    rubbleParts.push(sandstone(x,y,z,r,r*(.58+.5*R()),i%2 ? SAND : [.62,.38,.25],R,false));
-  }
-  const rubble = new THREE.Mesh(mergeGeometries(rubbleParts),rockMat);
-  rubble.castShadow = rubble.receiveShadow = true;
-  scene.add(rubble);
-  // Dust-coated steel recessed into the cut, with a narrow gasket, strap hinges and a bent pull.
-  const iron = [.29,.2,.14], doorParts = [
-    boxG(38.18,38.29,.37,3,5.68,7.32,[.17,.12,.09]),
-    boxG(38.16,38.19,.61,2.95,5.73,7.27,[.48,.327,.225]),
-    boxG(38.135,38.165,1.46,1.83,7.01,7.14,iron),
-    boxG(38.055,38.08,1.51,1.78,7.06,7.09,iron),
-  ];
-  for (const y of [1.51,1.75]) doorParts.push(boxG(38.08,38.15,y,y+.03,7.06,7.09,iron));
-  for (const y of [.93,2.53]) {
-    doorParts.push(boxG(38.13,38.17,y,y+.075,5.71,5.96,iron));
-    for (const z of [5.77,5.92]) doorParts.push(paint(new THREE.SphereGeometry(.017,6,4).translate(38.13,y+.037,z), CONC_D));
-  }
-  const bunkerDoor = group(doorParts);
-  bunkerDoor.position.copy(BUNKER_OFFSET);
-  const plaque = sign(['EL AÑO DE LA PRESA…', '…AL REVÉS'], .54, .18, { bg: '#42352a', fg: '#ccba99', font: 'bold 25px VT323, monospace' });
-  plaque.position.set(37.99+BUNKER_OFFSET.x, KEYPAD.panel.y - .34, KEYPAD.panel.z); plaque.rotation.y = -Math.PI / 2; scene.add(plaque);
-  const key = new THREE.Mesh(mergeGeometries([paint(new THREE.TorusGeometry(0.07, 0.018, 6, 12), [1, 0.78, 0.25]).translate(0, 0, 0), paint(new THREE.BoxGeometry(0.03, 0.22, 0.03).translate(0, -0.17, 0), [1, 0.78, 0.25]), paint(new THREE.BoxGeometry(0.03, 0.03, 0.07).translate(0, -0.24, 0.04), [1, 0.78, 0.25])]), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-  key.position.set(KEY_SPOT.hook.x - 0.08, KEY_SPOT.hook.y - 0.08, KEY_SPOT.hook.z); key.rotation.y = Math.PI / 2; scene.add(key);
-  // the control room: a steel door (gone once the key turns up), the lever, and a note from the engineer
-  const g = GATEHOUSE, gateDoor = group([
-    boxG(g.x0-.02,g.x0+.08,g.y,g.y+2.3,g.door.z0,g.door.z1,[.1,.25,.22]),
-    boxG(g.x0-.05,g.x0,g.y+.05,g.y+.38,g.door.z0+.05,g.door.z1-.05,STEEL),
-    boxG(g.x0-.08,g.x0,g.y+.88,g.y+1.23,-85.18,-85.06,STEEL),
-    boxG(g.x0-.14,g.x0,g.y+1.1,g.y+1.15,-85.41,-85.1,CONC_D),
-    boxG(g.x0-.05,g.x0,g.y+1.57,g.y+1.87,-85.93,-85.27,[.07,.105,.11]),
-  ]);
+  const g = GATEHOUSE;
+  const keys = buildKeys(scene,reduceMotion);
+  // A brass lock plate on the console, visible even before a key arrives.
+  const lock=group([boxG(-.65,-.37,g.y+.95,g.y+1.3,g.z0+.25,g.z0+.34,[1,.57,.09]),
+    boxG(-.54,-.48,g.y+1.04,g.y+1.22,g.z0+.34,g.z0+.36,[.07,.04,.02])]);
+  scene.add(lock);
   const title = sign(['COMPUERTAS'],1.38,.22,{bg:'#203632',fg:'#ecd6a4',font:'bold 32px monospace'});
   title.position.set(g.x0-.015,g.y+3.18,-85.6); title.rotation.y=-Math.PI/2; scene.add(title);
   const lever = new THREE.Group(); lever.position.set(LEVER.x, g.y + 1.1, g.z0 + g.wall + 0.45); scene.add(lever);
@@ -793,20 +719,18 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
   pillar.visible = false;
   scene.add(pillar);
   const plant=buildPlant(tex.concrete,{paint,along,interior,sign,riser});
-  scene.add(plant,passage,bunker,switchboard(tex.plaster));
+  const armory=buildArmory(tex.concrete,{paint,interior,sign,riser});
+  scene.add(plant,passage,bunker,armory,switchboard(tex.plaster));
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
   // what the match has open, and the flood's clock
   let seen = '';
   function set(since, orbSince = -1) {
-    const now = `${SECRET.crack}${SECRET.bunker}${SECRET.key}${SECRET.flood > 0}${SECRET.orbital > 0}`;
+    const now = `${SECRET.crack}${SECRET.flood > 0}${SECRET.orbital > 0}`;
     if (now !== seen) {
       seen = now;
-      innerSlab.visible = !SECRET.crack;
+      crates.set(SECRET.crack);
       equipment.visible = SECRET.crack;
-      bunker.visible = SECRET.bunker;
-      setPassageOpen(SECRET.crack);
-      chalk.visible = !SECRET.crack; rubble.visible = SECRET.crack;
-      bunkerDoor.visible = !SECRET.bunker; key.visible = !SECRET.key; gateDoor.visible = !SECRET.key;
+
       lever.rotation.x = SECRET.flood ? -0.55 : 0.55;
     }
     const drained = SECRET.flood ? THREE.MathUtils.smoothstep(since,FLOOD.delay-FALL_TIME,FLOOD.delay-FALL_TIME+SPILL_SECONDS)
@@ -829,5 +753,5 @@ export function buildSecrets(scene, { mat, tex, rockMat, flood, setPassageOpen, 
     }
     orbitalLampMat.color.setHex(sealed ? (reduceMotion || Math.floor(orbSince * 4) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { set, setOrbitalCode, tickLake, leaks, plant, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
+  return { keys, armory, crates, set, setOrbitalCode, tickLake, leaks, plant, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
 }

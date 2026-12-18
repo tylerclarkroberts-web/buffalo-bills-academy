@@ -391,13 +391,14 @@ test('El Halo laser winds down on cancel and rocket and beam have a local punch 
     const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
     const audio = createAudio();
     audio.charge();
-    assert.equal(mock.oscStarted.length, 2);
+    assert.equal(mock.oscStarted.length, 3);
     const bus = mock.oscStarted[0].osc.next.next;
     audio.stopCharge();
     assert.equal(bus.gain.value, 0);
     audio.charge();
     assert.equal(mock.oscStarted.at(-1).osc.next.next.gain.value, 1);
     audio.stopCharge();
+    audio.laserImpact(.4,.8);
     for (const id of ['laser', 'cohetes']) {
       const start = mock.oscStarted.length;
       audio.gun(id, 0.8);

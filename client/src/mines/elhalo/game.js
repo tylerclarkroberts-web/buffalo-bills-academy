@@ -15,6 +15,7 @@ import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
+import { ladderAt, bunkerCell } from '../../../../server/elhalo/bunker.js';
 import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
@@ -211,7 +212,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   };
   const tracers = Array.from({ length: 24 }, () => { const m = rich ? tracerBody() : new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let trNext = 0;
-  const beams = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.048, 1), new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.9, depthWrite: false, fog: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
+  const beams = Array.from({length:4},()=>{
+    const beam=new THREE.Group();
+    for(const [width,color] of [[.042,0xfff9dc],[.111,0xff1740],[.24,0xff1636]]) {
+      beam.add(new THREE.Mesh(new THREE.BoxGeometry(width,width,1),new THREE.MeshBasicMaterial({
+        color,transparent:true,depthWrite:false,fog:false,blending:THREE.AdditiveBlending,
+      })));
+    }
+    beam.visible=false;
+    scene.add(beam);
+    return beam;
+  });
   let bmNext = 0;
   const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24), rippleGeo = new THREE.RingGeometry(0.62, 1, 28), orbitalBeamGeo = new THREE.PlaneGeometry(6,85);
   // Hot filament and a soft, tapered corona share a single impact streak.
@@ -663,7 +674,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     syncChile(s);
     {
       if (Array.isArray(s.sc)) {
-        SECRET.crack = !!s.sc[0]; SECRET.bunker = !!s.sc[1]; SECRET.key = !!s.sc[2];
+        SECRET.crack = !!s.sc[0];
         SECRET.parked = s.cart && !s.cart[1] ? parkedCart(s.cart[0]) : null;
         // The refill wave identifies a new surge even if we missed the ready snapshot.
         const release = s.sc[3] >= 0 ? (s.sc[5] || 1) : 0;
@@ -981,12 +992,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'go') { big('¡VÁMONOS!', 2); sfx('beep', true); }
     else if (k === 'bel') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} TOCÓ LA CAMPANA`, e[1] === myId, '', `${whoEn(e[1])} RANG THE BELL`); sfxAt('bell', START_BELL.x, START_BELL.z, 120); }
     else if (k === 'sc') { // a secret opens
-      const who = e[2] ? nameOf(e[2]) : '';
       if (e[1] === 'crack') {
-        big('¡SE ABRIÓ LA GRIETA!', 3, 'THE CRACK GAVE WAY!', 'EL PASO ALTO', 'EL PASO ALTO');
+        big('¡SE ABRIÓ LA MINA!', 3, 'THE MINE IS OPEN!', 'EL PASO ALTO', 'EL PASO ALTO');
         if (near(CRACK.x, CRACK.z, 60)) { emit(CRACK.x + 0.4, CRACK.y + 1.5, CRACK.z, 40, DUST, { speed: 4, up: 3, life: 1.6, g: 6, drag: 1.4 }); emit(CRACK.x + 0.4, CRACK.y + 1, CRACK.z, 18, SMOKE, { speed: 1.5, up: 1.4, life: 2.4, g: -0.4, look: 'puff' }); }
-      } else if (e[1] === 'bunker') { closeKeypad(); sfx('unlock'); big('¡EL BÚNKER!', 3, 'THE BUNKER!', who ? `${who} SE SUPO EL CÓDIGO` : 'LA CUEVA DEL ECO', who ? `${who} KNEW THE CODE` : 'THE ECHO CAVE'); }
-      else if (e[1] === 'key') { sfx('unlock'); big('LA LLAVE DEL INGENIERO', 3, "THE ENGINEER'S KEY", 'SE ABRIÓ EL CUARTO DE CONTROL', 'THE CONTROL ROOM IS OPEN'); }
+      } else if (e[1] === 'key' && e[2]===myId) sfx('unlock');
     }
     else if (k === 'cx') { if (e[1] === myId) { sfx('buzz'); if (keypad) { keypad.code = ''; keypad.el.classList.remove('wrong'); void keypad.el.offsetWidth; keypad.el.classList.add('wrong'); paintKeypad(); } } }
     else if (k === 'fl') {
@@ -1365,8 +1374,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const { by, id, F, targets, seen, o } of bursts) {
       // Through a scope the gun is hidden. Looking end-on down a tracer
       // at the eye draws its white end cap over the entire reticle.
-      if (by === myId && scoped()) continue;
-      const mz = muzzleOf(by) || o;
+      if (by === myId && scoped() && id!=='laser') continue;
+      const mz = by===myId && scoped()
+        ? new THREE.Vector3(.23,-.22,-.68).applyQuaternion(camera.quaternion).add(camera.position)
+        : muzzleOf(by) || o;
       for (const b of targets) {
         if (id === 'laser') beam(mz, b);
         else tracer(mz, b, TRACER[id], F.streak);
@@ -1381,8 +1392,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // somebody else's gun: quieter and duller the farther off it is, and never a whole firing line in one frame
   function heard(id, x, z) {
     const dist = Math.hypot(x - pos.x, z - pos.z), now = performance.now();
-    if (dist > 75 || now - gf.heardAt < 40) return;
-    gf.heardAt = now; sfx('gun', id, Math.min(0.95, Math.pow(1 - dist / 75, 1.4) + 0.05), Math.max(0, Math.min(1, (dist - 10) / 55)), 0, panTo(x, z));
+    const range=id==='laser'?165:75;
+    if (dist > range || now - gf.heardAt < 40) return;
+    gf.heardAt = now; sfx('gun', id, Math.min(0.95, Math.pow(1 - dist / range, 1.4) + 0.05), Math.max(0, Math.min(1, (dist - 10) / 55)), 0, panTo(x, z));
   }
   // every frame: the springs, the pump and the bolt, brass in the air, tracers in flight, pops
   function gunFx(dt) {
@@ -1443,7 +1455,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
     } else if (!w.kind || w.kind === 'beam') {
       const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
-      targets.push(w.kind === 'beam' ? { x: o.x + aim.x * 160, y: o.y + aim.y * 160, z: o.z + aim.z * 160 } : hp);
+      if (w.kind==='beam') {
+        const dist=wallDist(o,aim,reach);
+        targets.push({ x:o.x+aim.x*dist, y:o.y+aim.y*dist, z:o.z+aim.z*dist });
+        blastShake.hit(performance.now()/1000,.006);
+      } else targets.push(hp);
     }
     if (targets.length) bursts.push({ by: myId, id, F, targets, o });
     pending.push(['s', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +aim.x.toFixed(4), +aim.y.toFixed(4), +aim.z.toFixed(4)]);
@@ -1465,7 +1481,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function beam(a, b) {
     const m = beams[bmNext]; bmNext = (bmNext + 1) % beams.length;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz);
-    m.position.set(a.x + dx / 2, a.y + dy / 2, a.z + dz / 2); m.scale.set(1, 1, Math.max(0.01, len)); m.lookAt(b.x, b.y, b.z); m.material.opacity = 1; m.visible = true; m.life = 0.3;
+    m.position.set(a.x + dx / 2, a.y + dy / 2, a.z + dz / 2); m.scale.set(1, 1, Math.max(0.01, len)); m.lookAt(b.x, b.y, b.z); m.visible = true; m.life = .38;
+    if(len<219) {
+      const dir={x:dx/(len||1),y:dy/(len||1),z:dz/(len||1)};
+      pop(b.x-dir.x*.09,b.y-dir.y*.09,b.z-dir.z*.09,0xff4824,.48,.17);
+      plasmaBurst(b.x,b.y,b.z,0xff5121,dir,1.45);
+      sfxAt('laserImpact',b.x,b.z,90);
+    }
   }
   function throwNade() {
     const left = (k) => (P.nades[k] || 0) - spent[k];
@@ -1474,20 +1496,20 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     spent[kind]++; sfx('throw'); gf.throwT = 0.3; spr.dip.v -= 0.35;
     const o = eye(); pending.push(['g', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), kind]);
   }
-  // ---- the bunker's keypad (also reused for the orbital radio console): four digits, typed or tapped
-  function openKeypad(target = 'bunker') {
+  // The radio is the only coded device.
+  function openKeypad() {
     if (keypad || !root) return;
-    const title = target === 'orbital' ? (englishOn ? 'ORBITAL CODE' : 'CÓDIGO ORBITAL') : (englishOn ? 'CODE' : 'CÓDIGO');
+    const title = englishOn ? 'ORBITAL CODE' : 'CÓDIGO ORBITAL';
     const el = document.createElement('div'); el.className = 'elh-keypad';
     el.innerHTML = `<div class="kp-title">${title}</div><div class="kp-screen"></div><div class="kp-keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map((k) => `<button type="button" data-k="${k}">${k}</button>`).join('')}</div><div class="kp-hint">${PAD ? (englishOn ? 'TAP OUTSIDE TO LEAVE' : 'TOCA AFUERA PARA SALIR') : englishOn ? 'TYPE IT · ENTER · ESC TO LEAVE' : 'TECLÉALO · ENTER · ESC PARA SALIR'}</div>`;
     el.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); const b = ev.target.closest('button'); if (b) { ev.preventDefault(); keypadKey(b.dataset.k); } else if (ev.target === el) closeKeypad(); });
-    root.appendChild(el); keypad = { el, code: '', target }; paintKeypad();
+    root.appendChild(el); keypad = { el, code: '' }; paintKeypad();
   }
   function closeKeypad() { if (!keypad) return; keypad.el.remove(); keypad = null; }
   function paintKeypad() { if (keypad) keypad.el.querySelector('.kp-screen').textContent = (keypad.code + '____').slice(0, 4).split('').join(' '); }
   function keypadKey(k) {
     if (!keypad) return;
-    if (k === 'OK') { if (keypad.code.length === 4) { pending.push(keypad.target === 'orbital' ? ['code', keypad.code, 'orbital'] : ['code', keypad.code]); keypad.sent = keypad.code; } return; }
+    if (k === 'OK') { if (keypad.code.length === 4) { pending.push(['code', keypad.code, 'orbital']); keypad.sent = keypad.code; } return; }
     if (k === '⌫') keypad.code = keypad.code.slice(0, -1);
     else if (/^\d$/.test(k) && keypad.code.length < 4) { keypad.code += k; keypad.el.classList.remove('wrong'); sfx('beep'); }
     paintKeypad();
@@ -1704,10 +1726,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     let gp = null;
     try { for (const q of navigator.getGamepads?.() || []) if (q?.connected && (!gp || (q.mapping === 'standard' && gp.mapping !== 'standard'))) gp = q; } catch { /* not allowed here */ }
     const s = readGamepad(gp), h = s.held, went = (k) => h[k] && !padWas[k];
+    const keyLeft = !!gp?.buttons?.[14]?.pressed;
     const bDown = gp?.buttons?.[13], bUp = gp?.buttons?.[12];
     const dDown = !!(bDown && (typeof bDown.value === 'number' ? bDown.value > 0.3 : bDown.pressed));
     const dUp = !!(bUp && (typeof bUp.value === 'number' ? bUp.value > 0.3 : bUp.pressed));
-    if (s.move[0] || s.move[1] || s.look[0] || s.look[1] || dDown || dUp || GP_BUTTONS.some((k) => h[k])) padOn = true;
+    if (s.move[0] || s.move[1] || s.look[0] || s.look[1] || dDown || dUp || keyLeft || GP_BUTTONS.some((k) => h[k])) padOn = true;
     padMove = mode === 'playing' ? s.move : [0, 0];
     if (mode === 'title') { if (went('jump') || went('pause')) api.start(); }
     else if (mode === 'lobby') { if (went('jump')) api.enter(); if (went('pause') && me?.host) api.begin(); }
@@ -1718,6 +1741,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (h.fire !== !!padWas.fire) { input.fire = h.fire; if (!h.fire) input.fireHeld = false; }
       if (h.zoom !== !!padWas.zoom) zoom = h.zoom && !!zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd';
       for (const k of ['jump', 'melee', 'swap', 'nadekind', 'grenade', 'crouch']) if (went(k)) input.edges.add(k);
+      if (keyLeft && !padWas._left) input.edges.add('KeyK');
       if (dDown && !padWas._down) input.edges.add('drop');
       if (dUp && !padWas._up) input.edges.add('equip');
       // X is the action while one is on offer (held, for the ones that take a moment), and reload when none is
@@ -1726,7 +1750,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (h.scores !== !!padWas.scores) onBoard(h.scores);
       if (went('pause')) pause();
     }
-    padWas = { ...h, _down: dDown, _up: dUp };
+    padWas = { ...h, _left:keyLeft, _down: dDown, _up: dUp };
   }
   let lockedOnce = false, unlockAt = 0;
   const lock = () => { try { const r = canvas.requestPointerLock?.(); if (r?.catch) r.catch(() => {}); } catch { /* not allowed here */ } };
@@ -1899,6 +1923,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // ---- HUD by ref
   const H = {}; for (const el of root.querySelectorAll('[data-h]')) H[el.dataset.h] = el;
+  const keyTap=e=>{ e.stopPropagation(); if(mode==='playing') input.edges.add('KeyK'); };
+  H.keyDrop?.addEventListener('pointerdown',keyTap);
   const prev = {};
   // the English behind a line of Spanish rides along on data-en, so the tooltip can show it
   const set = (k, prop, v, en) => { const key = k + prop; if (!H[k]) return; const shown = prop === 'text' && englishOn && v ? (en || TR(v) || v) : v; if (prev[key] !== shown) { prev[key] = shown; if (prop === 'text') H[k].textContent = shown; else if (prop === 'w') H[k].style.transform = `scaleX(${v})`; else if (prop.startsWith('.')) H[k].classList.toggle(prop.slice(1), v); else if (prop === 'rot') H[k].style.transform = `rotate(${v}rad)`; else if (prop === 'op') H[k].style.opacity = v; else if (prop === 'data-w') H[k].setAttribute('data-w', v); else if (prop.startsWith('--')) H[k].style.setProperty(prop, v); } if (en !== undefined) { const ek = key + ':en'; if (prev[ek] !== en) { prev[ek] = en; if (en) H[k].setAttribute('data-en', en); else H[k].removeAttribute('data-en'); } } };
@@ -2000,7 +2026,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           climb,
           machinery: pos.z < -41 && pos.x>23 && (pos.z<-70 || pos.x>40)
             ? Math.max(THREE.MathUtils.smoothstep(pos.x,40,50),THREE.MathUtils.smoothstep(pos.y,5,16))
-            : SECRET.bunker && pos.z>42 ? THREE.MathUtils.smoothstep(pos.x,45,56) : 0,
+            : bunkerCell(pos.x,pos.z) ? .92 : 0,
           night: nightK,
           combat: tension,
           indoors: ceilingAt(pos.x, pos.z, pos.y, 1.8) < pos.y + 8 ? 1 : 0,
@@ -2238,7 +2264,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (a) set(dk, 'rot', a.angle.toFixed(2));
     }
     set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
+    set('keyDrop','.on',!!me?.hasKey && st==='alive' && !me.seat);
+    const dropHint=padOn?'← ':PAD?'':'K ';
+    set('keyLabel','text',dropHint+'SOLTAR',dropHint+'DROP');
     const sk = scopeKind();
+    set('optic','.laser',id==='laser');
+    set('opticLabel','text',id==='laser'?'2.5×':'2×');
+    set('optic','--charge',charging===null?'0':Math.min(1,(t-charging)/w.charge).toFixed(2));
     set('reticle', '.wide', w.kind === 'pellets'); set('reticle', '.melee', melee); set('reticle', '.off', driving || !!sk);
     set('reticle', '--charge', charging !== null ? Math.min(1, (t - charging) / (w.charge || 1)).toFixed(2) : '0');
     set('reticle', '--bloom', gf.ret.toFixed(2));
@@ -2253,10 +2285,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       pr.k === 'exit' ? `${E} · BAJAR` :
       pr.k === 'buy' ? `${E} · ${pr.label} ${pr.cost} PTS` :
       pr.ready === false ? pr.label : `${E} · ${pr.label}`;
-    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && !(watching && pr.k==='orbital') && st === 'alive');
+    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && !(sk && (pr.k==='swap' || pr.k==='pickup')) && !(watching && pr.k==='orbital') && st === 'alive');
     set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
-    set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital') && pr.ready === false) && st === 'alive');
+    set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital' || pr.k === 'lever') && pr.ready === false) && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
     const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
     set('down', 'text', downEs, TR(downEs));
@@ -2357,7 +2389,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           const moved = Math.hypot(pos.x - x0, pos.z - z0);
           if (d - moved <= lunge.stop + 0.05 || t >= lunge.until || (step > 0.05 && moved < step * 0.3)) land();
         } else {
-          const spd = SPEED * (crouched ? CROUCH_SPEED : 1) * (myPower() === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1);
+          const spd = ladderAt(pos.x,pos.z) ? 1.65 : SPEED * (crouched ? CROUCH_SPEED : 1) * (myPower() === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1);
           stepBody(pos, (fx * mz + rx * mx) * spd * dt, (fz * mz + rz * mx) * spd * dt, rad, pos.y, tall);
         }
         let px = 0, pz = 0;
@@ -2378,6 +2410,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       // A descending stair can lower the roof faster than gravity lowers
       // the player, even after the upward part of the jump has ended.
+      if(ladderAt(pos.x,pos.z) && !veh) {
+        vy=0;
+        pos.y=groundAt(pos.x,pos.z,y0);
+      }
       const roof = passageRoof(pos.x,pos.z,y0);
       if (pos.y > roof - Math.min(tall,1.92)) {
         pos.y = roof - Math.min(tall,1.92);
@@ -2416,7 +2452,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const id = P.current, w = L.WEAPONS[id], s = P.weapons[id];
     if (PAD && !padOn) { // (a controller on a phone zooms with its own trigger)
       const canAds = !!w?.zoom && (!seat || seat === 'p');
-      zoom = canAds && (adsHeld || input.fire);
+      zoom = canAds && (adsHeld || (input.fire && w.kind!=='beam'));
     } else if (zoom && !zoomOf(id)) zoom = false;
     const reloadK = L.streakTier(me?.sk || 0)?.reloadK || 1;
     if (PAD && alive && s && seat !== 'd' && w.kind !== 'melee') { // a phone has no reload or smack button either
@@ -2430,6 +2466,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const ws = me?.ws || [], want = input.edges.has('Digit1') ? ws[0] : input.edges.has('Digit2') ? ws[1] : null;
         if ((!want || want !== P.current) && P.other && P.weapons[P.other]) { L.swapWeapon(P); beginSwap(); sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; aimS.heat = 0; aimS.run = 0; gf.firedId = null; gf.ejectAt = -1; }
       }
+      if (!seat && me?.hasKey && input.edges.has('KeyK')) pending.push(['dk']);
       if (!seat && (input.edges.has('KeyX') || input.edges.has('drop'))) dropHeld();
       if (input.edges.has('KeyT') || input.edges.has('nadekind')) { nadeKind = nadeKind === 'frag' ? 'sticky' : 'frag'; sfx('swap'); }
       if (input.edges.has('KeyG') || input.edges.has('grenade')) throwNade();
@@ -2486,10 +2523,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (!joined || now - sendT < SEND_MS) return;
     sendT = now;
     if (actTap && !keypad) {
-      if (me?.pr?.k === 'code') openKeypad('bunker');
-      else if (me?.pr?.k === 'orbital' && me?.pr?.ready !== false) openKeypad('orbital');
+      if (me?.pr?.k === 'orbital' && me?.pr?.ready !== false) openKeypad();
     }
-    if (keypad && ((me?.pr?.k !== 'code' && me?.pr?.k !== 'orbital') || me?.st !== 'alive')) closeKeypad();
+    if (keypad && (me?.pr?.k !== 'orbital' || me?.st !== 'alive')) closeKeypad();
     const act = input.act || input.keys.has('KeyE') || actTap; // a quick tap still reaches the server once
     const msg = { p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)], yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), w: P.current, wv: wvSeen, act, ev: pending }; // wv: which weapon list our pick refers to
     if (crouched) msg.crouch = true;
@@ -2776,7 +2812,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     tracks?.tick(dt);
     if (world.secrets) {
       const fSince = floodAt ? performance.now() / 1000 - floodAt : -1, orbSince = orbitalAt ? performance.now() / 1000 - orbitalAt : -1, sec = world.secrets;
+      sec.keys(snap?.fk,now/1000);
       sec.set(fSince, orbSince);
+      sec.crates.tick(dt);
       if (snap?.cart) {
         const d = cartNow(now), joint = Math.floor(d/1.86);
         sec.railway(d,tt,snap.cart[1]);
@@ -2787,7 +2825,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         lastJoint = joint;
       }
       if (mode==='playing' && joined) {
-        if(SECRET.bunker && pos.x>40 && pos.z>42) sec.leaks(dt,reduceMotion,pipeImpact);
+        if(pos.x>61 && pos.z>48) sec.leaks(dt,reduceMotion,pipeImpact);
         if(pos.x>22 && pos.z<-40) sec.plant.userData.tick(dt,reduceMotion,pipeImpact);
       }
       if (fSince > FLOOD.delay && fSince < FLOOD.duration) {
@@ -2822,8 +2860,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const dz = Math.abs(front - pos.z);
         if (dz < 16 && !reduceMotion) shake = Math.max(shake, .17 * (1 - dz / 16));
       }
-      if (!SECRET.crack && near(CRACK.x, CRACK.z, 5) && (draftT -= dt) <= 0) { // a draught breathes out of the cracks
-        draftT = 2 + R() * 2; emit(CRACK.x + 0.2, CRACK.y + 0.8 + R() * 2.2, CRACK.z + (R() - 0.5) * 1.4, 1, DUST, { speed: 0.4, up: 0.15, life: 1.8, g: -0.05, drag: 0.5, look: 'puff' });
+      if (!SECRET.crack && near(CRACK.x, CRACK.z, 5) && (draftT -= dt) <= 0) { // a draught escapes between the crates
+        draftT = 2 + R() * 2; emit(CRACK.x + 0.2, CRACK.y + 0.8 + R() * 2.2, CRACK.z + (R() - 0.5) * 1.4, 1, DUST, { speed: 0.4, up: 0.15, life: 1.8, g: -0.05, drag: 0.5, size:.32, look: 'puff' });
       }
       const gunner = abuelaBy ? ents.pl.get(abuelaBy) : null;
       sec.abuela.visible = me?.seat !== 'm';
@@ -2888,7 +2926,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true; pGeo.attributes.aLook.needsUpdate = true;
     for (const tr of tracers) if (tr.visible) { tr.life -= dt; if (tr.life <= 0) tr.visible = false; }
-    for (const b of beams) if (b.visible) { b.life -= dt; b.material.opacity = Math.max(0, b.life / 0.3); const s = 0.4 + b.life * 3; b.scale.x = s; b.scale.y = s; if (b.life <= 0) b.visible = false; }
+    for (const b of beams) if (b.visible) {
+      b.life-=dt;
+      const f=Math.max(0,b.life/.38);
+      b.children[0].material.opacity=f*f;
+      b.children[1].material.opacity=.93*f;
+      b.children[2].material.opacity=.27*f;
+      b.scale.x=b.scale.y=.45+f*.74;
+      if(b.life<=0) b.visible=false;
+    }
     for (let i = blasts.length - 1; i >= 0; i--) { // each flash swells and fades over its own short life (the fast ones ease out)
       const b=blasts[i], dur=b.dur || .3;
       // Strikes arrive on the server clock, even on a slow GPU. Movement's
@@ -3365,6 +3411,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       net.close();
       window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('mousemove', onMouseMove);
       canvas.removeEventListener('mousedown', onMouseDown); window.removeEventListener('mouseup', onMouseUp); canvas.removeEventListener('wheel', onWheel); canvas.removeEventListener('contextmenu', onContext);
+      H.keyDrop?.removeEventListener('pointerdown',keyTap);
       document.removeEventListener('pointerlockchange', onLockChange);
       offs.forEach((f) => f());
       if (document.pointerLockElement === canvas) document.exitPointerLock?.();
