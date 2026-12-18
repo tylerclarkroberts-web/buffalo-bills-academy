@@ -11,7 +11,7 @@ import { dayKey } from './fawn.js';
 import { mineDay, daySeed, dailyLayout, MINE_TZ } from './engine/daily-maze.js';
 import { inHorrorWindow, lightsOutMs } from './engine/horror.js';
 import { roamRoute } from './engine/wild-roam.js';
-import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isValleySpecies } from './engine/bug-types.js';
+import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isValleySpecies, isWheelExclusive } from './engine/bug-types.js';
 import { HEESHEE_RETURN } from './foreman.js';
 import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
 import { heesheeAfraidLine, idOf } from './barn.js';
@@ -233,10 +233,10 @@ export function rollCaveAmbushes(shift, maze) {
   const out = [];
   for (let k = 0; k < count && spots.length; k++) {
     const pos = spots.splice(pick(spots.length), 1)[0];
-    const open = [1, 2, 3].filter((r) => odds[r] > 0 && ROSTER.some((b) => rarityOf(b.id) === r && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id)));
+    const open = [1, 2, 3].filter((r) => odds[r] > 0 && ROSTER.some((b) => rarityOf(b.id) === r && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id) && !isWheelExclusive(b.id)));
     let roll = rand() * open.reduce((s, r) => s + odds[r], 0);
     const rarity = open.find((r) => (roll -= odds[r]) < 0) ?? open[0];
-    const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id));
+    const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id) && !isWheelExclusive(b.id));
     const sp = poolSp[pick(poolSp.length)].id;
     const level = wildLevel(Math.max(1, tier - 1), pick);
     const shiny = pick(32) === 0;
@@ -933,10 +933,10 @@ export class Mines {
       if (pool.cave && next.hp > 0 && this.barn?.bugs?.(player.id)?.some((p) => p.stage === 'creature' && !p.faintedAt) && rng(daySeed(`poolcave:${next.id}:${pool.id}`))() < 0.25) {
         const tier = Math.min(5, (next.tier || 1) + depthOf(next.shaft || '7') + 1);
         const r = rng(daySeed(`poolcavebug:${next.id}:${pool.id}`)), pick = (n) => Math.floor(r() * n);
-        const odds = wildOdds(tier), open = [1, 2, 3].filter((x) => odds[x] > 0 && ROSTER.some((b) => rarityOf(b.id) === x && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id)));
+        const odds = wildOdds(tier), open = [1, 2, 3].filter((x) => odds[x] > 0 && ROSTER.some((b) => rarityOf(b.id) === x && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id) && !isWheelExclusive(b.id)));
         let roll = r() * open.reduce((s, x) => s + odds[x], 0);
         const rarity = open.find((x) => (roll -= odds[x]) < 0) ?? open[0];
-        const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id));
+        const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id) && !isWheelExclusive(b.id));
         const sp = poolSp[pick(poolSp.length)].id;
         const refLevel = this.barn?.mineLevel?.(player.id) ?? null;
         const baseLvl = wildLevel(Math.max(1, tier - 1), pick);

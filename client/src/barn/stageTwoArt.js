@@ -107,6 +107,10 @@ export const STAGE_TWO_PAL = {
   deinocroton: ['#160f1e', '#461335', '#a5223d', '#fb9586', '#fdd879'],
   meganeuropsis: ['#071b23', '#194654', '#249992', '#a5efe1', '#ffac32'],
   pambdelurion: ['#0e1132', '#21305b', '#3d6294', '#a8cfdf', '#ff7659'],
+  chrysomallon: ['#141010', '#442c22', '#945a36', '#e2b078', '#ff6e2a'],
+  polymita: ['#180c14', '#a4243e', '#ecaf26', '#fff2be', '#20d8cc'],
+  conus: ['#10121c', '#5e382a', '#be724a', '#f6e4ce', '#76f254'],
+  janthina: ['#120a24', '#4e2c86', '#8a5ed2', '#e8d8ff', '#60eaff'],
 };
 
 // ---- the drawing kit ----
@@ -299,6 +303,7 @@ export const STAGE_TWO_TOOL = {
   mongolarachne: 'grabber', gigatitan: 'sledge', mazoscolopendra: 'jackhammer', rhyniella: 'pick',
   archaea: 'grabber', megamonodontium: 'shovel', douglassarachne: 'saw', sirenobethylus: 'grabber',
   deinocroton: 'drill', meganeuropsis: 'pick', pambdelurion: 'core',
+  chrysomallon: 'sledge', polymita: 'lamp-pick', conus: 'spike', janthina: 'shovel',
 };
 
 export const STAGE_TWO_MOUNT = {
@@ -325,6 +330,7 @@ export const STAGE_TWO_MOUNT = {
   mongolarachne: 'arm', gigatitan: 'arm', mazoscolopendra: 'arm', rhyniella: 'arm',
   archaea: 'arm', megamonodontium: 'arm', douglassarachne: 'arm', sirenobethylus: 'arm',
   deinocroton: 'arm', meganeuropsis: 'arm', pambdelurion: 'arm',
+  chrysomallon: 'arm', polymita: 'arm', conus: 'arm', janthina: 'arm',
 };
 
 const MECH_MOUNT = {
@@ -1643,6 +1649,34 @@ D.pambdelurion = { hand: { x: 51, y: 43 }, draw(c, K) { // Rock Crusher
     c.poly([rim(14, -0.2), rim(7, 0), rim(14, 0.2)], 'L');
   }
   centred(c, 21, 5, 5, 'A'); bugEyes(c, 21, 9);
+} };
+
+D.chrysomallon = { hand: { x: 50, y: 40 }, draw(c, K) { // Forge Shell: iron-plated spiral snail mech
+  foundryArm(c, K, 50, 40, 12, 34);
+  centred(c, 50, 17, 7, 'D'); centred(c, 48, 15, 5, 'L');
+  centred(c, 33, 16, 15, 'B'); centred(c, 33, 12, 11, 'D'); centred(c, 33, 8, 7, 'L'); centred(c, 33, 4, 4, 'A');
+  centred(c, 18, 8, 6, 'B'); bugEyes(c, 25, 16);
+} };
+D.polymita = { hand: { x: 49, y: 39 }, draw(c, K) { // Carnival Coil: vivid banded tree snail mech
+  foundryArm(c, K, 49, 39, 12, 33);
+  centred(c, 50, 16, 6, 'D'); centred(c, 48, 14, 4, 'L');
+  centred(c, 32, 16, 15, 'B'); band(c, 32, 16, 15, 28, 'A', 2); band(c, 32, 16, 15, 36, 'L', 2);
+  centred(c, 32, 8, 7, 'D'); centred(c, 32, 4, 4, 'A');
+  centred(c, 17, 8, 6, 'L'); bugEyes(c, 25, 15);
+} };
+D.conus = { hand: { x: 50, y: 38 }, draw(c, K) { // Venom Spire: marbled cone-shell mech
+  foundryArm(c, K, 50, 38, 12, 32);
+  centred(c, 51, 16, 6, 'D'); centred(c, 49, 14, 4, 'L');
+  c.poly([[32, 14], [17, 36], [21, 47], [43, 47], [47, 36]], 'B', false);
+  c.poly([[32, 20], [22, 36], [42, 36]], 'D', false);
+  centred(c, 39, 9, 5, 'L'); centred(c, 28, 4, 4, 'A');
+  centred(c, 16, 7, 5, 'B'); bugEyes(c, 26, 15);
+} };
+D.janthina = { hand: { x: 49, y: 40 }, draw(c, K) { // Drift Crown: violet bubble-raft snail mech
+  foundryArm(c, K, 49, 40, 12, 34);
+  for (const x of [18, 25, 32, 39, 46]) c.ell(x, 51, 4.5, 4, 'L', false);
+  centred(c, 33, 16, 14, 'B'); centred(c, 33, 11, 10, 'D'); centred(c, 33, 7, 6, 'L'); centred(c, 33, 3.5, 3.5, 'A');
+  centred(c, 18, 8, 6, 'B'); bugEyes(c, 25, 16);
 } };
 
 export const STAGE_TWO = D;

@@ -51,6 +51,10 @@ const KITS = {
   ampulex:        ['jaws',  'drain',  'drain',  'ambush',  'pierce', 'shadow', 'One Egg',                'egg',    'egg'],
   colobopsis:     ['jaws',  'venom',  'spray',  'brawler', 'guard',  'shell',  'Sixty Metres Up',        'pierce', 'spray'],
   menacanthus:    ['jaws',  'venom',  'lance',  'ambush',  'weaken', 'shadow', 'Will Not Come Off',      'pierce', 'jaws'],
+  chrysomallon:   ['shell', 'guard',  'shell',  'fire',    'spines', 'flame',  'Iron-Sulfide Forge',     'pierce', 'shell'],
+  polymita:       ['beam',  'weaken', 'beam',   'flier',   'drain',  'dive',   'Baracoa Prism',          'heal',   'mend'],
+  conus:          ['lance', 'venom',  'spray',  'water',   'pierce', 'wave',   'Harpoon Tooth',          'pierce', 'spray'],
+  janthina:       ['wave',  'guard',  'wave',   'dazzle',  'weaken', 'beam',   'Bubble-Raft Surge',      'heal',   'mend'],
   // Ambush (weak to toxic, dazzle, fire)
   pseudocreobotra:['slash', 'weaken', 'beam',   'brawler', 'drain',  'slash',  'Flower Renewal',         'heal',   'mend'],
   deroplatys:     ['shadow','guard',  'shell',  'flier',   'weaken', 'dive',   'Forest Renewal',         'heal',   'mend'],
@@ -197,6 +201,7 @@ export const SIGNATURES = {
   ampulex: ['startle', '72 Hours of Nothing'], colobopsis: ['burst', 'On Purpose'],
   dryococelus: ['dead', 'Believed Extinct'], megachile: ['haymaker', 'Largest Bee Alive'],
   meganeura: ['dash', 'Coal Forest Pass'], menacanthus: ['lurk', 'Already On You'],
+  chrysomallon: ['clam', 'Magnetic Iron'], polymita: ['startle', 'Painted Spiral'], conus: ['lurk', 'Insulin Cloud'], janthina: ['jump', 'Upside-Down Raft'],
   arthropleura: ['haymaker', 'Two Point Six Three Metres'], isotelus: ['clam', 'Roll Up'],
   titanomyrma: ['haymaker', 'Hummingbird Weight'], pseudopulex: ['lurk', 'Backward Bristles'],
   jaekelopterus: ['haymaker', 'Two and a Half Metres'], pulmonoscorpius: ['jump', 'Daylight Hunter'],
@@ -233,19 +238,19 @@ export const NORMALS = {
   // Brawler
   ceroplophana: ['tackle', 1], lamprima: ['visegrip', 1], macrodontia: ['takedown', 6], manticora: ['slash', 5], trachelophorus: ['headbutt', 2], odontomachus: ['quick', 2],
   // Shell
-  eupholus: ['tackle', 1], pachyrhynchus: ['headbutt', 6], helicopsyche: ['tackle', 1], onymacris: ['tackle', 1], heteropteryx: ['takedown', 6], phloeodes: ['headbutt', 6], dryococelus: ['takedown', 6],
+  eupholus: ['tackle', 1], pachyrhynchus: ['headbutt', 6], helicopsyche: ['tackle', 1], onymacris: ['tackle', 1], heteropteryx: ['takedown', 6], phloeodes: ['headbutt', 6], dryococelus: ['takedown', 6], chrysomallon: ['headbutt', 6],
   // Toxic
-  platymeris: ['quick', 3], sphaerocoris: ['tackle', 1], graphocephala: ['swift', 5], dasymutilla: ['headbutt', 3], peruphasma: ['swift', 5], ampulex: ['slash', 5], colobopsis: ['tackle', 1], menacanthus: ['quick', 1],
+  platymeris: ['quick', 3], sphaerocoris: ['tackle', 1], graphocephala: ['swift', 5], dasymutilla: ['headbutt', 3], peruphasma: ['swift', 5], ampulex: ['slash', 5], colobopsis: ['tackle', 1], menacanthus: ['quick', 1], conus: ['slash', 5],
   // Ambush
   pseudocreobotra: ['slash', 5], deroplatys: ['slash', 6], empusa: ['quick', 2], acanthaspis: ['tackle', 1], umbonia: ['headbutt', 3], myrmeleon: ['visegrip', 1], meganeura: ['takedown', 6],
   // Dazzle
-  phrixothrix: ['swift', 5], chrysochroa: ['swift', 5], phanaeus: ['headbutt', 1], sagra: ['takedown', 5], bocydium: ['tackle', 1], photuris: ['quick', 3], arachnocampa: ['swift', 6],
+  phrixothrix: ['swift', 5], chrysochroa: ['swift', 5], phanaeus: ['headbutt', 1], sagra: ['takedown', 5], bocydium: ['tackle', 1], photuris: ['quick', 3], arachnocampa: ['swift', 6], polymita: ['swift', 5],
   // Fire
   brachinus: ['quick', 3], pheropsophus: ['visegrip', 3], melanophila: ['quick', 2], solenopsis: ['visegrip', 1], pyrrhocoris: ['quick', 1],
   // Sonic
   brevisana: ['swift', 5], micronecta: ['tackle', 1], bertholdia: ['swift', 5], gromphadorhina: ['takedown', 6], gryllotalpa: ['slash', 6],
   // Water
-  lethocerus: ['visegrip', 3], dytiscus: ['tackle', 1], notonecta: ['quick', 2], gyrinus: ['swift', 5], halobates: ['quick', 1],
+  lethocerus: ['visegrip', 3], dytiscus: ['tackle', 1], notonecta: ['quick', 2], gyrinus: ['swift', 5], halobates: ['quick', 1], janthina: ['quick', 2],
   // Stone
   arthropleura: ['takedown', 6], isotelus: ['headbutt', 1], hallucigenia: ['tackle', 2],
   // Amber
@@ -465,6 +470,10 @@ const TRAITS = {
   colobopsis: ['Yellow Goo', (m) => `Its hits do ${pct(TRAIT.minor)} less. The blow that would knock it out sets it off instead: ${hpAt(TRAIT.goo, m)} damage to the opponent, and if that finishes the opponent it is left standing on 1 HP.`],
   steeze: ['The Stall Is His Now', () => 'Once he is in a stall, he stays. The calves are not going anywhere.'],
   menacanthus: ['Clings Tight', () => `The first knockout blow leaves it at 1 HP, if it had more than ${pct(TRAIT.cling)} of its HP.`],
+  chrysomallon: ['Iron-Sulfide Armour', () => `Takes ${pct(TRAIT.minor)} less damage from every hit.`],
+  polymita: ['Painted Bands', () => `Its first hit in a fight deals ${pct(TRAIT.first)} extra damage.`],
+  conus: ['Conotoxin Dart', () => `Its venom hits deal ${pct(TRAIT.minor)} extra damage.`],
+  janthina: ['Buoyant Raft', () => `Recovers a touch of HP at the end of every round.`],
   arthropleura: ['Segmented Exuvium', () => `The first hit to land on it once it is below half health sheds a plate and does ${pct(TRAIT.exuvium)} less.`],
   isotelus: ['Calcite Lenses', () => `Solid crystal eyes: its attacks are ${pct(TRAIT.calcite)} more likely to hit.`],
   titanomyrma: ['Hummingbird Queen', () => `Above half health, every hit it lands is ${pct(TRAIT.queen)} harder.`],

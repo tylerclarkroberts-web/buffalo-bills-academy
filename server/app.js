@@ -240,7 +240,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const wanted = new WantedShame({ service, slack, env });
   slack.wanted = wanted;
   service.wanted = wanted;
-  const promptnessBonus = new PromptnessBonus({ store: service.store, accounts, wanted, now: service.now, tickMs: env.PROMPTNESS_TICK_MS !== undefined ? Number(env.PROMPTNESS_TICK_MS) : 60_000 });
+  const promptnessBonus = new PromptnessBonus({ store: service.store, accounts, wanted, shop, barn, now: service.now, tickMs: env.PROMPTNESS_TICK_MS !== undefined ? Number(env.PROMPTNESS_TICK_MS) : 60_000 });
   wanted.onPosted = (player, info) => promptnessBonus.recordWanted(player.id, info?.now);
   service.promptnessBonus = promptnessBonus;
   watchBlackjack(bj, telemetry);
@@ -351,6 +351,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   }));
   api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}) })));
   api.get('/promptness', needPlayer, wrap((req) => promptnessBonus.status(req.player)));
+  api.post('/promptness/spin', needPlayer, wrap((req) => promptnessBonus.spin(req.player)));
   api.patch('/me', needPlayer, wrap((req) => {
     const b = req.body || {};
     if (b.username != null) service.changeUsername(req.player, b.username);

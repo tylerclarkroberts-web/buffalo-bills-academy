@@ -101,6 +101,31 @@ export class Shop {
     if (drafts.length) this.store.commitPlayerDrafts(drafts);
   }
   save() { this.store.saveDoc('shop', this.doc); }
+
+  /** Grant a catalog item won on the Promptness Wheel. Returns { granted, alreadyOwned, item }. */
+  grantWheelItem(pid, itemId) {
+    const item = ITEM[itemId];
+    if (!item) return { granted: false, alreadyOwned: false, item: null };
+    const iv = this.inv(pid);
+    iv.own ||= {};
+    const cur = iv.own[itemId] || 0;
+    if (ONCE(item)) {
+      if (cur >= 1) return { granted: false, alreadyOwned: true, item };
+      iv.own[itemId] = 1;
+      this.save();
+      return { granted: true, alreadyOwned: false, item };
+    }
+    if (CONSUMABLE(item)) {
+      if (cur >= MAX_STACK) return { granted: false, alreadyOwned: true, item };
+      iv.own[itemId] = cur + 1;
+      this.save();
+      return { granted: true, alreadyOwned: false, item };
+    }
+    if (cur >= 1) return { granted: false, alreadyOwned: true, item };
+    iv.own[itemId] = 1;
+    this.save();
+    return { granted: true, alreadyOwned: false, item };
+  }
   inv(pid) { this.settleJar(pid); const iv = (this.doc.inv[pid] ||= { own: {}, eq: {}, used: {}, bugUsed: {}, fit: {}, noGags: false }); iv.fit ||= {}; iv.bugEq ||= {}; iv.bugUsed ||= {}; return iv; }
   hatched(pid) { return this.barn.petView(pid).pen?.stage === 'creature'; }
   /** What each living bug has on, by bug id: { slot: item id }. A buried bug's things are back in the bag. */

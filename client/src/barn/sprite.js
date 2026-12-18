@@ -478,6 +478,30 @@ function draw(target, L, only) {
     c.ell(32, 46, 7, 13, 'L'); band(c, 46, 7, 13, [42, 46, 50, 54]);
     c.ell(32, 36, 6, 6, 'W'); c.ell(32, 25, 8, 8, 'B'); // short wings under a big collar
     head.ell(32, 15, 5, 4, 'B'); eyes(head, 28, 14, 1.5); antennae(head, { y: 12, len: 7, bend: 4 });
+  } else if (k === 'snail') {
+    // Coiled spiral shell on a soft gliding foot with twin eyestalks (wheel-exclusive rare snails).
+    c.ell(32, 47, 13, 6, 'D', false);
+    c.ell(32, 45, 11, 5, 'L', false);
+    c.ell(35, 34, 14, 13, 'B', false);
+    c.ell(36, 33, 10, 9.5, 'D', false);
+    c.ell(37, 33, 7, 6.5, 'L', false);
+    c.ell(38, 33, 3.6, 3.4, 'A', false);
+    if (L.bands) {
+      c.line(23, 31, 45, 29, 'A', 1.6, false);
+      c.line(24, 38, 46, 37, 'L', 1.4, false);
+    }
+    if (L.spots) {
+      c.ell(29, 28, 2.2, 2, 'L', false);
+      c.ell(43, 31, 2, 1.8, 'A', false);
+      c.ell(33, 41, 2.2, 1.8, 'L', false);
+    }
+    head.ell(19, 41, 5.5, 4.8, 'L', false);
+    head.line(18, 37, 14, 28, 'D', 1.5, false);
+    head.line(21, 37, 20, 27, 'D', 1.5, false);
+    head.ell(14, 27, 2.2, 2.2, 'L', false);
+    head.ell(20, 26, 2.2, 2.2, 'L', false);
+    head.ell(14, 27, 1.1, 1.1, 'D', false);
+    head.ell(20, 26, 1.1, 1.1, 'D', false);
   } else if (k === 'louse') {
     // A cute, flattened little louse: short legs, straw body, a tiny pilgrim hat and a turkey wattle.
     legs(c, { y: 40, spread: 0.7, long: 0.5 });

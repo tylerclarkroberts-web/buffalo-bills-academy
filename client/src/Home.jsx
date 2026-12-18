@@ -23,6 +23,7 @@ import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { GrandCicada } from './avatar/GrandCicada.jsx';
 import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { SatireAds } from './ads/SatireAds.jsx';
+import { PromptnessWheelModal } from './PromptnessWheel.jsx';
 const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
 
 export function SignIn({ compact = false, next, startMode = 'in' }) {
@@ -126,23 +127,33 @@ function useBrokeNudge(me) {
 
 function promptnessTip(pr) {
   if (!pr) return '';
-  const ladder = '$10 → $20 → $40 → $80 → $160 → $320 → $69/day';
+  const ladder = 'Day 1 $10 · Day 2 $20 · Day 3 $40 · Day 4 $69 · Day 5+ Wheel Spin';
+  if (pr.unclaimedSpins > 0) return `You have ${pr.unclaimedSpins} unclaimed Promptness Wheel spin${pr.unclaimedSpins === 1 ? '' : 's'}! Click to spin.`;
   if (pr.wantedToday) return `Wanted poster today — streak resets at midnight MT. (${ladder})`;
-  if (pr.qualifyingToday) return `On track for ${money(pr.nextPayout)} tonight (${pr.activePokerGames} poker games, no wanted poster). ${ladder}`;
-  return `Play in >5 poker games with no wanted poster for ${money(pr.nextPayout)} tonight (${pr.activePokerGames}/${pr.minPokerGames} now). ${ladder}`;
+  const nextLabel = pr.nextReward?.kind === 'wheel' ? 'a Wheel spin' : money(pr.nextReward?.amount || 10);
+  if (pr.qualifyingToday) return `On track for ${nextLabel} tonight (${pr.activePokerGames} poker games, no wanted poster). ${ladder}`;
+  return `Play in >5 poker games with no wanted poster for ${nextLabel} tonight (${pr.activePokerGames}/${pr.minPokerGames} now). ${ladder}`;
 }
 
-function Facts({ me, open, myTurn }) {
+function Facts({ me, open, myTurn, onOpenWheel }) {
   const pr = me?.promptness;
   const items = me
     ? [
-        [money(me.bankroll), 'Bankroll', null],
-        [String(open ?? '—'), 'Open tables', null],
-        [String(myTurn ?? '—'), 'Your turn', null],
-        ...(pr ? [[pr.wantedToday ? '0d' : `${pr.streak}d`, 'Prompt streak', promptnessTip(pr)]] : []),
+        [money(me.bankroll), 'Bankroll', null, null],
+        [String(open ?? '—'), 'Open tables', null, null],
+        [String(myTurn ?? '—'), 'Your turn', null, null],
+        ...(pr ? [[pr.unclaimedSpins > 0 ? `${pr.unclaimedSpins} spin${pr.unclaimedSpins === 1 ? '' : 's'}` : (pr.wantedToday ? '0d' : `${pr.streak}d`), pr.unclaimedSpins > 0 ? 'Wheel ready' : 'Prompt streak', promptnessTip(pr), onOpenWheel]] : []),
       ]
-    : [['24h', 'Per turn', null], ['$1,000', 'To start', null], ['2–9', 'Players', null]];
-  return <div className="mq-facts">{items.map(([b, l, tip]) => <div key={l} title={tip || undefined}><b className="num">{b}</b><span>{l}</span></div>)}</div>;
+    : [['24h', 'Per turn', null, null], ['$1,000', 'To start', null, null], ['2–9', 'Players', null, null]];
+  return (
+    <div className="mq-facts">
+      {items.map(([b, l, tip, onClick]) => (
+        <div key={l} title={tip || undefined} onClick={onClick || undefined} style={onClick ? { cursor: 'pointer' } : undefined} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}>
+          <b className="num">{b}</b><span>{l}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function Home({ tab: tabProp }) {
@@ -159,6 +170,7 @@ export default function Home({ tab: tabProp }) {
   const [tableGame, setTableGame] = useState(null);
   const game = tableGame || Object.keys(games).find((k) => openTables(games[k].tables).length) || 'poker';
   const [, setAfkTick] = useState(0); // re-render after dismissing the moved-out banner
+  const [wheelOpen, setWheelOpen] = useState(false);
   const [err, setErr] = useState(new URLSearchParams(window.location.search).get('signin') === 'failed' ? 'Google sign-in did not finish. Please try again.' : '');
   useEffect(() => { document.title = `${VENUE.name} · Texas Hold'em with friends`; }, []);
   useBrokeNudge(me);
@@ -177,7 +189,13 @@ export default function Home({ tab: tabProp }) {
 
   const startPublic = () => navigate('/new?vis=public');
   const lobby = <LobbyPanel games={games} game={game} setGame={setTableGame} publicTables={publicTables} tab={tab} setTab={setTab} wide={wide} startPublic={startPublic} />;
-  const sign = <Marquee aside={wide ? <Facts me={me} open={allLoaded ? open.length : null} myTurn={allLoaded ? myTurn : null} /> : null} />;
+  const spinCta = me?.promptness?.unclaimedSpins > 0 ? (
+    <button type="button" className="pw-cta-btn" data-test="lobby-spin-wheel" onClick={() => setWheelOpen(true)}>
+      Spin Promptness Wheel ({me.promptness.unclaimedSpins})
+    </button>
+  ) : null;
+  const wheelModal = wheelOpen && me ? <PromptnessWheelModal initialStatus={me.promptness} onClose={() => setWheelOpen(false)} /> : null;
+  const sign = <Marquee aside={wide ? <Facts me={me} open={allLoaded ? open.length : null} myTurn={allLoaded ? myTurn : null} onOpenWheel={() => setWheelOpen(true)} /> : spinCta} />;
   if (!wide) {
     return (
       <div className={`screen lobby5 narrow ${out ? 'out' : `tab-${tab}`} ${hb}`}>
@@ -185,13 +203,14 @@ export default function Home({ tab: tabProp }) {
         {loading ? null : out ? (
           <div className="panel"><div className="panel-head"><span className="western">Pull up a chair</span></div><div className="panel-body"><SignIn compact next="/" /></div></div>
         ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{lobby}</>}
+        {wheelModal}
         <SatireAds />
       </div>
     );
   }
   return (
     <div className={`screen lobby5 wide ${out ? 'out' : ''} ${hb}`}>
-      {sign}{errBox}{me && <InviteGate me={me} path="/" />}
+      {sign}{spinCta && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>{spinCta}</div>}{errBox}{me && <InviteGate me={me} path="/" />}{wheelModal}
       {me && <AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}{me && <HostBanner tables={tables} setErr={setErr} />}
       <div className="lb-grid">
         <div className="lobby-with-ad">
