@@ -229,13 +229,24 @@ try {
   await wait(p, 350);
   await shot(p, '04-goblins-pillars-balrog');
 
+  // Screenshot 4b: Close-up looking up at the enormous 16.5m Balrog's curved ram horns, glaring eyes & roaring fiery maw!
+  await p.evaluate(() => {
+    const d = window.__moriaDeep;
+    d.pos.set(0, d.state.balrog.z + 17);
+    d.yaw = 0;
+    d.pitch = 0.32;
+    d.roarPulse = 1.0;
+  });
+  await wait(p, 300);
+  await shot(p, '04b-balrog-closeup');
+
   // Screenshot 5: Narrow Arched Bridge of Khazad-dûm (Reference Image 2 vista!)
   await p.evaluate(() => {
     const d = window.__moriaDeep;
-    d.pos.set(27, -96);
+    d.pos.set(30, -96);
     d.yaw = -Math.PI / 2; // looking east straight across the narrow arched bridge toward the illuminated exit archway!
     d.pitch = 0.06;
-    d.state.balrog.x = 22; d.state.balrog.z = -96;
+    d.state.balrog.x = 20; d.state.balrog.z = -96;
   });
   await wait(p, 400);
   await shot(p, '05-bridge-khazad-dum');
