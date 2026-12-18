@@ -58,7 +58,7 @@ export const WEAPONS = {
   escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE DOUBLE-BARREL', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, spread: 0.085, reload: 1.65, auto: false, range: 15, head: 1.5, kind: 'pellets', tier: 5 },
   francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
   machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
-  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 10, reserve: 0, zoom: 2.5, scope: 'optic', rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
+  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 10, reserve: 0, zoom: 2.5, scope: 'optic', rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 1.35, pierce: 6, tier: 8 },
   cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 10, rate: 1, damage: 340, radius: 6.8, speed: 24, reload: 2.0, auto: false, head: 1, kind: 'rocket', tier: 9 },
   martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
   // the jeep's mounted gun: endless belt, it just gets hot

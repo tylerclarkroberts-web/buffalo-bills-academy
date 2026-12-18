@@ -600,7 +600,7 @@ function enamel(shader, shield, shelter) {
     float horizon = 1. - smoothstep(.0,.19,abs(reflected.y-.18));
     float gleam = smoothstep(.21, .85, reflected.y);
     vec3 light = mix(localLight.rgb * vec3(.32,.62,.92), vec3(1.), localLight.a);
-    outgoingLight += light * (sky * edge * edge * .56 + gloss *
+    outgoingLight += light * localLight.a * (sky * edge * edge * .56 + gloss *
       (vec3(.29,.42,.62) * gleam + vec3(.66,.54,.39) * horizon));
     if (vColor.b > .4 && vColor.g < .12 && vColor.r > .42)
       outgoingLight += vColor.rgb * (.4 + .65*edge);
@@ -1732,25 +1732,48 @@ export function makeJeep(detailed = false, ultra = false) {
   }
   for (const [x, z] of [[-0.9, -0.5], [0.9, -0.5], [-0.9, 0.5], [0.9, 0.5]]) g.push(B(0.07, 1.1, 0.07, x, 1.65, z, black));
   g.push(B(1.9, 0.07, 0.07, 0, 2.2, -0.5, black), B(1.9, 0.07, 0.07, 0, 2.2, 0.5, black), B(0.07, 0.07, 1.0, -0.9, 2.2, 0, black), B(0.07, 0.07, 1.0, 0.9, 2.2, 0, black));
-  g.push(painted(new THREE.CylinderGeometry(0.1, 0.12, 0.8, 6).translate(0, 1.5, 1.15), black)); // gun post
+  // Floor plate, telescoping pedestal and traverse bearing. The cluster
+  // clears the roll cage when parked straight ahead.
+  const iron=[.095,.112,.123], steel=[.31,.33,.32], olive=[.21,.244,.123], brass=[.83,.48,.119];
+  const pivot=2.44;
+  for(const [y,r,h,c] of [[1.2,.35,.12,iron],[1.32,.226,.18,olive],[1.71,.143,.75,iron],
+      [1.64,.158,.064,brass],[2.08,.185,.19,steel],[2.195,.256,.083,black],[2.25,.25,.055,olive]])
+    g.push(painted(new THREE.CylinderGeometry(r,r,h,16).translate(0,y,1.15),c));
+  for(let i=0;i<8;i++) g.push(painted(new THREE.CylinderGeometry(.026,.026,.041,6)
+    .translate(.29*Math.cos(i*Math.PI/4),1.267,1.15+.29*Math.sin(i*Math.PI/4)),steel));
   tagWheels(g);
   const root = grounded(new THREE.Group(), 1.35, 2.4); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
-  const turret = new THREE.Group(); turret.position.set(0, 1.95, 1.15); root.add(turret);
-  const tj = [
-    B(0.28, 0.24, 0.65, 0, 0, -0.05, [0.4, 0.42, 0.25]),
-    B(0.32, 0.06, 0.56, 0, 0.14, -0.05, black),
-    B(0.58, 0.38, 0.04, 0, 0.1, -0.42, [0.4, 0.42, 0.25]),
-    B(0.14, 0.18, 0.22, -0.21, -0.02, -0.02, [0.35, 0.37, 0.22]),
-    B(0.32, 0.04, 0.04, 0, -0.02, 0.32, black),
+  const turret = new THREE.Group(); turret.position.set(0,pivot,1.15); root.add(turret);
+  const tj=[
+    B(.338,.334,.75,0,0,0,iron), B(.36,.082,.61,0,.17,-.015,olive),
+    B(.308,.208,.158,0,-.015,.397,black), B(.43,.063,.067,0,-.015,.491,steel),
+    B(.101,.045,.31,0,.224,.018,iron), B(.06,.025,.017,0,.253,.165,[.19,.91,.83]),
+    B(.216,.29,.32,-.341,.01,.115,olive), B(.241,.049,.348,-.341,.15,.115,black),
+    B(.087,.194,.37,.196,-.034,-.068,body2),
   ];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2;
-    tj.push(painted(new THREE.CylinderGeometry(0.024, 0.024, 0.85, 8).rotateX(Math.PI / 2).translate(Math.cos(a) * 0.036, 0.02 + Math.sin(a) * 0.036, -0.78), [0.55, 0.57, 0.62]));
+  for(const side of [-1,1]){
+    // Two angled armour cheeks with a clear centre sight line.
+    const plate=(w,h,d,x,y,z,c)=>tj.push(painted(new THREE.BoxGeometry(w,h,d)
+      .translate(side*x,y,z).rotateY(-side*.27).translate(side*.174,0,-.352),c));
+    plate(.291,.42,.05,.145,.042,0,olive);
+    plate(.026,.438,.066,.277,.042,0,brass);
+    plate(.27,.037,.06,.141,-.154,0,iron);
+    for(const x of [.038,.231]) for(const y of [-.084,.191]) plate(.023,.023,.078,x,y,0,steel);
+    tj.push(B(.056,.208,.065,side*.195,-.046,.494,black),
+      B(.064,.04,.069,side*.195,.041,.494,red),
+      B(.049,.104,.085,side*.052,.25,-.12,iron));
+    for(let j=0;j<5;j++) tj.push(B(.029,.022,.051,side*.177,.094,-.103+j*.093,steel));
   }
-  tj.push(painted(new THREE.CylinderGeometry(0.072, 0.072, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0.02, -1.1), black));
-  turret.add(new THREE.Mesh(mergeGeometries(tj), mat()));
-  turret.userData.muzzle = new THREE.Vector3(0, 0.02, -1.205);
-  return { root, turret, ride: suspension(root.children[0]) };
+  for(let i=0;i<9;i++){
+    const x=-.423+i*.039,y=.2+.044*Math.sin(i*Math.PI/8);
+    for(const [r,h,z,c] of [[.016,.124,.053,brass],[.019,.024,.048,iron],[.01,.05,-.03,steel]])
+      tj.push(painted(new THREE.CylinderGeometry(r,r,h,8).rotateX(Math.PI/2).translate(x,y,z),c));
+  }
+  const rotor=new THREE.Mesh(rotaryBarrels(painted),mat());
+  rotor.position.set(0,.02,-.36);
+  turret.add(new THREE.Mesh(mergeGeometries(tj),mat()),rotor);
+  turret.userData.muzzle = new THREE.Vector3(0,.02,-1.36);
+  return { root, turret, rotor, ride: suspension(root.children[0]) };
 }
 
 // ---- grenades and projectiles

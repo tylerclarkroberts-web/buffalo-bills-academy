@@ -28,7 +28,7 @@ function casting(finishes,map) {
 
 // Enamel call box. The cart pictogram is readable from either approach,
 // and the recessed switch stays down until the car reaches the platform.
-function callBox(tunnel,map,box) {
+function callBox(tunnel,map,box,sign) {
   const mount = new THREE.Group(), pieces = [];
   mount.position.set(box.x,box.y,box.z);
   mount.rotation.y = box.yaw;
@@ -58,6 +58,18 @@ function callBox(tunnel,map,box) {
   }
   block(.172,.066,.012,0,.234,.016,0xffe9ad);
   block(.21,.018,.014,0,.272,.016,0xffe9ad);
+  // Steel handle guards, a fluted conduit and a riveted instruction plate.
+  for(const side of [-1,1]) {
+    block(.027,.52,.09,side*.207,.045,.016,0x806344);
+    for (const y of [-.18,.26]) disk(.017,.022,side*.207,y,.063,0xd4ac70);
+    for(let i=0;i<7;i++) block(.127,.017,.033,side*.12,-.37-i*.049,-.116,0xab7d49);
+  }
+  block(.56,.22,.23,0,.588,-.159,0x493326);
+  if(sign) {
+    const plate=sign([box.stop===CART.top?'02  /  PRESA':'01  /  MINA','LLAMAR'],.51,.177,
+      {bg:'#372319',fg:'#fff2b3',font:'bold 39px monospace'});
+    plate.position.set(0,.588,-.038);mount.add(plate);
+  }
   mount.add(new THREE.Mesh(mergeGeometries(pieces),new THREE.MeshBasicMaterial({map,vertexColors:true,fog:false})));
   const button = new THREE.Mesh(new THREE.CylinderGeometry(.083,.096,.057,24).rotateX(Math.PI/2),
     new THREE.MeshBasicMaterial({color:0xe94322,map,fog:false}));
@@ -71,10 +83,28 @@ function callBox(tunnel,map,box) {
   };
 }
 
-export function buildRailway(tunnel,map) {
-  const stations = CALL_BOXES.map(box => callBox(tunnel,map,box));
+export function buildRailway(tunnel,map,sign) {
+  const stations = CALL_BOXES.map(box => callBox(tunnel,map,box,sign));
   const car = casting({iron:0x52423b, strap:0x6e5141, rivet:0xd79449, ochre:0xc07737, rust:0x983d20, brass:0xe2ad5d},map);
   const wheel = casting({tread:0x493a32, hub:0xb06638},map), wheels=[];
+  // Steel rub rails and grab loops follow the truck on its grade.
+  const hardware=[];
+  for(const side of [-1,1]) {
+    for(const h of [.52,.91]) hardware.push(new THREE.BoxGeometry(.035,.046,1.45).translate(side*.513,h,0));
+    for(const z of [-.52,.52]) {
+      hardware.push(new THREE.BoxGeometry(.065,.55,.067).translate(side*.51,.726,z));
+      for(const h of [.55,.88])
+        hardware.push(new THREE.CylinderGeometry(.029,.029,.035,6).rotateZ(Math.PI/2).translate(side*.553,h,z));
+    }
+    const handle=new THREE.CatmullRomCurve3([[-.24,.9,.752],[-.24,.93,.858],[0,.93,.878],[.24,.93,.858],[.24,.9,.752]]
+      .map(([x,y,z])=>new THREE.Vector3(x,y,side*z)));
+    hardware.push(new THREE.TubeGeometry(handle,16,.024,7));
+    if(sign){
+      const serial=sign(['M-07'],.45,.212,{bg:'#4b3023',fg:'#f4dca8',font:'bold 82px monospace'});
+      serial.position.set(side*.534,.73,0);serial.rotation.y=side*Math.PI/2;car.add(serial);
+    }
+  }
+  car.add(new THREE.Mesh(mergeGeometries(hardware),new THREE.MeshBasicMaterial({map,color:0x756554,fog:false})));
   // A small soft shadow rides on the grade with the undercarriage.
   const patch = new THREE.PlaneGeometry(1.76,2.4,10,10).rotateX(-Math.PI/2);
   const uv = patch.attributes.uv, rgba = new THREE.BufferAttribute(new Float32Array(uv.count*4),4);
@@ -126,9 +156,17 @@ export function buildRailway(tunnel,map) {
     cheek.scale.set(side,1.82,1.82);
     drum.add(cheek);
   }
-  const bracket=new THREE.Mesh(new THREE.BoxGeometry(.16,.9,.72),metal);
+  const bracket=new THREE.Mesh(new THREE.BoxGeometry(.42,.97,.72),metal);
   bracket.position.set(-1.5,1.37,.22);
   winch.add(bracket);
+  const ribs=[];
+  for(const side of [-1,1]) {
+    ribs.push(new THREE.BoxGeometry(.22,1.93,.08).translate(-1.587,.97,.22+side*.345));
+    for(let j=0;j<5;j++) ribs.push(new THREE.CylinderGeometry(.037,.037,.12,6)
+      .rotateZ(Math.PI/2).translate(-1.47,.34+j*.37,.22+side*.345));
+  }
+  ribs.push(new THREE.BoxGeometry(.53,.13,.92).translate(-1.47,.94,.22));
+  winch.add(new THREE.Mesh(mergeGeometries(ribs),new THREE.MeshBasicMaterial({map,color:0x906b43,fog:false})));
   const lead=new THREE.CatmullRomCurve3([
     new THREE.Vector3(0,.137,-.18),new THREE.Vector3(0,.13,.07),
     new THREE.Vector3(-.075,.21,.18),new THREE.Vector3(-1.16,1.27,.36),

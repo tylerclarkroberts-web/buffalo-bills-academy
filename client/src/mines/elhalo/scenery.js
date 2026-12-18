@@ -194,7 +194,7 @@ function bore(s){
 const works=[
   ...PLANT_ROOMS.map(b=>volume(b.x0-.05,b.y-.05,b.z0-.05,b.x1+.05,b.y+b.height+.05,b.z1+.05)),
   ...PLANT.segs.filter(s=>!s.room).map(bore),
-  ...BUNKER_CELLS.map(b=>volume(b.x0+.04,-2.1,b.z0+.04,b.x1-.04,b.roof-.04,b.z1-.04)),
+  ...BUNKER_CELLS.map(b=>volume(b.x0+.04,Math.min(b.y,b.endY)-.1,b.z0+.04,b.x1-.04,b.roof-.04,b.z1-.04)),
 ];
 const mines=VOIDS[0].segs.map(bore);
 export function carveEastWorks(pos,faces,includeWest=false) {
@@ -204,7 +204,7 @@ export function carveEastWorks(pos,faces,includeWest=false) {
     tri.a.fromArray(pos,faces[i]*3);
     tri.b.fromArray(pos,faces[i+1]*3);
     tri.c.fromArray(pos,faces[i+2]*3);
-    const west=tri.a.x<0;
+    const west=tri.a.x<0 && tri.a.z<0;
     if((!west || includeWest) && (west?mines:works).some(b=>b.intersectsTriangle(tri))) continue;
     for(let k=0;k<3;k++) faces[n++]=faces[i+k];
   }

@@ -28,6 +28,24 @@ test('sunlight gives way to blue fill under cover and recovers on the way out', 
   room.dispose();
 });
 
+test('the closed rooms suppress sunlight beyond the probe grid and recover above the roof', () => {
+  const room = canyonLight({ shadows:'live', reduceMotion:true });
+  const eye = new Vector3();
+  for (const p of [[70,-.4,57], [20,-4.9,90], [-12,3,78], [55,12,-74], [32,20,-73],
+      [0,27.6,-85], [2,5,51], [-16,2,-25], [0,1.8,-52]]) {
+    room.tick(0,0,eye.set(...p),.016);
+    assert.equal(room.indoors,true,'covered at '+p);
+    assert.equal(room.local.w,0);
+    assert.ok(room.local.y>0,'interior fill stays on');
+  }
+  for (const p of [[0,31,-85], [20,27,-85], [-16,8,-25], [0,1.7,-42]]) {
+    room.tick(1,0,eye.set(...p),.016);
+    assert.equal(room.indoors,false,'open at '+p);
+  }
+  assert.ok(room.local.w>.9);
+  room.dispose();
+});
+
 test('no float target on phones or when the GPU lacks float colour attachments', () => {
   assert.equal(optics(null,false),null);
   assert.equal(optics({extensions:{has:()=>false}},true),null);

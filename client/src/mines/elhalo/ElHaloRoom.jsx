@@ -238,7 +238,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
     });
     const onKey = (e) => {
       if (e.key === 'Tab' && g.mode === 'playing') { e.preventDefault(); if (e.type === 'keydown') setBoard(g.board()); else setBoard(null); return; }
-      if (e.type !== 'keydown' || e.key !== 'Escape') return;
+      if (e.defaultPrevented || e.type !== 'keydown' || e.key !== 'Escape') return;
       if (g.locked() || g.justUnlocked()) return; // that Esc just released the mouse: the menu shows, you stay
       e.preventDefault(); exitRef.current();
     };
@@ -378,6 +378,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <svg viewBox="0 0 32 24" width="30" height="23" fill="none" stroke="currentColor" strokeWidth="3.5"><circle cx="8" cy="12" r="6" /><path d="M14 12H30M27 12V20M21 12V18" /></svg>
             <span data-h="keyLabel" />
           </button>
+          <button type="button" className="elh-seat-switch" data-h="seatSwitch" data-test="elhalo-seat" />
           <div className="elh-scope" data-h="scope" data-test="elhalo-scope" />
           <div className="elh-optic" data-h="optic" data-test="elhalo-optic"><span className="elh-optic-ring"><i className="t" /><i className="r" /><i className="b" /><i className="l" /><em /></span><small data-h="opticLabel">2×</small></div>
           <div className="elh-reticle" data-h="reticle" data-test="elhalo-reticle"><span /></div>

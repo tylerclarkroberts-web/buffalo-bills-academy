@@ -5,7 +5,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Match } from '../server/elhalo/match.js';
 import {
-  MAP, CAVE, PLANT, PLANT_ROOMS, terrain, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  MAP, CAVE, PLANT, PLANT_ROOMS, terrain, damPoint, wallDist, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, CHILE, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
@@ -60,7 +60,36 @@ test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
 });
 
-test('impacts follow cactus and rock surfaces and both portals have solid brows over open passages', () => {
+test('interior bullet holes and burns land on the visible wall, floor or ceiling in both detail tiers', () => {
+  withCanvas(() => {
+    const world=buildWorld(new THREE.Scene());
+    for (const rich of [true,false]) {
+      const scene=new THREE.Scene(), scars=impactScars(scene,rich);
+      const patch=scene.children.at(-1).geometry;
+      for (const [name,eye,dir,distance] of [
+        ['vault',[71.4,-.38,56.4],[0,0,-1],2.3],
+        ['barracks hall',[53,-.38,16],[-1,0,0],2],
+        ['generator floor',[20,-4.88,90],[0,-1,0],1.62],
+        ['generator ceiling',[20,-4.88,90],[0,1,0],2.48],
+        ['pump room concrete',[32,20.3,-73.2],[0,0,1],2.2-.12],
+        ['pump room steel rib',[31.7,20.3,-73.2],[0,0,1],2.2-.215],
+      ]) {
+        const o=new THREE.Vector3(...eye), d=new THREE.Vector3(...dir);
+        const dist=wallDist(o,d,90), proxy=o.clone().addScaledVector(d,dist);
+        const hit=scars.conform(world,o,d,dist,.1,proxy);
+        assert.ok(hit && Math.abs(o.distanceTo(hit.p)-distance)<.02,name+' bullet at '+hit?.p.toArray());
+        assert.ok(hit.n.dot(d)<-.95,name+' normal');
+        assert.ok(patch.drawRange.count>0);
+        const burn=scars.laser(world,o,d,dist);
+        assert.ok(burn && burn.p.distanceTo(hit.p)<.001,name+' laser');
+        scars.clear();
+        assert.equal(patch.drawRange.count,0);
+      }
+    }
+  });
+});
+
+test('impacts follow cactus and rock surfaces and both ends of the cave remain open', () => {
   withCanvas(() => {
     const scene = new THREE.Scene();
     const world=buildWorld(scene);
@@ -85,9 +114,34 @@ test('impacts follow cactus and rock surfaces and both portals have solid brows 
       assert.ok(min<.0001,k+' stamp touches the hit surface');
       scars.clear();
     }
+    // The collision boundary stops at the canyon rim. A burn has to reach
+    // the sloped concrete several metres beyond that boundary.
+    const [x,z]=damPoint(.18,12);
+    const eye=new THREE.Vector3(x,12,-54), aim=new THREE.Vector3(0,0,-1);
+    const distance=wallDist(eye,aim,220);
+    for (const marks of [scars,impactScars(new THREE.Scene(),false)]) {
+      const burn=marks.laser(world,eye,aim,distance);
+      assert.ok(burn && Math.abs(burn.p.z-z)<.12 && burn.n.z>.8,'laser scorch on dam face');
+      marks.clear();
+    }
     // Behind the new east door the ornamental cliffs, dam buttress
     // and skyline must leave the stairs clear in *both* directions.
     scene.updateMatrixWorld(true);
+    for(const group of [world.secrets.armory,world.secrets.plant]) {
+      const walls=group.children.filter(m=>m.isMesh && !m.name);
+      const signs=group.children.filter(m=>m.name && m.isMesh);
+      assert.ok(signs.length,'expected mounted signs');
+      for(const label of signs) {
+        const normal=label.getWorldDirection(new THREE.Vector3());
+        const {width,height}=label.geometry.parameters;
+        let blocked=0;
+        for(const dx of [-.44,-.29,-.15,0,.15,.29,.44]) for(const dy of [-.32,0,.32]) {
+          const point=label.localToWorld(new THREE.Vector3(width*dx,height*dy,0));
+          if(new THREE.Raycaster(point.add(normal),normal.clone().negate(),.001,.998).intersectObjects(walls,false).length) blocked++;
+        }
+        assert.equal(blocked,0,'clear view of '+label.name);
+      }
+    }
     const surfaces = scene.children.filter(c=>c.visible && (c.isMesh || c===world.secrets.plant));
     for(const s of PLANT.segs) {
       const a=new THREE.Vector3(s.ax,s.ay+1.6,s.az);
@@ -126,7 +180,7 @@ test('impacts follow cactus and rock surfaces and both portals have solid brows 
       ).intersectObject(rock);
       for (const x of [32, 34, 36]) {
         assert.ok(hits(x, CAVE.roof.clearH + 2).length, 'sky gap above portal at x=' + x);
-        assert.equal(hits(x, 1.65).length, 0, 'blocked portal at x=' + x);
+        assert.equal(hits(x,1.65).length,0,'portal blocked at x='+x+' dir='+dir);
       }
     }
   });

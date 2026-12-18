@@ -1,4 +1,4 @@
-// La Presa's secrets: the stacked mine crates on El Paso Alto, the passage and the crest, the open southern bunker, the engineer's key,
+// La Presa's secrets: the stacked mine crates on El Paso Alto, the passage and the crest, the southern bunker, the engineer's key,
 // the floodgates, and LA ABUELA.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,7 +7,7 @@ import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
 import { terrain, START_BELL, RADIO } from '../server/elhalo/map.js';
-import { SECRET, VOIDS, CREST, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, BLAST_DOORS, crossesArmor, VOIDS, CREST, SPILL_SLAB, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
 
@@ -84,19 +84,62 @@ test('the Fortín Sur deck reaches the raised radio floor and the blast glass is
   assert.ok(wallDist(o,{x:1,y:0,z:0},5,true)<3);
 });
 
+test('all blast doors start sealed, open from either side and refuse to close on a player', () => {
+  const m = setup(['a','b']);
+  assert.equal(m.snapshot().doors, 0);
+  for (const d of BLAST_DOORS) {
+    const dx = d.south ? 0 : 1, dz = d.south ? 1 : 0;
+    const at = n => ({ x:d.x+dx*n, z:d.z+dz*n, y:d.floor+1.4 });
+    const a = put(m,'a',at(-1).x,at(-1).z,d.floor);
+    const walk = () => stepBody(at(-1),dx*2,dz*2,.38,d.floor,1.8);
+    assert.ok(wallDist(at(-1),{x:dx,y:0,z:dz},2)<1);
+    assert.ok(crossesArmor(at(-1),at(1)));
+    assert.ok(insideSolid(at(0)));
+    assert.ok(Math.hypot(walk().x-at(1).x,walk().z-at(1).z)>1);
+    press(m,a);
+    assert.equal(m.snapshot().doors,d.bit);
+    assert.ok(!crossesArmor(at(-1),at(1)));
+    assert.equal(wallDist(at(-1),{x:dx,y:0,z:dz},2),2);
+    assert.ok(Math.hypot(walk().x-at(1).x,walk().z-at(1).z)<.01);
+    m.t+=1;
+    const b=put(m,'b',d.x,d.z,d.floor);
+    press(m,a);
+    assert.equal(a.prompt.ready,false);
+    assert.equal(m.snapshot().doors,d.bit);
+    put(m,'b',at(1).x,at(1).z,d.floor);
+    press(m,b);
+    assert.equal(m.snapshot().doors,0);
+    m.t+=1;
+    press(m,b);
+    assert.equal(m.snapshot().doors,d.bit);
+    m.shutSecrets();
+    assert.equal(m.snapshot().doors,0);
+  }
+});
+
+test('the glazed west post stops fire in both directions and the rockets are in the vault', () => {
+  for (const x of [-15.25,-8.75]) for (const dz of [1,-1]) {
+    const o = {x,y:2.92,z:76-dz};
+    assert.ok(wallDist(o,{x:0,y:0,z:dz},3)<1);
+    assert.ok(crossesArmor(o,{...o,z:76+dz}));
+  }
+  const rocket=POWER_GUNS.find(g=>g.w==='cohetes');
+  assert.ok(rocket.x>66.6 && rocket.x<74.4 && rocket.z>54.1 && rocket.z<59.9);
+});
+
 const armoryRoutes = [
-  {id:'south stairs and vault',nodes:[[34,59,groundAt(34,59,1)],[34,69.5],[51,69.5],[62,69.5],[62,57],[73,57]]},
-  {id:'cave ramp and west gallery',nodes:[[41,48.5,groundAt(41,48.5,1)],[51,48.5],[51,68]]},
-  {id:'ladder and east gallery',nodes:[[42,34.5,groundAt(42,34.5,1)],[63,34.5],[63,48.5],[51,48.5]]},
+  {id:'west post and lower level',door:0,nodes:[[-12,74,1.35],[-12,90],[-1,90],[0,87.5],[20,87.5],[20,84],[51,84],[51,69],[62,69],[62,57],[73,57]]},
+  {id:'south cave and sniper',door:1,nodes:[[43,48.5,groundAt(43,48.5,1)],[51,48.5],[51,68]]},
+  {id:'signals stairs and barracks',door:2,nodes:[[36.6,2,groundAt(36.6,2,1)],[53,2],[53,30],[63,30],[63,48.5],[51,48.5]]},
 ];
 for (const route of [...VOIDS,...armoryRoutes]) test(`server accepts walking into and back out of the open ${route.id} without snapback`, () => {
   const m = setup(), [x, z, feet] = route.nodes[0], p = put(m, 'a', x, z, feet);
   const body = { x, z };
   if (route === VOIDS[0]) m.openSecret('crack',p);
-  else if (route.gate) m.openSecret(route.gate, p);
+  else press(m,p);
   const path = route.nodes.slice();
-  // Take the narrow walkway beside the parked cart in both directions.
-  if (route === VOIDS[0]) path.splice(-2,0,[-26.3,-81.1],[-23.2,-81.1]);
+  // The siding leaves the centreline free from stairs to shaft.
+  if (route === VOIDS[0]) SECRET.doors |= BLAST_DOORS.find(d=>d.id==='mine').bit;
   for (const [tx, tz] of [...path.slice(1), ...path.slice(0, -1).reverse()]) {
     for (let i = 0; i < 300; i++) {
       const dx = tx - body.x, dz = tz - body.z, d = Math.hypot(dx, dz);
@@ -151,10 +194,10 @@ test('the control room has open firing lanes, solid steel frames and a solid pla
 });
 
 test('the bunker has clearance above both descents and a lower vault ceiling', () => {
-  for(let z=63;z<68;z+=.1) {
-    const y=bunkerFloor(34,z);
-    assert.equal(ceilingAt(34,z,y+1,1.8),4);
-    assert.ok(y+2.8<4);
+  for(let z=81;z<88;z+=.1) {
+    const y=bunkerFloor(-12,z);
+    assert.equal(ceilingAt(-12,z,y+1,1.8),5);
+    assert.ok(y+2.8<5);
   }
   assert.ok(Math.abs(ceilingAt(KEY_SPOT.x,KEY_SPOT.z,KEY_SPOT.y,1.8)-(KEY_SPOT.y+2.8))<1e-6);
 });
@@ -215,6 +258,22 @@ test('the lever sweeps the tunnel including fliers, a rider and players on foot,
   assert.ok(!late.dead);
 });
 
+test('a rifle can fire out of the upper dam stairs while the deck and spillway stop shots',()=>{
+  const s=PLANT.segs.at(-1), d={x:s.tx,y:0,z:s.tz};
+  for(const back of [.18,.7,1.2,1.8]){
+    const eye={x:s.bx-back*s.tx,y:s.by-back*4/s.len+1.6,z:s.bz-back*s.tz};
+    assert.ok(wallDist(eye,d,30)>6,'clear of hatch at '+back);
+    assert.equal(insideSolid(eye),false);
+  }
+  const down={x:0,y:-1,z:0};
+  const a=DAM.chute,r=SPILL_SLAB.r0+.5;
+  const o={x:DAM.cx+r*Math.sin(a),z:DAM.cz-r*Math.cos(a),y:30};
+  assert.equal(groundAt(o.x,o.z,26),SPILL_SLAB.y);
+  assert.ok(Math.abs(wallDist(o,down,12)-(30-SPILL_SLAB.y))<.01);
+  assert.ok(insideSolid({...o,y:SPILL_SLAB.y-.12}));
+  assert.equal(wallDist({x:10,y:30,z:-85},down,12),4);
+});
+
 test('the downstream parapet stops walking, but jumping over it lands in the canyon', () => {
   for (const a of [-.21, -.086, .21, MINIGUN.a-.027]) for (const release of [19, 100]) {
     const intoCreek = a === -.086; // just west of the gatehouse, steering toward the spillway
@@ -227,9 +286,9 @@ test('the downstream parapet stops walking, but jumping over it lands in the can
     const step = (d=.18, heading=a) => stepBody(b, -d * Math.sin(heading), d * Math.cos(heading), .38, p.y, 1.8);
     step();
     assert.ok(Math.hypot(b.x - p.x, b.z - p.z) < .001);
-    let vy = 7.8;
+    let vy = 7.8, onLip=false;
     for (let i = 0; i < 100; i++) {
-      step(i < release ? .18 : 0, intoCreek && i < 19 ? -.65 : a);
+      step(i < release || onLip ? .18 : 0, intoCreek && i < 19 ? -.65 : a);
       vy -= 15.2 / 30;
       const airY = p.y + vy/30;
       slideDam(b,.38,p.y,airY);
@@ -237,15 +296,87 @@ test('the downstream parapet stops walking, but jumping over it lands in the can
       p.corr = null;
       m.move(p, b.x, y, b.z, 1 / 30);
       assert.equal(p.corr, null, `snapback at ${a}, height ${y}`);
-      if (y === groundAt(b.x, b.z, y)) break;
+      if (y === groundAt(b.x, b.z, y)) {
+        if (y !== SPILL_SLAB.y) break;
+        onLip=true; vy=0; // continue over the edge after landing on the header
+      }
       assert.equal(p.P.shield, shield, 'no penalty in flight');
     }
+    assert.equal(onLip,intoCreek && release===19,'short jump lands on the spillway header');
     assert.ok(pointInPoly(p.x, p.z));
     assert.equal(p.y, groundAt(p.x,p.z,p.y));
     assert.equal(p.P.shield, 0);
     assert.equal(p.P.health, 42, 'no spillover even with an empty shield');
     assert.equal(p.P.lastHit, m.t);
     assert.equal(m.events.filter(e => e[0] === 'plunge').length, intoCreek ? 1 : 0, `splash at ${p.x}, ${p.z}`);
+  }
+});
+
+test('free roam runs the shared machinery and the bell clears every practice effect', () => {
+  const m = new Match({emptyWave:true,calm:true});
+  for(const id of ['host','miner','radio','gate']) {
+    m.join(id,{name:id,nowMs:0});
+    m.setReady(id,true);
+  }
+  assert.ok(m.jeep);
+  const d=BLAST_DOORS[0];
+  press(m,put(m,'host',d.x,d.z-1,d.floor));
+  const q=railAt(CART.top);
+  const rider=put(m,'miner',q.x,q.z-1.1,q.y);
+  press(m,rider);
+  const op=put(m,'radio',ORBITAL_CONSOLE.x,ORBITAL_CONSOLE.z,RADIO.y);
+  m.tick(.1);
+  assert.equal(op.prompt.k,'orbital');
+  m.input('radio',{ ev:[['code',m.orbitalCode,'orbital']] },100);
+  assert.ok(m.orbital && !SECRET.radioOpen);
+  const gate=put(m,'gate',KEY_SPOT.x-.5,KEY_SPOT.z,-2);
+  press(m,gate);
+  press(m,put(m,'gate',LEVER.x,LEVER.z+.5,LEVER.y));
+  assert.ok(m.flood && m.keys.some(k=>k.spent));
+  for(let i=0;i<(ORBITAL.warn+1)*10;i++) m.tick(.1);
+  assert.ok(m.cart.d<CART.top && rider.seat==='c');
+  assert.ok(m.orbital.next>0);
+  assert.equal(SECRET.doors,d.bit);
+  assert.equal(m.phase,'lobby');
+  m.begin('host');
+  assert.equal(rider.seat,null);
+  assert.equal(m.cart.d,CART.top);
+  assert.equal(m.cart.dir,0);
+  assert.equal(m.jeep,null);
+  assert.deepEqual(m.keys,KEY_HOOKS);
+  assert.equal(m.orbital,null);
+  assert.equal(m.flood,null);
+  assert.equal(SECRET.radioOpen,true);
+  assert.equal(SECRET.doors,0);
+  assert.equal(SECRET.flood+SECRET.orbital,0);
+  assert.ok(m.online().every(p=>p.state==='alive' && !p.ready && p.corr));
+});
+
+test('the truck and drops supply Horde weapons, with no fixed guns in free roam or friendly fire',()=>{
+  const m=new Match({calm:true});
+  const {player:p}=m.join('a',{name:'A',nowMs:0});
+  m.setReady('a',true);
+  for(const phase of ['lobby','break','wave','truck']) {
+    m.phase=phase; m.ff=true;
+    for(const g of POWER_GUNS){
+      press(m,put(m,'a',g.x,g.z,g.y));
+      assert.ok(!p.slots.includes(g.w));
+    }
+    assert.ok(m.snapshot().pk.every(k=>k[0]>=0));
+  }
+  m.pickups.push({id:33,kind:'weapon',w:'cohetes',x:p.x,y:p.y,z:p.z,life:30});
+  m.action(p,.1);
+  assert.equal(p.prompt.w,'cohetes');
+  assert.equal(m.snapshot().pk[0][0],33);
+});
+
+test('ground enemies reaching a closed blast door can open it without operating any other door',()=>{
+  for(const d of BLAST_DOORS){
+    const m=setup();
+    const e=m.spawn('luchador');
+    Object.assign(e,{x:d.x-(d.south?0:.87),z:d.z-(d.south?.87:0),y:d.floor});
+    m.ai(.05);
+    assert.equal(m.snapshot().doors,d.bit,d.id);
   }
 });
 
@@ -260,9 +391,8 @@ test('a teammate starting waves does not wall a free-roaming player into the pas
   assert.equal(p.x,-42);
   m.begin('host');
   assert.equal(m.phase,'break');
-  assert.equal(SECRET.crack,true);
-  m.move(p,-42.3,4.75,-4,.1);
-  assert.equal(p.x,-42.3);
+  assert.equal(SECRET.crack,false);
+  assert.ok(p.x > -34 && p.corr, 'returns to spawn before the crates come back');
   m.reset();
   assert.equal(SECRET.crack,false);
 });
@@ -328,6 +458,9 @@ test('stacked crates seal the lower mine until a grenade opens the way to the da
   assert.ok(pointInPoly(shut.x, shut.z), 'the crates stop you');
   m.blast({ x: CRACK.x + 0.6, y: CRACK.y + 0.3, z: CRACK.z }, 4, 10, m.players.get('a'), 'frag');
   assert.equal(SECRET.crack, true, 'the crates break');
+  const stop = walk(path.slice(1,-1), {x:-33.5,z:-4}, groundAt(-33.5,-4,50));
+  assert.ok(stop.y>21 && stop.y<22.1);
+  press(m,put(m,'a',stop.x,stop.z,stop.y));
   const up = walk(path.slice(1), { x: -33.5, z: -4 }, groundAt(-33.5, -4, 50));
   assert.ok(up.y > CREST.y - 0.5, `the stair comes out on the crest (y ${up.y.toFixed(2)})`);
   // all over the crest, and never off it into the canyon below
@@ -342,6 +475,7 @@ test('stacked crates seal the lower mine until a grenade opens the way to the da
 test('the east stairs lead over the dam and down the sealed mine to the backs of the explosive crates',()=>{
   const m=setup(), body={x:34,z:-48}, p=put(m,'a',body.x,body.z,terrain(body.x,body.z));
   p.corr=null;
+  SECRET.doors = BLAST_DOORS[3].bit | BLAST_DOORS.find(d=>d.id==='mine').bit;
   const mine=VOIDS[0], path=mine.nodes.slice(1).reverse();
   const go=([x,z])=>{
     for(let i=0;i<300;i++){
@@ -416,7 +550,8 @@ test('three physical keys can change hands by drop, down or departure and only t
 });
 
 test('the laser fires exactly ten times when client packets include the remaining magazine',()=>{
-  const m=setup(), g=POWER_GUNS.find(k=>k.w==='laser');
+  const m=setup(); m.phase='pvp';
+  const g=POWER_GUNS.find(k=>k.w==='laser');
   const p=put(m,'a',g.x,g.z,g.y);
   press(m,p);
   for(let n=1;n<=11;n++) {
@@ -431,6 +566,7 @@ test('the laser fires exactly ten times when client packets include the remainin
 
 test('the fixed pads start stocked, time from pickup and never add a laser reserve', () => {
   const m=setup(['a','b']);
+  m.phase='pvp';
   const ready=i=>m.snapshot().pk.some(k=>k[0]===-1-i);
   assert.deepEqual(POWER_GUNS.map(g=>g.w),['francotirador','cohetes','laser']);
   for (const [i,g] of POWER_GUNS.entries()) {
@@ -463,17 +599,89 @@ test('the fixed pads start stocked, time from pickup and never add a laser reser
 
 for (const route of armoryRoutes) test('horde follows a player through the '+route.id+' and back',()=>{
   const m=setup(), [x,z,y]=route.nodes[0];
+  SECRET.doors = BLAST_DOORS[route.door].bit;
   const e=Object.assign(m.spawn('luchador'), {x,z,y,spd:4});
   for(const [tx,tz,ty] of [[72,57,-2],[x,z,y]]) {
     put(m,'a',tx,tz,ty);
     const distance=()=>Math.hypot(tx-e.x,tz-e.z,ty-e.y);
-    for(let i=0;i<280 && distance()>2;i++) { m.t+=.1; m.ai(.1); }
+    for(let i=0;i<550 && distance()>2;i++) { m.t+=.1; m.ai(.1); }
     assert.ok(distance()<=2,'enemy stuck at '+[e.x,e.y,e.z]+' chasing '+[tx,ty,tz]);
+  }
+});
+
+test('quick taps between ticks take and insert the key exactly once', () => {
+  const m = setup();
+  m.phase = 'pvp';
+  const tap = () => {
+    m.input('a', { act: true }, 1000 * m.t);
+    m.input('a', { act: false }, 1000 * m.t + 50);
+    m.tick(.1);
+  };
+  const p = put(m, 'a', KEY_SPOT.x - .8, KEY_SPOT.z, KEY_SPOT.y);
+  tap();
+  assert.ok(m.personal('a').hasKey);
+  put(m, 'a', LEVER.x, LEVER.z + .6, LEVER.y);
+  m.tick(.1);
+  assert.equal(m.flood, null, 'a pickup cannot also trip the lever');
+  tap();
+  assert.equal(m.flood.by, 'a');
+  assert.equal(p.prompt.label, 'DISPONIBLE EN 4:00');
+  m.t += 240;
+  m.tickFlood();
+  assert.equal(SECRET.flood, 0);
+  assert.deepEqual(m.keys, KEY_HOOKS);
+});
+
+test('PvP refills four minutes after release and returns only the spent key to its hook', () => {
+  for (const [mode, phase] of [['teams', 'pvp'], ['ffa', 'pvp'], ['canyon', 'wave']]) {
+    const m = setup(['a', 'b', 'c']);
+    Object.assign(m, { mode, phase, wave: 0, t: 37.3 });
+    const panel = id => put(m, id, LEVER.x, LEVER.z + .6, LEVER.y);
+    for (const [i, id] of ['a', 'b', 'c'].entries()) {
+      const hook = KEY_HOOKS[i];
+      press(m, put(m, id, hook.x - .8, hook.z, hook.y));
+    }
+    const a = panel('a'), b = panel('b');
+    const start = m.t;
+    press(m, a);
+    assert.equal(a.prompt.label, 'DISPONIBLE EN 4:00');
+    assert.equal(m.refillWave, 0);
+    assert.equal(m.keys[0].spent, true);
+    m.t = start + FLOOD.duration;
+    m.tickFlood();
+    assert.equal(m.flood, null);
+    press(m, b);
+    assert.equal(b.prompt.label, 'DISPONIBLE EN 3:19');
+    assert.ok(m.personal('b').hasKey);
+
+    m.t = start + 239.9;
+    m.dropKey(put(m, 'c', 62, 57, -2));
+    m.tickFlood();
+    press(m, b);
+    assert.equal(b.prompt.label, 'DISPONIBLE EN 0:01');
+    assert.equal(b.prompt.ready, false);
+    assert.deepEqual(m.snapshot().fk, [null, null, [62, -2, 57, 1]]);
+    m.t += .1;
+    m.tickFlood();
+    m.action(b, .1);
+    assert.equal(b.prompt.ready, true);
+    assert.equal(SECRET.flood, 0);
+    assert.deepEqual(m.keys[0], KEY_HOOKS[0]);
+    assert.deepEqual(m.snapshot().fk, [[KEY_HOOKS[0].x, -2, KEY_HOOKS[0].z, 0], null, [62, -2, 57, 1]]);
+    press(m, a);
+    assert.equal(m.flood, null);
+    press(m, b);
+    assert.equal(m.flood.by, 'b');
+    assert.equal(b.prompt.label, 'DISPONIBLE EN 4:00');
+    m.shutSecrets();
+    assert.equal(m.refillAt, 0);
+    assert.deepEqual(m.keys, KEY_HOOKS);
   }
 });
 
 test('the open vault supplies individual keys and a flood spends just one', () => {
   const m = setup(['a', 'b', 'c']);
+  m.ff = true;
   const p = put(m, 'a', KEY_SPOT.x - .4, KEY_SPOT.z, KEY_SPOT.y);
   press(m,p);
   assert.ok(m.personal('a').hasKey);
@@ -499,6 +707,9 @@ test('the open vault supplies individual keys and a flood spends just one', () =
   assert.equal(p.prompt?.label, 'DISPONIBLE EN OLEADA 6');
   assert.equal(p.prompt.ready, false);
   for (let i = 0; i < 220; i++) m.tick(.1);
+  m.t += 240;
+  m.tickFlood();
+  assert.ok(SECRET.flood, 'Horde still needs three waves even with friendly fire on');
   const next = () => { m.phase = 'break'; m.phaseUntil = m.t; m.tick(.05); m.tick(.05); };
   for (const wave of [4, 5]) {
     next();
@@ -617,9 +828,7 @@ test('one shared cart sweeps bends downhill, then winches up slowly and nudges e
   const p = put(m,'a',top.x,top.z,top.y+1.02);
   const other = put(m,'b',top.x,top.z+1,top.y);
   const foe = (d,type='luchador') => Object.assign(m.spawn(type), railAt(d));
-  press(m,p);
-  assert.equal(p.seat,null,'sealed');
-  m.openSecret('crack',p);
+  assert.equal(SECRET.crack,false,'the upper station works before clearing the crates');
   assert.equal(m.snapshot().cart[0], CART.top);
   const line = [foe(86,'gordo'),foe(51),foe(8.8)];
   const high = foe(51); high.y += 4;
@@ -641,7 +850,7 @@ test('one shared cart sweeps bends downhill, then winches up slowly and nudges e
   assert.ok(!high.dead && !aside.dead);
   assert.equal(other.P.health,100);
   assert.equal(m.cart.d,CART.bottom);
-  assert.ok(p.x > -38 && p.x < -36);
+  assert.ok(p.x < -38, 'dismount inside the tunnel clear of the intact crates');
   const up = foe(48), hp=up.hp, x=up.x;
   press(m,p);
   assert.equal(m.cart.dir,1);
@@ -656,9 +865,7 @@ test('both station calls send the empty cart, never reverse it or steal a ride',
   const m = setup(['a','b']);
   const [bottom,top] = CALL_BOXES.map((box,i) =>
     put(m,i ? 'b':'a',box.x,box.z+1.05,box.y-1.18));
-  press(m,bottom);
-  assert.equal(m.cart.dir,0,'closed passage');
-  m.openSecret('crack',bottom);
+  assert.equal(SECRET.crack,false, 'both landings operate independently of the lower barricade');
   const foe = Object.assign(m.spawn('luchador'),railAt(51));
   const arrive = stop => {
     m.t+=30;
@@ -685,6 +892,10 @@ test('both station calls send the empty cart, never reverse it or steal a ride',
     assert.equal(SECRET.parked,null);
     arrive(stop);
     assert.equal(caller.seat,null);
+    if (stop===CART.top) {
+      const q=railAt(stop);
+      put(m,caller.id,q.x,q.z-1.1,q.y); // cross from the panel to the siding
+    }
     m.action(caller,.1);
     assert.equal(caller.prompt.k,'cart');
   }
@@ -710,7 +921,7 @@ test('disconnect releases the seat, the empty cart reaches the stop and a new ma
   assert.equal(m.cart.d,CART.bottom);
   m.reset();
   assert.equal(m.cart.d,CART.top);
-  assert.equal(SECRET.parked,null);
+  assert.ok(SECRET.parked);
 });
 
 test('a ground enemy follows the opened railway to the control room and can chase back out', () => {

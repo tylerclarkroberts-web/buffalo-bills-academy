@@ -312,6 +312,54 @@ test('wave 5 brings chupacabras, wave 10 the night and the folklore, wave 15 EL 
   assert.ok(p);
 });
 
+test('EL TORO: the tailgate boards a parked gun, and switching never takes another rider’s seat', () => {
+  const m = at(15, ['a', 'b', 'c']);
+  const j = m.jeep;
+  j.yaw = Math.PI / 2;
+  const a = put(m, 'a', j.x + 2.5, j.z);
+  const b = put(m, 'b', j.x, j.z + 2);
+  const c = put(m, 'c', j.x, j.z - 2);
+  const swap = (id, seat) => send(m, id, { ev: [['seat', seat]] });
+  m.tick(.1);
+  assert.equal(m.personal('a').pr.label, 'TORRETA');
+  assert.equal(m.personal('b').pr.label, 'CONDUCIR');
+  swap('b', 'd');
+  assert.equal(b.seat, null, 'switch does not let a pedestrian enter');
+  send(m, 'a', { act:true }); m.tick(.1);
+  send(m, 'a', { act:false }); m.tick(.1);
+  assert.equal(j.gunner, 'a');
+  assert.equal(j.driver, null);
+  assert.equal(a.w, 'torreta');
+  assert.equal(m.personal('a').pr.next, 'p');
+  swap('a', 'p');
+  assert.equal(j.passenger, 'a');
+  assert.equal(a.w, a.slots[0]);
+  assert.equal(a.P.weapons.torreta, undefined);
+  j.yaw = .7; j.ty = 1; j.tp = .3;
+  assert.deepEqual(m.snapshot().jp.slice(6,8), [.7,0], 'empty gun follows the cab');
+  swap('a', 'd');
+  assert.equal(a.seat, 'p', 'ignore repeat inputs');
+  run(m, .5);
+  assert.equal(m.personal('a').pr.next, 'd');
+  put(m, 'b', j.x - 2, j.z);
+  m.enterJeep(b);
+  swap('a', 'd');
+  assert.equal(j.driver, 'b');
+  assert.equal(a.seat, 'p', 'late request refused');
+  m.tick(.1);
+  assert.equal(m.personal('a').pr.next, 'g');
+  swap('a', 'g');
+  assert.equal(j.gunner, 'a');
+  assert.equal(a.w, 'torreta');
+  assert.equal(j.ty, j.yaw);
+  m.enterJeep(c);
+  run(m, .5);
+  assert.equal(m.personal('a').pr.next, null);
+  swap('a', 'p');
+  assert.equal(j.passenger, 'c');
+  assert.equal(j.gunner, 'a');
+});
+
 test('EL TORO: driver, turret, and shotgun passenger seat, ACTION in and out, the server checks the driving', () => {
   const m = at(15, ['a', 'b', 'c', 'd']); const j = m.jeep;
   put(m, 'a', j.x + 2, j.z); put(m, 'b', j.x - 2, j.z); put(m, 'c', j.x, j.z + 2.5); put(m, 'd', j.x, j.z - 2.5);

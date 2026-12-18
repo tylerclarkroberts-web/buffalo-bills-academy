@@ -15,6 +15,7 @@ import { buildPlant } from './central.js';
 import { buildSluice } from './sluice.js';
 import { buildSpillways } from './spillways.js';
 import { BUNKER_OFFSET } from '../../../../server/elhalo/bunker.js';
+import { buildBlastDoors } from './blastDoors.js';
 import { ARSENAL, buildArmory, buildKeys } from './armory.js';
 import { reservoir } from './reservoir.js';
 
@@ -118,6 +119,39 @@ function switchboard(map) {
     panel(side-.15,side+.15,.22,1.38,.4,.425,[.12,.18,.18]);
     for (let h = .38; h < 1.23; h += .1) panel(side-.124,side+.124,h,h+.035,.425,.45,STEEL);
   }
+  // Cream gauge faces with a red limit band and engraved graduation marks.
+  const iron=[.046,.057,.06], gold=[.95,.58,.125], jade=[.046,.19,.163];
+  for (const offset of [-.35,0,.35]) for(let i=-5;i<=5;i++) {
+    parts.push(paint(new THREE.BoxGeometry(.008,.021,.007).translate(0,.105,0)
+      .rotateZ(i*.39).translate(x+offset,y+1.99,z+.19),i<-3?[.7,.035,.012]:iron));
+  }
+  // Left bank of disconnects and a mimic diagram for the six sluice motors.
+  panel(-2.48,-.81,.29,2.57,0,.225,jade);
+  panel(-2.415,-.875,.354,2.51,.225,.26,iron);
+  panel(-2.28,-1,1.67,2.18,.26,.275,[.028,.093,.079]);
+  panel(-2.23,-1.045,1.995,2.016,.275,.29,[.43,1.45,.88]);
+  for (let i=0;i<6;i++) {
+    const a=-2.16+i*.205;
+    panel(a-.009,a+.009,1.8,2,.276,.3,CREAM);
+    panel(a-.054,a+.054,1.735,1.82,.305,.325,i===4 ? [2,.45,.025] : [.21,1.55,.68]);
+    for (const h of [.73,1.26]) {
+      panel(a-.081,a+.081,h-.18,h+.18,.259,.305,STEEL);
+      panel(a-.043,a+.043,h-.137,h+.137,.305,.32,iron);
+      panel(a-.068,a+.068,h+.018,h+.091,.32,.398,i===0?gold:CREAM);
+    }
+  }
+  for (const a of [-2.33,-.96]) for(const h of [.432,2.445])
+    parts.push(paint(new THREE.CylinderGeometry(.026,.026,.032,6).rotateX(Math.PI/2)
+      .translate(x+a,y+h,z+.263),STEEL));
+  // The brass lock projects past the cabinet face, next to the lever pivot.
+  panel(-.63,-.29,.86,1.39,.432,.47,iron);
+  for (const [r,d,c] of [[.143,.486,gold],[.112,.509,[.51,.28,.058]],[.046,.53,iron]])
+    parts.push(paint(new THREE.CylinderGeometry(r,r,.024,24).rotateX(Math.PI/2)
+      .translate(x-.46,y+1.15,z+d),c));
+  panel(-.48,-.44,1.063,1.16,.52,.541,iron);
+  panel(-.216,.216,.75,1.414,.4,.482,iron);
+  for(const a of [-.152,.152]) panel(a-.028,a+.028,.81,1.351,.48,.539,STEEL);
+  for(let j=0;j<5;j++) panel(.383,.568,1.02+.072*j,1.059+.072*j,.448,.474,j===4?gold:[.31,1.7,.86]);
   // Ribbed rubber mat and a service pipe along the far wall.
   for (let i = 0; i < 14; i++) panel(-.91,.91,.006,.024,.39+i*.09,.474+i*.09,[.12,.14,.15]);
   riser(parts,2.54,y+1.4,-84.3,-Math.PI/2);
@@ -154,7 +188,9 @@ function interior(pieces, lights, map, contact) {
     c.setXYZ(i, c.getX(i) * red * shade, c.getY(i) * green * shade, c.getZ(i) * blue * shade);
   }
   g.setAttribute('uv', uv);
-  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map, fog: false }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map, fog: false }));
+  mesh.userData.liner = true;
+  return mesh;
 }
 const AMBER = [1, .54, .21], COOL = [.57, .84, 1];
 function riser(pieces, x, y, z, yaw, colors = { iron: [.12,.32,.29], brass: [.86,.52,.16], red: [.92,.075,.028], rust: [.43,.17,.08] }) {
@@ -256,6 +292,21 @@ export function buildPassage(map, gravel = map, concrete = map, reduceMotion = f
   first.len = first.ax - first.bx;
   runs.forEach(s => {
     const L = Math.hypot(s.len, s.by - s.ay), hw = s.hw, open = !s.ceil, H = s.ceil;
+    if(s===runs.at(-2)) {
+      // Close the two shoulders where the wide winding room meets the old bore.
+      for(const side of [-1,1]) {
+        const edge={...s,len:.18,by:s.ay,end:s.start};
+        pieces.push(tunnelBox(edge,side<0?-hw-.1:1.58,side<0?-1.58:hw+.1,-.38,H+.2,WOOD));
+      }
+      for(const t of [4.6,8.6,12.3]) {
+        pieces.push(along(s,-hw,hw,t,t+.14,H-.26,H-.02,STEEL));
+        for(const side of [-1,1]) {
+          pieces.push(along(s,side*2.96-.08,side*2.96+.08,t,t+.14,0,H-.23,STEEL));
+          pieces.push(along(s,side*2.5-.36,side*2.5+.36,t,t+.13,H-.36,H-.26,[2.1,1.55,.73]));
+        }
+        lights.push({p:new THREE.Vector3(s.ax+t,s.ay+1.97+t*(s.by-s.ay)/s.len,s.az),r:5.4,k:1.45,tint:AMBER});
+      }
+    }
     if (!open) ballast.push(tunnelBox(s,-hw,hw,-.35,0,[.83,.77,.72]));
     for (const side of [-1,1]) {
       const outer = open ? hw+.65 : hw+.35; // overlap the wider platform at the stairwell
@@ -489,18 +540,19 @@ export function buildLeaks(bunker, random = rng(2701)) {
 function buildRadio(scene,mat) {
   const parts = [], panes = [];
   const { x0,x1,y,h,z0,z1,sill,lintel,door0,door1 } = RADIO;
-  const teal = [.048,.24,.25], iron = [.085,.096,.096], brass = [.88,.5,.12];
+  const olive=[.098,.119,.061], iron=[.045,.053,.046], brass=[.59,.387,.105];
+  const field=[.245,.268,.183], canvas=[.42,.436,.301];
   const box = (...a) => parts.push(boxG(...a));
   const cyl = (x,z,a,b,r,c,r2=r) => parts.push(paint(new THREE.CylinderGeometry(r2,r,b-a,12).translate(x,(a+b)*.5,z),c));
   const tube = (points,r,c) => {
     const path = new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
-    parts.push(paint(new THREE.TubeGeometry(path,20,r,6,false),c));
+    parts.push(paint(new THREE.TubeGeometry(path,Math.max(20,points.length),r,6,false),c));
   };
   for (const b of RADIO_SOLIDS) {
     const {x0:l,x1:r,z0:n,z1:s,y0,y1,k} = b;
     if (k==='console') continue;
     if (k!=='window') {
-      box(l,r,y0,y1,n,s,k==='floor' ? STEEL : CONC);
+      box(l,r,y0,y1,n,s,k==='floor' ? iron : field);
       continue;
     }
     const front = n === z0;
@@ -511,24 +563,24 @@ function buildRadio(scene,mat) {
       if (front) box(l-wrap,r+wrap,a,b,n+d,s+e,c);
       else box(l-e,r-d,a,b,n,s,c);
     };
-    panel(y,y+sill,0,0,CONC_D);
-    panel(y+lintel,y+h,0,0,CONC);
-    panel(y+.29,y+.43,-.012,.012,teal);
-    panel(y+sill-.07,y+sill+.04,-.05,.08,teal);
-    panel(y+lintel-.07,y+lintel+.03,-.05,.08,teal);
+    panel(y,y+sill,0,0,field);
+    panel(y+lintel,y+h,0,0,canvas);
+    panel(y+.29,y+.43,-.012,.012,olive);
+    panel(y+sill-.07,y+sill+.04,-.05,.08,olive);
+    panel(y+lintel-.07,y+lintel+.03,-.05,.08,olive);
     const pane = new THREE.PlaneGeometry(front ? r-l : s-n,lintel-sill);
     if (!front) pane.rotateY(Math.PI/2);
     panes.push(pane.translate((l+r)/2,y+(lintel+sill)/2,(n+s)/2));
   }
-  for (const x of [x0-.025,x1-.285]) box(x,x+.31,y+sill+.04,y+lintel-.07,z0-.04,z0+.31,teal);
-  for (const z of [door0,door1]) box(x0-.065,x0+.29,y,y+2.52,z-.055,z+.055,teal);
-  box(x0-.065,x0+.29,y+2.52,y+2.67,door0-.055,door1+.055,teal);
+  for (const x of [x0-.025,x1-.285]) box(x,x+.31,y+sill+.04,y+lintel-.07,z0-.04,z0+.31,olive);
+  for (const z of [door0,door1]) box(x0-.065,x0+.29,y,y+2.52,z-.055,z+.055,olive);
+  box(x0-.065,x0+.29,y+2.52,y+2.67,door0-.055,door1+.055,olive);
   // A recessed ceiling with a distinct fascia below the concrete roof.
   box(x0-.16,x1+.16,y+h-.09,y+h-.012,z0-.24,z1+.16,iron);
   // Louvered exhaust and surface conduit on the stair approach.
-  box(x0,x1,y+.29,y+.43,z1,z1+.02,teal);
-  for (const [a,b] of [[z0,door0],[door1,z1]]) box(x0-.02,x0,y+.29,y+.43,a,b,teal);
-  box(.74,2.24,y+1.36,y+2.21,z1,z1+.09,teal);
+  box(x0,x1,y+.29,y+.43,z1,z1+.02,olive);
+  for (const [a,b] of [[z0,door0],[door1,z1]]) box(x0-.02,x0,y+.29,y+.43,a,b,olive);
+  box(.74,2.24,y+1.36,y+2.21,z1,z1+.09,olive);
   box(.81,2.17,y+1.43,y+2.14,z1+.09,z1+.1,iron);
   for (let i=0; i<6; i++) box(.82,2.16,y+1.48+i*.115,y+1.54+i*.115,z1+.1,z1+.18,STEEL);
   tube([[2.24,y+1.76,z1+.05],[2.52,y+1.76,z1+.05],[2.64,y+1.88,z1+.05],[2.64,y+h,z1+.05]],.034,iron);
@@ -538,9 +590,9 @@ function buildRadio(scene,mat) {
   }
   // Left-hand radio desk. Face the dials toward the operator looking
   // downriver. The red transmission key sits below the sightline.
-  box(.55,2.04,y,y+.8,48.69,49.36,teal);
+  box(.55,2.04,y,y+.8,48.69,49.36,olive);
   box(.51,2.09,y+.8,y+.86,48.68,49.4,iron);
-  box(.59,1.94,y+.86,y+1.27,48.73,49.21,teal);
+  box(.59,1.94,y+.86,y+1.27,48.73,49.21,olive);
   box(.64,1.9,y+.89,y+1.24,49.21,49.225,iron);
   for (const x of [.87,1.19]) {
     box(x-.13,x+.13,y+1.055,y+1.21,49.225,49.24,[1.8,.89,.17]);
@@ -556,11 +608,32 @@ function buildRadio(scene,mat) {
   cyl(1.82,49.28,y+.9,y+.966,.08,[.93,.028,.008]);
   tube([[.73,y+1.18,49.22],[.55,y+1.11,49.51],[.65,y+.51,49.55],[1,y+.5,49.54],[1.05,y+.82,49.28]],.024,iron);
   tube([[.78,y+1.28,48.97],[.79,y+1.36,49],[1.29,y+1.36,49],[1.3,y+1.28,48.97]],.058,iron);
+  // Field receiver, tuning drum, speaker grille and a coiled handset lead.
+  const face=(x,a,z,r,d,col)=>parts.push(paint(new THREE.CylinderGeometry(r,r,d,20)
+    .rotateX(Math.PI/2).translate(x,y+a,z),col));
+  box(.64,1.97,y+.15,y+.73,49.365,49.392,iron);
+  for(let i=0;i<10;i++) box(.72,1.88,y+.195+i*.049,y+.216+i*.049,49.39,49.408,olive);
+  box(.62,1.48,y+1.28,y+1.585,48.74,49.188,olive);
+  box(.66,1.44,y+1.306,y+1.542,49.187,49.211,iron);
+  box(.708,1.15,y+1.337,y+1.515,49.215,49.224,[.035,.17,.081]);
+  const freq=sign(['147.620'],.416,.132,{bg:'#12291e',fg:'#a6ff87',font:'bold 63px monospace'});
+  freq.position.set(.93,y+1.423,49.233);scene.add(freq);
+  face(1.302,1.418,49.236,.101,.065,STEEL);
+  face(1.302,1.418,49.274,.084,.04,iron);
+  box(1.295,1.31,y+1.443,y+1.486,49.295,49.303,CREAM);
+  for(let i=0;i<7;i++) box(1.56,1.905,y+1.316+i*.033,y+1.332+i*.033,48.86,49.15,iron);
+  for (const a of [1.34,1.57]) face(.529,a,49.095,.079,.148,iron);
+  box(.478,.577,y+1.325,y+1.599,49.146,49.224,iron);
+  tube(Array.from({length:121},(_,i)=>{
+    const t=i/120, a=26*Math.PI*t;
+    return [.52-.212*Math.sin(t*Math.PI)+.031*Math.sin(a),y+1.33-.96*t,49.138+.037*Math.cos(a)];
+  }),.013,iron);
+  tube([[.52,y+.37,49.18],[.5,y+.28,49.28],[.69,y+.28,49.42],[.72,y+.46,49.42]],.018,iron);
   // Bolted swivel with paired tapered panel antennas and a cable loop.
   const top = y+h+.35, mx = 3.07, mz = 51.13;
   for (const [a,b,r,c,r2] of [[0,.17,.65,iron],[.17,.66,.45,STEEL,.28],[.66,2.78,.21,CONC_D],[2.78,3.04,.32,iron]])
     cyl(mx,mz,top+a,top+b,r,c,r2);
-  for (const a of [.35,.62,1.52,2.38]) cyl(mx,mz,top+a,top+a+.11,a<.6?.43:.29,teal);
+  for (const a of [.35,.62,1.52,2.38]) cyl(mx,mz,top+a,top+a+.11,a<.6?.43:.29,olive);
   for(let i=0;i<10;i++) cyl(mx+.54*Math.sin(i*.628),mz+.54*Math.cos(i*.628),top+.17,top+.24,.044,CONC);
   tube([[mx+.18,top+.38,mz],[mx+.51,top+.97,mz],[mx+.44,top+2.22,mz],[mx+.15,top+2.91,mz]],.034,iron);
   box(mx-1.14,mx+1.14,top+2.77,top+2.97,mz-.1,mz+.1,STEEL);
@@ -573,7 +646,7 @@ function buildRadio(scene,mat) {
     };
     wing(.86,.2,0,iron);
     for(const side of [-1,1]) wing(.76,.025,side*.109,CREAM);
-    cyl(mx+s*1.06,mz+.15,top+2.54,top+3.2,.116,teal);
+    cyl(mx+s*1.06,mz+.15,top+2.54,top+3.2,.116,olive);
   }
   const shell = new THREE.Mesh(mergeGeometries(parts),mat);
   shell.castShadow = shell.receiveShadow = true;
@@ -582,7 +655,7 @@ function buildRadio(scene,mat) {
     color:0x64b8c0, specular:0xc0efff, shininess:65, transparent:true, opacity:.105, side:THREE.DoubleSide, depthWrite:false,
   }));
   scene.add(glass);
-  const label = sign(['EL PILAR DE OTOÑO','RADIO · 4 CLAVES'],1.2,.36,{bg:'#103031',fg:'#f2bf64',font:'bold 30px VT323, monospace'});
+  const label = sign(['EL PILAR DE OTOÑO','RADIO · 4 CLAVES'],1.2,.36,{bg:'#1e2817',fg:'#eddb9c',font:'bold 30px VT323, monospace'});
   label.position.set(x0-.025,y+1.64,49.33); label.rotation.y=-Math.PI/2;
   scene.add(label);
   const lamp = new THREE.MeshBasicMaterial({color:0xffa62b});
@@ -597,7 +670,7 @@ function buildRadio(scene,mat) {
   const panel=(...a)=>leaf.push(boxG(...a));
   panel(d.x0+.02,d.x1-.02,0,pitch,door0+.02,door1-.02,iron);
   panel(d.x0,d.x1,.018,pitch-.034,door0+.04,door1-.04,STEEL);
-  panel(d.x0-.012,d.x1+.012,.044,.075,door0+.08,door1-.08,teal);
+  panel(d.x0-.012,d.x1+.012,.044,.075,door0+.08,door1-.08,olive);
   for(const z of [door0+.16,door1-.16]) {
     panel(d.x0-.014,d.x1+.014,.092,pitch-.052,z-.057,z+.057,iron);
     leaf.push(paint(new THREE.CylinderGeometry(.033,.033,RADIO.wall+.04,6)
@@ -645,15 +718,27 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
   }));
   const g = GATEHOUSE;
   const keys = buildKeys(scene,reduceMotion);
-  // A brass lock plate on the console, visible even before a key arrives.
-  const lock=group([boxG(-.65,-.37,g.y+.95,g.y+1.3,g.z0+.25,g.z0+.34,[1,.57,.09]),
-    boxG(-.54,-.48,g.y+1.04,g.y+1.22,g.z0+.34,g.z0+.36,[.07,.04,.02])]);
-  scene.add(lock);
+  const panelZ=g.z0+g.wall;
+  for(const [text,dx,h,d,w] of [['PRESA  /  06',-1.64,2.34,.274,1.06],['LLAVE',-.46,.94,.478,.27],['NIVEL',.47,.9,.46,.32]]) {
+    const tag=sign([text],w,w*.185,{bg:'#192824',fg:'#ffe7ac',font:'bold 39px monospace'});
+    tag.position.set(LEVER.x+dx,g.y+h,panelZ+d);scene.add(tag);
+  }
+  const gold=[1,.61,.09];
+  const inserted=group([
+    paint(new THREE.TorusGeometry(.084,.019,8,22).rotateY(Math.PI/2),gold),
+    paint(new THREE.CylinderGeometry(.017,.017,.23,10).rotateX(Math.PI/2).translate(0,0,-.19),gold)
+  ]);
+  inserted.position.set(LEVER.x-.46,g.y+1.15,panelZ+.8);
+  inserted.visible=false;
   const title = sign(['COMPUERTAS'],1.38,.22,{bg:'#203632',fg:'#ecd6a4',font:'bold 32px monospace'});
   title.position.set(g.x0-.015,g.y+3.18,-85.6); title.rotation.y=-Math.PI/2; scene.add(title);
-  const lever = new THREE.Group(); lever.position.set(LEVER.x, g.y + 1.1, g.z0 + g.wall + 0.45); scene.add(lever);
-  lever.add(new THREE.Mesh(mergeGeometries([paint(new THREE.BoxGeometry(0.08, 0.75, 0.08).translate(0, 0.37, 0), STEEL), paint(new THREE.BoxGeometry(0.42, 0.12, 0.12).translate(0, 0.78, 0), [0.9, 0.12, 0.1])]), new THREE.MeshBasicMaterial({ vertexColors: true })));
-  lever.rotation.x = 0.55;
+  const lever=group([
+    paint(new THREE.CylinderGeometry(.083,.083,.29,16).rotateZ(Math.PI/2),STEEL),
+    ...[-.094,.094].map(a=>paint(new THREE.BoxGeometry(.04,.5,.068).translate(a,.25,0),STEEL)),
+    paint(new THREE.CylinderGeometry(.063,.063,.41,16).rotateZ(Math.PI/2).translate(0,.49,0),[.92,.054,.021]),
+    ...[-.2,.2].map(a=>paint(new THREE.CylinderGeometry(.071,.071,.034,12).rotateZ(Math.PI/2).translate(a,.49,0),[.085,.07,.06]))
+  ]);
+  lever.position.set(LEVER.x,g.y+1.08,panelZ+.565);
   const note = sign(['COMPUERTAS', 'NO TOCAR LA PALANCA', '— EL INGE'], 1.1, 0.6, { bg: '#efe8d4', fg: '#3a2a1a', font: 'bold 34px VT323, monospace' });
   note.position.set(1.8, g.y + 2.0, g.z0 + g.wall + 0.02); scene.add(note);
   const nameplate = sign(['LA ABUELA'], .31, .081, { bg: '#f7c6d9', fg: '#5a1a33', font: 'bold 44px VT323, monospace' });
@@ -664,7 +749,7 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
   const equipment = new THREE.Group();
   equipment.userData.flicker = passage.userData.flicker;
   passage.add(equipment);
-  const railway = buildRailway(equipment,tex.concrete);
+  const railway = buildRailway(equipment,tex.concrete,sign);
   const leaks = buildLeaks(bunker);
   const {lamp:orbitalLampMat,shutter} = buildRadio(scene,mat);
   // 4 painted code stencil plaques around the canyon (updated per match when orbitalCode arrives)
@@ -721,6 +806,16 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
   const plant=buildPlant(tex.concrete,{paint,along,interior,sign,riser});
   const armory=buildArmory(tex.concrete,{paint,interior,sign,riser});
   scene.add(plant,passage,bunker,armory,switchboard(tex.plaster));
+  // Only the fixed, lamp-lit shells take persistent hits. Exclude moving
+  // shutters, water, drops and the cart, even where they share a parent.
+  const interiorTargets = [];
+  for (const room of [armory,bunker,plant,passage]) room.traverse(m => {
+    if (!m.userData.liner) return;
+    m.updateWorldMatrix(true,false);
+    m.geometry.computeBoundingBox();
+    interiorTargets.push({mesh:m, bounds:m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)});
+  });
+  const doors=buildBlastDoors(scene,tex.concrete,{paint,interior,sign},reduceMotion);
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
   // what the match has open, and the flood's clock
   let seen = '';
@@ -729,10 +824,12 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
     if (now !== seen) {
       seen = now;
       crates.set(SECRET.crack);
-      equipment.visible = SECRET.crack;
 
-      lever.rotation.x = SECRET.flood ? -0.55 : 0.55;
+      inserted.visible=!!SECRET.flood;
     }
+    const pull=SECRET.flood ? (reduceMotion?1:THREE.MathUtils.smoothstep(since,.22,.78)) : 0;
+    lever.rotation.x=.36+2.09*pull;
+    inserted.rotation.z=-Math.PI*.46*pull;
     const drained = SECRET.flood ? THREE.MathUtils.smoothstep(since,FLOOD.delay-FALL_TIME,FLOOD.delay-FALL_TIME+SPILL_SECONDS)
       * (1-THREE.MathUtils.smoothstep(since,24,FLOOD.duration+18)) : 0;
     lake.position.y = Yc - 1 - 4.5 * drained; // the reservoir goes down as it empties into the canyon
@@ -753,5 +850,5 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
     }
     orbitalLampMat.color.setHex(sealed ? (reduceMotion || Math.floor(orbSince * 4) % 2 ? 0xff2a1a : 0x551008) : SECRET.orbital ? 0x2a2420 : 0xffa62b);
   }
-  return { keys, armory, crates, set, setOrbitalCode, tickLake, leaks, plant, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
+  return { interiorTargets, doors, keys, armory, crates, set, setOrbitalCode, tickLake, leaks, plant, abuela, abuelaGun, rotor, flood, spillways, lake, passage, bunker, railway, pillar, sluice:passage.userData.sluice };
 }

@@ -2,7 +2,7 @@
 // clock so the valve, the spray and the lethal front also agree on late joins.
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FLOOD, MAP, RIDGE_FACE, terrain } from '../../../../server/elhalo/map.js';
+import { FLOOD, MAP, RIDGE_FACE, STATION, terrain } from '../../../../server/elhalo/map.js';
 import { RAIL_LENGTH, railAt, railDistance } from '../../../../server/elhalo/minecart.js';
 import { floodHeight, tunnelArrival, tunnelDepth, tunnelFront } from '../../../../server/elhalo/flood.js';
 
@@ -25,9 +25,11 @@ export function casting(parts, map, { outdoors = false } = {}) {
 }
 
 function reliefGate(parent,map) {
-  const q = railAt(RAIL_LENGTH-.87);
+  // The rail now curves away from the wall. Mount the valve on the north
+  // wall opposite the winch, clear of the stair and the call panel.
+  const q=STATION, u=9.85, side=q.hw-.055;
   const port = new T.Group();
-  port.position.set(q.x+q.tz*1.54,q.y+2.04,q.z-q.tx*1.54);
+  port.position.set(q.ax+q.tx*u+q.tz*side,q.ay+u*(q.by-q.ay)/q.len+1.88,q.az+q.tz*u-q.tx*side);
   port.rotation.y = Math.atan2(-q.tz,q.tx);
   parent.add(port);
   const box = (w,h,d,x,y,z) => new T.BoxGeometry(w,h,d).translate(x,y,z);
@@ -85,7 +87,8 @@ function channel(runs) {
       const f=j/count, offset=s.start*(1-f)+s.end*f;
       const x=s.ax+f*s.len*s.tx, z=s.az+f*s.len*s.tz, y=s.ay+f*(s.by-s.ay);
       const d=railDistance({x,y,z}) ?? RAIL_LENGTH;
-      rows.push({x,y,z,d,dx:s.tz+s.tx*offset,dz:-s.tx+s.tz*offset,scale:smooth(RAIL_LENGTH-d,0,.8)});
+      const span=s.hw/1.58;
+      rows.push({x,y,z,d,dx:span*(s.tz+s.tx*offset),dz:span*(-s.tx+s.tz*offset),scale:smooth(RAIL_LENGTH-d,0,.8)});
     }
   }
   return rows;
