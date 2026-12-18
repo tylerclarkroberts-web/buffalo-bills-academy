@@ -784,6 +784,51 @@ export class Barn {
   }
   /** The bugs the goblins have taken from this player, oldest first (kept for bringing them back later). */
   goblinTakenOf(playerId) { return this.doc.goblinTaken?.[playerId] || []; }
+  /** Most recently taken goblin bug summary for rendering in the deep hall of Moria, or null if none. */
+  latestGoblinTaken(playerId) {
+    const list = this.doc.goblinTaken?.[playerId] || [];
+    if (!list.length) return null;
+    const rec = list[list.length - 1];
+    if (!rec?.pen) return null;
+    return {
+      id: idOf(rec.pen),
+      name: rec.pen.name || null,
+      species: rec.pen.species,
+      style: rec.pen.style || null,
+      level: rec.pen.level || 1,
+      takenByGoblinsAt: rec.takenByGoblinsAt || null,
+    };
+  }
+  /**
+   * Rescued a lost bug from the deep vaulted hall of Moria and escaped across the Bridge of Khazad-dûm.
+   * Moves the archived pen back from goblinTaken into the player's partner slot (if empty) or bench (if partner slot
+   * is occupied), preserving every field intact. Idempotent and never touches balances.
+   */
+  rescueFromGoblins(playerId, { bugId = null, at = this.now() } = {}) {
+    const list = this.doc.goblinTaken?.[playerId] || [];
+    if (!list.length) return null;
+    let idx = -1;
+    if (bugId != null) {
+      idx = list.findIndex((rec) => rec?.pen && idOf(rec.pen) === Number(bugId));
+    } else {
+      idx = list.length - 1;
+    }
+    if (idx < 0 || !list[idx]?.pen) return null;
+    const rec = list[idx];
+    const restored = structuredClone(rec.pen);
+    const remaining = list.filter((_, i) => i !== idx);
+    const goblinTaken = { ...(this.doc.goblinTaken || {}), [playerId]: remaining };
+    const partnerOccupied = !!this.doc.pens[playerId];
+    if (!partnerOccupied) {
+      const pens = { ...this.doc.pens, [playerId]: restored };
+      this.commitDoc({ pens, goblinTaken });
+      return { pen: structuredClone(restored), where: 'partner', rescuedAt: at };
+    }
+    const benchList = [...(this.doc.bench?.[playerId] || []), restored];
+    const bench = { ...(this.doc.bench || {}), [playerId]: benchList };
+    this.commitDoc({ bench, goblinTaken });
+    return { pen: structuredClone(restored), where: 'bench', rescuedAt: at };
+  }
   /** Written before it replaces what is in memory, so a failed write leaves the last saved barn in place. */
   commitDoc(changes) {
     const next = { ...this.doc, ...changes };
