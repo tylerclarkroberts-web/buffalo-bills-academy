@@ -610,8 +610,12 @@ for (const route of armoryRoutes) test('horde follows a player through the '+rou
 });
 
 test('quick taps between ticks take and insert the key exactly once', () => {
-  const m = setup();
-  m.phase = 'pvp';
+  const m = new Match();
+  m.join('a', { name: 'A', nowMs: 0 });
+  assert.ok(m.setMode('a', { mode: 'ffa' }).ok);
+  assert.ok(m.begin('a').ok);
+  while (m.phase === 'break' && m.t < 10) m.tick(.1);
+  assert.equal(m.phase, 'pvp');
   const tap = () => {
     m.input('a', { act: true }, 1000 * m.t);
     m.input('a', { act: false }, 1000 * m.t + 50);

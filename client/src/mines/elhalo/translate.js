@@ -23,6 +23,15 @@ export function saveEnglish(on, storage = globalThis.localStorage) {
 
 // Spanish -> English, for the strings the game builds at runtime. Word by word where a phrase would not do.
 export const ES_EN = {
+  'RADIO SIN SEÑAL': 'NO RADIO SIGNAL',
+  'PRESA VACÍA': 'RESERVOIR EMPTY',
+  'TODAVÍA NO HAY ELOTE': 'NO CORN YET',
+  '¡A LA RETA!': 'FIGHT!',
+  'EMPEZAR RETA': 'START MATCH',
+  'TODOS CONTRA TODOS': 'FREE-FOR-ALL',
+  'NORTE VS SUR': 'NORTH VS SOUTH',
+  'NORTE': 'NORTH',
+  'SUR': 'SOUTH',
   'HORDA EN EL CAÑÓN': 'HORDE IN THE CANYON',
   'OLEADA': 'WAVE',
   'DISPONIBLE EN': 'READY IN',

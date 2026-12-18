@@ -5,9 +5,12 @@
 //   POST /api/elhalo/leave   step out (your score stays on the board until the match resets)
 //   GET  /api/elhalo/look    your saved look (poncho, sombrero, mustache...); POST it to change and save it
 //   POST /api/elhalo/ready   in the lobby: ready or not; POST /api/elhalo/begin  the host starts the countdown
-// The sim only runs while someone has the stream open. Free to play (no buy-in): looks and daily wave bonuses are saved per player.
+//   POST /api/elhalo/mode    the host picks HORDA, TODOS CONTRA TODOS or NORTE VS SUR (with a kill limit and a clock)
+//   POST /api/elhalo/team    NORTE VS SUR: pick a side in the lobby
+// The sim only runs while someone has the stream open. Free to play (no buy-in): looks and daily wave bonuses are saved per player;
+// PvP pays a small amount for the first few matches of a day (no bug XP).
 import { Match } from './match.js';
-import { MATCH, cleanLook, DEFAULT_LOOK, waveCash, waveBugXp, MILESTONE_NAMES, diffOf } from './rules.js';
+import { MATCH, PVP, cleanLook, DEFAULT_LOOK, waveCash, waveBugXp, MILESTONE_NAMES, diffOf } from './rules.js';
 import { groundAt, floorAt } from './map.js';
 import { dogsAt } from './critters.js';
 import { BY_ID, givenName } from '../engine/creatures.js';
@@ -21,7 +24,7 @@ export class ElHalo {
     this.store = store; this.accounts = accounts; this.barn = barn;
     this.lookDoc = store ? store.loadDoc('elhalo-looks', {}) : {};
     this.progDoc = store ? store.loadDoc('elhalo-rewards', { days: {}, best: {}, bestByDiff: {}, pending: {} }) : { days: {}, best: {}, bestByDiff: {}, pending: {} };
-    this.progDoc.days ||= {}; this.progDoc.best ||= {}; this.progDoc.bestByDiff ||= {}; this.progDoc.pending ||= {};
+    this.progDoc.days ||= {}; this.progDoc.best ||= {}; this.progDoc.bestByDiff ||= {}; this.progDoc.pending ||= {}; this.progDoc.pvpDays ||= {};
     this.tickMs = tickMs; this.now = now; this.testHooks = testHooks;
     try { this.reconcile(); } catch (e) { console.error('[elhalo] reconcile', e.message); }
     this.match = new Match({
@@ -29,6 +32,7 @@ export class ElHalo {
       looks: (id) => cleanLook(this.lookDoc[id] || DEFAULT_LOOK, this.bestWaveOf(id)),
       bestWave: (id) => this.bestWaveOf(id),
       onWaveClear: (wave, survivors, diff) => this.awardWave(wave, survivors, diff),
+      onPvpEnd: (results, mode) => results.map((r) => this.claimPvp(r.id, r.won, mode)),
     });
     this.streams = new Map(); // connection id -> { res, pid }
     this.current = new Map(); // player id -> connection id
@@ -156,6 +160,28 @@ export class ElHalo {
   awardWave(wave, survivors, diff = 'normal') {
     return (survivors || []).map((p) => this.claimWave(p.id, wave, diff));
   }
+  // PvP pays a little money for finishing a match and a little more for winning it, for the first few matches of a
+  // Denver day. No bug XP and no wave progress. The claim is written before the payout, like the waves.
+  claimPvp(pid, won = false, mode = 'ffa') {
+    const day = denverDay(this.now());
+    const row = this.progDoc.pvpDays[pid] = this.progDoc.pvpDays[pid]?.day === day ? this.progDoc.pvpDays[pid] : { day, n: 0 };
+    if (row.n >= PVP.pay.daily) return { pid, cash: 0, already: true };
+    row.n += 1;
+    const cash = PVP.pay.finish + (won ? PVP.pay.win : 0), tag = `${day}:pvp${row.n}`, pendKey = `${pid}:${tag}`;
+    const player = this.store?.players?.[pid];
+    if (this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: 0, diff: mode, cash, tag, at: this.now(), pvp: true };
+    this.saveProg();
+    let paid = 0;
+    if (this.accounts && player) {
+      try {
+        this.accounts.change(player, cash, 'elhalo', `El Halo PvP: ${won ? 'won' : 'finished'} ${mode === 'teams' ? 'Norte vs Sur' : 'free-for-all'} [${tag}]`);
+        delete this.progDoc.pending[pendKey];
+        paid = cash;
+      } catch (e) { console.error('[elhalo] pvp cash', pid, e.message); }
+    }
+    this.saveProg();
+    return { pid, cash: paid, won, already: false, match: row.n };
+  }
   reconcile() {
     if (!this.accounts || !this.store?.players) return;
     let dirty = false;
@@ -164,7 +190,7 @@ export class ElHalo {
       if (!player || !item?.cash) continue;
       const tag = item.tag || pendKey;
       if (!(player.txns || []).some((x) => x.type === 'elhalo' && String(x.note).includes(`[${tag}]`))) {
-        this.accounts.change(player, item.cash, 'elhalo', `El Halo: wave ${item.wave} [${tag}]`);
+        this.accounts.change(player, item.cash, 'elhalo', item.pvp ? `El Halo PvP [${tag}]` : `El Halo: wave ${item.wave} [${tag}]`);
       }
       delete this.progDoc.pending[pendKey];
       dirty = true;
@@ -237,6 +263,8 @@ export class ElHalo {
     api.post('/elhalo/ready', needPlayer, (req, res) => { const r = this.match.setReady(req.player.id, !!req.body?.ready); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/difficulty', needPlayer, (req, res) => { const r = this.match.setDifficulty(req.player.id, req.body?.difficulty); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/ff', needPlayer, (req, res) => { const r = this.match.setFriendlyFire(req.player.id, !!req.body?.on); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
+    api.post('/elhalo/mode', needPlayer, (req, res) => { const b = req.body || {}; const r = this.match.setMode(req.player.id, { mode: b.mode, kills: b.kills, mins: b.mins }); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
+    api.post('/elhalo/team', needPlayer, (req, res) => { const r = this.match.setTeam(req.player.id, Number(req.body?.team)); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/begin', needPlayer, (req, res) => { const r = this.match.begin(req.player.id); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/leave', needPlayer, (req, res) => { this.match.leave(req.player.id); res.json({ ok: true }); });
     api.post('/elhalo/again', needPlayer, (req, res) => { const r = this.match.again(req.player.id); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
