@@ -156,6 +156,9 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.equal(audio.hasLyria('mazo'), false);
     audio.torta();
     audio.boom();
+    audio.shutter(false);
+    audio.orbitalBoom(-.6,1,0,false);
+    audio.shutter(true);
     audio.gun('machete');
     audio.gun('martillo');
     audio.gun('cohetes');
@@ -179,6 +182,11 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.equal(audio.hasFoley('rocketLaunch'), true);
     assert.equal(audio.hasFoley('waterfallLoop'), true);
     assert.equal(audio.hasLyria('mazo'), true);
+
+    audio.orbitalBoom(.65,.95,.6,true,true,68,true);
+    const echo=mock.started.find(s=>s.buf?.bytes && Buffer.from(s.buf.bytes).toString().endsWith('/foley/boom.mp3'));
+    assert.ok(echo && Math.abs(echo.args[0]-10.215)<.001,'the booth hears the impact after the flash');
+    assert.ok(mock.panners.some(p=>p.pan.value===.65));
 
     const playedNames = () => mock.started.filter((s) => s.buf?.bytes).map((s) => Buffer.from(s.buf.bytes).toString());
 

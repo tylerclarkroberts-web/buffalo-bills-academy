@@ -148,8 +148,8 @@ test('the volador can be dodged: get out of the ring before it lands', () => {
 
 test('the volador only jumps where it can: never through a wall into a building', () => {
   const m = at(1, ['t']);
-  put(m, 't', 15.5, 3); // inside La Michoacana
-  const v = foe(m, 'volador', 15.5, 14, { lcool: 0, spd: 0 });
+  put(m, 't', -16.5, 3); // inside La Michoacana
+  const v = foe(m, 'volador', -16.5, 14, { lcool: 0, spd: 0 });
   for (let i = 0; i < 20; i++) { m.tick(0.1); assert.ok(!v.leapS, 'no leap from outside into the shop'); }
 });
 

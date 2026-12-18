@@ -19,9 +19,9 @@ import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADO
   SECRET, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
-import { createAudio } from './audio.js';
+import { createAudio, orbitalDelay } from './audio.js';
 import { connect, join, leave, inputSender, post } from './net.js';
-import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from './smooth.js';
+import { pushSample, sampleAt, clockOffset, easeClock, createBlastShake, createScaleGovernor } from './smooth.js';
 import { pottery } from './weather.js';
 import { driveJeep, resetDrive } from './drive.js';
 import { tyrePrints } from './ride.js';
@@ -213,8 +213,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let trNext = 0;
   const beams = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.048, 1), new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.9, depthWrite: false, fog: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let bmNext = 0;
-  const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24), rippleGeo = new THREE.RingGeometry(0.62, 1, 28), orbitalBeamGeo = new THREE.CylinderGeometry(0.45, 1.35, 85, 8);
+  const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24), rippleGeo = new THREE.RingGeometry(0.62, 1, 28), orbitalBeamGeo = new THREE.PlaneGeometry(6,85);
+  // Hot filament and a soft, tapered corona share a single impact streak.
+  const lance=new THREE.DataTexture(new Uint8Array(128*32*4),128,32);
+  for(let i=0;i<128*32;i++) {
+    const h=(i>>7)/31, r=Math.abs(i%128-63.5)/64*(1+h*1.2);
+    const core=Math.exp(-r*r*145), glow=Math.exp(-r*r*6);
+    lance.image.data.set([255,123+132*core,31+220*core,
+      255*Math.min(1,core+.53*glow)*(1-h*.38)],i*4);
+  }
+  lance.magFilter=lance.minFilter=THREE.LinearFilter;
+  lance.needsUpdate=true;
   const blasts = [];
+  const blastShake = createBlastShake(reduceMotion);
   // Blast flashes and rings come back to a pool per look and are never disposed mid-fight: freeing the last material
   // of a kind lets three drop its shader, and the next blast would link it all over again. Spares wait hidden in the scene.
   // Shared billboards let the fire break into turbulent, rising plumes
@@ -230,7 +241,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   plume.magFilter = plume.minFilter = THREE.LinearFilter;
   plume.needsUpdate = true;
-  const BLAST_LOOK = { cloud: { map:plume, fog:false }, add: { blending: THREE.AdditiveBlending, fog: false }, addBoth: { blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }, plain: { side: THREE.DoubleSide } };
+  const BLAST_LOOK = { lance:{ map:lance, blending:THREE.AdditiveBlending, fog:false }, cloud: { map:plume, fog:false }, add: { blending: THREE.AdditiveBlending, fog: false }, addBoth: { blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }, plain: { side: THREE.DoubleSide } };
   if (ultra) BLAST_LOOK.cloud.onBeforeCompile = shader => {
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
       // Advect nested lobes as each pooled plume expands and cools.
@@ -250,7 +261,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       diffuseColor.a*=smoothstep(0.,.83,density);
     `);
   };
-  const blastPool = { cloud: [], add: [], addBoth: [], plain: [] };
+  const blastPool = { lance: [], cloud: [], add: [], addBoth: [], plain: [] };
   function blastMesh(look, geo, color, op, x, y, z) {
     let m = blastPool[look].pop();
     if (!m) { m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...BLAST_LOOK[look] })); m.userData.look = look; scene.add(m); }
@@ -665,7 +676,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         }
         abuelaBy = s.sc[4] || null;
         const orbOn = s.sc[6] !== undefined && s.sc[6] >= 0 ? 1 : 0;
-        if (!!SECRET.orbital !== !!orbOn || (orbOn && !orbitalAt)) {
+        // The elapsed time is also sent to late joiners. The one-shot
+        // orbital flag stays set for the match after the shutter reopens.
+        const open = !orbOn || s.sc[6] >= ORBITAL.duration;
+        if (open !== SECRET.radioOpen && inRadio(pos.x,pos.y,pos.z)) sfx('shutter',open);
+        SECRET.radioOpen = open;
+        if (!!SECRET.orbital !== !!orbOn || (orbOn && (!orbitalAt || s.sc[6] <= ORBITAL.duration+.6))) {
           orbitalAt = orbOn ? performance.now() / 1000 - s.sc[6] : 0;
           SECRET.orbital = orbOn;
         }
@@ -979,7 +995,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       showBanner({text:'¡AGUAS!', en:'FLOODGATES OPEN!', dur:3.5, big:true,
         sub:'¡SAL DEL TÚNEL Y SUBE!', subEn:'CLEAR THE TUNNEL · GET TO HIGH GROUND!'});
     }
-    else if (k === 'ob') { closeKeypad(); sfx('orbitalCall'); big('¡EL PILAR DE OTOÑO!', 4.2, 'THE PILLAR OF AUTUMN!', `${e[1] ? nameOf(e[1]) + ' ' : ''}PIDIÓ BOMBARDEO · ¡A CUBIERTO!`, `${e[1] ? nameOf(e[1]) + ' ' : ''}CALLED BOMBARDMENT · TAKE COVER!`); }
+    else if (k === 'ob') {
+      closeKeypad();
+      sfx('orbitalCall');
+      // A queued wave banner mustn't delay the warning until after impact.
+      const caller=e[1] ? nameOf(e[1])+' ' : '';
+      const sheltered=inRadio(pos.x,pos.y,pos.z);
+      showBanner({text:'¡EL PILAR DE OTOÑO!',en:'THE PILLAR OF AUTUMN!',dur:4.2,big:true,
+        sub:sheltered ? 'COMPUERTA SELLADA' : caller+'PIDIÓ BOMBARDEO · ¡A CUBIERTO!',
+        subEn:sheltered ? 'BLAST DOOR SEALED' : caller+'CALLED BOMBARDMENT · TAKE COVER!'});
+      banner.orbital=true;
+    }
     else if (k === 'bi') orbitalExplode(e[1], e[2], e[3], !!e[4]);
     else if (k === 'plunge') {
       const [,x,y,z] = e;
@@ -1096,7 +1122,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'swing') { if (e[1] === myId || near(e[2], e[4], 22)) sfx('mazoHit', false, panTo(e[2], e[4]), volTo(e[2], e[4], 22)); }
     else if (k === 'pw0') { if (e[1] === myId) { if (e[2] === 'mazo') setMazo(false); if (e[2] === 'schnuttin') schnuttinUntil = 0; } }
     else if (k === 'brk') { sfxAt('barrelKick', e[3], e[5], 45); if (e[1] === myId) say('¡AGUA VA!', t + 1.2); emit(e[3], e[4] + 0.5, e[5], 16, MARIGOLD, { speed: 4, up: 3, life: 0.7, g: 8 }); }
-    else if (k === 'brx') { if (near(e[1], e[3], 55)) { sfx('barrelBoom', panTo(e[1], e[3]), volTo(e[1], e[3], 55)); shake = Math.max(shake, 0.35); } emit(e[1], e[2] + 0.5, e[3], 38, [...MARIGOLD, ...GOLD], { speed: 6, up: 4, life: 1.1, g: 8 }); }
+    else if (k === 'brx') { if (near(e[1], e[3], 55)) { sfx('barrelBoom', panTo(e[1], e[3]), volTo(e[1], e[3], 55)); shake = Math.max(shake, 0.35); blastShake.hit(performance.now()/1000, .0035 * volTo(e[1], e[3], 55)); } emit(e[1], e[2] + 0.5, e[3], 38, [...MARIGOLD, ...GOLD], { speed: 6, up: 4, life: 1.1, g: 8 }); }
     else if (k === 'sa') { sfxAt('salsaPour', e[2], e[4], 35); if (e[1] === myId) say('¡CHARCO DE SALSA!', t + 1.1); emit(e[2], e[3] + 0.25, e[4], 20, [[0.9, 0.14, 0.08], [1, 0.45, 0.08], [1, 0.8, 0.15]], { speed: 3, up: 2, life: 0.7, g: 7 }); }
     else if (k === 'eqd') {
       const [, , pid, kind, x, y, z] = e, eqSpec = L.EQUIP[kind];
@@ -1467,48 +1493,67 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     paintKeypad();
   }
   function orbitalExplode(x, y, z, big = false) {
-    const dd = Math.hypot(x - pos.x, z - pos.z);
-    const sheltered = inOrbitalShelter(pos.x, pos.y, pos.z);
-    const vol = sheltered ? (big ? 1 : 0.82) : volTo(x, z, 155);
-    const far = sheltered ? 0.85 : Math.max(0, (dd - 16) / 110);
-    sfx('orbitalBoom', panTo(x, z), vol, far, sheltered, big);
-    shake = Math.max(shake, sheltered ? (big ? 0.65 : 0.42) : Math.max(0.38, (big ? 1.55 : 1.25) - dd / 95));
-    if (sheltered && big && !reduceMotion && !inRadio(pos.x,pos.y,pos.z)) {
-      emit(pos.x + (R() - 0.5) * 4, pos.y + 2.2, pos.z + (R() - 0.5) * 4, touch ? 4 : 9, DUST, { speed: 0.7, up: -0.4, life: 1.5, g: 3.5, drag: 1.2, look: 'puff' });
+    const dd=Math.hypot(x-pos.x,z-pos.z), far=Math.min(1,Math.max(0,(dd-16)/110));
+    const booth=inRadio(pos.x,pos.y,pos.z), sheltered=inOrbitalShelter(pos.x,pos.y,pos.z);
+    const vol=booth ? 1.08-.37*far : sheltered ? .82-.23*far : volTo(x,z,155);
+    sfx('orbitalBoom',panTo(x,z),vol,far,sheltered,big,dd,booth);
+    // An angular kick remains visible across the valley. In the booth,
+    // leave out the extra positional jitter so the window stays readable.
+    const strength = (big ? .008 : .0055) * (1 - .3 * far);
+    blastShake.hit(performance.now()/1000 + orbitalDelay(dd), strength);
+    if (!booth) shake = Math.max(shake, sheltered ? (big ? .65 : .42) : Math.max(.38, (big ? 1.55 : 1.25) - dd/95));
+    if (sheltered && big && !reduceMotion && !booth) {
+      emit(pos.x+(R()-.5)*4,pos.y+2.2,pos.z+(R()-.5)*4,touch?4:9,DUST,
+        {speed:.7,up:-.4,life:1.5,g:3.5,drag:1.2,look:'puff'});
     }
-    const gy = y;
-    const wy = waterAt(x, z);
-    if (rich && wy === null) world.traces.burn(x,z,big?5:3);
-    if (wy !== null && gy < wy + 2.5) waterBlast(x, wy, z, big ? 3.7 : 2.5, false);
-    const scaleK = big ? 4.05 : 2.95;
-    const flash = (geo, look, col, atX, atY, atZ, life, sz, op) => {
-      const m = blastMesh(look, geo, col, op, atX, atY, atZ);
-      blasts.push({ m, life, dur: life, big: sz, op, ease: true });
-      return m;
-    };
-    // Blazing orbital lance from El Pilar de Otoño down to the canyon
-    const beam = blastMesh('add', orbitalBeamGeo, 0xffe4a0, 0.9, x, gy + 42.5, z);
-    blasts.push({ m: beam, life: 0.34, dur: 0.34, big: big ? 1.8 : 1.2, op: 0.9, ease: true });
-    // Separate bursts rise through the flash, trailing darker smoke.
+    const small=touch || gfxTier==='low', scale=big?5.55:3.95;
+    const wy=waterAt(x,z), wet=wy!==null && y<wy+2.5;
+    if (rich && wy===null) world.traces.burn(x,z,big?6.6:4);
+    if (wet) waterBlast(x,wy,z,big?4.5:3,false);
+
+    // Specify final radius independently of lifetime in the shared pool.
+    const impactAt=performance.now();
+    function burst(geo,look,tint,height,life,radius,op) {
+      const m=blastMesh(look,geo,tint,op,x,y+height,z);
+      const b={m,life,dur:life,big:(radius-1)/life,op,ease:true,impactAt};
+      blasts.push(b);
+      return b;
+    }
+    const glare=reduceMotion ? .28 : Math.min(1,dd/13);
+    burst(orbitalBeamGeo,'lance',0xfff7ef,42.5,.36,big?2.25:1.72,.94*glare);
+    burst(coreGeo,'addBoth',0xffefab,1.2,.22,scale*1.73,.76*glare);
+    burst(plumeGeo,'cloud',0xff5110,scale*.81,.89,scale*5.35,1);
+    burst(plumeGeo,'cloud',0xffd161,scale*.6,.58,scale*4.22,.97).m.renderOrder=1;
+    burst(ringGeo,'plain',0xffc66e,.2,.92,ORBITAL.blastRadius*(big?1.85:1.41),.5*glare).m.rotation.x=-Math.PI/2;
     if (!reduceMotion) {
-      const count = touch ? 4 : big ? 11 : 7;
-      for (let i=0;i<count;i++) {
-        const a = i/count*6.283 + R()*.4, r = scaleK*(.7+R()*1.65);
-        const dx = Math.sin(a)*r, dz = Math.cos(a)*r;
-        const life = 1.05 + R()*.72, burning = i%3!==0;
-        const m = blastMesh('cloud',plumeGeo,burning ? (i%2 ? 0xff7412 : 0xffc855) : 0x5b433d,.98,x+dx,gy+1,z+dz);
-        blasts.push({m,life,dur:life,big:scaleK*2.05,op:.98,ease:true,spin:R()*6,
-          rise:(burning ? 3 : 5)*scaleK*(.6+R()), driftX:dx*.46, driftZ:dz*.46});
+      // Lobes rise at different speeds. A rolling skirt follows the
+      // pressure wave while the smoke column hangs above the fireball.
+      const count=small ? 5 : big ? 13 : 9;
+      for(let i=0;i<count;i++) {
+        const skirt=i%4===0, smoke=i%4===1;
+        const a=i*2.4+R()*.68, r=scale*(skirt?1.26:.36+R()*.94);
+        const dx=Math.sin(a)*r, dz=Math.cos(a)*r;
+        const tint=skirt ? (wet?0xc2eaff:0xc19767) : smoke ? 0x604b43 : i%2?0xff7115:0xffb236;
+        const life=skirt?1.26:smoke?2.7:1.08+R()*.71;
+        const b=burst(plumeGeo,'cloud',tint,skirt?.67:scale*.64,life,scale*(skirt?2.2:3.62),skirt?.67:.97);
+        b.m.position.x+=dx; b.m.position.z+=dz;
+        b.rise=skirt ? 2.8 : (smoke ? 4.85 : 3.85)*scale*(.72+R()*.64);
+        b.spin=R()*6;
+        b.driftX=dx*(skirt?1.52:.49); b.driftZ=dz*(skirt?1.52:.49);
+        b.cooling=skirt?.31:smoke?.58:1.89;
       }
+      emit(x,y+1.3,z,small?32:big?92:67,[[1,.87,.28],[1,.46,.04],[1,.15,.018]],
+        {speed:big?34:25,up:big?21:15,life:2.12,g:16,drag:.81,look:'spark',size:1.72});
+      if(!wet) emit(x,y+1,z,small?10:32,[[.17,.096,.06],[.41,.25,.143]],
+        {speed:20,up:18,life:2.26,g:19,drag:.63,look:'paper',size:1.87});
     }
-    // Short hot centre, advancing ground wave and a taller, slower column.
-    flash(coreGeo, 'addBoth', 0xffefab, x, gy + 1.2, z, 0.19, 8 * scaleK, .84);
-    flash(plumeGeo, 'cloud', 0xff4710, x, gy + 2.8, z, .85, 6 * scaleK, 1);
-    flash(plumeGeo, 'cloud', 0xffde71, x, gy + 1.8, z, .6, 5 * scaleK, 1).renderOrder = 1;
-    flash(ringGeo, 'plain', 0xffc66e, x, gy + 0.2, z, 0.85, ORBITAL.blastRadius * (big ? 1.6 : 1.2), 0.6).rotation.x = -Math.PI / 2;
-    emit(x, gy + 1.2, z, touch ? 42 : big ? 120 : 85, [[1, 0.85, 0.32], [1, 0.42, 0.08], [0.95, 0.2, 0.05], ...SMOKE], { speed: big ? 18 : 14, up: big ? 13 : 9.5, life: 2.8, g: 4.5, drag: 1.05 });
-    emit(x, gy + 1.5, z, touch ? 12 : big ? 32 : 22, SMOKE, { speed: 4.5, up: 6.5, life: 3.8, g: -1.8, drag: 1.2, look: 'puff' });
-    if (blastLight && !sheltered) { blastLight.color.setHex(0xff9c38); blastLight.position.set(x, gy + 5, z); blastLight.intensity = big ? 110 : 80; }
+    emit(x,y+1.8,z,small?13:big?38:26,SMOKE,
+      {speed:7.5,up:9.2,life:3.86,g:-1.8,drag:1.13,look:'puff',size:2.22});
+    if(blastLight && !reduceMotion && (!sheltered || (booth && dd>11))) {
+      blastLight.color.setHex(0xff9c38);
+      blastLight.position.set(x,y+5,z);
+      blastLight.intensity=big?162:110;
+    }
   }
   function explode(x, y, z, kind = 0) {
     const dd = Math.hypot(x - pos.x, z - pos.z);
@@ -1518,7 +1563,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       else sfx('boom', pan, vol, far);
     }
     const isRocket = kind === 2, scaleK = isRocket ? 1.45 : kind === 3 ? 1.18 : 1;
-    shake = Math.max(shake, Math.max(0, (isRocket ? 0.95 : kind === 4 ? 0.9 : 0.7) - dd / (isRocket ? 34 : 25)));
+    const kick = Math.max(0, (isRocket ? .95 : kind === 4 ? .9 : .7) - dd / (isRocket ? 34 : 25));
+    shake = Math.max(shake, kick);
+    if (kind !== 4) blastShake.hit(performance.now()/1000, kick * .007);
     const wy = waterAt(x, z), under = wy !== null && y < wy - 0.02;
     if (wy !== null && y < wy + 2.2) waterBlast(x, wy, z, isRocket ? 1.35 : kind === 4 ? 0.6 : 1, under);
     if (under && kind !== 4) { // gone off in the creek: the water takes the fire, a white column goes up instead
@@ -1951,7 +1998,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (mode === 'playing' && joined) {
         audio.setAmbience({
           climb,
-          machinery: SECRET.bunker ? THREE.MathUtils.smoothstep(pos.x,38,49) : 0,
+          machinery: pos.z < -41 && pos.x>23 && (pos.z<-70 || pos.x>40)
+            ? Math.max(THREE.MathUtils.smoothstep(pos.x,40,50),THREE.MathUtils.smoothstep(pos.y,5,16))
+            : SECRET.bunker && pos.z>42 ? THREE.MathUtils.smoothstep(pos.x,45,56) : 0,
           night: nightK,
           combat: tension,
           indoors: ceilingAt(pos.x, pos.z, pos.y, 1.8) < pos.y + 8 ? 1 : 0,
@@ -2139,13 +2188,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('left', 'text', leftEs, TR(leftEs));
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
     set('count', 'text', countEs, TR(countEs));
+    const watching=!SECRET.radioOpen && inRadio(pos.x,pos.y,pos.z);
+    // The warning uses server time so the window is clear when the first shell lands.
+    if (banner.orbital && snap?.sc?.[6]>=4.2) banner.until=t;
     if (banner.text && t >= banner.until) { const nx = bannerQ.shift(); if (nx) showBanner(nx); else banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }; }
-    const bLive = !!banner.text && t < banner.until && me?.air == null;
+    const bLive = !!banner.text && t < banner.until && me?.air == null &&
+      !(watching && snap.sc[6]>=ORBITAL.warn);
     set('banner', 'text', bLive ? banner.text : '', bLive ? banner.en : null); set('bannerwrap', '.on', bLive);
     set('bannersub', 'text', bLive ? banner.sub : '', bLive ? banner.subEn : null);
     set('medal', 'text', t < medal.until ? medal.text : '', t < medal.until ? medal.en : null); set('medal', '.on', t < medal.until);
     const pw = myPower();
     // Borrow the timed power slot while submerged, then restore the current power.
+    set('chile', '.watching', watching);
     set('chile', '.drowning', me?.air != null);
     if (me?.air != null) {
       set('chile', '.on', true);
@@ -2156,6 +2210,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const pwl = me?.pwl || 0, spec = pw && L.CHILE_BY_ID[pw];
       const revealed = pw === 'invis' && me?.cmr;
       set('chile', '.on', !!spec && pwl > 0);
+      if (spec) set('chile', '--pepper', spec.color);
       set('chilename', 'text', revealed ? '¡VISIBLE!' : spec?.name || '', revealed ? 'REVEALED!' : spec?.en || '');
       set('chiletime', 'text', String(Math.ceil(pwl)));
       set('chilebar', 'w', Math.min(1,pwl/L.CHILE.duration).toFixed(3));
@@ -2198,8 +2253,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       pr.k === 'exit' ? `${E} · BAJAR` :
       pr.k === 'buy' ? `${E} · ${pr.label} ${pr.cost} PTS` :
       pr.ready === false ? pr.label : `${E} · ${pr.label}`;
-    const watching = pr?.k === 'orbital' && orbitalAt && performance.now()/1000 - orbitalAt < ORBITAL.duration;
-    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && !watching && st === 'alive');
+    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && !(watching && pr.k==='orbital') && st === 'alive');
     set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
     set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital') && pr.ready === false) && st === 'alive');
@@ -2573,7 +2627,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       for (const mt of (m.mats || [])) {
         if (mt) {
           mt.transparent = pw === 'schnuttin';
-          if (mt.emissive) mt.emissive.set(pw === 'schnuttin' ? 0xff66bb : pw === 'invuln' ? 0x604510 : 0x000000);
+          if (mt.emissive) mt.emissive.set(pw === 'schnuttin' ? 0xff66bb : pw === 'invuln' ? 0x7c0404 : 0x000000);
         }
       }
       p.recoil = Math.max(0, (p.recoil || 0) - dt * 5);
@@ -2732,7 +2786,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         }
         lastJoint = joint;
       }
-      if (SECRET.bunker && mode === 'playing' && joined && pos.x > 40) sec.leaks(dt, reduceMotion, pipeImpact);
+      if (mode==='playing' && joined) {
+        if(SECRET.bunker && pos.x>40 && pos.z>42) sec.leaks(dt,reduceMotion,pipeImpact);
+        if(pos.x>22 && pos.z<-40) sec.plant.userData.tick(dt,reduceMotion,pipeImpact);
+      }
       if (fSince > FLOOD.delay && fSince < FLOOD.duration) {
         const front = floodFront(fSince);
         if (!roared) { roared = true; sfx('floodRoar',1,panTo(0,FLOOD.z0),volTo(0,FLOOD.z0,90)); }
@@ -2833,21 +2890,30 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const tr of tracers) if (tr.visible) { tr.life -= dt; if (tr.life <= 0) tr.visible = false; }
     for (const b of beams) if (b.visible) { b.life -= dt; b.material.opacity = Math.max(0, b.life / 0.3); const s = 0.4 + b.life * 3; b.scale.x = s; b.scale.y = s; if (b.life <= 0) b.visible = false; }
     for (let i = blasts.length - 1; i >= 0; i--) { // each flash swells and fades over its own short life (the fast ones ease out)
-      const b = blasts[i]; b.life -= dt; const dur = b.dur || 0.3, q = Math.max(0, b.life / dur);
+      const b=blasts[i], dur=b.dur || .3;
+      // Strikes arrive on the server clock, even on a slow GPU. Movement's
+      // capped timestep would leave dozens of old flashes in the viewport.
+      const step=b.impactAt===undefined ? dt : Math.min(b.life,Math.max(0,(now-b.impactAt)/1000));
+      if(b.impactAt!==undefined) b.impactAt+=step*1000;
+      b.life-=step;
+      const q=Math.max(0,b.life/dur);
       if (b.m.geometry === rippleGeo && river.age.value>=0) {
         const at = b.m.position, level = waterAt(at.x,at.z);
         if (level == null) b.life = 0;
         else at.y = level+.09;
       }
       if (b.rise) {
-        if (rich) b.spin += dt*(b.driftX>0 ? .56 : -.46);
-        b.m.position.y += dt*b.rise*q;
-        b.m.position.x += dt*b.driftX; b.m.position.z += dt*b.driftZ;
-        b.m.material.color.multiplyScalar(Math.exp(-2*dt));
+        if (rich) b.spin += step*(b.driftX>0 ? .56 : -.46);
+        b.m.position.y += step*b.rise*(q+step/(2*dur));
+        b.m.position.x += step*b.driftX; b.m.position.z += step*b.driftZ;
+        b.m.material.color.multiplyScalar(Math.exp(-(b.cooling ?? 2)*step));
       }
       b.m.scale.setScalar((b.s0 ?? 1) + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
       if (b.m.geometry === plumeGeo) { b.m.quaternion.copy(camera.quaternion); b.m.rotateZ(b.spin ?? 0); }
-      if (b.m.geometry === orbitalBeamGeo) b.m.scale.y = 1;
+      if (b.m.geometry === orbitalBeamGeo) {
+        b.m.scale.y=1;
+        b.m.rotation.y=Math.atan2(pos.x-b.m.position.x,pos.z-b.m.position.z);
+      }
       if (b.life <= 0) { b.m.visible = false; blastPool[b.m.userData.look].push(b.m); blasts.splice(i, 1); }
     }
     if (blastLight && blastLight.intensity > 0) blastLight.intensity = Math.max(0, blastLight.intensity - dt * 300);
@@ -3082,6 +3148,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     animate(dt, now);
     effects(dt, now);
     placeCamera(dt);
+    // Apply after the weapon pose, without changing aim or magnifying
+    // shake through a scope. placeCamera resets the rotation each frame.
+    const kick = blastShake.sample(now/1000);
+    if (kick && mode === 'playing' && !overview) camera.rotateX(kick * camera.fov / 70);
     resize();
     drawBursts();
     drawProjectiles(dt, now);

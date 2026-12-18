@@ -6,6 +6,9 @@ import { FOLEY_URL, ELHALO_FOLEY, FOLEY_CLIPS } from './foleyBank.js';
 import { ELHALO_LYRIA_URL, ELHALO_LYRIA, LYRIA_CLIPS } from './lyriaBank.js';
 import { WEAPONS } from '../../../../server/elhalo/rules.js';
 
+// The camera and the report share the same travel time, even when muted.
+export const orbitalDelay = distance => Math.min(.48, distance / 340);
+
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 export const MUSIC_URL = '/elhalo/musica.mp3';
 export const MUSIC_LEVELS = [['ALTA', 0.5], ['BAJA', 0.18], ['OFF', 0]];
@@ -200,6 +203,23 @@ export function createAudio() {
     sp.connect(dest);
     return sp;
   };
+  // A single soft limit on the whole barrage keeps overlapping shells
+  // and delayed network bursts from stacking their full peaks.
+  let impacts;
+  function impactBus() {
+    if (!impacts) {
+      impacts=ctx.createGain();
+      const out=ctx.createGain();
+      // Leave headroom for gunfire and music during the return pass.
+      out.gain.value=.74;
+      driveShot(impacts,out,1.06);
+      out.connect(sfx);
+      const send=ctx.createGain();
+      send.gain.value=.27;
+      out.connect(send).connect(canyonIn());
+    }
+    return impacts;
+  }
   const horn = (t, n, dur, v) => {
     const f = midi(n), out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 2;
     lp.frequency.setValueAtTime(600, t); lp.frequency.linearRampToValueAtTime(2600, t + 0.05); lp.frequency.linearRampToValueAtTime(1700, t + dur);
@@ -909,23 +929,41 @@ export function createAudio() {
         tone(d, t + 1.1 + k * 1.15, 0.45, 520, { f2: 390, type: 'sawtooth', v: 0.11, a: 0.04 });
       }
     },
-    orbitalBoom(pan = 0, vol = 1, far = 0, muffled = false, big = false) {
-      const t = ctx.currentTime, v = Math.max(0.25, Math.min(1.2, vol * (big ? 1.15 : 1)));
-      if (muffled) {
-        const d = bus(v * 0.9, 0.85, pan);
-        tone(d, t, big ? 1.6 : 1.2, big ? 68 : 60, { f2: 18, type: 'sine', v: big ? 0.95 : 0.78 });
-        nz(d, t, big ? 1.8 : 1.35, { type: 'lowpass', f: 240, f2: 65, v: big ? 0.88 : 0.72 });
-        // Faint metallic pipe/concrete rattle inside the bunker
-        nz(d, t + 0.05, 0.35, { type: 'bandpass', f: 520, f2: 280, q: 3, v: 0.12 });
-        return;
+    shutter(open) {
+      const t=ctx.currentTime, d=bus(.76);
+      nz(d,t,.48,{type:'bandpass',f:open?290:790,f2:open?700:260,q:1.9,v:.26});
+      tone(d,t,.46,open?63:130,{type:'triangle',f2:open?140:48,v:.17,a:.045});
+      for(let j=0;j<7;j++) nz(d,t+j*.059,.052,{f:1350+80*j,q:1.6,v:.16});
+      nz(d,t+.462,.34,{type:'lowpass',f:1450,f2:190,v:.73});
+      tone(d,t+.465,.33,119,{f2:44,v:.45});
+    },
+    orbitalBoom(pan = 0, vol = 1, far = 0, muffled = false, big = false, distance = 0, booth = false) {
+      // The report lags the flash across the valley. Glass carries a sharper
+      // crack than buried concrete and rings with the pressure wave.
+      const t=ctx.currentTime+orbitalDelay(distance);
+      const cutoff=booth ? 3800 : muffled ? 930 : 6700;
+      const d=ctx.createBiquadFilter();
+      d.type='lowpass';
+      d.frequency.value=cutoff*(1-.63*Math.min(1,far));
+      const level=ctx.createGain();
+      level.gain.value=Math.max(.17,vol)*(big?1.12:.83);
+      d.connect(level).connect(panBus(pan,impactBus()));
+      const pitch=.92+.16*Math.random();
+      nz(d,t,.16,{type:'highpass',f:1350,f2:360,v:.38});
+      fclip(d,'boom',t+.015,.89,(big?.55:.69)*pitch,2.2);
+      tone(d,t+.012,big?1.65:1.16,87*pitch,{f2:26,v:.96});
+      tone(d,t+.022,.66,162*pitch,{type:'triangle',f2:43,v:.43});
+      nz(d,t+.02,big?2.22:1.62,{type:'lowpass',f:2550,f2:93,v:1.26});
+      // The ground heaves after a heavy hit, then debris comes down.
+      if(big) {
+        tone(d,t+.145,1.63,53*pitch,{f2:28,v:.57,a:.08});
+        nz(d,t+.18,2.38,{type:'lowpass',f:690,f2:67,v:.93});
+        for(let j=0;j<4;j++) nz(d,t+.31+Math.random()*.44,.2,{f:880+Math.random()*1710,q:2.3,v:.12});
       }
-      const d = canyonSend(0.55, pan, v, far);
-      // Incoming crack + pitched-down recorded boom layered with sub-bass shockwave
-      tone(d, t, 0.14, 980, { f2: 180, type: 'sawtooth', v: 0.14 });
-      fclip(d, 'boom', t + 0.03, big ? 1.25 : 1.05, (big ? 0.62 : 0.72) + Math.random() * 0.08);
-      tone(d, t + 0.02, big ? 1.55 : 1.2, big ? 82 : 74, { f2: 20, type: 'sine', v: big ? 1.0 : 0.88 });
-      tone(d, t + 0.04, 0.75, 130, { f2: 34, type: 'triangle', v: 0.42 });
-      nz(d, t + 0.02, big ? 2.1 : 1.6, { type: 'lowpass', f: big ? 2200 : 1700, f2: 110, v: big ? 0.95 : 0.82 });
+      if(booth || muffled) {
+        nz(d,t+.048,.47,{f:booth?1320:525,f2:287,q:3.4,v:.27});
+        if(booth) tone(d,t+.04,.31,329*pitch,{f2:265,type:'triangle',v:.098});
+      }
     },
     railClack(up, pan = 0, vol = 1) {
       const t = ctx.currentTime, d = canyonSend(.16, pan, vol);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { angLerp, pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from '../client/src/mines/elhalo/smooth.js';
+import { orbitalDelay } from '../client/src/mines/elhalo/audio.js';
+import { createBlastShake, angLerp, pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from '../client/src/mines/elhalo/smooth.js';
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg || ''} ${a} vs ${b}`);
 const line = () => { const b = []; for (let i = 0; i <= 3; i++) pushSample(b, i * 0.1, i, 0, 0, 0); return b; }; // 10 m/s along x
@@ -125,4 +126,19 @@ test('render scale: a step up that hurts is undone and not retried straight away
   assert.equal(run(g, 41, 2), 1.5, 'back down');
   assert.equal(run(g, 60, 15), 1.5, 'left alone for a while');
   assert.equal(run(g, 60, 10), 1.75, 'then one more try');
+});
+
+test('blast shake reaches the booth with the sound, rebounds and settles without stacking', () => {
+  const shake = createBlastShake(false);
+  const arrival = 1 + orbitalDelay(102);
+  shake.hit(arrival, .004);
+  shake.hit(arrival, .006);
+  near(shake.sample(1.29), 0);
+  near(shake.sample(1.30), -.006);
+  assert.ok(shake.sample(1.38) > 0);
+  near(shake.sample(1.53), 0);
+  const still = createBlastShake(true);
+  still.hit(0, .008);
+  near(still.sample(0), 0);
+  near(still.sample(.08), 0);
 });

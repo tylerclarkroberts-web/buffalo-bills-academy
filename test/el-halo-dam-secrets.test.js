@@ -84,10 +84,11 @@ test('the Fortín Sur deck reaches the raised radio floor and the blast glass is
 for (const route of VOIDS) test(`server accepts walking into and back out of the open ${route.id} without snapback`, () => {
   const m = setup(), [x, z, feet] = route.nodes[0], p = put(m, 'a', x, z, feet);
   const body = { x, z };
-  m.openSecret(route.gate, p);
+  if (route === VOIDS[0]) m.openSecret('crack',p);
+  else if (route.gate) m.openSecret(route.gate, p);
   const path = route.nodes.slice();
   // Take the narrow walkway beside the parked cart in both directions.
-  if (route.gate === 'crack') path.splice(-2,0,[-26.3,-81.1],[-23.2,-81.1]);
+  if (route === VOIDS[0]) path.splice(-2,0,[-26.3,-81.1],[-23.2,-81.1]);
   for (const [tx, tz] of [...path.slice(1), ...path.slice(0, -1).reverse()]) {
     for (let i = 0; i < 300; i++) {
       const dx = tx - body.x, dz = tz - body.z, d = Math.hypot(dx, dz);
@@ -145,7 +146,7 @@ test('the bunker roof follows the descending stairs even when a jump has already
     const roof = ceilingAt(x,s.az,floor+1.06,1.8);
     assert.ok(Math.abs(roof-floor-2.5)<1e-6);
   }
-  assert.equal(ceilingAt(49,6.5,-1.4,1.8),1.4);
+  assert.ok(Math.abs(ceilingAt(KEY_SPOT.x,KEY_SPOT.z,KEY_SPOT.y,1.8)-(KEY_SPOT.y+2.8))<1e-6);
 });
 
 test('the bypass follows the track downhill after the alarm and empties before the next release', () => {
@@ -284,7 +285,7 @@ test('a hop on the crest costs no shield', () => {
   assert.equal(p.P.shield, shield);
 });
 
-test('the cracked slab: shut, the passage is rock; a grenade against it opens the way up through the dam onto the crest', () => {
+test('the cracked slab: shut, the entrance is rock; a grenade against it opens the way up through the dam onto the crest', () => {
   const m = setup();
   assert.equal(SECRET.crack, false, 'a new match starts with everything shut');
   const path = VOIDS[0].nodes.map(([x, z]) => [x, z]);
@@ -301,6 +302,39 @@ test('the cracked slab: shut, the passage is rock; a grenade against it opens th
     at = walk([[DAM.cx + r * Math.sin(a), DAM.cz - r * Math.cos(a)]], at, at.y);
     assert.ok(!pointInPoly(at.x, at.z), `still up on the dam after walk ${k}`);
   }
+});
+
+test('the east stairs lead over the dam and down the sealed mine to a blastable wall',()=>{
+  const m=setup(), body={x:34,z:-48}, p=put(m,'a',body.x,body.z,terrain(body.x,body.z));
+  p.corr=null;
+  const mine=VOIDS[0], path=mine.nodes.slice(1).reverse();
+  const go=([x,z])=>{
+    for(let i=0;i<300;i++){
+      const dx=x-body.x,dz=z-body.z,d=Math.hypot(dx,dz);
+      if(d<.06)return;
+      const k=Math.min(1,.21/d);
+      stepBody(body,dx*k,dz*k,.38,p.y,1.8);
+      m.move(p,body.x,groundAt(body.x,body.z,p.y),body.z,.05);
+      assert.equal(p.corr,null,'server corrected a legal move');
+    }
+    assert.fail('stuck walking to '+[x,z]);
+  };
+  for(const wp of [...VOIDS[2].nodes,[14,-86.4],[6,-89.2],[-5,-89.2],[-12,-86.2],...path,[-40,-4]]) go(wp);
+  const eye={x:p.x,y:p.y+EYE,z:p.z}, east={x:1,y:0,z:0};
+  assert.ok(wallDist(eye,east,8)<4);
+  assert.ok(walk([[-33,-4]],body,p.y).x < -36);
+  assert.equal(SECRET.crack,false);
+  Object.assign(p,{yaw:-Math.PI/2,pitch:0});
+  m.throwNade(p,eye);
+  assert.equal(m.nades.length,1);
+  for(let i=0;i<60 && m.nades.length;i++){
+    assert.ok(m.nades[0].x < -36,'grenade never crosses the closed slab');
+    m.tick(.05);
+  }
+  assert.equal(SECRET.crack,true);
+  assert.equal(SECRET.bunker,false);
+  assert.ok(wallDist(eye,east,8)>6);
+  go([-33,-4]);
 });
 
 test('the bunker: the dam year backwards opens it, its rack has guns, and the key it holds opens the floodgates', () => {
@@ -624,6 +658,44 @@ test('LA ABUELA: mount it for the jeep turret\'s gun, stay put, and get off wher
   assert.equal(SECRET.crack, false, 'the next match starts shut again');
 });
 
+test('the radio shutter seals both directions for one strike and clears the threshold safely', () => {
+  const m=setup(['caller','friend','outside']);
+  m.calm=false;
+  const y=RADIO.y, z=(RADIO.door0+RADIO.door1)/2;
+  const caller=put(m,'caller',ORBITAL_CONSOLE.x,ORBITAL_CONSOLE.z,y);
+  const friend=put(m,'friend',RADIO.x0+.19,z,y);
+  const outside=put(m,'outside',RADIO.x0+.05,z,y);
+  const eye={x:-1,y:y+1.4,z}, east={x:1,y:0,z:0};
+  const cross=(x,dx,enemy=false)=>stepBody({x,z},dx,0,.38,y,1.8,enemy).x;
+  assert.ok(cross(-1,2)>0);
+  assert.equal(wallDist(eye,east,3),3);
+  assert.ok(m.tryCode(caller,m.orbitalCode,'orbital'));
+  assert.ok(friend.x>RADIO.x0+RADIO.wall && outside.x<RADIO.x0);
+  assert.ok(friend.corr && outside.corr);
+  assert.ok(m.isHidden(friend) && m.isHidden(caller) && !m.isHidden(outside));
+  assert.ok(cross(-1,2,true)<0 && cross(1,-2)>.5);
+  assert.ok(wallDist(eye,east,3)<1.2);
+  assert.ok(insideSolid({...eye,x:RADIO.x0+.1}));
+  m.hurtPlayer(friend,75,outside,null,'wail');
+  assert.equal(friend.P.shield,100);
+  m.t=m.orbital.at+ORBITAL.duration-.1;
+  m.tickOrbital();
+  assert.equal(SECRET.radioOpen,false);
+  m.t+=.11;
+  m.tickOrbital();
+  assert.equal(SECRET.radioOpen,true);
+  assert.equal(m.isHidden(friend),false);
+  assert.equal(wallDist(eye,east,3),3);
+  assert.ok(cross(1,-2)<0 && cross(-1,2,true)>.5);
+  m.hurtPlayer(friend,75,null,null,'wail');
+  assert.ok(friend.P.shield<100);
+  assert.equal(m.tryCode(caller,m.orbitalCode,'orbital'),false);
+  m.countdown();
+  assert.ok(m.startOrbital(caller));
+  m.reset();
+  assert.ok(SECRET.radioOpen);
+});
+
 test('the return pass catches an exposed late arrival but spares the whole radio crew', () => {
   const m = setup(['caller','friend']);
   const p = put(m,'caller',ORBITAL_CONSOLE.x,ORBITAL_CONSOLE.z,RADIO.y);
@@ -635,11 +707,11 @@ test('the return pass catches an exposed late arrival but spares the whole radio
   const returning = strikes.find(s => s.mop);
   m.t = at + returning.at - .01;
   m.tickOrbital();
-  const heavy = Object.assign(m.spawn('gordo'),{x:38,z:-40,y:terrain(38,-40),hp:1500});
+  const heavy = Object.assign(m.spawn('gordo'),{x:22,z:-40,y:terrain(22,-40),hp:1500});
   m.t += .02;
   m.tickOrbital();
   assert.equal(heavy.dead,true);
-  assert.ok(m.events.some(e=>e[0]==='k' && e[1]===heavy.id && e[7]==='pilar' && e[8]===38 && e[9]===-40));
+  assert.ok(m.events.some(e=>e[0]==='k' && e[1]===heavy.id && e[7]==='pilar' && e[8]===22 && e[9]===-40));
   m.orbitalSplash({x:-.5,z:51.3,y:RADIO.y,big:1},p);
   for (const q of [p,friend]) {
     assert.equal(q.P.health,100);
@@ -654,11 +726,11 @@ test('El Pilar de Otoño: per-match 4-digit code, Fortín Sur radio console, wal
   assert.notEqual(m.orbitalCode, BUNKER_CODE, 'never collides with the bunker door code');
 
   const [tx, tz, ty] = VOIDS[0].nodes[2];
-  const pBunker = put(m, 'bunker', 50.9, 4.35, -1.4);
+  const pBunker = put(m, 'bunker', KEY_SPOT.x-2.5, KEY_SPOT.z-2.15, KEY_SPOT.y);
   const radio = put(m, 'radio', ORBITAL_CONSOLE.x, ORBITAL_CONSOLE.z, ORBITAL_CONSOLE.y);
   const pTunnel = put(m, 'tunnel', tx, tz, ty);
   // Tucked inside La Michoacana behind the solid north-east corner, away from doorways/windows
-  const pBuilding = put(m, 'building', 19.5, 5.5, groundAt(19.5, 5.5, 3));
+  const pBuilding = put(m, 'building', -20.5, 5.5, groundAt(-20.5, 5.5, 3));
   // Tucked inside La Cueva del Eco behind the headland pillar
   const pCave = put(m, 'cave', 34.4, 1.5, groundAt(34.4, 1.5, 3));
   // Exposed in the middle of the canyon (where the final big center strike hits)

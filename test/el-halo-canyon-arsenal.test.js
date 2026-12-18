@@ -5,7 +5,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Match } from '../server/elhalo/match.js';
 import {
-  MAP, CAVE, terrain, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  MAP, CAVE, PLANT, PLANT_ROOMS, terrain, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, CHILE, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
@@ -85,11 +85,43 @@ test('impacts follow cactus and rock surfaces and both portals have solid brows 
       assert.ok(min<.0001,k+' stamp touches the hit surface');
       scars.clear();
     }
+    // Behind the new east door the ornamental cliffs, dam buttress
+    // and skyline must leave the stairs clear in *both* directions.
+    scene.updateMatrixWorld(true);
+    const surfaces = scene.children.filter(c=>c.visible && (c.isMesh || c===world.secrets.plant));
+    for(const s of PLANT.segs) {
+      const a=new THREE.Vector3(s.ax,s.ay+1.6,s.az);
+      const b=new THREE.Vector3(s.bx,s.by+1.6,s.bz);
+      for(const [start,end] of [[a,b],[b,a]]) {
+        const ray=new THREE.Raycaster(start,end.clone().sub(start).normalize(),.01,start.distanceTo(end));
+        const hits=ray.intersectObjects(surfaces,true).filter(hit=>hit.object.visible);
+        assert.equal(hits.length,0,'clear dam passage from '+start.toArray()+' to '+end.toArray());
+      }
+    }
+    // Check the entire room volume, including the high pipe runs in 03.
+    const rooms=PLANT_ROOMS.map(r=>new THREE.Box3(
+      new THREE.Vector3(r.x0+.04,r.y+.04,r.z0+.04),
+      new THREE.Vector3(r.x1-.04,r.y+r.height-.04,r.z1-.04)));
+    const triangle=new THREE.Triangle();
+    const bluffs=scene.getObjectByName('Canyon bluffs');
+    assert.ok(bluffs);
+    for (const obj of [bluffs,scene.getObjectByName('Canyon sandstone')]) {
+      const {index,attributes:{position}}=obj.geometry;
+      for(let j=0;j<(index?.count ?? position.count);j+=3){
+        const a=index?index.getX(j):j;
+        if(position.getX(a)<12)continue;
+        triangle.setFromAttributeAndIndices(position,a,index?index.getX(j+1):j+1,index?index.getX(j+2):j+2);
+        assert.ok(!rooms.some(b=>b.intersectsTriangle(triangle)),obj.name+' clear of rooms');
+      }
+    }
+    // Looking toward the reservoir, the stair wall must hide the dam skirt.
+    const side=new THREE.Raycaster(new THREE.Vector3(26.48,20.69,-83.877),new THREE.Vector3(0,0,-1),0,1.65);
+    assert.ok(side.intersectObjects(surfaces,true).find(h=>h.object.visible)?.object.parent===world.secrets.plant,'unobstructed concrete stair wall');
     const rock = scene.getObjectByName('Canyon sandstone');
     const floor = terrain(CAVE.mid.x, CAVE.mid.z);
     for (const dir of [1, -1]) {
       const hits = (x, height) => new THREE.Raycaster(
-        new THREE.Vector3(x, floor + height, dir === 1 ? -30 : 33),
+        new THREE.Vector3(x, floor + height, dir===1 ? CAVE.roof.z0-6 : CAVE.roof.z1+6),
         new THREE.Vector3(0, 0, dir), 0, 12,
       ).intersectObject(rock);
       for (const x of [32, 34, 36]) {

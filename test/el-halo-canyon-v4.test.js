@@ -9,7 +9,7 @@ import { abutment, ridgeStone } from '../client/src/mines/elhalo/scenery.js';
 import { fbm2 } from '../client/src/mines/elhalo/textures.js';
 import { CREST, DAM, RIDGE_FACE, TUNNELS } from '../server/elhalo/map.js';
 import { Match } from '../server/elhalo/match.js';
-import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, REAR_CRATES, OUTSIDE_STAIR, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
+import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, REAR_CRATES, MANSION_BRIDGE, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
 
 test('El Paso Alto has a closed shell with both ends facing out', () => {
   for (const low of [true, false]) {
@@ -25,8 +25,8 @@ test('El Paso Alto has a closed shell with both ends facing out', () => {
     }
     assert.equal(edges.size, 0, 'every triangle edge has an opposing edge');
     for (const sign of [-1,1]) {
-      const ray = new THREE.Raycaster(new THREE.Vector3(-28.5,2,sign*19), new THREE.Vector3(0,0,-sign), 0, 3);
-      assert.ok(ray.intersectObject(ridge).length, 'visible from the approach at z='+sign*19);
+      const ray = new THREE.Raycaster(new THREE.Vector3(-28.5,2,sign*(RIDGE_FACE.z1+2)), new THREE.Vector3(0,0,-sign), 0, 3);
+      assert.ok(ray.intersectObject(ridge).length, 'visible from the approach at z='+sign*(RIDGE_FACE.z1+2));
     }
   }
 });
@@ -81,13 +81,13 @@ const run = (m, secs, dt = 0.05) => { for (let t = 0; t < secs - 1e-9; t += dt) 
 test('boulders and solid cacti clear building walls, doors, and fort/tower stairs so enemies do not snag', () => {
   const pads = [
     ...BUILDINGS.map((b) => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
-    REAR_CRATES, OUTSIDE_STAIR,
+    REAR_CRATES, MANSION_BRIDGE,
     ...fortRects.map((f) => ({ x0: f.x0 - 2.3, x1: f.x1 + 2.3, z0: f.z0, z1: f.z1 })),
   ];
   const entries = [
     ...OPENINGS.filter((o) => o.door).map((o) => o.out),
     ...MAP.doors.map((d) => d.out),
-    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -19.9, z: 12.2 },
+    { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -18, z: -9.2 },
     CAVE.northMouth, CAVE.southMouth,
   ];
   const rocks = MAP.circles.filter((c) => c.k === 'rock');
@@ -166,7 +166,7 @@ test('canyon is an organic non-square polygon with East Cave loop and West High 
   assert.equal(inCanyon(BOUNDS.x1 - 1, BOUNDS.z0 + 1, 0.4), false, 'NE bounding corner is outside tapered canyon wall');
   assert.equal(inCanyon(BOUNDS.x0 + 1, BOUNDS.z1 - 1, 0.4), false, 'SW bounding corner is outside tapered canyon wall');
 
-  // East Side Cave (La Cueva del Eco): central pillar is solid, roof spans x=[25.8..38.6], gallery at x=34.2 is walkable
+  // East Side Cave (La Cueva del Eco): central pillar is solid, roof spans the gallery, gallery at x=34.2 is walkable
   assert.equal(insideSolid({ x: (CAVE.pillar.x0 + CAVE.pillar.x1) / 2, y: 2.0, z: 1.5 }), true, 'cave headland pillar is solid');
   const caveFloor = groundAt(CAVE.mid.x, CAVE.mid.z, 50);
   assert.equal(insideSolid({ x: CAVE.mid.x, y: caveFloor + 1.2, z: CAVE.mid.z }), false, 'cave gallery is open inside');
@@ -176,7 +176,7 @@ test('canyon is an organic non-square polygon with East Cave loop and West High 
   // Walk through East Cave from northMouth around pillar to southMouth
   const p = { x: CAVE.northMouth.x, z: CAVE.northMouth.z };
   let feet = groundAt(p.x, p.z, 50);
-  for (const wp of [CAVE.mid, CAVE.southMouth]) {
+  for (const wp of [{x:35.9,z:-15.2},{x:35.9,z:-4},CAVE.mid,{x:32.8,z:6},{x:32.8,z:17.8}, CAVE.southMouth]) {
     const steps = Math.ceil(Math.hypot(wp.x - p.x, wp.z - p.z) / 0.3);
     const sx = (wp.x - p.x) / steps, sz = (wp.z - p.z) / steps;
     for (let i = 0; i < steps; i++) {

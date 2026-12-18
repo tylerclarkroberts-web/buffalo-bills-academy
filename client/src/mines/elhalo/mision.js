@@ -46,10 +46,14 @@ export function mission(b,y,box,cyl,parts,paint,surfaces) {
   // Swept shoulders, a raised curved coping and two scrolls either side
   // of the rose. The main cross is visible above the skyline from the creek.
   const shoulder=[[0,3.25],[.65,3.19],[1.21,3.01],[1.7,2.7],[2.11,2.19],[2.52,1.85],
-    [3,1.72],[3.58,1.74],[4.03,1.58],[4.46,1.16],[4.92,.86],[5.28,.77],[6.08,.77]];
+    [3,1.72],[3.58,1.74],[4.03,1.58],[4.46,1.16],[4.92,.86],[5.28,.77],[6,.77]];
   const curve=[...shoulder.slice(1).reverse().map(([u,v])=>[-u,v]),...shoulder];
   const top=face(front,roof,mid);
-  top(relief([[-6.08,-.1],...curve,[6.08,-.1]],.5),-.5,white);
+  // The tiles end at deck height and the tower piers start at ±6 m.
+  // Meet those edges exactly so the gable never redraws their front faces.
+  top(relief([[-6,0],...curve,[6,0]],.5),-.5,white);
+  // A single projecting stone course conceals the exposed tile ends.
+  box(front-.04,front+.075,roof-.148,roof+.013,mid-6,mid+6,cantera);
   for(const [v,t,d,c] of [[-.25,.19,.09,cantera],[-.06,.13,.2,cream],[.07,.095,.24,shadow]]) {
     const strip=[...curve.map(([u,h])=>[u,h+v]),...curve.slice().reverse().map(([u,h])=>[u,h+v+t])];
     top(relief(strip,.5+2*d),-.5-d,c);

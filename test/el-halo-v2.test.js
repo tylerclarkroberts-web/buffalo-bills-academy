@@ -173,12 +173,13 @@ test('the truck only carries riders: someone on the road beside it is held to th
   assert.ok(Math.abs(p.y - truckTop(m.truckBody, p.x, p.z, p.y)) < 1e-6, 'and is still standing on it');
 });
 
-test('the supply truck: comes out of the north-east tunnel, stops twice and goes back in the same tunnel', () => {
+test('the supply truck: comes out of the north-west tunnel, stops twice and goes back in the same tunnel', () => {
+  assert.equal(TRUCK_TUNNEL.id, 'noroeste');
   assert.ok(TRUCK.secs > 24 && TRUCK.secs < 34, `truck takes ${TRUCK.secs.toFixed(1)}s`);
   assert.ok(TRUCK_STOPS.every((s) => s.secs === 7), '7s stops (+3s)');
   const inBore = (p) => { const dx = p.x - TRUCK_TUNNEL.x, dz = p.z - TRUCK_TUNNEL.z; return !inCanyon(p.x, p.z, 0) && Math.abs(dx * TRUCK_TUNNEL.tx + dz * TRUCK_TUNNEL.tz) < 1 && dx * TRUCK_TUNNEL.nx + dz * TRUCK_TUNNEL.nz < TRUCK_TUNNEL.depth; };
-  assert.ok(inBore(truckAt(0)), 'starts inside the north-east tunnel');
-  assert.ok(inBore(truckAt(TRUCK.secs)), 'goes back in the north-east tunnel');
+  assert.ok(inBore(truckAt(0)), 'starts inside the north-west tunnel');
+  assert.ok(inBore(truckAt(TRUCK.secs)), 'goes back in the north-west tunnel');
   for (let t = 0; t < TRUCK.secs; t += 0.1) { // the whole truck, turning corners included, clears every building, rock and cactus
     const b = truckBody(truckAt(t));
     for (const p of TRUCK_PARTS) for (const u of [-TRUCK_HALF, 0, TRUCK_HALF]) for (const v of [p.v0, (p.v0 + p.v1) / 2, p.v1]) {

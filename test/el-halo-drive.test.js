@@ -162,15 +162,16 @@ test('delivery wheels roll by distance, steer into the bend and freeze at the pi
   const { roll, steer } = shader.uniforms;
   const at = t => truckBody(truckAt(t));
   const stop = TRUCK.legs.find(l => l.stop);
-  let prev = at(stop.t0 - 2);
+  // Include the approach curve from the northwest before the long straight.
+  let prev = at(0);
   const step = t => {
     const pose = at(t);
     car.ride(pose, prev, .025, false, () => {});
     prev = pose;
   };
-  step(stop.t0 - 2);
+  step(0);
   let turned = false;
-  for (let i = 79; i >= 0; i--) {
+  for (let i = Math.floor(stop.t0/.025); i >= 0; i--) {
     step(stop.t0 - i * .025);
     if (Math.abs(steer.value) > .1) turned = true;
   }

@@ -58,7 +58,7 @@ test('enemies only enter and exit buildings through doorways, never windows, whi
   }
 
   // shoving an enemy straight into an open window stops at the sill/window plane
-  const win = windows.find((o) => o.b === 'michoacana' && o.side === 'w');
+  const win = windows.find((o) => o.b === 'michoacana' && o.side === 'e');
   const m = at(2);
   const p = put(m, 't', win.in.x, win.in.z);
   const e = foe(m, 'luchador', win.out.x, win.out.z, { spd: 0 });
