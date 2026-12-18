@@ -2,10 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {createHash} from 'node:crypto';
+import {LOOK,LOOK_KEYS,DEFAULT_LOOK} from '../server/elhalo/rules.js';
 import {Mesh, Vector3} from 'three';
 import {MAP} from '../server/elhalo/map.js';
 import {loadCast, disposeCast} from '../client/src/mines/elhalo/cast.js';
-import {makePlayerModel, makeThirdPersonGun, makeViewModels} from '../client/src/mines/elhalo/models.js';
+import {outfitGeoms, LOOK_SWATCH, makePlayerModel, makeThirdPersonGun, makeViewModels} from '../client/src/mines/elhalo/models.js';
 import {loadSierra, fitArms, fitScenery, coverStone} from '../client/src/mines/elhalo/sierra.js';
 
 async function read(url) {
@@ -88,4 +90,40 @@ test('all boulders fit their server cylinders and keep the standable summit',()=
   fitScenery(world,library);
   assert.ok(world.coverMesh.geometry.index.count>0);
   assert.ok(world.gardenMesh.geometry.index.count>0);
+});
+
+test('wardrobe choices produce distinct shapes or dyes on both player tiers', async () => {
+  for (const sculpted of [false,true]) {
+    const cast=await loadCast(read,true,sculpted ? library : undefined);
+    for (const shape of [cast.player.near,cast.player.far]) {
+      assert.ok(shape.attributes.dye.array.includes(3),'boots have a dye channel');
+    }
+    disposeCast(cast);
+    function signature(look) {
+      const hash=createHash('sha256');
+      for (const part of outfitGeoms(look,[1,0,0],true,sculpted)) {
+        for (const attr of ['position','color','normal']) {
+          const values=part.attributes[attr].array;
+          assert.ok(values.every(Number.isFinite));
+          hash.update(values);
+        }
+        part.dispose();
+      }
+      return hash.digest('hex');
+    }
+    for (const [i,key] of LOOK_KEYS.entries()) {
+      const variants=key==='hatColor' ? LOOK.sombrero : key==='cuelloColor' ? LOOK.cuello : [null];
+      for (const j of variants.keys()) {
+        const marks=LOOK[key].map((_,v)=>{
+          if (key==='botas') return LOOK_SWATCH.botas[v].join(',');
+          const look=DEFAULT_LOOK.slice();
+          if (key==='hatColor') look[1]=j;
+          if (key==='cuelloColor') look[4]=j;
+          look[i]=v;
+          return signature(look);
+        });
+        assert.equal(new Set(marks).size,marks.length,key+' variant '+j);
+      }
+    }
+  }
 });
