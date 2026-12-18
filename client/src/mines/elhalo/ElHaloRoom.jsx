@@ -189,6 +189,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   const [rotateOk, setRotateOk] = useState(false);
   const [help, setHelp] = useState(null); // 'auto' the first time the pad shows, 'open' from the menu
   const saveT = useRef(0);
+  const equipped = useRef(DEFAULT_LOOK);
   const exitRef = useRef(onExit); exitRef.current = onExit;
   const fsOnce = useRef(false);
 
@@ -233,7 +234,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
       const bw = meta.bestWave || 0;
       setBestWave(bw);
       setBestDiff(meta.bestDiff || null);
-      if (meta.look) { const c = cleanLook(meta.look, bw); setLook(c); g.setLook(c); }
+      if (meta.look) { const c = cleanLook(meta.look, bw); equipped.current = c; setLook(c); g.setLook(c); }
     });
     const onKey = (e) => {
       if (e.key === 'Tab' && g.mode === 'playing') { e.preventDefault(); if (e.type === 'keydown') setBoard(g.board()); else setBoard(null); return; }
@@ -251,12 +252,17 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   useEffect(() => { game.current?.setPadMode(touch); }, [touch]);
   const setLookAt = (i, v) => {
     const bw = Math.max(bestWave, info?.bestWave || 0);
-    setLook((cur) => {
-      const next = cur.slice(); next[i] = v; game.current?.setLook(next, info?.myColor ?? undefined);
-      const saved = cleanLook(next, bw);
-      clearTimeout(saveT.current); saveT.current = setTimeout(() => saveLook(saved), 250); // locked previews stay local until unlocked
-      return next;
-    });
+    const next = look.slice();
+    next[i] = v;
+    setLook(next);
+    game.current?.setLook(next, info?.myColor ?? undefined);
+    // A locked preview must neither replace an equipped slot nor cancel a pending save.
+    if (!lookUnlocked(LOOK_KEYS[i], v, bw)) return;
+    const saved = equipped.current.slice();
+    saved[i] = v;
+    equipped.current = saved;
+    clearTimeout(saveT.current);
+    saveT.current = setTimeout(() => saveLook(saved), 250);
   };
   const cycleMusic = () => { const n = (music + 1) % MUSIC_LEVELS.length; setMusic(n); localStorage.setItem('bba.elhalo.music', String(n)); game.current?.setMusicLevel(n); };
   const changeControls = (partial) => { const next = saveSettings({ ...settings, ...partial }); setSettings(next); game.current?.setControls(next); };

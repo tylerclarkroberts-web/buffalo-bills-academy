@@ -283,6 +283,14 @@ export function outfitGeoms(look, c, drape = false, sculpted = false) {
   }
   if (sculpted && neck!==1) g.push(painted(new THREE.TorusGeometry(.215,.026,10,48).rotateX(Math.PI/2).translate(0,1.917,0),warp));
   else if(!sculpted) g.push(B(.414,.062,.464,0,1.929,0,warp)); // neck hole edge
+  // Fitted piping follows the armour instead of cutting through the visor.
+  function cord(points, radius, color) {
+    const path = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+    g.push(painted(new THREE.TubeGeometry(path, points.length * 3, radius, 7), color));
+  }
+  function band(y, radius, thickness, color) {
+    g.push(painted(new THREE.TorusGeometry(radius, thickness, 8, 36).rotateX(Math.PI/2).translate(0,y,0),color));
+  }
   // sombrero (plus Wave 5 / 10 / 15 milestone crowns & masks)
   if (hat === 0) { // charro: wide brim with a rolled edge, tall crown, trim
     const brimStart=g.length;
@@ -320,44 +328,69 @@ export function outfitGeoms(look, c, drape = false, sculpted = false) {
     g.push(painted(new THREE.ConeGeometry(0.26, 0.5, 10).translate(0, 2.6, 0), hc));
     for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; g.push(painted(new THREE.SphereGeometry(0.035, 4, 3).translate(Math.cos(a) * 0.86, 2.3, Math.sin(a) * 0.86), BRIGHT[i % BRIGHT.length])); }
   } else if (hat === 4) { // lucha mask crest + angled eye wings (Wave 5 unlock)
-    g.push(B(0.46, 0.44, 0.48, 0, 2.09, 0, hc));
-    g.push(B(0.06, 0.26, 0.52, 0, 2.32, 0, trim));
-    for (const s of [-1, 1]) {
-      g.push(painted(new THREE.BoxGeometry(0.16, 0.09, 0.04).rotateZ(s * 0.35).translate(s * 0.11, 2.15, -0.25), trim));
-      g.push(painted(new THREE.ConeGeometry(0.05, 0.18, 4).rotateZ(s * 1.1).translate(s * 0.26, 2.24, 0), trim));
+    band(2.235,.219,.029,hc);
+    cord([[0,2.2,-.258],[0,2.32,-.146],[0,2.362,.01],[0,2.31,.148],[0,2.23,.204]],.035,hc);
+    for (const side of [-1,1]) {
+      const wing = [[0,2.17,-.28],[.1,2.22,-.252],[.203,2.25,-.165],
+        [.23,2.17,-.09],[.196,2.08,-.163],[.118,2.048,-.235]];
+      const arc = wing.map(([x,y,z])=>[side*x,y,z]);
+      cord(arc,.031,hc);
+      cord(arc.map(([x,y,z])=>[x*1.08,y,z-.026]),.009,trim);
+      g.push(painted(new THREE.ConeGeometry(.056,.19,8).rotateZ(-side*.65).translate(side*.241,2.315,-.128),hc));
     }
-  } else if (hat === 5) { // corona de flores de La Doña (Wave 10 unlock)
-    g.push(painted(new THREE.TorusGeometry(0.24, 0.055, 5, 14).rotateX(Math.PI / 2).translate(0, 2.32, 0), [0.12, 0.08, 0.06]));
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      g.push(painted(new THREE.DodecahedronGeometry(0.075, 0).translate(Math.cos(a) * 0.26, 2.36 + (i % 2) * 0.03, Math.sin(a) * 0.26), BRIGHT[i % BRIGHT.length]));
+  } else if (hat === 5) { // La Doña's flower crown
+    band(2.29,.211,.036,hc);
+    for (let i=0;i<10;i++) {
+      const a = i*Math.PI/5, x=Math.sin(a), z=Math.cos(a);
+      for (let j=0;j<5;j++) {
+        const b=j*2*Math.PI/5;
+        const petal = new THREE.SphereGeometry(.039,7,5).scale(1,1,.55).rotateY(a);
+        petal.translate(.244*x+.041*z*Math.cos(b),2.332+.041*Math.sin(b),.244*z-.041*x*Math.cos(b));
+        g.push(painted(petal,i%2 ? hc : BRIGHT[i%BRIGHT.length]));
+      }
+      g.push(painted(new THREE.SphereGeometry(.029,7,5).translate(.264*x,2.332,.264*z),[1,.55,.042]));
     }
-  } else if (hat === 6) { // cuernos de El Toro (Wave 15 unlock)
-    g.push(B(0.46, 0.09, 0.48, 0, 2.26, 0, [0.85, 0.15, 0.2]));
-    g.push(B(0.14, 0.11, 0.06, 0, 2.26, -0.25, [1, 0.82, 0.2]));
-    for (const s of [-1, 1]) {
-      g.push(painted(new THREE.CylinderGeometry(0.045, 0.065, 0.28, 7).rotateZ(s * -1.3).translate(s * 0.3, 2.28, -0.02), [0.95, 0.9, 0.78]));
-      g.push(painted(new THREE.ConeGeometry(0.045, 0.28, 7).rotateZ(s * -0.45).translate(s * 0.44, 2.42, -0.05), [0.95, 0.9, 0.78]));
+  } else if (hat === 6) { // El Toro
+    band(2.253,.222,.044,hc);
+    band(2.291,.209,.012,trim);
+    for (const side of [-1,1]) {
+      const horn=new THREE.CatmullRomCurve3([[.192,2.253,0],[.34,2.273,-.008],[.468,2.36,-.05],[.51,2.532,-.136]]
+        .map(([x,y,z])=>new THREE.Vector3(side*x,y,z)));
+      const tube=new THREE.TubeGeometry(horn,16,.079,10);
+      const p=tube.attributes.position;
+      for(let i=0;i<=16;i++) {
+        const center=horn.getPointAt(i/16);
+        for(let j=0;j<=10;j++){
+          const k=i*11+j;
+          const v=new THREE.Vector3().fromBufferAttribute(p,k).lerp(center,(i/16)**1.4);
+          p.setXYZ(k,v.x,v.y,v.z);
+        }
+      }
+      tube.computeVertexNormals();
+      g.push(painted(tube,[.95,.83,.6]));
+      g.push(painted(new THREE.CylinderGeometry(.083,.083,.06,16).rotateZ(Math.PI/2).translate(side*.256,2.257,0),hc));
     }
-  } else g.push(B(0.06, 0.18, 0.4, 0, 2.32, 0, c)); // no hat: the helmet ridge shows
-  // mustache or calavera visor grin
-  const mc = [0.18, 0.1, 0.05], z = -0.245;
-  if (stache === 0) {
-    for (const s of [-1,1]) {
-      const curl = new THREE.CatmullRomCurve3([[0,1.99],[.053,1.996],[.128,1.971],[.157,1.986],[.15,2.016]]
-        .map(([x,y])=>new THREE.Vector3(s*x,y,z-.025)));
-      g.push(painted(new THREE.TubeGeometry(curl,10,.019,5,false),[.059,.027,.016]));
-    }
+  } else { // bare helmet with a dyed racing stripe
+    cord([[0,2.217,-.233],[0,2.314,-.119],[0,2.323,.092],[0,2.21,.204]],.026,hc);
   }
-  else if (stache === 1) { g.push(B(0.22, 0.05, 0.03, 0, 1.97, z, mc)); for (const s of [-1, 1]) g.push(B(0.045, 0.2, 0.03, s * 0.11, 1.88, z, mc)); }
-  else if (stache === 2) g.push(B(0.2, 0.018, 0.03, 0, 1.97, z, mc));
-  else if (stache === 4) { // sugar-skull grin + marigold cheek dots (Wave 10 unlock)
-    g.push(B(0.26, 0.09, 0.03, 0, 1.93, z, [0.97, 0.96, 0.92]));
-    for (let k = -2; k <= 2; k++) g.push(B(0.02, 0.07, 0.034, k * 0.05, 1.93, z, [0.12, 0.08, 0.1]));
-    for (const s of [-1, 1]) g.push(B(0.05, 0.05, 0.032, s * 0.16, 2.02, z, [1, 0.68, 0.15]));
+  // Stay above the scarf roll and follow the curve of the chin guard.
+  const ink=[.045,.019,.011];
+  for (const side of [-1,1]) {
+    const line = (points,r,color=ink) => cord(points.map(([x,y,z])=>[side*x,y,z]),r,color);
+    if (stache===0) line([[0,2.006,-.276],[.055,2.012,-.276],[.128,1.992,-.25],[.16,2.008,-.231],[.15,2.04,-.22]],.019);
+    if (stache===1) line([[0,2.015,-.277],[.088,2.011,-.272],[.112,1.983,-.265],[.124,1.922,-.29]],.022);
+    if (stache===2) line([[0,2.009,-.273],[.055,2.004,-.27],[.112,2.008,-.243]],.009);
+    if (stache===4) {
+      for(let k=0;k<4;k++) {
+        const tooth=new THREE.BoxGeometry(.027,.054-.005*k,.019).rotateY(-side*.12*k);
+        g.push(painted(tooth.translate(side*(k+.5)*.032,1.999+.004*k,-.275+.0028*k*k),[.97,.96,.92]));
+      }
+      g.push(painted(new THREE.SphereGeometry(.024,8,5).translate(side*.146,2.041,-.218),[1,.52,.02]));
+    }
   }
   // around the neck
   const nc = NECK[neckC] || NECK[0];
+  if (neck===0) band(1.927,.225,.021,nc);
   if(sculpted && neck===1) {
     // Roll the collar around the helmet seal, then fan out a separate
     // triangular bib. Its side seams lie on top of the moving mantle.
@@ -392,7 +425,16 @@ export function outfitGeoms(look, c, drape = false, sculpted = false) {
       g.push(painted(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam),16,.005,6),binding));
     }
   } else if (neck === 1) { g.push(painted(new THREE.ConeGeometry(0.22, 0.26, 3).rotateX(Math.PI).rotateY(Math.PI / 6).scale(1, 1, 0.35).translate(0, 1.76, -0.3), nc)); g.push(B(0.46, 0.06, 0.46, 0, 1.93, 0, nc)); }
-  else if (neck === 2) { for (let i = 0; i < 5; i++) g.push(painted(new THREE.BoxGeometry(0.16, 1.0, 0.04).rotateZ(0.7).translate(-0.05 + i * 0.03, 1.55 - i * 0.02, -0.31 - i * 0.002), i % 2 ? nc : SERAPE[(i + 2) % SERAPE.length])); }
+  else if (neck === 2) {
+    band(1.925,.229,.035,nc);
+    // Woven sash curves over the shoulder, chest and lower hem.
+    for (let i=-4;i<=4;i++) {
+      const x=.019*i;
+      cord([[.275+x,1.894,-.079],[.26+x,1.822,-.262],[.16+x,1.693,-.376],
+        [-.064+x,1.49,-.393],[-.29+x,1.254,-.353],[-.333+x,1.093,-.342]],
+        .014,Math.abs(i)===3 ? [.94,.68,.28] : Math.abs(i)===4 ? warp : nc);
+    }
+  }
   return g;
 }
 export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], cast, detailed = true) {

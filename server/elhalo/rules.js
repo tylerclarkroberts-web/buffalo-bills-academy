@@ -193,7 +193,7 @@ export const LOOK_EN = {
   bigote: ['HANDLEBAR', 'HORSESHOE', 'PENCIL', 'NONE', 'SKULL'],
   cuello: ['NONE', 'NECKERCHIEF', 'SARAPE'],
   cuelloColor: ['RED', 'BLUE', 'BLACK', 'PURPLE', 'GREEN', 'ORANGE'],
-  botas: ['BROWN', 'BLACK', 'GOAD', 'GOLD'],
+  botas: ['BROWN', 'BLACK', 'PYTHON', 'GOLD'],
 };
 export const LOOK_KEYS = Object.keys(LOOK);
 export const DEFAULT_LOOK = [0, 0, 0, 0, 1, 0, 0];
