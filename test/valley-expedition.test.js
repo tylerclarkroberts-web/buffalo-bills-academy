@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, newWorld } from '../server/valley/world.js';
 import { blocked, region, plots, distance } from '../server/valley/land.js';
-import { firstAcidValue, firstAcidSeconds, shipmentValue, acidCart } from '../server/valley/catalog.js';
+import { firstAcidValue, firstAcidSeconds, shipmentValue, acidCart, acidValueTier } from '../server/valley/catalog.js';
 import { individual, provenance, validCollection } from '../server/valley/expedition.js';
 
 test('cart quotes use the original distance, preserve old cargo and reward the guide who mined it', () => {
@@ -11,6 +11,11 @@ test('cart quotes use the original distance, preserve old cargo and reward the g
   assert.equal(firstAcidValue(null, at(190)), 1620);
   assert.equal(firstAcidValue(null, at(265)), 1980);
   assert.equal(firstAcidValue(null, at(1000)), 5100);
+  assert.equal(firstAcidValue(null, { ...at(265), dangerMult: 1.75 }), Math.round(1980 * 1.75));
+  assert.equal(shipmentValue({ origin: at(265), dangerMult: 1.75 }), Math.round(1980 * 1.75));
+  assert.equal(acidValueTier(1800), 'low');
+  assert.equal(acidValueTier(3200), 'medium');
+  assert.equal(acidValueTier(4800), 'high');
   assert.equal(shipmentValue({ origin: at(265), lifetimePartner: true }), 2376);
   assert.equal(shipmentValue({}), 1300);
   assert.equal(shipmentValue({ lifetimePartner: true }), 1560);
@@ -127,7 +132,7 @@ test('an untrained guide leads to the nearest active seep, yields to recall, and
   assert.match(game.snapshot(p).notice, /1:05/);
 });
 
-test('the pick only advances on ticks during a sustained hold, with a short on-site resume window', () => {
+test('the pick only advances on ticks during a sustained hold and preserves progress on the same seep', () => {
   const { game, p, act, tick } = fixture();
   const site = game.doc.nodes.find(n => n.kind === 'acid');
   const press = () => act('mine', { id: site.id, seconds: 0, value: 500000, progress: 1 });
@@ -146,19 +151,21 @@ test('the pick only advances on ticks during a sustained hold, with a short on-s
   assert.equal(cut().progress, gained);
   press();
   tick(5);
-  assert.ok(cut().progress > gained);
+  const afterResume = cut().progress;
+  assert.ok(afterResume > gained);
   tick(20);
   assert.ok(cut().paused, 'a lost release cannot keep swinging');
-  tick(41);
-  assert.equal(cut(), undefined);
+  tick(60);
+  assert.ok(cut().paused && cut().progress >= afterResume - 1e-6, 'saved progress stays on the same seep after pausing');
+  p.x += 8;
+  tick();
+  assert.ok(!cut(), 'walking away clears the active bar');
+  p.x = site.x;
+  tick();
+  assert.ok(cut().paused && cut().progress >= afterResume - 1e-6, 'returning to the seep keeps saved progress');
   press();
   tick(4);
-  p.x += 4;
-  tick();
-  assert.ok(!cut());
-  p.x = site.x;
-  press();
-  tick(3);
+  assert.ok(cut().progress > afterResume, 'resuming continues from saved progress instead of zero');
   p.hurt = .3;
   tick();
   assert.ok(!cut());
@@ -169,7 +176,7 @@ test('the pick only advances on ticks during a sustained hold, with a short on-s
   const hunting = game.dinosaurs.hunting;
   game.dinosaurs.hunting = () => true;
   tick();
-  assert.ok(!cut(), 'pursuit cancels the cut before the first bite');
+  assert.ok(!cut(), 'pursuit cancels the active cut before the first bite');
   press();
   assert.ok(!cut(), 'cannot start a new cut while chased');
   game.dinosaurs.hunting = hunting;
@@ -179,6 +186,18 @@ test('the pick only advances on ticks during a sustained hold, with a short on-s
   tick();
   assert.ok(!cut());
   assert.ok(!p.acid && !site.until);
+});
+
+test('nextAcid lets the miner ask their bug for a different active seep', () => {
+  const { game, p, act } = fixture();
+  act('findAcid');
+  const firstId = game.snapshot(p).guide.id;
+  act('nextAcid');
+  const secondId = game.snapshot(p).guide.id;
+  assert.ok(secondId && secondId !== firstId, 'switches to a different seep');
+  act('nextAcid');
+  const thirdId = game.snapshot(p).guide.id;
+  assert.ok(thirdId && thirdId !== firstId && thirdId !== secondId, 'cycles through distinct seeps');
 });
 
 test('a dropped hold or evacuation cannot finish a cut, and two miners cannot share one canister', () => {
