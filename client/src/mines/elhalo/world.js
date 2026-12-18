@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, LOCKER, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, LOCKER, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
 import { mission } from './mision.js';
 import { buildBufadora } from './bufadora.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
@@ -194,7 +194,10 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     const t = TRIM[o.b], horiz = o.nz !== 0, hw = o.w / 2 + 0.12, d = 0.08;
     const along = (u0, u1, y0, y1) => (horiz ? box(o.x + u0, o.x + u1, y0, y1, o.z + o.nz * 0.25 - d, o.z + o.nz * 0.25 + d, t) : box(o.x + o.nx * 0.25 - d, o.x + o.nx * 0.25 + d, y0, y1, o.z + u0, o.z + u1, t));
     const lip = 0.012; // the frame stands a finger into its opening: a face lying in the wall's own plane would flicker
-    along(-hw, hw, o.y1 - lip, o.y1 + 0.14); along(-hw, -hw + 0.12 + lip, o.y0, o.y1); along(hw - 0.12 - lip, hw, o.y0, o.y1);
+    const jambBase=o.door ? o.y0 : o.y0+lip;
+    along(-hw, hw, o.y1 - lip, o.y1 + 0.14);
+    along(-hw, -hw + 0.12 + lip, jambBase, o.y1-lip);
+    along(hw - 0.12 - lip, hw, jambBase, o.y1-lip);
     if (!o.door) along(-hw, hw, o.y0 - 0.1, o.y0 + lip);
     // Painted diamonds on the lintels, flush with the outer face of the frame.
     // Bake them into the town batch, keeping every opening clear.
@@ -595,7 +598,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       arcBox(rf - 0.7, rf - 0.1, Yc - 0.8, Yc + 1.1, a - 0.006, a + 0.006, CON, 1); // the parapet closes over the chute
     }
     // Header over the permanent chute, flush with the four drop gates.
-    arcBox(rf-1.76,rf+.1,DAM.lip+.07,DAM.lip+.38,A0-CW,A0+CW,iron);
+    const lip=SPILL_SLAB;
+    arcBox(lip.r0,lip.r1,lip.y-lip.depth,lip.y,lip.a0,lip.a1,iron);
     secretParts({ box, cyl, arcBox }); // the mine portal, the hatch's railing, the gatehouse
     for (const a of [-0.22, 0.22]) { // intake towers standing in the reservoir
       const [x, z] = damPoint(a, Yc, -16);

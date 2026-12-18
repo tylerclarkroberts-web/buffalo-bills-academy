@@ -27,7 +27,11 @@ export function buildPlant(map, {paint,along,interior,sign,riser}) {
   }
   function board(text,x,y,z,angle,w=2.8) {
     const b=sign([text],w,.52,{bg:'#103635',fg:'#ffebba',font:'bold 33px monospace',px:512});
-    b.position.set(x,y,z);
+    const dx=Math.sin(angle),dz=Math.cos(angle);
+    parts.push(paint(new T.BoxGeometry(w+.09,.6,.167).rotateY(angle)
+      .translate(x-.032*dx,y,z-.032*dz),steel));
+    b.name=text;
+    b.position.set(x+dx*.064,y,z+dz*.064);
     b.rotation.y=angle;
     group.add(b);
   }
@@ -71,7 +75,7 @@ export function buildPlant(map, {paint,along,interior,sign,riser}) {
       const n=Math.ceil(rise/.195);
       for(let i=0;i<n;i++){
         const a=s.len*i/n,b=s.len*(i+1)/n,h=rise*(i+.5)/n;
-        section(-r,r,a,b,h-.31,h,steel,true);
+        section(-r,r,a,b,h-.36,h,steel,true);
         section(-r,r,a-.016,a+.05,h-.048,h+.008,i%5===0 ? ochre : dark,true);
         for(const u of [-r+.18,r-.18])section(u-.035,u+.035,a+.055,b-.005,h-.011,h+.009,ochre,true);
       }
@@ -84,7 +88,7 @@ export function buildPlant(map, {paint,along,interior,sign,riser}) {
       else section(u-.09,u+.09,0,s.len,-.3,wallTop,concrete,true);
       // Stop at the jamb. The old nested end caps shared a plane with
       // the concrete at the last bend and flickered on approach.
-      const from=start+(s.ceil ? .17 : .27), to=L-(s.ceil ? .18 : 1.28);
+      const from=start+(s.ceil ? .26 : .55), to=L-(s.ceil ? .26 : 1.28);
       const inner=u-side*(s.ceil ? .14 : .09);
       for(const [a,b,depth,color] of [[.02,.78,.023,enamel],[.79,.86,.035,ochre],[.95,1.01,.1,steel]]){
         const edge=inner-side*depth;
@@ -125,21 +129,36 @@ export function buildPlant(map, {paint,along,interior,sign,riser}) {
       const door=[enter,exit].find(s => alongX
         ? s.tz!==0 && (p===s.az || p===s.bz)
         : s.tx!==0 && (p===s.ax || p===s.bx));
+      // Only solid spans can take a conduit or a valve. Keep the opening
+      // and the wall returns clear all the way down to the lowest tread.
       const spans=[[a,b]];
       if(door){
         const mid=alongX?door.ax:door.az;
-        spans.splice(0,1,[a,mid-door.hw],[mid+door.hw,b]);
-        panel(mid-door.hw,mid+door.hw,y+door.ceil,top,concrete);
-        panel(mid-door.hw,mid+door.hw,y+door.ceil,y+door.ceil+.11,ochre,.15);
+        const half=door.hw-.105;
+        spans.splice(0,2,[a,mid-half],[mid+half,b]);
+        panel(mid-half,mid+half,y+door.ceil+.075,top,concrete);
+        panel(mid-half-.025,mid+half+.025,y+door.ceil-.02,y+door.ceil+.11,ochre,.16);
+        for(const side of [-1,1]) {
+          const jamb=mid+side*(half+.025);
+          panel(jamb-.08,jamb+.08,y-.18,y+door.ceil+.12,steel,.24);
+        }
         if(door===exit) {
           board(i===0?'↑  TURBINAS':'↑  PRESA',alongX?mid:p+.17,y+door.ceil+.48,alongX?p+.17:mid,alongX?0:Math.PI/2);
         }
       }
       for(const [l,r] of spans){
-        panel(l,r,y,top,concrete);
+        panel(l,r,y-.19,top,concrete);
         panel(l,r,y,y+1.23,enamel,.126);
         panel(l,r,y+1.23,y+1.33,ochre,.13);
-        for(let u=l+.13;u<r-.11;u+=2.4) panel(u-.08,u+.08,y,top,steel,.215);
+        for(let u=l+.29;u<r-.21;u+=2.4) panel(u-.08,u+.08,y,top,steel,.215);
+        if(!alongX && p===x1 && r-l>1.3) {
+          for(const h of [y+.32,y+.58,top-1.36]) tube(x1-.31,h,(l+r)/2,.105,r-l-.44,steel,'z');
+          for(const u of [l+.79,r-.79]) {
+            if(r-l<3 && u>l+.8) continue;
+            riser(parts,x1-.28,y+1.42,u,-Math.PI/2);
+            tube(x1-.38,y+height/2,u,.158,height,enamel);
+          }
+        }
       }
     }
     for(const dx of [-1,1]) {
@@ -150,16 +169,11 @@ export function buildPlant(map, {paint,along,interior,sign,riser}) {
       box(a-.24,a+.24,y,y+.009,z0,z1,dark);
       for(let p=z0;p<z1;p+=.15)box(a-.22,a+.22,y+.008,y+.02,p,p+.045,steel);
     }
-    for(const h of [y+.32,y+.52,top-1.36]) tube(x1-.31,h,z,.105,z1-z0,steel,'z');
     drip(x+(x1-x0)*.32,y,z+.4,height-.74);
-    for(const j of [-1,1]){
-      const a=z+j*2.25;
-      riser(parts,x1-.28,y+1.42,a,-Math.PI/2);
-      tube(x1-.38,y+height/2,a,.158,height,enamel);
-    }
     const number=['01   BOMBAS','02   TURBINAS','03   SALIDA'][i];
-    board(number,x1-.23,y+2.66,z,-Math.PI/2,3.52);
-    light(x1-.92,y+3.31,z,true,3,5);
+    const labelZ=i===2 ? z0+4.7 : z;
+    board(number,x1-.23,y+2.66,labelZ,-Math.PI/2,3.52);
+    light(x1-.92,y+3.31,labelZ,true,3,5);
     // Motor housings and bolted flanges sit on real solid bases.
     for(const m of MACHINES.filter(m=>m.room===i)){
       const {x:cx,z:cz}=m;
@@ -175,6 +189,9 @@ export function buildPlant(map, {paint,along,interior,sign,riser}) {
   }
   // Close the reveal where the inclined stair turns under the crest.
   const hatch=PLANT.segs.at(-1);
+  // A level half-landing fills both triangles where the straight flight
+  // meets the angled hatch. It sits under the two steel nosings.
+  box(hatch.ax-.65,hatch.ax+.33,hatch.ay-.52,hatch.ay-.12,hatch.az-1.62,hatch.az+1.62,steel);
   for(const z of [hatch.az-1.65,hatch.az+1.41]) {
     box(hatch.ax-1.05,hatch.ax+.18,21.6,25.35,z-.03,z+.26,concrete);
   }

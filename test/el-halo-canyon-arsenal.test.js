@@ -60,7 +60,7 @@ test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
 });
 
-test('impacts follow cactus and rock surfaces and only the north end of the cave remains open', () => {
+test('impacts follow cactus and rock surfaces and both ends of the cave remain open', () => {
   withCanvas(() => {
     const scene = new THREE.Scene();
     const world=buildWorld(scene);
@@ -98,6 +98,21 @@ test('impacts follow cactus and rock surfaces and only the north end of the cave
     // Behind the new east door the ornamental cliffs, dam buttress
     // and skyline must leave the stairs clear in *both* directions.
     scene.updateMatrixWorld(true);
+    for(const group of [world.secrets.armory,world.secrets.plant]) {
+      const walls=group.children.filter(m=>m.isMesh && !m.name);
+      const signs=group.children.filter(m=>m.name && m.isMesh);
+      assert.ok(signs.length,'expected mounted signs');
+      for(const label of signs) {
+        const normal=label.getWorldDirection(new THREE.Vector3());
+        const {width,height}=label.geometry.parameters;
+        let blocked=0;
+        for(const dx of [-.44,-.29,-.15,0,.15,.29,.44]) for(const dy of [-.32,0,.32]) {
+          const point=label.localToWorld(new THREE.Vector3(width*dx,height*dy,0));
+          if(new THREE.Raycaster(point.add(normal),normal.clone().negate(),.001,.998).intersectObjects(walls,false).length) blocked++;
+        }
+        assert.equal(blocked,0,'clear view of '+label.name);
+      }
+    }
     const surfaces = scene.children.filter(c=>c.visible && (c.isMesh || c===world.secrets.plant));
     for(const s of PLANT.segs) {
       const a=new THREE.Vector3(s.ax,s.ay+1.6,s.az);
@@ -136,8 +151,7 @@ test('impacts follow cactus and rock surfaces and only the north end of the cave
       ).intersectObject(rock);
       for (const x of [32, 34, 36]) {
         assert.ok(hits(x, CAVE.roof.clearH + 2).length, 'sky gap above portal at x=' + x);
-        if (dir===1) assert.equal(hits(x,1.65).length,0,'north portal blocked at x='+x);
-        else assert.ok(hits(x,1.65).length,'south seal missing at x='+x);
+        assert.equal(hits(x,1.65).length,0,'portal blocked at x='+x+' dir='+dir);
       }
     }
   });

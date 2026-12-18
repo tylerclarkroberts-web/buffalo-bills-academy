@@ -433,6 +433,11 @@
   .m-elh.elh-inline .elh-sel small { font-size: 10px; }
 }
 
+.elh-seat-switch { position:absolute; bottom:max(12px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  display:none; z-index:7; pointer-events:auto; min-height:44px; padding:0 12px; border:1px solid #ffcf6399;
+  border-radius:6px; color:#ffdf82; background:#191813de; font:19px 'VT323',monospace; white-space:nowrap; touch-action:none; }
+.elh-seat-switch.on { display:block; }
+.elh-seat-switch:active { background:#5f481c; }
 /* The floodgate key is also a touch target for handing it off. */
 .elh-keydrop { position:absolute; top:clamp(137px,28%,170px); left:max(12px,env(safe-area-inset-left)); z-index:5;
   display:none; align-items:center; gap:6px; padding:0 10px; min-height:44px; color:#ffdc66; font:19px 'VT323', monospace;

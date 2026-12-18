@@ -546,7 +546,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const clockSeen = []; let clockOff = Infinity, drawOff = Infinity; // our clock minus the match clock: best estimate, and the eased one we draw by
   const lerpTo = (o, x, y, z, yw, st) => { const b = pushSample(o.buf || (o.buf = []), st, x, y, z, yw); o.to = b[b.length - 1]; o.from = b[b.length - 2] || o.to; o.dur = Math.max(1, (o.to.t - o.from.t) * 1000); };
   const cur = (o, now, lag = LAG) => sampleAt(o.buf, now / 1000 - drawOff - lag, COAST);
-  const seatAt = (j, seat) => { const fx = -Math.sin(j.yaw), fz = -Math.cos(j.yaw), rx = Math.cos(j.yaw), rz = -Math.sin(j.yaw); return seat === 'd' ? { x: j.x + fx * 0.25 - rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 - rz * 0.45 } : (seat === 'p' || seat === 3) ? { x: j.x + fx * 0.25 + rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 + rz * 0.45 } : { x: j.x - fx * 1.15, y: j.y + 0.85, z: j.z - fz * 1.15 }; };
+  const seatAt = (j, seat) => { const fx = -Math.sin(j.yaw), fz = -Math.cos(j.yaw), rx = Math.cos(j.yaw), rz = -Math.sin(j.yaw); return seat === 'd' ? { x: j.x + fx * 0.25 - rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 - rz * 0.45 } : (seat === 'p' || seat === 3) ? { x: j.x + fx * 0.25 + rx * 0.45, y: j.y + 0.15, z: j.z + fz * 0.25 + rz * 0.45 } : { x: j.x - fx * 1.15, y: j.y + 0.85, z: j.z - fz * 1.15 }; };
   const jeepNow = (now) => (veh ? veh : jeepObj ? cur(jeepObj, now) : null);
   let cartYaw = null, lastJoint = -1;
   const cartNow = now => {
@@ -571,7 +571,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     clockOff = clockOffset(clockSeen, now / 1000 - s.t);
     const previousFloodAge = snap?.sc?.[3] ?? -1;
     const wasMounted = me?.seat === 'm';
+    const wasGunner = me?.seat === 'g';
     me = msg.me; myId = me.id; snap = s;
+    if (me.seat === 'g' && !wasGunner && s.jp) {
+      yaw = s.jp[3]; pitch = 0; zoom = false; charging = null; burstQ = 0;
+    }
     if (me.look) vm.wearPoncho(Number(me.look[0]));
     if (me.seat === 'm' && !wasMounted) {
       yaw = MINIGUN.yaw; pitch = -.4; zoom = false; aimK = 0;
@@ -1766,7 +1770,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (h.zoom !== !!padWas.zoom) zoom = h.zoom && !!zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd';
       for (const k of ['jump', 'melee', 'swap', 'nadekind', 'grenade', 'crouch']) if (went(k)) input.edges.add(k);
       if (keyLeft && !padWas._left) input.edges.add('KeyK');
-      if (dDown && !padWas._down) input.edges.add('drop');
+      if (dDown && !padWas._down) input.edges.add(me?.seat ? 'seat' : 'drop');
       if (dUp && !padWas._up) input.edges.add('equip');
       // X is the action while one is on offer (held, for the ones that take a moment), and reload when none is
       if (went('use')) { if (me?.pr) { input.keys.add('KeyE'); actTap = true; } else input.edges.add('reload'); }
@@ -1950,6 +1954,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const H = {}; for (const el of root.querySelectorAll('[data-h]')) H[el.dataset.h] = el;
   const keyTap=e=>{ e.stopPropagation(); if(mode==='playing') input.edges.add('KeyK'); };
   H.keyDrop?.addEventListener('pointerdown',keyTap);
+  const seatTap = e => { e.stopPropagation(); if (mode==='playing') input.edges.add('seat'); };
+  H.seatSwitch?.addEventListener('click',seatTap);
   const prev = {};
   // the English behind a line of Spanish rides along on data-en, so the tooltip can show it
   const set = (k, prop, v, en) => { const key = k + prop; if (!H[k]) return; const shown = prop === 'text' && englishOn && v ? (en || TR(v) || v) : v; if (prev[key] !== shown) { prev[key] = shown; if (prop === 'text') H[k].textContent = shown; else if (prop === 'w') H[k].style.transform = `scaleX(${v})`; else if (prop.startsWith('.')) H[k].classList.toggle(prop.slice(1), v); else if (prop === 'rot') H[k].style.transform = `rotate(${v}rad)`; else if (prop === 'op') H[k].style.opacity = v; else if (prop === 'data-w') H[k].setAttribute('data-w', v); else if (prop.startsWith('--')) H[k].style.setProperty(prop, v); } if (en !== undefined) { const ek = key + ':en'; if (prev[ek] !== en) { prev[ek] = en; if (en) H[k].setAttribute('data-en', en); else H[k].removeAttribute('data-en'); } } };
@@ -2289,6 +2295,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (a) set(dk, 'rot', a.angle.toFixed(2));
     }
     set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
+    const nextSeat = me?.pr?.next;
+    set('seatSwitch','.on', !!nextSeat && st==='alive');
+    if (nextSeat) {
+      const prefix=padOn ? '↓ · ' : PAD ? '' : 'X · ';
+      set('seatSwitch','text',prefix+({d:'CONDUCIR',g:'A LA TORRETA',p:'AL COPILOTO'})[nextSeat],
+        prefix+({d:'TAKE WHEEL',g:'TAKE GUN',p:'RIDE SHOTGUN'})[nextSeat]);
+    } else set('seatSwitch','text','',null);
     set('keyDrop','.on',!!me?.hasKey && st==='alive' && !me.seat);
     const dropHint=padOn?'← ':PAD?'':'K ';
     set('keyLabel','text',dropHint+'SOLTAR',dropHint+'DROP');
@@ -2488,6 +2501,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       else if (t - restAt > 1.2 && !w.mounted && s.mag < (w.mag || 0) / 2 && s.reserve > 0 && L.startReload(P, t, reloadK)) { charging = null; burstQ = 0; }
       if (input.fire && (s.mag === 0 || L.reloading(P, t))) { const r = aimRay(eye(), fwd(), 2.4); if (r.hit && ents.en.has(r.hit.id)) bash(); } // and FIRE smacks when it cannot shoot and something is in your face
     }
+    if (alive && me?.pr?.next && (input.edges.has('KeyX') || input.edges.has('seat')))
+      pending.push(['seat',me.pr.next]);
     if (alive && s && seat !== 'd') {
       if (input.edges.has('KeyR') || input.edges.has('reload')) { if (L.startReload(P, t, reloadK)) { charging = null; burstQ = 0; } }
       if (seat !== 'g' && seat !== 'm' && (input.edges.has('KeyQ') || input.edges.has('Digit1') || input.edges.has('Digit2') || input.edges.has('Swap') || input.edges.has('swap'))) {
@@ -2830,8 +2845,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       jeep.ride(j,old,dt,reduceMotion || !jeepObj?.driver,wheelContact,jeepObj?.driver ? wheelSplash : null,waterAt);
       jeep.root.position.set(j.x, j.y, j.z); jeep.root.rotation.y = j.yaw;
-      const ty = me?.seat === 'g' ? yaw : jeepObj?.ty ?? j.yaw, tp = me?.seat === 'g' ? pitch : jeepObj?.tp ?? 0;
-      jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
+      // Park the unmanned gun in vehicle space. Even a server yaw one
+      // tick behind local steering made the old turret swing on every turn.
+      const gunner = jeepObj?.gunner;
+      const ty = me?.seat === 'g' ? yaw : jeepObj?.ty, tp = me?.seat === 'g' ? pitch : jeepObj?.tp;
+      jeep.turret.rotation.set(gunner ? tp : 0, gunner ? ty - j.yaw : 0, 0, 'YXZ');
+      if (!reduceMotion && gunner && ents.pl.get(gunner)?.recoil>0) jeep.rotor.rotation.z+=dt*26;
       jeep.turret.visible = me?.seat !== 'g';
     }
     world.flattenCacti(j,dt, scars.uproot);
@@ -3441,6 +3460,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('mousemove', onMouseMove);
       canvas.removeEventListener('mousedown', onMouseDown); window.removeEventListener('mouseup', onMouseUp); canvas.removeEventListener('wheel', onWheel); canvas.removeEventListener('contextmenu', onContext);
       H.keyDrop?.removeEventListener('pointerdown',keyTap);
+      H.seatSwitch?.removeEventListener('click',seatTap);
       document.removeEventListener('pointerlockchange', onLockChange);
       offs.forEach((f) => f());
       if (document.pointerLockElement === canvas) document.exitPointerLock?.();

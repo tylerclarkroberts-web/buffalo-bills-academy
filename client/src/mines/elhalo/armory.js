@@ -93,8 +93,8 @@ function furnish({box,pipe,part,plate}) {
     pipe(x,-1.42,z,.422,.165,'y',brass);
     pipe(x+.18,-.81,z,.071,.07,'y',dark);
   }
-  plate('DEPÓSITO   /   RESERVA  90 DÍAS',49.35,.33,88.9,Math.PI,5.2,.61);
-  plate('←  SALIDA 01',43.05,.7,84,Math.PI/2,2.7);
+  plate('DEPÓSITO   /   RESERVA  90 DÍAS',51.24,.64,88.9,Math.PI,5.2,.61);
+  plate('←  SALIDA 01',43.05,2.46,84,Math.PI/2,2.7);
 
   // Sub-river gallery. Red mains, bypass valves, oil radiators and generators.
   for(const z of [86.34,93.66]) {
@@ -114,7 +114,7 @@ function furnish({box,pipe,part,plate}) {
   }
   plate('GRUPO ELECTRÓGENO   /   -2',20,-3.54,80.06,0,4.9,.56);
   plate('← 01   •   02  →',1,-4.48,86.05,0,3.3);
-  for(const [x,y,z] of [[-12.5,-2.65,91.87],[0,-6.5,93.87],[20,-6.5,93.87]]) {
+  for(const [x,y,z] of [[0,-6.5,93.87],[20,-6.5,93.87]]) {
     box(x,y+1.49,z,1.63,2.94,.19,steel);
     for(let j=-1;j<=1;j++) {
       pipe(x+j*.46,y+1.46,z-.19,.12,2.87,'y',j?olive:red);
@@ -123,7 +123,7 @@ function furnish({box,pipe,part,plate}) {
     part(new THREE.TorusGeometry(.349,.042,8,20).translate(x,y+1.52,z-.4),red);
     for(let i=0;i<3;i++) part(new THREE.BoxGeometry(.7,.052,.053).rotateZ(i*Math.PI/3).translate(x,y+1.52,z-.4),red);
   }
-  plate('SALIDA  01   ↑',-12.65,-.27,91.64,Math.PI,2.55);
+  plate('SALIDA  01   ↑',-12.87,-.27,91.94,Math.PI,2.55);
   box(-12.5,4.59,81,3.12,.82,.16,olive);
   plate('↓   ARSENAL   /   -2',-12.5,4.57,80.91,Math.PI,2.73,.48);
   plate('←     02     →',4.94,-4.48,90,-Math.PI/2,1.85);
@@ -146,8 +146,12 @@ export function buildArmory(map,{paint,interior,sign,riser}) {
     part(g.translate(x,y,z),color);
   }
   function plate(text,x,y,z,yaw,w=2.4,h=.45) {
-    const mesh=sign([text],w,h,{bg:'#1b2119',fg:'#e6dfbb',font:'bold 32px monospace'});
-    mesh.position.set(x,y,z);mesh.rotation.y=yaw;hall.add(mesh);
+    // A solid mounting plate clears the reinforcing ribs and covers their edges.
+    const dx=Math.sin(yaw),dz=Math.cos(yaw);
+    part(new THREE.BoxGeometry(w+.07,h+.07,.26).rotateY(yaw).translate(x-.02*dx,y,z-.02*dz),steel);
+    const mesh=sign([text],w,h,{bg:'#1b2119',fg:'#e6dfbb',font:'bold 45px monospace',px:512});
+    mesh.name=text;
+    mesh.position.set(x+.12*dx,y,z+.12*dz);mesh.rotation.y=yaw;hall.add(mesh);
   }
   function lamp(x,z,y,tint) {
     const bulb=tint===cool?[1.85,2.6,3.7]:[3.1,1.9,.72];
@@ -286,7 +290,7 @@ export function buildArmory(map,{paint,interior,sign,riser}) {
   for(let j=0;j<3;j++) part(new THREE.BoxGeometry(.05,.88,.05).rotateX(j*Math.PI/3).translate(64.56,-.55,55.12),brass);
   for(const z of [56.15,57.85]) box(64.91,-.55,z,.19,2.9,.1,brass);
   plate('BÓVEDA   /   LLAVES',64.86,1.24,57,-Math.PI/2,2.74,.5);
-  plate('←  BÓVEDA   ·   SUR  →',53.86,1.04,52.85,-Math.PI/2,2.8);
+  plate('←  BÓVEDA   ·   SUR  →',53.86,1.48,52.85,-Math.PI/2,2.8);
   plate('←  SALIDA SUR',57,-.26,66.12,0);
   plate('CUEVA  →',56,-.26,50.88,Math.PI);
   plate('03    ↑    MANDO',61.14,-.14,41,Math.PI/2);

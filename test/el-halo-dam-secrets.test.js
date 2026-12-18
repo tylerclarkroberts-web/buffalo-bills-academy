@@ -7,7 +7,7 @@ import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
 import { terrain, START_BELL, RADIO } from '../server/elhalo/map.js';
-import { SECRET, BLAST_DOORS, crossesArmor, VOIDS, CREST, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, BLAST_DOORS, crossesArmor, VOIDS, CREST, SPILL_SLAB, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
 
@@ -258,6 +258,22 @@ test('the lever sweeps the tunnel including fliers, a rider and players on foot,
   assert.ok(!late.dead);
 });
 
+test('a rifle can fire out of the upper dam stairs while the deck and spillway stop shots',()=>{
+  const s=PLANT.segs.at(-1), d={x:s.tx,y:0,z:s.tz};
+  for(const back of [.18,.7,1.2,1.8]){
+    const eye={x:s.bx-back*s.tx,y:s.by-back*4/s.len+1.6,z:s.bz-back*s.tz};
+    assert.ok(wallDist(eye,d,30)>6,'clear of hatch at '+back);
+    assert.equal(insideSolid(eye),false);
+  }
+  const down={x:0,y:-1,z:0};
+  const a=DAM.chute,r=SPILL_SLAB.r0+.5;
+  const o={x:DAM.cx+r*Math.sin(a),z:DAM.cz-r*Math.cos(a),y:30};
+  assert.equal(groundAt(o.x,o.z,26),SPILL_SLAB.y);
+  assert.ok(Math.abs(wallDist(o,down,12)-(30-SPILL_SLAB.y))<.01);
+  assert.ok(insideSolid({...o,y:SPILL_SLAB.y-.12}));
+  assert.equal(wallDist({x:10,y:30,z:-85},down,12),4);
+});
+
 test('the downstream parapet stops walking, but jumping over it lands in the canyon', () => {
   for (const a of [-.21, -.086, .21, MINIGUN.a-.027]) for (const release of [19, 100]) {
     const intoCreek = a === -.086; // just west of the gatehouse, steering toward the spillway
@@ -270,9 +286,9 @@ test('the downstream parapet stops walking, but jumping over it lands in the can
     const step = (d=.18, heading=a) => stepBody(b, -d * Math.sin(heading), d * Math.cos(heading), .38, p.y, 1.8);
     step();
     assert.ok(Math.hypot(b.x - p.x, b.z - p.z) < .001);
-    let vy = 7.8;
+    let vy = 7.8, onLip=false;
     for (let i = 0; i < 100; i++) {
-      step(i < release ? .18 : 0, intoCreek && i < 19 ? -.65 : a);
+      step(i < release || onLip ? .18 : 0, intoCreek && i < 19 ? -.65 : a);
       vy -= 15.2 / 30;
       const airY = p.y + vy/30;
       slideDam(b,.38,p.y,airY);
@@ -280,9 +296,13 @@ test('the downstream parapet stops walking, but jumping over it lands in the can
       p.corr = null;
       m.move(p, b.x, y, b.z, 1 / 30);
       assert.equal(p.corr, null, `snapback at ${a}, height ${y}`);
-      if (y === groundAt(b.x, b.z, y)) break;
+      if (y === groundAt(b.x, b.z, y)) {
+        if (y !== SPILL_SLAB.y) break;
+        onLip=true; vy=0; // continue over the edge after landing on the header
+      }
       assert.equal(p.P.shield, shield, 'no penalty in flight');
     }
+    assert.equal(onLip,intoCreek && release===19,'short jump lands on the spillway header');
     assert.ok(pointInPoly(p.x, p.z));
     assert.equal(p.y, groundAt(p.x,p.z,p.y));
     assert.equal(p.P.shield, 0);

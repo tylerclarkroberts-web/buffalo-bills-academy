@@ -135,11 +135,11 @@ test('Main Street stays on the west bank and both garden crossings work without 
   }
 });
 
-test('three cave entrances join a continuous gallery and three public climbs reach the ridge',()=>{
+test('four cave entrances join a continuous gallery and three public climbs reach the ridge',()=>{
   const {go}=runner(34,-56);
   const lane=[[34,-51],[34,-48],[39.6,-41.6],[39.6,-34],[33,-28.6],[33,-22],
     [34,CAVE.northMouth.z],[35.9,-9],[35.9,-4],[34.4,1.5],[32.7,6],[32.7,11],
-    [34,CAVE.southMouth.z],[38.9,24],[39.4,29],[33.2,36],[33,43],[34,48.5],[43,48.5]];
+    [34,CAVE.southMouth.z],[38.9,24],[39.4,29],[33.2,36],[33,43],[34,48.5],[43,48.5],[34,48.5],[34,57]];
   for(const [x,z] of [...lane,...lane.slice().reverse()]){
     go(x,z);
     if([-51,CAVE.northMouth.z,CAVE.southMouth.z].includes(z)){

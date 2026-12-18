@@ -38,8 +38,10 @@ export function landscape({parts,paint,box,cyl,lowEnd}) {
       const turn=z1-z0>x1-x0;
       const posts=turn ? [[x,z<0?z1-.16:z0+.16]] : [[x0+.16,z],[x1-.23,z]];
       for(const [px,z] of posts) {
-        box(px-.23,px+.23,y0,y1+.08,z0-.07,z1+.07,lime);
-        box(px-.28,px+.28,y1+.08,y1+.16,z0-.11,z1+.11,stone);
+        // Keep end posts local to the corner, including the north-south returns.
+        const dx=turn?.342:.288, dz=turn?.26:.39;
+        box(px-dx,px+dx,y0,y1+.08,z-dz,z+dz,lime);
+        box(px-dx-.05,px+dx+.05,y1+.08,y1+.16,z-dz-.05,z+dz+.05,stone);
         cyl(px,z,.18,.064,y1+.16,y1+.42,lime);
         flowers(px,terrain(px,z+.6),z+.6,lowEnd?2:6);
       }

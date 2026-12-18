@@ -208,6 +208,7 @@ export const ES_EN = {
   'DE COPILOTO': 'RIDING SHOTGUN',
   'VA DE COPILOTO': 'RIDES SHOTGUN',
   'CONDUCIR': 'DRIVE',
+  'TORRETA': 'GUNNER',
   '¡BUEN PERRO!': 'GOOD DOG!',
   'TRAJO SALUD': 'BROUGHT HEALTH',
   'TRAJO PARQUE': 'BROUGHT AMMO',
@@ -295,6 +296,9 @@ export function mountTooltips(root) {
     if (isEn()) { hide(); return; }
     const en = el.getAttribute('data-en');
     if (!en) return;
+    // A seat change (or any other changing action) invalidates the old translation.
+    labelObserver?.disconnect();
+    labelObserver?.observe(el, { attributes:true, attributeFilter:['data-en'] });
     current = el;
     host.textContent = en;
     host.hidden = false;
@@ -302,6 +306,7 @@ export function mountTooltips(root) {
     place(el);
   };
   const hide = () => {
+    labelObserver?.disconnect();
     touchHeld = false; clearTimeout(touchTimer);
     if (current) current.removeAttribute('aria-describedby');
     current = null;
@@ -312,6 +317,7 @@ export function mountTooltips(root) {
     ? new MutationObserver(() => { if (isEn()) hide(); })
     : null;
   obs?.observe(root, { attributes: true, attributeFilter: ['data-lang'] });
+  const labelObserver = obs && new MutationObserver(hide);
   // A finger fires over, down, up and out in one go: the out would take away what the tap just showed, so a touch
   // pointer never hides anything. Only its timer (or a scroll) does.
   const over = (e) => { if (e.pointerType === 'touch' || touchHeld) return; const el = e.target.closest?.('[data-en]'); if (el) show(el); else if (!e.relatedTarget?.closest?.('[data-en]')) hide(); };
@@ -339,6 +345,7 @@ export function mountTooltips(root) {
   return () => {
     clearTimeout(touchTimer);
     obs?.disconnect();
+    labelObserver?.disconnect();
     root.removeEventListener('pointerover', over);
     root.removeEventListener('pointerout', out);
     root.removeEventListener('pointerdown', tap);

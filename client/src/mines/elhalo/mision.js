@@ -97,10 +97,10 @@ export function mission(b,y,box,cyl,parts,paint,surfaces) {
     draw(new T.CircleGeometry(.18,12,0,Math.PI),.082,gold);
     const height=h-o.y0;
     for(const s of [-1,1]){
-      draw(new T.BoxGeometry(.24,height,.18).translate(s*(r+.12),-height/2,0),.083,cantera);
+      draw(new T.BoxGeometry(.24,height-.015,.18).translate(s*(r+.105),-height/2-.002,0),.083,cantera);
       draw(new T.BoxGeometry(.37,.14,.31).translate(s*(r+.12),-.07,0),.107,cream);
     }
-    if(!o.door) draw(new T.BoxGeometry(o.w+.69,.15,.34).translate(0,-height-.075,0),.116,cream);
+    if(!o.door) draw(new T.BoxGeometry(o.w+.69,.16,.34).translate(0,-height-.06,0),.116,cream);
     if(main) draw(new T.BoxGeometry(3.6,.18,.34),.14,cantera);
   }
 

@@ -7,7 +7,7 @@ import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
 import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
+  SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, SPILL_SLAB, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
 import { dogsAt, eloteShout } from './critters.js';
@@ -53,6 +53,8 @@ const behindShutter = p => !SECRET.radioOpen && inRadio(p.x,p.y,p.z);
 const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
 const TYPE_IDX = Object.fromEntries(L.ENEMY_TYPES.map((t, i) => [t, i]));
 const atLocker = (p) => p.z - LOCKER.z < LOCKER.reach && p.z > LOCKER.z && p.x > LOCKER.slots[0] - 1 && p.x < LOCKER.slots.at(-1) + 1 && Math.abs(p.y - LOCKER.y) < 1.6;
+const jeepSeats = { d:'driver', g:'gunner', p:'passenger' };
+const jeepOrder = ['d','g','p'];
 const gunSeat = (p) => p.seat === 'g' || p.seat === 'm'; // the jeep's turret, or LA ABUELA on the dam
 const W_IDX = Object.fromEntries(L.WEAPON_IDS.map((t, i) => [t, i]));
 const RIDGE_TOP = { x0: -Infinity, x1: RIDGE_FACE.x1, z0: -Infinity, z1: Infinity };
@@ -334,6 +336,7 @@ export class Match {
       else if (e[0] === 'g' && e.length >= 4 && finite(...e.slice(1, 4)) && (!p.seat || p.seat === 'p')) this.throwNade(p, { x: e[1], y: e[2], z: e[3] }, e[4] === 'sticky' ? 'sticky' : 'frag');
       else if (e[0] === 'm' && (!p.seat || p.seat === 'p')) { if (e[1] === 'w' && WEAPONS[p.w].kind === 'melee') this.weaponMelee(p); else this.melee(p); }
       else if (e[0] === 'eq' && p.seat !== 'd') this.useEquip(p, e.slice(1, 4));
+      else if (e[0] === 'seat' && !p.act && !p.actTap) this.switchSeat(p,e[1]);
       else if (e[0] === 'dk' && !p.seat) this.dropKey(p);
       else if (e[0] === 'd' && !p.seat) this.dropWeapon(p);
       else if (e[0] === 'bell' && this.phase === 'lobby') {
@@ -432,7 +435,7 @@ export class Match {
     if (air < 0.25 || p.airT > 3) {
       if (p.airT > 3) { p.y = gNow; p.corr = [r2(p.x), r2(p.y), r2(p.z)]; } // nobody hovers
       // groundY stays at the takeoff point in flight, but follows the stairs on foot.
-      if (p.groundY >= CREST.y - .25 && p.y < CREST.y - 6 && pointInPoly(x, z)) {
+      if (p.groundY >= SPILL_SLAB.y - .25 && p.y < CREST.y - 6 && pointInPoly(x, z)) {
         this.breakShield(p);
         const water = surfaceAt(x,z,this.flood ? this.t-this.flood.at : -1);
         if (water !== null && p.y <= water + .15) this.ev('plunge', r2(x), r2(water), r2(z));
@@ -450,17 +453,59 @@ export class Match {
   seatPos(seat) {
     const j = this.jeep, f = fwdOf(j.yaw), r = rightOf(j.yaw);
     if (seat === 'd') return { x: j.x + f.x * 0.25 - r.x * 0.45, y: j.y - 0.25, z: j.z + f.z * 0.25 - r.z * 0.45 };
-    if (seat === 'p') return { x: j.x + f.x * 0.25 + r.x * 0.45, y: j.y - 0.25, z: j.z + f.z * 0.25 + r.z * 0.45 };
+    if (seat === 'p') return { x: j.x + f.x * 0.25 + r.x * 0.45, y: j.y + 0.15, z: j.z + f.z * 0.25 + r.z * 0.45 };
     return { x: j.x - f.x * 1.15, y: j.y + 0.85, z: j.z - f.z * 1.15 };
   }
+  availableSeat(p) {
+    const j=this.jeep;
+    if (!j) return null;
+    if (p.seat) {
+      const here=jeepOrder.indexOf(p.seat);
+      if (here<0 || j[jeepSeats[p.seat]]!==p.id) return null;
+      for (const offset of [1,2]) {
+        const next=jeepOrder[(here+offset)%3];
+        if (!j[jeepSeats[next]]) return next;
+      }
+      return null;
+    }
+    // The tailgate boards the gun even when the cab is empty.
+    const dx=p.x-j.x, dz=p.z-j.z;
+    if (!j.gunner && Math.hypot(dx,dz)<MATCH.jeep.enter && dx*Math.sin(j.yaw)+dz*Math.cos(j.yaw)>1.15) return 'g';
+    return jeepOrder.find(seat=>!j[jeepSeats[seat]]) || null;
+  }
+  occupySeat(p,seat) {
+    const j=this.jeep;
+    j[jeepSeats[seat]]=p.id;
+    if (seat==='g') {
+      p.w='torreta'; p.P.weapons.torreta=L.loadout('torreta');
+      j.ty=p.yaw=j.yaw; j.tp=p.pitch=0;
+    }
+    p.seat=seat; Object.assign(p,this.seatPos(seat)); p.hist=[];
+    p.prompt=null;
+    this.ev('je',p.id,seat);
+  }
+  releaseSeat(p) {
+    const j=this.jeep;
+    if (j.driver===p.id) { j.driver=null; j.spd=0; j.corr=null; }
+    if (j.gunner===p.id) { j.gunner=null; j.ty=j.yaw; j.tp=0; }
+    if (j.passenger===p.id) j.passenger=null;
+    delete p.P.weapons.torreta;
+    if (p.w==='torreta') p.w=p.slots[0];
+  }
   enterJeep(p) {
-    const j = this.jeep; if (!j || p.seat) return false;
-    const seat = !j.driver ? 'd' : !j.gunner ? 'g' : !j.passenger ? 'p' : null; if (!seat) return false;
-    if (seat === 'd') j.driver = p.id;
-    else if (seat === 'p') j.passenger = p.id;
-    else { j.gunner = p.id; p.w = 'torreta'; p.P.weapons.torreta = L.loadout('torreta'); }
-    p.seat = seat; Object.assign(p, this.seatPos(seat)); p.hist = [];
-    this.ev('je', p.id, seat); return true;
+    if (p.seat) return false;
+    const seat=this.availableSeat(p);
+    if (!seat) return false;
+    this.occupySeat(p,seat);
+    return true;
+  }
+  switchSeat(p,next) {
+    // Recheck the requested seat at input time. A late packet must never
+    // displace another rider or move the sender to a different seat.
+    if (!p.seat || !next || p.seatReady>this.t || this.availableSeat(p)!==next) return;
+    this.releaseSeat(p);
+    this.occupySeat(p,next);
+    p.seatReady=this.t+.35;
   }
   exitJeep(p, quiet = false) {
     if (p.seat === 'c') {
@@ -487,10 +532,7 @@ export class Match {
       return;
     }
     const j = this.jeep; if (!p.seat || !j) { p.seat = null; return; }
-    if (j.driver === p.id) { j.driver = null; j.spd = 0; }
-    if (j.gunner === p.id) j.gunner = null;
-    if (j.passenger === p.id) j.passenger = null;
-    delete p.P.weapons.torreta; if (p.w === 'torreta') p.w = p.slots[0];
+    this.releaseSeat(p);
     const r = rightOf(j.yaw), side = p.seat === 'd' ? -1 : 1, fy = groundAt(j.x, j.z, j.y + 1);
     let spot = null;
     for (const s of [side, -side]) {
@@ -2578,13 +2620,14 @@ export class Match {
         p.actWas = p.act; return;
       }
     }
-    if (p.seat) { if (edge) this.exitJeep(p); else p.prompt = { k: 'exit', label: p.seat === 'd' ? 'CONDUCIENDO' : p.seat === 'g' ? 'EN LA TORRETA' : p.seat === 'm' ? 'EN LA ABUELA' : 'DE COPILOTO' }; p.actWas = p.act; return; }
+    if (p.seat) { if (edge) this.exitJeep(p); else p.prompt = { k: 'exit', next:this.availableSeat(p), label: p.seat === 'd' ? 'CONDUCIENDO' : p.seat === 'g' ? 'EN LA TORRETA' : p.seat === 'm' ? 'EN LA ABUELA' : 'DE COPILOTO' }; p.actWas = p.act; return; }
     // A tap takes a fallen player's key. Holding ACTION can still revive them.
     if (this.keyAction(p,edge)) { p.actWas=p.act; return; }
     if (this.secretAction(p, edge)) { p.actWas = p.act; return; }
     const j = this.jeep;
     if (j && Math.hypot(j.x - p.x, j.z - p.z) < MATCH.jeep.enter && Math.abs(j.y - p.y) < 2 && (!j.driver || !j.gunner || !j.passenger)) {
-      if (edge) this.enterJeep(p); else p.prompt = { k: 'jeep', label: !j.driver ? 'CONDUCIR' : !j.gunner ? 'TORRETA' : 'COPILOTO' };
+      if (edge) this.enterJeep(p);
+      else p.prompt = { k:'jeep', label:({d:'CONDUCIR',g:'TORRETA',p:'COPILOTO'})[this.availableSeat(p)] };
       p.actWas = p.act; return;
     }
     if (this.truck && p.truckGot !== this.truck.n) {
@@ -3160,7 +3203,7 @@ export class Match {
       pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || k.eq || 0, k.rack ? 1 : 0])
         .concat(this.fixedWeapons() ? POWER_GUNS.flatMap((g,i)=>this.t>=this.gunReady[i] ? [[-1-i,'weapon',g.x,g.y,g.z,g.w,0]] : []) : []),
       tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0, r2(this.truck.t)] : 0,
-      jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.ty), r2(j.tp), j.passenger] : 0,
+      jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.gunner ? j.ty : j.yaw), j.gunner ? r2(j.tp) : 0, j.passenger] : 0,
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],
       sa: this.salsas.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r1(Math.max(0, q.until - this.t))]),
       eq: this.equips.map((f) => [f.id, f.kind, r2(f.x), r2(f.y), r2(f.z), r1(Math.max(0, f.until - this.t))]),
