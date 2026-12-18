@@ -145,8 +145,8 @@ test('every building has at least two ground-floor doors on distinct sides', () 
 });
 
 test('cave invisibility lasts 30s, respawns every 180s, hides stationary/quiet players and reveals when firing', () => {
-  assert.equal(L.CAVE_CAMO.duration, 30);
-  assert.equal(L.CAVE_CAMO.respawn, 180);
+  assert.equal(L.CHILE.duration, 30);
+  assert.equal(L.CHILE.respawn, 180);
 
   const m = setup(['t']);
   m.calm = true;
@@ -164,7 +164,10 @@ test('cave invisibility lasts 30s, respawns every 180s, hides stationary/quiet p
   e.target = p;
 
   m.tick(0.1);
-  assert.equal(m.camo.up, false, 'cave camo picked up');
+  assert.equal(m.camo.up, false, 'cave pepper picked up');
+  assert.equal(p.power.id, 'invis');
+  assert.equal(p.chiles, 1);
+  assert.equal(m.snapshot().cmAt, Number((m.t+180).toFixed(2)));
   assert.ok(m.isHidden(p), 'player hidden immediately after picking up camo');
   assert.equal(e.target, null, 'enemy loses sight of cloaked player who is not shooting');
   assert.equal(e.state, 'idle');
@@ -176,16 +179,16 @@ test('cave invisibility lasts 30s, respawns every 180s, hides stationary/quiet p
   assert.ok(e.target === p, 'enemy acquires revealed player');
 
   // Holding fire drops the reveal window before 30s camo ends
-  run(m, L.CAVE_CAMO.reveal + 0.3);
+  run(m, L.CHILE.reveal + 0.3);
   assert.ok(m.isHidden(p), 'player becomes hidden again after reveal window');
   m.tick(0.1);
   assert.equal(e.target, null, 'enemy drops target again once cloak re-engages');
 
   // After 30s camo wears off; step clear of pedestal and wait 180s for cave respawn
-  run(m, L.CAVE_CAMO.duration);
+  run(m, L.CHILE.duration);
   assert.equal(m.isHidden(p), false, '30s camo expired');
   put(m, 't', CAMO_SPOT.x - 4, CAMO_SPOT.z);
-  run(m, L.CAVE_CAMO.respawn);
+  run(m, L.CHILE.respawn);
   assert.equal(m.camo.up, true, '180s cave camo respawned');
 });
 

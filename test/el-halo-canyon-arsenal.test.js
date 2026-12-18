@@ -8,7 +8,7 @@ import {
   MAP, CAVE, terrain, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
 } from '../server/elhalo/map.js';
-import { WEAPONS, SHOVE, ENEMIES, OVERSHIELD, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
+import { WEAPONS, SHOVE, ENEMIES, CHILE, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
 import { picadoSpans, buildWorld } from '../client/src/mines/elhalo/world.js';
 import { makeBarrel, makeViewModels, makePickup, makeEquipField, makeNeedle, makeRocket } from '../client/src/mines/elhalo/models.js';
@@ -179,33 +179,47 @@ test('la escopetita: 2-round rapid break-action double barrel with heavy punch a
   assert.ok(mid.ventOpen > 0.7 && mid.shellIn > 0.5, 'break-action tilts open and feeds twin shells');
 });
 
-test('overshield spawns on West High Pass, adds +100 fading shield, shields horde hits briefly while charging, and respawns', () => {
-  const m = setup(['a']);
-  const p = put(m, 'a', 0, 0);
-  const s0 = m.snapshot();
-  assert.ok(Array.isArray(s0.os), 'overshield starts ready on West High Pass');
-  assert.equal(Math.hypot(s0.os[0] - OVERSHIELD_SPOT.x, s0.os[2] - OVERSHIELD_SPOT.z) < 0.1, true);
-
-  p.x = OVERSHIELD_SPOT.x; p.z = OVERSHIELD_SPOT.z; p.y = groundAt(p.x, p.z, 50);
-  m.tick(0.1);
-  assert.equal(Math.round(p.P.shield), 100 + OVERSHIELD.bonus, 'player gains +100 overshield');
-  assert.equal(m.snapshot().os, 0, 'pedestal empties once claimed');
-  assert.ok(m.snapshot().pl.find((r) => r[0] === 'a')[7] & 1024, 'snapshot broadcasts active overshield bit');
-
-  // While charging, horde hits bounce without stripping shield/HP
-  m.calm = false;
-  m.hurtPlayer(p, 50, { x: p.x, z: p.z - 2 }, null, 'melee');
-  assert.equal(Math.round(p.P.shield), 100 + OVERSHIELD.bonus, 'charge window blocks horde hit');
-  m.calm = true;
-
-  // Past charge window, overshield decays steadily back down to normal shMax (100)
-  for (let i = 0; i < 60; i++) m.tick(1);
-  assert.equal(p.P.shield, 100, 'overshield decays down to base shield cap, never below');
-
-  // Respawns after full respawn timer (stepped off the pedestal, or it is taken straight back)
-  put(m, 'a', 0, 0);
-  for (let i = 0; i < Math.ceil(OVERSHIELD.respawn); i++) m.tick(1);
-  assert.ok(Array.isArray(m.snapshot().os), 'overshield respawns on pedestal');
+test('West High Pass grants Intocable once, independent of the cave and shop timers', () => {
+  const m = setup(['a','b']);
+  const p = put(m,'a',OVERSHIELD_SPOT.x,OVERSHIELD_SPOT.z);
+  const other = put(m,'b',p.x,p.z);
+  m.spawnChile('mazo');
+  m.grantPower(p,'invis');
+  const shop=m.chile;
+  m.spawn('luchador'); // keep the wave active so its shop pickup stays put
+  m.tick(.1);
+  assert.equal(p.power.id,'invuln');
+  assert.equal(m.isHidden(p),false);
+  assert.ok(!other.power);
+  assert.equal(p.chiles,2);
+  assert.equal(m.chile,shop);
+  assert.equal(m.snapshot().os,0);
+  assert.ok(m.snapshot().cm);
+  assert.equal(m.snapshot().osAt,180.1);
+  assert.equal(p.P.shield,100);
+  m.calm=false;
+  m.t+=29;
+  m.hurtPlayer(p,50,{x:p.x,z:p.z-2},null,'melee');
+  assert.equal(p.P.shield,100);
+  m.t+=1;
+  m.tickPowers(.1);
+  assert.equal(p.power,null);
+  m.hurtPlayer(p,50,{x:p.x,z:p.z-2},null,'melee');
+  assert.ok(p.P.shield<100);
+  m.clearChile();
+  put(m,'b',m.camo.x,m.camo.z);
+  m.tickFixedChiles([other]);
+  assert.equal(other.power.id,'invis');
+  assert.equal(m.snapshot().cmAt,210.1);
+  put(m,'b',0,0);
+  m.t=CHILE.respawn;
+  m.tickFixedChiles([]);
+  assert.equal(m.snapshot().os,0);
+  m.t+=.1;
+  m.tickFixedChiles([]);
+  assert.ok(m.snapshot().os);
+  assert.equal(m.snapshot().osAt,0);
+  assert.equal(m.snapshot().cm,0, 'cave is still cooling down');
 });
 
 test('El Toro third seat lets a shotgun rider keep, swap, and fire carried weapons and throw grenades', () => {

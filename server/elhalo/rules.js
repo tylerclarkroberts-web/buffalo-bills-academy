@@ -144,12 +144,6 @@ export function headOf(type, x, y, z, yaw = 0) {
 // period is seconds between blows (from the moment the match leaves the lobby); warn is the gurgle lead-in.
 export const BUFADORA_RULES = { period: 60, warn: 4, blast: 4.8, fade: .65, launchVy: 28, enemyVy: 24 };
 
-// Cave invisibility power-up: lasts 30 s, respawns every 180 s (3 min), reveals briefly on firing.
-export const CAVE_CAMO = { duration: 30, respawn: 180, reveal: 1.75, radius: 1.35 };
-
-// West-side High Pass Overshield power-up: +100 shield capacity that decays smoothly over time.
-export const OVERSHIELD = { bonus: 100, decay: 2.2, chargeSecs: 1.2, respawn: 180, radius: 1.35 };
-
 // One-shot tactical equipment drops (carried singly, consumed on use).
 export const EQUIP = {
   burbuja: { id: 'burbuja', name: 'CARPA ESCUDO', en: 'BUBBLE SHIELD', radius: 3.4, duration: 14 },

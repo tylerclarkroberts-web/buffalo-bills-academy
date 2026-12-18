@@ -363,7 +363,7 @@ test('the bunker: the dam year backwards opens it, its rack has guns, and the ke
 test('the front breaks shields once and leaves movement free, then the head must be submerged for three seconds', () => {
   const m = setup(), p = put(m, 'a', 2, -20);
   p.P.health = 54;
-  p.P.shield = 180; p.osChargeUntil = 20;
+  p.P.shield = 100; m.grantPower(p, 'invuln');
   m.startFlood(p);
   m.t = arrival(p.x, p.z) + .3;
   m.tickFlood();
