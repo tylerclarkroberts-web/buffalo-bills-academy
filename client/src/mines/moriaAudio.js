@@ -132,16 +132,44 @@ export class MoriaAudio {
     this.burst(t, { type: 'lowpass', freq: 420, gain: g * 0.8, decay: 0.3, wet: 1.0 });
   }
   slam() { const c = this.ensure(); if (!c) return; const t = c.currentTime; this.tone(t, { freq: 60, to: 30, gain: 1, decay: 0.8, wet: 0.9 }); this.burst(t, { type: 'lowpass', freq: 900, gain: 1, decay: 0.4, wet: 0.9 }); this.clang(t + 0.03, { gain: 0.3, base: 250, wet: 0.8, lp: 900 }); }
-  /** A goblin: a sawtooth throat through a nasal formant, wobbling up and down. */
-  shriek(t0, len = 0.5 + Math.random() * 0.4, gain = 0.28, pan = Math.random() * 1.8 - 0.9) {
+  /** Soft waveshaper curve for raspy, guttural orc/goblin throat grit. */
+  _gritCurve() {
+    if (this._curve) return this._curve;
+    const n = 256, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = ((3 + 18) * x * 20 * (Math.PI / 180)) / (Math.PI + 18 * Math.abs(x));
+    }
+    this._curve = curve;
+    return curve;
+  }
+  /** Deep, raspy, guttural goblin/orc voice: low sawtooth+triangle vocal cords through grit waveshaper & throat formant + breathy snarl. */
+  shriek(t0, len = 0.55 + Math.random() * 0.4, gain = 0.34, pan = Math.random() * 1.8 - 0.9, panic = false) {
     const c = this.ensure(); if (!c) return; const t = t0 ?? c.currentTime;
-    const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(), v = c.createOscillator(), vg = c.createGain();
-    const base = 500 + Math.random() * 600;
-    o.type = 'sawtooth'; o.frequency.setValueAtTime(base, t); o.frequency.linearRampToValueAtTime(base * (1.6 + Math.random()), t + len * 0.3); o.frequency.exponentialRampToValueAtTime(base * 0.7, t + len);
-    v.frequency.value = 18 + Math.random() * 14; vg.gain.value = base * 0.08; v.connect(vg); vg.connect(o.frequency);
-    f.type = 'bandpass'; f.frequency.value = 1700 + Math.random() * 900; f.Q.value = 3;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    o.connect(f); f.connect(g); g.connect(this.out(1, { wet: 0.6, pan })); o.start(t); v.start(t); o.stop(t + len + 0.05); v.stop(t + len + 0.05);
+    const o1 = c.createOscillator(), o2 = c.createOscillator(), vib = c.createOscillator(), vg = c.createGain();
+    const shaper = c.createWaveShaper(), f = c.createBiquadFilter(), lp = c.createBiquadFilter(), g = c.createGain();
+    const base = panic ? (150 + Math.random() * 95) : (88 + Math.random() * 88);
+    o1.type = 'sawtooth'; o2.type = 'triangle';
+    o1.frequency.setValueAtTime(base, t);
+    o1.frequency.linearRampToValueAtTime(base * (panic ? 1.48 : 1.18 + Math.random() * 0.25), t + len * 0.24);
+    o1.frequency.exponentialRampToValueAtTime(Math.max(55, base * 0.64), t + len);
+    o2.frequency.setValueAtTime(base * 0.52, t);
+    o2.frequency.exponentialRampToValueAtTime(Math.max(40, base * 0.38), t + len);
+    vib.frequency.value = 28 + Math.random() * 18; vg.gain.value = base * 0.16;
+    vib.connect(vg); vg.connect(o1.frequency);
+    shaper.curve = this._gritCurve(); shaper.oversample = '2x';
+    f.type = 'bandpass'; f.Q.value = 2.2;
+    f.frequency.setValueAtTime(panic ? 580 + Math.random() * 240 : 340 + Math.random() * 240, t);
+    f.frequency.linearRampToValueAtTime(panic ? 820 + Math.random() * 220 : 520 + Math.random() * 210, t + len * 0.35);
+    f.frequency.exponentialRampToValueAtTime(280 + Math.random() * 120, t + len);
+    lp.type = 'lowpass'; lp.frequency.value = panic ? 1450 : 1050;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o1.connect(shaper); o2.connect(shaper); shaper.connect(f); f.connect(lp); lp.connect(g);
+    g.connect(this.out(1, { wet: 0.7, pan }));
+    o1.start(t); o2.start(t); vib.start(t);
+    o1.stop(t + len + 0.06); o2.stop(t + len + 0.06); vib.stop(t + len + 0.06);
+    // Layered raspy breathy hiss/snarl
+    this.burst(t + 0.01, { type: 'bandpass', freq: panic ? 920 : 620, q: 1.4, gain: gain * 0.55, attack: 0.03, decay: len * 0.75, wet: 0.65, pan });
   }
   hit() { const c = this.ensure(); if (!c) return; const t = c.currentTime; this.burst(t, { type: 'lowpass', freq: 380, gain: 1, decay: 0.16, wet: 0.3 }); this.burst(t + 0.01, { freq: 2600, q: 1.5, gain: 0.4, decay: 0.07 }); if (Math.random() < 0.6) this.shriek(t + 0.02, 0.3, 0.3); }
   /** Your bug scrapping with a goblin: a quick chitter and a thump. */
@@ -172,10 +200,25 @@ export class MoriaAudio {
     const notes = [880, 1175, 1480, 1760];
     notes.forEach((f, i) => this.tone(t + i * 0.065, { freq: f, to: f * 1.08, type: 'triangle', gain: 0.14, decay: 0.18, wet: 0.6 }));
   }
-  /** Goblins panicking and scrambling up the pillars into the dark vaults. */
+  /** Goblins panicking and scrambling up the pillars into the dark vaults — raspy orc chorus receding upward. */
   goblinsPanic() {
     const c = this.ensure(); if (!c) return; const t = c.currentTime;
-    for (let i = 0; i < 6; i++) this.shriek(t + i * 0.14, 0.25 + (i % 3) * 0.2, 0.16 * (1 - i * 0.1));
+    for (let i = 0; i < 8; i++) this.shriek(t + i * 0.13, 0.34 + (i % 3) * 0.18, 0.26 * (1 - i * 0.08), (i % 2 ? 0.8 : -0.8) * (0.4 + Math.random() * 0.5), true);
+  }
+  /** Falling stone / boulder crashing down from the vaulted ceiling onto the stone floor. */
+  rockCrash(dist = 14, radius = 0.8) {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    const prox = Math.max(0.18, Math.min(1.0, (1.15 - dist / 42) * (0.65 + radius * 0.45)));
+    this.tone(t, { freq: 92 + Math.random() * 26, to: 28, type: 'triangle', gain: 0.85 * prox, attack: 0.005, decay: 0.48, wet: 0.85, echo: 0.6 });
+    this.burst(t, { type: 'lowpass', freq: 520 + radius * 220, gain: 0.9 * prox, attack: 0.004, decay: 0.42, wet: 0.85, echo: 0.55 });
+    this.burst(t + 0.03, { type: 'bandpass', freq: 1350, q: 0.9, gain: 0.38 * prox, attack: 0.01, decay: 0.32, wet: 0.7 });
+  }
+  /** Catastrophic ceiling collapse crushing the miner before they reach the bridge. */
+  crushed() {
+    const c = this.ensure(); if (!c) return; const t = c.currentTime;
+    this.tone(t, { freq: 72, to: 18, type: 'sine', gain: 1.0, attack: 0.005, decay: 1.4, wet: 0.9, echo: 0.8 });
+    this.burst(t, { type: 'lowpass', freq: 680, gain: 1.0, attack: 0.005, decay: 1.1, wet: 0.9, echo: 0.7 });
+    this.burst(t + 0.08, { type: 'bandpass', freq: 1100, q: 0.7, gain: 0.75, attack: 0.01, decay: 0.9, wet: 0.85 });
   }
   /** Giant earth-shaking Balrog footstep: sub-bass THOOM + cavern echo. */
   balrogStep(dist = 20) {

@@ -147,19 +147,22 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         else if (type === 'bug-found') audio?.bugFound?.();
         else if (type === 'goblins-flee') audio?.goblinsPanic?.();
         else if (type === 'balrog-step') audio?.balrogStep?.(ev?.dist ?? 20);
-        else if (type === 'balrog-emerge') { audio?.balrogRoar?.(); setBalrogOut(true); }
+        else if (type === 'balrog-light') audio?.balrogRoar?.();
+        else if (type === 'balrog-reveal') { audio?.balrogRoar?.(); setBalrogOut(true); }
         else if (type === 'balrog-roar') audio?.balrogRoar?.();
+        else if (type === 'rock-crash') audio?.rockCrash?.(ev?.dist ?? 14, ev?.radius ?? 0.8);
         else if (type === 'bridge-fall') {
           if (!ended) {
             ended = true;
             audio?.bridgeFall?.();
             setTimeout(() => setDeepEnd({ kind: 'fell', bugName: null }), reduceMotion ? 200 : 1100);
           }
-        } else if (type === 'balrog-caught') {
+        } else if (type === 'rock-crushed') {
           if (!ended) {
             ended = true;
-            audio?.balrogRoar?.();
-            setTimeout(() => setDeepEnd({ kind: 'caught', bugName: null }), reduceMotion ? 200 : 900);
+            audio?.crushed?.();
+            setFlash((f) => f + 1);
+            setTimeout(() => setDeepEnd({ kind: 'crushed', bugName: null }), reduceMotion ? 200 : 950);
           }
         } else if (type === 'escaped') {
           handleEscape(st);
@@ -253,13 +256,13 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
       )}
       {deepEnd && (
         <div className={`m-moria-dead${deepEnd.kind === 'escaped' ? ' m-moria-escaped' : ''}`} role="dialog" aria-modal="true" data-test="moria-deep-end" data-kind={deepEnd.kind}>
-          <h1>{deepEnd.kind === 'escaped' ? DEEP_END.escapedTitle : deepEnd.kind === 'fell' ? DEEP_END.fellTitle : DEEP_END.caughtTitle}</h1>
+          <h1>{deepEnd.kind === 'escaped' ? DEEP_END.escapedTitle : deepEnd.kind === 'fell' ? DEEP_END.fellTitle : DEEP_END.crushedTitle}</h1>
           <p className="m-moria-small">
             {deepEnd.kind === 'escaped'
               ? DEEP_END.escapedLine(deepEnd.bugName)
               : deepEnd.kind === 'fell'
                 ? DEEP_END.fellLine
-                : DEEP_END.caughtLine}
+                : DEEP_END.crushedLine}
           </p>
           <button ref={wakeRef} type="button" className="m-btn" data-test="moria-deep-return"
             onClick={() => onExit?.({ dead: deepEnd.kind !== 'escaped', escaped: deepEnd.kind === 'escaped', rescuedName: deepEnd.bugName })}>
