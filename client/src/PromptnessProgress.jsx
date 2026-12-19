@@ -12,20 +12,20 @@ const FALLBACK = [
 ];
 
 /** Sleek 5-day milestone track toward Day 5+ Promptness Wheel spins, with today's plain-language status. */
-export function PromptnessProgress({ pr, onOpen, compact = false }) {
+export function PromptnessProgress({ pr, onOpen, compact = false, className = '', todayText }) {
   if (!pr) return null;
   const pg = pr.progress || null;
   const steps = pg?.milestones || FALLBACK.map((m) => ({ ...m, done: (pr.streak || 0) >= m.day, next: (pr.streak || 0) + 1 === m.day }));
   const pct = pg ? pg.pct : Math.round((Math.min(pr.streak || 0, 5) / 5) * 100);
   const label = pg?.label || ((pr.streak || 0) >= 5 ? 'Wheel Spins Unlocked · ' + pr.streak + 'd streak' : (pr.streak || 0) + ' of 5 days to Wheel Spins');
-  const today = pg?.today?.text || '';
+  const today = todayText ?? pg?.today?.text ?? '';
   const tone = pg?.today?.tone || 'short';
   const spins = pr.unclaimedSpins || 0;
   const Tag = onOpen ? 'button' : 'div';
   return (
     <Tag
       type={onOpen ? 'button' : undefined}
-      className={'pp-bar tone-' + tone + (compact ? ' compact' : '') + (pg?.unlocked ? ' unlocked' : '')}
+      className={'pp-bar tone-' + tone + (compact ? ' compact' : '') + (pg?.unlocked ? ' unlocked' : '') + (className ? ' ' + className : '')}
       data-test="promptness-progress"
       onClick={onOpen || undefined}
       aria-label={'Promptness progress: ' + label + '. ' + today}
@@ -38,10 +38,16 @@ export function PromptnessProgress({ pr, onOpen, compact = false }) {
       <div className="pp-track" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={pg?.days ?? Math.min(pr.streak || 0, 5)}>
         <div className="pp-fill" style={{ width: pct + '%' }} />
         {steps.map((m, i) => (
-          <div key={m.day} className={'pp-node' + (m.done ? ' done' : '') + (m.next ? ' next' : '') + (m.day === 5 ? ' wheel' : '') + (i === 0 ? ' edge-start' : '') + (i === steps.length - 1 ? ' edge-end' : '')} style={{ left: (i / (steps.length - 1)) * 100 + '%' }}>
+          <div key={m.day} className={'pp-node' + (m.done ? ' done' : '') + (m.next ? ' next' : '') + (m.day === 5 ? ' wheel' : '')} style={{ left: ((i + 0.5) / steps.length) * 100 + '%' }}>
             <i />
+          </div>
+        ))}
+      </div>
+      <div className="pp-steps" aria-hidden="true">
+        {steps.map((m) => (
+          <div key={m.day} className={'pp-step' + (m.done ? ' done' : '') + (m.next ? ' next' : '') + (m.day === 5 ? ' wheel' : '')}>
             <span className="pp-day">{m.label}</span>
-            <b className="pp-reward num">{m.reward}</b>
+            <b className="pp-reward num">{m.day === 5 ? 'Wheel' : m.reward}</b>
           </div>
         ))}
       </div>
