@@ -1085,7 +1085,14 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
   pillar.visible = false;
   scene.add(pillar);
   const plant=buildPlant(tex.concrete,{paint,along,interior,sign,riser});
-  const armory=buildArmory(tex.concrete,{paint,interior,sign,riser});
+  // Keep the baked lamps, but let canyon haze reach the blast doors and
+  // the watch post visible through the windows and open doorway.
+  function exposedInterior(...args) {
+    const mesh = interior(...args);
+    mesh.material.fog = true;
+    return mesh;
+  }
+  const armory=buildArmory(tex.concrete,{paint,interior:exposedInterior,sign,riser});
   scene.add(plant,passage,bunker,armory,switchboard(tex.plaster));
   // Only the fixed, lamp-lit shells take persistent hits. Exclude moving
   // shutters, water, drops and the cart, even where they share a parent.
@@ -1096,7 +1103,7 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
     m.geometry.computeBoundingBox();
     interiorTargets.push({mesh:m, bounds:m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)});
   });
-  const doors=buildBlastDoors(scene,tex.concrete,{paint,interior,sign},reduceMotion);
+  const doors=buildBlastDoors(scene,tex.concrete,{paint,interior:exposedInterior,sign},reduceMotion);
   const { lake,tickLake } = reservoir(scene,tex,lowEnd,reduceMotion);
   // what the match has open, and the flood's clock
   let seen = '';

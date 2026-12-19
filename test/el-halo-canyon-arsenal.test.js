@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
-import { Match } from '../server/elhalo/match.js';
+import { Match, EYE } from '../server/elhalo/match.js';
 import {
   MAP, CAVE, PLANT, PLANT_ROOMS, terrain, damPoint, wallDist, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
-  OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon,
+  OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon, BLAST_DOORS, MINIGUN,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, CHILE, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
@@ -58,6 +58,28 @@ test('papel picado spans anchor cleanly to canyon buildings and forts', () => {
   const worldSrc = fs.readFileSync(new URL('../client/src/mines/elhalo/world.js', import.meta.url), 'utf8');
   const skySrc = worldSrc.slice(worldSrc.indexOf('function buildSky'));
   assert.equal(/ConeGeometry/.test(skySrc), false, 'distant background hills in buildSky do not use sharp ConeGeometry pyramids');
+});
+
+test('the south bunker blends into the canyon fog from La Abuela, open or shut', () => {
+  withCanvas(() => {
+    const scene = new THREE.Scene(), { secrets } = buildWorld(scene);
+    const door = BLAST_DOORS.find(d => d.south);
+    const eye = new THREE.Vector3(MINIGUN.x, MINIGUN.y + EYE, MINIGUN.z);
+    const shells = [];
+    scene.traverse(o => { if (o.userData.liner) shells.push(o); });
+    function surface(dx) {
+      const ray = new THREE.Vector3(door.x + dx, door.floor + 2.5, door.z).sub(eye);
+      const view = new THREE.Raycaster(eye, ray.normalize());
+      return view.intersectObjects(shells, false).find(hit => hit.object.visible)?.object;
+    }
+    secrets.doors(0, 1);
+    scene.updateMatrixWorld(true);
+    assert.ok(surface(0)?.material.fog, 'closed door');
+    assert.ok(surface(3)?.material.fog, 'concrete above the window');
+    secrets.doors(door.bit, 1);
+    scene.updateMatrixWorld(true);
+    assert.ok(surface(0)?.material.fog, 'room visible through the open door');
+  });
 });
 
 test('interior bullet holes and burns land on the visible wall, floor or ceiling in both detail tiers', () => {
