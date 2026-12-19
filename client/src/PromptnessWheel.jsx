@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, refreshSession } from './api.js';
 import { money } from './util.js';
 import './promptness-wheel.css';
+import { PromptnessProgress } from './PromptnessProgress.jsx';
 
 // 12 contrasting vintage-saloon slices. Each server prize's `slice` maps onto one of these.
 const SLICES = [
@@ -170,13 +171,6 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
 
   const pr = status;
   const spins = pr?.unclaimedSpins || 0;
-  const steps = [
-    ['Day 1', '$10', 1],
-    ['Day 2', '$20', 2],
-    ['Day 3', '$40', 3],
-    ['Day 4', '$69', 4],
-    ['Day 5+', 'WHEEL', 5],
-  ];
 
   return (
     <div className="pw-backdrop" role="dialog" aria-modal="true" aria-label="Promptness Wheel" onClick={(e) => { if (e.target === e.currentTarget && !spinning) onClose?.(); }}>
@@ -298,22 +292,8 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
                 </div>
               )}
 
-              <div className="pw-card">
-                <p className="pw-kicker">Streak Ladder · Current: {pr?.streak ?? 0}d</p>
-                <div className="pw-ladder">
-                  {steps.map(([d, v, n]) => {
-                    const done = (pr?.streak || 0) >= n;
-                    const next = !pr?.wantedToday && ((pr?.streak || 0) + 1 === n || ((pr?.streak || 0) >= 5 && n === 5));
-                    return (
-                      <div key={d} className={`pw-step ${done ? 'done' : ''} ${next ? 'next' : ''}`}>
-                        <span>{d}</span>
-                        <b className="num">{v}</b>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
+              <PromptnessProgress pr={pr} compact />
+              <p className="pw-detail pw-rule">How it works: be seated in 6+ active poker games and get no wanted poster that day. Day 1 $10 · Day 2 $20 · Day 3 $40 · Day 4 $69 · Day 5+ a Wheel spin every day.</p>
               {!!pr?.recentSpins?.length && (
                 <div className="pw-card">
                   <p className="pw-kicker">Recent Spins</p>
