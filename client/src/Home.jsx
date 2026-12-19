@@ -1,7 +1,7 @@
 import { InviteGate } from './NotifyCard.jsx';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { KingRat } from './slots/art.jsx';
-import { Paged, Tabs, useWide } from './ui.jsx';
+import { Paged, Tabs, useWide, useCoarsePointer } from './ui.jsx';
 import { showBroke, showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
 import { api, refreshSession, useSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
 import { navigate, rememberTable } from './App.jsx';
@@ -25,6 +25,7 @@ import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { SatireAds } from './ads/SatireAds.jsx';
 import { PromptnessWheelModal } from './PromptnessWheel.jsx';
 import { PromptnessProgress, PromptnessBanners } from './PromptnessProgress.jsx';
+import MobileLobby from './MobileLobby.jsx';
 const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
 
 export function SignIn({ compact = false, next, startMode = 'in' }) {
@@ -160,6 +161,8 @@ function Facts({ me, open, myTurn, onOpenWheel }) {
 export default function Home({ tab: tabProp }) {
   const { me, loading } = useSession();
   const wide = useWide();
+  const coarse = useCoarsePointer();
+  const { safe: family } = useModes();
   const personalTables = useTables(me, '/my-tables');
   const blackjackTables = useTables(me, '/bj');
   const scumTables = useTables(me, '/scum');
@@ -202,6 +205,41 @@ export default function Home({ tab: tabProp }) {
   const progressBar = me?.promptness ? <PromptnessProgress pr={me.promptness} onOpen={() => setWheelOpen(true)} /> : null;
   const ppBanners = me ? <PromptnessBanners me={me} onOpenWheel={() => setWheelOpen(true)} /> : null;
   const sign = <Marquee aside={wide ? <Facts me={me} open={allLoaded ? open.length : null} myTurn={allLoaded ? myTurn : null} onOpenWheel={() => setWheelOpen(true)} /> : spinCta} />;
+  if (coarse && me) {
+    const partyOk = !!me.party;
+    return (
+      <>
+        <MobileLobby
+          me={me}
+          games={games}
+          game={game}
+          setGame={setTableGame}
+          publicTables={publicTables}
+          tabProp={tabProp}
+          onOpenWheel={() => setWheelOpen(true)}
+          startPublic={startPublic}
+          errBox={errBox}
+          hostBanner={<HostBanner tables={tables} setErr={setErr} />}
+          afkBanner={<AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}
+          renderTableList={() => (
+            <>
+              <Tabs label="Your table games" className="table-games" value={game} onChange={setTableGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(openTables(games[key].tables).length) : '—'])} />
+              <TableList key={game} {...games[game]} game={game} setTab={setTab} />
+            </>
+          )}
+          renderPublicList={() => <PublicTableList {...publicTables} startPublic={startPublic} />}
+          renderTurns={() => <TurnAndOpenGames />}
+          renderGamesPromos={() => (
+            <div className="promo-pair" data-test="lobby-games">
+              {partyOk && <Suspense fallback={null}><HoedownPromo /></Suspense>}
+              <BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /><ColoniaPromo /><ThrowdownPromo />
+            </div>
+          )}
+        />
+        {wheelModal}
+      </>
+    );
+  }
   if (!wide) {
     return (
       <div className={`screen lobby5 narrow ${out ? 'out' : `tab-${tab}`} ${hb}`}>
