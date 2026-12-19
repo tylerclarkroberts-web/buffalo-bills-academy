@@ -4,6 +4,7 @@
 // ladder, a horde that shoots back) come straight out of classic sci-fi shooters. The canyon and the cast are ours.
 export * from './chiles.js';
 export * from './badges.js';
+export * from './pvp.js';
 
 // The flood reaches the player's head at the same height as the first-person camera.
 export const CROUCH_FLAG = 2048;
