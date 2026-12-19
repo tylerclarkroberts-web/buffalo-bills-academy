@@ -175,6 +175,30 @@ test('the visible passage lining leaves both directions clear through every bend
   }
 });
 
+test('the west mine wall closes around bends but leaves the side rooms open', async () => {
+  const { Raycaster, Vector3 } = await import('three');
+  const { buildPassage } = await import('../client/src/mines/elhalo/secrets.js');
+  const tunnel = buildPassage(null);
+  // Look slightly along the track in both directions to catch gaps between square-cut walls.
+  for (const s of new Set(MINE_ROOMS.map(r => r.s))) {
+    for (const [x,y,z] of [[s.ax,s.ay,s.az], [s.bx,s.by,s.bz]]) {
+      for (const tilt of [-.5,-.1,.1,.5]) {
+        const dir = new Vector3(s.tz + tilt*s.tx, 0, -s.tx + tilt*s.tz).normalize();
+        const ray = new Raycaster(new Vector3(x,y+1.6,z), dir, 0, s.hw + .5);
+        assert.ok(ray.intersectObject(tunnel).length, `gap at ${x},${z} looking along ${tilt}`);
+      }
+    }
+  }
+  for (const {s, id, v0, v1, pillar} of MINE_ROOMS) {
+    const entries = pillar ? [(v0 + pillar.v0)/2, (pillar.v1 + v1)/2] : [(v0 + v1)/2];
+    for (const v of entries) {
+      const {x,z} = segWorld(s,0,v);
+      const ray = new Raycaster(new Vector3(x,segFloor(s,v)+1.6,z), new Vector3(s.tz,0,-s.tx), 0, s.hw + .35);
+      assert.equal(ray.intersectObject(tunnel).length, 0, `blocked entry to ${id} at ${v}`);
+    }
+  }
+});
+
 test('the control room has open firing lanes, solid steel frames and a solid player barrier', () => {
   const m = setup(), g = GATEHOUSE, p = put(m,'a',0,g.z1-.83,g.y);
   const e = Object.assign(m.spawn('luchador'),{x:0,z:-32,y:groundAt(0,-32,50)});
