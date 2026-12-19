@@ -105,17 +105,21 @@ export function bunkerPush(o,r) {
 
 // Use the same shared edges for horde routes as for the rendered walls.
 // Every cell is convex, so an enemy can head straight for its next opening.
-const exits = BUNKER_MOUTHS.map(h=>{
+const distance=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
+const exits = BUNKER_MOUTHS.map((h,i)=>{
   const {south}=h;
   return {
     cell:bunkerCell(h.x,h.z),
-    outside:{x:h.x-(south?0:2),z:h.z-(south?3:0)},
+    bit:1<<i,
+    outside:{x:h.x-(south?0:2),z:h.z-(south?3:0),leaving:true},
     inside:{x:h.x+(south?0:1),z:h.z+(south?1:0)},
   };
 });
 const routes=new Map();
 for (const target of BUNKER_CELLS) {
   const steps=new Map([[target,null]]);
+  const exit=exits.find(h=>h.cell===target);
+  if (exit) exit.cost=new Map([[target,0]]);
   for (const [b] of steps) for (const a of BUNKER_CELLS) {
     if (steps.has(a)) continue;
     const x0=Math.max(a.x0,b.x0), x1=Math.min(a.x1,b.x1);
@@ -126,18 +130,22 @@ for (const target of BUNKER_CELLS) {
       x:(x0+x1)/2+(x0===x1 ? (x0===a.x1 ? .6 : -.6) : 0),
       z:(z0+z1)/2+(z0===z1 ? (z0===a.z1 ? .6 : -.6) : 0),
     });
+    // Accumulate the length of the route from each opening back to this exit.
+    if (exit) exit.cost.set(a,exit.cost.get(b)+distance(steps.get(a),steps.get(b) || exit.inside));
   }
   routes.set(target,steps);
 }
-const distance=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
 export function bunkerGoal(e,target,doors=0) {
   const from=bunkerCell(e.x,e.z), to=bunkerCell(target.x,target.z);
   if (!from && !to) return null;
   if (from===to) return {x:target.x,z:target.z,direct:true};
   if (from && to) return routes.get(to).get(from);
-  const p=from ? target : e;
-  const open=exits.filter((_,i)=>doors & (1<<i));
-  const exit=(open.length ? open : exits).reduce((a,b)=>distance(a.outside,p)<distance(b.outside,p)?a:b);
+  // Ground enemies can work a latch. Give an open door a small head
+  // start, but count both the outdoor approach and the trip underground.
+  const p=from ? target : e, room=from || to, occupant=from ? e : target;
+  const cost=exit=>distance(exit.outside,p)+distance(occupant,routes.get(exit.cell).get(room) || exit.inside)
+    + exit.cost.get(room) + (doors & exit.bit ? 0 : 2);
+  const exit=exits.reduce((a,b)=>cost(a)<cost(b)?a:b);
   if (from) return routes.get(exit.cell).get(from) || exit.outside;
   const {inside,outside}=exit;
   // Hand off from normal outdoor routing once aligned with the portal.
