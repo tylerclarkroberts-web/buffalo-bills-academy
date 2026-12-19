@@ -130,6 +130,92 @@ export const STATION = VOIDS[0].segs.at(-2);
 STATION.hw = 3.1;
 export const MINE_DOOR = { id:'mine', label:'KEEP OUT', x:STATION.bx-.64, z:STATION.bz,
   hw:1.17, floor:STATION.by-.12, height:2.73 };
+
+// Local (u across west, v along uphill) helpers for El Pasadizo's side bays and 2-door flank loops.
+// Expanding strictly to +u keeps the rail centreline, haul cable, and east canyon cliff untouched.
+export const segLocal = (s, x, z) => ({ u: (x - s.ax) * s.tz - (z - s.az) * s.tx, v: (x - s.ax) * s.tx + (z - s.az) * s.tz });
+export const segWorld = (s, u, v) => ({ x: s.ax + v * s.tx + u * s.tz, z: s.az + v * s.tz - u * s.tx });
+export const segFloor = (s, v) => s.ay + (s.by - s.ay) * Math.max(0, Math.min(1, v / s.len));
+function minePrism(s, u0, u1, v0, v1, y0, y1, extra = {}) {
+  const o = segWorld(s, u0, v0), tx = s.tx, tz = s.tz, nx = s.tz, nz = -s.tx;
+  const len = v1 - v0, thick = u1 - u0;
+  const xs = [o.x, o.x + tx * len, o.x + nx * thick, o.x + tx * len + nx * thick];
+  const zs = [o.z, o.z + tz * len, o.z + nz * thick, o.z + tz * len + nz * thick];
+  return { s, u0, u1, v0, v1, ax: o.x, az: o.z, tx, tz, nx, nz, len, thick, y0, y1,
+    x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs), ...extra };
+}
+export const MINE_ROOMS = [
+  { id: 'bay1', seg: 2, v0: 2.0, v1: 10.0, u0: 1.58, u1: 4.6, ceil: 3.1 },
+  { id: 'loop1', seg: 2, v0: 13.5, v1: 23.5, u0: 1.58, u1: 6.8, ceil: 3.1,
+    pillar: { u0: 1.58, u1: 2.78, v0: 15.7, v1: 21.3 },
+    sign: { u: 6.72, v: 18.5, lines: ['HERRAMIENTAS', 'NO TOCAR'] } },
+  { id: 'bay2', seg: 3, v0: 2.0, v1: 10.5, u0: 1.58, u1: 4.6, ceil: 3.1 },
+  { id: 'loop2', seg: 4, v0: 3.5, v1: 13.5, u0: 1.58, u1: 6.8, ceil: 3.1,
+    pillar: { u0: 1.58, u1: 2.78, v0: 5.7, v1: 11.3 },
+    sign: { u: 6.72, v: 8.5, lines: ['ALMUERZO · 1984', 'DEJADO AQUÍ'] } },
+].map((rm) => {
+  const s = VOIDS[0].segs[rm.seg];
+  const rects = rm.pillar
+    ? [
+      { ua: 0, ub: rm.u1, va: rm.v0, vb: rm.pillar.v0, open: { u0: true, v1: true } },
+      { ua: 0, ub: rm.u1, va: rm.pillar.v1, vb: rm.v1, open: { u0: true, v0: true } },
+      { ua: rm.pillar.u1, ub: rm.u1, va: rm.v0, vb: rm.v1, open: {} },
+    ]
+    : [{ ua: 0, ub: rm.u1, va: rm.v0, vb: rm.v1, open: { u0: true } }];
+  return { ...rm, s, rects };
+});
+export const MINE_PILLARS = MINE_ROOMS.filter((rm) => rm.pillar).map((rm) => {
+  const p = rm.pillar;
+  return minePrism(rm.s, p.u0, p.u1, p.v0, p.v1, segFloor(rm.s, p.v0) - 0.5, segFloor(rm.s, p.v1) + rm.ceil + 0.3, { k: 'mine_pillar', room: rm.id });
+});
+// Cover props in local (u, v) coordinates — all kept at u >= 2.0, clear of the 0.53m rail half-width.
+export const MINE_PROPS = [
+  // bay1 (lower crate bay, seg 2)
+  { room: 'bay1', k: 'crate', u0: 3.2, u1: 4.5, v0: 2.7, v1: 4.1, h: 1.85 },
+  { room: 'bay1', k: 'crate', u0: 2.1, u1: 3.2, v0: 4.1, v1: 5.2, h: 1.05 },
+  { room: 'bay1', k: 'barrel', u0: 3.8, u1: 4.5, v0: 6.0, v1: 7.3, h: 1.15 },
+  { room: 'bay1', k: 'crate', u0: 2.2, u1: 3.5, v0: 7.8, v1: 9.1, h: 1.1 },
+  // loop1 (tool & hoist room, seg 2) — clear 1.2m+ inner & outer lanes around the hoist
+  { room: 'loop1', k: 'hoist', u0: 3.95, u1: 5.35, v0: 17.4, v1: 19.6, h: 1.85 },
+  { room: 'loop1', k: 'bench', u0: 6.05, u1: 6.78, v0: 15.5, v1: 17.4, h: 0.95 },
+  { room: 'loop1', k: 'barrel', u0: 6.05, u1: 6.75, v0: 13.7, v1: 14.9, h: 1.1 },
+  { room: 'loop1', k: 'crate', u0: 5.65, u1: 6.75, v0: 22.2, v1: 23.3, h: 1.65 },
+  // bay2 (upper timber bay, seg 3)
+  { room: 'bay2', k: 'timber', u0: 2.2, u1: 3.6, v0: 2.9, v1: 4.8, h: 1.15 },
+  { room: 'bay2', k: 'crate', u0: 3.2, u1: 4.52, v0: 5.5, v1: 7.0, h: 1.9 },
+  { room: 'bay2', k: 'barrel', u0: 3.7, u1: 4.5, v0: 7.6, v1: 8.9, h: 1.12 },
+  // loop2 (winch & surveyor room, seg 4) — clear 1.2m+ inner & outer lanes around the winch
+  { room: 'loop2', k: 'winch', u0: 3.95, u1: 5.35, v0: 7.5, v1: 9.6, h: 1.8 },
+  { room: 'loop2', k: 'crate', u0: 5.65, u1: 6.75, v0: 3.7, v1: 4.9, h: 1.55 },
+  { room: 'loop2', k: 'bench', u0: 6.05, u1: 6.78, v0: 10.0, v1: 11.9, h: 0.95 },
+  { room: 'loop2', k: 'timber', u0: 5.2, u1: 6.5, v0: 12.3, v1: 13.3, h: 0.9 },
+].map((p) => {
+  const rm = MINE_ROOMS.find((r) => r.id === p.room), s = rm.s;
+  const f = segFloor(s, (p.v0 + p.v1) / 2);
+  return { ...p, s, floor: f, prism: minePrism(s, p.u0, p.u1, p.v0, p.v1, f - 0.5, f + p.h, { k: `mine_${p.k}`, room: p.room, noStand: p.h > 1.3 }) };
+});
+export const MINE_SOLIDS = MINE_PROPS.map((p) => p.prism);
+export const MINE_PICKUPS = (() => {
+  const spot = (id, u, v) => {
+    const rm = MINE_ROOMS.find((r) => r.id === id), p = segWorld(rm.s, u, v);
+    return [+(p.x.toFixed(2)), +(p.z.toFixed(2)), +(segFloor(rm.s, v).toFixed(2))];
+  };
+  return {
+    ammo: [spot('loop1', 6.1, 18.5), spot('bay2', 2.9, 8.9)],
+    nade: [spot('loop2', 6.1, 8.5)],
+  };
+})();
+export function mineRoomAt(x, z, feet, pad = 0) {
+  for (const rm of MINE_ROOMS) {
+    const { u, v } = segLocal(rm.s, x, z);
+    if (v < rm.v0 - pad || v > rm.v1 + pad || u < rm.u0 - pad || u > rm.u1 + pad) continue;
+    if (rm.pillar && u >= rm.pillar.u0 && u <= rm.pillar.u1 && v >= rm.pillar.v0 && v <= rm.pillar.v1) continue;
+    const floor = segFloor(rm.s, v);
+    if (feet !== undefined && (feet < floor - 1.3 || feet > floor + rm.ceil)) continue;
+    return { room: rm, u, v, floor };
+  }
+  return null;
+}
 // La Cresta: the road along the dam's top, between its two parapets, end to end
 export const CREST = { r0: DAM.rf + 0.45, r1: DAM.rf + DAM.road - 0.5, a0: -DAM.th + 0.004, a1: DAM.th - 0.004, y: CREST_Y };
 // the holes the cliff face opens for the two ways in (world.js cuts them like the tunnels)
@@ -211,6 +297,8 @@ function voidsAt(x, z, feet, out = []) {
     if (feet < y - 1.3 || feet > y + (sg.ceil ? Math.max(2.9, sg.ceil) : 9)) continue; // an open stairwell takes anyone over it, down the stairs
     out.push({ v, gate: v.gate, y, ceil: sg.ceil ? y + sg.ceil : Infinity, enclosed: true });
   }
+  const mr = mineRoomAt(x, z, feet, 0.8);
+  if (mr) out.push({ v: VOIDS[0], gate: null, y: mr.floor, ceil: mr.floor + mr.room.ceil, enclosed: true });
   const p = crestPolar(x, z);
   if (overSpill(p) && feet >= SPILL_SLAB.y-STEP && feet <= CREST.y+9)
     out.push({ v:SPILL_SLAB, gate:null, y:SPILL_SLAB.y, ceil:Infinity, enclosed:false });
@@ -293,6 +381,26 @@ function voidPush(v, o, r) {
     }
     const m = Math.hypot(q.x - o.x, q.z - o.z);
     if (!best || m < best.m) best = { ...q, m };
+  }
+  if (v === VOIDS[0]) {
+    for (const rm of MINE_ROOMS) {
+      const { u, v: lv } = segLocal(rm.s, o.x, o.z);
+      if (lv < rm.v0 - 0.8 || lv > rm.v1 + 0.8 || u < -rm.s.hw || u > rm.u1 + 0.8) continue;
+      for (const rc of rm.rects) {
+        const cu = Math.max(rc.ua + (rc.open.u0 ? 0 : r), Math.min(rc.ub - (rc.open.u1 ? 0 : r), u));
+        const cv = Math.max(rc.va + (rc.open.v0 ? 0 : r), Math.min(rc.vb - (rc.open.v1 ? 0 : r), lv));
+        const w = segWorld(rm.s, cu, cv), m = Math.hypot(w.x - o.x, w.z - o.z);
+        if (!best || m < best.m) best = { x: w.x, z: w.z, m };
+      }
+      if (rm.pillar && best) {
+        const bp = segLocal(rm.s, best.x, best.z);
+        const pq = pushOut(bp.u, bp.v, r, { x0: rm.pillar.u0, x1: rm.pillar.u1, z0: rm.pillar.v0, z1: rm.pillar.v1 });
+        if (pq) {
+          const w = segWorld(rm.s, pq.x, pq.z);
+          best = { x: w.x, z: w.z, m: Math.hypot(w.x - o.x, w.z - o.z) };
+        }
+      }
+    }
   }
   return best;
 }
@@ -692,8 +800,8 @@ export const TRUCK_PATH = [...mainStreet, [-10,43], [-15,46], [-19,44], [-19,40]
 export const ENEMY_TUNNELS = TUNNELS.map((t) => ({ x: t.x, z: t.z, nx: t.nx, nz: t.nz, half: 2.4 }));
 export const ENEMY_SPAWNS = ENEMY_TUNNELS.map((t) => [t.x - t.nx * 2.5, t.z - t.nz * 2.5]);
 export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [1, 12], [6, 18], [-2, -20]];
-export const AMMO_SPOTS = [[0, -30], [-6, -6], [20, -14], [6, 14], [-4, 32], [15, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0]];
-export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0]];
+export const AMMO_SPOTS = [[0, -30], [-6, -6], [20, -14], [6, 14], [-4, 32], [15, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0], ...MINE_PICKUPS.ammo];
+export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0], ...MINE_PICKUPS.nade];
 export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
 export const truckGround = (x, z) => {
   const c = { x, z }; clampInCanyon(c, 0);
@@ -1278,6 +1386,11 @@ export function groundAt(x, z, feet, solids = SOLIDS) {
     if (c.r) { if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r && c.y1 <= feet + STEP && c.y1 > h) h = c.y1; }
     else if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y1 <= feet + STEP && c.y1 > h) h = c.y1;
   }
+  for (const c of MINE_SOLIDS) {
+    if (c.noStand || c.y1 > feet + STEP || c.y1 <= h) continue;
+    const { u, v } = segLocal(c.s, x, z);
+    if (u >= c.u0 && u <= c.u1 && v >= c.v0 && v <= c.v1) h = c.y1;
+  }
   return h;
 }
 
@@ -1301,6 +1414,14 @@ export function collide(o, r, feet, height, enemy = false, solids = SOLIDS) {
       else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
     }
     for (const c of GATED) { if (!gateShut(c) || c.y1 <= feet + STEP || c.y0 >= feet + h) continue; const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
+    if (o.x < -34 && o.z < -12) {
+      for (const c of [...MINE_SOLIDS, ...MINE_PILLARS]) {
+        if (c.y1 <= feet + STEP || c.y0 >= feet + h) continue;
+        const lv = segLocal(c.s, o.x, o.z);
+        const q = pushOut(lv.u, lv.v, r, { x0: c.u0, x1: c.u1, z0: c.v0, z1: c.v1 });
+        if (q) { const w = segWorld(c.s, q.x, q.z); o.x = w.x; o.z = w.z; }
+      }
+    }
     const cart = SECRET.parked;
     if (cart && !enemy && cart.y1 > feet + STEP && cart.y0 < feet + h) {
       const q = pushOut(o.x, o.z, r, cart);
@@ -1345,6 +1466,8 @@ export function passageRoof(x,z,feet) {
       if (feet >= floor-1.3 && feet < floor+s.ceil+.1) roof = Math.min(roof,floor+s.ceil);
     }
   }
+  const mr = mineRoomAt(x, z, feet, 0.12);
+  if (mr && feet < mr.floor + mr.room.ceil + 0.1) roof = Math.min(roof, mr.floor + mr.room.ceil);
   return roof;
 }
 export function ceilingAt(x, z, feet, height) {
@@ -1451,6 +1574,10 @@ export function wallDist(o, d, max, noGround = false) {
     if(inside.v===PLANT) {
       for(const b of MAP.boxes) if(b.k==='motor') max=Math.min(max,rayBox(o,d,b));
     }
+    if(inside.v===VOIDS[0]) {
+      for(const b of MINE_SOLIDS) max=Math.min(max,rayPrism(o,d,b));
+      for(const b of MINE_PILLARS) max=Math.min(max,rayPrism(o,d,b));
+    }
     for (let s = 0.15; s < max; s += 0.15) {
       const p = { x: o.x + d.x * s, y: o.y + d.y * s, z: o.z + d.z * s }, q = enclosedAt(p);
       if (!q) {
@@ -1497,6 +1624,7 @@ export function wallDist(o, d, max, noGround = false) {
 }
 const inBox = (p, c) => p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y > c.y0 && p.y < c.y1;
 export const insideSolid = (p) => GATED.some(c => gateShut(c) && inBox(p,c)) || shotSolids.some((c) => (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c)))
+  || (p.x < -34 && p.z < -12 && [...MINE_SOLIDS, ...MINE_PILLARS].some((c) => { if (p.y <= c.y0 || p.y >= c.y1) return false; const lv = segLocal(c.s, p.x, p.z); return lv.u > c.u0 && lv.u < c.u1 && lv.v > c.v0 && lv.v < c.v1; }))
   || (p.y < CREST.y && p.y > SPILL_SLAB.y-SPILL_SLAB.depth && deckPrisms.some(w => rayPrism(p,{x:0,y:1,z:0},w) === 0))
   || (!pointInPoly(p.x, p.z) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && (canyonOutDist(p.x, p.z) < CANYON_THICK || (p.x>36 && p.x<76 && p.z>-4 && p.z<90) || (p.z>75 && p.z<96 && p.x>-18 && p.x<57)) && !inVoid(p.x, p.z, p.y - 1));
 

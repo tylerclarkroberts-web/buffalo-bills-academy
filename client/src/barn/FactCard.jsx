@@ -30,7 +30,7 @@ function Art({ bug, style, level }) {
   return <div className="bf-window" aria-hidden="true"><canvas ref={ref} className="bf-art" /></div>;
 }
 
-export default function FactCard({ species, bug = null, field = null, caught = false, renameId = null, caughtJar = null, hatchedFossil = null, name = '', onClose, reduced = false }) {
+export default function FactCard({ species, bug = null, field = null, caught = false, nonModal = false, renameId = null, caughtJar = null, hatchedFossil = null, name = '', onClose, reduced = false }) {
   const card = factCard(species, { evo: bug?.evo ?? bug?.style?.evo ?? 0, botched: bug?.botched || null });
   const spec = BY_ID[species];
   const dialog = useRef(null);
@@ -42,7 +42,7 @@ export default function FactCard({ species, bug = null, field = null, caught = f
   const [lastSuggestion, setLastSuggestion] = useState('');
   const [nickMsg, setNickMsg] = useState('');
   const [nickErr, setNickErr] = useState('');
-  useEffect(() => { dialog.current?.showModal(); closeBtn.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (!nonModal) dialog.current?.showModal(); closeBtn.current?.focus({ preventScroll: true }); }, [nonModal]);
   useEffect(() => { setCurName(name || ''); setDraft(name || ''); }, [name]);
   if (!card || !spec) return null;
 
@@ -82,11 +82,14 @@ export default function FactCard({ species, bug = null, field = null, caught = f
   return (
     <dialog
       ref={dialog}
-      className={`bf-card${field ? ' bf-field' : ''}${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}${relic ? ' relic' : ''}`}
+      open={nonModal || undefined}
+      aria-modal={nonModal ? 'true' : undefined}
+      className={`bf-card${nonModal ? ' non-modal' : ''}${field ? ' bf-field' : ''}${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}${relic ? ' relic' : ''}`}
       data-test="fact-card"
       data-species={species}
       aria-labelledby="bf-title"
       onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onKeyDown={(e) => { if (nonModal && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}
       onClick={(e) => { if (e.target === dialog.current) onClose(); }}
     >
       <div className="bf-sheet" data-test="fact-sheet">

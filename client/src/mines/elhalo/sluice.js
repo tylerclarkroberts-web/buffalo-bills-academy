@@ -2,7 +2,7 @@
 // clock so the valve, the spray and the lethal front also agree on late joins.
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FLOOD, MAP, RIDGE_FACE, STATION, terrain } from '../../../../server/elhalo/map.js';
+import { FLOOD, MAP, RIDGE_FACE, STATION, MINE_ROOMS, segWorld, segFloor, terrain } from '../../../../server/elhalo/map.js';
 import { RAIL_LENGTH, railAt, railDistance } from '../../../../server/elhalo/minecart.js';
 import { floodHeight, tunnelArrival, tunnelDepth, tunnelFront } from '../../../../server/elhalo/flood.js';
 
@@ -137,6 +137,31 @@ export function buildSluice(parent,runs,map,currents,reduced) {
   const time = {value:0}, material = currentMaterial(currents,time);
   const river = sheet(parent,width,rows.length,material), jet = sheet(port,width,17,material);
   river.mesh.name = 'Tunnel outflow';
+  // Flood sheets for the widened side bays and 2-door flank rooms (clipped past the rail edge & pillar).
+  const roomSheets = MINE_ROOMS.flatMap(rm => {
+    const subs = rm.pillar
+      ? [
+        { ua: rm.u0 - .05, ub: rm.pillar.u1 + .02, va: rm.v0, vb: rm.pillar.v0 },
+        { ua: rm.u0 - .05, ub: rm.pillar.u1 + .02, va: rm.pillar.v1, vb: rm.v1 },
+        { ua: rm.pillar.u1, ub: rm.u1, va: rm.v0, vb: rm.v1 },
+      ]
+      : [{ ua: rm.u0 - .05, ub: rm.u1, va: rm.v0, vb: rm.v1 }];
+    return subs.map(({ ua, ub, va, vb }) => {
+      const rw = 6, rl = Math.max(4, Math.ceil((vb - va) / .8));
+      const sh = sheet(parent, rw, rl, material);
+      const pts = [];
+      for (let j = 0; j < rl; j++) {
+        const v = va + (vb - va) * j / (rl - 1), y = segFloor(rm.s, v);
+        const mid = segWorld(rm.s, 0, v), d = railDistance({ x: mid.x, y, z: mid.z }) ?? 0;
+        for (let i = 0; i < rw; i++) {
+          const u = ua + (ub - ua) * i / (rw - 1), w = segWorld(rm.s, u, v);
+          sh.uv.setXY(j * rw + i, u * .65, v * .34);
+          pts.push({ x: w.x, y, z: w.z, d, u });
+        }
+      }
+      return { sh, pts };
+    });
+  });
   for (const sheet of [jet,river]) for (let k=0; k<sheet.p.count; k++) {
     const row = Math.floor(k/width);
     sheet.uv.setXY(k,(k%width)/width*(sheet===jet ? 1 : 3),sheet===jet ? -row*.17 : row*.34);
@@ -163,7 +188,10 @@ export function buildSluice(parent,runs,map,currents,reduced) {
     beacon.material.color.setHex(since<0 ? 0x59251a : !reduced && since<3 && Math.sin(since*8)<0 ? 0xab3416 : 0xff8630);
     jet.mesh.visible = t>0 && open>0;
     river.mesh.visible = t>0;
-    if (t<=0) return;
+    if (t<=0) {
+      for (const { sh } of roomSheets) sh.mesh.visible = false;
+      return;
+    }
 
     // Curl the jet down and across the tracks, spreading into the bore.
     const clock = reduced ? 0 : t;
@@ -223,6 +251,22 @@ export function buildSluice(parent,runs,map,currents,reduced) {
     }
     river.mesh.geometry.setDrawRange(start*(width-1)*6,Math.max(0,stop-start)*(width-1)*6);
     river.p.needsUpdate = river.color.needsUpdate = true;
+    for (const { sh, pts } of roomSheets) {
+      let wet = false;
+      for (let k = 0; k < pts.length; k++) {
+        const q = pts[k], depth = tunnelDepth(q.d, since);
+        if (depth > 0.02) wet = true;
+        const chop = Math.sin(2.3 * q.d + clock * 11 + 3 * q.u) * Math.cos(1.7 * q.u + clock * 6);
+        const h = depth > 0 ? depth * (1 + .075 * chop) - .045 : -.12;
+        sh.p.setXYZ(k, q.x, q.y + h, q.z);
+        const front = 1 - smooth(since - tunnelArrival(q.d), .18, .65);
+        const foam = Math.min(1, front * .7 + smooth(chop, .35, .95) * .65);
+        const shine = .04 * (1 + chop);
+        sh.color.setXYZ(k, .018 + shine + .48 * foam, .102 + shine + .57 * foam, .14 + shine + .56 * foam);
+      }
+      sh.mesh.visible = wet;
+      if (wet) sh.p.needsUpdate = sh.color.needsUpdate = true;
+    }
   }
   return {set,spray};
 }

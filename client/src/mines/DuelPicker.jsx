@@ -8,16 +8,14 @@ export default function DuelPicker({ match, party, available, maxSize, busy, err
   const blocked = !available || party.length < size || (!match.incoming && maxSize < size);
 
   useEffect(() => {
-    const el = dialog.current;
-    el.showModal();
-    return () => el.close();
+    dialog.current?.querySelector('input, button')?.focus({ preventScroll: true });
   }, []);
 
-  const close = () => { dialog.current.close(); onClose(); };
+  const close = () => { onClose(); };
 
   return (
-    <dialog ref={dialog} className="m-duel" data-test="mine-duel-picker" aria-labelledby="mine-duel-title"
-      onCancel={(e) => { e.preventDefault(); if (!busy) close(); }}>
+    <div className="m-modal-backdrop" onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.preventDefault(); e.stopPropagation(); close(); } }}>
+      <dialog ref={dialog} open className="m-duel" data-test="mine-duel-picker" aria-modal="true" aria-labelledby="mine-duel-title">
       <form onSubmit={(e) => { e.preventDefault(); if (!busy && !blocked && selected.length === size) onSubmit(selected); }}>
         <h2 id="mine-duel-title">{match.incoming ? `${match.name} wants a ${size}v${size}` : `Challenge ${match.name}`}</h2>
         {!match.incoming && available && <fieldset className="m-duel-sizes" disabled={busy}>
@@ -50,6 +48,7 @@ export default function DuelPicker({ match, party, available, maxSize, busy, err
           </button>}
         </div>
       </form>
-    </dialog>
+      </dialog>
+    </div>
   );
 }

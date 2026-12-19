@@ -1,6 +1,6 @@
 // Distances run uphill from the mouth. Both clients and the match use this
 // same rounded centreline for the rails, wheels, camera and swept contacts.
-import { VOIDS, SECRET_HOLES, STATION } from './map.js';
+import { VOIDS, SECRET_HOLES, STATION, mineRoomAt } from './map.js';
 
 const runs = VOIDS[0].segs.slice(0,-1);
 const points = [];
@@ -56,12 +56,13 @@ export function railDistance({x,y,z}) {
   if (x > top.x+.1 || y < first.y-.5 || y > top.y+end.ceil) return null;
   if (z < top.z+end.hw && (x-top.x)*end.tx+(z-top.z)*end.tz > 1e-6) return null;
   if (Math.abs(z-first.z)<runs[0].hw && x>first.x) return null;
-  // Check containment against the walls used for movement. Outside a
-  // bend you can be next to the wall but farther from the curved rails.
+  // Check containment against the walls used for movement, including the side
+  // bays and 2-door flank loops. Outside a bend you can be next to the wall
+  // but farther from the curved rails.
   if (!runs.some(s => {
     const u = Math.max(0,Math.min(s.len,(x-s.ax)*s.tx+(z-s.az)*s.tz));
     return (x-s.ax-u*s.tx)**2+(z-s.az-u*s.tz)**2 <= s.hw**2;
-  })) return null;
+  }) && !mineRoomAt(x,z,y)) return null;
   let best = Infinity, distance = null;
   for (let i=1; i<points.length; i++) {
     const a=points[i-1], b=points[i], dx=b.x-a.x, dz=b.z-a.z;

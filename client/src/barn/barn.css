@@ -50,6 +50,7 @@
 .bout { position: fixed; inset: 0; width: min(980px, calc(100vw - 24px)); height: min(620px, calc(100dvh - 100px)); max-width: none; max-height: none; margin: auto; box-sizing: border-box; color: var(--paper-2); border: 1px solid #7a4a2a; display: grid; grid-template-rows: auto minmax(80px, 1fr) auto auto; gap: 6px; padding: 12px 16px; border-radius: 18px;
   background: radial-gradient(120% 80% at 50% 30%, #5a2e14, #1e0c06 85%); }
 .bout::backdrop { background: rgba(0,0,0,.65); }
+.m-modal-backdrop > .bout { position: relative; inset: auto; margin: 0; }
 /* a live fight: the move panel sits under the ring, so the dialog gets more room */
 .bout.live { height: min(760px, calc(100dvh - 40px)); }
 .bout[data-kind="mine"] { border-color: #4a6a3a; background: radial-gradient(120% 80% at 50% 30%, #23301c, #0a0f08 85%); }

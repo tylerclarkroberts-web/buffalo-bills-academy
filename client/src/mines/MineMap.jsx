@@ -8,10 +8,10 @@ import { TYPES, typeOf, rarityOf } from '../../../server/engine/bug-types.js';
 export const wildWhat = (w) => `${w.shiny ? '✦ SHINY ' : ''}${w.stray ? `${w.stray.owner}'s abandoned ${w.stray.name}` : `${rarityOf(w.species) === 4 ? 'LEGENDARY' : 'wild'} ${BY_ID[w.species]?.name || 'bug'}`}`;
 
 export default function MineMap({ maze, explored, pools, wilds = [], pose, onClose, returnFocus }) {
-  const dialog = useRef(null);
+  const closeBtn = useRef(null);
   useEffect(() => {
-    const el = dialog.current; el.showModal();
-    return () => { el.close(); returnFocus.current?.focus({ preventScroll: true }); };
+    closeBtn.current?.focus({ preventScroll: true });
+    return () => { returnFocus.current?.focus({ preventScroll: true }); };
   }, []);
   const knownPools = pools.filter(p => explored.pools.has(p.id));
   const wet = knownPools.filter(p => p.remaining > 0).length;
@@ -26,12 +26,12 @@ export default function MineMap({ maze, explored, pools, wilds = [], pose, onClo
     view = `${(Math.min(...xs) + Math.max(...xs) - span) / 2} ${(Math.min(...ys) + Math.max(...ys) - span) / 2} ${span} ${span}`;
   }
   return (
-    <dialog ref={dialog} className="m-map" data-test="mine-map" aria-labelledby="mine-map-title"
-      onCancel={e => { e.preventDefault(); onClose(); }}>
-      <header className="m-map-head">
-        <h2 id="mine-map-title">SHIFT MAP</h2>
-        <button autoFocus className="m-link" onClick={onClose}>CLOSE<span className="m-key"> · M / ESC</span></button>
-      </header>
+    <div className="m-modal-backdrop" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      <dialog open className="m-map" data-test="mine-map" aria-modal="true" aria-labelledby="mine-map-title">
+        <header className="m-map-head">
+          <h2 id="mine-map-title">SHIFT MAP</h2>
+          <button ref={closeBtn} className="m-link" onClick={onClose}>CLOSE<span className="m-key"> · M / ESC</span></button>
+        </header>
       <p className="m-map-note">Walk to fill it in. New shift, new sheet.</p>
       <div className="m-map-chart">
         <svg viewBox={view} role="img" aria-label={`Explored mine tunnels. You are at column ${Math.round(pose.x)}, row ${Math.round(pose.y)}. ${wet} known acid pools. Unexplored areas are blank.`}>
@@ -62,6 +62,7 @@ export default function MineMap({ maze, explored, pools, wilds = [], pose, onClo
         {bugs.map(b => <span className="m-map-wild-label" key={b.id}><i aria-hidden="true">◆</i> {b.label}</span>)}
       </div>
       <p className="m-map-note">Still on the clock.</p>
-    </dialog>
+      </dialog>
+    </div>
   );
 }

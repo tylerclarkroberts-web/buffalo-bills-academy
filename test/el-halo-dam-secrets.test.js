@@ -7,7 +7,7 @@ import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
 import { terrain, START_BELL, RADIO } from '../server/elhalo/map.js';
-import { SECRET, BLAST_DOORS, crossesArmor, VOIDS, CREST, SPILL_SLAB, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segWorld, segFloor, CREST, SPILL_SLAB, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
 
@@ -1165,4 +1165,63 @@ test('El Pilar de Otoño: per-match 4-digit code, Fortín Sur radio console, wal
   m.countdown();
   assert.equal(SECRET.orbital, 0);
   assert.match(m.orbitalCode, /^\d{4}$/);
+});
+
+test('El Pasadizo side bays and 2-door flank loops give cover, stay clear of the cart, flood, and hold pickups', () => {
+  assert.equal(MINE_ROOMS.length, 4);
+  const loops = MINE_ROOMS.filter((rm) => rm.pillar);
+  assert.equal(loops.length, 2, 'two 2-door flank loops');
+
+  // Every prop stays clear of the minecart envelope across the full rail run.
+  for (const prop of MINE_PROPS) {
+    assert.ok(prop.u0 >= 2.0, `${prop.room} ${prop.k} sits well clear of the rails`);
+  }
+  for (let d = CART.bottom; d <= CART.top; d += 0.5) {
+    const q = railAt(d);
+    assert.ok(!insideSolid({ x: q.x, y: q.y + 0.5, z: q.z }), `rail clear at d=${d}`);
+  }
+
+  for (const rm of MINE_ROOMS) {
+    const midV = (rm.v0 + rm.v1) / 2, backU = rm.pillar ? (rm.pillar.u1 + rm.u1) / 2 + 1.0 : (rm.u0 + rm.u1) / 2;
+    const w = segWorld(rm.s, backU, midV), y = segFloor(rm.s, midV);
+    // Sheltered from orbital barrage & capped by tunnel ceiling.
+    assert.equal(inOrbitalShelter(w.x, y + 0.5, w.z), true, `${rm.id} is underground shelter`);
+    assert.ok(passageRoof(w.x, w.z, y) <= y + rm.ceil + 0.15, `${rm.id} has overhead rock`);
+    // Included in spillway flood surge.
+    const rd = railDistance({ x: w.x, y: y + 0.2, z: w.z });
+    assert.notEqual(rd, null, `${rm.id} floods with the tunnel`);
+    assert.ok(tunnelDepth(rd, tunnelArrival(rd) + 0.3) > 0.22, `${rm.id} takes lethal flood surge`);
+
+    if (rm.pillar) {
+      const p = rm.pillar;
+      // Rock pillar blocks both movement and line of sight between the two doors.
+      const pm = segWorld(rm.s, (p.u0 + p.u1) / 2, (p.v0 + p.v1) / 2), py = segFloor(rm.s, (p.v0 + p.v1) / 2);
+      assert.equal(insideSolid({ x: pm.x, y: py + 1.2, z: pm.z }), true, `${rm.id} pillar is solid`);
+      const from = segWorld(rm.s, 0.2, (p.v0 + p.v1) / 2), dir = { x: pm.x - from.x, y: 0, z: pm.z - from.z };
+      const len = Math.hypot(dir.x, dir.z); dir.x /= len; dir.z /= len;
+      assert.ok(wallDist({ x: from.x, y: py + 1.2, z: from.z }, dir, 8) < p.u1, `${rm.id} pillar stops shots`);
+
+      // Walk through the south doorway, down the clear flank lane past the central equipment, and out the north doorway.
+      const sDoor = segWorld(rm.s, 0.0, (rm.v0 + p.v0) / 2);
+      const laneS = segWorld(rm.s, 3.4, (rm.v0 + p.v0) / 2);
+      const laneN = segWorld(rm.s, 3.4, (p.v1 + rm.v1) / 2);
+      const nDoor = segWorld(rm.s, 0.0, (p.v1 + rm.v1) / 2);
+      const body = { x: sDoor.x, z: sDoor.z };
+      let feet = segFloor(rm.s, (rm.v0 + p.v0) / 2);
+      for (const next of [laneS, laneN, nDoor]) {
+        const dist = Math.hypot(next.x - body.x, next.z - body.z), n = Math.max(1, Math.ceil(dist / 0.5));
+        for (let i = 0; i < n; i++) {
+          stepBody(body, (next.x - body.x) / (n - i), (next.z - body.z) / (n - i), 0.35, feet, 1.8);
+          feet = groundAt(body.x, body.z, feet + 0.5);
+        }
+        assert.ok(Math.hypot(body.x - next.x, body.z - next.z) < 0.75, `${rm.id} walkable through loop to (${next.x.toFixed(1)}, ${next.z.toFixed(1)})`);
+      }
+    }
+  }
+
+  // All tunnel ammo/nade pickup spots sit in open air inside the expanded rooms.
+  for (const [x, z, y] of [...MINE_PICKUPS.ammo, ...MINE_PICKUPS.nade]) {
+    assert.equal(insideSolid({ x, y: y + 0.4, z }), false, `mine pickup ${x},${z} is clear`);
+    assert.equal(inOrbitalShelter(x, y + 0.4, z), true, `mine pickup ${x},${z} is inside the tunnel`);
+  }
 });

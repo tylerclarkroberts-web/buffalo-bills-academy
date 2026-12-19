@@ -318,3 +318,35 @@ test('worm speed is time, not beats: drinking and landings are the same at two b
   const slow = landings(500, 7), quick = landings(250, 7);
   assert.ok(Math.abs(slow - 6 * 60 * 0.97) < 40 && Math.abs(quick - slow) < 30, `an hour of 6 a minute: ${slow} at 500 ms, ${quick} at 250 ms`);
 });
+
+test('worms still land, drink and can be cut while the miner is in a bug battle (busy)', (t) => {
+  const f = fixture(t, { wormInt: () => 0 });
+  const s = f.start(f.ann);
+  f.fill(f.ann, 10);
+  const pose = s.pools[1];
+  f.mines.busy = (id) => id === f.ann.id;
+  f.clock.now += 8000;
+  f.mines.tickWorms(f.ann, { pose });
+  f.clock.now += 1000;
+  let v = f.mines.tickWorms(f.ann, { pose });
+  assert.ok(v.worms.length >= 1, 'worm lands even while busy in a battle');
+
+  f.clock.now += WORM_SUCK_DELAY_MS + 1000;
+  v = f.mines.tickWorms(f.ann, { pose });
+  assert.ok(v.collected < 10, 'latched worm drinks during a battle');
+
+  const id = v.worms[0].id;
+  v = f.mines.tickWorms(f.ann, { pose, slash: id });
+  assert.ok(!v.worms.some((w) => w.id === id), 'worm can be cut during a battle');
+});
+
+test('worms do not jump on you when you have no acid in your bucket', (t) => {
+  const f = fixture(t, { wormInt: () => 0 });
+  const s = f.start(f.ann);
+  const pose = s.pools[1];
+  f.clock.now += 8000;
+  f.mines.tickWorms(f.ann, { pose });
+  f.clock.now += 2000;
+  const v = f.mines.tickWorms(f.ann, { pose });
+  assert.equal(v.worms.length, 0, 'empty bucket: no worms land');
+});

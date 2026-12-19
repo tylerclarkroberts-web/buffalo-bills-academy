@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, SECRET, VOIDS, DAM, CRACK, RADIO, RADIO_DOOR, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { rng, SECRET, VOIDS, MINE_ROOMS, MINE_PROPS, segWorld, segFloor, DAM, CRACK, RADIO, RADIO_DOOR, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
 import { mineCrates } from './mineCrates.js';
 
 import { RAIL_LENGTH, railAt } from '../../../../server/elhalo/minecart.js';
@@ -165,7 +165,7 @@ function switchboard(map) {
 // ---- the carved insides: one unlit mesh each, lantern-lit by vertex colour (the sun does not reach in there)
 // Bake lamp colour and falloff once, including on phones. Project the canyon's
 // cracked stone across neighbouring pieces so seams don't restart the grain.
-function interior(pieces, lights, map, contact) {
+function interior(pieces, lights, map, contact, uvScale = .31) {
   const g = mergeGeometries(pieces), { position: p, normal: n, color: c } = g.attributes;
   const uv = new THREE.BufferAttribute(new Float32Array(p.count * 2), 2);
   const v = new THREE.Vector3(), normal = new THREE.Vector3(), delta = new THREE.Vector3();
@@ -174,9 +174,9 @@ function interior(pieces, lights, map, contact) {
     normal.fromBufferAttribute(n, i);
     const flat = Math.abs(normal.y) > .7;
     if (c.getX(i) > 1) continue; // luminous glass takes a single texel
-    if (flat) uv.setXY(i, v.x * .24 + v.z * .08, v.z * .24 - v.x * .08);
-    else uv.setXY(i, (Math.abs(normal.z) > Math.abs(normal.x) ? v.x : v.z) * .31, v.y * .31);
-    let red = .048, green = .061, blue = .086;
+    if (flat) uv.setXY(i, (v.x * .24 + v.z * .08) * (uvScale / .31), (v.z * .24 - v.x * .08) * (uvScale / .31));
+    else uv.setXY(i, (Math.abs(normal.z) > Math.abs(normal.x) ? v.x : v.z) * uvScale, v.y * uvScale);
+    let red = .052, green = .065, blue = .09;
     for (const lamp of lights) {
       delta.subVectors(lamp.p, v);
       const d = delta.length();
@@ -278,31 +278,291 @@ function mineTrack(pieces, runs) {
   }
 }
 
-export function buildPassage(map, gravel = map, concrete = map, reduceMotion = false, currents = null) {
-  const random = rng(1962), pieces = [], ballast = [], stairs = [], lights = [];
+function roomBox(s, u0, u1, v0, v1, y0, y1, col) {
+  const o = segWorld(s, (u0 + u1) / 2, (v0 + v1) / 2);
+  const g = paint(new THREE.BoxGeometry(u1 - u0, y1 - y0, v1 - v0,
+    Math.max(1, Math.ceil((u1 - u0) * 0.8)), Math.max(1, Math.ceil((y1 - y0) * 0.8)), Math.max(1, Math.ceil((v1 - v0) * 0.8))), col);
+  const p = g.attributes.position, pitch = (s.by - s.ay) / s.len, midY = segFloor(s, (v0 + v1) / 2);
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + (y0 + y1) / 2 + p.getZ(i) * pitch);
+  g.rotateY(Math.atan2(s.tx, s.tz));
+  g.translate(o.x, midY, o.z);
+  g.computeVertexNormals();
+  return g;
+}
+function hangLantern(timber, metal, lights, s, u, v, H, glowK = 2.25, radius = 7.4) {
+  const w = segWorld(s, u, v), p = new THREE.Vector3(w.x, segFloor(s, v) + H - 0.55, w.z);
+  metal.push(paint(new THREE.BoxGeometry(0.18, 0.26, 0.18).translate(p.x, p.y, p.z), [1.7, 1.25, 0.55]));
+  metal.push(boxG(p.x - .02, p.x + .02, p.y + .13, p.y + .38, p.z - .02, p.z + .02, STEEL));
+  for (const y of [-.15, .13]) metal.push(boxG(p.x - .14, p.x + .14, p.y + y, p.y + y + .035, p.z - .14, p.z + .14, STEEL));
+  for (const dx of [-.105, .105]) for (const dz of [-.105, .105]) {
+    metal.push(boxG(p.x + dx - .012, p.x + dx + .012, p.y - .15, p.y + .14, p.z + dz - .012, p.z + dz + .012, STEEL));
+  }
+  metal.push(paint(new THREE.ConeGeometry(0.2, 0.08, 4).rotateY(Math.PI / 4).translate(p.x, p.y + 0.19, p.z), [.16, .15, .14]));
+  timber.length;
+  lights.push({ p, r: radius, k: glowK, tint: AMBER });
+}
+function propPart(g, s, u, v, baseY, col) {
+  const w = segWorld(s, u, v);
+  g.rotateY(Math.atan2(s.tx, s.tz));
+  g.translate(w.x, baseY, w.z);
+  return paint(g, col);
+}
+function spokedWheel(metal, s, u, v, baseY, localOff, radius, tube, spokes, col, axis = 'x', tiltZ = 0) {
+  const orient = (g) => {
+    if (axis === 'x') g.rotateY(Math.PI / 2);
+    if (tiltZ) g.rotateZ(tiltZ);
+    g.translate(localOff.x, localOff.y, localOff.z);
+    return propPart(g, s, u, v, baseY, col);
+  };
+  metal.push(orient(new THREE.TorusGeometry(radius, tube, 7, 18)));
+  metal.push(orient(new THREE.CylinderGeometry(radius * 0.22, radius * 0.22, tube * 3.1, 10).rotateX(Math.PI / 2)));
+  for (let i = 0; i < spokes; i++) {
+    const a = (i / spokes) * Math.PI * 2;
+    metal.push(orient(new THREE.BoxGeometry(radius * 1.9, tube * 1.15, tube * 1.15).rotateZ(a)));
+  }
+}
+function buildMineProps(pieces, timber, metal, lights) {
+  const RUST = [.46, .19, .09], RUST_D = [.31, .13, .07], IRON = [.18, .17, .16], STEEL_L = [.42, .41, .39];
+  const PINE = [.62, .38, .17], PINE_D = [.44, .26, .12], HEMP = [.72, .52, .29], BRASS = [.88, .63, .26], RED = [.68, .18, .12], TEAL = [.22, .36, .33];
+  const rnd = rng(404);
+  for (const prop of MINE_PROPS) {
+    const { s, u0, u1, v0, v1, h, k, floor } = prop;
+    const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, wu = u1 - u0, wv = v1 - v0;
+    if (k === 'crate') {
+      // Multi-part freight crates: recessed core, planked corner frames, diagonal cross-brace, iron gussets & rivets.
+      const layers = h > 1.5 ? [[0, h * 0.54, 1], [h * 0.54, h, 0.88]] : [[0, h, 1]];
+      for (const [li, [ly0, ly1, scale]] of layers.entries()) {
+        const du = (wu * (1 - scale)) / 2, dv = (wv * (1 - scale)) / 2;
+        const a0 = u0 + du, a1 = u1 - du, b0 = v0 + dv, b1 = v1 - dv, lh = ly1 - ly0;
+        const base = li ? PINE.map(c => c * 0.9) : PINE;
+        timber.push(roomBox(s, a0 + 0.04, a1 - 0.04, b0 + 0.04, b1 - 0.04, ly0 ? ly0 : -0.35, ly1 - 0.04, base.map(c => c * 0.72)));
+        // Corner frame rails on all 4 vertical edges + top/bottom border battens.
+        for (const eu of [a0, a1 - 0.09]) for (const ev of [b0, b1 - 0.09]) {
+          timber.push(roomBox(s, eu, eu + 0.09, ev, ev + 0.09, ly0 ? ly0 : -0.35, ly1, base));
+        }
+        for (const ey of [ly0 + 0.02, ly1 - 0.09]) {
+          timber.push(roomBox(s, a0, a1, b0, b1, ey, ey + 0.08, base));
+        }
+        // Diagonal timber cross-braces on the tunnel-facing (-u) & side faces.
+        const diagLen = Math.hypot((b1 - b0) - 0.16, lh - 0.16);
+        const diagAng = Math.atan2(lh - 0.16, (b1 - b0) - 0.16);
+        for (const side of [-1, 1]) {
+          const g = new THREE.BoxGeometry(0.05, 0.085, diagLen).rotateX(side * diagAng).translate(-((a1 - a0) / 2 - 0.02), ly0 + lh / 2, 0);
+          timber.push(propPart(g, s, (a0 + a1) / 2, (b0 + b1) / 2, segFloor(s, (b0 + b1) / 2), base.map(c => c * 0.95)));
+        }
+        // Dark iron corner straps & tiny brass rivet heads.
+        for (const eu of [a0 - 0.012, a1 - 0.095]) for (const ev of [b0 - 0.012, b1 - 0.095]) {
+          for (const ey of [ly0 + 0.015, ly1 - 0.11]) {
+            metal.push(roomBox(s, eu, eu + 0.107, ev, ev + 0.107, ey, ey + 0.095, IRON));
+          }
+        }
+        // Red stenciled dynamite band on lower crates.
+        if (li === 0 && lh > 0.8) {
+          metal.push(roomBox(s, a0 - 0.014, a0 + 0.02, (b0 + b1) / 2 - 0.28, (b0 + b1) / 2 + 0.28, ly0 + lh * 0.44, ly0 + lh * 0.58, RED));
+        }
+      }
+    } else if (k === 'barrel') {
+      const r = Math.min(wu, wv * 0.46) / 2;
+      for (const [bi, off] of [-wv * 0.25, wv * 0.25].entries()) {
+        const by = segFloor(s, cv + off);
+        const bodyCol = bi % 2 ? RUST_D : RUST;
+        metal.push(propPart(new THREE.CylinderGeometry(r, r, h + 0.22, 14).translate(0, (h - 0.22) / 2, 0), s, cu, cv + off, by, bodyCol));
+        for (const ry of [0.08, h * 0.34, h * 0.66, h - 0.07]) {
+          metal.push(propPart(new THREE.TorusGeometry(r + 0.012, 0.022, 6, 14).rotateX(Math.PI / 2).translate(0, ry, 0), s, cu, cv + off, by, IRON));
+        }
+        // Recessed top lid rim + brass bung cap.
+        metal.push(propPart(new THREE.CylinderGeometry(r - 0.035, r - 0.035, 0.03, 14).translate(0, h - 0.02, 0), s, cu, cv + off, by, bodyCol.map(c => c * 0.72)));
+        metal.push(propPart(new THREE.CylinderGeometry(0.04, 0.04, 0.05, 8).translate(r * 0.45, h + 0.01, 0), s, cu, cv + off, by, BRASS));
+      }
+    } else if (k === 'timber') {
+      // Stacked spare mine timbers on cross-skids, bound by rusted iron tie straps.
+      for (const sv of [v0 + 0.22, v1 - 0.34]) {
+        timber.push(roomBox(s, u0, u1, sv, sv + 0.14, -0.35, 0.12, PINE_D));
+      }
+      const rows = Math.max(2, Math.round((h - 0.12) / 0.24)), rh = (h - 0.12) / rows;
+      for (let r = 0; r < rows; r++) {
+        const n = 3 - (r % 2), tw = wu / (n + 0.12);
+        for (let i = 0; i < n; i++) {
+          const tu = u0 + (i + 0.06) * (wu / n), endV = 0.05 * (rnd() - 0.5);
+          timber.push(roomBox(s, tu, tu + tw * 0.9, v0 + endV, v1 + endV, 0.12 + r * rh, 0.12 + (r + 1) * rh - 0.02, r % 2 ? WOOD : PINE.map(c => c * 0.78)));
+        }
+      }
+      for (const sv of [v0 + 0.42, v1 - 0.46]) {
+        metal.push(roomBox(s, u0 - 0.015, u1 + 0.015, sv, sv + 0.05, 0.12, h + 0.015, IRON));
+      }
+    } else if (k === 'bench') {
+      // Planked timber workbench with overhang, lower shelf, red latched toolbox, wrench & glowing desk lantern.
+      timber.push(roomBox(s, u0 - 0.04, u1, v0 - 0.04, v1 + 0.04, h - 0.09, h, PINE));
+      timber.push(roomBox(s, u0 + 0.05, u1 - 0.05, v0 + 0.08, v1 - 0.08, 0.24, 0.3, PINE_D));
+      for (const lu of [u0 + 0.05, u1 - 0.15]) for (const lv of [v0 + 0.06, v1 - 0.16]) {
+        timber.push(roomBox(s, lu, lu + 0.1, lv, lv + 0.1, -0.35, h - 0.09, WOOD));
+      }
+      // Red metal toolbox with lid seam, latches & handle.
+      const tbV = cv - 0.25;
+      metal.push(roomBox(s, u0 + 0.1, u0 + 0.48, tbV - 0.24, tbV + 0.24, h, h + 0.22, RED));
+      metal.push(roomBox(s, u0 + 0.095, u0 + 0.485, tbV - 0.245, tbV + 0.245, h + 0.22, h + 0.26, RED.map(c => c * 0.8)));
+      metal.push(roomBox(s, u0 + 0.25, u0 + 0.33, tbV - 0.14, tbV + 0.14, h + 0.26, h + 0.32, IRON));
+      for (const lv of [tbV - 0.12, tbV + 0.1]) metal.push(roomBox(s, u0 + 0.085, u0 + 0.105, lv, lv + 0.03, h + 0.14, h + 0.23, BRASS));
+      // Small glowing brass bench lantern sitting on the north end of the table.
+      const lv = v1 - 0.32, lw = segWorld(s, cu - 0.05, lv), ly = segFloor(s, lv) + h;
+      metal.push(propPart(new THREE.CylinderGeometry(0.11, 0.12, 0.05, 10).translate(0, 0.025, 0), s, cu - 0.05, lv, ly, BRASS));
+      metal.push(propPart(new THREE.CylinderGeometry(0.068, 0.068, 0.18, 8).translate(0, 0.14, 0), s, cu - 0.05, lv, ly, [1.65, 1.18, 0.48]));
+      metal.push(propPart(new THREE.ConeGeometry(0.12, 0.07, 8).translate(0, 0.265, 0), s, cu - 0.05, lv, ly, BRASS));
+      lights.push({ p: new THREE.Vector3(lw.x, ly + 0.2, lw.z), r: 3.4, k: 0.95, tint: AMBER });
+      // Leaning steel pickaxe/crowbar against the bench side.
+      metal.push(propPart(new THREE.CylinderGeometry(0.022, 0.022, 0.95, 6).rotateZ(0.22).translate(-wu / 2 - 0.04, 0.44, wv * 0.26), s, cu, cv, floor, IRON));
+    } else if (k === 'hoist') {
+      // Vintage ore crusher / hoist: bolted timber skid, ribbed teal cast-iron body, 6-spoke flywheel, hopper, pressure gauge & lever.
+      timber.push(roomBox(s, u0, u1, v0, v1, -0.35, 0.26, WOOD));
+      for (const bu of [u0 + 0.12, u1 - 0.12]) for (const bv of [v0 + 0.14, v1 - 0.14]) {
+        metal.push(roomBox(s, bu - 0.05, bu + 0.05, bv - 0.05, bv + 0.05, 0.26, 0.34, IRON));
+      }
+      metal.push(roomBox(s, u0 + 0.1, u1 - 0.1, v0 + 0.16, v1 - 0.16, 0.26, 1.32, TEAL));
+      // Horizontal cast-iron cooling ribs & corner angle brackets.
+      for (let ry = 0.44; ry <= 1.16; ry += 0.24) {
+        metal.push(roomBox(s, u0 + 0.07, u1 - 0.07, v0 + 0.13, v1 - 0.13, ry, ry + 0.05, TEAL.map(c => c * 0.72)));
+      }
+      // Top bevelled hopper chute.
+      metal.push(roomBox(s, u0 + 0.2, u1 - 0.2, v0 + 0.34, v1 - 0.34, 1.32, 1.62, IRON));
+      metal.push(roomBox(s, u0 + 0.14, u1 - 0.14, v0 + 0.28, v1 - 0.28, 1.62, h, STEEL_L));
+      // Spoked cast-iron flywheel on the west side (+u) + brass hub + drive belt pulley.
+      spokedWheel(metal, s, cu, cv, floor, { x: wu / 2 - 0.06, y: 0.9, z: 0 }, 0.46, 0.055, 6, RUST, 'x');
+      metal.push(propPart(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 10).rotateZ(Math.PI / 2).translate(wu / 2 - 0.04, 0.9, 0), s, cu, cv, floor, BRASS));
+      // Brass pressure gauge on the south end face (-v) with cream dial & vertical control lever.
+      metal.push(propPart(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 12).rotateX(Math.PI / 2).translate(0, 1.18, -wv / 2 + 0.13), s, cu, cv, floor, BRASS));
+      metal.push(propPart(new THREE.CylinderGeometry(0.11, 0.11, 0.07, 12).rotateX(Math.PI / 2).translate(0, 1.18, -wv / 2 + 0.125), s, cu, cv, floor, [0.95, 0.91, 0.8]));
+      metal.push(propPart(new THREE.BoxGeometry(0.018, 0.085, 0.025).rotateZ(-0.55).translate(0.015, 1.2, -wv / 2 + 0.082), s, cu, cv, floor, RED));
+      metal.push(propPart(new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6).rotateX(-0.22).translate(-0.34, 1.22, -wv / 2 + 0.05), s, cu, cv, floor, IRON));
+      metal.push(propPart(new THREE.SphereGeometry(0.05, 8, 6).translate(-0.34, 1.56, -wv / 2 - 0.03), s, cu, cv, floor, RED));
+    } else if (k === 'winch') {
+      // Heavy steel baseplate, bolted A-frame cheeks, coiled hemp rope drum, spoked flanges, crank & leaning spare wheel.
+      metal.push(roomBox(s, u0, u1, v0, v1, -0.35, 0.2, IRON));
+      for (const lv of [v0 + 0.1, v1 - 0.26]) {
+        metal.push(roomBox(s, u0 + 0.1, u1 - 0.1, lv, lv + 0.16, 0.2, 1.38, STEEL_L));
+        metal.push(roomBox(s, u0 + 0.22, u1 - 0.22, lv - 0.015, lv + 0.175, 1.38, h - 0.2, IRON));
+      }
+      // Coiled hemp rope around the drum (matching railway.js's winding drum).
+      const span = wv - 0.56;
+      metal.push(propPart(new THREE.CylinderGeometry(0.49, 0.49, span, 16).rotateX(Math.PI / 2).translate(0, 0.96, 0), s, cu, cv, floor, HEMP));
+      for (let i = 0; i < 9; i++) {
+        const dz = (i / 8 - 0.5) * (span - 0.1);
+        metal.push(propPart(new THREE.TorusGeometry(0.51, 0.032, 6, 16).translate(0, 0.96, dz), s, cu, cv, floor, i % 2 ? HEMP : HEMP.map(c => c * 0.8)));
+      }
+      // Spoked cast-iron flanges on both ends of the drum.
+      for (const dz of [-span / 2, span / 2]) {
+        spokedWheel(metal, s, cu, cv, floor, { x: 0, y: 0.96, z: dz }, 0.62, 0.05, 6, RUST, 'z');
+      }
+      // Top steel cross-bar & south-end brass crank handle.
+      metal.push(roomBox(s, u0 + 0.24, u1 - 0.24, v0 + 0.1, v1 - 0.1, h - 0.22, h - 0.08, STEEL_L));
+      metal.push(propPart(new THREE.CylinderGeometry(0.055, 0.055, 0.3, 8).rotateX(Math.PI / 2).translate(0, 0.96, -wv / 2 + 0.02), s, cu, cv, floor, BRASS));
+      metal.push(propPart(new THREE.BoxGeometry(0.38, 0.07, 0.05).translate(0.16, 0.96, -wv / 2 - 0.1), s, cu, cv, floor, IRON));
+      // Proper 6-spoke spare minecart wheel leaning against the east cheek.
+      spokedWheel(metal, s, cu, cv, floor, { x: -wu / 2 + 0.02, y: 0.36, z: -0.45 }, 0.32, 0.045, 6, IRON, 'x', -0.26);
+    }
+  }
+  pieces.length;
+}
+function buildMineRooms(pieces, ballast, timber, metal, lights, plaques) {
+  const random = rng(712);
+  for (const rm of MINE_ROOMS) {
+    const s = rm.s, H = rm.ceil;
+    // Floor ballast & rock ceiling covering the expanded footprint.
+    ballast.push(roomBox(s, rm.u0 - 0.04, rm.u1, rm.v0, rm.v1, -0.35, 0, [.83, .77, .72]));
+    pieces.push(roomBox(s, rm.u0 - 0.04, rm.u1 + 0.2, rm.v0 - 0.15, rm.v1 + 0.15, H, H + 0.28, ROCKD));
+    // Back (west) wall + south & north end walls.
+    pieces.push(roomBox(s, rm.u1, rm.u1 + 0.35, rm.v0 - 0.2, rm.v1 + 0.2, -0.35, H + 0.25, SAND));
+    pieces.push(roomBox(s, rm.u0, rm.u1, rm.v0 - 0.32, rm.v0, -0.35, H + 0.25, SAND));
+    pieces.push(roomBox(s, rm.u0, rm.u1, rm.v1, rm.v1 + 0.32, -0.35, H + 0.25, SAND));
+    // Timber sill/baseboard beams along the room walls for clean floor-to-wall grounding.
+    timber.push(roomBox(s, rm.u1 - 0.14, rm.u1, rm.v0, rm.v1, -0.05, 0.18, WOOD));
+    timber.push(roomBox(s, rm.u0, rm.u1, rm.v0, rm.v0 + 0.14, -0.05, 0.18, WOOD));
+    timber.push(roomBox(s, rm.u0, rm.u1, rm.v1 - 0.14, rm.v1, -0.05, 0.18, WOOD));
+    // Scattered rubble/scree along room walls matching the main bore.
+    for (let v = rm.v0 + 0.5; v < rm.v1 - 0.4; v += 0.9 + random() * 1.1) {
+      const r = 0.06 + random() * 0.14;
+      const g = new THREE.IcosahedronGeometry(r).scale(1.1, 0.62, 1.35).rotateY(random() * 6);
+      pieces.push(propPart(g, s, rm.u1 - 0.18 - random() * 0.25, v, segFloor(s, v), random() < 0.5 ? ROCKD : SAND));
+    }
+    // Frame the opening edges into the main bore with heavy mine timbers + diagonal knee braces.
+    for (const ev of [rm.v0, rm.v1]) {
+      timber.push(roomBox(s, rm.u0 - 0.12, rm.u0 + 0.14, ev - 0.12, ev + 0.12, 0, H, WOOD));
+      timber.push(roomBox(s, rm.u1 - 0.14, rm.u1, ev - 0.12, ev + 0.12, 0, H, WOOD));
+      timber.push(roomBox(s, rm.u0, rm.u1, ev - 0.11, ev + 0.11, H - 0.24, H, WOOD));
+    }
+    if (rm.pillar) {
+      const p = rm.pillar;
+      pieces.push(roomBox(s, p.u0, p.u1, p.v0, p.v1, -0.35, H + 0.12, ROCKD));
+      // Timber doorway jambs, lintels & diagonal knee braces on both flank loop entries.
+      for (const dv of [p.v0, p.v1]) {
+        for (const ju of [p.u0 - 0.08, p.u1 - 0.14]) {
+          timber.push(roomBox(s, ju, ju + 0.22, dv - 0.12, dv + 0.12, 0, H, WOOD));
+        }
+      }
+      for (const [da, db] of [[rm.v0, p.v0], [p.v1, rm.v1]]) {
+        timber.push(roomBox(s, p.u0 - 0.08, p.u0 + 0.18, da, db, H - 0.26, H, WOOD));
+        const midY = segFloor(s, (da + db) / 2);
+        for (const [dir, pv] of [[1, da + 0.26], [-1, db - 0.26]]) {
+          const brace = new THREE.BoxGeometry(0.12, 0.09, 0.56).rotateX(dir * 0.78).translate(0, H - 0.42, 0);
+          timber.push(propPart(brace, s, p.u0 + 0.02, pv, midY, WOOD));
+        }
+      }
+      // Wall-mounted iron conduit pipe + junction box along the back wall.
+      metal.push(roomBox(s, rm.u1 - 0.09, rm.u1 - 0.02, rm.v0 + 0.3, rm.v1 - 0.3, 2.38, 2.45, [.28, .29, .28]));
+      metal.push(roomBox(s, rm.u1 - 0.12, rm.u1, (rm.v0 + rm.v1) / 2 - 0.18, (rm.v0 + rm.v1) / 2 + 0.18, 2.26, 2.58, STEEL));
+      // Two warm amber work lamps so attackers spot both doorways and see cover clearly.
+      hangLantern(timber, metal, lights, s, rm.u0 + 0.65, (rm.v0 + p.v0) / 2, H);
+      hangLantern(timber, metal, lights, s, (p.u1 + rm.u1) / 2 + 0.3, (rm.v0 + rm.v1) / 2, H, 2.4, 8.2);
+      if (rm.sign && typeof document !== 'undefined') {
+        const pt = segWorld(s, rm.sign.u, rm.sign.v), sy = segFloor(s, rm.sign.v) + 1.88;
+        // Backing wood plaque frame & riveted iron mounts so the sign looks bolted onto the sandstone.
+        timber.push(roomBox(s, rm.u1 - 0.06, rm.u1 + 0.01, rm.sign.v - 0.74, rm.sign.v + 0.74, 1.59, 2.17, WOOD));
+        for (const dv of [-0.62, 0.62]) for (const dy of [1.66, 2.1]) {
+          metal.push(roomBox(s, rm.u1 - 0.085, rm.u1 - 0.055, rm.sign.v + dv - 0.025, rm.sign.v + dv + 0.025, dy - 0.025, dy + 0.025, [.68, .54, .32]));
+        }
+        const plate = sign(rm.sign.lines, 1.35, 0.44, { bg: '#2f1c14', fg: '#ffeeb0', font: 'bold 34px monospace', px: 320 });
+        plate.position.set(pt.x, sy, pt.z);
+        plate.rotation.y = Math.atan2(s.tx, s.tz) - Math.PI / 2;
+        plaques.push(plate);
+      }
+    } else {
+      // Widened bay: timber cross-beams + diagonal knee braces + warm overhead work lamp.
+      for (let v = rm.v0 + 2.8; v < rm.v1 - 1.5; v += 3.2) {
+        timber.push(roomBox(s, rm.u1 - 0.22, rm.u1, v - 0.11, v + 0.11, 0, H, WOOD));
+        timber.push(roomBox(s, rm.u0, rm.u1, v - 0.11, v + 0.11, H - 0.24, H, WOOD));
+        const brace = new THREE.BoxGeometry(0.58, 0.09, 0.12).rotateZ(-0.78).translate(0, H - 0.42, 0);
+        timber.push(propPart(brace, s, rm.u1 - 0.34, v, segFloor(s, v), WOOD));
+      }
+      hangLantern(timber, metal, lights, s, (rm.u0 + rm.u1) / 2, (rm.v0 + rm.v1) / 2, H, 2.35, 7.8);
+    }
+  }
+}
+
+export function buildPassage(map, gravel = map, concrete = map, reduceMotion = false, currents = null, woodTex = concrete) {
+  const random = rng(1962), pieces = [], ballast = [], stairs = [], timber = [], metal = [], lights = [], plaques = [];
   const runs = VOIDS[0].segs.map((s,i,all) => ({
     ...s, start: mitre(s,all[i-1]), end: mitre(s,all[i+1]),
   }));
   // The rail reaches the cliff face. Only the lining is recessed.
-  mineTrack(pieces,runs.slice(0,-1));
+  mineTrack(metal,runs.slice(0,-1));
   const first = runs[0];
   // Recess the end caps behind the outer cliff. Otherwise the lining
   // and the sealed rock share the exact same plane at the mouth.
   first.ax = -36.09;
   first.len = first.ax - first.bx;
-  runs.forEach(s => {
+  runs.forEach((s, idx) => {
     const L = Math.hypot(s.len, s.by - s.ay), hw = s.hw, open = !s.ceil, H = s.ceil;
+    const westOpen = open ? [] : MINE_ROOMS.filter(r => r.seg === idx).sort((a, b) => a.v0 - b.v0);
     if(s===runs.at(-2)) {
       // Close the two shoulders where the wide winding room meets the old bore.
       for(const side of [-1,1]) {
         const edge={...s,len:.18,by:s.ay,end:s.start};
-        pieces.push(tunnelBox(edge,side<0?-hw-.1:1.58,side<0?-1.58:hw+.1,-.38,H+.2,WOOD));
+        timber.push(tunnelBox(edge,side<0?-hw-.1:1.58,side<0?-1.58:hw+.1,-.38,H+.2,WOOD));
       }
       for(const t of [4.6,8.6,12.3]) {
-        pieces.push(along(s,-hw,hw,t,t+.14,H-.26,H-.02,STEEL));
+        metal.push(along(s,-hw,hw,t,t+.14,H-.26,H-.02,STEEL));
         for(const side of [-1,1]) {
-          pieces.push(along(s,side*2.96-.08,side*2.96+.08,t,t+.14,0,H-.23,STEEL));
-          pieces.push(along(s,side*2.5-.36,side*2.5+.36,t,t+.13,H-.36,H-.26,[2.1,1.55,.73]));
+          metal.push(along(s,side*2.96-.08,side*2.96+.08,t,t+.14,0,H-.23,STEEL));
+          metal.push(along(s,side*2.5-.36,side*2.5+.36,t,t+.13,H-.36,H-.26,[2.1,1.55,.73]));
         }
         lights.push({p:new THREE.Vector3(s.ax+t,s.ay+1.97+t*(s.by-s.ay)/s.len,s.az),r:5.4,k:1.45,tint:AMBER});
       }
@@ -310,6 +570,16 @@ export function buildPassage(map, gravel = map, concrete = map, reduceMotion = f
     if (!open) ballast.push(tunnelBox(s,-hw,hw,-.35,0,[.83,.77,.72]));
     for (const side of [-1,1]) {
       const outer = open ? hw+.65 : hw+.35; // overlap the wider platform at the stairwell
+      if (side === 1 && westOpen.length) {
+        // Leave clean openings along the west wall where the side bays & 2-door flank rooms join.
+        let at = 0;
+        for (const rm of westOpen) {
+          if (rm.v0 > at + 0.02) pieces.push(roomBox(s, hw, outer, at, rm.v0, -.35, H + .2, SAND));
+          at = rm.v1;
+        }
+        if (at < s.len - 0.02) pieces.push(roomBox(s, hw, outer, at, s.len, -.35, H + .2, SAND));
+        continue;
+      }
       (open ? stairs : pieces).push(tunnelBox(s,side < 0 ? -outer : hw,side < 0 ? -hw : outer,
         -.35,open ? DAM.crest-s.ay-.02 : H+.2,open ? CONC_D : SAND,open));
     }
@@ -332,24 +602,35 @@ export function buildPassage(map, gravel = map, concrete = map, reduceMotion = f
       }
     }
     if (!open) for (let t = 1.75; t < L - 1.5; t += 3) { // mine timbers, and a lantern on every third
-      for (const sd of [-1, 1]) pieces.push(along(s, sd * hw - 0.12, sd * hw + 0.12, t - 0.12, t + 0.12, 0, H, WOOD));
-      pieces.push(along(s, -hw, hw, t - 0.12, t + 0.12, H - 0.25, H, WOOD));
+      const lv = t * s.len / L;
+      for (const sd of [-1, 1]) {
+        if (sd === 1 && westOpen.some(rm => lv > rm.v0 - 0.14 && lv < rm.v1 + 0.14)) continue;
+        timber.push(along(s, sd * hw - 0.12, sd * hw + 0.12, t - 0.12, t + 0.12, 0, H, WOOD));
+      }
+      timber.push(along(s, -hw, hw, t - 0.12, t + 0.12, H - 0.25, H, WOOD));
       if (Math.round(t / 3) % 3 === 1) {
         const f = t / L, p = new THREE.Vector3(s.ax + s.tx * s.len * f, s.ay + (s.by - s.ay) * f + H - 0.55, s.az + s.tz * s.len * f);
-        pieces.push(paint(new THREE.BoxGeometry(0.18, 0.26, 0.18).translate(p.x, p.y, p.z), [1.6, 1.15, 0.5]));
-        pieces.push(boxG(p.x-.02,p.x+.02,p.y+.13,p.y+.36,p.z-.02,p.z+.02,STEEL));
-        for (const y of [-.15,.13]) pieces.push(boxG(p.x-.13,p.x+.13,p.y+y,p.y+y+.035,p.z-.13,p.z+.13,STEEL));
+        metal.push(paint(new THREE.BoxGeometry(0.18, 0.26, 0.18).translate(p.x, p.y, p.z), [1.6, 1.15, 0.5]));
+        metal.push(boxG(p.x-.02,p.x+.02,p.y+.13,p.y+.36,p.z-.02,p.z+.02,STEEL));
+        for (const y of [-.15,.13]) metal.push(boxG(p.x-.13,p.x+.13,p.y+y,p.y+y+.035,p.z-.13,p.z+.13,STEEL));
         lights.push({ p, r: 6.2, k: 2.05, tint: AMBER });
       }
     }
   });
+  buildMineRooms(pieces, ballast, timber, metal, lights, plaques);
+  buildMineProps(pieces, timber, metal, lights);
   const top = VOIDS[0].segs.at(-1); lights.push({ p: new THREE.Vector3(top.bx, DAM.crest + 1, top.bz), r: 11, k: 1.8, tint: COOL }); // daylight down the hatch
-  const shade = () => .52;
-  const tunnel = interior(pieces, lights, map, shade);
-  tunnel.add(interior(ballast,lights,gravel,shade),interior(stairs,lights,concrete));
+  const shade = () => .52, propShade = () => .68;
+  const tunnel = interior(pieces, lights, map, shade, .31);
+  const ballastMesh = interior(ballast, lights, gravel, shade, .31);
+  const stairsMesh = interior(stairs, lights, concrete, undefined, .31);
+  const woodMesh = interior(timber, lights, woodTex, propShade, .68);
+  const metalMesh = interior(metal, lights, concrete, propShade, .52);
+  tunnel.add(ballastMesh, stairsMesh, woodMesh, metalMesh);
+  for (const plate of plaques) tunnel.add(plate);
   // Dim the baked pools with their own lantern, leaving daylight steady.
   const lamps = lights.slice(0,-1);
-  const pools = [tunnel,tunnel.children[0]].map(mesh => {
+  const pools = [tunnel, ballastMesh, woodMesh, metalMesh].map(mesh => {
     const {position,color} = mesh.geometry.attributes;
     const v = new THREE.Vector3();
     const groups = lamps.map(() => []);
@@ -745,7 +1026,7 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
   const { abuela, abuelaGun, rotor } = buildAbuela(paint,mat,nameplate);
   scene.add(abuela);
   const spillways = buildSpillways(scene,tex.concrete,tex.currents,lowEnd,reduceMotion);
-  const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion,tex.currents), bunker = buildBunker(tex.concrete);
+  const passage = buildPassage(tex.rock,tex.earth,tex.concrete,reduceMotion,tex.currents,tex.wood), bunker = buildBunker(tex.concrete);
   const equipment = new THREE.Group();
   equipment.userData.flicker = passage.userData.flicker;
   passage.add(equipment);

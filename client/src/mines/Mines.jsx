@@ -1920,9 +1920,10 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       scene.input.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
     };
     const down = (e) => {
-      if (scene.momentFrame || battleRef.current || duelPickerRef.current) return;
-      if (doomRef.current || closing.current || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (scene.momentFrame || doomRef.current || closing.current || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       const k = e.key.toLowerCase();
+      if (k === 'k' && !e.metaKey && !e.ctrlKey && !e.altKey && swarm.current.worms.length) { e.preventDefault(); cutWorm.current(null); return; }
+      if (battleRef.current || duelPickerRef.current) return;
       if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey && !(moriaHearRef.current && !mapRef.current)) { e.preventDefault(); if (!e.repeat) showMap(!mapRef.current); return; }
       if (mapRef.current) return;
       if ((k === ' ' || k === 'enter') && e.target.closest?.('button, a')) return;
@@ -1938,7 +1939,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       }
       if (k === 'x' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && preyRef.current) { stab(); return; }
       if (k === 'c' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && duelAction.current) { duelAction.current.click(); return; }
-      if (k === 'k' && swarm.current.worms.length) { cutWorm.current(null); return; }
       if (stickIntroRef.current && k === 'escape') { wildActs.current?.finishStickIntro(); return; }
       if (wildAskRef.current && (k === 'escape' || /^[1-9]$/.test(k))) { // the wild bug's question: a number sends that bug in, Escape leaves it
         if (k === 'escape') wildActs.current?.leave(); else if (!e.repeat && wildBugs.current[Number(k) - 1]) wildActs.current?.fight(wildBugs.current[Number(k) - 1].id);
@@ -2021,7 +2021,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const nowMs = Date.now(), dtMs = Math.min(1000, nowMs - lastTick); lastTick = nowMs;
       const out = maze.dist[Math.round(scene.pos.y / TILE)]?.[Math.round(scene.pos.x / TILE)]; // worms keep to the far tunnels: none at the lift, twice as many at the far end
       // Bucket shifts: the server lands worms and drains the haul. Legacy shifts still spawn in the browser only.
-      const landed = bucketShift ? null : swarm.current.tick(dtMs, { hold: nearRef.current || !!battleRef.current || doomRef.current || done.current || document.hidden, scale: out >= 0 ? 2 * out / farthest(maze) : 1 });
+      const landed = bucketShift ? null : swarm.current.tick(dtMs, { hold: nearRef.current || !bucketRef.current.collected || doomRef.current || done.current || document.hidden, scale: out >= 0 ? 2 * out / farthest(maze) : 1 });
       if (landed) { setWorms([...swarm.current.worms]); audio?.splat(); setLine(WORM_LINES[landed.id % WORM_LINES.length]); }
       if (!landed) { // a cave-in a step or two ahead: say so once (not on the tick a worm lands, or its line would swallow this one)
         const tx = Math.round(scene.pos.x / TILE), ty = Math.round(scene.pos.y / TILE), fx = -Math.sin(scene.yaw), fz = -Math.cos(scene.yaw);
@@ -2219,7 +2219,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {friendshipOn && shift.shaft === '7' && !horror && shift.bug?.name && (
         <BugFriendship sceneRef={sceneRef} miner={me?.id} bug={shift.bug} trip={shift.guideTripNumber} blocked={inMoment || busy || danger} still={lowFlash} />
       )}
-      <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
       <div className="m-hud tl">{training ? <span className="m-tier m-training-chip" data-test="mine-training-chip">TRAINING · {shift.training}/{shift.trainingOf}</span> : tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
         {showDuel && duelOffer && <div className="m-duel-action" data-test="mine-duel-action">
           {duel.invite && <div role="status">{duelOffer.incoming ? `${duelOffer.name} wants a ${duelOffer.size}v${duelOffer.size}`
@@ -2403,7 +2402,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     {bugMenu && !doom && !battle && <BugOrders current={bugOrder} onPick={giveOrder} onClose={() => showBugMenu(false)} />}
     {healMenu && !doom && !battle && !guideOut && <HealKit kit={kit} onPick={applyHeal} onClose={() => setHealMenu(false)} />}
     {stickIntro && !doom && !battle && <StickIntro short={stickIntro.short} onDone={() => wildActs.current?.finishStickIntro()} onScratch={() => audio?.stickScratch()} onDim={(on) => { if (sceneRef.current) sceneRef.current.introDim = on; }} />}
-    {wildAsk && !stickIntro && !doom && !battle && <WildPrompt wild={wildAsk} bugsRef={wildBugs} onFight={(bug) => wildActs.current?.fight(bug)} onLeave={() => wildActs.current?.leave()} />}</>
+    {wildAsk && !stickIntro && !doom && !battle && <WildPrompt wild={wildAsk} bugsRef={wildBugs} onFight={(bug) => wildActs.current?.fight(bug)} onLeave={() => wildActs.current?.leave()} />}
+    {mapOpen && <MineMap maze={maze} explored={explored.current} pools={mapPools()} wilds={[...explored.current.wilds].map(id => sceneRef.current?.wilds.get(id)).filter(Boolean)}
+      pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
+    {battle && <Bout key={battle.id} bout={battle} nonModal reduced={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} onLine={battleMove} onForfeit={battleForfeit} onJar={battleJar} onClose={battleDone} closeLabel={battle.result === 'won' ? 'Back to mining' : 'Continue'} />}
+    {!doom && <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />}</>
   );
 }
 
