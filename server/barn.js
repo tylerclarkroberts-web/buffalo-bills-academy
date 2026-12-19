@@ -1229,6 +1229,38 @@ export class Barn {
     if (replaced) this.expireBouts();
     return text;
   }
+
+  /** Grant one wheel-exclusive rare bug (Promptness Wheel). Idempotent by receiptId; places in Barn or GFR Farms. */
+  grantWheelBug(playerId, species, receiptId) {
+    const prev = receiptId ? this.doc.wheelReceipts?.[receiptId] : null;
+    if (prev) return prev;
+    const spec = BY_ID[species];
+    if (!spec) throw new GameError('Unknown bug species.', 409);
+    const now = this.now();
+    const dex = { ...this.doc.dex[playerId] };
+    const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap((b) => [idOf(b), b.bornAt]));
+    let at = now;
+    while (used.has(at)) at++;
+    const changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
+    const name = givenName(species, this.newName(playerId, spec, changes));
+    const pen = {
+      stage: 'creature', species, name,
+      caughtAt: now, caughtXp: 0, wheelExclusive: true,
+      eggAt: at, bornAt: at, fedAt: now, dayXpAt: now, cool: {}, combatVersion: 1,
+      stats: Object.fromEntries(STATS.map((k) => [k, { v: 70, at: now }])),
+      variety: varietyFor(at, species),
+      xp: 0, cap: STAGE_CAPS[0],
+    };
+    const placed = this.placement(playerId, pen, changes, { routeDuplicates: false });
+    dex[species] ||= now;
+    const result = { species, speciesName: spec.name, name, where: placed.where, bugId: at };
+    this.commitDoc({
+      ...placed.changes,
+      dex: { ...this.doc.dex, [playerId]: dex },
+      ...(receiptId ? { wheelReceipts: { ...this.doc.wheelReceipts, [receiptId]: result } } : {}),
+    });
+    return result;
+  }
   /** Another stall, paid for on the spot. */
   buildStall(playerId) {
     const built = this.doc.stalls[playerId] || 0, cost = STALL_COSTS[built];

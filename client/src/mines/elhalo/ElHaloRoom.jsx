@@ -5,7 +5,7 @@ import { createGame } from './game.js';
 import { isCoarse, watchCoarse, needsRotatePrompt, loadSettings, saveSettings, DEFAULT_SETTINGS, canHaptic, GP_HINT } from './controls.js';
 import { PAD_ICONS, ICON_SIZE, iconPath } from './padIcons.js';
 import { getLookMeta, saveLook } from './net.js';
-import { LOOK, LOOK_KEYS, LOOK_EN, DEFAULT_LOOK, cleanLook, lookNeedWave, lookUnlocked, DIFFICULTIES, WEAPONS, BADGES } from './logic.js';
+import { LOOK, LOOK_KEYS, LOOK_EN, DEFAULT_LOOK, cleanLook, lookNeedWave, lookUnlocked, DIFFICULTIES, WEAPONS, BADGES, MODES, PVP, TEAMS, PVP_BADGES } from './logic.js';
 import { mountTooltips, t, loadEnglish, saveEnglish } from './translate.js';
 import { MUSIC_LEVELS } from './audio.js';
 import { LOOK_SWATCH } from './models.js';
@@ -18,7 +18,7 @@ import { setElHaloActive } from '../../modes/store.js';
 // an elote man, and friendly fire very much on. The server
 // runs the match (server/elhalo); this folder is its own chunk, loaded when the door opens. Free play: no money.
 const coarseNow = () => isCoarse();
-const ph = (i, en = false) => (!i ? '' : i.phase === 'wave' ? (en ? `WAVE ${i.wave}` : `OLEADA ${i.wave}`) : i.phase === 'truck' ? (en ? `THE TRUCK · WAVE ${i.wave}` : `LA TROCA · OLEADA ${i.wave}`) : i.phase === 'break' ? (i.wave ? (en ? `WAVE ${i.wave + 1} IN ${i.cd}` : `OLEADA ${i.wave + 1} EN ${i.cd}`) : (en ? `STARTS IN ${i.cd}` : `EMPIEZA EN ${i.cd}`)) : i.phase === 'over' ? (en ? "IT'S OVER" : 'SE ACABÓ') : i.phase === 'lobby' ? (en ? 'IN THE LOBBY' : 'EN EL LOBBY') : (en ? 'EMPTY' : 'VACÍO'));
+const ph = (i, en = false) => (!i ? '' : i.phase === 'pvp' ? (en ? (MODES[i.md]?.en || 'PVP') : (MODES[i.md]?.name || 'PVP')) : i.phase === 'wave' ? (en ? `WAVE ${i.wave}` : `OLEADA ${i.wave}`) : i.phase === 'truck' ? (en ? `THE TRUCK · WAVE ${i.wave}` : `LA TROCA · OLEADA ${i.wave}`) : i.phase === 'break' ? (i.wave ? (en ? `WAVE ${i.wave + 1} IN ${i.cd}` : `OLEADA ${i.wave + 1} EN ${i.cd}`) : (en ? `STARTS IN ${i.cd}` : `EMPIEZA EN ${i.cd}`)) : i.phase === 'over' ? (en ? "IT'S OVER" : 'SE ACABÓ') : i.phase === 'lobby' ? (en ? 'IN THE LOBBY' : 'EN EL LOBBY') : (en ? 'EMPTY' : 'VACÍO'));
 const MUSIC_LABEL_EN = { ALTA: 'HIGH', BAJA: 'LOW', OFF: 'OFF' };
 const LOOK_LABEL = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'BIGOTE', cuello: 'CUELLO', cuelloColor: 'COLOR', botas: 'BOTAS' };
 const LOOK_LABEL_EN = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'MUSTACHE', cuello: 'COLLAR', cuelloColor: 'COLOR', botas: 'BOOTS' };
@@ -31,7 +31,9 @@ const FF_EN = (on) => (on ? 'FRIENDS: YES HURTING' : 'FRIENDS: NO HURTING');
 // the English behind a Spanish string: t() knows the game's copy, and the countdown's bare "EN" becomes "IN".
 const enOf = (s) => { const e = t(s); return e ? e.replace(/\sEN\s/g, ' IN ') : (s === 'CONECTANDO…' ? 'CONNECTING…' : null); };
 // the end-of-round badges keep their English in the rules table
-const badgeEn = (id) => BADGES.find((b) => b.id === id)?.en || '';
+const badgeEn = (id) => BADGES.find((b) => b.id === id)?.en || PVP_BADGES.find((b) => b.id === id)?.en || '';
+const FF_TEAM = (on, en) => (en ? (on ? 'TEAMMATES: YES HURTING' : 'TEAMMATES: NO HURTING') : (on ? 'EQUIPO: SÍ LASTIMAR' : 'EQUIPO: NO LASTIMAR'));
+const TEAM_DOT = ['#4d8cff', '#ff8026'];
 
 // the touch pad's icons, and the one card that says what they are: shown by itself the first time
 // the pad appears on this device, and from CONTROLES in the menu after that
@@ -62,10 +64,12 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
   const pay = DIFFICULTIES[df]?.pay ?? 1;
   const ff = !!info?.ff;
   const isHost = !!info?.host;
+  const md = info?.md || 'horda', pvp = md !== 'horda';
   const onlyHost = english
     ? (info?.hostName ? `Only ${info.hostName} can change this` : 'Only the host can change this')
     : (info?.hostName ? `Solo ${info.hostName} puede cambiar esto` : 'Solo el anfitrión puede cambiar esto');
   const [busy, setBusy] = useState(false);
+  const [showLook, setShowLook] = useState(false);
   const subTap = useRef({ n: 0, at: 0 });
   const tapSub = () => {
     const now = Date.now();
@@ -82,7 +86,7 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
     <div className="elh-lobby" data-test="elhalo-lobby">
       <div className="elh-lb-head">
         <h2 className="elh-logo elh-lb-logo">EL HALO</h2>
-        <p className="elh-sub" data-en="HORDE IN THE CANYON" data-test="elhalo-sub" onClick={tapSub}>{english ? 'HORDE IN THE CANYON' : 'HORDA EN EL CAÑÓN'}</p>
+        <p className="elh-sub" data-en={pvp ? 'NO HORDE. JUST YOUR FRIENDS.' : 'HORDE IN THE CANYON'} data-test="elhalo-sub" onClick={tapSub}>{pvp ? (english ? 'NO HORDE. JUST YOUR FRIENDS.' : 'SIN HORDA. NOMÁS TUS AMIGOS.') : (english ? 'HORDE IN THE CANYON' : 'HORDA EN EL CAÑÓN')}</p>
         {unlockedBest > 0 && (
           <p className="elh-lb-rec" data-test="elhalo-best-record" data-en={`BEST: WAVE ${unlockedBest} · ${DIFFICULTIES[recDiff]?.en || 'NORMAL'}`}>
             {english ? `BEST: WAVE ${unlockedBest} · ${recDiffText}` : `RÉCORD: OLEADA ${unlockedBest} · ${recDiffText}`}
@@ -91,7 +95,13 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
       </div>
       <div className="elh-lb-preview" data-preview data-test="elhalo-preview" aria-label="Your character, turning slowly" role="img" />
       <div className="elh-lb-panel">
-        <div className="elh-lb-looks" data-test="elhalo-looks">
+        {pvp && joined && (
+          <button type="button" className="elh-looks-toggle" aria-expanded={showLook} aria-controls="elh-looks"
+            data-test="elhalo-looks-toggle" data-en="OUTFIT" onClick={() => setShowLook(v => !v)}>
+            {showLook ? '▾' : '▸'} {english ? 'OUTFIT' : 'ATUENDO'}
+          </button>
+        )}
+        <div className="elh-lb-looks" id="elh-looks" data-test="elhalo-looks">
           {LOOK_KEYS.map((k, i) => {
             const opts = LOOK[k], v = look[i] ?? 0, o = opts[v];
             const rawName = typeof o === 'string' ? o : o?.name ?? String(v);
@@ -113,23 +123,55 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
         <ul className="elh-roster" data-test="elhalo-roster" aria-label="Players">
           {roster.length ? roster.map((r) => (
             <li key={r.id} className={`${r.me ? 'me' : ''}${r.ready ? ' ready' : ''}`} data-test="roster-row">
-              <i style={{ background: DOTS[r.color % DOTS.length] }} />
+              <i style={{ background: md === 'teams' && (r.team === 0 || r.team === 1) ? TEAM_DOT[r.team] : DOTS[r.color % DOTS.length] }} />
               <b>{r.name}</b>{r.host && <em title="Host">★</em>}
               <span data-en={running ? 'PLAYING' : r.ready ? '✓ IN CANYON' : undefined}>{running ? (english ? 'PLAYING' : 'JUGANDO') : r.ready ? (english ? '✓ IN CANYON' : '✓ EN CANCHA') : '…'}</span>
             </li>
           )) : <li className="empty" data-en="NOBODY YET">{english ? 'NOBODY YET' : 'NADIE TODAVÍA'}</li>}
         </ul>
         <p className="elh-live" data-test="elhalo-live" data-en={liveEn}>{english ? liveEn : liveEs}</p>
+        <div className="elh-lb-diffs" role="group" aria-label={english ? 'Mode' : 'Modo'}>
+          {Object.values(MODES).map((mo) => (
+            <button key={mo.id} type="button" className={`m-btn${md === mo.id ? ' on' : ''}`} aria-pressed={md === mo.id} disabled={!isHost} title={isHost ? undefined : onlyHost}
+              onClick={() => act(() => game()?.setMode?.(mo.id))} data-test={`elhalo-mode-${mo.id}`} data-en={mo.en}>{english ? mo.en : mo.name}</button>
+          ))}
+        </div>
+        {!pvp && (
         <div className="elh-lb-diffs" role="group" aria-label={english ? 'Difficulty' : 'Dificultad'}>
           {DIFFS.map((d) => (
             <button key={d.id} type="button" className={`m-btn${df === d.id ? ' on' : ''}`} aria-pressed={df === d.id} disabled={!isHost} title={isHost ? undefined : onlyHost}
               onClick={() => act(() => game()?.setDifficulty?.(d.id))} data-test={`elhalo-diff-${d.id}`} data-en={DIFFICULTIES[d.id]?.en || d.label}>{english ? (DIFFICULTIES[d.id]?.en || d.label) : d.label}</button>
           ))}
         </div>
+        )}
+        {pvp && (
+          <div className="elh-lb-diffs" role="group" aria-label={english ? 'Kill limit and clock' : 'Bajas y reloj'}>
+            {(PVP.kills[md] || []).map((k) => (
+              <button key={k} type="button" className={`m-btn${info?.lk === k ? ' on' : ''}`} aria-pressed={info?.lk === k} disabled={!isHost} title={isHost ? undefined : onlyHost}
+                onClick={() => act(() => game()?.setMode?.(md, { kills: k }))} data-test={`elhalo-kills-${k}`} data-en={`${k} KILLS`}>{k} {english ? 'KILLS' : 'BAJAS'}</button>
+            ))}
+            {PVP.mins.map((mn) => (
+              <button key={mn} type="button" className={`m-btn${info?.lm === mn ? ' on' : ''}`} aria-pressed={info?.lm === mn} disabled={!isHost} title={isHost ? undefined : onlyHost}
+                onClick={() => act(() => game()?.setMode?.(md, { mins: mn }))} data-test={`elhalo-mins-${mn}`}>{mn} MIN</button>
+            ))}
+          </div>
+        )}
+        {md === 'teams' && joined && (
+          <div className="elh-lb-diffs elh-lb-teams" role="group" aria-label={english ? 'Your side' : 'Tu lado'}>
+            {TEAMS.map((tm) => (
+              <button key={tm.id} type="button" className={`m-btn${info?.team === tm.id ? ' on' : ''}`} aria-pressed={info?.team === tm.id} style={{ '--team': TEAM_DOT[tm.id] }}
+                onClick={() => act(() => game()?.setTeam?.(info?.team === tm.id ? -1 : tm.id))} data-test={`elhalo-team-${tm.id}`} data-en={tm.en}>{english ? tm.en : tm.name}</button>
+            ))}
+          </div>
+        )}
         <p className="elh-set">
-          <span className="elh-pay" data-test="elhalo-diff-pay" data-en={`PAYS ${pay}×`}>{english ? `PAYS ${pay}×` : `PAGA ${pay}×`}</span>
+          {pvp
+            ? <span className="elh-pay" data-test="elhalo-pvp-pay" data-en={`PAYS $${PVP.pay.finish} · +$${PVP.pay.win} TO WIN`}>{english ? `PAYS $${PVP.pay.finish} · +$${PVP.pay.win} TO WIN` : `PAGA $${PVP.pay.finish} · +$${PVP.pay.win} SI GANAS`}</span>
+            : <span className="elh-pay" data-test="elhalo-diff-pay" data-en={`PAYS ${pay}×`}>{english ? `PAYS ${pay}×` : `PAGA ${pay}×`}</span>}
+          {md !== 'ffa' && (
           <button type="button" className={`elh-ff${ff ? ' on' : ''}`} aria-pressed={ff} disabled={!isHost} title={isHost ? undefined : onlyHost}
-            onClick={() => act(() => game()?.setFriendlyFire?.(!ff))} data-test="elhalo-ff" data-en={FF_EN(ff)}>{english ? FF_EN(ff) : FF_LABEL(ff)}</button>
+            onClick={() => act(() => game()?.setFriendlyFire?.(!ff))} data-test="elhalo-ff" data-en={md === 'teams' ? FF_TEAM(ff, true) : FF_EN(ff)}>{md === 'teams' ? FF_TEAM(ff, english) : (english ? FF_EN(ff) : FF_LABEL(ff))}</button>
+          )}
         </p>
         {note && <p className="elh-note" role="alert">{note}</p>}
         <div className="elh-lb-btns">
@@ -146,6 +188,28 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
 }
 
 function Board({ rows, onClose, touch, english = false }) {
+  const meta = rows.meta || { md: 'horda' }, pvp = meta.md !== 'horda';
+  const dot = (r) => <i style={{ background: `rgb(${r.color.map((v) => Math.round(v * 255)).join(',')})` }} />;
+  const tag = (r) => (r.away ? <span data-en="(AWAY)">{english ? ' (AWAY)' : ' (fuera)'}</span> : r.downed ? ' ↓' : r.dead ? ' ✝' : '');
+  if (pvp) {
+    const teams = meta.md === 'teams';
+    return (
+      <div className="elh-board" data-test="elhalo-board" role="dialog" aria-label="Scoreboard">
+        {teams && <p className="elh-board-head" data-test="elhalo-board-teams"><b style={{ color: TEAM_DOT[0] }}>{english ? 'NORTH' : 'NORTE'} {meta.ts[0]}</b> · <b style={{ color: TEAM_DOT[1] }}>{meta.ts[1]} {english ? 'SOUTH' : 'SUR'}</b> <small>{english ? `TO ${meta.lk}` : `A ${meta.lk}`}</small></p>}
+        <table>
+          <thead><tr><th data-en="PLAYER">{english ? 'PLAYER' : 'JUGADOR'}</th><th title="Score" data-en="SCORE">PTS</th><th title="Kills">✶</th><th title="Assists">+</th><th title="Deaths">✝</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className={`${r.me ? 'me' : ''}${r.away ? ' away' : ''}`}>
+                <td>{dot(r)}{r.name}{tag(r)}</td><td>{r.frags}</td><td>{r.pvp}</td><td>{r.assists}</td><td>{r.deaths}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {touch && <button className="m-link" onClick={onClose} data-test="elhalo-board-close" data-en="CLOSE">{english ? 'CLOSE' : 'CERRAR'}</button>}
+      </div>
+    );
+  }
   return (
     <div className="elh-board" data-test="elhalo-board" role="dialog" aria-label="Scoreboard">
       <table>
@@ -337,7 +401,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         <div className="elh-menu" data-test="elhalo-menu">
           {menuBits}
           <ControlSettings settings={settings} onChange={changeControls} touch english={english} onToggleEnglish={toggleEnglish} />
-          {info?.phase === 'lobby' && info?.host && <button type="button" className="m-btn alt" onClick={() => { setMenu(false); game.current?.begin(); game.current?.resume(); }} data-test="elhalo-roam-begin" data-en="START WAVES">▸ {english ? 'START WAVES' : 'EMPEZAR OLEADAS'}</button>}
+          {info?.phase === 'lobby' && info?.host && <button type="button" className="m-btn alt" onClick={() => { setMenu(false); game.current?.begin(); game.current?.resume(); }} data-test="elhalo-roam-begin" data-en={info?.md && info.md !== 'horda' ? 'START MATCH' : 'START WAVES'}>▸ {info?.md && info.md !== 'horda' ? (english ? 'START MATCH' : 'EMPEZAR RETA') : (english ? 'START WAVES' : 'EMPEZAR OLEADAS')}</button>}
           {info?.phase === 'lobby' && <button type="button" className="m-link" onClick={() => { setMenu(false); game.current?.backToLobby(); }} data-test="elhalo-back-lobby" data-en="CHANGE LOOK">{english ? 'CHANGE LOOK' : 'CAMBIAR LOOK'}</button>}
           {m === 'paused' && !over && <button type="button" className="m-btn" onClick={() => { setMenu(false); game.current?.resume(); }} data-test="elhalo-resume" data-en="BACK IN">▸ BACK IN</button>}
         </div>
@@ -350,7 +414,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           <div className="elh-dmg-edges" data-h="dmgedges" data-test="elhalo-dmg-edges"><i className="top" data-h="dmgT" /><i className="right" data-h="dmgR" /><i className="bottom" data-h="dmgB" /><i className="left" data-h="dmgL" /></div>
           <div className="elh-dir" data-h="dir" data-test="elhalo-dmg-dir"><span data-h="dir0" /><span data-h="dir1" /><span data-h="dir2" /><span data-h="dir3" /></div>
           <div className="elh-top">
-            <div className="elh-score"><b data-h="score" data-test="elhalo-pts">0</b><small data-en="WAVE">{english ? 'WAVE' : 'OLEADA'} <span data-h="wave">1</span></small><small className="elh-left" data-h="left" /></div>
+            <div className="elh-score"><b data-h="score" data-test="elhalo-pts">0</b><small data-en={info?.md && info.md !== 'horda' ? 'TO' : 'WAVE'}>{info?.md && info.md !== 'horda' ? (english ? 'TO' : 'A') : (english ? 'WAVE' : 'OLEADA')} <span data-h="wave">1</span></small><small className="elh-left" data-h="left" /></div>
             <div className="elh-bars" data-h="bars" data-test="elhalo-shield">
               <div className="elh-shield"><i data-h="shield" /></div>
               <div className="elh-health"><i data-h="health" /></div>
@@ -428,7 +492,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <h2 className="elh-logo sm" data-en="PAUSED">{english ? 'PAUSED' : 'PAUSA'}</h2>
             <p>The horde doesn't pause. Neither do your friends.</p>
             <ControlSettings settings={settings} onChange={changeControls} english={english} onToggleEnglish={toggleEnglish} />
-            {info?.phase === 'lobby' && info?.host && <button type="button" className="m-btn alt" onClick={() => { game.current?.begin(); game.current?.resume(); }} data-test="elhalo-roam-begin" data-en="START WAVES">▸ {english ? 'START WAVES' : 'EMPEZAR OLEADAS'}</button>}
+            {info?.phase === 'lobby' && info?.host && <button type="button" className="m-btn alt" onClick={() => { game.current?.begin(); game.current?.resume(); }} data-test="elhalo-roam-begin" data-en={info?.md && info.md !== 'horda' ? 'START MATCH' : 'START WAVES'}>▸ {info?.md && info.md !== 'horda' ? (english ? 'START MATCH' : 'EMPEZAR RETA') : (english ? 'START WAVES' : 'EMPEZAR OLEADAS')}</button>}
             {info?.phase === 'lobby' && <button type="button" className="m-link" onClick={() => game.current?.backToLobby()} data-test="elhalo-back-lobby" data-en="CHANGE LOOK">{english ? 'CHANGE LOOK' : 'CAMBIAR LOOK'}</button>}
             <button className="m-btn" onClick={() => game.current?.resume()} data-test="elhalo-resume" data-en="BACK IN">▸ BACK IN</button>
             <p className="elh-keys" data-en="ESC AGAIN TO GO BACK TO THE HALL">{english ? 'ESC AGAIN TO GO BACK TO THE HALL' : 'Esc again to go back to the hall'}</p>
@@ -437,6 +501,52 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         {over && (m === 'playing' || m === 'paused') && (() => {
           const rows = info.last.board || [];
           const myRow = rows.find((r) => r.id === info.myId || r.me) || rows[0];
+          if (info.last.mode && info.last.mode !== 'horda') { // PvP: who won, the score, a little money
+            const lst = info.last, teams = lst.mode === 'teams', wins = lst.winners || [];
+            const winName = rows.find((r) => r.won)?.name || '?';
+            const headEs = teams ? (lst.winTeam >= 0 ? `¡GANÓ EL ${TEAMS[lst.winTeam].name}!` : '¡EMPATE!') : wins.length === 1 ? (wins[0] === info.myId ? '¡GANASTE!' : `¡GANÓ ${winName}!`) : wins.length ? '¡EMPATE!' : 'NADIE GANÓ';
+            const headEn = teams ? (lst.winTeam >= 0 ? `${TEAMS[lst.winTeam].en} WINS!` : "IT'S A TIE!") : wins.length === 1 ? (wins[0] === info.myId ? 'YOU WON!' : `${winName} WINS!`) : wins.length ? "IT'S A TIE!" : 'NOBODY WON';
+            const cash = myRow?.gains?.cash || 0;
+            const gainEs = `${cash > 0 ? `+$${cash}` : '—'} · ${myRow?.frags ?? 0} PTS`;
+            return (
+              <div className="elh-card elh-over" data-test="elhalo-over">
+                <h2 className="elh-logo sm" data-test="elhalo-over-winner" data-en={headEn}>{english ? headEn : headEs}</h2>
+                {teams
+                  ? <p className="elh-final" data-test="elhalo-over-teams"><span style={{ color: TEAM_DOT[0] }}>{english ? 'NORTH' : 'NORTE'}</span> <b>{lst.teams?.[0] ?? 0}</b> · <b>{lst.teams?.[1] ?? 0}</b> <span style={{ color: TEAM_DOT[1] }}>{english ? 'SOUTH' : 'SUR'}</span></p>
+                  : <p className="elh-final" data-en={`FREE-FOR-ALL · FIRST TO ${lst.kills}`}>{english ? 'FREE-FOR-ALL' : 'TODOS CONTRA TODOS'} · {english ? 'FIRST TO' : 'A'} <b>{lst.kills}</b></p>}
+                {myRow && <p className="elh-over-gains" data-test="elhalo-over-gains" data-en={`GAINS: ${gainEs}`}><span>{english ? 'GAINS:' : 'GANADO:'}</span> <b>{gainEs}</b></p>}
+                <table className="elh-overboard" data-test="elhalo-leaderboard">
+                  <thead><tr>
+                    <th data-en="PLAYER">{english ? 'PLAYER' : 'JUGADOR'}</th><th title="Kills" data-en="KILLS">✶</th><th title="Assists" data-en="ASSISTS">+</th><th title="Deaths" data-en="DEATHS">✝</th><th title="Score" data-en="SCORE">PTS</th>
+                    <th title="Gained" data-en="GAINS">{english ? 'GAINS' : 'GANADO'}</th>
+                  </tr></thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.id} className={[row.id === info.myId || row.me ? 'me' : '', row.won ? 'top-killer' : ''].filter(Boolean).join(' ')} data-test={`elhalo-row-${row.id}`}>
+                        <td>
+                          {teams && (row.team === 0 || row.team === 1) && <i className="elh-teamdot" style={{ background: TEAM_DOT[row.team] }} />}
+                          <span className="elh-overname">{row.name}</span>
+                          {row.won && <span className="elh-crown" title="Winner" data-test="elhalo-top-killer">✶</span>}
+                          {!!row.badges?.length && (
+                            <span className="elh-badges">
+                              {row.badges.map((b) => <i key={b.id} data-test={`elhalo-badge-${b.id}`} title={b.name} data-en={badgeEn(b.id)}>{english ? (badgeEn(b.id) || b.name) : b.name}</i>)}
+                            </span>
+                          )}
+                        </td>
+                        <td>{row.kills}</td><td>{row.assists || 0}</td><td>{row.deaths || 0}</td><td>{row.frags}</td>
+                        <td className="elh-gain-cell">{row.gains?.cash > 0 ? `+$${row.gains.cash}` : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="elh-overacts">
+                  <button type="button" className="m-btn" onClick={() => game.current?.again()} data-test="elhalo-again" data-en="ANOTHER ROUND">▸ {english ? 'ANOTHER ROUND' : 'OTRA RONDA'}</button>
+                  <button type="button" className="m-btn alt" onClick={() => game.current?.leaveLobby()} data-test="elhalo-over-back" data-en="LEAVE">{english ? 'LEAVE' : 'SALIR'}</button>
+                </div>
+                <p className="elh-keys" data-en={`NEW ROUND IN ${info.cd}`}>{english ? `NEW ROUND IN ${info.cd}` : `NUEVA RONDA EN ${info.cd}`}</p>
+              </div>
+            );
+          }
           const myG = myRow?.gains || {};
           const overDiff = info.last.diff && DIFFICULTIES[info.last.diff] ? DIFFICULTIES[info.last.diff] : DIFFICULTIES.normal;
           const gainBits = [];

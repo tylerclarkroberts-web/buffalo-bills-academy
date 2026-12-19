@@ -510,6 +510,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const damagePaint = rich ? [vehicleFinish(jeep.root), vehicleFinish(truck.root)] : [];
   if (ultra) for (const v of [jeep,truck]) physicalKit(v.root,surfaces,'vehicle');
   let jeepObj = null, localDriver = null;
+  // NORTE VS SUR puts two Toros out: `jeep`/`jeepObj` is the one you're in (or the first), the rest borrow spare bodies
+  const toroObjs = new Map(), extraJeeps = new Map(), jeepPool = [];
+  const toroMesh = (id) => (jeepObj && (id == null || id === jeepObj.id) ? jeep : extraJeeps.get(id) || jeep);
+  const toroNow = (id, now) => (jeepObj && (!id || id === jeepObj.id) ? jeepNow(now) : toroObjs.has(id) ? cur(toroObjs.get(id), now) : jeepNow(now));
 
   // Never hold the lobby or a live match for the art download. Keep actors
   // already mid-action on their original rigs until the next spawn.
@@ -537,7 +541,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       scene.add(d.m.root);
     }
     if (cast.troca) fitTrim(truck, cast.troca);
-    if (cast.toro) fitTrim(jeep, cast.toro);
+    if (cast.toro) { fitTrim(jeep, cast.toro); for (const m of [...jeepPool, ...extraJeeps.values()]) fitTrim(m, cast.toro); }
     if (cast.elote) fitTrim(cart, cast.elote);
   });
   // where things are between updates (smooth.js): drawn a tick and a half in the past, sliding between the positions the
@@ -556,6 +560,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // the truck right now (not a tick and a half ago like the rest): solid, so you bump into what you see
   const truckNow = (now) => (truckObj && truckStart !== null && Number.isFinite(drawOff) ? truckBody(truckAt(now / 1000 - drawOff - truckStart)) : null);
 
+  const padTags = new Map(); // PvP: a countdown over an empty pad near you
   function onSnap(msg) {
     const s = msg.s, now = performance.now();
     if ((s.ph === 'lobby') !== (snap?.ph === 'lobby')) {
@@ -574,7 +579,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const wasGunner = me?.seat === 'g';
     me = msg.me; myId = me.id; snap = s;
     if (me.seat === 'g' && !wasGunner && s.jp) {
-      yaw = s.jp[3]; pitch = 0; zoom = false; charging = null; burstQ = 0;
+      yaw = s.js?.find(q=>q[0]===me.jid)?.[4] ?? s.jp[3]; pitch = 0; zoom = false; charging = null; burstQ = 0;
     }
     if (me.look) vm.wearPoncho(Number(me.look[0]));
     if (me.seat === 'm' && !wasMounted) {
@@ -619,11 +624,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // Remote players. The local chase-camera model rides on the cart.
     const seenP = new Set();
     for (const r of s.pl) {
-      const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look] = r;
+      const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look, , team = -1, , , , jid = 0] = r;
       if (id === myId || (flags & 8)) continue; seenP.add(id);
       let p = ents.pl.get(id);
-      if (p && (p.look !== look || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
-      if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
+      if (p && (p.look !== look || p.color !== color || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
+      if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, color, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
       if (p.wIdx !== wIdx && p.m.gunMount) {
         p.draw=p.wIdx<0 ? 0 : 1;
         p.reload=0;
@@ -631,7 +636,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle',cast.player?.weaponKit));
         p.wIdx=wIdx;
       }
-      lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
+      lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat; p.team = team; p.jid = jid;
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
     // notes, grenades, rockets and needles, pickups
@@ -663,6 +668,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       ents.pk.set(id, { m, y: fixed ? y + .38 : rack ? y + .9 : y, flat: kind === 'weapon' && !fixed });
     }
     for (const [id, k] of ents.pk) if (!seenK.has(id)) { scene.remove(k.m); disposeTree(k.m); ents.pk.delete(id); }
+    const seenPad = new Set();
+    if (s.ph === 'pvp') for (const [i, secs, y = 0] of s.pd || []) {
+      const d = L.PVP_PADS[i]; if (!d || !secs || !near(d.x, d.z, 12)) continue;
+      seenPad.add(i);
+      const text = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+      let o = padTags.get(i);
+      if (o?.text !== text) {
+        if (o) { scene.remove(o.b); o.b.material.map.dispose(); o.b.material.dispose(); }
+        const b = makeBubble(text, { color: '#3a2a10', bg: '#ffe9b0', w: 1.1 }); b.position.set(d.x, y + 1.3, d.z); scene.add(b);
+        padTags.set(i, o = { b, text });
+      }
+    }
+    for (const [i, o] of padTags) if (!seenPad.has(i)) { scene.remove(o.b); o.b.material.map.dispose(); o.b.material.dispose(); padTags.delete(i); }
     const brData = s.br || [3], brMask = brData[0] ?? 3;
     deckBarrels.forEach((m, i) => { m.visible = !!(brMask & (1 << i)); });
     const seenB = new Set();
@@ -734,12 +752,23 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi],cast.player?.weaponKit); truck.show.add(truckGun); truckGunIdx = wi; }
       truckObj.stopped = !!s.tk[4];
     } else if (truckObj) { truckObj = null; truckStart = null; onTruck = false; truckWas = null; truck.root.visible = false; }
-    // the jeep
-    if (s.jp) {
-      const [x, y, z, yw, driver, gunner, ty, tp, passenger = null] = s.jp;
-      if (!jeepObj) { jeepObj = {}; jeep.root.visible = true; }
-      lerpTo(jeepObj, x, y, z, yw, s.t); jeepObj.driver = driver; jeepObj.gunner = gunner; jeepObj.passenger = passenger; jeepObj.ty = ty; jeepObj.tp = tp;
-    } else if (jeepObj) { jeepObj = null; jeep.root.visible = false; }
+    // El Toro: every one of them (s.js); the one you're in is the one your client predicts and rides
+    const toroRows = s.js || (s.jp ? [[-1, ...s.jp]] : []), seenJ = new Set();
+    for (const [id, x, y, z, yw, driver, gunner, ty, tp, passenger = null, hp = 100, team = -1, dead = 0] of toroRows) {
+      seenJ.add(id);
+      let o = toroObjs.get(id); if (!o) { o = { id }; toroObjs.set(id, o); }
+      lerpTo(o, x, y, z, yw, s.t); Object.assign(o, { driver, gunner, passenger, ty, tp, hp, team, dead: !!dead });
+    }
+    for (const id of [...toroObjs.keys()]) if (!seenJ.has(id)) toroObjs.delete(id);
+    const pjid = msg.me?.jid && toroObjs.has(msg.me.jid) ? msg.me.jid : toroRows[0]?.[0];
+    jeepObj = pjid !== undefined ? toroObjs.get(pjid) || null : null;
+    jeep.root.visible = !!jeepObj;
+    for (const [id, m] of extraJeeps) if (!toroObjs.has(id) || toroObjs.get(id) === jeepObj) { m.root.visible = false; jeepPool.push(m); extraJeeps.delete(id); }
+    for (const [id, o] of toroObjs) if (o !== jeepObj && !extraJeeps.has(id)) {
+      let m = jeepPool.pop();
+      if (!m) { m = makeJeep(); if (cast.toro) fitTrim(m, cast.toro); scene.add(m.root); }
+      m.root.visible = true; extraJeeps.set(id, m);
+    }
     // you
     if (me.in) {
       const shCap = me.shMax || L.SHIELD.max, prevSh = P.shield;
@@ -778,7 +807,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (me.vc && veh) { veh.x = me.vc[0]; veh.y = me.vc[1]; veh.z = me.vc[2]; veh.yaw = me.vc[3]; resetDrive(veh); }
       if (prevSt && prevSt !== me.st) {
         if (me.st === 'downed') { sfx('shieldDown'); say('¡CAÍSTE!', t + 2); zoom = false; }
-        if (me.st === 'dead') say('TE DESANGRASTE', t + 2.5);
+        if (me.st === 'dead') {
+          if (s.ph === 'pvp') { const kb = me.kb && me.kb !== myId ? nameOf(me.kb) : null; say(kb ? `TE BAJÓ ${kb}` : '¡TE MORISTE!', t + 2.5, kb ? `${kb} GOT YOU` : 'YOU DIED!'); zoom = false; sfx('shieldDown'); }
+          else say('TE DESANGRASTE', t + 2.5);
+        }
         if (me.st === 'alive' && prevSt !== 'alive') { say(prevSt === 'downed' ? '¡DE PIE!' : '¡OTRA VEZ!', t + 1.6); sfx('pickup'); }
       }
       if (me.st !== 'alive') dmgHits.length = 0;
@@ -926,7 +958,39 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (PAD) tick(broke ? 28 : hit.flesh ? 18 : 10);
     }
-    else if (k === 'pvp') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ➜ ${e[2] === myId ? 'TÚ' : nameOf(e[2])}${e[3] === 'head' ? ' (¡CABEZA!)' : ''}`, e[1] === myId || e[2] === myId, 'pvp', `${whoEn(e[1])} ➜ ${whoEn(e[2])}${e[3] === 'head' ? ' (HEAD!)' : ''}`);
+    else if (k === 'pvp') {
+      const how = e[3] === 'head' ? ' (¡CABEZA!)' : e[3] === 'melee' ? ' (¡ZAS!)' : e[3] === 'jeep' ? ' (¡ATROPELLADO!)' : e[3] === 'grenade' ? ' (PIÑATA)' : e[3] === 'barrel' ? ' (¡TEPACHE!)' : e[3] === 'cart' ? ' (¡CARRITO!)' : e[3] === 'agua' ? ' (¡AGUAS!)' : e[3] === 'pilar' ? ' (¡PILAR DE OTOÑO!)' : e[3] === 'traicion' ? ' (¡TRAICIÓN!)' : '';
+      const howEn = e[3] === 'head' ? ' (HEAD!)' : e[3] === 'melee' ? ' (ZAS!)' : e[3] === 'jeep' ? ' (RUN OVER!)' : e[3] === 'grenade' ? ' (PIÑATA)' : e[3] === 'barrel' ? ' (TEPACHE!)' : e[3] === 'cart' ? ' (MINECART!)' : e[3] === 'agua' ? ' (WASHED AWAY!)' : e[3] === 'pilar' ? ' (PILLAR OF AUTUMN!)' : e[3] === 'traicion' ? ' (BETRAYAL!)' : '';
+      feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ➜ ${e[2] === myId ? 'TÚ' : nameOf(e[2])}${how}`, e[1] === myId || e[2] === myId, 'pvp', `${whoEn(e[1])} ➜ ${whoEn(e[2])}${howEn}`);
+      if (e[1] === myId && e[2] !== myId && snap?.ph === 'pvp') { sfx('kill'); hitMark = Math.max(hitMark, 0.28); if (e[3] === 'jeep') sfx('roadkill'); }
+    }
+    else if (k === 'rip') { /* the feed already said who; this one only times your wait (personal.rs) */ }
+    else if (k === 'sui') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} SE ELIMINÓ SOLITO`, e[1] === myId, 'pvp', `${whoEn(e[1])} TOOK THEMSELVES OUT`);
+    else if (k === 'ks') {
+      const n = e[2], lbl = n >= 12 ? 'IMPARABLE' : n >= 8 ? 'DESATADO' : n >= 5 ? 'EN LLAMAS' : 'EN RACHA', lblEn = n >= 12 ? 'UNSTOPPABLE' : n >= 8 ? 'UNLEASHED' : n >= 5 ? 'ON FIRE' : 'ON A ROLL';
+      feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} · ${lbl} (${n})`, e[1] === myId, 'pvp', `${whoEn(e[1])} · ${lblEn} (${n})`);
+      if (e[1] === myId) { say(`¡${lbl}!`, t + 1.8, `${lblEn}!`); sfx('pickup'); }
+    }
+    else if (k === 'pad') { // a power weapon: coming up, or on its pad now
+      const d = L.PVP_PADS.find((q) => q.id === e[1]); if (!d) return;
+      const w = L.WEAPONS[d.item], [placeEs, placeEn] = L.PAD_PLACES[d.id] || ['EL CAÑÓN', 'THE CANYON'];
+      if (e[2]) { feed(`¡${w?.name || d.item} EN ${placeEs}!`, false, 'pad', `${w?.en || d.item} AT ${placeEn}!`); sfxAt('beep', d.x, d.z, 60, true); }
+      else feed(`${w?.name || d.item} · ${placeEs} EN 10`, false, 'pad', `${w?.en || d.item} · ${placeEn} IN 10`);
+    }
+    else if (k === 'tx') { // El Toro goes up
+      if (Number.isFinite(e[3])) { explode(e[3], e[4] + 0.8, e[5], 2); emit(e[3], e[4] + 1, e[5], touch ? 30 : 60, SMOKE, { speed: 3, up: 3, life: 2.2, g: -0.5, look: 'puff' }); }
+      feed(e[2] ? `${e[2] === myId ? 'TÚ' : nameOf(e[2])} DESTROZÓ AL TORO` : 'EL TORO REVENTÓ', e[2] === myId, 'pvp', e[2] ? `${whoEn(e[2])} WRECKED EL TORO` : 'EL TORO BLEW UP');
+      if (e[2] === myId) say('¡OLÉ!', t + 1.6, 'OLÉ!');
+    }
+    else if (k === 'tw') { const tm = L.TEAMS[e[2]]; feed(tm ? `EL TORO DEL ${tm.name} REGRESA EN 10` : 'EL TORO REGRESA EN 10', false, '', tm ? `THE ${tm.en} TORO IS BACK IN 10` : 'EL TORO IS BACK IN 10'); }
+    else if (k === 'tt') feed('LA GRÚA SE LLEVÓ AL TORO A SU CASA', false, '', 'THE TOW TRUCK TOOK EL TORO HOME');
+    else if (k === 'rs') { if (e[1] === myId) { sfx('pickup'); } }
+    else if (k === 'pvp0') {
+      const m = L.MODES[e[1]];
+      if (e[1] === 'teams') { const mine = L.TEAMS[me?.team]; big('¡NORTE VS SUR!', 2.6, 'NORTH VS SOUTH!', mine ? `ERES DEL ${mine.name} · A ${e[2]}` : `A ${e[2]}`, mine ? `YOU'RE ${mine.en} · FIRST TO ${e[2]}` : `FIRST TO ${e[2]}`); }
+      else big(`¡${m?.name || 'A DARLE'}!`, 2.6, `${m?.en || 'GO'}!`, `EL PRIMERO A ${e[2]}`, `FIRST TO ${e[2]}`);
+      sfx('wave');
+    }
     else if (k === 'dn') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} CAYÓ`, e[1] === myId, '', `${whoEn(e[1])} FELL`);
     else if (k === 'dd') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} SE DESANGRÓ`, e[1] === myId, '', `${whoEn(e[1])} BLED OUT`);
     else if (k === 'rv') feed(`${nameOf(e[2])} LEVANTÓ A ${e[1] === myId ? 'TI' : nameOf(e[1])}`, e[1] === myId || e[2] === myId, '', `${nameOf(e[2])} REVIVED ${e[1] === myId ? 'YOU' : nameOf(e[1])}`);
@@ -1053,7 +1117,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       else feed(`${nameOf(e[1])} AGARRÓ ${wname(e[2])}`, false, '', `${nameOf(e[1])} TOOK ${L.WEAPONS[e[2]]?.en || wname(e[2])}`);
     }
     else if (k === 'tg0') { big('SE VA LA TROCA', 1.6); sfxAt('honk', ...TRUCK_PATH.at(-1), 200); }
-    else if (k === 'jp') { big('¡LLEGÓ EL TORO!', 2.4); feed('EL TORO TE ESPERA EN EL CENTRO'); sfxAt('engine', JEEP_SPAWN.x, JEEP_SPAWN.z, 100); }
+    else if (k === 'jp') {
+      const tm = L.TEAMS[e[2]];
+      if (tm) feed(`EL TORO DEL ${tm.name} ESTÁ LISTO`, false, '', `THE ${tm.en} TORO IS READY`);
+      else { big('¡LLEGÓ EL TORO!', 2.4); feed('EL TORO TE ESPERA EN EL CENTRO'); }
+      sfxAt('engine', JEEP_SPAWN.x, JEEP_SPAWN.z, 100);
+    }
     else if (k === 'je') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ${e[2] === 'd' ? 'MANEJA EL TORO' : e[2] === 'p' ? 'VA DE COPILOTO' : 'A LA TORRETA'}`, e[1] === myId, '', `${whoEn(e[1])} ${e[2] === 'd' ? 'DRIVE EL TORO' : e[2] === 'p' ? 'RIDES SHOTGUN' : 'AT THE GUN'}`); if (e[1] === myId) {
         if (e[2] === 'm') sfx('mech','grab');
         else sfx('engine');
@@ -1200,6 +1269,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const [, , wave, cash, xp, bug, lvl, unlocked, already, rDiff] = e;
       const d = rDiff && rDiff !== 'normal' ? L.DIFFICULTIES[rDiff] : null;
       const dEs = d ? ` (${d.name})` : '', dEn = d ? ` (${d.en})` : '';
+      if (!wave) { // a PvP match: a little money, no XP
+        if (cash > 0) feed(`¡LA RETA PAGÓ! +$${cash}`, true, '', `THE MATCH PAID! +$${cash}`);
+        else if (already) feed('YA COBRASTE LAS RETAS DE HOY', false, '', "TODAY'S PAID MATCHES ARE DONE");
+        return;
+      }
       if (cash > 0) feed(`¡OLEADA ${wave}!${dEs} +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (¡NV.${lvl}!)` : ''}` : ''}`, true, '', `WAVE ${wave}!${dEn} +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (LV.${lvl}!)` : ''}` : ''}`);
       else if (already) feed(`OLEADA ${wave} · BONO DE HOY YA COBRADO`, false, '', `WAVE ${wave} · TODAY'S BONUS ALREADY PAID`);
       if (unlocked) { feed(`¡DESBLOQUEADO: ${unlocked}!`, true, '', `UNLOCKED: ${unlocked}!`); big(`¡NUEVO LOOK: ${unlocked}!`, 2.8, `NEW LOOK: ${TR(unlocked) || unlocked}!`); }
@@ -1240,20 +1314,20 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   function roster() {
     if (!snap) return [];
-    return snap.pl.filter((r) => !(r[7] & 8)).map((r) => ({ id: r[0], name: r[1], color: r[14], ready: !!r[18], host: r[0] === snap.host, me: r[0] === myId, look: r[19] }));
+    return snap.pl.filter((r) => !(r[7] & 8)).map((r) => ({ id: r[0], name: r[1], color: r[14], ready: !!r[18], host: r[0] === snap.host, me: r[0] === myId, look: r[19], team: r[21] ?? -1 }));
   }
   function info() {
     if (!snap) return;
     const ro = roster();
     const i = { players: ro.length, names: ro.map((r) => r.name), roster: ro, wave: snap.wv, phase: snap.ph, cd: snap.cd, joined, st: me?.st, last: snap.last || null, myId, status,
       ready: !!me?.ready, host: !!me?.host, hostName: ro.find((r) => r.host)?.name || null, look: me?.look || null, myColor: ro.find((r) => r.me)?.color ?? null, seat: me?.seat || null, night: !!snap.nt, bestWave: me?.bw || 0, streak: me?.sk || 0,
-      df: snap.df || 'normal', ff: snap.ff ? 1 : 0 };
+      df: snap.df || 'normal', ff: snap.ff ? 1 : 0, md: snap.md || 'horda', lk: snap.lk || 0, lm: snap.lm || 0, team: me?.team ?? -1 };
     const key = JSON.stringify(i);
     if (key !== infoKey) { infoKey = key; onInfo(i); }
   }
   const setMode = (m, extra = {}) => { if (m !== 'playing' && charging !== null) sfx('stopCharge'); mode = m; onMode(m, extra); };
   function enterPlay() {
-    vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! DISPARA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
+    vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! DISPARA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : snap?.ph === 'pvp' ? '¡A LA RETA!' : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
     setMode('playing'); info();
   }
 
@@ -1273,7 +1347,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function muzzleOf(by) {
     if (by === myId) return viewMuzzle(vmRig.visible && vm.guns[vmLast], vm.muzzle[vmLast], vmCam, camera);
     const p = ents.pl.get(by);
-    const mount = p?.seat === 2 ? jeep.turret : p?.seat === 4 ? world.secrets.abuelaGun : p?.m.gunMount?.children[0];
+    const mount = p?.seat === 2 ? toroMesh(p.jid).turret : p?.seat === 4 ? world.secrets.abuelaGun : p?.m.gunMount?.children[0];
     return mount?.userData.muzzle && mount.localToWorld(mount.userData.muzzle.clone());
   }
   const enemyCenter = (e, now) => { const c = cur(e, now); return { x: c.x, y: c.y + L.ENEMIES[e.type].height * 0.5, z: c.z }; };
@@ -2008,6 +2082,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       ctx.beginPath(); ctx.arc(sx, sy, 1.5 + 1.3 * e.hot, 0, Math.PI * 2); ctx.fill();
       blips++;
     }
+    // PvP: teammates always show; anyone else only while they run or shoot (crouch-walk to stay off it)
+    if (snap?.ph === 'pvp') for (const p of ents.pl.values()) {
+      const f = p.flags || 0; if (f & 12) continue;
+      const mate = snap.md === 'teams' && p.team === me?.team;
+      if (!mate && ((f & 256 && !(f & 512)) || (!(f & 16) && (!(f & 1) || (f & L.CROUCH_FLAG))))) continue;
+      const c = cur(p, now); if (!c) continue;
+      const dx = c.x - pos.x, dz = c.z - pos.z, d = Math.hypot(dx, dz);
+      if (d > RADAR_RANGE) continue;
+      const sx = cx + (dx * rx + dz * rz) * k, sy = cy - (dx * fx + dz * fz) * k;
+      ctx.globalAlpha = mate ? 0.9 : Math.max(0.45, 1 - d / RADAR_RANGE);
+      ctx.fillStyle = mate ? '#6fb0ff' : '#ff4a3a';
+      ctx.beginPath(); ctx.arc(sx, sy, mate ? 2.4 : 3, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.globalAlpha = 1;
     // you: a little arrow in the middle, pointing where you look
     ctx.fillStyle = '#fff0c8';
@@ -2209,7 +2296,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const dry = !driving && s.mag === 0 && (melee || !w.reserve || s.reserve <= 0);
     const needReload = !driving && !melee && s.mag === 0 && s.reserve > 0;
     let read;
-    if (driving) read = '—';
+    if (driving) read = jeepObj && snap?.ph === 'pvp' ? `${jeepObj.hp ?? 100}%` : '—';
     else if (melee) read = w.mag ? String(s.mag) : '∞';
     else if (w.mounted) read = String(s.mag);
     else read = `${s.mag} / ${s.reserve}`;
@@ -2239,10 +2326,29 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('equipbtn', '.show', !!eqSpec && me?.seat !== 'd');
     const nadeEs = nadeKind === 'frag' ? '✶ PIÑATA' : '◆ PEGAJOSA';
     set('nadekind', 'text', nadeEs, TR(nadeEs) || (nadeKind === 'frag' ? '✶ PIÑATA' : '◆ STICKY'));
+    const pvpOn = snap?.ph === 'pvp' || (snap?.md && snap.md !== 'horda' && (snap.ph === 'break' || snap.ph === 'over'));
+    if (pvpOn) { // PvP: your kills (or the two teams) against the limit, and the clock
+      const rows = snap.pl.filter((r) => !(r[7] & 8)), mine = rows.find((r) => r[0] === myId);
+      const clock = `${Math.floor((snap.tl || 0) / 60)}:${String((snap.tl || 0) % 60).padStart(2, '0')}`;
+      if (snap.md === 'teams') {
+        const ts = snap.ts || [0, 0];
+        set('score', 'text', `${ts[0]} – ${ts[1]}`);
+        const myT = L.TEAMS[me?.team];
+        const lEs = `${clock}${myT ? ` · ERES DEL ${myT.name}` : ''}`;
+        set('left', 'text', lEs, `${clock}${myT ? ` · YOU'RE ${myT.en}` : ''}`);
+      } else {
+        set('score', 'text', String(mine?.[23] ?? 0));
+        const lead = rows.filter((r) => r[0] !== myId).sort((a, b) => (b[23] || 0) - (a[23] || 0))[0];
+        const lEs = `${clock}${lead ? ` · ${lead[1]} ${lead[23] || 0}` : ''}`;
+        set('left', 'text', lEs, lEs);
+      }
+      set('wave', 'text', String(snap.lk || 0));
+    } else {
     set('score', 'text', (me?.pts ?? 0).toLocaleString()); set('wave', 'text', String(Math.max(1, snap?.wv || 1)));
     const stTag = (me?.sk || 0) >= L.STREAK.paradoAt ? ` · ★${L.streakTier(me.sk).name}` : '';
     const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
     set('left', 'text', leftEs, TR(leftEs));
+    }
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
     set('count', 'text', countEs, TR(countEs));
     const watching=!SECRET.radioOpen && inRadio(pos.x,pos.y,pos.z);
@@ -2328,8 +2434,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('pbar', '.on', !!(pr && pr.p));
     set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital' || pr.k === 'lever' || pr.k === 'blastDoor') && pr.ready === false) && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
-    const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
-    set('down', 'text', downEs, TR(downEs));
+    const pvpDead = st === 'dead' && snap?.ph === 'pvp';
+    const kbName = pvpDead && me?.kb && me.kb !== myId ? nameOf(me.kb) : null, back = Math.max(1, Math.ceil(me?.rs || 0));
+    const downEs = snap?.ph === 'over' ? '' : pvpDead ? `${kbName ? `TE BAJÓ ${kbName} · ` : ''}REGRESAS EN ${back}` : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
+    set('down', 'text', downEs, pvpDead ? `${kbName ? `${kbName} GOT YOU · ` : ''}BACK IN ${back}` : TR(downEs));
     set('bleed', '.on', false); set('bleed', '--k', '0');
   }
   // What the crosshair is on, worked out once a frame however many callers and touch-moves ask.
@@ -2434,7 +2542,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         let px = 0, pz = 0;
         const now = performance.now();
         for (const e of ents.en.values()) { const c = cur(e, now), dx = (pos.x + px) - c.x, dz = (pos.z + pz) - c.z, d = Math.hypot(dx, dz), m = RADIUS + L.ENEMIES[e.type].radius * 0.9; if (d < m && d > 1e-4 && Math.abs(c.y - pos.y) < 1.5) { px += dx / d * (m - d); pz += dz / d * (m - d); } }
-        if (jeepObj && !veh) { const j = cur(jeepObj, now), dx = (pos.x + px) - j.x, dz = (pos.z + pz) - j.z, d = Math.hypot(dx, dz); if (d < 2 && d > 1e-4 && Math.abs(j.y - pos.y) < 1.6) { px += dx / d * (2 - d); pz += dz / d * (2 - d); } }
+        if (!veh) for (const o of toroObjs.values()) { const j = cur(o, now); if (!j) continue; const dx = (pos.x + px) - j.x, dz = (pos.z + pz) - j.z, d = Math.hypot(dx, dz); if (d < 2 && d > 1e-4 && Math.abs(j.y - pos.y) < 1.6) { px += dx / d * (2 - d); pz += dz / d * (2 - d); } }
         if (tb) { const q = { x: pos.x + px, z: pos.z + pz }; if (truckPush(tb, q, rad, pos.y, tall)) { px = q.x - pos.x; pz = q.z - pos.z; } }
         if (px || pz) stepBody(pos, px, pz, rad, pos.y, tall);
         if (bulky) sealIndoors(pos, rad, pos.y, tall);
@@ -2697,7 +2805,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const faded = pw === 'invis' || !!(f & 256);
       const downed = !!(f & 2), seated = !!p.seat;
       const riding = p.seat === 5 && snap.cart ? railAt(cartNow(now)) : null;
-      const pPos = riding ? { ...riding, y:riding.y+.2 } : p.seat === 4 ? { ...c, x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz } : (seated && jNow) ? seatAt(jNow, p.seat === 1 ? 'd' : p.seat === 2 ? 'g' : 'p') : c;
+      const pPos = riding ? { ...riding, y:riding.y+.2 } : p.seat === 4 ? { ...c, x: MINIGUN.sx, y: MINIGUN.y, z: MINIGUN.sz } : (seated && (jNow || p.jid)) ? seatAt(toroNow(p.jid, now) || jNow, p.seat === 1 ? 'd' : p.seat === 2 ? 'g' : 'p') : c;
       m.root.visible = !(f & 4);
       m.lod?.(!rich || !near(pPos.x, pPos.z, zoom ? 44 : 22));
       m.root.position.set(pPos.x, pPos.y, pPos.z); m.root.rotation.y = c.yaw;
@@ -2851,7 +2959,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const ty = me?.seat === 'g' ? yaw : jeepObj?.ty, tp = me?.seat === 'g' ? pitch : jeepObj?.tp;
       jeep.turret.rotation.set(gunner ? tp : 0, gunner ? ty - j.yaw : 0, 0, 'YXZ');
       if (!reduceMotion && gunner && ents.pl.get(gunner)?.recoil>0) jeep.rotor.rotation.z+=dt*26;
-      jeep.turret.visible = me?.seat !== 'g';
+      jeep.turret.visible = me?.seat !== 'g' && !jeepObj?.dead;
+      jeep.root.rotation.z = jeepObj?.dead ? 0.32 : 0; // a wreck sits crooked and smokes
+      if (jeepObj?.dead && R() < dt * 14) emit(j.x, j.y + 1.2, j.z, 1, SMOKE, { speed: 0.6, up: 2.2, life: 1.6, g: -0.6, look: 'puff' });
+    }
+    for (const [id, m] of extraJeeps) { // the other Toros
+      const o = toroObjs.get(id), c = o && cur(o, now); if (!c) continue;
+      m.ride(c, m.root.position, dt, reduceMotion || !o.driver, wheelContact, o.driver ? wheelSplash : null, waterAt);
+      m.root.position.set(c.x, c.y, c.z); m.root.rotation.y = c.yaw; m.root.rotation.z = o.dead ? 0.32 : 0;
+      m.turret.rotation.set(o.gunner?o.tp:0,o.gunner?o.ty-c.yaw:0,0,'YXZ');
+      if (!reduceMotion && o.gunner && ents.pl.get(o.gunner)?.recoil>0) m.rotor.rotation.z+=dt*26;
+      m.turret.visible = !o.dead;
+      if (o.dead && R() < dt * 14) emit(c.x, c.y + 1.2, c.z, 1, SMOKE, { speed: 0.6, up: 2.2, life: 1.6, g: -0.6, look: 'puff' });
+      if (o.driver && near(c.x, c.z, 30) && t > (o.engineT || 0)) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30) * 0.6); o.engineT = t + 0.8; }
     }
     world.flattenCacti(j,dt, scars.uproot);
     world.brush?.tick(dt,me?.st==='alive' && !me.seat ? pos : null,j);
@@ -3368,6 +3488,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     async setDifficulty(id) { const r = await post('/difficulty', { difficulty: id }).catch(() => null); return r?.ok; },
     // the body carries both spellings of the flag: the server reads whichever one it knows
     async setFriendlyFire(on) { const r = await post('/ff', { on: !!on, ff: !!on }).catch(() => null); return r?.ok; },
+    // the host's PvP knobs: the mode, the kill limit and the clock; anyone picks a side for NORTE VS SUR
+    async setMode(mode, opts = {}) { const r = await post('/mode', { mode, ...opts }).catch(() => null); return r?.ok; },
+    async setTeam(team) { const r = await post('/team', { team }).catch(() => null); return r?.ok; },
     async begin() { const r = await post('/begin').catch(() => null); return r?.ok ? true : (r?.data?.error || false); },
     async leaveLobby() { if (!joined) return; await leave().catch(() => {}); joined = false; setMode('title'); },
     async again() { const r = await post('/again').catch(() => null); return r?.ok ? true : (r?.data?.error || false); },
@@ -3382,15 +3505,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     musicPlaying: () => !!audio?.musicPlaying,
     board() {
       if (!snap) return [];
-      return snap.pl.map((r) => ({ id: r[0], name: r[1], kills: r[10], pvp: r[11], deaths: r[12], score: r[13], heads: r[20] || 0, color: PLAYER_COLORS[r[14] % PLAYER_COLORS.length], me: r[0] === myId, away: !!(r[7] & 8), downed: !!(r[7] & 2), dead: !!(r[7] & 4) }))
-        .sort((a, b) => b.score - a.score);
+      const pvp = !!snap.md && snap.md !== 'horda';
+      const rows = snap.pl.map((r) => ({ id: r[0], name: r[1], kills: r[10], pvp: r[11], deaths: r[12], score: r[13], heads: r[20] || 0, team: r[21] ?? -1, assists: r[22] || 0, frags: r[23] || 0, color: PLAYER_COLORS[r[14] % PLAYER_COLORS.length], me: r[0] === myId, away: !!(r[7] & 8), downed: !!(r[7] & 2), dead: !!(r[7] & 4) }))
+        .sort(pvp ? (a, b) => (snap.md === 'teams' ? (a.team - b.team) : 0) || b.frags - a.frags || a.deaths - b.deaths : (a, b) => b.score - a.score);
+      rows.meta = { md: snap.md || 'horda', ts: snap.ts || [0, 0], lk: snap.lk || 0, tl: snap.tl || 0 }; // the board's header: mode, team score, limit, clock
+      return rows;
     },
     // read-outs + hooks for the browser checks
     state: () => ({ mode, joined, myId, st: me?.st, wave: snap?.wv || 0, phase: snap?.ph, left: snap?.left, pts: me?.pts, shield: Math.round(P.shield), health: Math.round(P.health),
       grenades: (P.nades.frag || 0) - spent.frag, sticky: (P.nades.sticky || 0) - spent.sticky, nadeKind,
       weapon: P.current, slots: me?.ws || [], mag: P.weapons[P.current]?.mag ?? 0, reserve: P.weapons[P.current]?.reserve ?? 0, pos: { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2) }, yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), onGround,
       castReady: !!cast.luchador, detailedEnemies: [...ents.en.values()].filter(e => e.m.mesh).length,
-      enemies: ents.en.size, enemyTypes: [...ents.en.values()].map((e) => e.type), others: [...ents.pl.values()].map((p) => p.name), othersAt: [...ents.pl.values()].map((p) => ({ name: p.name, ...cur(p, performance.now()), flags: p.flags, look: p.look })),
+      enemies: ents.en.size, enemyTypes: [...ents.en.values()].map((e) => e.type), others: [...ents.pl.values()].map((p) => p.name), othersAt: [...ents.pl.values()].map((p) => ({ name: p.name, ...cur(p, performance.now()), flags: p.flags, look: p.look, team: p.team, jid: p.jid, color: p.color })),
       prompt: me?.pr || null, refillWave: snap?.sc?.[5] || 0, fps: Math.round(fps), frames, status, audio: audio ? audio.ctx.state : 'none', music: !!audio?.musicPlaying,
       truck: truckObj ? (({ x, y, z, yaw }) => ({ x, y, z, yaw, weapon: WIDS[truckGunIdx], riding: onTruck }))(truckNow(performance.now()) || cur(truckObj, performance.now())) : null, jeep: jeepObj ? { ...jeepNow(performance.now()), driver: jeepObj.driver, gunner: jeepObj.gunner, passenger: jeepObj.passenger } : null, seat: me?.seat || null, equip: me?.eq || null,
       night: nightK, nightOn: !!snap?.nt, ready: !!me?.ready, host: !!me?.host, look: me?.look || null, roster: roster(), zoom, headMark: headMark > 0, hitMark: hitMark > 0, lunging: !!lunge,
@@ -3400,7 +3526,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       elote: { x: ELOTE.x, z: ELOTE.z, say: eloteSay, line: eloteSay >= 0 ? ELOTE_LINES[eloteSay] : null },
       bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, camo: myPower() === 'invis' ? me.pwl : 0, camoUp: !!snap?.cm, intocableUp: !!snap?.os, overshieldUp: !!snap?.os, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: riverT > 0,
       dmgEdges: (() => { const d = L.damageHudState(pos.x, pos.z, yaw, dmgHits); return { top: +d.top.toFixed(2), right: +d.right.toFixed(2), bottom: +d.bottom.toFixed(2), left: +d.left.toFixed(2), arcs: d.arcs.length }; })(),
-      last: snap?.last || null }),
+      last: snap?.last || null, matchMode: snap?.md || 'horda', team: me?.team ?? -1, timeLeft: snap?.tl || 0, teamScore: snap?.ts || [0, 0], respawnIn: me?.rs || 0, killedBy: me?.kb || null,
+      toros: [...toroObjs.values()].map((o) => ({ id: o.id, team: o.team, hp: o.hp, dead: o.dead, driver: o.driver })), pads: (snap?.pd || []).map(([i, secs]) => ({ id: L.PVP_PADS[i]?.id, secs })) }),
     aimAt(x, y, z) { const o = eye(); yaw = Math.atan2(-(x - o.x), -(z - o.z)); pitch = Math.atan2(y - o.y, Math.hypot(x - o.x, z - o.z)); },
     aimAtNearest(head = false) { const now = performance.now(); const e = [...ents.en.values()].sort((a, b) => Math.hypot(a.to.x - pos.x, a.to.z - pos.z) - Math.hypot(b.to.x - pos.x, b.to.z - pos.z))[0]; if (!e) return false; const c = head ? enemyHead(e, now) : enemyCenter(e, now); api.aimAt(c.x, c.y, c.z); return true; },
     aimAtPlayer(name, head = false) { const p = [...ents.pl.values()].find((q) => q.name === name); if (!p) return false; const c = cur(p, performance.now()); api.aimAt(c.x, c.y + (head ? 1.62 : 1), c.z); return true; },

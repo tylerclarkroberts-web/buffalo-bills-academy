@@ -10,7 +10,7 @@ export const SOURCE_TYPES = {
   bugs: ['barn-win', 'barn-stake', 'barn-refund', 'barn-bounty', 'barn-trade', 'pvp', 'circuit'],
   games: ['elhalo', 'colonia_win', 'bichos_tutorial', 'bichos_first_win', 'scum', 'foff',
     'party-buyin', 'party-bet', 'party-win', 'party-bet-win', 'party-refund', 'risk_stake', 'risk_win', 'risk_refund'],
-  gifts: ['fawn', 'install-bonus'],
+  gifts: ['fawn', 'install-bonus', 'promptness-bonus'],
 };
 
 export function addMoney(p, type, amount) {

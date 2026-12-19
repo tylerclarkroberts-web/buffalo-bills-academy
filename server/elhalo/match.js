@@ -117,20 +117,33 @@ function crestGoal(e, target) {
 }
 
 export class Match {
-  constructor({ rnd = Math.random, looks = null, onWaveClear = null, bestWave = null } = {}) {
-    this.rnd = rnd; this.looks = looks; this.onWaveClear = onWaveClear; this.bestWave = bestWave; // looks: (playerId) => saved look array, or null
+  constructor({ rnd = Math.random, looks = null, onWaveClear = null, onPvpEnd = null, bestWave = null } = {}) {
+    this.rnd = rnd; this.looks = looks; this.onWaveClear = onWaveClear; this.onPvpEnd = onPvpEnd; this.bestWave = bestWave; // looks: (playerId) => saved look array, or null
     this.diff = L.DEFAULT_DIFF;   // how hard the match bites; the host sets it in the lobby
     this.ff = false;              // friendly fire: off by default, so a stray grenade is not a friendship test
+    this.mode = L.DEFAULT_MODE;   // HORDA, or one of the PvP modes (pvp.js); the host sets it in the lobby
+    this.limits = { kills: L.PVP.kills.ffa[0], mins: L.PVP.mins[0] };
     this.players = new Map(); // id -> record (kept for the scoreboard until the match resets)
     this.reset(true);
   }
+  // El Toro. The horde gets one at wave 15; NORTE VS SUR gets one per fort. Most of the horde code talks to `jeep`.
+  get jeep() { return this.jeeps[0] || null; }
+  set jeep(j) { this.jeeps = j ? [j] : []; }
+  jeepOf(p) {
+    if (!p) return null;
+    if (p.jid) return this.jeeps.find((j) => j.id === p.jid) || null;
+    return this.jeeps.find((j) => j.driver === p.id || j.gunner === p.id || j.passenger === p.id) || null;
+  }
+  isPvp() { return L.isPvpMode(this.mode); }
+  pvpLive() { return this.isPvp() && (this.phase === 'break' || this.phase === 'pvp'); }
 
   // ---- lifecycle. idle (nobody) -> lobby (pick your look, get ready) -> break (countdown) -> wave -> truck -> break -> wave ...
   reset(hard = false) {
     this.t = 0; this.phase = 'idle'; this.wave = 0; this.phaseUntil = 0; this.queue = []; this.spawnT = 0;
     this.enemies = []; this.notes = []; this.nades = []; this.shots = []; this.pickups = []; this.events = []; this.nextId = 1;
     this.idleT = 0; this.last = this.last || null;
-    this.truck = null; this.truckBody = null; this.jeep = null; this.night = false; this.ammoT = 6; this.nadeT = 12; this.host = null; this.forceNight = null;
+    this.truck = null; this.truckBody = null; this.jeeps = []; this.night = false; this.ammoT = 6; this.nadeT = 12; this.host = null; this.forceNight = null;
+    this.teamScore = [0, 0]; this.endsAt = 0; this.pads = []; this.toroAt = []; this.pvpWin = null;
     this.bufNext = null; this.bfPh = 'idle'; this.bfUntil = 0;
     this.chile = null; this.chileAt = null; this.chileWave = 0;
     this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = [];
@@ -140,17 +153,19 @@ export class Match {
     this.dogGiftT = 22 + this.rnd() * 14;
     this.lastWaveKiller = null;
     this.shutSecrets();
-    if (hard) { this.players.clear(); return; }
-    for (const [id, p] of this.players) { if (!p.joined) this.players.delete(id); else this.freshStats(p); }
-    if (this.online().length) this.phase = 'lobby';
+    if (hard) { this.players.clear(); this.mode = L.DEFAULT_MODE; return; }
+    for (const [id, p] of this.players) { if (!p.joined) this.players.delete(id); else { this.paintTeam(p, true); this.freshStats(p); } }
+    if (this.online().length) { this.phase = 'lobby'; this.pickHost(); }
   }
   baseShieldMax(p) { return L.SHIELD.max + (L.streakTier(p.streak)?.shieldBonus || 0); }
   syncShieldMax(p) { p.shMax = this.baseShieldMax(p) * (p.power?.id === 'gigante' ? L.CHILE.giganteVitals : 1); }
   freshStats(p) {
     Object.assign(p, { kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, ready: false, truckGot: -1, eloteAt: -Infinity, eloteWave: 0,
       revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(p.id) || 0,
-      camoReveal: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] } });
+      camoReveal: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] },
+      frags: 0, suicides: 0, betrayals: 0, toros: 0, roadkills: 0, kstreak: 0, bestStreak: 0, dry: 0, hitBy: {}, protectUntil: 0, killedBy: null, lastSpawn: null });
     p.act = p.actWas = p.actTap = false;
+    p.prompt = null; p.codeAt = 0; p.launchAt = null; p.practiced = false;
     p.state = 'dead'; // a new match: back to the starting guns
     this.respawn(p);
   }
@@ -162,14 +177,15 @@ export class Match {
     let p = this.players.get(id);
     if (!p) {
       if (this.online().length >= MATCH.maxPlayers) return { error: 'full' };
-      const used = new Set([...this.players.values()].map((q) => q.color));
+      const used = new Set([...this.players.values()].map((q) => q.ownColor ?? q.color));
       let color = 0; while (used.has(color) && color < COLORS - 1) color++;
       p = { id, name: String(name).slice(0, 18), color, joined: false, online: true, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, state: 'dead', P: L.createPlayer(),
         w: 'rifle', slots: [...L.START_WEAPONS], wv: 0, moving: 0, firing: 0, lastIn: nowMs, tokens: 3, act: false, actWas: false, rev: 0, revOf: null, prompt: null,
         hist: [], kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, eloteAt: -Infinity, eloteWave: 0, inputs: 0, inWin: 0, until: 0, offT: 0, corr: null, seq: 0,
         revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0, streak: 0, downedWave: false, wvRevives: 0, wvTraps: 0, shMax: L.SHIELD.max, bestWave: this.bestWave?.(id) || 0,
         camoReveal: 0, equip: null, gains: { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] },
-        ready: false, joinedAt: 0, seat: null, lungeMs: 0, airT: 0, groundY: 0, look: L.cleanLook(look ?? this.looks?.(id)), needles: null, truckGot: -1 };
+        ready: false, joinedAt: 0, seat: null, lungeMs: 0, airT: 0, groundY: 0, look: L.cleanLook(look ?? this.looks?.(id)), needles: null, truckGot: -1,
+        team: -1, jid: null, frags: 0, suicides: 0, betrayals: 0, toros: 0, roadkills: 0, kstreak: 0, bestStreak: 0, dry: 0, hitBy: {}, protectUntil: 0, killedBy: null, lastSpawn: null };
       this.players.set(id, p);
       if (this.online().length > MATCH.maxPlayers) { this.players.delete(id); return { error: 'full' }; }
     } else {
@@ -180,6 +196,8 @@ export class Match {
     }
     const was = p.joined;
     p.joined = true; p.online = true; p.offT = 0; p.lastIn = nowMs; p.tokens = 3;
+    // a late arrival to NORTE VS SUR goes to whichever side is short
+    if (!was && this.mode === 'teams' && this.pvpLive()) { p.team = L.smallerTeam(this.online().filter((q) => q !== p)); this.paintTeam(p); }
     if (!was) { p.joinedAt = this.t + this.nextId * 1e-6; p.ready = false; if (p.state !== 'downed' && p.state !== 'dead') this.respawn(p); else if (p.state === 'dead' && !(p.until > this.t)) this.respawn(p); this.ev('j', id, p.name); }
     if (this.phase === 'idle') { this.phase = 'lobby'; this.wave = 0; }
     this.pickHost();
@@ -217,6 +235,42 @@ export class Match {
     this.ff = v;
     this.ev('ff', v ? 1 : 0);
     return { ok: true, ff: this.ff };
+  }
+  // HORDA, TODOS CONTRA TODOS or NORTE VS SUR, with a kill limit and a clock for the PvP ones. Host only, lobby only.
+  setMode(id, { mode, kills, mins } = {}) {
+    if (this.phase !== 'lobby') return { error: 'the match already started', status: 409 };
+    if (this.host !== id) return { error: 'only the host can change it', status: 403 };
+    const m = mode === undefined ? this.mode : (L.MODE_IDS.includes(mode) ? mode : L.DEFAULT_MODE);
+    const changed = m !== this.mode;
+    this.mode = m;
+    if (L.isPvpMode(m)) {
+      const ks = L.PVP.kills[m];
+      const k = Number(kills);
+      this.limits.kills = ks.includes(k) ? k : (changed || !ks.includes(this.limits.kills) ? ks[0] : this.limits.kills);
+      const mm = Number(mins);
+      if (L.PVP.mins.includes(mm)) this.limits.mins = mm;
+    }
+    if (m !== 'teams') for (const p of this.players.values()) {
+      p.team = -1;
+      this.paintTeam(p, true);
+    }
+    this.ev('md', this.mode, this.limits.kills, this.limits.mins);
+    return { ok: true, mode: this.mode, limits: { ...this.limits } };
+  }
+  // NORTE VS SUR: pick a side in the lobby (the start evens them out if it has to)
+  setTeam(id, team) {
+    const p = this.players.get(id);
+    if (!p || !p.joined) return { error: 'not in the match' };
+    if (this.phase !== 'lobby') return { error: 'the match already started', status: 409 };
+    if (this.mode !== 'teams') return { error: 'no teams in this mode', status: 409 };
+    p.team = team === 0 || team === 1 ? team : -1;
+    this.ev('tm', id, p.team);
+    return { ok: true, team: p.team };
+  }
+  // a team match wears its colours: blue for Norte, orange for Sur. Everyone gets their own colour back after.
+  paintTeam(p, off = false) {
+    if (p.ownColor === undefined) p.ownColor = p.color;
+    p.color = !off && this.mode === 'teams' && (p.team === 0 || p.team === 1) ? L.TEAMS[p.team].color : p.ownColor;
   }
   // how many of them may press an attack at the same time
   get shooters() { return L.diffOf(this.diff).shooters; }
@@ -260,6 +314,7 @@ export class Match {
     this.dogGiftT = 22 + this.rnd() * 14;
     this.bufNext = this.t + BF.period;
     this.bfPh = 'idle'; this.bfUntil = 0;
+    if (this.isPvp()) { this.pvpCountdown(); this.ev('go'); return; }
     for (const p of this.players.values()) if (p.joined) {
       this.clearPower(p);
       p.prompt = null; p.codeAt = 0; p.launchAt = null; delete p.launched;
@@ -270,6 +325,7 @@ export class Match {
   }
 
   respawn(p) {
+    if (this.pvpLive()) return this.pvpRespawn(p);
     const far = PLAYER_SPAWNS.map(([x, z]) => ({ x, z, d: Math.min(99, ...this.enemies.map((e) => Math.hypot(e.x - x, e.z - z))) })).sort((a, b) => b.d - a.d);
     const s = far[Math.floor(this.rnd() * Math.min(3, far.length))];
     this.exitJeep(p, true);
@@ -280,6 +336,137 @@ export class Match {
     p.state = 'alive'; p.until = 0; p.hist = []; p.rev = 0;
     this.flood?.submerged.delete(p.id);
     p.corr = [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw)];
+  }
+
+  // ---- PvP (pvp.js). lobby -> break (a short countdown, nobody can be hurt) -> pvp (respawns, pads, El Toro) -> over
+  pvpCountdown() {
+    this.phaseUntil = this.t + L.PVP.countdown;
+    this.teamScore = [0, 0]; this.pvpWin = null; this.endsAt = 0; this.pads = []; this.toroAt = [];
+    this.jeeps = []; this.enemies = []; this.queue = []; this.notes = []; this.truck = null; this.truckBody = null; this.pickups = [];
+    this.clearChile(true);
+    const on = this.online();
+    if (this.mode === 'teams') { const side = L.evenTeams(on); for (const p of on) { p.team = side.get(p.id); this.paintTeam(p); } }
+    else for (const p of on) this.paintTeam(p, true);
+    for (const p of on) {
+      this.freshStats(p);
+      p.salsa = 0;
+      p.protectUntil = this.phaseUntil + L.PVP.protect;
+    }
+  }
+  pvpRespawn(p) {
+    const teams = this.mode === 'teams';
+    const pts = teams ? L.PVP_SPAWNS.teams[p.team === 1 ? 1 : 0] : L.PVP_SPAWNS.ffa;
+    const foes = this.alive().filter((q) => q !== p && !(teams && q.team === p.team));
+    const eye = (x, z) => ({ x, y: groundAt(x, z, 50) + EYE, z });
+    const i = L.pickSpawn(pts, foes, { rnd: this.rnd, last: p.lastSpawn, seen: (pt, f) => !this.segBlocked(eye(pt[0], pt[1]), { x: f.x, y: f.y + EYE, z: f.z }) });
+    const [sx, sz] = pts[i];
+    p.lastSpawn = i;
+    this.exitJeep(p, true);
+    if (p.power) this.clearPower(p);
+    p.x = sx + (this.rnd() * 2 - 1) * L.PVP.spawnJitter;
+    p.z = sz + (this.rnd() * 2 - 1) * L.PVP.spawnJitter;
+    p.y = groundAt(p.x, p.z, 50); p.groundY = p.y; p.airT = 0; p.launched = false;
+    p.yaw = Math.atan2(p.x, p.z); p.pitch = 0; // facing the middle of the canyon
+    p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1;
+    p.P = L.createPlayer(p.slots);
+    p.hpMax = L.HEALTH.max; p.streak = 0; this.syncShieldMax(p);
+    p.state = 'alive'; p.until = 0; p.hist = []; p.rev = 0; p.hitBy = {};
+    p.protectUntil = this.t + L.PVP.protect;
+    this.flood?.submerged.delete(p.id);
+    p.corr = [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw)];
+    this.ev('rs', p.id);
+  }
+  startPvp() {
+    this.phase = 'pvp'; this.wave = 0; this.endsAt = this.t + this.limits.mins * 60;
+    this.pads = L.PVP_PADS.map((d) => ({ d, pk: null, at: this.t, warned: true, y: d.y !== undefined ? groundAt(d.x, d.z, d.y) : floorAt(d.x, d.z) }));
+    const spots = L.TORO_SPAWNS[this.mode === 'teams' ? 'teams' : 'ffa'];
+    this.jeeps = []; this.toroAt = spots.map(() => this.t);
+    for (const b of this.barrels) { b.ready = true; b.backAt = 0; }
+    this.chile = null; this.chileAt = null; this.ammoT = 6; this.nadeT = 12;
+    this.ev('pvp0', this.mode, this.limits.kills, this.limits.mins);
+    this.tickPads(); this.tickToros();
+  }
+  pvpTick() {
+    const t = this.t;
+    for (const p of this.online()) if (p.state === 'dead' && t >= p.until) this.respawn(p);
+    this.tickPads();
+    this.tickToros();
+    for (const b of this.barrels) if (!b.ready && b.backAt && t >= b.backAt) { b.ready = true; b.backAt = 0; }
+    const [c0, c1] = L.PVP.chile;
+    if (!this.chile && this.chileAt == null) this.chileAt = t + c0 + this.rnd() * (c1 - c0);
+    if (!this.chile && t >= this.chileAt) this.spawnChile(L.PVP.chiles[Math.floor(this.rnd() * L.PVP.chiles.length)]);
+    const top = this.mode === 'teams' ? Math.max(...this.teamScore) : Math.max(0, ...this.online().map((p) => p.frags || 0));
+    if (top >= this.limits.kills || t >= this.endsAt) this.endMatch();
+  }
+  // a pad's thing sits there until somebody takes it, then comes back `every` seconds later
+  tickPads() {
+    for (const pad of this.pads) {
+      const d = pad.d;
+      if (pad.pk) {
+        if (!this.pickups.includes(pad.pk)) { pad.pk = null; pad.at = this.t + d.every; pad.warned = !d.power; }
+        continue;
+      }
+      if (!pad.warned && this.t >= pad.at - L.PVP.toro.warn) { pad.warned = true; this.ev('pad', d.id, 0); }
+      if (this.t < pad.at) continue;
+      const k = { id: this.nextId++, kind: WEAPONS[d.item] ? 'weapon' : d.item, x: d.x, y: pad.y, z: d.z, life: Infinity, pad: d.id, at: this.t };
+      if (k.kind === 'weapon') k.w = d.item;
+      if (k.kind === 'equip') k.eq = L.EQUIP_IDS[Math.floor(this.rnd() * L.EQUIP_IDS.length)];
+      this.pickups.push(k); pad.pk = k;
+      if (d.power) this.ev('pad', d.id, 1);
+    }
+  }
+  // Whoever put them down gets the kill; a fall, a geyser or the flood shortly after being shot goes to the shooter.
+  // Nobody to credit: a suicide (a point off). A teammate (with friendly fire on): a betrayal (a point off them).
+  pvpDeath(q, by, how, head) {
+    const t = this.t, teams = this.mode === 'teams';
+    let k = by && by.id && by !== q && this.players.has(by.id) ? by : null;
+    if (!k) {
+      let best = -Infinity;
+      for (const [id, at] of Object.entries(q.hitBy || {})) if (id !== q.id && t - at <= L.PVP.credit && at > best && this.players.get(id)?.joined) { best = at; k = this.players.get(id); }
+    }
+    this.flood?.submerged.delete(q.id);
+    this.exitJeep(q, true);
+    this.dropGuns(q);
+    q.state = 'dead'; q.deaths++; q.act = false; q.dry = (q.dry || 0) + 1;
+    q.until = t + L.respawnSecs(q.dry);
+    q.killedBy = k?.id || null;
+    if ((q.kstreak || 0) >= 3) this.ev('st0', q.id, q.kstreak, k?.id ?? null);
+    q.kstreak = 0;
+    const traitor = k && teams && k.team === q.team;
+    if (k && !traitor) {
+      k.pvp++; k.frags = (k.frags || 0) + 1; k.dry = 0; k.score += MATCH.points.pvpKill; k.pts += MATCH.points.pvpKill;
+      if (head) k.heads++;
+      if (how === 'melee') k.melee = (k.melee || 0) + 1;
+      if (how === 'jeep') k.roadkills = (k.roadkills || 0) + 1;
+      if (teams) this.teamScore[k.team]++;
+      k.kstreak = (k.kstreak || 0) + 1; k.bestStreak = Math.max(k.bestStreak || 0, k.kstreak);
+      this.ev('pvp', k.id, q.id, how || 'gun');
+      if (L.PVP.streaks.includes(k.kstreak)) this.ev('ks', k.id, k.kstreak);
+    } else if (traitor) {
+      k.frags = (k.frags || 0) - 1; k.betrayals = (k.betrayals || 0) + 1; this.teamScore[k.team]--;
+      this.ev('pvp', k.id, q.id, 'traicion');
+    } else {
+      q.frags = (q.frags || 0) - 1; q.suicides = (q.suicides || 0) + 1;
+      if (teams && (q.team === 0 || q.team === 1)) this.teamScore[q.team]--;
+      this.ev('sui', q.id, how || '');
+    }
+    for (const [id, at] of Object.entries(q.hitBy || {})) {
+      const a = this.players.get(id);
+      if (!a || a === k || a === q || t - at > L.PVP.assist || (teams && a.team === q.team)) continue;
+      a.assists = (a.assists || 0) + 1;
+    }
+    q.hitBy = {};
+    this.ev('rip', q.id, Math.ceil(q.until - t));
+  }
+  // what they were carrying (past the starting guns) falls where they fell
+  dropGuns(q) {
+    let n = 0;
+    for (const s of q.slots || []) {
+      if (L.START_WEAPONS.includes(s) || !WEAPONS[s]) continue;
+      const slot = q.P.weapons[s]; if (!slot) continue;
+      const a = n++ * 2.1, x = q.x + Math.sin(a) * 0.5, z = q.z + Math.cos(a) * 0.5;
+      this.spawnWeaponPickup(s, q, { ...slot }, { at: { x, z, y: groundAt(x, z, q.y + 0.6) } });
+    }
   }
 
   // ---- input from one client. msg: { p:[x,y,z], yaw, pitch, w, act, veh:[x,y,z,yaw], ev:[...] }. Returns { ok } or { error }.
@@ -324,7 +511,7 @@ export class Match {
     if (!p.seat && p.state === 'alive' && WEAPONS[p.w]?.kind === 'melee' && evs.some((e) => Array.isArray(e) && e[0] === 'L')) p.lungeMs = nowMs + 700;
     if (p.seat) {
       if (p.seat === 'd' && Array.isArray(msg.veh) && msg.veh.length === 4 && finite(...msg.veh)) this.drive(p, msg.veh, dt);
-      if (p.seat === 'g' && this.jeep) { this.jeep.ty = p.yaw; this.jeep.tp = p.pitch; }
+      if (p.seat === 'g' && this.jeepOf(p)) { const gj = this.jeepOf(p); gj.ty = p.yaw; gj.tp = p.pitch; }
     } else if (p.state === 'alive' && Array.isArray(msg.p) && msg.p.length === 3 && finite(...msg.p)) this.move(p, msg.p[0], msg.p[1], msg.p[2], dt, nowMs);
     else if (p.state !== 'alive' && Array.isArray(msg.p) && finite(...msg.p) && Math.hypot(msg.p[0] - p.x, msg.p[2] - p.z) > 0.6) p.corr = [r2(p.x), r2(p.y), r2(p.z)];
     // fire-rate bucket for the gun in hand (a burst counts as its three rounds; slow, heavy guns can't bank shots)
@@ -366,7 +553,8 @@ export class Match {
     return this.truck.poses ??= [-0.3, -0.2, -0.1, 0, 0.1].map(d => d ? truckBody(truckAt(this.truck.t + d)) : this.truckBody);
   }
   move(p, x, y, z, dt, nowMs = 0) {
-    const reject = () => { p.corr = [r2(p.x), r2(p.y), r2(p.z)]; };
+    // A late packet from the old position must preserve the new spawn's facing direction.
+    const reject = () => { if (p.corr?.length !== 4) p.corr = [r2(p.x), r2(p.y), r2(p.z)]; };
     // A launched player may request a pose a few metres past the face (the geyser throws them);
     // we clamp them onto the rock rather than snapping them back mid-air. Anyone else that far
     // out is a teleport and gets rejected. The body never sits in the rock: see boundsCollide.
@@ -448,21 +636,32 @@ export class Match {
     }
   }
 
-  // ---- the jeep (wave 15+): the driver's client drives it like its own feet, the server checks the moves
-  spawnJeep() {
-    const y = groundAt(JEEP_SPAWN.x, JEEP_SPAWN.z, 50);
-    this.jeep = { x: JEEP_SPAWN.x, y, z: JEEP_SPAWN.z, yaw: JEEP_SPAWN.yaw, spd: 0, driver: null, gunner: null, passenger: null, ty: 0, tp: 0, corr: null };
-    this.ev('jp');
+  // ---- the jeep (wave 15+, or one per fort in NORTE VS SUR): the driver's client drives it like its own feet, the server checks the moves
+  spawnJeep(spot = JEEP_SPAWN, { team = -1, idx = 0 } = {}) {
+    const y = groundAt(spot.x, spot.z, 50);
+    const j = { id: this.nextId++, idx, team, x: spot.x, y, z: spot.z, yaw: spot.yaw, spd: 0, driver: null, gunner: null, passenger: null, ty: 0, tp: 0, corr: null,
+      hp: L.PVP.toro.hp, idleT: 0, dead: false, home: { x: spot.x, z: spot.z, yaw: spot.yaw } };
+    this.jeeps = [...this.jeeps.filter((q) => q.idx !== idx), j].sort((a, b) => a.idx - b.idx);
+    this.ev('jp', j.id, team);
+    return j;
   }
-  seatPos(seat) {
-    const j = this.jeep, f = fwdOf(j.yaw), r = rightOf(j.yaw);
+  seatPos(seat, j = this.jeep) {
+    const f = fwdOf(j.yaw), r = rightOf(j.yaw);
     if (seat === 'd') return { x: j.x + f.x * 0.25 - r.x * 0.45, y: j.y - 0.25, z: j.z + f.z * 0.25 - r.z * 0.45 };
     if (seat === 'p') return { x: j.x + f.x * 0.25 + r.x * 0.45, y: j.y + 0.15, z: j.z + f.z * 0.25 + r.z * 0.45 };
     return { x: j.x - f.x * 1.15, y: j.y + 0.85, z: j.z - f.z * 1.15 };
   }
-  availableSeat(p) {
-    const j=this.jeep;
-    if (!j) return null;
+  // the nearest El Toro you could get into from here
+  nearJeep(p) {
+    let best = null, bd = MATCH.jeep.enter;
+    for (const j of this.jeeps) {
+      if (j.dead || (j.driver && j.gunner && j.passenger) || Math.abs(j.y - p.y) >= 2) continue;
+      const d = Math.hypot(j.x - p.x, j.z - p.z); if (d < bd) { bd = d; best = j; }
+    }
+    return best;
+  }
+  availableSeat(p,j=this.jeepOf(p)) {
+    if (!j || j.dead) return null;
     if (p.seat) {
       const here=jeepOrder.indexOf(p.seat);
       if (here<0 || j[jeepSeats[p.seat]]!==p.id) return null;
@@ -477,38 +676,38 @@ export class Match {
     if (!j.gunner && Math.hypot(dx,dz)<MATCH.jeep.enter && dx*Math.sin(j.yaw)+dz*Math.cos(j.yaw)>1.15) return 'g';
     return jeepOrder.find(seat=>!j[jeepSeats[seat]]) || null;
   }
-  occupySeat(p,seat) {
-    const j=this.jeep;
+  occupySeat(p,seat,j) {
+    p.jid=j.id; j.idleT=0;
     j[jeepSeats[seat]]=p.id;
     if (seat==='g') {
       p.w='torreta'; p.P.weapons.torreta=L.loadout('torreta');
       j.ty=p.yaw=j.yaw; j.tp=p.pitch=0;
     }
-    p.seat=seat; Object.assign(p,this.seatPos(seat)); p.hist=[];
+    p.seat=seat; Object.assign(p,this.seatPos(seat,j)); p.hist=[];
     p.prompt=null;
-    this.ev('je',p.id,seat);
+    this.ev('je',p.id,seat,j.id);
   }
-  releaseSeat(p) {
-    const j=this.jeep;
+  releaseSeat(p,j) {
+    p.jid=null;
     if (j.driver===p.id) { j.driver=null; j.spd=0; j.corr=null; }
     if (j.gunner===p.id) { j.gunner=null; j.ty=j.yaw; j.tp=0; }
     if (j.passenger===p.id) j.passenger=null;
     delete p.P.weapons.torreta;
     if (p.w==='torreta') p.w=p.slots[0];
   }
-  enterJeep(p) {
+  enterJeep(p, j=this.nearJeep(p)||this.jeep) {
     if (p.seat) return false;
-    const seat=this.availableSeat(p);
+    const seat=this.availableSeat(p,j);
     if (!seat) return false;
-    this.occupySeat(p,seat);
+    this.occupySeat(p,seat,j);
     return true;
   }
   switchSeat(p,next) {
     // Recheck the requested seat at input time. A late packet must never
     // displace another rider or move the sender to a different seat.
     if (!p.seat || !next || p.seatReady>this.t || this.availableSeat(p)!==next) return;
-    this.releaseSeat(p);
-    this.occupySeat(p,next);
+    const j=this.jeepOf(p); this.releaseSeat(p,j);
+    this.occupySeat(p,next,j);
     p.seatReady=this.t+.35;
   }
   exitJeep(p, quiet = false) {
@@ -535,8 +734,8 @@ export class Match {
       if (!quiet) this.ev('jx', p.id);
       return;
     }
-    const j = this.jeep; if (!p.seat || !j) { p.seat = null; return; }
-    this.releaseSeat(p);
+    const j = this.jeepOf(p) || this.jeep; if (!p.seat || !j) { p.seat = null; p.jid = null; return; }
+    this.releaseSeat(p,j);
     const r = rightOf(j.yaw), side = p.seat === 'd' ? -1 : 1, fy = groundAt(j.x, j.z, j.y + 1);
     let spot = null;
     for (const s of [side, -side]) {
@@ -551,7 +750,7 @@ export class Match {
     if (!quiet) this.ev('jx', p.id);
   }
   drive(p, [x, y, z, yaw], dt) {
-    const j = this.jeep; if (!j || j.driver !== p.id) return;
+    const j = this.jeepOf(p); if (!j || j.dead || j.driver !== p.id) return;
     const reject = () => { j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; };
     if (!inCanyon(x, z, -0.5)) return reject();
     const dist = Math.hypot(x - j.x, z - j.z);
@@ -569,6 +768,54 @@ export class Match {
     if (shoved > 1e-4) { x = q.x; z = q.z; j.corr = [r2(x), r2(g), r2(z), r2(yaw)]; }
     j.spd = j.spd * 0.5 + (dist / Math.max(0.05, dt)) * 0.5;
     j.x = x; j.y = g; j.z = z; j.yaw = yaw;
+  }
+
+  // ---- El Toro in PvP: it can be shot up, blown up, and comes back to its spot a minute later
+  // where a ray (origin o, unit d) first meets a Toro's body (an oriented box), or Infinity
+  rayJeep(j, o, d) {
+    const B = L.PVP.toro.box, c = Math.cos(j.yaw), s = Math.sin(j.yaw);
+    const lx = o.x - j.x, lz = o.z - j.z;
+    const ro = { x: lx * c - lz * s, y: o.y - j.y, z: lx * s + lz * c }, rd = { x: d.x * c - d.z * s, y: d.y, z: d.x * s + d.z * c };
+    let t0 = 0, t1 = Infinity;
+    for (const [a, lo, hi] of [['x', -B.hw, B.hw], ['y', B.y0, B.y1], ['z', -B.hl, B.hl]]) {
+      if (Math.abs(rd[a]) < 1e-9) { if (ro[a] < lo || ro[a] > hi) return Infinity; continue; }
+      let ta = (lo - ro[a]) / rd[a], tb = (hi - ro[a]) / rd[a]; if (ta > tb) [ta, tb] = [tb, ta];
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return Infinity;
+    }
+    return t0;
+  }
+  jeepAt(x, y, z) { return this.jeeps.find((j) => !j.dead && this.rayJeep(j, { x, y, z }, { x: 0, y: -1, z: 0 }) === 0) || null; }
+  hurtJeep(j, dmg, by, how, from = null) {
+    if (this.phase !== 'pvp' || !j || j.dead || dmg <= 0) return;
+    const riders = [j.driver, j.gunner, j.passenger].map((id) => id && this.players.get(id)).filter(Boolean);
+    if (by && this.mode === 'teams' && !this.ff) { // your own side's Toro (or one only your side is riding) shrugs it off
+      const ours = riders.length ? riders.every((r) => r.team === by.team) : j.team === by.team;
+      if (ours) return;
+    }
+    j.hp -= dmg * (L.PVP.toro.take[how] ?? 1);
+    if (by?.id) this.ev('hm', by.id, 0, 0);
+    if (how === 'gun' || how === 'head') for (const r of riders) if (r.seat !== 'g') this.hurtPlayer(r, dmg * 0.25, from, by, how); // a few rounds get through the doors
+    if (j.hp <= 0) this.wreckToro(j, by);
+  }
+  wreckToro(j, by) {
+    const T = L.PVP.toro;
+    j.dead = true; j.hp = 0; j.spd = 0; j.wreckUntil = this.t + T.wreck;
+    for (const id of [j.driver, j.gunner, j.passenger]) { const r = id && this.players.get(id); if (r) this.exitJeep(r, true); }
+    if (by && this.players.has(by.id)) by.toros = (by.toros || 0) + 1;
+    this.ev('tx', j.id, by?.id ?? null, r2(j.x), r2(j.y), r2(j.z));
+    this.blast({ x: j.x, y: j.y + 0.8, z: j.z }, T.blastRadius, T.blastDamage, by && this.players.has(by.id) ? by : null, 'rocket', 'grenade', 0.5, L.SHOVE.rocket);
+    this.toroAt[j.idx] = this.t + T.respawn; (this.toroWarn ||= [])[j.idx] = false;
+  }
+  // wrecks clear away, and a fresh Toro turns up at its spot (with a warning first)
+  tickToros() {
+    const spots = L.TORO_SPAWNS[this.mode === 'teams' ? 'teams' : 'ffa'];
+    this.toroWarn ||= [];
+    this.jeeps = this.jeeps.filter((j) => !(j.dead && this.t >= j.wreckUntil));
+    spots.forEach((spot, i) => {
+      if (this.jeeps.some((j) => j.idx === i) || this.toroAt[i] == null) return;
+      if (!this.toroWarn[i] && this.t >= this.toroAt[i] - L.PVP.toro.warn && this.t < this.toroAt[i]) { this.toroWarn[i] = true; this.ev('tw', i, spot.team); }
+      if (this.t >= this.toroAt[i]) { this.spawnJeep(spot, { team: spot.team, idx: i }); this.toroAt[i] = null; this.toroWarn[i] = false; }
+    });
   }
 
   // ---- combat
@@ -605,6 +852,11 @@ export class Match {
         if (t < best) { best = t; head = isHead; }
       }
       if (best < wd) hits.push({ t: best, q, head });
+    }
+    if (this.phase === 'pvp') for (const j of this.jeeps) {
+      if (j.dead) continue;
+      const t = this.rayJeep(j, o, d);
+      if (t < wd && t > 0) hits.push({ t, j, head: false });
     }
     hits.sort((a, b) => a.t - b.t);
     return { hits, wall: wd };
@@ -658,12 +910,12 @@ export class Match {
         const s = w.spread, dd = { x: d.x + (this.rnd() - 0.5) * 2 * s, y: d.y + (this.rnd() - 0.5) * 2 * s, z: d.z + (this.rnd() - 0.5) * 2 * s };
         const l = Math.hypot(dd.x, dd.y, dd.z); dd.x /= l; dd.y /= l; dd.z /= l;
         const h = this.castRay(p, o, dd, w.range * 1.6).hits[0]; if (!h) continue;
-        const k = h.e || h.q, cur = sum.get(k) || { dmg: 0, head: false, e: h.e, q: h.q };
+        const k = h.e || h.q || h.j, cur = sum.get(k) || { dmg: 0, head: false, e: h.e, q: h.q, j: h.j };
         cur.dmg += w.damage * L.falloff(id, h.t) * (h.head ? w.head : 1); cur.head = cur.head || h.head; sum.set(k, cur);
       }
       this.ev('sg', p.id, r2(o.x), r2(o.y), r2(o.z), r2(d.x), r2(d.y), r2(d.z), W_IDX[id]);
       const full = w.damage * w.pellets, shove = L.SHOVE[id]; // the whole load at point blank shoves the full distance
-      for (const h of sum.values()) { if (h.dmg <= 0) continue; if (h.e) this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, push: shove ? shove * Math.min(1, h.dmg / full) : undefined }); else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head); }
+      for (const h of sum.values()) { if (h.dmg <= 0) continue; if (h.e) this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, push: shove ? shove * Math.min(1, h.dmg / full) : undefined }); else if (h.j) this.hurtJeep(h.j, h.dmg, p, 'gun', { x: p.x, z: p.z }); else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head); }
       return;
     }
     const { hits, wall } = this.castRay(p, o, d, Math.min(220, (w.range || 140) * 1.5));
@@ -673,7 +925,7 @@ export class Match {
     this.ev('s', p.id, r2(o.x), r2(o.y), r2(o.z), r2(o.x + d.x * end), r2(o.y + d.y * end), r2(o.z + d.z * end), first ? (first.e ? 1 : 2) : 0, W_IDX[id], first?.head ? 1 : 0);
     for (const h of use) {
       const dmg = w.damage * L.falloff(id, h.t) * (h.head ? w.head : 1);
-      if (h.e) this.hurtEnemy(h.e, dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, stun: w.stun, push: L.SHOVE[id] }); else this.hurtPlayer(h.q, dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head);
+      if (h.e) this.hurtEnemy(h.e, dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, stun: w.stun, push: L.SHOVE[id] }); else if (h.j) this.hurtJeep(h.j, dmg, p, 'gun', { x: p.x, z: p.z }); else this.hurtPlayer(h.q, dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head);
     }
   }
   // rockets and needles fly straight off the right-hand barrel first; needles home after a beat
@@ -751,6 +1003,11 @@ export class Match {
       let dmg = L.splash(Math.hypot(q.x - at.x, q.y + 1 - at.y, q.z - at.z), radius, damage); if (by && q.id === by.id) dmg = Math.round(dmg * selfK);
       if (dmg > 0 && !crossesArmor(at,{x:q.x,y:q.y+1,z:q.z})) this.hurtPlayer(q, dmg, { x: at.x, z: at.z }, by && by !== q ? by : null, how);
     }
+    if (this.phase === 'pvp') for (const j of this.jeeps) {
+      if (j.dead) continue;
+      const dmg = L.splash(Math.hypot(j.x - at.x, j.y + 0.7 - at.y, j.z - at.z), radius + 1, damage);
+      if (dmg > 0) this.hurtJeep(j, dmg, by, how, { x: at.x, z: at.z });
+    }
   }
   explode(n) {
     const by = this.players.get(n.by), G = n.kind === 'sticky' ? L.STICKY : L.GRENADES;
@@ -819,21 +1076,36 @@ export class Match {
     if (p.P.shield > 0) this.hurtPlayer(p, p.P.shield, null, null, 'impact');
   }
 
-  hurtPlayer(q, amount, from, by, how, head = false, back = false) {
+  // can a hurt b? The horde: only with friendly fire on. FFA: always. Teams: the other side always, your own with it on.
+  canHurt(a, b) {
+    if (this.phase !== 'pvp') return this.ff;
+    return this.mode !== 'teams' || a.team !== b.team || this.ff;
+  }
+  hurtPlayer(q, amount, from, by, how, head = false, back = false, wid = null) {
     if (q.state !== 'alive') return;
     // Window glass stops shots, but proximity attacks and existing hazards
     // can ignore line of sight. Shelter the whole crew during the strike.
     if (behindShutter(q)) return;
+    const pvp = this.phase === 'pvp';
+    if (this.isPvp() && (this.phase === 'break' || this.phase === 'over')) return; // the countdown and the end board: nobody gets hurt
     const environment = how === 'impact' || how === 'agua' || how === 'pilar';
     if (this.calm && !environment && !(by && by.id)) return; // test hook: the horde is all bark
     const fromPlayer = by && by.id && this.players.has(by.id);
+    const other = fromPlayer && by !== q;
     // Friendly fire is off by default: a stray grenade should not end a friendship. The host can turn it on.
-    if (fromPlayer && by !== q && !this.ff) {
+    if (other && !environment && !this.canHurt(by, q)) {
       if (this.t - (q.ffT || -Infinity) > 1.5) { q.ffT = this.t; this.ev('ffb', q.id); }
       return;
     }
-    // INTOCABLE stops horde damage only. Other players can still hurt you in PVP.
+    if (pvp && other && !environment && this.t < (q.protectUntil || 0)) { this.ev('blk', q.id); return; } // fresh off a spawn
+    // INTOCABLE stops horde damage only. Other players can still hurt you in PvP.
     if (q.power?.id === 'invuln' && !fromPlayer && !environment) { this.ev('blk', q.id); return; }
+    if (pvp && other) {
+      amount *= L.pvpScale(wid || by.w, how);
+      if (by.power?.id === 'instakill' && (how === 'gun' || how === 'head')) amount = Math.max(amount, q.P.shield + q.P.health);
+      if (by.power?.id === 'gigante' && how === 'melee') amount = Math.max(amount, q.P.shield + q.P.health);
+      (q.hitBy ||= {})[by.id] = this.t;
+    }
     const r = L.applyDamage(q.P, amount, this.t, !fromPlayer && how !== 'test' && how !== 'agua' && how !== 'pilar'); // the horde can only take health so fast
     if (this.phase === 'lobby') { q.P.health = Math.max(1, q.P.health); q.P.dead = false; return; }
     q.dmg = (q.dmg || 0) + r.toShield + r.toHealth;
@@ -841,6 +1113,7 @@ export class Match {
     if (how !== 'agua') this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);
     if (by && by.id && by !== q) this.ev('hm', by.id, head ? 1 : 0, back ? 1 : 0);
     if (!r.dead) return;
+    if (pvp) { this.dropKey(q); this.pvpDeath(q, by, how, head); return; }
     this.flood?.submerged.delete(q.id);
     this.exitJeep(q, true);
     this.dropKey(q);
@@ -901,7 +1174,7 @@ export class Match {
       if (p.state === 'alive') { p.alive = (p.alive || 0) + dt; L.tickShield(p.P, t, dt, p.shMax || L.SHIELD.max, L.streakTier(p.streak)?.delay || L.SHIELD.delay); }
       else if (p.power) this.clearPower(p);
       if (p.seat === 'm') { p.x = MINIGUN.sx; p.y = MINIGUN.y; p.z = MINIGUN.sz; }
-      else if (p.seat && p.seat !== 'c' && this.jeep) Object.assign(p, this.seatPos(p.seat));
+      else if (p.seat && p.seat !== 'c' && this.jeepOf(p)) Object.assign(p, this.seatPos(p.seat, this.jeepOf(p)));
     }
     this.tickCart();
     this.tickFlood();
@@ -919,7 +1192,7 @@ export class Match {
     this.projectiles(dt);
     this.vehicles(dt);
     this.spots(dt);
-    if (this.phase === 'wave' || this.phase === 'break') this.tickDogGifts(dt);
+    if (this.phase === 'wave' || this.phase === 'break' || this.phase === 'pvp') this.tickDogGifts(dt);
     // pickups
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const k = this.pickups[i]; k.life -= dt;
@@ -965,7 +1238,7 @@ export class Match {
         }
       }
       if (took) this.ev('pk', k.id, who.id, k.kind, k.w || k.eq || 0, amt);
-      if (!took && k.life <= 0 && k.dropped && !k.rack) { this.rackGun(k); continue; }
+      if (!took && k.life <= 0 && k.dropped && !k.rack && !this.isPvp()) { this.rackGun(k); continue; }
       if (took || k.life <= 0) this.pickups.splice(i, 1);
     }
     for (const e of this.enemies) if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 6);
@@ -980,6 +1253,8 @@ export class Match {
       this.endMatch(); return;
     }
     if (this.phase === 'over' && t >= this.phaseUntil) { this.reset(); this.ev('new'); return; }
+    if (this.phase === 'pvp') { this.pvpTick(); return; }
+    if (this.phase === 'break' && this.isPvp()) { if (t >= this.phaseUntil) this.startPvp(); return; }
     if (this.phase === 'truck') {
       this.truck.t += t - this.truck.at; this.truck.at = t;
       const tk = truckAt(this.truck.t), j = this.jeep;
@@ -1100,7 +1375,7 @@ export class Match {
       x: q.x,
       z: q.z,
       y,
-      life: Infinity,
+      life: this.isPvp() ? L.PVP.dropLife : Infinity, // PvP: off the floor in a bit, so the pads stay worth running to
     };
     this.pickups.push(pk);
     return pk;
@@ -2122,13 +2397,13 @@ export class Match {
           }
           if (!hitE) for (const q of ps) { if (q.id === s.by && s.age < 0.4) continue; if (q.id === s.by && s.kind === 'needle') continue; if (Math.hypot(nx - q.x, (ny - q.y - 1) * 0.7, nz - q.z) < 0.6) { hitQ = q; head = ny > q.y + 1.4; break; } }
         }
-        const wall = insideSolid(next) || ny < (voidFloor(nx,nz,ny) ?? terrain(nx,nz));
+        const wall = insideSolid(next) || ny < (voidFloor(nx,nz,ny) ?? terrain(nx,nz)) || (s.kind === 'rocket' && this.phase === 'pvp' && !!this.jeepAt(nx, ny, nz));
         s.x = nx; s.y = ny; s.z = nz;
         if (s.kind === 'rocket' && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, 'rocket', 'grenade', 0.38, L.SHOVE.rocket); gone = true; }
         else if (s.kind === 'needle' && domeHit) gone = true;
         else if (s.kind === 'needle' && (hitE || hitQ)) {
           const tgt = hitE || hitQ, dmg = w.damage * (head ? w.head : 1);
-          if (hitE) this.hurtEnemy(hitE, dmg, head ? 'head' : 'gun', by, null, { head }); else this.hurtPlayer(hitQ, dmg, { x: s.x, z: s.z }, by, head ? 'head' : 'gun', head);
+          if (hitE) this.hurtEnemy(hitE, dmg, head ? 'head' : 'gun', by, null, { head }); else this.hurtPlayer(hitQ, dmg, { x: s.x, z: s.z }, by, head ? 'head' : 'gun', head, false, s.w);
           // seven crystals in quick succession and they all go off at once
           if (!tgt.needles || this.t - tgt.needles.t > 3) tgt.needles = { n: 0, t: this.t };
           tgt.needles.n++; tgt.needles.t = this.t;
@@ -2218,10 +2493,14 @@ export class Match {
     this.ev('sc', k, by?.id ?? null);
     return true;
   }
+  // The only radio is inside Sur's fort. Leave it available for practice.
+  radioOffline() {
+    return this.mode === 'teams' && this.pvpLive();
+  }
   tryCode(p, code, target) {
     if (p.state !== 'alive') return false;
     if (target === 'orbital') {
-      if ((this.phase === 'lobby' && !p.ready) || !inRadio(p.x,p.y,p.z) || SECRET.orbital || Math.hypot(p.x - ORBITAL_CONSOLE.x, p.z - ORBITAL_CONSOLE.z) > ORBITAL_CONSOLE.range + 0.6 || Math.abs(p.y - ORBITAL_CONSOLE.y) > 1.8) return false;
+      if (this.radioOffline() || (this.phase === 'lobby' && !p.ready) || !inRadio(p.x,p.y,p.z) || SECRET.orbital || Math.hypot(p.x - ORBITAL_CONSOLE.x, p.z - ORBITAL_CONSOLE.z) > ORBITAL_CONSOLE.range + 0.6 || Math.abs(p.y - ORBITAL_CONSOLE.y) > 1.8) return false;
       if (this.t < (p.codeAt || 0)) return false;
       p.codeAt = this.t + 1;
       if (code === this.orbitalCode) return this.startOrbital(p);
@@ -2366,7 +2645,7 @@ export class Match {
       const dmg = losDmg(p.x, p.y + 1.0, p.z);
       if (dmg > 0) {
         if (dmg >= p.P.shield + p.P.health && p.seat) this.exitJeep(p, true);
-        this.hurtPlayer(p, dmg, o, null, 'pilar');
+        this.hurtPlayer(p, dmg, o, this.phase === 'pvp' ? by : null, 'pilar'); // PvP: whoever called it gets the kills
       }
     }
   }
@@ -2465,10 +2744,11 @@ export class Match {
       this.hurtEnemy(e, e.hp + 1e6, 'agua', by, null, { quietHit: true });
     }
     const { hit, submerged } = this.flood;
+    const blame = this.phase === 'pvp' ? by : null; // PvP: whoever pulled the lever gets the drownings
     for (const p of this.alive()) {
       // In the confined passage there is no air gap to escape into.
       if (swept(p)) {
-        this.hurtPlayer(p,p.P.shield+p.P.health,null,null,'agua');
+        this.hurtPlayer(p,p.P.shield+p.P.health,null,blame,'agua');
         continue;
       }
       if (!hit.has(p.id) && under(p) && (p.seat || p.y <= groundAt(p.x, p.z, p.y) + .25)) {
@@ -2492,7 +2772,7 @@ export class Match {
       const left = Math.max(0, air.until - this.t);
       const fraction = left < 1e-6 ? 1 : 1 - left / air.left;
       air.left = left;
-      if (fraction > 0) this.hurtPlayer(p, p.P.health * fraction, null, null, 'agua');
+      if (fraction > 0) this.hurtPlayer(p, p.P.health * fraction, null, blame, 'agua');
     }
   }
   dispatchCart(p = null) {
@@ -2533,6 +2813,14 @@ export class Match {
           this.hurtEnemy(e, 8, 'cart', rider, null, { stun: .55 });
         }
       }
+      // PvP: a cart coming down is a kill for whoever's riding it ("atropellado por un carrito"); going up it just hurts
+      if (this.phase === 'pvp') for (const pl of this.alive()) {
+        if (pl === rider || pl.seat || c.hit.has(pl.id) || pl.y > q.y+1.2 || pl.y+1.8 < q.y) continue;
+        const dx=pl.x-q.x, dz=pl.z-q.z;
+        if (Math.abs(dx*q.tz-dz*q.tx) > CART.halfWidth+P_RADIUS || Math.abs(dx*q.tx+dz*q.tz) > CART.halfLength+P_RADIUS) continue;
+        c.hit.add(pl.id);
+        this.hurtPlayer(pl, down ? pl.P.shield + pl.P.health : 30, { x: q.x, z: q.z }, rider, 'cart');
+      }
     }
     c.d = d;
     if (rider) {
@@ -2569,31 +2857,49 @@ export class Match {
       return true;
     }
     if (inRadio(p.x,p.y,p.z) && near(ORBITAL_CONSOLE, ORBITAL_CONSOLE.range)) {
-      p.prompt = { k: 'orbital', label: SECRET.orbital ? 'SIN MUNICIÓN ORBITAL' : 'RADIO ORBITAL · CÓDIGO', ready: !SECRET.orbital };
+      const off = this.radioOffline();
+      p.prompt = { k: 'orbital', label: off ? 'RADIO SIN SEÑAL' : SECRET.orbital ? 'SIN MUNICIÓN ORBITAL' : 'RADIO ORBITAL · CÓDIGO', ready: !off && !SECRET.orbital };
       return true;
     }
     return false;
   }
-  vehicles() {
-    const j = this.jeep; if (!j) return;
+  vehicles(dt = 0.1) {
+    for (const j of this.jeeps) this.vehicle(j, dt);
+  }
+  vehicle(j, dt) {
     for (const id of [j.driver, j.gunner, j.passenger]) {
       const p = id && this.players.get(id);
-      if (!p || !p.joined || !p.online || p.state !== 'alive' || !p.seat) {
+      if (!p || !p.joined || !p.online || p.state !== 'alive' || !p.seat || (p.jid && p.jid !== j.id)) {
         if (j.driver === id) { j.driver = null; j.spd = 0; }
         if (j.gunner === id) j.gunner = null;
         if (j.passenger === id) j.passenger = null;
-        if (p) p.seat = null;
+        if (p && (!p.jid || p.jid === j.id)) { p.seat = null; p.jid = null; }
       }
     }
     if (!j.driver) j.spd *= 0.5;
+    if (j.dead) return;
     if (j.spd > 3 && j.driver) { // run them over
       const drv = this.players.get(j.driver);
       for (const e of this.enemies) if (!e.dead && !e.st.fly && Math.hypot(e.x - j.x, e.z - j.z) < 1.9 + e.st.radius && Math.abs(e.y - j.y) < 1.6) this.hurtEnemy(e, MATCH.jeep.runOver, 'jeep', drv, j, { push: 2.5 });
+      if (this.phase === 'pvp' && j.spd > 4) for (const q of this.alive()) {
+        if (q.seat || this.t < (q.roadT || 0) || Math.hypot(q.x - j.x, q.z - j.z) >= 1.9 + P_RADIUS || Math.abs(q.y - j.y) >= 1.6) continue;
+        q.roadT = this.t + L.PVP.toro.hitEvery;
+        this.hurtPlayer(q, L.PVP.toro.runOver, j, drv, 'jeep');
+      }
+    }
+    // PvP: a Toro left empty away from its spot gets towed home after a while
+    if (this.phase === 'pvp') {
+      const away = Math.hypot(j.x - j.home.x, j.z - j.home.z) > 6;
+      if (j.driver || j.gunner || j.passenger || !away) j.idleT = 0;
+      else if ((j.idleT += dt) >= L.PVP.toro.tow) {
+        j.idleT = 0; j.x = j.home.x; j.z = j.home.z; j.yaw = j.home.yaw; j.y = groundAt(j.x, j.z, 50); j.spd = 0;
+        this.ev('tt', j.id);
+      }
     }
   }
   // ammo crates and grenades turn up around the canyon now and then
   spots(dt) {
-    if (this.phase !== 'wave' && this.phase !== 'truck' && this.phase !== 'break') return;
+    if (this.phase !== 'wave' && this.phase !== 'truck' && this.phase !== 'break' && this.phase !== 'pvp') return;
     this.ammoT -= dt; this.nadeT -= dt;
     const free = (list, kinds) => list.filter(([x, z]) => !this.pickups.some((k) => kinds.includes(k.kind) && k.spot && Math.hypot(k.x - x, k.z - z) < 0.5));
     if (this.ammoT <= 0) {
@@ -2628,10 +2934,9 @@ export class Match {
     // A tap takes a fallen player's key. Holding ACTION can still revive them.
     if (this.keyAction(p,edge)) { p.actWas=p.act; return; }
     if (this.secretAction(p, edge)) { p.actWas = p.act; return; }
-    const j = this.jeep;
-    if (j && Math.hypot(j.x - p.x, j.z - p.z) < MATCH.jeep.enter && Math.abs(j.y - p.y) < 2 && (!j.driver || !j.gunner || !j.passenger)) {
-      if (edge) this.enterJeep(p);
-      else p.prompt = { k:'jeep', label:({d:'CONDUCIR',g:'TORRETA',p:'COPILOTO'})[this.availableSeat(p)] };
+    const j = this.nearJeep(p);
+    if (j) {
+      if (edge) this.enterJeep(p, j); else p.prompt = { k:'jeep', label:({d:'CONDUCIR',g:'TORRETA',p:'COPILOTO'})[this.availableSeat(p,j)] };
       p.actWas = p.act; return;
     }
     if (this.truck && p.truckGot !== this.truck.n) {
@@ -2662,28 +2967,30 @@ export class Match {
     }
     // the elote man: a heal plus a full refill of the gun in hand, once per wave per player (server-authoritative)
     const atElote = Math.hypot(ELOTE.x - p.x, ELOTE.z - p.z) < ELOTE.range && Math.abs(p.y - terrain(ELOTE.x, ELOTE.z)) < 1.6;
-    const stn = STATIONS.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < MATCH.buyRange && Math.abs(p.y - s.y) < 1.6 &&
+    const pvp = this.phase === 'pvp'; // PvP: no shop, no salsa, no buying barrels back (they come back by themselves)
+    const stn = !pvp && STATIONS.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < MATCH.buyRange && Math.abs(p.y - s.y) < 1.6 &&
       (p.x-s.mx)*Math.sin(s.yaw)+(p.z-s.mz)*Math.cos(s.yaw)>0);
     const br = this.barrels.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < L.BARREL.range && Math.abs(b.y - p.y) < 1.35);
-    const activeBr = br && !this.rollingBarrels.some((r) => r.f === br.f) ? br : null;
+    const activeBr = br && !this.rollingBarrels.some((r) => r.f === br.f) && (br.ready || !pvp) ? br : null;
     if (wpk && (wpkDist < 1.25 || (!atElote && !stn && !activeBr))) {
       if (edge) this.pickupOrSwapGround(p, wpk);
       else p.prompt = { k: p.slots.length < 2 ? 'pickup' : 'swap', label: WEAPONS[wpk.w].name, w: wpk.w };
       p.actWas = p.act; return;
     }
     if (atElote) {
-      const used = this.phase !== 'lobby' && p.eloteWave === this.wave, hpMax = p.hpMax || L.HEALTH.max, full = p.P.health >= hpMax;
+      // PvP: one elote every so often, and no piñatas in it
+      const used = pvp ? this.t - (p.eloteAt ?? -Infinity) < L.PVP.elote : this.phase !== 'lobby' && p.eloteWave === this.wave, hpMax = p.hpMax || L.HEALTH.max, full = p.P.health >= hpMax;
       if (edge && !used) {
         const hp0 = p.P.health;
         if (!full) L.heal(p.P, this.phase === 'lobby' ? hpMax : MATCH.elote.heal, hpMax);
         L.refillWeapon(p.P, p.w);
         const extraNade = L.streakTier(p.streak)?.extraNade || 0;
-        const gotN = L.addGrenade(p.P, MATCH.elote.grenades || 2, 'frag', extraNade);
+        const gotN = pvp ? 0 : L.addGrenade(p.P, MATCH.elote.grenades || 2, 'frag', extraNade);
         const s = p.P.weapons[p.w];
         p.eloteWave = this.wave; p.eloteAt = this.t;
         this.ev('el', p.id, 1, p.w, s ? s.mag : 0, s ? s.reserve : 0, gotN, Math.round(p.P.health - hp0));
       }
-      p.prompt = { k: 'elote', label: used ? 'Ya comiste este round' : 'ELOTE Y BALAS +2 PIÑATAS', ready: !used };
+      p.prompt = { k: 'elote', label: used ? (pvp ? 'TODAVÍA NO HAY ELOTE' : 'Ya comiste este round') : (pvp ? 'ELOTE Y BALAS' : 'ELOTE Y BALAS +2 PIÑATAS'), ready: !used };
       p.actWas = p.act; return;
     }
     if (stn) {
@@ -2723,7 +3030,7 @@ export class Match {
       }
       p.actWas = p.act; return;
     }
-    if ((p.salsa || 0) > 0) {
+    if ((p.salsa || 0) > 0 && !pvp) {
       let best = null, bd = Infinity;
       for (const sp of CHOKE_SPOTS) {
         const d = Math.hypot(sp.x - p.x, sp.z - p.z);
@@ -2743,8 +3050,9 @@ export class Match {
   kickBarrel(p, br) {
     if (!br.ready) return false;
     br.ready = false;
+    if (this.phase === 'pvp') br.backAt = this.t + L.PVP.barrel;
     p.traps = (p.traps || 0) + 1; p.wvTraps = (p.wvTraps || 0) + 1;
-    this.rollingBarrels.push({ id: this.nextId++, f: br.f, s: br.s, by: p.id, x: br.startX, y: br.startY, z: br.startZ, endZ: br.endZ, hits: new Set() });
+    this.rollingBarrels.push({ id: this.nextId++, f: br.f, s: br.s, by: p.id, at: this.t, x: br.startX, y: br.startY, z: br.startZ, endZ: br.endZ, hits: new Set() });
     this.ev('brk', p.id, br.i, r2(br.startX), r2(br.startY), r2(br.startZ));
     return true;
   }
@@ -2771,6 +3079,11 @@ export class Match {
           }
         }
         const reachedEnd = b.s > 0 ? b.z >= b.endZ : b.z <= b.endZ;
+        // PvP: the barrel flattens whoever is in its lane too (its kicker gets a moment to step aside)
+        if (this.phase === 'pvp') for (const q of this.alive()) {
+          if (q.seat || b.hits.has(q.id) || (q.id === b.by && this.t - (b.at ?? 0) < 0.6)) continue;
+          if (Math.hypot(q.x - b.x, q.z - b.z) < L.BARREL.radius + P_RADIUS && Math.abs(q.y - b.y) < 2) { b.hits.add(q.id); this.hurtPlayer(q, L.BARREL.damage, { x: b.x, z: b.z }, by, 'barrel'); }
+        }
         const hitWall = Math.abs(b.z) < 48 && insideSolid({ x: b.x, y: b.y + 0.5, z: b.z });
         if (reachedEnd || hitWall) boom = true;
       }
@@ -2781,6 +3094,10 @@ export class Match {
           const dist = Math.hypot(e.x - b.x, this.lift(e) + e.st.height * 0.5 - b.y, e.z - b.z);
           const dmg = L.splash(dist, L.BARREL.splashRadius, L.BARREL.splashDamage);
           if (dmg > 0) this.hurtEnemy(e, dmg, 'barrel', by, { x: b.x, z: b.z }, { push: 2.2, stun: 0.8 });
+        }
+        if (this.phase === 'pvp') for (const q of this.alive()) {
+          const dmg = L.splash(Math.hypot(q.x - b.x, q.y + 1 - b.y, q.z - b.z), L.BARREL.splashRadius, L.BARREL.splashDamage);
+          if (dmg > 0) this.hurtPlayer(q, q === by ? dmg * 0.5 : dmg, { x: b.x, z: b.z }, by, 'barrel');
         }
         this.rollingBarrels.splice(i, 1);
       }
@@ -2908,7 +3225,7 @@ export class Match {
     const k = this.chile;
     if (!k) return;
     // if the wave already moved on, the leftover pepper leaves with it
-    if (this.phase !== 'wave' && this.phase !== 'truck' && this.phase !== 'break') { this.clearChile(false); return; }
+    if (this.phase !== 'wave' && this.phase !== 'truck' && this.phase !== 'break' && this.phase !== 'pvp') { this.clearChile(false); return; }
     const who = this.alive().find((p) => !p.seat && Math.hypot(p.x - k.x, p.z - k.z) < L.CHILE.eatRange && Math.abs(p.y - k.y) < L.CHILE.eatY);
     if (!who) return;
     const power = k.power;
@@ -2959,6 +3276,7 @@ export class Match {
   }
   revealCamo(p) {
     if (!p) return;
+    p.protectUntil = 0; // every attack comes through here: firing ends your spawn protection too
     if (p.power?.id === 'invis') p.camoReveal = this.t + L.CHILE.reveal;
   }
   isHidden(p) {
@@ -3159,11 +3477,36 @@ export class Match {
 
 
   endMatch() {
+    const pvp = this.phase === 'pvp';
     this.phase = 'over';
     this.phaseUntil = this.t + MATCH.overSecs;
     this.truck = null; this.truckBody = null;
+    if (pvp) return this.endPvp();
     this.last = { wave: this.wave, diff: this.diff, board: L.buildEndBoard([...this.players.values()]) };
     this.ev('over', this.wave);
+    return { ok: true, last: this.last };
+  }
+  // PvP's end: who won, the money (index.js pays it, a small amount, no bug XP) and the board
+  endPvp() {
+    const on = [...this.players.values()].filter((p) => p.joined);
+    const win = L.pvpWinners(this.mode, on, this.teamScore);
+    this.pvpWin = win;
+    for (const p of on) if (p.seat) this.exitJeep(p, true);
+    if (this.onPvpEnd) {
+      // finishing counts if you were still here at the end with a kill, or a couple of minutes on your feet
+      const results = on.filter((p) => p.online && ((p.pvp || 0) > 0 || (p.alive || 0) >= L.PVP.pay.minAlive)).map((p) => ({ id: p.id, won: win.ids.includes(p.id) }));
+      let paid = [];
+      try { paid = this.onPvpEnd(results, this.mode) || []; } catch (e) { console.error('[elhalo] pvp pay', e.message); }
+      for (const r of paid) {
+        const sp = this.players.get(r.pid); if (!sp) continue;
+        sp.gains ||= { cash: 0, xp: 0, bugName: '', leveledUp: false, unlocked: [] };
+        sp.gains.cash += Number(r.cash) || 0;
+        this.ev('rw', r.pid, 0, r.cash || 0, 0, '', 0, '', r.already ? 1 : 0, this.mode);
+      }
+    }
+    this.last = { mode: this.mode, wave: 0, diff: this.diff, kills: this.limits.kills, teams: this.mode === 'teams' ? this.teamScore.slice() : null,
+      winTeam: win.team, winners: win.ids.slice(), board: L.buildPvpBoard(on, this.mode, win) };
+    this.ev('over', 0);
     return { ok: true, last: this.last };
   }
   // Play again from the end board: back to the lobby, and the host (or a fully-ready room) starts the next one.
@@ -3188,7 +3531,9 @@ export class Match {
         (p.reloadStep && p.reloadGun===p.w && p.reloadVersion===p.wv && this.t<p.reloadExpiry &&
           !p.seat && p.state==='alive' ? p.reloadStep << L.RELOAD_SHIFT : 0),
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
-        p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : p.seat === 'c' ? 5 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
+        p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : p.seat === 'c' ? 5 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads,
+        // PvP (appended, the client reads rows by index): team (-1 none), assists, frags, spawn-protected, the Toro they're in
+        p.team ?? -1, p.assists || 0, p.frags || 0, this.t < (p.protectUntil || 0) ? 1 : 0, p.jid || 0]);
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
       (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0)]);
@@ -3208,6 +3553,12 @@ export class Match {
         .concat(this.fixedWeapons() ? POWER_GUNS.flatMap((g,i)=>this.t>=this.gunReady[i] ? [[-1-i,'weapon',g.x,g.y,g.z,g.w,0]] : []) : []),
       tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0, r2(this.truck.t)] : 0,
       jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.gunner ? j.ty : j.yaw), j.gunner ? r2(j.tp) : 0, j.passenger] : 0,
+      // every Toro: id, the jp fields, health %, team, wrecked
+      js: this.jeeps.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r2(q.yaw), q.driver, q.gunner, r2(q.gunner?q.ty:q.yaw), q.gunner?r2(q.tp):0, q.passenger, Math.max(0, Math.round(100 * q.hp / L.PVP.toro.hp)), q.team ?? -1, q.dead ? 1 : 0]),
+      md: this.mode, lk: this.limits.kills, lm: this.limits.mins,
+      tl: this.phase === 'pvp' ? Math.max(0, Math.ceil(this.endsAt - this.t)) : 0,
+      ts: this.teamScore.slice(),
+      pd: this.pads.map((q) => [L.PVP_PAD_IDX[q.d.id], q.pk ? 0 : Math.max(0, Math.ceil(q.at - this.t)), r2(q.y)]),
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],
       sa: this.salsas.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r1(Math.max(0, q.until - this.t))]),
       eq: this.equips.map((f) => [f.id, f.kind, r2(f.x), r2(f.y), r2(f.z), r1(Math.max(0, f.until - this.t))]),
@@ -3232,11 +3583,14 @@ export class Match {
       hasKey: !!this.carriedKey(p), cd: 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
       pw: p.power?.id || null, pwl: p.power ? r2(Math.max(0, p.power.until - this.t)) : 0,
       cmr: ((p.power?.id === 'invis') && this.t < (p.camoReveal || 0)) ? 1 : 0,
-      hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
+      hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0,
+      team: p.team ?? -1, rs: p.state === 'dead' && this.phase === 'pvp' ? r1(Math.max(0, p.until - this.t)) : 0, kb: p.killedBy || null };
     const air = this.flood?.submerged.get(p.id);
     if (air) me.air = r2(air.left);
     if (p.corr) { me.corr = p.corr; p.corr = null; }
-    if (p.seat === 'd' && this.jeep?.corr) { me.vc = this.jeep.corr; this.jeep.corr = null; }
+    const pj = this.jeepOf(p);
+    if (pj) me.jid = pj.id;
+    if (p.seat === 'd' && pj?.corr) { me.vc = pj.corr; pj.corr = null; }
     return me;
   }
 }
