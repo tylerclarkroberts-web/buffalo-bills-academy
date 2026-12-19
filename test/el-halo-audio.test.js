@@ -257,10 +257,11 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     audio.gun('rifle', 0.6, 0.4, 0, -0.65);
     audio.boom(0.55, 0.8, 0.2);
     audio.wail(-0.7, 0.75);
+    audio.screech(-.83, .8, .6);
     audio.potBreak(0.45, 0.9);
     audio.bark(-0.5, 0.8);
     audio.torta(0.7, 0.8);
-    for (const expectedPan of [-0.65, 0.55, -0.7, 0.45, -0.5, 0.7]) {
+    for (const expectedPan of [-0.65, 0.55, -0.7, -.83, 0.45, -0.5, 0.7]) {
       assert.ok(mock.panners.some((p) => Math.abs(p.pan.value - expectedPan) < 0.01), `panned ${expectedPan}`);
     }
 

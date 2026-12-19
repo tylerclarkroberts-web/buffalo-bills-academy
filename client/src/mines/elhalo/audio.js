@@ -819,8 +819,9 @@ export function createAudio() {
       if (fclip(d, 'lloronaWail', t, 0.85, 0.96 + Math.random() * 0.08)) return;
       tone(d, t, 2.2, 520, { f2: 360, type: 'sine', v: 0.16, a: 0.4 }); tone(d, t + 0.05, 2.2, 780, { f2: 540, type: 'triangle', v: 0.06, a: 0.5 }); nz(d, t, 2.0, { f: 900, q: 6, v: 0.08 });
     },
-    screech(pan = 0, vol = 1) {
-      const t = ctx.currentTime, d = canyonSend(0.2, pan, vol);
+    screech(pan = 0, vol = 1, behind = 0) {
+      // Keep the dive cue dry and soften the high end behind the listener.
+      const t = ctx.currentTime, d = bus(vol, behind * .8, pan);
       if (fclip(d, 'lechuzaScreech', t, 0.78, 0.94 + Math.random() * 0.12)) return;
       tone(d, t, 0.6, 2400, { f2: 1200, type: 'sawtooth', v: 0.08 }); nz(d, t, 0.6, { f: 2800, q: 4, v: 0.3 });
     },

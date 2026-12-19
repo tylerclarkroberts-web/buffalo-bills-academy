@@ -15,7 +15,7 @@ import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { bunkerCell } from '../../../../server/elhalo/bunker.js';
+import { LOCKER, bunkerCell } from '../../../../server/elhalo/bunker.js';
 import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, BLAST_DOORS, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
@@ -1071,7 +1071,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'osUp') {
       emit(e[1] ?? OVERSHIELD_SPOT.x, (e[2] ?? 1) + 0.5, e[3] ?? OVERSHIELD_SPOT.z, 20, GOLD, { speed: 2.4, up: 2.2, life: 0.9, g: -0.4 });
     }
-    else if (k === 'rkl' || (k === 'rk' && typeof e[1] === 'number')) { const n = e[1]; say(`EL MAYORDOMO COLGÓ ${n} ${n === 1 ? 'ARMA' : 'ARMAS'} EN LA MANSIÓN`, t + 2.4, `THE BUTLER HUNG ${n} ${n === 1 ? 'GUN' : 'GUNS'} IN THE MANSION`); sfxAt('swap', -17.8, 22.8, 22); }
+    else if (k === 'rkl' || (k === 'rk' && typeof e[1] === 'number')) { const n = e[1]; say(`EL MAYORDOMO COLGÓ ${n} ${n === 1 ? 'ARMA' : 'ARMAS'} EN LA ARMERÍA DEL BÚNKER`, t + 2.4, `THE BUTLER HUNG ${n} ${n === 1 ? 'GUN' : 'GUNS'} IN THE BUNKER ARMORY`); sfxAt('swap', (LOCKER.slots[0]+LOCKER.slots.at(-1))/2, LOCKER.z, 22); }
     else if (k === 'dr') {
       if (e[1] === myId) { say(`SOLTASTE ${wname(e[2])}`, t + 1.3, `DROPPED ${L.WEAPONS[e[2]]?.en || wname(e[2])}`); }
       else { const pl = ents.pl.get(e[1]); if (pl) sfxAt('swap', pl.to.x, pl.to.z, 18); }
@@ -1145,7 +1145,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       sfxAt('railClack',q.x,q.z,15,false);
     }
     else if (k === 'night') { big('CAE LA NOCHE…', 3); sfx('night'); }
-    else if (k === 'sh') { const en = ents.en.get(e[1]); if (en) sfxAt(en.type === 'chupacabra' ? 'shriek' : en.type === 'lechuza' ? 'screech' : 'wail', en.to.x, en.to.z, 60); }
+    else if (k === 'sh') {
+      const en = ents.en.get(e[1]);
+      if (en?.type === 'lechuza') {
+        const { x, z } = en.to;
+        const { front, side } = L.hitRelative(pos.x, pos.z, yaw, x, z);
+        if (Math.hypot(x-pos.x,z-pos.z) < 32) sfx('screech', side * 1.35, volTo(x, z, 32), Math.max(0, -front));
+      } else if (en) sfxAt(en.type === 'chupacabra' ? 'shriek' : 'wail', en.to.x, en.to.z, 60);
+    }
     else if (k === 'wl') { const en = ents.en.get(e[1]); if (en) { const c = en.to; if (near(c.x, c.z, 40)) { sfx('wail', panTo(c.x, c.z), volTo(c.x, c.z, 40)); if (near(c.x, c.z, 10)) shake = Math.max(shake, 0.25); } emit(c.x, c.y + 1.6, c.z, 24, WISP, { speed: 3, up: 1, life: 1.4, g: -1, drag: 2 }); } }
     else if (k === 'bk') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 1, c.z, 30, WISP, { speed: 2, up: 2, life: 1, g: -2 }); sfxAt('wail', c.x, c.z, 20); } }
     else if (k === 'nh') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 0.8, c.z, 40, SMOKE, { speed: 3, up: 2, life: 1.2, g: -1 }); sfxAt(e[2] ? 'howl' : 'growl', c.x, c.z, 35); } }

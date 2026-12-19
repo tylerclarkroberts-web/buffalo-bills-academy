@@ -3,6 +3,8 @@
 export const BUNKER_OFFSET = { x:20, y:-.6, z:50.5 };
 export const KEY_SPOT = { x:74.08, y:-2, z:57 };
 export const KEY_HOOKS = [-.68,0,.68].map(dz=>({...KEY_SPOT,z:KEY_SPOT.z+dz}));
+// The recovered weapons hang on the north wall of the room off the barracks.
+export const LOCKER = { z:24.46, y:-2, slots:Array.from({length:12}, (_,i)=>66.9+i*.6), reach:2.4 };
 export const POWER_GUNS = [
   { w:'francotirador', x:50.5, z:65.5, y:-2, reserve:8, delay:90 },
   { w:'cohetes', x:70.3, z:57, y:-2, reserve:2, delay:120 },
@@ -47,6 +49,8 @@ export const BUNKER_CELLS = [
   // 03. Descend from the middle cave into signals, then through the barracks.
   bay(38,40,.5,3.5,.58,3.9), bay(40,45,.5,3.5,.58,3.9,'x',-2),
   bay(45,57,-2,9), bay(51,55,9,23), bay(48,65,23,35), bay(61,65,35,46),
+
+  bay(65,66,27.5,30.5,-2,1.3), bay(66,74.4,24,34),
 
   // 01. Glazed watch post, two flights under the outfall and the southeast
   // tunnel, a divided generator gallery and the ascent into the supply depot.
