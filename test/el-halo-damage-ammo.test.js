@@ -221,7 +221,8 @@ test('every weapon type damages every enemy type on flat ground, stairs, rooftop
           m.tick(0.1);
         } else {
           fireAt(m, 't', e, now);
-          if (L.WEAPONS[wid]?.kind === 'rocket' || L.WEAPONS[wid]?.kind === 'needle') waitFlight(m, e, hp0, 3);
+          const k = L.WEAPONS[wid]?.kind;
+          if (k === 'rocket' || k === 'needle' || k === 'bolt' || k === 'grenade_shot' || k === 'fuel_rod') waitFlight(m, e, hp0, 3);
         }
         if (!(e.hp < hp0)) fails.push(`${wid} vs ${type} on ${sit} (p ${px.toFixed(1)},${pz.toFixed(1)},${py.toFixed(1)} → e ${e.x.toFixed(1)},${e.z.toFixed(1)},${e.y.toFixed(1)} hp ${e.hp})`);
       }

@@ -490,5 +490,5 @@ test('Match keeps rocket fire on rk and emits rkl when the butler hangs dropped 
   assert.deepEqual(m.snapshot().ev.filter((e) => e[0] === 'rkl'), [], 'stays on ground during truck break');
   m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1);
   const rkl = m.snapshot().ev.filter((e) => e[0] === 'rkl');
-  assert.deepEqual(rkl, [['rkl', 1]], 'butler racks loose gun when the next round starts');
+  assert.deepEqual(rkl, [['rkl', 2]], 'butler racks loose gun + staple sniper when the next round starts');
 });

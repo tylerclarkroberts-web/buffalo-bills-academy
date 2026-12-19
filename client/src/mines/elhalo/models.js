@@ -7,6 +7,7 @@ import { rng } from '../../../../server/elhalo/map.js';
 import { fieldGlove } from './gloves.js';
 import { rotaryBarrels } from './minigun.js';
 import { canyonArms } from './canyonArms.js';
+import { arsenalArms } from './arsenalArms.js';
 import { receivers, roundCounter, slideTrim, wheelKit } from './ultraKit.js';
 import { inlay } from './finishes.js';
 import { suspension } from './ride.js';
@@ -616,9 +617,29 @@ function enamel(shader, shield, shelter) {
       float rubbed = scratch*(.12+.34*bevel) + .21*bevel*smoothstep(.22,.49,grain);
       float line = sin(plate.y*1900.);
       outgoingLight *= .83+.088*grain+.032*line;
+      #ifdef SCALE_MAIL
+      rubbed *= .22;
+      #endif
       outgoingLight = mix(outgoingLight,light*vec3(.91,.82,.71)*(.63+gleam),rubbed);
       outgoingLight += light * vec3(.11,.17,.23)*pow(max(0.,reflected.y),12.);
     #endif
+    #endif
+    // Inspection lights and acid ampoules retain their colour in shade.
+    if (vColor.r > .95 && vColor.g > .46 && vColor.g < .50 && vColor.b < .07) outgoingLight += vec3(.53,.19,.018);
+    if (vColor.g > .99 && vColor.b < .2 && vColor.r < .41) outgoingLight += vec3(.28,.9,.06);
+    #ifdef SCALE_MAIL
+    // Small glazed cells on blue and violet carapaces. Fade the pattern
+    // before the distant end of the barrel can shimmer as the gun moves.
+    vec2 st = vec2(vPaint.z, vPaint.y + .72 * abs(vPaint.x)) * 148.;
+    vec2 tile = vec2(1., 1.732);
+    vec2 a = mod(st,tile)-tile*.5, b = mod(st+tile*.5,tile)-tile*.5;
+    vec2 cellUV = abs(dot(a,a)<dot(b,b) ? a : b);
+    float hex = max(cellUV.x,dot(cellUV,vec2(.5,.866)));
+    float fade = 1.-smoothstep(.12,.42,length(fwidth(st)));
+    float enamelMask = max(smoothstep(.045,.125,vColor.b-vColor.g)*step(vColor.r,.38),
+      smoothstep(.23,.39,vColor.r-vColor.b)*step(.18,vColor.g));
+    float seam = smoothstep(.38,.49,hex);
+    outgoingLight += enamelMask*fade*((.16+.29*edge)*seam*vColor.rgb - .09*outgoingLight);
     #endif
     // Shield contact catches the edges. A full recharge sends one line of
     // light away from the visor, continuous across the hands and the casing.
@@ -797,21 +818,20 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
     return g;
   };
 
-  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.29], agujas: [0, 0.006, -0.30], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
-    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [-0.068, 0.03, -0.616], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.84] };
+  const muzzle = {
+    rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.29],
+    revolver: [0, 0.038, -0.44], cuates: [0.142, 0.012, -0.38], chata: [0, 0.04, -0.355],
+    agujas: [0, 0.006, -0.30], clavadora: [0, 0.02, -0.46], plasma: [0, 0.008, -0.309], carabina: [0, 0.022, -0.59],
+    rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
+    aguijon: [0, 0.02, -0.60], trabuco: [0, 0.028, -0.48], lanzallamas: [0, 0.02, -0.64], haz: [0, 0.016, -0.48],
+    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], acido: [0, 0.032, -0.55], arpon: [0, 0.028, -0.96],
+    laser: [0, 0.02, -0.6], cohetes: [-0.068, 0.03, -0.616], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.84],
+  };
 
+  const arsenal = arsenalArms(painted, cyl, cone, detailed || ultra, display);
   const G = {
     ...canyonArms(painted, cyl, detailed),
-    chispas: [ // PISTOLA DE CHISPAS: sculpted twin-cowl alien plasma pistol
-      orb(0.064, 0.056, 0.155, 0, 0.004, -0.03, violet),
-      orb(0.046, 0.032, 0.14, 0, 0.048, -0.02, [0.34, 0.14, 0.56]),
-      orb(0.038, 0.024, 0.12, 0, -0.042, -0.03, [0.25, 0.11, 0.44]),
-      B(0.022, 0.018, 0.14, 0.058, 0.015, -0.03, teal), B(0.022, 0.018, 0.14, -0.058, 0.015, -0.03, teal),
-      cyl(0.02, 0.026, 0.14, 14, 0, 0.005, -0.22, dark),
-      B(0.058, 0.14, 0.072, 0, -0.105, 0.075, [0.28, 0.12, 0.46], 0.28),
-      B(0.018, 0.05, 0.07, 0, -0.065, -0.005, dark),
-      B(0.066, 0.022, 0.082, 0, -0.165, 0.095, gold, 0.28),
-    ],
+    ...arsenal.bodies,
     agujas: [ // AGUJAS: faceted alien carbine carapace
       orb(0.076, 0.058, 0.17, 0, 0, -0.01, [0.34, 0.18, 0.46]),
       orb(0.052, 0.038, 0.125, 0, -0.046, -0.09, [0.24, 0.12, 0.34]),
@@ -824,9 +844,6 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
     escopetita: [ // LA ESCOPETITA: clean oiled-walnut stock & steel frame (barrels pivot separately below)
       gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { Wood: wood, Metal: steel, Black: iron }, ['Wood', 'Metal', 'Black']),
     ],
-    francotirador: [ // FRANCOTIRADOR: anti-materiel canyon rifle with long shroud & scope
-      gunModel('francotirador', muzzle.francotirador, 1.48, 1.4, { LightMetal: olive, Metal: dark, DarkMetal: iron, Black: iron, Glass: teal, Grey: steel }),
-    ],
     machete: [ // MACHETE DE ENERGÍA: contoured hilt & gold D-guard projector
       cyl(0.022, 0.025, 0.22, 12, 0, -0.02, 0.09, wood),
       ...[0, 1, 2, 3].map((i) => ring(0.026, 0.006, 0, -0.02, 0.02 + i * 0.045, [0.22, 0.13, 0.08])),
@@ -836,11 +853,6 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
       B(0.024, 0.068, 0.026, 0, -0.05, 0.16, gold),
       B(0.042, 0.046, 0.11, 0, 0.01, -0.09, dark),                                // plasma projector throat
       B(0.02, 0.022, 0.14, 0.026, 0.015, -0.11, teal), B(0.02, 0.022, 0.14, -0.026, 0.015, -0.11, teal),
-    ],
-    laser: [ // CAÑÓN LÁSER: heavy bullpup thermal beam cannon
-      gunModel('laser', muzzle.laser, 0.95, 2.2, { Main: [0.85, 0.85, 0.82], MainDark: iron, MainLight: red, Black: iron }),
-      cyl(0.062, 0.062, 0.11, 16, 0, 0.02, -0.54, iron),
-      ring(0.064, 0.01, 0, 0.02, -0.51, gold),
     ],
     martillo: [ // MARTILLO DE GRAVEDAD: iron-shod oak haft & bronze collars
       cyl(0.028, 0.032, 0.94, 12, 0, -0.05, -0.08, wood),
@@ -867,17 +879,31 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
 
   inlay(G, painted);
   if (ultra) receivers(G,{B,cyl,ring});
-  const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.18, -0.183, -0.425, 0.58],
-    escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
-    cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.44, -0.27, -0.41, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
+  const home = {
+    rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.76],
+    revolver: [0.16, -0.15, -0.36, 0.72], cuates: [0, -0.146, -0.392, 0.76], chata: [0.165, -0.14, -0.355, 0.77],
+    agujas: [0.17, -0.16, -0.38, 0.7], clavadora: [0.17, -0.16, -0.38, 0.64], plasma: [0.175, -0.179, -0.392, 0.68], carabina: [0.165, -0.144, -0.385, 0.68],
+    rafaga: [0.18, -0.183, -0.425, 0.58], escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75],
+    aguijon: [0.17, -0.16, -0.4, 0.6], trabuco: [0.17, -0.17, -0.39, 0.62], lanzallamas: [0.18, -0.19, -0.4, 0.6], haz: [0.17, -0.16, -0.39, 0.68],
+    francotirador: [0.16, -0.16, -0.395, 0.55], machete: [0.2, -0.2, -0.34, 0.7], acido: [0.192, -0.208, -0.49, 0.57], arpon: [0.17, -0.17, -0.4, 0.58],
+    laser: [0.194, -0.192, -0.4, 0.55], cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.44, -0.27, -0.41, 0.61], torreta: [0, -0.22, -0.5, 0.7],
+  };
 
   const out = { wearPoncho, shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
   // Build articulated sub-parts & gauntlets for every weapon
   const addPart = (id, name, node) => { node.name=name; out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
+  const ceramic = display ? null : m.clone();
+  if (ceramic) {
+    ceramic.defines = { ...m.defines, SCALE_MAIL: 1 };
+    ceramic.onBeforeCompile = m.onBeforeCompile;
+    ceramic.customProgramCacheKey = () => 'elhalo-ceramic';
+  }
   for (const [id, gs] of Object.entries(G)) {
     const o = new THREE.Group();
-    o.add(new THREE.Mesh(mergeGeometries(gs), m));
+    const action = arsenal.actions[id];
+    if (action && !action.origin) gs.push(...action.pieces);
+    o.add(new THREE.Mesh(mergeGeometries(gs), ceramic && ['carabina','aguijon','plasma','chispas','acido'].includes(id) ? ceramic : m));
     o.visible = false;
     out.guns[id] = o;
     out.muzzle[id] = new THREE.Vector3(...muzzle[id]);
@@ -885,6 +911,18 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
     o.scale.setScalar(home[id][3]);
   }
 
+  for (const [id, { pieces, origin, pose }] of Object.entries(arsenal.actions)) {
+    let target = out.guns[id].children[0];
+    if (origin) {
+      target = meshPart(pieces, origin);
+      target.geometry.translate(-origin[0], -origin[1], -origin[2]);
+      addPart(id, 'action', target);
+    }
+    const parts = out.parts[id] ||= {};
+    parts.updateAction = (fraction, reload, kick) => pose(target, fraction, reload, kick);
+  }
+
+  if (!display) addPart('arpon','spear',meshPart(arsenal.spear));
   if (ultra) out.rounds = roundCounter(out.guns.rifle);
 
   // ---- Guns: moving parts (pump & bolt from baked pack + slide/mag/handle/barrels/latch/cell/fins/shell)
@@ -895,7 +933,12 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   addPart('escopeta', 'shell', meshPart([shellGeom(1.35)], [0, -0.14, 0.02], [0.2, 0, 0], { reloadOnly: true }));
   out.parts.escopeta.shell.visible = false;
 
-  addPart('francotirador', 'bolt', meshPart([gunModel('francotirador_bolt', muzzle.francotirador, 1.48, 1.4, { DarkMetal: steel })]));
+  addPart('francotirador','bolt',meshPart([
+    cyl(.014,.014,.164,12,0,.028,.047,iron),
+    cyl(.009,.009,.065,10,-.032,.028,.098,steel,'z'),
+    cyl(.017,.017,.032,10,-.076,.028,.098,iron,'z'),
+    cyl(.012,.012,.006,10,-.094,.028,.098,gold,'z'),
+  ]));
   // Stamped spines, inspection ports and a brass witness mark on the
   // exposed rear of the magazine. These merge into the moving part.
   function magazineBack(depth,angle,width) {
@@ -942,10 +985,10 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   out.parts.escopetita.shell = dbShell;
   dbShell.visible = false;
 
-  addPart('laser', 'cell', meshPart([cyl(0.042, 0.042, 0.18, 12, 0, 0, 0, red), cyl(0.046, 0.046, 0.03, 12, 0, 0, 0.075, iron), cyl(0.046, 0.046, 0.03, 12, 0, 0, -0.075, iron)], [-0.062, -0.03, -0.08]));
-  const lFins = groupPart([0, 0.02, -0.34]);
-  const lFinL = meshPart([B(0.022, 0.075, 0.19, 0, 0, 0, iron), B(0.026, 0.018, 0.17, -0.004, 0.015, 0, red)], [-0.078, 0, 0]);
-  const lFinR = meshPart([B(0.022, 0.075, 0.19, 0, 0, 0, iron), B(0.026, 0.018, 0.17, 0.004, 0.015, 0, red)], [0.078, 0, 0]);
+  addPart('laser', 'cell', meshPart([cyl(0.042, 0.042, 0.18, 12, 0, 0, 0, red), cyl(0.046, 0.046, 0.03, 12, 0, 0, 0.075, iron), cyl(0.046, 0.046, 0.03, 12, 0, 0, -0.075, iron)], [-0.04, -0.067, -0.058]));
+  const lFins = groupPart([0, 0.02, -0.38]);
+  const lFinL = meshPart([B(0.022, 0.052, 0.139, 0, 0, 0, iron), B(0.026, 0.011, 0.126, -0.004, 0.015, 0, red)], [-0.078, 0, 0]);
+  const lFinR = meshPart([B(0.022, 0.052, 0.139, 0, 0, 0, iron), B(0.026, 0.011, 0.126, 0.004, 0.015, 0, red)], [0.078, 0, 0]);
   lFins.add(lFinL, lFinR); lFins.userData.left = lFinL; lFins.userData.right = lFinR;
   addPart('laser', 'fins', lFins);
   const laserCore = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 10), glowMat(0xff3a4a, 0.92));
@@ -954,15 +997,18 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   addPart('laser', 'core', laserCore);
 
   // ---- 6 sculpted procedural weapons: moving sub-parts & glowing unlit cores
-  addPart('chispas', 'upper', meshPart([
-    B(0.064, 0.026, 0.16, 0, 0, 0, [0.42, 0.18, 0.72], -0.06),
-    ring(0.032, 0.008, 0, -0.01, -0.04, lime), ring(0.025, 0.007, 0, -0.01, -0.08, lime),
-  ], [0, 0.038, -0.22]));
-  addPart('chispas', 'lower', meshPart([
-    B(0.056, 0.024, 0.14, 0, 0, 0, [0.34, 0.14, 0.6], 0.06),
-    B(0.016, 0.022, 0.12, 0, 0.012, -0.02, teal),
-  ], [0, -0.032, -0.21]));
-  addPart('chispas', 'cell', meshPart(new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.12, 12).rotateX(Math.PI / 2), glowMat(0x88ff4d)), [0, 0.01, -0.08]));
+  for (const name of ['upper','lower']) {
+    const jaw = meshPart(arsenal[name], [0,.005,-.206]);
+    jaw.geometry.translate(0,-.005,.206);
+    jaw.material = ceramic || m;
+    addPart('chispas',name,jaw);
+  }
+  addPart('chispas', 'cell', meshPart([
+    cyl(.017,.017,.092,12,0,0,0,iron),cyl(.018,.018,.022,12,0,0,.028,lime),
+  ],[0,.049,-.122]));
+  const sparkArc = new THREE.Mesh(new THREE.OctahedronGeometry(1).scale(.005,.022,.005),glowMat(0x7dff5a));
+  sparkArc.position.set(0,.005,-.283);
+  addPart('chispas','arc',sparkArc);
 
   addPart('agujas', 'cell', meshPart([cyl(0.03, 0.03, 0.14, 12, 0, 0, 0, [0.22, 0.1, 0.32]), cyl(0.022, 0.022, 0.12, 10, 0, 0, 0, pink)], [0, -0.06, -0.08]));
   const needleCluster = groupPart([0, 0.052, -0.02]);
@@ -1088,13 +1134,25 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   const HAND_POSE = {
     rifle: { r: [0.02, -0.115, 0.08], l: [-0.024, -0.101, -0.28] },
     pistol: { r: [0.01, -0.115, 0.18], l: [-0.02, -0.34, 0.18, [0, 0, 0], true] },
-    chispas: { r: [0.01, -0.12, 0.09], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
+    chispas: { r: [0.01, -0.039, 0.11], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
+    revolver: { r: [0.01, -0.11, 0.14], l: [-0.02, -0.34, 0.14, [0, 0, 0], true] },
+    cuates: { r: [0.14, -0.1, 0.08], l: [-0.14, -0.1, 0.08] },
+    chata: { r: [0.01, -0.06, 0.084], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
     agujas: { r: [0.01, -0.125, 0.10], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
+    clavadora: { r: [0.01, -0.115, 0.12], l: [-0.03, -0.1, -0.22] },
+    plasma: { r: [0.01, -0.004, -0.082], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
+    carabina: { r: [0.012, -0.032, 0.08], l: [-0.025, -0.07, -0.22] },
     rafaga: { r: [0.02, -0.115, 0.11], l: [-0.024, -0.101, -0.27] },
     escopeta: { r: [0.02, -0.085, 0.24], l: [-0.02, -0.085, -0.35] },
     escopetita: { r: [0.01, -0.085, 0.21], l: [-0.02, -0.34, 0.18, [0, 0, 0], true] },
+    aguijon: { r: [0.015, -0.11, 0.14], l: [-0.025, -0.1, -0.3] },
+    trabuco: { r: [0.012, -0.11, 0.11], l: [-0.02, -0.068, -0.295] },
+    lanzallamas: { r: [0.02, -0.125, 0.15], l: [-0.03, -0.12, -0.18] },
+    haz: { r: [0.015, -0.11, 0.12], l: [-0.025, -0.095, -0.18] },
     francotirador: { r: [0.02, -0.105, 0.22], l: [-0.03, -0.085, -0.16] },
     machete: { r: [0, -0.035, 0.10], l: [-0.03, -0.34, 0.14, [0, 0, 0], true] },
+    acido: { r: [0.012, -0.084, 0.003], l: [-0.048, -0.077, -0.18] },
+    arpon: { r: [0.02, -0.115, 0.12], l: [-0.03, -0.1, -0.28] },
     laser: { r: [0.02, -0.155, -0.02], l: [-0.04, -0.115, -0.32] },
     cohetes: { r: [0.03, -0.14, 0.07], l: [-0.05, -0.11, -0.28] },
     martillo: { r: [0.01, -0.075, 0.17], l: [-0.015, -0.065, -0.12] },
@@ -1173,9 +1231,13 @@ export function makeWeaponDisplay(id,kit) {
   const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
 }
 const TP_CFG = {
-  rifle: [0.88, [0, 0.02, -0.14]], pistol: [0.95, [0, 0.04, -0.18]], chispas: [1.0, [0, 0.03, -0.12]], agujas: [0.95, [0, 0.03, -0.12]],
-  rafaga: [0.8, [0, 0.02, -0.16]], escopeta: [0.82, [0, 0.01, -0.18]], escopetita: [0.95, [0, 0.03, -0.16]], francotirador: [0.76, [0, 0.02, -0.18]],
-  machete: [0.95, [0, 0.02, -0.12]], laser: [0.78, [0, 0.02, -0.12]], cohetes: [0.82, [0.02, 0.08, -0.05]], martillo: [0.92, [0, 0.04, -0.18]], torreta: [0.8, [0, 0.02, -0.12]],
+  rifle: [0.88, [0, 0.02, -0.14]], pistol: [0.95, [0, 0.04, -0.18]], chispas: [1.0, [0, 0.03, -0.12]],
+  revolver: [0.92, [0, 0.03, -0.16]], cuates: [0.82, [0, 0.02, -0.12]], chata: [0.92, [0, 0.03, -0.12]],
+  agujas: [0.95, [0, 0.03, -0.12]], clavadora: [0.86, [0, 0.02, -0.14]], plasma: [0.92, [0, 0.03, -0.12]], carabina: [0.84, [0, 0.02, -0.16]],
+  rafaga: [0.8, [0, 0.02, -0.16]], escopeta: [0.82, [0, 0.01, -0.18]], escopetita: [0.95, [0, 0.03, -0.16]],
+  aguijon: [0.82, [0, 0.02, -0.16]], trabuco: [0.86, [0, 0.02, -0.14]], lanzallamas: [0.82, [0, 0.02, -0.12]], haz: [0.86, [0, 0.02, -0.14]],
+  francotirador: [0.76, [0, 0.02, -0.18]], machete: [0.95, [0, 0.02, -0.12]], acido: [0.75, [0.02, 0.06, -0.08]], arpon: [0.76, [0, 0.02, -0.18]],
+  laser: [0.78, [0, 0.02, -0.12]], cohetes: [0.82, [0.02, 0.08, -0.05]], martillo: [0.92, [0, 0.04, -0.18]], torreta: [0.8, [0, 0.02, -0.12]],
 };
 export function makeThirdPersonGun(id = 'rifle',kit) {
   const g = cloneCleanGun(id,kit);
@@ -1802,6 +1864,24 @@ export function makeNeedle() {
   g.add(new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.38, 5).rotateX(-Math.PI / 2).translate(0, 0, -0.14), new THREE.MeshBasicMaterial({ color: 0xff4fc0 })));
   g.add(new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.12, 5).rotateX(Math.PI / 2).translate(0, 0, 0.11), new THREE.MeshBasicMaterial({ color: 0xa2289a })));
   g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 5).rotateX(Math.PI / 2).translate(0, 0, -0.04), new THREE.MeshBasicMaterial({ color: 0xffd4f6 })));
+  return g;
+}
+export function makePlasmaOrb(color = 0x7dff5a, radius = 0.24) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 1), new THREE.MeshBasicMaterial({ color })));
+  g.add(new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 1.45, 0), new THREE.MeshBasicMaterial({ color: 0xe6ffe0, wireframe: true, transparent: true, opacity: 0.7 })));
+  return g;
+}
+export function makeGrenadeRound(color = 0xff7b24) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.26, 8).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color })));
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe6a0 })));
+  return g;
+}
+export function makeBoltProj(color = 0xff9a3c) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 5).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color })));
+  g.add(new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.14, 5).rotateX(-Math.PI / 2).translate(0, 0, -0.22), new THREE.MeshBasicMaterial({ color: 0xffffff })));
   return g;
 }
 export function makeBleedRing() { // over a downed friend: a ring that empties as the bleed-out clock runs

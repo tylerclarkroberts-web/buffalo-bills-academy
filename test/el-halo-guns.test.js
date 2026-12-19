@@ -64,3 +64,49 @@ test('third-person muzzles move with the equipped model and its mount', () => {
     assert.ok(holder.localToWorld(holder.userData.muzzle.clone()).distanceTo(tip)<1e-6, id);
   }
 });
+
+test('arsenal feeds hide whole sections in the hands without depleting other players’ guns', () => {
+  const vm = makeViewModels({ detailed: true, ultra: true });
+  const levels = { cuates: 5, clavadora: 9, carabina: 6, aguijon: 15, plasma: 7, haz: 8, laser: 5, acido: 5 };
+  for (const [id, count] of Object.entries(levels)) {
+    const body = vm.guns[id].children[0].geometry;
+    const remote = makeThirdPersonGun(id).children[0].children[0].geometry;
+    const original = remote.drawRange.count;
+    let previous = 0;
+    for (let i = 0; i <= count; i++) {
+      vm.parts[id].updateAction(i / count, { magOut: 0 }, 0);
+      const vertices = body.drawRange.count;
+      assert.ok(vertices > previous && vertices % 3 === 0, id + ' level ' + i);
+      assert.equal(remote.drawRange.count, original, id);
+      previous = vertices;
+    }
+    assert.equal(previous, body.attributes.position.count, id);
+  }
+});
+
+test('arsenal drums turn one chamber per shot and return to the axle after a reload', () => {
+  const vm = makeViewModels();
+  for (const [id, chambers] of Object.entries({ revolver: 6, chata: 5, trabuco: 6 })) {
+    const { action, updateAction } = vm.parts[id];
+    const start = action.position.clone();
+    updateAction(1 - 1 / chambers, { magOut: 0 }, 0);
+    assert.ok(Math.abs(action.rotation.z - 2 * Math.PI / chambers) < 1e-6, id);
+    updateAction(0, { magOut: 1 }, 0);
+    assert.ok(action.position.distanceTo(start) > .1, id);
+    updateAction(1, { magOut: 0 }, 0);
+    assert.ok(action.position.equals(start) && action.rotation.z === 0, id);
+  }
+});
+
+test('the Carabina shroud and full Aguijón crystal rack leave the front of each optic clear', () => {
+  const vm = makeViewModels({ detailed: true });
+  for (const [id, y, z] of [['carabina', .1184, -.06], ['aguijon', .156, .01]]) {
+    const gun = vm.guns[id];
+    gun.scale.setScalar(1);
+    gun.updateMatrixWorld(true);
+    for (const x of [-.009, 0, .009]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, y, z), new THREE.Vector3(0, 0, -1));
+      assert.equal(ray.intersectObject(gun.children[0]).length, 0, id);
+    }
+  }
+});
