@@ -24,6 +24,8 @@ import { GameError } from './engine/game.js';
 import { isBotPlayerId, tableHasBots } from './slack.js';
 import { ITEM } from './catalog/index.js';
 import { BUG_BY_ID } from './engine/bugs.js';
+import { listShameTurns } from './turns.js';
+import { SHAME_MIN, SHAME_COOLDOWN_MS } from './wanted.js';
 
 export const PROMPTNESS_DOC = 'promptness-bonus';
 export const PROMPTNESS_TYPE = 'promptness-bonus';
@@ -167,7 +169,65 @@ export function activePokerGameCount(tables, playerId) {
 }
 
 function defaultDoc() {
-  return { currentDay: null, lastSettledDay: null, dailyWanted: {}, players: {}, payouts: {}, spins: {} };
+  return { currentDay: null, lastSettledDay: null, dailyWanted: {}, players: {}, payouts: {}, spins: {}, notices: {}, warnSent: {} };
+}
+
+// Pre-wanted-poster warning window: a poster goes up once a player is the one everyone is waiting on in
+// SHAME_MIN (7) games at once. Warn from WARN_AT (5) waiting games, i.e. two games before a poster.
+export const WARN_AT = SHAME_MIN - 2;
+const WARN_KEEP_MS = 3 * 24 * 3600e3;
+export const RULE_LINE = '6+ active poker games and no wanted poster keeps your streak alive.';
+
+const money = (n) => '$' + (Math.round(Number(n) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+function leftText(ms) {
+  if (!Number.isFinite(ms)) return null;
+  if (ms <= 0) return 'any moment';
+  const mins = Math.round(ms / 60e3);
+  if (mins < 60) return '~' + Math.max(1, mins) + ' min';
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m ? '~' + h + 'h ' + m + 'm' : '~' + h + 'h';
+}
+
+/** Plain-language progress toward Day 5+ Wheel spins plus today's live status. Pure. */
+export function progressOf({ streak = 0, activePokerGames = 0, wantedToday = false, unclaimedSpins = 0 } = {}) {
+  const done = Math.max(0, Math.floor(Number(streak) || 0));
+  const unlocked = done >= WHEEL_START_DAY;
+  const milestones = [];
+  for (let d = 1; d <= WHEEL_START_DAY; d++) {
+    milestones.push({
+      day: d,
+      label: d === WHEEL_START_DAY ? 'Day 5+' : 'Day ' + d,
+      reward: d === WHEEL_START_DAY ? 'Wheel Spin' : money(CASH_LADDER[d - 1]),
+      done: done >= d,
+      next: !wantedToday && d === done + 1,
+    });
+  }
+  const label = unlocked
+    ? 'Wheel Spins Unlocked · ' + done + 'd streak'
+    : done + ' of ' + WHEEL_START_DAY + ' days to Wheel Spins';
+  const need = Math.max(0, MIN_POKER_GAMES - activePokerGames);
+  let tone = 'short', text;
+  if (wantedToday) {
+    tone = 'wanted';
+    text = 'Wanted poster today — streak resets at midnight; fresh Day 1 starts tomorrow';
+  } else if (need > 0) {
+    text = 'Play in ' + need + ' more active poker game' + (need === 1 ? '' : 's') + ' to qualify tonight (' + activePokerGames + '/' + MIN_POKER_GAMES + ')';
+  } else {
+    tone = 'track';
+    const nextR = rewardForStreak(done + 1);
+    text = "On track for tonight's midnight " + (nextR.kind === 'wheel' ? 'Wheel spin' : money(nextR.amount) + ' payout') + ' (' + activePokerGames + '/' + MIN_POKER_GAMES + ' games · Clean sheet)';
+  }
+  return {
+    days: Math.min(done, WHEEL_START_DAY),
+    of: WHEEL_START_DAY,
+    pct: Math.round((Math.min(done, WHEEL_START_DAY) / WHEEL_START_DAY) * 100),
+    unlocked,
+    label,
+    milestones,
+    today: { tone, text },
+    unclaimedSpins,
+  };
 }
 
 function payoutTag(day) { return `[promptness:${day}]`; }
@@ -199,6 +259,10 @@ export class PromptnessBonus {
     this.doc.players ||= {};
     this.doc.payouts ||= {};
     this.doc.spins ||= {};
+    this.doc.notices ||= {};
+    this.doc.warnSent ||= {};
+    this.alerts = null;   // set by app.js: existing email/push turn alerts (push prefs respected)
+    this.service = null;  // set by app.js: for the wanted-poster shame turn list
 
     // First boot: initialize currentDay without paying anything retroactively.
     if (!this.doc.currentDay) {
@@ -519,6 +583,7 @@ export class PromptnessBonus {
    * settle currentDay once and advance currentDay to today. Idempotent across ticks/restarts.
    */
   tick(now = this.now()) {
+    try { this.scanWarnings(now); } catch (e) { this.log?.error?.('[promptness-bonus] warnings:', e?.message || e); }
     const today = denverDay(now);
     if (!this.doc.currentDay) {
       this.doc.currentDay = today;
@@ -568,6 +633,7 @@ export class PromptnessBonus {
     this.doc.lastSettledDay = day;
     this.doc.currentDay = today;
     this.#pruneHistory(today);
+    this.#recordSettlementNotices(day, paid, spinsGranted, now);
     this.save();
     return { settled: true, day, paid, spinsGranted };
   }
@@ -577,7 +643,7 @@ export class PromptnessBonus {
     const day = denverDay(now);
     const ev = wheelExpectedValue();
     if (!this.eligible(player)) {
-      return {
+      const base = {
         day,
         streak: 0,
         bestStreak: 0,
@@ -595,7 +661,12 @@ export class PromptnessBonus {
         ladder: CASH_LADDER,
         wheelStartDay: WHEEL_START_DAY,
         wheelEv: ev,
+        progress: progressOf({}),
+        warning: null,
+        notice: null,
+        rule: RULE_LINE,
       };
+      return base;
     }
     const rec = this.doc.players[player.id];
     const yesterday = prevDay(day);
@@ -608,7 +679,7 @@ export class PromptnessBonus {
     const nextReward = wantedToday ? { kind: 'none', amount: 0 } : rewardForStreak(liveStreak + 1);
     const unclaimed = this.unclaimedSpinsFor(player.id);
 
-    return {
+    const base = {
       day,
       streak: liveStreak,
       bestStreak: rec?.bestStreak || 0,
@@ -626,6 +697,134 @@ export class PromptnessBonus {
       ladder: CASH_LADDER,
       wheelStartDay: WHEEL_START_DAY,
       wheelEv: ev,
+      progress: null,
+      warning: null,
+      notice: null,
     };
+    base.progress = progressOf({ streak: liveStreak, activePokerGames, wantedToday, unclaimedSpins: unclaimed.length });
+    base.warning = this.warningFor(player, now, base);
+    base.notice = this.noticeFor(player.id);
+    base.rule = RULE_LINE;
+    return base;
+  }
+
+  // ------------------------------------------------------------------ wanted-poster warning
+  /** Games this player is currently holding up, oldest first (exactly the wanted-poster shame list). */
+  shameRows(player, now = this.now()) {
+    if (!this.service) return [];
+    try {
+      return listShameTurns({
+        player, service: this.service, now,
+        tableHasBots,
+        scumTables: () => this.wanted?.slack?.scumTables?.() || Object.values(this.service.scum?.doc?.tables || {}),
+      });
+    } catch { return []; }
+  }
+
+  warningFor(player, now = this.now(), st = null) {
+    if (!this.eligible(player) || !this.service) return null;
+    if (this.wanted && this.wanted.enabled === false) return null;
+    const rows = this.shameRows(player, now);
+    const count = rows.length;
+    if (count < WARN_AT) return null;
+    const queued = (this.wanted?.state?.queue || []).some((q) => q.id === player.id);
+    if (count >= SHAME_MIN && !queued) return null; // poster already going up / already up for this run of waits
+    const wrec = this.wanted?.state?.players?.[player.id];
+    const cooldown = !!(wrec?.lastAt && now - wrec.lastAt < SHAME_COOLDOWN_MS);
+    const oldest = rows[0] || null;
+    const deadlines = rows.map((r) => r.deadline).filter((d) => Number.isFinite(d));
+    const soonest = deadlines.length ? Math.min(...deadlines) : null;
+    const streak = st?.streak ?? 0;
+    const nextR = rewardForStreak(streak + 1);
+    const stake = st?.wantedToday
+      ? 'You already had a wanted poster today, but acting now keeps everyone moving.'
+      : streak > 0
+        ? 'Protect your ' + streak + 'd streak' + (nextR.kind === 'wheel' ? " and tonight's Wheel spin." : " and tonight's " + money(nextR.amount) + '.')
+        : "Acting now keeps you clear for tonight's promptness bonus.";
+    const away = Math.max(0, SHAME_MIN - count);
+    const headline = queued
+      ? "A wanted poster is queued for you — you're holding up " + count + ' games'
+      : "Heads up: you're holding up " + count + ' games — ' + away + ' more and a wanted poster goes up';
+    const left = soonest != null ? leftText(soonest - now) : null;
+    const detail = [
+      oldest ? 'Oldest wait: ' + (oldest.name || oldest.code) + (left ? ' (its turn clock runs out in ' + left + ')' : '') + '.' : '',
+      cooldown ? 'A poster went up for you in the last 12 hours, so another waits for that cooldown.' : '',
+      'A wanted poster resets your promptness streak at midnight.',
+      stake,
+    ].filter(Boolean).join(' ');
+    return {
+      count, min: SHAME_MIN, away, queued,
+      table: oldest ? { code: oldest.code, name: oldest.name || oldest.code, path: oldest.path || ('/t/' + oldest.code), game: oldest.game } : null,
+      soonestDeadline: soonest,
+      headline, detail, stake,
+      key: player.id + '|' + denverDay(now) + '|' + rows.map((r) => r.game + ':' + r.code + ':' + r.waitingSince).sort().join(','),
+    };
+  }
+
+  /** One push per warning episode: the key is the player, the Denver day and the exact set of waiting turns. */
+  scanWarnings(now = this.now()) {
+    if (!this.service) return [];
+    const sent = [];
+    let dirty = false;
+    for (const [k, at] of Object.entries(this.doc.warnSent)) if (now - at > WARN_KEEP_MS) { delete this.doc.warnSent[k]; dirty = true; }
+    for (const p of Object.values(this.store.players || {})) {
+      if (!this.eligible(p)) continue;
+      const w = this.status(p, now).warning;
+      if (!w || this.doc.warnSent[w.key]) continue;
+      // They're looking at the app right now (the in-app banner shows): don't burn the one push, retry once they leave.
+      if (this.alerts?.wants?.(p, 'push', 'holdem') && this.alerts.online?.(p.id)) continue;
+      this.doc.warnSent[w.key] = now; dirty = true; // mark before sending: never twice, even if a send fails
+      if (!this.alerts?.wants?.(p, 'push', 'holdem')) continue;
+      const body = w.headline + '. ' + w.stake + (w.table ? ' Oldest wait: ' + w.table.name + '.' : '') + ' Take your turn now.';
+      sent.push(w.key);
+      Promise.resolve(this.alerts.pushTo(p, { title: 'Wanted poster warning', body, url: w.table?.path || '/', tag: 'promptness-warn:' + p.id }))
+        .catch((e) => this.log?.warn?.('[promptness-bonus] warn push:', e?.message || e));
+    }
+    if (dirty) this.save();
+    return sent;
+  }
+
+  // ------------------------------------------------------------------ settlement notices
+  #recordSettlementNotices(day, paid, spinsGranted, now) {
+    const mk = (playerId, kind, streak, amount) => {
+      const unclaimed = this.unclaimedSpinsFor(playerId).length;
+      const title = kind === 'wheel'
+        ? '🎡 Promptness Wheel spin unlocked! (Day ' + streak + ' streak)'
+        : '💰 ' + money(amount) + ' promptness bonus — Day ' + streak + ' streak';
+      const progress = kind === 'wheel' || streak >= WHEEL_START_DAY
+        ? 'Wheel Spins Unlocked · ' + streak + 'd streak' + (unclaimed > 1 ? ' · ' + unclaimed + ' spins waiting' : '')
+        : streak + ' of ' + WHEEL_START_DAY + ' days to Wheel Spins';
+      const body = (kind === 'wheel' ? 'Your spin is ready — open the Promptness Wheel to spin it. ' : '') + progress + '. ' + RULE_LINE;
+      this.doc.notices[playerId] = { id: day + ':' + kind, day, kind, streak, amount: amount || 0, title, body, progress, at: now, dismissed: false };
+      const p = this.store.players?.[playerId];
+      if (p && this.alerts?.wants?.(p, 'push', 'holdem')) {
+        Promise.resolve(this.alerts.pushTo(p, { title, body, url: '/?wheel=1', tag: 'promptness-reward:' + day }))
+          .catch((e) => this.log?.warn?.('[promptness-bonus] reward push:', e?.message || e));
+      }
+    };
+    for (const r of paid) mk(r.playerId, 'cash', r.streak, r.amount);
+    for (const r of spinsGranted) mk(r.playerId, 'wheel', r.streak, 0);
+  }
+
+  noticeFor(playerId) {
+    const n = this.doc.notices?.[playerId];
+    if (!n || n.dismissed) return null;
+    return n;
+  }
+
+  /** Short educational line added to Hold'em / Scum turn reminders (push + email), calm and never naggy. */
+  turnNote(playerId) {
+    const p = this.store.players?.[playerId];
+    if (!this.eligible(p)) return '';
+    const st = this.status(p);
+    const streak = st.streak || 0;
+    const prog = streak >= WHEEL_START_DAY ? 'Wheel spins unlocked (' + streak + 'd streak)' : streak + ' of ' + WHEEL_START_DAY + ' days to Wheel spins';
+    return 'Promptness: taking your turns on time avoids a wanted poster, which resets your streak. ' + prog + '.';
+  }
+
+  dismissNotice(player, id) {
+    const n = this.doc.notices?.[player?.id];
+    if (n && (!id || n.id === id)) { n.dismissed = true; this.save(); }
+    return this.status(player);
   }
 }

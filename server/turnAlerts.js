@@ -218,14 +218,23 @@ export class TurnAlerts {
 
   // ------------------------------------------------------------------ delivery
   mailHeaders(p) { return { 'List-Unsubscribe': `<${this.unsubUrl(p)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; }
+  /** Educational promptness line for wanted-poster games (Hold'em, Scum) only; empty otherwise. */
+  promptnessLine(p, f) {
+    try {
+      if (!this.promptnessNote || (f.game !== 'holdem' && f.game !== 'scum')) return '';
+      return this.promptnessNote(p.id) || '';
+    } catch { return ''; }
+  }
   async sendEmail(p, f) {
     const to = this.emailTarget(p)?.address; if (!to) return { ok: false };
     const m = turnEmail(f, { publicUrl: this.publicUrl, unsubUrl: this.unsubUrl(p), manageUrl: this.manageUrl() });
-    return this.mailer.send({ to, subject: m.subject, html: m.html, text: m.text, headers: this.mailHeaders(p) });
+    const note = this.promptnessLine(p, f);
+    return this.mailer.send({ to, subject: m.subject, html: note ? m.html + '<p style="color:#6b5a45;font-size:13px">' + note + '</p>' : m.html, text: note ? m.text + '\n\n' + note : m.text, headers: this.mailHeaders(p) });
   }
   async sendPush(p, f) {
     const d = describeTurn(f);
-    return this.pushTo(p, { title: d.title, body: d.lines.join(' · '), url: d.path, tag: d.tag, game: d.game });
+    const note = this.promptnessLine(p, f);
+    return this.pushTo(p, { title: d.title, body: [d.lines.join(' · '), note].filter(Boolean).join(' · '), url: d.path, tag: d.tag, game: d.game });
   }
   /** Push to all of a player's devices; devices whose subscription the browser says is gone are dropped. */
   async pushTo(p, payload, perDevice = null) {

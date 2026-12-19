@@ -6,6 +6,7 @@ import { api, useSession, rename, signOut, changePassword, changeUsername, linkG
 import { navigate, goToMines } from './App.jsx';
 import { SignIn } from './Home.jsx';
 import { PromptnessWheelModal } from './PromptnessWheel.jsx';
+import { PromptnessProgress } from './PromptnessProgress.jsx';
 import { Link } from './Shell.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { FitDialog } from './avatar/FitEditor.jsx';
@@ -123,13 +124,14 @@ export function Profile({ id }) {
           {p.grandCicada && <p className="pf-watch pf-cicada" data-test="pf-cicada">Wears the Grand Cicada{p.grandCicada.since ? ` · since ${new Date(p.grandCicada.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.casiRoach && <p className="pf-watch pf-roach" data-test="pf-roach">Wears the Casi-roach{p.casiRoach.since ? ` · since ${new Date(p.casiRoach.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.tourney?.total > 0 && <TrophyCase data={p.tourney} size={26} />}
-          {self && me && p.promptness && (
+          {self && me && p.promptness && (<>
+            <PromptnessProgress pr={p.promptness} compact onOpen={() => setWheelOpen(true)} />
             <div style={{ marginTop: 6 }}>
               <button type="button" className="pw-cta-btn" data-test="profile-spin-wheel" onClick={() => setWheelOpen(true)}>
                 {p.promptness.unclaimedSpins > 0 ? `Spin Promptness Wheel (${p.promptness.unclaimedSpins})` : 'Promptness Wheel & Odds'}
               </button>
             </div>
-          )}
+          </>)}
           <p className="small ok" role="status">{renameStatus}</p>
           {self && p.email && <p className="small muted hide-s">{p.email}</p>}
         </div>

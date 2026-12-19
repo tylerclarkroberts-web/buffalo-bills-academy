@@ -24,6 +24,7 @@ import { GrandCicada } from './avatar/GrandCicada.jsx';
 import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { SatireAds } from './ads/SatireAds.jsx';
 import { PromptnessWheelModal } from './PromptnessWheel.jsx';
+import { PromptnessProgress, PromptnessBanners } from './PromptnessProgress.jsx';
 const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
 
 export function SignIn({ compact = false, next, startMode = 'in' }) {
@@ -171,6 +172,9 @@ export default function Home({ tab: tabProp }) {
   const game = tableGame || Object.keys(games).find((k) => openTables(games[k].tables).length) || 'poker';
   const [, setAfkTick] = useState(0); // re-render after dismissing the moved-out banner
   const [wheelOpen, setWheelOpen] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('wheel') === '1') { setWheelOpen(true); navigate('/', { replace: true }); }
+  }, []);
   const [err, setErr] = useState(new URLSearchParams(window.location.search).get('signin') === 'failed' ? 'Google sign-in did not finish. Please try again.' : '');
   useEffect(() => { document.title = `${VENUE.name} · Texas Hold'em with friends`; }, []);
   useBrokeNudge(me);
@@ -195,14 +199,16 @@ export default function Home({ tab: tabProp }) {
     </button>
   ) : null;
   const wheelModal = wheelOpen && me ? <PromptnessWheelModal initialStatus={me.promptness} onClose={() => setWheelOpen(false)} /> : null;
+  const progressBar = me?.promptness ? <PromptnessProgress pr={me.promptness} onOpen={() => setWheelOpen(true)} /> : null;
+  const ppBanners = me ? <PromptnessBanners me={me} onOpenWheel={() => setWheelOpen(true)} /> : null;
   const sign = <Marquee aside={wide ? <Facts me={me} open={allLoaded ? open.length : null} myTurn={allLoaded ? myTurn : null} onOpenWheel={() => setWheelOpen(true)} /> : spinCta} />;
   if (!wide) {
     return (
       <div className={`screen lobby5 narrow ${out ? 'out' : `tab-${tab}`} ${hb}`}>
-        {sign}{errBox}{me && <InviteGate me={me} path="/" />}
+        {sign}{progressBar}{errBox}{me && <InviteGate me={me} path="/" />}
         {loading ? null : out ? (
           <div className="panel"><div className="panel-head"><span className="western">Pull up a chair</span></div><div className="panel-body"><SignIn compact next="/" /></div></div>
-        ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{lobby}</>}
+        ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{ppBanners}{lobby}</>}
         {wheelModal}
         <SatireAds />
       </div>
@@ -210,7 +216,7 @@ export default function Home({ tab: tabProp }) {
   }
   return (
     <div className={`screen lobby5 wide ${out ? 'out' : ''} ${hb}`}>
-      {sign}{spinCta && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>{spinCta}</div>}{errBox}{me && <InviteGate me={me} path="/" />}{wheelModal}
+      {sign}{spinCta && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>{spinCta}</div>}{progressBar}{errBox}{me && <InviteGate me={me} path="/" />}{wheelModal}{ppBanners}
       {me && <AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}{me && <HostBanner tables={tables} setErr={setErr} />}
       <div className="lb-grid">
         <div className="lobby-with-ad">
