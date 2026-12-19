@@ -2043,14 +2043,20 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, 
   stars.frustumCulled = false; sky.orbs.add(stars);
   // lanterns at the three buildings and the forts: a glowing box that flickers, and a few real lights (always present)
   const lamps = new THREE.Group(); scene.add(lamps);
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffb24a, fog: false });
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffb24a });
   for (const [x, y, z] of LANTERNS) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.117,.117,.30,8), lampMat); m.position.set(x, y + terrain(x, z), z); lamps.add(m); }
   const lights = (lowEnd ? [0, 3] : [0, 2, 3, 4]).map((i) => { const [x, y, z] = LANTERNS[i]; const l = new THREE.PointLight(0xffa040, 0, 16, 1.6); l.position.set(x, y + terrain(x, z), z); scene.add(l); return l; });
   // each lantern gets a soft glow and (at the buildings) a pool of light on the ground; a few dozen fireflies keep to the creek
   const dot = document.createElement('canvas'); dot.width = dot.height = 64; { const x = dot.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
   const dotTex = new THREE.CanvasTexture(dot);
   const glowG = new THREE.BufferGeometry(); glowG.setAttribute('position', new THREE.Float32BufferAttribute(LANTERNS.flatMap(([x, y, z]) => [x, y + terrain(x, z), z]), 3));
-  const glowMat = new THREE.PointsMaterial({ map: dotTex, color: 0xffa040, size: 3.4, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+  const glowMat = new THREE.PointsMaterial({ map: dotTex, color: 0xffa040, size: 3.4, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  // Additive sprites must fade to black or they add the mist colour back
+  // onto the canyon even when the lantern itself is completely obscured.
+  glowMat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>',
+      'gl_FragColor.a *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);');
+  };
   const glows = new THREE.Points(glowG, glowMat); glows.visible = false; scene.add(glows);
   const NF = lowEnd ? 24 : 44, fly = [], fp = new Float32Array(NF * 3), fc = new Float32Array(NF * 3);
   for (let i = 0; i < NF; i++) { const z = BOUNDS.z0 + 6 + R() * (BOUNDS.z1 - BOUNDS.z0 - 12), x = creekX(z) + (R() - 0.5) * 11; fly.push({ x, z, y: terrain(x, z) + 0.5 + R() * 1.6, a: R() * 6.28, b: R() * 6.28, s: 0.4 + R() * 0.6 }); }

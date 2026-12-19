@@ -242,7 +242,11 @@ export function abutment(dam,side,noise,lowEnd) {
       const crown = THREE.MathUtils.smoothstep(h,27.6,30.3);
       const toe = 58 - 11.5*THREE.MathUtils.smoothstep(h,9,14)
         + 1.6*batter + THREE.MathUtils.smoothstep(h,27.8,30)*(1.7+2.8*grit);
-      const radial = toe + (68-toe)*(1+u)/2 - inset*.66*u;
+      // Bring the east face forward around La Central's upper landing so
+      // carving the room leaves a continuous bed of rock on the canyon side.
+      const lip = side > 0 ? 5 * THREE.MathUtils.smoothstep(outward,2,8)
+        * THREE.MathUtils.smoothstep(h,14,20) * (1-THREE.MathUtils.smoothstep(h,27,30)) : 0;
+      const radial = toe - lip * (1-u)/2 + (68-toe)*(1+u)/2 - inset*.66*u;
       const y = h + crown*(2.5*noise(u*2+side,v*1.8)+.65*u-1.15-.07*outward+side*.42);
       pos.push(dam.cx+side*(radial*sin+outward*cos),y,dam.cz-radial*cos+outward*sin);
       const k = (.72+.37*grit)*(j===7 ? .74 : j>=10 ? 1.11 : 1);

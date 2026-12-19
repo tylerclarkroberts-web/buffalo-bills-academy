@@ -156,7 +156,7 @@ function switchboard(map) {
   for (let i = 0; i < 14; i++) panel(-.91,.91,.006,.024,.39+i*.09,.474+i*.09,[.12,.14,.15]);
   riser(parts,2.54,y+1.4,-84.3,-Math.PI/2);
   parts.push(paint(new THREE.CylinderGeometry(.086,.086,.8,10).translate(2.54,y+3.2,-84.3),[.12,.32,.29]));
-  return interior(parts, [
+  return exposedInterior(parts, [
     { p: new THREE.Vector3(x,y+2.36,z+.75), r: 3.6, k: 2.5, tint: [1,.82,.5] },
     { p: new THREE.Vector3(1.6,y+2,-85), r: 4.4, k: 1.25, tint: COOL },
   ], map);
@@ -190,6 +190,12 @@ function interior(pieces, lights, map, contact, uvScale = .31) {
   g.setAttribute('uv', uv);
   const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, map, fog: false }));
   mesh.userData.liner = true;
+  return mesh;
+}
+// Baked interiors visible from outside still need the canyon haze.
+function exposedInterior(...args) {
+  const mesh = interior(...args);
+  mesh.material.fog = true;
   return mesh;
 }
 const AMBER = [1, .54, .21], COOL = [.57, .84, 1];
@@ -1093,14 +1099,7 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, lowE
   shipLabel.position.set(0, -4.65, 2); shipLabel.rotation.x = Math.PI / 2; pillar.add(shipLabel);
   pillar.visible = false;
   scene.add(pillar);
-  const plant=buildPlant(tex.concrete,{paint,along,interior,sign,riser});
-  // Keep the baked lamps, but let canyon haze reach the blast doors and
-  // the watch post visible through the windows and open doorway.
-  function exposedInterior(...args) {
-    const mesh = interior(...args);
-    mesh.material.fog = true;
-    return mesh;
-  }
+  const plant=buildPlant(tex.concrete,{paint,along,interior:exposedInterior,sign,riser});
   const armory=buildArmory(tex.concrete,{paint,interior:exposedInterior,sign,riser});
   scene.add(plant,passage,bunker,armory,switchboard(tex.plaster));
   // Only the fixed, lamp-lit shells take persistent hits. Exclude moving
