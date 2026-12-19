@@ -3,7 +3,6 @@
 import * as T from 'three';
 
 const coal = [.027,.038,.064], brass = [.95,.542,.104];
-const ruby = [.68,.026,.053];
 const plum = [.125,.027,.247], jade = [.016,.294,.305], mint = [.016,.91,.97];
 const rose = [.98,.071,.505], violet = [.48,.09,.926];
 
@@ -23,18 +22,15 @@ export function inlay(g, painted) {
     for (const s of [-1,1]) band(parts, brass, x,y,z+s*d*.42, w*1.045,h*1.045,.006);
   };
 
-  // Beetle backs. Overlapping convex plates with bright seams, gold settings
-  // and a split crown flanking the moving crystals.
-  for (const needles of [false,true]) {
-    const parts = needles ? g.agujas : g.chispas;
-    const height = needles ? .048 : .068;
-    const accent = needles ? rose : mint;
+  // Overlapping beetle scales flanking the moving crystals.
+  {
+    const parts = g.agujas, height = .048, accent = rose;
     for (let i=0; i<5; i++) {
       const z = -.12+i*.054, scale = 1-.075*(i-2)**2;
       for (const s of [-1,1]) {
-        const x = s*(needles ? .055 : .036)*scale, y = height*scale;
+        const x = s*.055*scale, y = height*scale;
         const plate = new T.IcosahedronGeometry(1,1).scale(.036,.025,.047).rotateZ(-s*.72);
-        add(parts, plate, i%2 ? plum : (needles ? violet : jade), x,y,z);
+        add(parts, plate, i%2 ? plum : violet, x,y,z);
         gem(parts, accent, x+s*.014,y+.019,z,.011,.009,.034);
         gem(parts, brass, x+s*.025,y,z+.016,.009,.011,.023);
       }
@@ -43,36 +39,8 @@ export function inlay(g, painted) {
     band(parts,coal,0,.012,.119,.062,.053,.035);
     band(parts,brass,0,.012,.137,.052,.044,.009);
     gem(parts,accent,0,.014,.145,.041,.035,.029);
-    if (!needles) {
-      tile(parts,coal,0,.078,-.021,.028,.015,.21);
-      for (let i=0; i<5; i++) gem(parts, mint,0,.089,-.101+i*.041,.012,.012,.022);
-    }
   }
 
-  // Racing enamel, a tiny gold border and chevrons that follow the paint.
-  for (const [parts, x, y, front, color, trim] of [
-    [g.laser,.066,.04,-.353,ruby,brass],
-    [g.francotirador,.046,.002,-.241,jade,brass],
-  ]) {
-    for (const s of [-1,1]) {
-      tile(parts,coal,s*x,y,front+.16,.014,.069,.339);
-      tile(parts,color,s*(x+.008),y,front+.16,.009,.054,.322);
-      tile(parts,brass,s*(x+.014),y-.021,front+.16,.004,.005,.32);
-      for (let i=0; i<5; i++) tile(parts,trim,s*(x+.015),y+.004,front+.027+i*.034,.005,.039,.013,0,-.47);
-      gem(parts,trim,s*(x+.014),y+.005,front+.264,.007,.018,.034);
-    }
-  }
-  for (const [parts,y,z,r,c] of [[g.francotirador,.073,.25,.05,jade]]) {
-    border(parts,0,y,z,r,r,.069,c);
-    band(parts,coal,0,y,z+.038,r*.85,r*.85,.014);
-    band(parts,jade,0,y,z+.046,r*.68,r*.68,.006);
-    gem(parts,mint,-r*.19,y+r*.2,z+.051,r*.23,r*.17,.004);
-  }
-  for (let i=0; i<3; i++) {
-    tile(g.laser,coal,0,.09,-.36+i*.114,.081,.014,.094);
-    tile(g.laser,ruby,0,.098,-.36+i*.114,.053,.005,.078);
-    tile(g.laser,brass,0,.101,-.36+i*.114,.015,.003,.078);
-  }
   for (const s of [-1,1]) {
     tile(g.torreta,jade,s*.078,.142,.021,.071,.025,.34);
     for (let i=0; i<4; i++) tile(g.torreta,brass,s*.078,.157,.031+i*.04,.058,.006,.017,s*.31);

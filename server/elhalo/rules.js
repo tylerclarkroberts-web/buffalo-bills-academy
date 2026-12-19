@@ -45,41 +45,73 @@ export const ARMOR = { amount: 50 };
 
 // The armory. Every gun is an original low-poly design that plays like a familiar archetype.
 //   kind: hitscan (default) | pellets (server spreads the pellets) | needle (homing crystals, server projectiles)
-//         rocket (server projectile, splash) | beam (charge, then a piercing line) | melee (lunge + strike, no ammo,
-//         a charge that runs down per swing)
+//         needle_rifle (hitscan crystal rifle with mini supercombine) | bolt (visible straight/arcing projectile)
+//         grenade_shot (arcing bouncing explosive) | fuel_rod (bouncing acid/plasma glob) | flame (short cone + burn DoT)
+//         rocket (server projectile, splash) | beam (charge, then a piercing line) | stream (continuous ramping beam)
+//         melee (lunge + strike, no ammo, a charge that runs down per swing)
 //   head: headshot multiplier. Precision guns hit hardest; explosives and melee weapons get nothing extra.
-//   tier: the order the supply truck hands them out (0 = what you start with).
+//   tier: supply truck bracket (0 = starter, 1..4 = early..power, -1 = mounted).
+//   heat: weapon uses mag as remaining heat headroom (100 = cold, 0 = overheated vent).
 export const WEAPONS = {
   pistol: { id: 'pistol', name: 'PISTOLA', en: 'HANDGUN', mag: 10, reserve: 60, rate: 4, damage: 24, spread: 0.006, reload: 1.2, auto: false, range: 80, head: 2, tier: 0 },
   rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', en: 'ASSAULT RIFLE', mag: 32, reserve: 192, rate: 10, damage: 10, spread: 0.022, reload: 1.3, auto: true, range: 60, head: 1.5, tier: 0 },
-  chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', en: 'SPARK PISTOL', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8, tier: 1 },
+  // Tier 1: early sidearms, paired SMGs, hand cannon
+  chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', en: 'SPARK PISTOL', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8,
+    charge: 0.75, chargeCost: 5, chargeDamage: 120, chargeRadius: 4.2, chargeStun: 2.5, chargeSpeed: 28, chargeShieldStrip: true, tier: 1 },
+  revolver: { id: 'revolver', name: 'REVÓLVER', en: 'REVOLVER', mag: 6, reserve: 36, rate: 2.3, damage: 44, spread: 0.004, reload: 1.45, auto: false, range: 68, head: 2.5, meleeBonus: 85, tier: 1 },
+  cuates: { id: 'cuates', name: 'LAS CUATES', en: 'TWIN SMGS', mag: 60, reserve: 240, rate: 16, damage: 7, spread: 0.042, reload: 1.6, auto: true, range: 30, head: 1.4, paired: true, tier: 1 },
+  chata: { id: 'chata', name: 'LA CHATA', en: 'MAULER', mag: 5, reserve: 30, rate: 2.1, pellets: 7, damage: 22, spread: 0.072, reload: 1.35, auto: false, range: 14, head: 1.5, kind: 'pellets', meleeBonus: 90, tier: 1 },
+  // Tier 2: mainline mid-range weapons
   agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.45, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
-  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.065, damage: 15, spread: 0.0015, reload: 1.45, auto: false, range: 115, zoom: 2, scope: 'optic', head: 2, tier: 3 },
-  escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 8, reserve: 48, rate: 1.35, pellets: 10, damage: 21, spread: 0.065, reload: 1.7, auto: false, range: 18, head: 1.5, kind: 'pellets', tier: 4 },
-  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE DOUBLE-BARREL', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, spread: 0.085, reload: 1.65, auto: false, range: 15, head: 1.5, kind: 'pellets', tier: 5 },
-  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
-  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
-  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 10, reserve: 0, zoom: 2.5, scope: 'optic', rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 1.35, pierce: 6, tier: 8 },
-  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 10, rate: 1, damage: 340, radius: 6.8, speed: 24, reload: 2.0, auto: false, head: 1, kind: 'rocket', tier: 9 },
-  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
+  clavadora: { id: 'clavadora', name: 'CLAVADORA', en: 'SPIKE RIFLE', mag: 36, reserve: 180, rate: 9, damage: 14, spread: 0.025, reload: 1.5, auto: true, range: 55, head: 1.5, kind: 'bolt', speed: 46, grav: 4.5, boltColor: 0xff9a3c, meleeBonus: 85, tier: 2 },
+  plasma: { id: 'plasma', name: 'RIFLE DE PLASMA', en: 'PLASMA RIFLE', mag: 100, reserve: 0, rate: 9.2, damage: 13, spread: 0.022, reload: 1.8, auto: true, range: 55, head: 1.4, kind: 'bolt', speed: 68, grav: 0, boltColor: 0x45d9ff, shieldMult: 1.6, stun: 0.25, heat: true, heatPerShot: 5.5, coolRate: 28, tier: 2 },
+  carabina: { id: 'carabina', name: 'CARABINA', en: 'CARBINE', mag: 18, reserve: 108, rate: 4.8, damage: 22, spread: 0.002, reload: 1.4, auto: false, range: 105, zoom: 2, scope: 'optic', head: 2, tier: 2 },
+  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.065, damage: 15, spread: 0.0015, reload: 1.45, auto: false, range: 115, zoom: 2, scope: 'optic', head: 2, tier: 2 },
+  // Tier 3: tactical, area denial, and specialists
+  escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 8, reserve: 48, rate: 1.35, pellets: 10, damage: 21, spread: 0.065, reload: 1.7, auto: false, range: 18, head: 1.5, kind: 'pellets', tier: 3 },
+  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE DOUBLE-BARREL', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, spread: 0.085, reload: 1.65, auto: false, range: 15, head: 1.5, kind: 'pellets', tier: 3 },
+  aguijon: { id: 'aguijon', name: 'RIFLE AGUJÓN', en: 'NEEDLE RIFLE', mag: 15, reserve: 90, rate: 3.6, damage: 26, spread: 0.0018, reload: 1.5, auto: false, range: 140, zoom: 2.2, scope: 'optic', head: 2.2, kind: 'needle_rifle', combine: 4, combineDamage: 110, combineRadius: 2.6, tier: 3 },
+  trabuco: { id: 'trabuco', name: 'TRABUCO', en: 'GRENADE LAUNCHER', mag: 6, reserve: 24, rate: 2.0, damage: 130, spread: 0.012, reload: 1.85, auto: false, head: 1, kind: 'grenade_shot', radius: 3.8, speed: 26, grav: 12, bounces: 1, fuse: 1.4, meleeBonus: 95, tier: 3 },
+  lanzallamas: { id: 'lanzallamas', name: 'LANZALLAMAS', en: 'FLAMETHROWER', mag: 40, reserve: 120, rate: 10, damage: 15, spread: 0.14, reload: 2.1, auto: true, range: 11, head: 1, kind: 'flame', burnDmg: 9, burnSecs: 3, tier: 3 },
+  haz: { id: 'haz', name: 'HAZ DE LUZ', en: 'FOCUS BEAM', mag: 100, reserve: 0, rate: 10, damage: 10, rampMax: 26, rampSecs: 1.2, spread: 0, reload: 1.9, auto: true, range: 75, head: 1.35, kind: 'stream', shieldMult: 1.35, heat: true, heatPerShot: 6.2, coolRate: 30, tier: 3 },
+  // Tier 4: power weapons
+  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 4 },
+  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 4 },
+  acido: { id: 'acido', name: 'CAÑÓN DE ÁCIDO', en: 'ACID CANNON', mag: 5, reserve: 20, rate: 1.8, damage: 175, spread: 0.01, reload: 2.0, auto: false, head: 1, kind: 'fuel_rod', radius: 4.8, speed: 24, grav: 6, bounces: 1, fuse: 2.6, tier: 4 },
+  arpon: { id: 'arpon', name: 'ARPÓN', en: 'SKEWER', mag: 1, reserve: 12, rate: 0.85, damage: 230, spread: 0, reload: 2.0, auto: false, range: 170, zoom: 1.6, scope: 'optic', head: 2.5, pierce: 4, tier: 4 },
+  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 10, reserve: 0, zoom: 2.5, scope: 'optic', rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 1.35, pierce: 6, tier: 4 },
+  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 10, rate: 1, damage: 340, radius: 6.8, speed: 24, reload: 2.0, auto: false, head: 1, kind: 'rocket', tier: 4 },
+  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 4 },
   // the jeep's mounted gun: endless belt, it just gets hot
   torreta: { id: 'torreta', name: 'AMETRALLADORA', en: 'MACHINE GUN', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const HAND_WEAPONS = WEAPON_IDS.filter((id) => !WEAPONS[id].mounted);
 export const START_WEAPONS = ['rifle', 'pistol'];
-// The supply truck's list, weakest first. After the last one it keeps bringing the big stuff.
+// Supply truck tiers (1..4) and staples that are always dropped off alongside the featured wave weapon.
 export const TRUCK_TIERS = HAND_WEAPONS.filter((id) => WEAPONS[id].tier > 0).sort((a, b) => WEAPONS[a].tier - WEAPONS[b].tier);
-export function truckWeapon(waveCleared, rnd = Math.random) {
-  const i = Math.max(0, waveCleared - 1);
-  if (i < TRUCK_TIERS.length) return TRUCK_TIERS[i];
-  const top = TRUCK_TIERS.slice(-4);
-  return top[Math.floor(rnd() * top.length) % top.length];
+export const TRUCK_BRACKETS = [1, 2, 3, 4].map((tier) => HAND_WEAPONS.filter((id) => WEAPONS[id].tier === tier));
+export const TRUCK_ALWAYS = ['francotirador'];
+export function truckBracket(waveCleared) {
+  const w = Math.max(1, Math.floor(Number(waveCleared) || 1));
+  if (w <= 2) return 0;
+  if (w <= 4) return 1;
+  if (w <= 7) return 2;
+  return 3;
 }
-// How far a hit shoves an enemy back, in metres, by gun or by blast (anything not listed uses `gun`). La Doña takes
-// a fifth of it, La Llorona none, and nothing gets shoved in mid-leap. A shotgun shoves by the share of its pellets
-// that landed; a blast shoves hardest at its middle and 40% as hard at its edge (the hammer throws everyone the same).
-export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 1.35, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2.8, combine: 1.2, slam: 3 };
+export function truckWeapon(waveCleared, rnd = Math.random, used = null) {
+  const w = Math.max(1, Math.floor(Number(waveCleared) || 1));
+  if (w === 1) return 'chispas';
+  const pool = TRUCK_BRACKETS[truckBracket(w)];
+  const fresh = used && used.size ? pool.filter((id) => !used.has(id)) : pool;
+  const pick = fresh.length ? fresh : pool;
+  return pick[Math.floor(rnd() * pick.length) % pick.length];
+}
+export const SHOVE = {
+  gun: 0.04, escopeta: 1, escopetita: 1.35, chata: 0.85, clavadora: 0.25, revolver: 0.18,
+  arpon: 2.2, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6,
+  rocket: 2.8, grenade_shot: 2.2, fuel_rod: 2.4, plasma_orb: 1.6, combine: 1.2, slam: 3,
+};
 // The piñata off the ground and the walls: `up` of its drop comes back as a bounce and `keep` of its pace survives one
 // (a drop slower than `min` m/s just rolls, losing pace at `roll` per second); off a wall it keeps `wall` of the speed
 // into it and `slide` of the speed along it.
@@ -258,19 +290,30 @@ export const heal = (p, n, max = HEALTH.max) => { if (!p.dead) p.health = Math.m
 export function reloading(p, now) { return (p.weapons[p.current]?.reloadUntil || 0) > now; }
 
 // One trigger pull. Returns true if a round left the barrel. An empty magazine starts a reload by itself.
-// Melee weapons spend one charge per swing and never reload.
-export function tryFire(p, now, reloadK = 1) {
+// Heat weapons spend `heatPerShot` from `mag` (100 = cold, 0 = overheated vent). Melee weapons spend one charge per swing.
+export function tryFire(p, now, reloadK = 1, cost = null) {
   const s = p.weapons[p.current], w = WEAPONS[s.id];
   if (p.dead || s.reloadUntil > now || now < s.nextShot) return false;
+  if (w.heat) {
+    const spend = cost ?? (w.heatPerShot || 5);
+    if (s.mag <= 0) { startReload(p, now, reloadK); return false; }
+    s.mag = Math.max(0, s.mag - spend);
+    s.nextShot = now + 1 / w.rate;
+    s.lastFire = now;
+    if (s.mag <= 0) startReload(p, now, reloadK);
+    return true;
+  }
+  const spend = cost ?? 1;
   if (s.mag <= 0) { startReload(p, now, reloadK); return false; }
-  s.mag -= 1; s.nextShot = now + 1 / w.rate;
+  if (s.mag < spend) return false;
+  s.mag -= spend; s.nextShot = now + 1 / w.rate;
   if (s.mag === 0) startReload(p, now, reloadK);
   return true;
 }
 export function startReload(p, now, reloadK = 1) {
   const s = p.weapons[p.current], w = WEAPONS[s.id];
   if (s.reloadUntil > now || s.mag >= w.mag) return false;
-  if (w.mounted) { s.reloadUntil = now + w.reload * reloadK; return true; } // the belt cools down instead
+  if (w.mounted || w.heat) { s.reloadUntil = now + w.reload * reloadK; return true; } // the belt or coil cools down instead
   if (s.reserve <= 0) return false;
   s.reloadUntil = now + w.reload * reloadK;
   return true;
@@ -279,10 +322,18 @@ export function tickReload(p, now) {
   for (const s of Object.values(p.weapons)) {
     if (s.reloadUntil && s.reloadUntil <= now) {
       const w = WEAPONS[s.id];
-      if (w.mounted) { s.mag = w.mag; s.reloadUntil = 0; continue; }
+      if (w.mounted || w.heat) { s.mag = w.mag; s.reloadUntil = 0; continue; }
       const take = Math.min(w.mag - s.mag, s.reserve);
       s.mag += take; s.reserve -= take; s.reloadUntil = 0;
     }
+  }
+}
+export function tickHeat(p, now, dt) {
+  for (const s of Object.values(p.weapons)) {
+    const w = WEAPONS[s.id];
+    if (!w?.heat || s.reloadUntil > now || s.mag >= w.mag) continue;
+    if (now - (s.lastFire || -Infinity) < 0.22) continue;
+    s.mag = Math.min(w.mag, s.mag + (w.coolRate || 28) * dt);
   }
 }
 export function swapWeapon(p) {

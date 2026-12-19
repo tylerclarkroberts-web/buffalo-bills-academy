@@ -23,17 +23,18 @@ const aimAt = (p, x, y, z) => { const o = { x: p.x, y: p.y + EYE, z: p.z }, c = 
 let clock = 1000;
 const send = (m, id, msg) => m.input(id, msg, (clock += 400));
 
-test('twelve guns, each its own thing; the truck hands them out weakest first', () => {
+test('full armory, each gun its own thing; the truck hands them out by tier plus staples', () => {
   const hand = L.HAND_WEAPONS;
-  assert.equal(hand.length, 12, 'twelve guns you can carry'); assert.ok(L.WEAPONS.torreta.mounted, 'plus the mounted one on the jeep');
+  assert.equal(hand.length, 24, 'twenty-four guns you can carry'); assert.ok(L.WEAPONS.torreta.mounted, 'plus the mounted one on the jeep');
   const feel = new Set(hand.map((id) => { const w = L.WEAPONS[id]; return [w.kind || 'hitscan', w.rate, w.damage, w.mag, w.burst || 0, w.pellets || 0].join('/'); }));
-  assert.equal(feel.size, 12, 'no two guns feel the same');
+  assert.equal(feel.size, hand.length, 'no two guns feel the same');
   for (const id of hand) assert.match(L.WEAPONS[id].name, /^[A-ZÁÉÍÓÚÑ ]+$/, `${id} has a Spanish name`);
   assert.deepEqual(L.START_WEAPONS, ['rifle', 'pistol']);
-  assert.equal(L.TRUCK_TIERS[0], 'chispas'); assert.equal(L.TRUCK_TIERS.at(-1), 'martillo');
-  for (let i = 1; i < L.TRUCK_TIERS.length; i++) assert.ok(L.WEAPONS[L.TRUCK_TIERS[i]].tier > L.WEAPONS[L.TRUCK_TIERS[i - 1]].tier);
-  L.TRUCK_TIERS.forEach((id, i) => assert.equal(L.truckWeapon(i + 1), id, `after wave ${i + 1}: ${id}`));
-  for (let n = 11; n < 30; n++) assert.ok(L.TRUCK_TIERS.slice(-4).includes(L.truckWeapon(n, seeded(n))), 'then the big stuff');
+  assert.equal(L.TRUCK_BRACKETS.length, 4, 'four supply truck tiers');
+  assert.ok(L.TRUCK_ALWAYS.includes('francotirador'), 'sniper is always delivered as a staple');
+  assert.equal(L.truckWeapon(1), 'chispas', 'wave 1 always brings the spark pistol');
+  for (let w = 2; w <= 12; w++) assert.ok(L.TRUCK_BRACKETS[L.truckBracket(w)].includes(L.truckWeapon(w, seeded(w))), `wave ${w} draws from its tier bracket`);
+  for (let i = 1; i < L.TRUCK_TIERS.length; i++) assert.ok(L.WEAPONS[L.TRUCK_TIERS[i]].tier >= L.WEAPONS[L.TRUCK_TIERS[i - 1]].tier);
   assert.ok(L.WEAPONS.machete.kind === 'melee' && L.WEAPONS.machete.lunge > 0 && L.WEAPONS.martillo.slam && L.WEAPONS.martillo.lunge > 0, 'sword and hammer lunge, the hammer slams');
   // giving: a new gun replaces the one in hand; the same gun again is a refill
   const p = L.createPlayer();
@@ -213,10 +214,12 @@ test('the supply truck: comes out of the north-west tunnel, stops twice and goes
   // ACTION near the truck also works, and the second truck brings the next gun
   run(m, L.MATCH.breakSecs + 0.2); assert.equal(m.wave, 2);
   m.queue = []; for (const e of m.enemies) e.dead = true; m.tick(0.1); m.tick(0.1);
-  assert.equal(m.truck.weapon, 'agujas');
+  const w2 = m.truck.weapon;
+  assert.ok(L.TRUCK_BRACKETS[0].includes(w2), `wave 2 truck brings a tier-1 weapon (got ${w2})`);
+  assert.ok(m.pickups.some((p) => p.kind === 'weapon' && p.w === 'francotirador'), 'sniper staple is delivered on truck waves');
   const k = truckAt(m.truck.t); put(m, 'j', k.x + 4.5, k.z); // out of walk-up range, inside ACTION reach
   m.input('j', { p: [j.x, j.y, j.z], act: true }, (clock += 200)); m.tick(0.1);
-  assert.ok(j.slots.includes('agujas'), 'ACTION at the truck');
+  assert.ok(j.slots.includes(w2), 'ACTION at the truck');
 });
 
 test('no bleed-out timer: downed players stay revivable until revived, wave clear, or team wipe', () => {

@@ -55,7 +55,13 @@ export function poseHands(parts,id,rl,kick,throwing,calm) {
   if (pump && !rl.away) left.position.z=home.z+pump.position.z-pump.userData.home.z;
   if (!rl.away) return;
   left.visible=!home.hidden || rl.handActive>.015;
-  if (item) {
+  if (parts.action && (id==='trabuco' || id==='chata' || id==='revolver')) {
+    const drum=parts.action.position;
+    const radius=id==='revolver' ? .052 : .096;
+    left.position.set(mix(home.x,drum.x-radius,grip),mix(home.y,drum.y-.032,grip),mix(home.z,drum.z,grip));
+    left.rotation.z=home.rz+(fitted ? 1.18 : -.83)*grip;
+    fingers[0]=grip*.52;
+  } else if (item) {
     const pos=item.position;
     const reach=grip+ rack*(1-grip);
     const loadX=pos.x-(tube ? .145 : cell ? .044 : .051);

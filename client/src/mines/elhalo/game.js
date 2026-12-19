@@ -11,7 +11,7 @@ import { buildWorld, terrain, PICADO } from './world.js';
 import { loadSierra, fitArms, fitScenery } from './sierra.js';
 import { loadCast, disposeCast } from './cast.js';
 import { holdLongGun, releaseGrip, workWeapon } from './grip.js';
-import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
+import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle, makePlasmaOrb, makeGrenadeRound, makeBoltProj,
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
@@ -57,8 +57,8 @@ const DEATH = { chupacabra: [[0.42, 0.48, 0.4], [0.45, 0.08, 0.1], [0.2, 0.22, 0
 const PARTY = { luchador: [0.95, 0.3, 0.55], mariachi: [0.16, 0.16, 0.22], granjero: [0.82, 0.58, 0.24], padre: [0.95, 0.82, 0.3] };
 const gibColor = (type) => DEATH[type]?.[0] || PARTY[type] || PICADO[0];
 const hexOf = (c) => (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
-const TRACER = { chispas: 0x7dff5a, francotirador: 0xffffff, torreta: 0xffc04a, rafaga: 0xfff0b0, laser: 0xff3040 };
-const FLASH = { chispas: 0x7dff5a, agujas: 0xff4fc0, laser: 0xff3040, cohetes: 0xffa040 };
+const TRACER = { chispas: 0x7dff5a, francotirador: 0xffffff, torreta: 0xffc04a, rafaga: 0xfff0b0, laser: 0xff3040, revolver: 0xffe4a0, cuates: 0xffd26a, carabina: 0x7dff88, aguijon: 0xff5ce0, haz: 0x3ef0ff, arpon: 0xffd07a, plasma: 0x45d9ff, clavadora: 0xff9a3c };
+const FLASH = { chispas: 0x7dff5a, agujas: 0xff4fc0, laser: 0xff3040, cohetes: 0xffa040, plasma: 0x45d9ff, carabina: 0x6dff88, aguijon: 0xff5ce0, lanzallamas: 0xff7b24, haz: 0x3ef0ff, acido: 0x8cff3a, trabuco: 0xff9a3c, arpon: 0xffe09a };
 const SEND_MS = 100;
 const lookArr = (s) => (typeof s === 'string' ? s.split('').map((c) => c.charCodeAt(0) - 48) : Array.isArray(s) ? s : L.DEFAULT_LOOK.slice());
 // the English behind a line of Spanish: the dictionary is a fixed table, so one lookup per string and then it is free
@@ -646,7 +646,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const [id, kind, x, y, z, vx = 0, vy = 0, vz = 0] of s.pr || []) {
       seenPr.add(id); let o = ents.pr.get(id);
       if (!o) {
-        o = { m: kind === 0 ? shapeOf('rocket', makeRocket) : shapeOf('needle', makeNeedle), kind, vx, vy, vz, at: now };
+        const mesh = kind === 0 ? shapeOf('rocket', makeRocket)
+          : kind === 2 ? shapeOf('plasma_orb', () => makePlasmaOrb(0x7dff5a, 0.24))
+            : kind === 3 ? shapeOf('grenade_shot', () => makeGrenadeRound(0xff7b24))
+              : kind === 4 ? shapeOf('fuel_rod', () => makePlasmaOrb(0x8cff3a, 0.22))
+                : kind === 5 ? shapeOf('bolt_orange', () => makeBoltProj(0xff9a3c))
+                  : kind === 6 ? shapeOf('bolt_cyan', () => makeBoltProj(0x45d9ff))
+                    : shapeOf('needle', makeNeedle);
+        o = { m: mesh, kind, vx, vy, vz, at: now };
         o.m.position.set(x, y, z);
         if (Math.hypot(vx, vy, vz) > 0.01) o.m.lookAt(x - vx, y - vy, z - vz);
         scene.add(o.m); ents.pr.set(id, o);
@@ -1148,6 +1155,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       sfxAt('grunt',e[2],e[3],22,false);
       sfxAt('smack',e[2],e[3],20);
     }
+    else if (k === 'fl') {
+      const ox = e[2], oy = e[3], oz = e[4], dx = e[5], dy = e[6], dz = e[7];
+      emit(ox + dx * 1.4, oy + dy * 1.4 - 0.1, oz + dz * 1.4, touch ? 4 : 8, MARIGOLD, { speed: 7, up: 0.8, life: 0.36, g: -1.5, drag: 1.4 });
+      if (e[1] !== myId && near(ox, oz, 24)) heard('lanzallamas', ox, oz);
+    }
     else if (k === 'rk' || k === 'nd') {
       const q = ents.pr.get(e[2]);
       if (q) q.launchBy = e[1];
@@ -1525,10 +1537,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
   }
 
-  function shoot(id = P.current) {
+  function shoot(id = P.current, meta = null) {
     const w = L.WEAPONS[id], F = L.feelOf(id), slot = P.weapons[id];
     const o = eye(), f = fwd(); // aim first: the kick lands after the round is out
-    sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0); // the last quarter of a magazine sounds like it
+    sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted && !w.heat ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0); // the last quarter of a magazine sounds like it
     // bloom: tight for the first round, opening while the trigger is held (the reticle shows it)
     const spread = (w.spread || 0) * L.spreadMult(aimS, id) * (onGround ? 1 : 1.6) * (scopeKind() === 'optic' ? 0.16 : scoped() ? 0.2 : zoom ? 0.65 : 1);
     // the kick: up and a little sideways, and the weapons block of update() gives it back. Reduced motion keeps the
@@ -1536,18 +1548,27 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const kick = L.kickAim(aimS, id, R, reduceMotion || (PAD && t - gf.steerAt < 0.12) ? 0 : (scoped() ? 0.5 : 1) * (PAD ? 0.35 : 1));
     pitch = Math.min(1.45, pitch + kick.up); yaw -= kick.side;
     // the gun in your hands
+    // Tracers and the flash both read this anchor after the pose settles.
+    if (w.paired) vm.muzzle[id].x *= -1;
     vmKick = 1; gf.pulse = 1; gf.since = 0; gf.firedId = id; gf.cycSaid = !F.cycle; gf.flashK = F.flash * (0.8 + R() * 0.4); gf.flashRoll = R() * Math.PI;
     spr.back.x += F.vm[0]; spr.rise.x += F.vm[1] * (0.85 + R() * 0.3); spr.roll.x += (R() - 0.5) * 2 * F.vm[2]; spr.twist.x += (R() - 0.5) * F.vm[2];
     if (F.shake) shake = Math.max(shake, F.shake);
     if (F.eject) { if (F.ejectAt) gf.ejectAt = F.ejectAt; else eject(F.eject); }
-    const aim = w.kind === 'pellets' || w.kind === 'rocket' || w.kind === 'needle' ? f.clone() : new THREE.Vector3(f.x + (R() - 0.5) * 2 * spread, f.y + (R() - 0.5) * 2 * spread, f.z + (R() - 0.5) * 2 * spread).normalize();
+    const projKind = meta === 'c' || w.kind === 'pellets' || w.kind === 'rocket' || w.kind === 'needle' || w.kind === 'grenade_shot' || w.kind === 'fuel_rod' || w.kind === 'bolt';
+    const aim = projKind ? f.clone() : new THREE.Vector3(f.x + (R() - 0.5) * 2 * spread, f.y + (R() - 0.5) * 2 * spread, f.z + (R() - 0.5) * 2 * spread).normalize();
     const targets = [];
-    if (w.kind === 'pellets') { // the server rolls the real spread; draw our own
+    if (meta === 'c') {
+      emit(o.x + aim.x * 0.7, o.y + aim.y * 0.7 - 0.1, o.z + aim.z * 0.7, touch ? 8 : 14, [[0.5, 1, 0.35], [0.85, 1, 0.65]], { speed: 4, up: 0.4, life: 0.3 });
+    } else if (w.kind === 'pellets') { // the server rolls the real spread; draw our own
       for (let i = 0; i < w.pellets; i++) {
         const d = new THREE.Vector3(f.x + (R() - 0.5) * 2 * w.spread, f.y + (R() - 0.5) * 2 * w.spread, f.z + (R() - 0.5) * 2 * w.spread).normalize();
         targets.push(strike(o, d, aimRay(o, d, w.range * 1.6), id, w.range * 1.6, 1 / 3));
       }
-    } else if (!w.kind || w.kind === 'beam') {
+    } else if (w.kind === 'flame') {
+      for (let i = 0; i < (touch ? 4 : 7); i++) {
+        emit(o.x + aim.x * (0.9 + R() * 2.2), o.y + aim.y * (0.9 + R() * 2.2) - 0.12, o.z + aim.z * (0.9 + R() * 2.2), 1, MARIGOLD, { speed: 6 + R() * 4, up: 0.7, life: 0.34, g: -1.4, drag: 1.5 });
+      }
+    } else if (!w.kind || w.kind === 'beam' || w.kind === 'stream' || w.kind === 'needle_rifle') {
       const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
       if (w.kind==='beam') {
         const dist=wallDist(o,aim,reach);
@@ -1557,7 +1578,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       } else targets.push(hp);
     }
     if (targets.length) bursts.push({ by: myId, id, F, targets, o });
-    pending.push(['s', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +aim.x.toFixed(4), +aim.y.toFixed(4), +aim.z.toFixed(4)]);
+    const ev = ['s', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +aim.x.toFixed(4), +aim.y.toFixed(4), +aim.z.toFixed(4)];
+    if (meta) ev.push(meta);
+    pending.push(ev);
   }
   // a streak that flies from the muzzle to where the round landed (gunFx moves it), in 60 to 120 ms whatever the
   // distance so it is always seen. streak 0, or a shot at arm's length, draws the whole line at once.
@@ -2293,16 +2316,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const melee = w.kind === 'melee', driving = me?.seat === 'd';
     const cap = Math.max(1, w.mag || 1);
     const low = !driving && !melee && s.mag > 0 && s.mag <= Math.ceil(cap * 0.25);
-    const dry = !driving && s.mag === 0 && (melee || !w.reserve || s.reserve <= 0);
-    const needReload = !driving && !melee && s.mag === 0 && s.reserve > 0;
+    const dry = !driving && s.mag === 0 && (melee || (!w.reserve && !w.heat) || s.reserve <= 0);
+    const needReload = !driving && !melee && s.mag === 0 && (s.reserve > 0 || w.heat);
     let read;
     if (driving) read = jeepObj && snap?.ph === 'pvp' ? `${jeepObj.hp ?? 100}%` : '—';
     else if (melee) read = w.mag ? String(s.mag) : '∞';
+    else if (w.heat) read = `${Math.round(s.mag)}%`;
     else if (w.mounted) read = String(s.mag);
     else read = `${s.mag} / ${s.reserve}`;
     set('magread', 'text', read);
-    set('mag', 'text', driving ? '—' : String(s.mag));
-    set('reserve', 'text', driving || melee || w.mounted ? (melee ? '⚡' : '') : String(s.reserve));
+    set('mag', 'text', driving ? '—' : w.heat ? `${Math.round(s.mag)}%` : String(s.mag));
+    set('reserve', 'text', driving || melee || w.mounted || w.heat ? (melee ? '⚡' : w.heat ? '°' : '') : String(s.reserve));
     set('wname', 'text', driving ? 'EL TORO' : w.name, driving ? null : L.WEAPONS[id]?.en);
     set('wicon', 'data-w', driving ? 'jeep' : id);
     set('ammo', '.reloading', L.reloading(P, t)); set('ammo', '.empty', dry); set('ammo', '.low', low);
@@ -2400,7 +2424,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       set(dk, '.flesh', !!(a && a.flesh));
       if (a) set(dk, 'rot', a.angle.toFixed(2));
     }
-    set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
+    set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas' || id === 'revolver' || id === 'chata'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
     const nextSeat = me?.pr?.next;
     set('seatSwitch','.on', !!nextSeat && st==='alive');
     if (nextSeat) {
@@ -2628,10 +2652,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const ring = snap?.ph === 'lobby' && (input.fire || input.edges.has('trigger')) && aimingAtBell(eye(), fwd());
       if (ring && !input.fireHeld) { pending.push(['bell']); input.fireHeld = true; }
       const firing = !ring && (input.fire || auto);
+      if (alive) L.tickHeat(P, t, dt);
       if (cw.kind === 'beam') { // hold to charge, it fires itself when full; let go early and it fizzles
         if (firing && charging === null && !input.fireHeld && cs.mag > 0 && !L.reloading(P, t) && t >= cs.nextShot) { charging = t; sfx('charge'); input.fireHeld = true; }
         if (charging !== null && !firing) charging = null;
         if (charging !== null && t - charging >= cw.charge) { charging = null; if (L.tryFire(P, t, reloadK)) shoot(); }
+        if (firing && cs.mag === 0 && t > emptyT) { if (!L.startReload(P, t, reloadK)) sfx('empty'); emptyT = t + 0.4; }
+      } else if (cw.charge && cw.chargeRadius) { // spark pistol: tap fires a spark, hold-and-release fires an overcharged plasma orb
+        if (firing && charging === null && !input.fireHeld && cs.mag > 0 && !L.reloading(P, t) && t >= cs.nextShot) { charging = t; sfx('charge'); input.fireHeld = true; }
+        if (charging !== null && !firing) {
+          const held = t - charging; charging = null;
+          if (held >= cw.charge && cs.mag >= (cw.chargeCost || 5)) { if (L.tryFire(P, t, reloadK, cw.chargeCost || 5)) shoot(P.current, 'c'); }
+          else if (L.tryFire(P, t, reloadK)) shoot(P.current);
+        }
         if (firing && cs.mag === 0 && t > emptyT) { if (!L.startReload(P, t, reloadK)) sfx('empty'); emptyT = t + 0.4; }
       } else if (cw.kind === 'melee') {
         if ((firing || input.edges.has('swing')) && !input.fireHeld && !lunge) { if (L.tryFire(P, t, reloadK)) weaponSwing(); else if (cs.mag === 0 && t > emptyT) { sfx('empty'); emptyT = t + 0.3; } input.fireHeld = true; }
@@ -3248,6 +3281,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const parts = vm.parts[vmLast];
     if (parts) {
       const recBack = gf.firedId === vmLast ? Math.max(0, 1 - gf.since / 0.075) : 0;
+      if (parts.updateAction) {
+        const fraction = ws ? THREE.MathUtils.clamp(ws.mag / W.mag, 0, 1) : 1;
+        parts.updateAction(fraction, rl, reduceMotion ? 0 : recBack);
+      }
+      if (parts.spear) parts.spear.visible = !!ws?.mag || rl.progress > .62;
+      if (parts.arc) {
+        parts.arc.visible = rl.ventOpen < .05;
+        parts.arc.scale.set(1+3*chg, 1+chg*.55, 1+3*chg);
+      }
       const setHome = (obj) => { if (obj?.userData?.home) { const h = obj.userData.home; obj.position.set(h.x, h.y, h.z); obj.rotation.set(h.rx, h.ry, h.rz); } return obj?.userData?.home; };
       const lh = setHome(parts.leftHand), rh = setHome(parts.rightHand);
       if (lh && parts.leftHand) {
@@ -3278,8 +3320,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           parts.shell.position.z = (h?.z || 0) - rl.shellIn * 0.035;
         }
       }
-      if (parts.upper) { const h = setHome(parts.upper); parts.upper.position.y = (h?.y || 0) + rl.ventOpen * 0.025; parts.upper.rotation.x = (h?.rx || 0) + rl.ventOpen * 0.08; }
-      if (parts.lower) { const h = setHome(parts.lower); parts.lower.position.y = (h?.y || 0) - rl.ventOpen * 0.022; parts.lower.rotation.x = (h?.rx || 0) - rl.ventOpen * 0.07; }
+      if (parts.upper) { const h = setHome(parts.upper); parts.upper.position.y = (h?.y || 0) + rl.ventOpen * 0.025; parts.upper.rotation.x = (h?.rx || 0) + rl.ventOpen * 0.08 + chg*.08; }
+      if (parts.lower) { const h = setHome(parts.lower); parts.lower.position.y = (h?.y || 0) - rl.ventOpen * 0.022; parts.lower.rotation.x = (h?.rx || 0) - rl.ventOpen * 0.07 - chg*.08; }
       poseHands(parts,vmLast,rl,recBack,thr,reduceMotion);
       alignSleeve(parts.leftHand,-1);
       alignSleeve(parts.rightHand,1);

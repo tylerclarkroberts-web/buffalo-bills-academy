@@ -36,9 +36,10 @@ test('La Armería: loose weapons stay through the round + truck break (16 FIFO),
   assert.equal(racked(m).length, 0, 'not yet swept onto rack during truck break');
   assert.ok(m.pickups.includes(gun) && m.pickups.includes(bossDrop), 'loose guns stay accessible through truck break');
 
-  // Next wave starts -> loose weapons (up to 6 newest) move onto the mansion rack and older ground overflow clears
+  // Next wave starts -> loose weapons (up to 6 newest, including the truck's staple sniper) move onto the mansion rack
   m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1);
-  assert.equal(racked(m).length, 2);
+  assert.equal(racked(m).length, 3);
+  assert.ok(racked(m).some((k) => k.w === 'francotirador'), 'staple sniper from truck hangs on the rack');
   assert.equal(gun.z, LOCKER.z);
   assert.deepEqual(m.snapshot().pk.find((k) => k[0] === gun.id).slice(5), ['escopeta', 1]);
   assert.equal(m.pickups.filter((k) => k.kind === 'weapon' && !k.rack).length, 0, 'floor is clear at start of next wave');

@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as L from '../server/elhalo/rules.js';
+import { Match } from '../server/elhalo/match.js';
+import { floorAt, rng as seeded } from '../server/elhalo/map.js';
+
+const EYE = 1.62;
+const at = (wave = 1, names = ['t', 'j']) => {
+  const m = new Match({ rnd: seeded(11), emptyWave: true, calm: true });
+  for (const n of names) m.join(n, { name: n, nowMs: 0 });
+  m.begin(names[0]);
+  m.phase = 'wave';
+  m.wave = wave;
+  m.phaseUntil = m.t + 120;
+  return m;
+};
+const put = (m, id, x, z) => {
+  const p = m.players.get(id);
+  p.x = x; p.z = z; p.y = floorAt(x, z); p.groundY = p.y; p.airT = 0; p.hist = []; p.corr = null;
+  p.state = 'alive'; p.P.dead = false; p.P.shield = 100; p.P.health = 100;
+  return p;
+};
+const foe = (m, type, x, z, hp = 5000) => {
+  const e = m.spawn(type);
+  e.x = x; e.z = z; e.y = floorAt(x, z); e.spd = 0; e.hp = hp; e.maxHp = hp; e.hist = [];
+  return e;
+};
+const aim = (p, x, y, z, meta) => {
+  const o = { x: p.x, y: p.y + EYE, z: p.z };
+  const dx = x - o.x, dy = y - o.y, dz = z - o.z, l = Math.hypot(dx, dy, dz) || 1;
+  const ev = ['s', o.x, o.y, o.z, dx / l, dy / l, dz / l];
+  if (meta) ev.push(meta);
+  return ev;
+};
+let clock = 5000;
+const fire = (m, id, ev) => m.input(id, { ev: [ev] }, (clock += 500));
+
+test('chispas overcharge fires a splashing plasma orb that stuns enemies and strips PvP shields', () => {
+  const m = at(2, ['t', 'j']);
+  m.ff = true;
+  const t = put(m, 't', 0, 8);
+  t.w = 'chispas'; t.slots = ['chispas', 'pistol']; t.P = L.createPlayer(t.slots); t.tokens = 3;
+  const j = put(m, 'j', 0.8, 0);
+  const e1 = foe(m, 'luchador', 0, 0, 500);
+  const e2 = foe(m, 'luchador', 1.6, 0, 500);
+
+  fire(m, 't', aim(t, e1.x, e1.y + 1, e1.z, 'c'));
+  assert.equal(t.P.weapons.chispas.mag, L.WEAPONS.chispas.mag - L.WEAPONS.chispas.chargeCost, 'overcharge spends 5 cells');
+  for (let i = 0; i < 12 && m.shots.length; i++) m.tick(0.05);
+  assert.ok(e1.hp < 500 && e2.hp < 500, 'splash damages nearby enemies');
+  assert.ok(e1.stunUntil > m.t + 1.5 && e2.stunUntil > m.t + 1.5, 'plasma orb stuns targets in blast radius');
+  assert.equal(j.P.shield, 0, 'overcharged plasma orb strips enemy player shield in PvP');
+});
+
+test('trabuco and acido launch bouncing explosive rounds; heavy weapons retain their melee bonuses', () => {
+  for (const id of ['trabuco', 'acido']) {
+    const m = at(3, ['t']);
+    const t = put(m, 't', 0, 8);
+    t.w = id; t.slots = [id, 'pistol']; t.P = L.createPlayer(t.slots); t.tokens = 3;
+    const e = foe(m, 'luchador', 0, 0, 1000);
+    fire(m, 't', aim(t, e.x, e.y + 1, e.z));
+    assert.equal(m.shots.length, 1, `${id} spawns a projectile`);
+    assert.ok(m.shots[0].bounces >= 1, `${id} supports wall/floor bounce`);
+    for (let i = 0; i < 20 && m.shots.length; i++) m.tick(0.05);
+    assert.ok(e.hp < 1000, `${id} damages target on impact`);
+  }
+
+  for (const id of ['trabuco', 'chata', 'clavadora', 'revolver']) {
+    const m = at(2, ['t']);
+    const t = put(m, 't', 0, 1.4);
+    t.w = id; t.slots = [id, 'pistol']; t.P = L.createPlayer(t.slots); t.yaw = 0;
+    const e = foe(m, 'luchador', 0, 0, 500);
+    m.input('t', { yaw: 0, ev: [['m']] }, (clock += 900));
+    assert.equal(500 - e.hp, L.WEAPONS[id].meleeBonus, `${id} deals its melee bonus`);
+  }
+});
+
+test('heat weapons (plasma, haz) drain heat, passively cool, overheat-vent, and haz ramps beam damage', () => {
+  const p = L.createPlayer(['plasma', 'haz']);
+  assert.ok(L.tryFire(p, 0));
+  assert.ok(p.weapons.plasma.mag < 100, 'plasma consumes heat headroom');
+  const afterShot = p.weapons.plasma.mag;
+  L.tickHeat(p, 0.5, 1.0);
+  assert.ok(p.weapons.plasma.mag > afterShot, 'plasma passively cools down');
+  p.weapons.plasma.mag = 2;
+  assert.ok(L.tryFire(p, 2));
+  assert.ok(L.reloading(p, 2.05), 'pushing heat to zero triggers overheat vent');
+  L.tickReload(p, 5);
+  assert.equal(p.weapons.plasma.mag, 100, 'vent restores full heat capacity');
+
+  const m = at(4, ['t', 'j']);
+  m.ff = true;
+  const t = put(m, 't', 0, 8);
+  t.w = 'haz'; t.slots = ['haz', 'plasma']; t.P = L.createPlayer(t.slots); t.tokens = 3;
+  const e = foe(m, 'gordo', 0, 0, 5000);
+  const firstBefore = e.hp;
+  fire(m, 't', aim(t, e.x, e.y + 1, e.z));
+  const firstDmg = firstBefore - e.hp;
+  for (let i = 0; i < 6; i++) {
+    t.tokens = 3;
+    m.tick(0.1);
+    m.input('t', { ev: [aim(t, e.x, e.y + 1, e.z)] }, (clock += 120));
+  }
+  const lastBefore = e.hp;
+  t.tokens = 3; m.tick(0.1);
+  m.input('t', { ev: [aim(t, e.x, e.y + 1, e.z)] }, (clock += 120));
+  const rampedDmg = lastBefore - e.hp;
+  assert.ok(rampedDmg > firstDmg, `haz beam ramps damage (${firstDmg} -> ${rampedDmg})`);
+
+  const j = put(m, 'j', 2, 0);
+  t.w = 'plasma'; t.P.weapons.plasma = L.loadout('plasma'); t.tokens = 3;
+  m.hurtPlayer(j, 20, { x: t.x, z: t.z }, t, 'gun', false, false, 'plasma');
+  assert.equal(j.P.shield, 68, 'plasma applies 1.6x damage against shields');
+});
+
+test('lanzallamas burns enemies over time and aguijon triggers a 4-hit supercombine', () => {
+  const m = at(3, ['t']);
+  const t = put(m, 't', 0, 4);
+  t.w = 'lanzallamas'; t.slots = ['lanzallamas', 'pistol']; t.P = L.createPlayer(t.slots); t.tokens = 3;
+  const e = foe(m, 'luchador', 0, 0, 500);
+  fire(m, 't', aim(t, e.x, e.y + 1, e.z));
+  const afterJet = e.hp;
+  assert.ok(afterJet < 500, 'flamethrower cone hits immediately');
+  for (let i = 0; i < 15; i++) m.tick(0.1);
+  assert.ok(e.hp < afterJet, 'burn DoT keeps ticking damage');
+
+  e.dead = true;
+  t.w = 'aguijon'; t.slots = ['aguijon', 'pistol']; t.P = L.createPlayer(t.slots);
+  const big = foe(m, 'gordo', 0, -4, 2000);
+  let hpBefore = big.hp;
+  for (let i = 0; i < 4; i++) {
+    hpBefore = big.hp;
+    t.tokens = 3;
+    fire(m, 't', aim(t, big.x, big.y + 1, big.z));
+  }
+  assert.ok(hpBefore - big.hp >= L.WEAPONS.aguijon.combineDamage - 25, '4th aguijon needle triggers supercombine blast');
+});
+
+test('supply truck delivers tiered weapons and always drops a staple sniper', () => {
+  const m = at(1, ['t']);
+  put(m, 't', 0, 0);
+  m.startTruck({ skipExternal: true });
+  assert.equal(m.truck.weapon, 'chispas');
+  assert.ok(m.pickups.some((k) => k.kind === 'weapon' && k.w === 'francotirador'), 'sniper staple dropped on wave 1 truck');
+
+  const seenT4 = new Set();
+  for (let i = 0; i < 10; i++) {
+    m.wave = 10 + i;
+    m.startTruck({ skipExternal: true });
+    assert.ok(L.TRUCK_BRACKETS[3].includes(m.truck.weapon), `wave ${m.wave} pulls from tier 4`);
+    seenT4.add(m.truck.weapon);
+  }
+  assert.ok(seenT4.size >= 5, 'tier rotation avoids repeating right away');
+});
+
+test('overcharge respects teammates and spawn protection before removing an enemy shield', () => {
+  const m = at();
+  m.mode = 'teams'; m.phase = 'pvp';
+  const t = put(m, 't', 0, 8), j = put(m, 'j', 0, 0);
+  const burst = () => m.blast({ x: j.x, y: j.y + 1, z: j.z }, 4, 20, t, 'plasma_orb', 'grenade', .3, 1, { shieldStrip: true });
+  t.team = j.team = 0;
+  burst();
+  assert.equal(j.P.shield, 100);
+  j.team = 1; j.protectUntil = m.t + 2;
+  burst();
+  assert.equal(j.P.shield, 100);
+  j.protectUntil = 0;
+  burst();
+  assert.equal(j.P.shield, 0);
+  assert.equal(j.P.health, 80);
+});
+
+test('the focus beam and plasma bolts can hit El Toro in free-for-all', () => {
+  const m = at();
+  m.mode = 'ffa';
+  m.startPvp();
+  const t = put(m, 't', 0, 8), toro = m.jeeps[0];
+  put(m, 'j', 15, 8);
+  Object.assign(toro, { x: 0, z: 0, y: floorAt(0, 0), yaw: 0 });
+  t.slots = ['haz', 'plasma']; t.P = L.createPlayer(t.slots);
+  for (const id of t.slots) {
+    const before = toro.hp;
+    t.w = id; t.tokens = 3;
+    fire(m, 't', aim(t, toro.x, toro.y + .55, toro.z));
+    for (let i = 0; i < 12 && m.shots.length; i++) m.projectiles(.05);
+    assert.ok(toro.hp < before, id);
+  }
+});
