@@ -8,6 +8,7 @@ export function useMedia(q) {
   return m;
 }
 export const useWide = () => useMedia('(min-width: 900px)');
+export const useCoarsePointer = () => useMedia('(pointer: coarse)');
 // A phone turned sideways: wide but very short, so stacked layouts run out of height.
 export const useShortLand = () => useMedia('(orientation: landscape) and (max-height: 520px)');
 

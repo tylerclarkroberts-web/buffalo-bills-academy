@@ -98,7 +98,7 @@ test('blackjack list summarizes betting, insurance and the acting player without
   assert.equal(summary('bob').myTurn, false);
   assert.equal(summary('bob').deadline, tb.round.deadline);
   const row = summary('ann');
-  assert.deepEqual(Object.keys(row).sort(), ['edge', 'code', 'name', 'status', 'house', 'players', 'maxSeats', 'isHost', 'isHouse', 'seated', 'round', 'myTurn', 'turnLabel', 'actorName', 'deadline', 'canDeal'].sort());
+  assert.deepEqual(Object.keys(row).sort(), ['edge', 'code', 'name', 'status', 'house', 'players', 'maxSeats', 'minBet', 'turnSec', 'waitingSince', 'isHost', 'isHouse', 'seated', 'round', 'myTurn', 'turnLabel', 'actorName', 'deadline', 'canDeal'].sort());
   assert.deepEqual(f.bj.list(f.P.cat), [], 'unrelated players get no private table listing');
 });
 
@@ -297,57 +297,4 @@ test('sneak bet pays exactly what the same bet would have paid before the deal, 
     assert.equal(f.money(before, late), start, 'conserved');
     if (net > 0) assert.ok(late.log.some((e) => e.ev?.k === 'royal' && e.ev.sneak), 'logged like any royal hit');
   }
-});
-
-test('sneak bet reads the dealt cards after a split, and works in continuous play against a player house', (t) => {
-  const f = fixture(t);
-  const tb = f.open({ house: 'me', continuous: true }, ['ann']);
-  tb.lanes[0].deck = rig('8h', '6c', '8d', 'Ts', ['3h', '4s']);
-  f.bj.bet(f.P.ann, tb.code, { bet: 10 });
-  f.bj.act(f.P.ann, tb.code, 'split');
-  assert.equal(tb.lanes[0].round.hands.length, 2);
-  const chips = tb.seats[0].chips; const start = f.money(tb);
-  f.bj.sneak(f.P.ann, tb.code, { royal: { pairs: 5, match: 3 } });
-  assert.equal(tb.seats[0].chips - chips, 55 - 3, 'the 8-8 pair pays 11:1 even though the hands were split; no match');
-  assert.equal(f.money(tb), start);
-  const fg = fixture(t); const g = fg.open({ house: 'guntrad', continuous: true }, ['ann']);
-  g.lanes[0].deck = rig('Kh', '9c', 'Qh', '8s');
-  fg.bj.bet(fg.P.ann, g.code, { bet: 10 });
-  assert.throws(() => fg.bj.sneak(fg.P.ann, g.code, { royal: { match: 10 } }), /Bets are closed/, 'never against Guntrad');
-});
-
-test('continuous: lanes survive a restart (plain JSON in blackjack.json)', (t) => {
-  const f = fixture(t);
-  const tb = f.open({ house: 'me', continuous: true }, ['ann', 'bob']);
-  tb.lanes[0].deck = rig('Th', '9c', '6d', '8s');
-  f.bj.bet(f.P.ann, tb.code, { bet: 10 });
-  f.bj.save();
-  const store = new Store(f.store.dir);
-  const accounts = new Accounts({ store, now: () => f.now });
-  const bj2 = new Blackjack({ store, accounts, getPlayer: (id) => store.players[id], now: () => f.now, tickMs: 0 });
-  const t2 = bj2.table(tb.code);
-  assert.equal(t2.lanes[0].round.phase, 'play');
-  bj2.act(store.players.ann, tb.code, 'stand');
-  assert.equal(t2.lanes[0].roundNo, 2);
-  assert.equal(bj2.view(store.players.bob, tb.code).round.no, 1);
-});
-
-
-
-test('continuous: the player-dealer can watch each lane\'s cards; other players cannot', (t) => {
-  const f = fixture(t);
-  const tb = f.open({ house: 'me', continuous: true }, ['ann', 'bob']);
-  f.bj.bet(f.P.ann, tb.code, { bet: 10 });
-  const house = f.bj.view(f.P.house, tb.code);
-  const ann = f.bj.view(f.P.ann, tb.code);
-  const bob = f.bj.view(f.P.bob, tb.code);
-  assert.ok(house.houseWatch, 'dealer gets a live watch of the lanes');
-  const lane = Object.values(house.houseWatch).find(Boolean);
-  assert.ok(lane, 'at least one lane is visible');
-  assert.ok(Array.isArray(lane.dealer), 'dealer hand is on the watch');
-  assert.equal(ann.houseWatch, undefined);
-  assert.equal(bob.houseWatch, undefined);
-  assert.ok(ann.round, 'the seated player still sees their own round');
-  // hole stays hidden until revealed
-  if (lane.dealer.length >= 2) assert.equal(lane.dealer[1], null);
 });

@@ -223,9 +223,15 @@ export class PokerService {
       .filter((t) => t.ledger[player.id])
       .map((t) => {
         const seat = t.seats.findIndex((s) => s && s.playerId === player.id);
+        const myTurn = holdemMyTurn(t, player.id, seat);
+        const deadline = t.hand && t.hand.toAct === seat && seat >= 0 ? t.hand.deadline : null;
+        const turnMs = (t.settings?.turnSeconds || 0) * 1000;
+        const pot = t.hand ? t.hand.players.reduce((a, p) => a + (p ? p.total : 0), 0) + (t.hand.dead || 0) + (t.hand.blindPot || 0) : 0;
+        const waitingSince = myTurn ? (deadline != null && turnMs > 0 ? deadline - turnMs : (t.hand?.startedAt || t.createdAt || 0)) : null;
         return {
           code: t.code, name: tourneyInfo(t)?.name || t.name, status: t.status, visibility: t.visibility === 'public' ? 'public' : 'private', players: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
-          seated: seat >= 0, myTurn: holdemMyTurn(t, player.id, seat), deadline: t.hand && t.hand.toAct === seat && seat >= 0 ? t.hand.deadline : null,
+          seated: seat >= 0, myTurn, deadline, waitingSince,
+          smallBlind: t.settings.smallBlind, bigBlind: t.settings.bigBlind, buyIn: t.settings.buyIn, turnSeconds: t.settings.turnSeconds, pot,
           turn: G.turnSummary(t, player.id),
           rebuy: seat >= 0 && t.seats[seat].stack === 0 && G.canRebuyNow(t, seat) ? t.settings.buyIn : null, // busted here, Rebuy works
           handNumber: t.handNumber, isHost: t.hostId === player.id, createdAt: t.createdAt, bots: !!t.bots,
