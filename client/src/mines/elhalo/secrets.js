@@ -571,13 +571,22 @@ export function buildPassage(map, gravel = map, concrete = map, reduceMotion = f
     for (const side of [-1,1]) {
       const outer = open ? hw+.65 : hw+.35; // overlap the wider platform at the stairwell
       if (side === 1 && westOpen.length) {
-        // Leave clean openings along the west wall where the side bays & 2-door flank rooms join.
+        // Cut square at room entrances, but keep the floor and ceiling's mitres at bends.
+        const wall = (v0, v1) => {
+          if (v1 - v0 <= .02) return;
+          const { x, z } = segWorld(s, 0, v0);
+          const span = {
+            ...s, ax: x, az: z, len: v1 - v0, ay: segFloor(s, v0), by: segFloor(s, v1),
+            start: v0 === 0 ? s.start : 0, end: v1 === s.len ? s.end : 0,
+          };
+          pieces.push(tunnelBox(span, hw, outer, -.35, H + .2, SAND));
+        };
         let at = 0;
         for (const rm of westOpen) {
-          if (rm.v0 > at + 0.02) pieces.push(roomBox(s, hw, outer, at, rm.v0, -.35, H + .2, SAND));
+          wall(at, rm.v0);
           at = rm.v1;
         }
-        if (at < s.len - 0.02) pieces.push(roomBox(s, hw, outer, at, s.len, -.35, H + .2, SAND));
+        wall(at, s.len);
         continue;
       }
       (open ? stairs : pieces).push(tunnelBox(s,side < 0 ? -outer : hw,side < 0 ? -hw : outer,
