@@ -83,6 +83,19 @@ function playWinChime(ctxRef, muted, tier) {
   } catch { /* audio optional */ }
 }
 
+/** One crisp status line for the wheel modal (display only; server status text is unchanged). */
+function wheelStatusLine(pr) {
+  if (!pr) return '';
+  const games = pr.activePokerGames ?? 0;
+  if (pr.wantedToday) return 'Wanted poster today · streak resets at midnight MT';
+  if (pr.qualifyingToday) {
+    const next = pr.nextReward;
+    const reward = next?.kind === 'wheel' ? 'a Wheel spin' : money(next?.amount || 10);
+    return `On track for ${reward} at midnight MT · ${games}/6 games · Clean sheet`;
+  }
+  return `${games}/6 games so far · 6+ games and no wanted poster keeps the streak`;
+}
+
 function pickSliceIndex(sliceKey) {
   const matches = [];
   SLICES.forEach((s, i) => { if (s.key === sliceKey) matches.push(i); });
@@ -178,16 +191,20 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
         <div className="pw-head">
           <div className="pw-title">
             <h2 className="western">Promptness Wheel</h2>
-            <span className="pw-sub">Day 5+ streak reward · avg ~$130</span>
+            <span className="pw-sub">{view === 'odds' ? 'Odds & wheel-only snails' : 'Day 5+ reward · avg ~$130'}</span>
           </div>
           <div className="pw-head-actions">
-            <button type="button" className="pw-icon-btn" onClick={() => setView(view === 'wheel' ? 'odds' : 'wheel')}>
-              {view === 'wheel' ? 'Odds & Snails' : '← Wheel'}
+            <button type="button" className="pw-icon-btn pw-odds-btn" onClick={() => setView(view === 'wheel' ? 'odds' : 'wheel')} aria-pressed={view === 'odds'}>
+              {view === 'wheel' ? 'Odds' : '← Wheel'}
             </button>
-            <button type="button" className="pw-icon-btn" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'}>
-              {muted ? 'Muted' : 'Sound'}
+            <button type="button" className="pw-icon-btn pw-sound-btn" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} title={muted ? 'Sound off' : 'Sound on'}>
+              {muted ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" /><path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" /><path d="M16 8.5a4.5 4.5 0 0 1 0 7M18.5 6a8 8 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+              )}
             </button>
-            <button type="button" className="pw-icon-btn" disabled={spinning} onClick={onClose} aria-label="Close">✕</button>
+            <button type="button" className="pw-icon-btn pw-close-btn" disabled={spinning} onClick={onClose} aria-label="Close">×</button>
           </div>
         </div>
 
@@ -201,7 +218,7 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
                 <li><span>$200 – $320</span><b className="num">6.30%</b></li>
                 <li><span>$420 – $750</span><b className="num">1.55%</b></li>
                 <li><span>$1,000 – $2,500</span><b className="num">0.249%</b></li>
-                <li><span>$10,000 Jackpot</span><b className="num">0.001%</b></li>
+                <li className="jackpot"><span>$10,000 Jackpot</span><b className="num">0.001%</b></li>
               </ul>
             </div>
             <div className="pw-card">
@@ -209,10 +226,15 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
               <ul className="pw-odds-list">
                 <li><span>Tobacco (Cheroot → Briar Pipe)</span><b className="num">3.00%</b></li>
                 <li><span>Mid-Tier Store Items</span><b className="num">3.00%</b></li>
-                <li><span>Wheel-Exclusive Rare Snails ★</span><b className="num">2.00%</b></li>
+                <li className="snail"><span>Wheel-Exclusive Rare Snails ★</span><b className="num">2.00%</b></li>
               </ul>
               <p className="pw-kicker" style={{ marginTop: 10 }}>4 Wheel-Only Snails</p>
-              <p className="pw-detail">Scaly-Foot Snail · Painted Tree Snail · Geography Cone Snail · Violet Bubble-Raft Snail</p>
+              <div className="pw-snail-row">
+                <span className="pw-snail-chip">Scaly-Foot</span>
+                <span className="pw-snail-chip">Painted Tree</span>
+                <span className="pw-snail-chip">Geography Cone</span>
+                <span className="pw-snail-chip">Violet Bubble-Raft</span>
+              </div>
             </div>
           </div>
         ) : (
@@ -220,11 +242,60 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
             <div className="pw-wheel-col">
               <div className="pw-stage">
                 <svg className={`pw-pointer ${ticking ? 'tick' : ''}`} viewBox="0 0 28 34" aria-hidden="true">
-                  <path d="M14 33 L3 7 A11 11 0 0 1 25 7 Z" fill="#f2c96b" stroke="#3a230b" strokeWidth="2.2" />
+                  <defs>
+                    <linearGradient id="pw-ptr-metal" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stopColor="#fff3c4" />
+                      <stop offset="0.45" stopColor="#f0c860" />
+                      <stop offset="1" stopColor="#a8741f" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M14 33 L3 7 A11 11 0 0 1 25 7 Z" fill="url(#pw-ptr-metal)" stroke="#3a230b" strokeWidth="2" />
+                  <path d="M14 28 L7.5 9" stroke="#fff6d8" strokeWidth="1" opacity="0.7" strokeLinecap="round" />
                   <circle cx="14" cy="9" r="3.4" fill="#3a230b" />
                 </svg>
                 <svg className="pw-svg" viewBox="0 0 240 240" aria-hidden="true">
-                  <circle cx="120" cy="120" r="117" fill="#3b2514" stroke="#d4a34a" strokeWidth="3.5" />
+                  <defs>
+                    <linearGradient id="pw-rim-metal" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stopColor="#f6df9a" />
+                      <stop offset="0.28" stopColor="#b8862f" />
+                      <stop offset="0.5" stopColor="#f3d98c" />
+                      <stop offset="0.74" stopColor="#8d6220" />
+                      <stop offset="1" stopColor="#e8c56e" />
+                    </linearGradient>
+                    <radialGradient id="pw-hub-metal" cx="0.38" cy="0.32" r="0.75">
+                      <stop offset="0" stopColor="#4a3220" />
+                      <stop offset="0.7" stopColor="#23160d" />
+                      <stop offset="1" stopColor="#120b06" />
+                    </radialGradient>
+                    <radialGradient id="pw-hub-dot" cx="0.35" cy="0.3" r="0.8">
+                      <stop offset="0" stopColor="#fff1c2" />
+                      <stop offset="0.55" stopColor="#e4b75a" />
+                      <stop offset="1" stopColor="#9a6a1e" />
+                    </radialGradient>
+                    <radialGradient id="pw-bulb-gold" cx="0.35" cy="0.3" r="0.8">
+                      <stop offset="0" stopColor="#fff8dc" />
+                      <stop offset="0.45" stopColor="#ffd978" />
+                      <stop offset="1" stopColor="#c98a22" />
+                    </radialGradient>
+                    <radialGradient id="pw-bulb-ivory" cx="0.35" cy="0.3" r="0.8">
+                      <stop offset="0" stopColor="#ffffff" />
+                      <stop offset="0.5" stopColor="#fff3d6" />
+                      <stop offset="1" stopColor="#d9c39a" />
+                    </radialGradient>
+                  </defs>
+                  <circle cx="120" cy="120" r="118" fill="url(#pw-rim-metal)" />
+                  <circle cx="120" cy="120" r="113.2" fill="none" stroke="#5a3a12" strokeWidth="0.8" opacity="0.7" />
+                  <circle cx="120" cy="120" r="110.5" fill="#2a1a0e" />
+                  {Array.from({ length: 24 }, (_, i) => {
+                    const [bx, by] = polar(120, 120, 114.4, i * 15);
+                    const gold = i % 2 === 0;
+                    return (
+                      <g key={`bulb-${i}`} className={`pw-bulb ${gold ? 'gold' : 'ivory'}`} style={{ animationDelay: `${(i % 2) * 0.9}s` }}>
+                        <circle cx={bx} cy={by} r="4.6" fill={gold ? '#ffcf5a' : '#fff1cc'} opacity="0.22" />
+                        <circle cx={bx} cy={by} r="2.5" fill={gold ? 'url(#pw-bulb-gold)' : 'url(#pw-bulb-ivory)'} stroke="#4a2e0c" strokeWidth="0.5" />
+                      </g>
+                    );
+                  })}
                   <g transform={`rotate(${angle.toFixed(2)} 120 120)`}>
                     {SLICES.map((s, i) => {
                       const a0 = i * SLICE_DEG;
@@ -234,7 +305,10 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
                       const [px, py] = polar(120, 120, 110, a0);
                       return (
                         <g key={i}>
-                          <path d={wedgePath(120, 120, 108, a0, a1)} fill={s.fill} stroke="#d4a34a" strokeWidth="1.2" />
+                          <path d={wedgePath(120, 120, 108, a0, a1)} fill={s.fill} stroke={s.key === 'jackpot' ? '#ffe08a' : s.key === 'snail' ? '#f0d27a' : '#d4a34a'} strokeWidth={s.key === 'jackpot' || s.key === 'snail' ? 1.8 : 1.1} />
+                          {(s.key === 'jackpot' || s.key === 'snail') && (
+                            <path d={wedgePath(120, 120, 104, a0 + 1.2, a1 - 1.2)} fill="none" stroke={s.key === 'jackpot' ? '#ffe9a3' : '#8ff7ec'} strokeWidth="0.7" opacity="0.75" />
+                          )}
                           <text
                             x={tx}
                             y={ty}
@@ -252,24 +326,32 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
                       );
                     })}
                   </g>
-                  <circle cx="120" cy="120" r="21" fill="#23160d" stroke="#e4b75a" strokeWidth="3" />
-                  <circle cx="120" cy="120" r="8" fill="#e4b75a" />
+                  <circle cx="120" cy="120" r="23" fill="none" stroke="url(#pw-rim-metal)" strokeWidth="1.2" opacity="0.9" />
+                  <circle cx="120" cy="120" r="21" fill="url(#pw-hub-metal)" stroke="#e4b75a" strokeWidth="2.6" />
+                  <circle cx="120" cy="120" r="8" fill="url(#pw-hub-dot)" stroke="#7a5216" strokeWidth="0.6" />
                 </svg>
+              </div>
+              <div className="pw-prize-strip" aria-label="Prize highlights">
+                <span className="pw-prize-pill jackpot"><b>$10,000</b> Jackpot</span>
+                <span className="pw-prize-dot" aria-hidden="true">·</span>
+                <span className="pw-prize-pill smoke">Smoke Shop</span>
+                <span className="pw-prize-dot" aria-hidden="true">·</span>
+                <span className="pw-prize-pill snail">★ 4 Exclusive Snails</span>
               </div>
               <button
                 type="button"
-                className="pw-spin-btn"
+                className={`pw-spin-btn ${spins > 0 ? 'ready' : 'locked'}`}
                 data-test="promptness-spin-btn"
                 disabled={spinning || spins < 1}
                 onClick={doSpin}
               >
-                {spinning ? 'Spinning…' : spins > 0 ? `Spin the Wheel (${spins} left)` : 'Earn a Spin on Day 5+'}
+                {spinning ? 'Spinning…' : spins > 0 ? `Spin the Wheel${spins > 1 ? ` · ${spins} left` : ''}` : 'Unlocks on Day 5 · Avg $130/spin'}
               </button>
               {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
             </div>
 
             <div className="pw-info-col">
-              {reveal ? (
+              {reveal && (
                 <div className={`pw-card pw-reveal tier-${reveal.tier || 'common'}`} data-test="promptness-reveal">
                   <p className="pw-kicker">
                     {reveal.kind === 'snail' ? '★ Wheel-Exclusive Rare Snail' : reveal.tier === 'jackpot' ? '✦ $10,000 JACKPOT!' : reveal.kind === 'tobacco' ? 'Smoke Shop Prize' : reveal.kind === 'item' ? 'General Store Prize' : 'Cash Bonus Won'}
@@ -277,23 +359,10 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
                   <h3 className="pw-prize-big num">{reveal.convertedToCash ? `${money(reveal.convertedToCash)} Cash` : reveal.label}</h3>
                   <p className="pw-detail">{reveal.detail}</p>
                 </div>
-              ) : (
-                <div className="pw-card">
-                  <p className="pw-kicker">Tonight’s Status</p>
-                  <p className="pw-detail">
-                    {pr?.wantedToday
-                      ? 'Wanted poster today — streak resets at midnight MT.'
-                      : pr?.qualifyingToday
-                        ? pr.nextReward?.kind === 'wheel'
-                          ? `On track for a Promptness Wheel spin at midnight MT (${pr.activePokerGames} poker games).`
-                          : `On track for ${money(pr.nextReward?.amount || 10)} at midnight MT (${pr.activePokerGames} poker games).`
-                        : `Be in >5 active poker games (${pr?.activePokerGames ?? 0}/6 now) with no wanted poster to keep your streak alive.`}
-                  </p>
-                </div>
               )}
 
-              <PromptnessProgress pr={pr} compact />
-              <p className="pw-detail pw-rule">How it works: be seated in 6+ active poker games and get no wanted poster that day. Day 1 $10 · Day 2 $20 · Day 3 $40 · Day 4 $69 · Day 5+ a Wheel spin every day.</p>
+              <PromptnessProgress pr={pr} compact className="pp-in-wheel" todayText={wheelStatusLine(pr)} />
+              <p className="pw-rule">6+ active poker games · no wanted posters</p>
               {!!pr?.recentSpins?.length && (
                 <div className="pw-card">
                   <p className="pw-kicker">Recent Spins</p>
