@@ -98,11 +98,15 @@ export class Scum {
           : r?.finished.includes(me) ? 'Finished this round'
           : myTurn ? pair ? pair.paid ? 'Return cards' : 'Send tribute' : 'Your turn'
           : r?.phase === 'exchange' ? 'Waiting for cards' : 'Waiting for your turn';
+        const deadline = waiting.length ? pair?.due ?? r?.deadline ?? null : null;
+        const turnMs = (t.turnSec || 0) * 1000;
+        const waitingSince = myTurn ? (deadline != null && turnMs > 0 ? deadline - turnMs : (t.createdAt || 0)) : null;
         return { code: t.code, name: t.name, status: t.status, players: t.seats.filter((s) => s && !s.left).length,
           maxSeats: t.maxSeats, round: r?.no || t.roundNo || 0, myTurn, title: me >= 0 ? t.titles?.[me] || null : null,
+          turnSec: t.turnSec || 0, waitingSince,
           isHost: t.hostId === p.id, seated: me >= 0, turnLabel, titleLabel: me >= 0 ? S.TITLES[t.titles?.[me]] || null : null,
           actorName: waiting.length && actor != null ? this.nm(t, actor) : null,
-          deadline: waiting.length ? pair?.due ?? r?.deadline ?? null : null };
+          deadline };
       });
   }
   create(p, { name, settings } = {}) {

@@ -7,7 +7,7 @@ import { Mark, VENUE, TOANA } from './theme.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { BrokeHost } from './Broke.jsx';
 import { money } from './util.js';
-import { useMedia } from './ui.jsx';
+import { useMedia, useCoarsePointer } from './ui.jsx';
 import { TurnsEntry } from './turns/TurnsPill.jsx';
 import { PartyMiniBanner } from './turns/PartyMiniBanner.jsx';
 import { ModeToggles, useModes } from './modes/Modes.jsx';
@@ -132,6 +132,8 @@ export function Shell({ path, children }) {
   const { work } = useModes();
   const arcade = /^\/(bichos|colonia|elhalo|foff|party|throwdown)(\/|$)/.test(path);
   const compactNav = !useMedia('(min-width: 1100px)');
+  const coarse = useCoarsePointer();
+  const mobileLobbyActive = path === '/' && !!me && coarse && !arcade;
   const dying = !arcade && showDyingBanner(me, path, { work });
   const news = !arcade && !dying && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first
   // The Barn button's count: ask once a minute while the tab is showing, and refresh the session only when it changed.
@@ -146,7 +148,7 @@ export function Shell({ path, children }) {
     return () => clearInterval(id);
   }, [me?.id]);
   return (
-    <div className={`app${arcade ? ' arcade' : ''}`}>
+    <div className={`app${arcade ? ' arcade' : ''}${mobileLobbyActive ? ' mobile-lobby-active' : ''}`}>
       <a href="#main" className="sr-only">Skip to content</a>
       <header className="topbar">
         {!compactNav && <Link to="/" className="wordmark" aria-label={`${VENUE.name}, the card room`}><Mark size={24} /><b className="script">{VENUE.short}</b><span className="hide-xs">Academy</span></Link>}

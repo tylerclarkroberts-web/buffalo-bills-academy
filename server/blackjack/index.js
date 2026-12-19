@@ -209,11 +209,15 @@ export class Blackjack {
           : r?.phase === 'betting' ? r.bets[me]?.out ? 'Sitting out' : me >= 0 && t.seats[me].chips < t.limits.min && !r.bets[me] ? 'Out of chips'
             : continuous && me >= 0 && !r.bets[me] ? 'Waiting for house bank' : 'Waiting for bets'
           : r?.phase === 'insurance' ? 'Waiting for insurance' : 'Playing';
+        const deadline = playing ? r?.deadline || null : null;
+        const turnMs = (t.turnSec || 0) * 1000;
+        const waitingSince = myTurn ? (deadline != null && turnMs > 0 ? deadline - turnMs : (t.createdAt || 0)) : null;
         return { edge: edgeSummary(t), code: t.code, name: t.name, status: t.status, house: t.house.name,
           players: t.seats.filter((s) => s && (!s.left || t.status === 'over')).length, maxSeats: t.maxSeats,
+          minBet: t.limits?.min ?? null, turnSec: t.turnSec || 0, waitingSince,
           isHost: t.hostId === p.id, isHouse: t.house.id === p.id, seated: me >= 0, round: r?.no || 0,
           canDeal: t.house.id === p.id && t.status === 'playing',
-          myTurn, turnLabel, actorName: actor?.name || null, deadline: playing ? r?.deadline || null : null };
+          myTurn, turnLabel, actorName: actor?.name || null, deadline };
       });
   }
   create(p, { name, settings }) {
