@@ -5,6 +5,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, useSession, rename, signOut, changePassword, changeUsername, linkGoogleUrl, refreshSession } from './api.js';
 import { navigate, goToMines } from './App.jsx';
 import { SignIn } from './Home.jsx';
+import { PromptnessWheelModal } from './PromptnessWheel.jsx';
 import { Link } from './Shell.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { FitDialog } from './avatar/FitEditor.jsx';
@@ -31,6 +32,7 @@ export function Profile({ id }) {
   const wide = useWide();
   const [p, setP] = useState(null);
   const [err, setErr] = useState('');
+  const [wheelOpen, setWheelOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [renameError, setRenameError] = useState('');
   const [renaming, setRenaming] = useState(false);
@@ -78,6 +80,18 @@ export function Profile({ id }) {
   const stats = [
     ['Net worth', money(w.total), `${money(w.bankroll)} cash · ${money(w.holdings)} coins · ${money(w.chips)} on tables${w.riskEscrow ? ` · ${money(w.riskEscrow)} Risk stakes` : ''}${w.barnEscrow ? ` · ${money(w.barnEscrow)} Barn stakes` : ''}`],
     ['Bankroll', money(w.bankroll), 'Spendable play money'],
+    ...(p.promptness ? [[
+      'Promptness',
+      p.promptness.unclaimedSpins > 0
+        ? `${p.promptness.streak}d · ${p.promptness.unclaimedSpins} spin${p.promptness.unclaimedSpins === 1 ? '' : 's'}`
+        : `${p.promptness.streak} day${p.promptness.streak === 1 ? '' : 's'}`,
+      (p.promptness.wantedToday
+        ? 'Wanted today · streak resets at midnight MT'
+        : p.promptness.qualifyingToday
+          ? `On track for ${p.promptness.nextReward?.kind === 'wheel' ? 'a Wheel spin' : money(p.promptness.nextReward?.amount || 10)} tonight · ${p.promptness.activePokerGames} poker games`
+          : `${p.promptness.activePokerGames}/${p.promptness.minPokerGames} poker games for ${p.promptness.nextReward?.kind === 'wheel' ? 'a Wheel spin' : money(p.promptness.nextReward?.amount || 10)} tonight`)
+        + (p.promptness.totalEarned > 0 ? ` · ${money(p.promptness.totalEarned)} earned` : ''),
+    ]] : []),
     ['Poker, lifetime', money(pk.lifetimeNet, { sign: true }), `${pk.gamesPlayed ?? pk.games.length} game${(pk.gamesPlayed ?? pk.games.length) === 1 ? '' : 's'}`, cls(pk.lifetimeNet)],
     ['Hands played', chips(pk.handsPlayed), `${chips(pk.handsWon)} won`],
     ['Win rate', pk.handsPlayed ? pct(pk.winRate) : '—', 'Hands won ÷ played'],
@@ -87,6 +101,7 @@ export function Profile({ id }) {
   ];
   return (
     <div className="screen profile">
+      {wheelOpen && self && me && <PromptnessWheelModal initialStatus={p.promptness} onClose={() => setWheelOpen(false)} onStatusChange={(st) => setP((prev) => (prev ? { ...prev, promptness: st } : prev))} />}
       <div className="pf-head">
         {self && me ? <button type="button" className="btn ghost pf-avatar" aria-label="Change avatar" onClick={() => navigate('/profile/face')}>
           <span aria-hidden="true"><Bust id={p.id} avatar={p.avatar} size={wide ? 84 : 58} /></span>
@@ -108,6 +123,13 @@ export function Profile({ id }) {
           {p.grandCicada && <p className="pf-watch pf-cicada" data-test="pf-cicada">Wears the Grand Cicada{p.grandCicada.since ? ` · since ${new Date(p.grandCicada.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.casiRoach && <p className="pf-watch pf-roach" data-test="pf-roach">Wears the Casi-roach{p.casiRoach.since ? ` · since ${new Date(p.casiRoach.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.tourney?.total > 0 && <TrophyCase data={p.tourney} size={26} />}
+          {self && me && p.promptness && (
+            <div style={{ marginTop: 6 }}>
+              <button type="button" className="pw-cta-btn" data-test="profile-spin-wheel" onClick={() => setWheelOpen(true)}>
+                {p.promptness.unclaimedSpins > 0 ? `Spin Promptness Wheel (${p.promptness.unclaimedSpins})` : 'Promptness Wheel & Odds'}
+              </button>
+            </div>
+          )}
           <p className="small ok" role="status">{renameStatus}</p>
           {self && p.email && <p className="small muted hide-s">{p.email}</p>}
         </div>

@@ -80,6 +80,10 @@ export const SHINY_PALS = {
   deinocroton: ['#0e112a', '#203c6c', '#437ecc', '#cafaff', '#f83b6b'],
   meganeuropsis: ['#280e12', '#7a1f1a', '#d6652c', '#ffde83', '#a4f9ed'],
   pambdelurion: ['#1e0925', '#5a1258', '#ba54c2', '#ffd5f9', '#dbf623'],
+  chrysomallon: ['#0a1218', '#1e4a6a', '#3b92c8', '#a8e2ff', '#ffd84a'],
+  polymita: ['#0c1816', '#166a58', '#2ad09c', '#d0fff0', '#ff4a98'],
+  conus: ['#160c1c', '#582078', '#a848d8', '#f0c8ff', '#58f0ff'],
+  janthina: ['#1a1406', '#6e4e10', '#d4a024', '#fff4b4', '#ff5888'],
 };
 
 const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];

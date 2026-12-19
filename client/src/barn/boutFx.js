@@ -26,7 +26,7 @@ const BY_STYLE = {
   charger:  ['ceroplophana', 'phanaeus', 'lamprima', 'macrodontia', 'onymacris', 'trachelophorus', 'pyrrhocoris', 'gromphadorhina', 'gryllotalpa', 'dytiscus', 'phloeodes', 'dasymutilla', 'mesophyletis', 'aegirocassis'],
   striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris', 'ceratomyrmex', 'secondhand', 'eophyllium', 'aethiocarenus', 'tokummia', 'mongolarachne', 'gigatitan', 'archaea', 'megamonodontium'],
   sprayer:  ['brachinus', 'pheropsophus', 'peruphasma', 'darwinylus'],
-  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus', 'uniontick', 'wiwaxia', 'douglassarachne', 'deinocroton'],
+  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus', 'uniontick', 'wiwaxia', 'douglassarachne', 'deinocroton', 'chrysomallon', 'polymita', 'conus', 'janthina'],
   wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia', 'hallucinochrysa', 'opabinia', 'euphoberia', 'marrella', 'mazoscolopendra', 'pambdelurion'],
   showman:  ['steeze'],
 };

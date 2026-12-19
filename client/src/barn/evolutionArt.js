@@ -9,7 +9,7 @@ const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.
 
 // What a bug is built like decides what it is rebuilt as.
 const PLANS = { mantis: ['mantis', 'stick', 'tree-lobster', 'scorpion'], flier: ['dragonfly', 'lacewing', 'moth', 'cicada', 'caddisfly', 'queen-ant'], aquatic: ['waterbug', 'skater', 'eurypterid', 'radiodont'],
-  hopper: ['treehopper', 'leafhopper', 'lanternfly', 'frogleg', 'cricket', 'flea'], weevil: ['weevil'], shield: ['shield', 'ground', 'trilobite'], larva: ['larva', 'lobopod'], crawler: ['ant', 'assassin', 'roach', 'antlion', 'millipede', 'tailed-spider'] };
+  hopper: ['treehopper', 'leafhopper', 'lanternfly', 'frogleg', 'cricket', 'flea'], weevil: ['weevil'], shield: ['shield', 'ground', 'trilobite', 'snail'], larva: ['larva', 'lobopod'], crawler: ['ant', 'assassin', 'roach', 'antlion', 'millipede', 'tailed-spider'] };
 const BY_KIND = Object.fromEntries(Object.entries(PLANS).flatMap(([plan, kinds]) => kinds.map((kind) => [kind, plan])));
 const BY_SPECIES = { ampulex: 'flier', megachile: 'flier', titanomyrma: 'flier', dytiscus: 'aquatic', gyrinus: 'aquatic',
   hallucinochrysa: 'larva', ceratomyrmex: 'crawler', kalligramma: 'flier', opabinia: 'aquatic', callichimaera: 'aquatic',

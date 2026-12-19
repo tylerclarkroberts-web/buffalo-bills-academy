@@ -89,13 +89,14 @@ export function slackErrorLine(result, fallbackMethod = 'slack') {
 }
 
 export class WantedShame {
-  constructor({ service, slack, env = process.env, render = renderWantedPoster, sample = sampleWantedPoster, log } = {}) {
+  constructor({ service, slack, env = process.env, render = renderWantedPoster, sample = sampleWantedPoster, log, onPosted = null } = {}) {
     this.service = service;
     this.slack = slack;
     this.env = env;
     this.render = render;
     this.sample = sample;
     this.log = log || slack?.log || console;
+    this.onPosted = onPosted;
     this.publicUrl = String(env.PUBLIC_URL || DEFAULT_PUBLIC_URL).replace(/\/$/, '');
     this.state = service.store.loadDoc(WANTED_DOC, defaultWantedState());
     if (typeof this.state.enabled !== 'boolean') this.state.enabled = true;
@@ -305,6 +306,7 @@ export class WantedShame {
       const count = this.countFor(player, now) || next.count;
       this.state.players[player.id] = { lastAt: now, streak: true };
       this.save();
+      try { this.onPosted?.(player, { count, now }); } catch (e) { this.warn('onPosted', e?.message || 'error', player.id); }
       this.post(player, count, now);
     }
     if (this.state.queue.length) this.scheduleFlush(CHANNEL_GAP_MS);
