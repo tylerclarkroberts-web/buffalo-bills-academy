@@ -23,7 +23,7 @@ import { BoardTabs, BoardTable, cash, wallet } from './BoardTable.jsx';
 import { boardOrder, nextSort } from './boardOrder.js';
 
 const OUTCOME = { motherlode: 'Motherlode', aliens: 'Alien skeletons', diamonds: 'Diamond well', dud: 'Mostly mud', normal: 'Shift' };
-const TX = { start: 'Start', buyin: 'Buy-in', cashout: 'Cash-out', mine: 'Mines', 'invest-buy': 'Bought', 'invest-sell': 'Sold', risk_stake: 'Risk stake', risk_win: 'Risk win', risk_refund: 'Risk refund' };
+const TX = { start: 'Start', buyin: 'Buy-in', cashout: 'Cash-out', mine: 'Mines', 'invest-buy': 'Bought', 'invest-sell': 'Sold', 'invest-convert': 'Converted', risk_stake: 'Risk stake', risk_win: 'Risk win', risk_refund: 'Risk refund' };
 const cls = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : '');
 const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 

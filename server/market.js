@@ -1,4 +1,4 @@
-// Play-money investing in exactly two assets: DOGE and NSKT.
+// Play-money investing in exactly one asset: NSKT. (DOGE was retired Dec 2026; leftover DOGE is converted to NSKT once.)
 // Live prices are fetched server-side, cached ~60s, and fall back to the last known price.
 import { GameError } from './engine/game.js';
 import { cents, fmt } from './accounts.js';
@@ -46,20 +46,19 @@ export async function pumpCurvePrice(curve, f) {
   return solPerToken * usd;
 }
 
+/** Live Dogecoin USD price (CoinGecko, Coinbase fallback). Only used by the one-time DOGE -> NSKT conversion. */
+export async function fetchLiveDogePrice(f) {
+  try {
+    const j = await getJson('https://api.coingecko.com/api/v3/simple/price?ids=dogecoin&vs_currencies=usd', f);
+    const p = Number(j?.dogecoin?.usd); if (p > 0) return p;
+  } catch { /* try the next source */ }
+  const j = await getJson('https://api.coinbase.com/v2/prices/DOGE-USD/spot', f);
+  const p = Number(j?.data?.amount); if (p > 0) return p;
+  throw new Error('no DOGE price');
+}
+
 export function defaultSources(nsktMint, bondingCurve) {
   return {
-    DOGE: {
-      name: 'Dogecoin', ticker: 'DOGE', source: 'CoinGecko (fallback: Coinbase)',
-      async fetch(f) {
-        try {
-          const j = await getJson('https://api.coingecko.com/api/v3/simple/price?ids=dogecoin&vs_currencies=usd', f);
-          const p = Number(j?.dogecoin?.usd); if (p > 0) return p;
-        } catch { /* try the next source */ }
-        const j = await getJson('https://api.coinbase.com/v2/prices/DOGE-USD/spot', f);
-        const p = Number(j?.data?.amount); if (p > 0) return p;
-        throw new Error('no DOGE price');
-      },
-    },
     NSKT: {
       name: 'Nisket Coin', ticker: 'NSKT', mint: nsktMint || null, source: 'Jupiter → DexScreener → pump.fun bonding curve → GeckoTerminal',
       async fetch(f) {
@@ -97,7 +96,10 @@ export function defaultSources(nsktMint, bondingCurve) {
 export class Market {
   constructor({ store, accounts, now, fetchImpl = globalThis.fetch, sources, nsktMint = process.env.NSKT_MINT || NSKT_MINT, snapshots = true }) {
     this.store = store; this.accounts = accounts; this.now = now; this.fetchImpl = fetchImpl;
+    this.nsktMint = nsktMint;
     this.sources = sources || defaultSources(nsktMint);
+    this.defaultNskt = null;
+    this.converting = null;
     this.doc = store.loadDoc('prices', { last: {}, series: {} });
     this.inflight = {};
     if (snapshots) {
@@ -105,6 +107,67 @@ export class Market {
       this.snapTimer.unref?.();
       setTimeout(() => this.snapshot().catch(() => {}), 2000).unref?.();
     }
+    // One-time DOGE -> NSKT conversion for anyone still holding Dogecoin (no-op, no network, once nobody does).
+    this.convertTimer = setTimeout(() => this.convertDoge().catch((e) => console.warn('[market] DOGE conversion', e?.message || e)), 1500);
+    this.convertTimer.unref?.();
+  }
+
+  dogeHolders() {
+    return Object.values(this.store.players || {}).filter((p) => p?.holdings && Object.hasOwn(p.holdings, 'DOGE'));
+  }
+
+  /**
+   * One-time, idempotent: turn every remaining DOGE holding into NSKT of the same live USD value,
+   * keeping the original dollar cost basis. Cash never moves. If either live price is unavailable,
+   * nothing changes and the next startup/refresh tries again.
+   */
+  convertDoge() {
+    if (!this.dogeHolders().length) return Promise.resolve({ converted: [], skipped: true });
+    this.converting ||= this.runDogeConversion().finally(() => { this.converting = null; });
+    return this.converting;
+  }
+
+  async runDogeConversion() {
+    const holders = this.dogeHolders();
+    if (!holders.length) return { converted: [], skipped: true };
+    const active = holders.filter((p) => Number(p.holdings.DOGE?.units) > 0);
+    const converted = [];
+    if (active.length) {
+      let dogePrice = null, nsktPrice = null;
+      try { dogePrice = Number(await fetchLiveDogePrice(this.fetchImpl)); } catch { dogePrice = null; }
+      try {
+        const src = this.sources.NSKT || (this.defaultNskt ||= defaultSources(this.nsktMint).NSKT);
+        nsktPrice = Number(await src.fetch(this.fetchImpl));
+      } catch { nsktPrice = null; }
+      if (!(dogePrice > 0) || !(nsktPrice > 0) || !Number.isFinite(dogePrice) || !Number.isFinite(nsktPrice)) {
+        console.warn('[market] DOGE -> NSKT conversion postponed: live price unavailable (DOGE ' + dogePrice + ', NSKT ' + nsktPrice + '); ' + active.length + ' holder(s) keep their DOGE and it retries later.');
+        return { converted: [], postponed: true };
+      }
+      for (const p of active) {
+        const doge = p.holdings.DOGE;
+        if (!(Number(doge?.units) > 0)) continue;
+        const dogeUnits = Number(doge.units);
+        const usdValue = dogeUnits * dogePrice;
+        const nsktUnits = usdValue / nsktPrice;
+        const n = (p.holdings.NSKT ||= { units: 0, cost: 0 });
+        n.units = (Number(n.units) || 0) + nsktUnits;
+        n.cost = cents((Number(n.cost) || 0) + (Number(doge.cost) || 0));
+        delete p.holdings.DOGE;
+        converted.push({ p, dogeUnits, dogeCost: Number(doge.cost) || 0, dogePrice, usdValue, nsktUnits, nsktPrice });
+      }
+    }
+    // Drop empty DOGE entries (zero units) without any conversion.
+    let cleaned = 0;
+    for (const p of this.dogeHolders()) { delete p.holdings.DOGE; cleaned++; }
+    this.store.savePlayers(); // atomic write: holdings change lands before any ledger line
+    for (const c of converted) {
+      const note = 'Converted ' + fmtUnits(c.dogeUnits) + ' DOGE @ $' + c.dogePrice + ' ($' + fmt(cents(c.usdValue)) + ') into ' + fmtUnits(c.nsktUnits) + ' NSKT @ $' + c.nsktPrice + '; Dogecoin retired';
+      try { this.accounts.log(c.p, 'invest-convert', 0, note); } catch (e) { console.warn('[market] conversion ledger', e?.message || e); }
+      console.log('[market] ' + c.p.name + ': ' + note);
+    }
+    if (cleaned) console.log('[market] removed ' + cleaned + ' empty DOGE holding(s)');
+    if (converted.length) this.store.savePlayers();
+    return { converted };
   }
   symbols() { return Object.keys(this.sources); }
   save() { this.store.saveDoc('prices', this.doc); }
@@ -112,7 +175,7 @@ export class Market {
   /** Current price: cached for 60s; on failure, last known price marked stale; null if never known. */
   async price(sym) {
     const src = this.sources[sym];
-    if (!src) throw new GameError('You can only invest in DOGE or NSKT.');
+    if (!src) throw new GameError('You can only invest in NSKT.');
     const last = this.doc.last[sym];
     if (last && this.now() - last.at < CACHE_MS) return { ...last, stale: false };
     if (this.failedAt?.[sym] && this.now() - this.failedAt[sym] < CACHE_MS / 2) return last ? { ...last, stale: true } : null;
@@ -129,6 +192,7 @@ export class Market {
     }
   }
   async snapshot() {
+    await this.convertDoge().catch((e) => console.warn('[market] DOGE conversion', e?.message || e));
     for (const sym of this.symbols()) {
       const q = await this.price(sym);
       if (!q || q.stale) continue;
@@ -149,6 +213,7 @@ export class Market {
   }
 
   async quotes() {
+    if (this.dogeHolders().length) await this.convertDoge().catch((e) => console.warn('[market] DOGE conversion', e?.message || e));
     const out = {};
     for (const sym of this.symbols()) {
       const src = this.sources[sym];
@@ -160,6 +225,7 @@ export class Market {
   }
 
   async buy(p, sym, usd) {
+    if (sym !== 'NSKT' || !this.sources.NSKT) throw new GameError('You can only invest in NSKT.');
     usd = cents(Number(usd));
     if (!(usd >= MIN_TRADE)) throw new GameError(`The smallest trade is $${MIN_TRADE}.`);
     const q = await this.price(sym);
@@ -174,6 +240,7 @@ export class Market {
 
   /** Sell `units` (or everything with all=true). Cost basis leaves proportionally (average cost). */
   async sell(p, sym, { units, all } = {}) {
+    if (sym !== 'NSKT' || !this.sources.NSKT) throw new GameError('You can only invest in NSKT.');
     const h = p.holdings[sym];
     if (!h || !(h.units > 0)) throw new GameError(`You do not own any ${sym}.`);
     const q = await this.price(sym);
@@ -199,7 +266,7 @@ export class Market {
     }
     return { holdings: rows, realized: p.invest?.realized || 0, value: this.holdingsValue(p) };
   }
-  shutdown() { clearInterval(this.snapTimer); }
+  shutdown() { clearInterval(this.snapTimer); clearTimeout(this.convertTimer); }
 }
 
 /** Pure average-cost sell math (tested directly). Mutates the holding. */

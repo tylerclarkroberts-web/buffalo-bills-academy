@@ -1,13 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { api, useSession, refreshSession } from './api.js';
 import { SignIn } from './Home.jsx';
-import { Tabs, useWide } from './ui.jsx';
 import { money, price, units as fmtUnits } from './util.js';
 
-const BLURB = {
-  DOGE: 'The original joke coin. Your play money rises and falls with the real Dogecoin price.',
-  NSKT: 'Nisket Coin, a pump.fun coin on Solana. Tiny, wild, and very likely to swing hard.',
-};
+const BLURB = 'Nisket Coin, a pump.fun coin on Solana. Tiny, wild, and very likely to swing hard.';
 
 export function Sparkline({ series, color }) {
   if (!series || series.length < 2) return <div className="spark muted small" style={{ display: 'grid', placeItems: 'center', border: '1px dashed var(--line)' }}>Price history builds up, one point every 5 minutes.</div>;
@@ -27,11 +23,9 @@ export function Sparkline({ series, color }) {
 
 export default function Invest() {
   const { me } = useSession();
-  const wide = useWide();
   const [m, setM] = useState(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
-  const [sym, setSym] = useState('DOGE');
   const load = () => api('GET', '/market').then(setM).catch((e) => setErr(e.message));
   useEffect(() => { document.title = "Invest · Buffalo Bill's Academy"; load(); const ask = () => { if (!document.hidden) load(); }; const id = setInterval(ask, 60000); document.addEventListener('visibilitychange', ask); return () => { clearInterval(id); document.removeEventListener('visibilitychange', ask); }; }, [me?.id]);
   const trade = async (path, body) => {
@@ -43,24 +37,22 @@ export default function Invest() {
       return true;
     } catch (e) { setErr(e.message); return false; }
   };
-  const syms = wide ? ['DOGE', 'NSKT'] : [sym];
   return (
     <div className="screen invest">
       <div className="page-head">
         <h1 className="display h2">Invest</h1>
-        <p className="kicker">Two coins. Real prices. Fake money.</p>
+        <p className="kicker">One coin. Real price. Fake money.</p>
         <span className="disclaimer-strip">Play-money simulation · not financial advice</span>
       </div>
-      {!wide && <Tabs label="Coins" value={sym} onChange={setSym} tabs={[['DOGE', 'DOGE'], ['NSKT', 'NSKT']]} />}
       {err && <div className="error" onClick={() => setErr('')} role="alert">{err}</div>}
       {msg && <div className="banner" role="status" onClick={() => setMsg('')}>{msg}</div>}
       {!m ? <p className="muted">Loading prices…</p> : (
-        <div className="assets">
-          {syms.map((s) => <Asset key={s} q={m.quotes[s]} h={m.portfolio?.holdings?.[s]} bankroll={m.bankroll} signedIn={!!me} onTrade={trade} />)}
+        <div className="assets solo">
+          {m.quotes?.NSKT && <Asset q={m.quotes.NSKT} h={m.portfolio?.holdings?.NSKT} bankroll={m.bankroll} signedIn={!!me} onTrade={trade} />}
         </div>
       )}
       {!me && <SignIn compact next="/invest" />}
-      <p className="small muted foot-note">Your holdings move with the live price and count toward net worth. DOGE price from CoinGecko (Coinbase backup). NSKT from Jupiter, DexScreener or the coin's pump.fun bonding curve on Solana. Refreshed at most once a minute; if a source is down, the last known price is used.</p>
+      <p className="small muted foot-note">Your holdings move with the live price and count toward net worth. NSKT price from Jupiter, DexScreener or the coin's pump.fun bonding curve on Solana. Refreshed at most once a minute; if a source is down, the last known price is used.</p>
     </div>
   );
 }
@@ -68,7 +60,7 @@ export default function Invest() {
 function Asset({ q, h, bankroll, signedIn, onTrade }) {
   const [usd, setUsd] = useState('');
   const [sell, setSell] = useState('');
-  const color = q.sym === 'DOGE' ? '#ffb020' : '#ff3b30';
+  const color = '#ff3b30';
   const first = q.series?.[0]?.[1];
   const chg = first && q.price ? q.price / first - 1 : null;
   const held = h?.units || 0;
@@ -82,7 +74,7 @@ function Asset({ q, h, bankroll, signedIn, onTrade }) {
           {q.stale && <div className="small amber">Last known price</div>}
         </div>
       </div>
-      <p className="muted blurb">{BLURB[q.sym]}</p>
+      <p className="muted blurb">{BLURB}</p>
       {q.available ? <Sparkline series={q.series} color={color} /> : (
         <div className="unavail">No price right now. Trading pauses until the price feed is back.</div>
       )}
