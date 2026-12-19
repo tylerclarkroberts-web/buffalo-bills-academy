@@ -40,6 +40,7 @@ export function classify(type, note = '') {
     case 'shop': return { source: 'store', sub: 'Purchase' };
     case 'invest-buy': return { source: 'invest', sub: 'Bought' };
     case 'invest-sell': return { source: 'invest', sub: 'Sold' };
+    case 'invest-convert': return { source: 'invest', sub: 'Converted DOGE to NSKT' };
     case 'barn-stake': return { source: 'barn', sub: 'Stake held' };
     case 'barn-win': return { source: 'barn', sub: 'Won pot' };
     case 'barn-refund': return { source: 'barn', sub: 'Stake returned' };
