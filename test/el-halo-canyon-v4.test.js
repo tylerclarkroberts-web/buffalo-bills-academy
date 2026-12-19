@@ -34,6 +34,14 @@ test('El Paso Alto has a closed shell with both ends facing out', () => {
 test('rock seals the crest at both ends without crossing the truck tunnels', () => {
   for (const low of [true,false]) for (const side of [-1,1]) {
     const rock = new THREE.Mesh(abutment(DAM,side,fbm2,low));
+    if (side > 0) {
+      const eye = new THREE.Vector3(0,12,-25);
+      for (const y of [23,24,25]) {
+        const target = new THREE.Vector3(30,y,-70.8).sub(eye);
+        const ray = new THREE.Raycaster(eye,target.clone().normalize(),0,target.length());
+        assert.ok(ray.intersectObject(rock).length, 'sandstone hides the upper plant landing');
+      }
+    }
     const a = side*DAM.th;
     const tangent = new THREE.Vector3(side*Math.cos(a),0,side*Math.sin(a));
     for (let r = CREST.r0; r < CREST.r1; r += .25) {
