@@ -5,47 +5,13 @@
 import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
-import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
+import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, SPILL_SLAB, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
+import { canyonGoal, mineRoomGoal, westApproach } from './hordeRoutes.js';
 import { dogsAt, eloteShout } from './critters.js';
-
-// Route around the three west-bank buildings and the rear cargo.
-const westWalls = OBSTACLES.filter(b => ['mision','mision_crates','mansion','michoacana','paso_alto'].includes(b.id));
-const westClear = (a,b,r) => !westWalls.some(w => segHitsRect(a,b,w,r));
-const distanceXZ = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
-const corners = westWalls.flatMap(w => [w.x0-1.15,w.x1+1.15].flatMap(x =>
-  [w.z0-1.15,w.z1+1.15].map(z => ({x,z})))).filter(p => westClear(p,p,.81));
-
-function viaCorners(door) {
-  const left = corners.map(p => ({ ...p, distance:Infinity })), routes = [];
-  let next = { ...door, distance:0 };
-  while (next && Number.isFinite(next.distance)) {
-    routes.push(next);
-    for (const c of left) {
-      if (westClear(c,next,.81)) c.distance = Math.min(c.distance,next.distance+distanceXZ(c,next));
-    }
-    next = left.sort((a,b) => b.distance-a.distance).pop();
-  }
-  return routes;
-}
-const approaches = new Map(OPENINGS.filter(o=>o.door).map(({out})=>[out,viaCorners(out)]));
-
-function westApproach(e,door) {
-  const routes = approaches.get(door);
-  if (!routes || e.x > -4 || Math.abs(e.z) > 42) return null;
-  let best = null, cost = Infinity;
-  for (const c of routes) {
-    const d = distanceXZ(e,c);
-    if (d > .4 && d+c.distance < cost && westClear(e,c,e.st.radius-.015)) {
-      best = c;
-      cost = d+c.distance;
-    }
-  }
-  return best && { x:best.x, z:best.z, via:true };
-}
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
 export const EYE = L.EYE;
@@ -79,8 +45,13 @@ function passageIndex(p,passage) {
     const mr = mineRoomAt(p.x, p.z, p.y, 0.4);
     if (mr) return mr.room.seg + Math.max(0, Math.min(1, mr.v / mr.room.s.len));
   }
-  let best=passage===PLANT && p.x>46 ? 9 : 2.1, index=-1;
+  // All three pump halls extend beyond the narrow stair centreline.
+  // Losing the player at an outer wall sends pursuers back down the dam.
+  const room=passage===PLANT && PLANT_ROOMS.find(r=>p.x>=r.x0 && p.x<=r.x1 &&
+    p.z>=r.z0 && p.z<=r.z1 && p.y>=r.y-1.3 && p.y<=r.y+r.height);
+  let best=room ? Infinity : 2.1, index=-1;
   for (const [i,s] of passage.segs.entries()) {
+    if (room && s.room!==room) continue;
     const u = Math.max(0,Math.min(s.len,(p.x-s.ax)*s.tx+(p.z-s.az)*s.tz));
     const d = Math.hypot(p.x-s.ax-s.tx*u,p.z-s.az-s.tz*u,p.y-s.ay-(s.by-s.ay)*u/s.len);
     if (d < best) { best = d; index = i + u/s.len; }
@@ -2257,8 +2228,10 @@ export class Match {
   // Ground enemies only enter and leave buildings through doorways (never windows), and climb forts via their single staircase.
   goalFor(e, tg, dt) {
     const bunker=bunkerGoal(e,tg,SECRET.doors);
-    if (bunker?.approach) {
-      const {x,z}=bunker.approach;
+    let approach=bunker?.approach;
+    if (bunker) e.leavingBunker=!!bunker.leaving;
+    if (approach) {
+      const {x,z}=approach;
       tg={x,z,y:terrain(x,z)};
     } else if (bunker) return bunker;
     const mine=VOIDS[0], below=p=>p.y<CREST.y-.25 && p.x<-17 &&
@@ -2275,9 +2248,14 @@ export class Match {
       const to=viaTop ? top : passageIndex(tg,passage);
       if (from < 0 && to >= 0) {
         const [x,z,y] = passage.nodes[0];
-        return { ...this.around(e, {x,z,y}, null), direct:false };
+        approach={x,z,y};
+        tg=approach;
       }
       if (from >= 0) {
+        if (passage===mine) {
+          const next=mineRoomGoal(e,tg,from,to);
+          if (next) return next;
+        }
         if (from === top) {
           if (to === top) return crestGoal(e,tg);
           const [x,z] = passage.nodes[top];
@@ -2402,6 +2380,12 @@ export class Match {
     // target inside a fort's ground floor: go round to one of its doorways rather than into the wall
     if (tf && ef !== tf) return doorStep(tf, false);
     e.door = null;
+    if (approach || e.leavingBunker) {
+      const next=canyonGoal(e,approach || tg,!!approach);
+      // Keep following the escape route until clear of the cave bends.
+      if (approach || !next) e.leavingBunker=false;
+      if (next) return next;
+    }
     const g = this.around(e, tg, eb?.id); g.direct = !g.via; return g;
   }
   // Head for p, walking round any building or fort in the way (except the one we are in or heading into).

@@ -6,7 +6,7 @@ import { tryFire, addAmmo, startReload } from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
-import { terrain, START_BELL, RADIO } from '../server/elhalo/map.js';
+import { terrain, START_BELL, RADIO, rng, ENEMY_SPAWNS } from '../server/elhalo/map.js';
 import { SECRET, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segWorld, segFloor, CREST, SPILL_SLAB, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
@@ -607,6 +607,63 @@ for (const route of armoryRoutes) test('horde follows a player through the '+rou
     for(let i=0;i<550 && distance()>2;i++) { m.t+=.1; m.ai(.1); }
     assert.ok(distance()<=2,'enemy stuck at '+[e.x,e.y,e.z]+' chasing '+[tx,ty,tz]);
   }
+});
+
+// Run the actual AI and collisions. A stuck enemy relocated to the canyon
+// by the outdoor recovery code hasn't successfully followed the player.
+function pursuit(m, [x,z,y=groundAt(x,z,50)], type='luchador') {
+  m.rnd=rng(13);
+  const e=Object.assign(m.spawn(type),{x,z,y,spd:4,tcool:999,lcool:999});
+  return ([tx,tz,ty],seconds)=>{
+    const p=put(m,'a',tx,tz,ty);
+    const reached=()=>Math.hypot(e.x-tx,e.z-tz)<=e.st.reach && Math.abs(e.y-p.y)<1.6;
+    for(let i=0;i<seconds*10 && !reached();i++) {
+      const px=e.x, pz=e.z;
+      m.t+=.1; m.ai(.1);
+      assert.ok(Math.hypot(e.x-px,e.z-pz)<.6,'unexpected relocation');
+    }
+    assert.ok(reached(),type+' stuck at '+[e.x,e.z,e.y]+' chasing '+[tx,tz,p.y]);
+  };
+}
+
+test('the horde rounds the cave bends to Arsenal 02 and can follow a player back outside',()=>{
+  const m=setup(), chase=pursuit(m,[0,0]);
+  SECRET.doors=BLAST_DOORS[1].bit;
+  chase([72,57,-2],35);
+  assert.equal(SECRET.doors,BLAST_DOORS[1].bit);
+  chase([54,3,-2],25);
+  chase([-32,-4],35);
+  assert.ok(SECRET.doors & BLAST_DOORS[2].bit,'left through signals');
+});
+
+test('an open watch post does not send the horde the long way around to signals',()=>{
+  const m=setup(), chase=pursuit(m,ENEMY_SPAWNS[0]);
+  SECRET.doors=BLAST_DOORS[0].bit;
+  chase([54,3,-2],35);
+  assert.ok(SECRET.doors & BLAST_DOORS[2].bit);
+});
+
+test('the horde can enter, switch and leave the two mine loops behind the machinery',()=>{
+  const m=setup(), chase=pursuit(m,ENEMY_SPAWNS[0]);
+  m.openSecret('crack',m.players.get('a'));
+  chase(MINE_PICKUPS.ammo[0],45);
+  chase(MINE_PICKUPS.nade[0],25);
+  chase(MINE_PICKUPS.ammo[1],15);
+  chase(VOIDS[0].nodes[2],20);
+});
+
+test('La Doña takes the wide side of the mine equipment from either end of the railway',()=>{
+  for (const [node,spot] of [[2,MINE_PICKUPS.ammo[0]],[5,MINE_PICKUPS.nade[0]]]) {
+    const m=setup(), chase=pursuit(m,VOIDS[0].nodes[node],'gordo');
+    chase(spot,12);
+    chase(VOIDS[0].nodes[node],12);
+  }
+});
+
+test('a player against the far wall of the upper pump hall stays on the pursuit route',()=>{
+  const m=setup(), chase=pursuit(m,[31.3,-72.8,18.68]);
+  chase([29.55,-78.45,18.68],5);
+  chase([55,-74.5,10.28],15);
 });
 
 test('quick taps between ticks take and insert the key exactly once', () => {
