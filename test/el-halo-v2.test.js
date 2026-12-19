@@ -411,7 +411,7 @@ test('grenades: the piñata bounces and pops on a fuse; the pegajosa sticks and 
   p.P.nades = { frag: 3, sticky: 2 }; assert.equal(L.addGrenade(p.P, 1, 'frag'), 0); assert.equal(L.addGrenade(p.P, 1, 'sticky'), 0);
   // spots around the canyon
   assert.ok(AMMO_SPOTS.length >= 6 && NADE_SPOTS.length >= 5);
-  for (const [x, z] of [...AMMO_SPOTS, ...NADE_SPOTS]) assert.ok(!insideSolid({ x, y: floorAt(x, z) + 0.4, z }), `spot ${x},${z} is in the open`);
+  for (const [x, z, py] of [...AMMO_SPOTS, ...NADE_SPOTS]) assert.ok(!insideSolid({ x, y: (py ?? floorAt(x, z)) + 0.4, z }), `spot ${x},${z} is in the open`);
   m = at(2); run(m, 60);
   assert.ok(m.pickups.some((k) => k.spot && k.kind === 'ammo'), 'ammo crates turn up');
   assert.ok(m.pickups.some((k) => k.spot && (k.kind === 'frag' || k.kind === 'sticky')), 'grenades turn up');

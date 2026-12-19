@@ -2,7 +2,7 @@ import { BUNKER_CELLS } from '../../../../server/elhalo/bunker.js';
 // Warm broken sandstone and the cut-stone portals built into it. The town
 // and rocks each keep their existing batch and shadow pass.
 import * as THREE from 'three';
-import { PLANT, PLANT_ROOMS, VOIDS } from '../../../../server/elhalo/map.js';
+import { PLANT, PLANT_ROOMS, VOIDS, MINE_ROOMS, segWorld, segFloor } from '../../../../server/elhalo/map.js';
 
 // Continuous sandstone beds over the separate collision boxes. Recesses
 // under the harder layers catch shade, with scree collecting at their feet.
@@ -196,7 +196,16 @@ const works=[
   ...PLANT.segs.filter(s=>!s.room).map(bore),
   ...BUNKER_CELLS.map(b=>volume(b.x0+.04,Math.min(b.y,b.endY)-.1,b.z0+.04,b.x1-.04,b.roof-.04,b.z1-.04)),
 ];
-const mines=VOIDS[0].segs.map(bore);
+const mines = [
+  ...VOIDS[0].segs.map(bore),
+  ...MINE_ROOMS.map(rm => {
+    const cs = [[rm.u0, rm.v0], [rm.u1, rm.v0], [rm.u0, rm.v1], [rm.u1, rm.v1]].map(([u, v]) => segWorld(rm.s, u, v));
+    return volume(
+      Math.min(...cs.map(c => c.x)) - .08, segFloor(rm.s, rm.v0) - .08, Math.min(...cs.map(c => c.z)) - .08,
+      Math.max(...cs.map(c => c.x)) + .08, segFloor(rm.s, rm.v1) + rm.ceil + .08, Math.max(...cs.map(c => c.z)) + .08,
+    );
+  }),
+];
 export function carveEastWorks(pos,faces,includeWest=false) {
   const tri=new THREE.Triangle();
   let n=0;

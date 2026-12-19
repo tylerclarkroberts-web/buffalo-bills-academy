@@ -153,12 +153,24 @@ export function buildTextures(size = 512) {
       return [255 * k, 255 * (k - .09 * rust), 255 * (k - .16 * rust)];
     };
   }, cracks(8, 'rgba(42,32,26,.32)', false));
+  // Rough sawn pine & mine timbers: subtle plank seams and tight warm wood grain.
+  const wood = make(S / 2, 1984, (R) => {
+    const grain = tiling(R, 4, 4), fine = tiling(R, 16, 4), warp = tiling(R, 3, 3);
+    const PLANKS = 4, tint = Array.from({ length: PLANKS }, () => 0.92 + R() * 0.14);
+    return (u, v, g) => {
+      const py = v * PLANKS, row = Math.floor(py) % PLANKS, fv = py - Math.floor(py);
+      const seam = 1 - 0.18 * (1 - sstep(0.0, 0.05, fv) * sstep(0.0, 0.05, 1 - fv));
+      const fiber = Math.sin((v * 22 + warp(u, v) * 2.0) * Math.PI * 2) * 0.5 + 0.5;
+      const k = (0.8 + fiber * 0.12 + grain(u, v * 6) * 0.1 + fine(u, v * 8) * 0.06 + (g - 0.5) * 0.05) * seam * tint[row];
+      return [242 * k, 218 * k, 194 * k];
+    };
+  });
   const currents = make(Math.min(S,256), 541, R => {
     const swell = tiling(R, 4, 4), froth = tiling(R, 11, 4);
     return (u,v) => [255*swell(u,v), 255*swell(u+.35,v+.52), 255*froth(u,v)];
   });
   currents.colorSpace = THREE.NoColorSpace;
-  return { earth, scrub, sand, rock, plaster, concrete, tiles, currents };
+  return { earth, scrub, sand, rock, plaster, concrete, tiles, wood, currents };
 }
 
 // ---- the three ways world.js wears them. All are ordinary lit materials with a few lines added to their shaders, so
