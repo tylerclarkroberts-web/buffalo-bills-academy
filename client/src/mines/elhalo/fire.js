@@ -41,11 +41,25 @@ export function createFire(scene, small, calm) {
         c = mix(c,vec3(1.,.58,.025),smoothstep(.3,.74,h));
         c = mix(c,vec3(1.,.96,.63),smoothstep(.72,1.22,h));
         if (flame.y < 0.) c = vec3(.09,.066,.055);
+        if (flame.y <= -2.) {
+          // Blast lobes cool from the ragged outside in. Keep the last
+          // pockets of hot gas visible through folds in the soot.
+          float fuel = -flame.y-2.;
+          float k = min(heat*.78 + fuel - .77, fuel*1.8);
+          float shade = clamp(.44 + p.y*.32 + swirl*.62 - heat*.25,0.,1.);
+          vec3 ash = mix(vec3(.014,.011,.009),vec3(.26,.225,.19),shade);
+          c = mix(ash,vec3(.97,.058,.003),smoothstep(.04,.36,k));
+          c = mix(c,vec3(1.,.52,.028),smoothstep(.32,.71,k));
+          c = mix(c,vec3(1.,.98,.81),smoothstep(.65,1.01,k));
+        }
         gl_FragColor = vec4(c,a);
         #include <colorspace_fragment>
       }`,
   });
   const batch = new T.InstancedMesh(new T.PlaneGeometry(), material, small ? 224 : 384);
+  // The batch origin stays at world zero. Draw over water and ground decals
+  // regardless of camera direction, but behind the flying sparks (order 3).
+  batch.renderOrder = 2.5;
   batch.frustumCulled = false;
   batch.count = 0;
   scene.add(batch);
@@ -58,6 +72,33 @@ export function createFire(scene, small, calm) {
     matrix.elements[9] = heat;
     matrix.elements[10] = alpha;
     batch.setMatrixAt(batch.count++, matrix);
+  }
+
+  const bursts = [];
+  function detonate(t,x,y,z,rocket) {
+    if (bursts.length >= (small ? 4 : 7)) bursts.shift();
+    bursts.push({ t,x,y,z,rocket,seed:Math.random()*60 });
+  }
+
+  function drawBursts(t) {
+    for (let j=bursts.length-1; j>=0; j--) {
+      const b = bursts[j], age = t-b.t;
+      const life = b.rocket ? 2.05 : 1.38;
+      if (age >= life) { bursts.splice(j,1); continue; }
+      const u = age/life;
+      const scale = (b.rocket ? 1.5 : 1) * (calm ? .76 : 1);
+      const spread = 1-Math.exp(-age*10);
+      const count = calm ? 4 : small ? 7 : b.rocket ? 15 : 11;
+      for (let i=0; i<count; i++) {
+        const a = b.seed+i*2.4, lobe = (i%5)/4;
+        const r = scale*(.26+spread*(1.38-.54*lobe)+u*.52);
+        const d = i ? scale*(.4+1.46*lobe)*spread : 0;
+        const rise = scale*(.28+spread*(1.4-lobe)+u*(calm ? 1 : 4.5-2*lobe));
+        const fuel = Math.max(0,1.43-u*(b.rocket ? 3.4 : 4.7)-lobe*.4);
+        sheet(b.x+Math.cos(a)*d,b.y+rise,b.z+Math.sin(a)*d,r,r*(.93+.4*u),
+          b.seed+i*8,-2-fuel,(1-u*u)*(.88-.35*u));
+      }
+    }
   }
 
   function pulse(id, t, origin, dir) {
@@ -136,8 +177,9 @@ export function createFire(scene, small, calm) {
         sheet(c.x+s*h*.28,c.y+(s ? .08 : .4)*h,c.z-s*h*.25,.58*h,1.24*h,53+s*11,1,.88);
       }
     }
+    drawBursts(t);
     batch.visible = batch.count > 0;
     if (batch.visible) batch.instanceMatrix.needsUpdate = true;
   }
-  return { pulse, draw, dispose: () => noise.dispose() };
+  return { pulse, detonate, draw, dispose: () => noise.dispose() };
 }

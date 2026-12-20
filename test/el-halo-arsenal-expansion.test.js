@@ -245,3 +245,52 @@ test('the rising flood puts out surface fires and prevents relighting', () => {
   light();
   assert.equal(m.fires.length, 0);
 });
+
+test('faster charged spark, launcher and acid rounds keep their speeds and hit at 10 Hz', () => {
+  for (const [id,speed] of [['chispas',46],['trabuco',36],['acido',38]]) {
+    const m = at(3,['t']), p = put(m,'t',0,8);
+    p.w = id; p.slots = [id,'pistol']; p.P = L.createPlayer(p.slots); p.tokens = 3;
+    const e = foe(m,'luchador',0,0,900);
+    fire(m,'t',aim(p,0,p.y+EYE,0,id==='chispas' ? 'c' : undefined));
+    assert.equal(m.shots[0].vz,-speed);
+    for (let i=0; i<3; i++) m.tick(.1);
+    assert.ok(e.hp<900,id);
+    assert.equal(m.acidPools.length,id==='acido' ? 1 : 0);
+  }
+});
+
+test('acid coats dry ground, burns late arrivals without stacking and wears off', () => {
+  const m = at(3,['t']);
+  const p = put(m,'t',0,10);
+  const spill = x => m.spillAcid({x,y:floorAt(x,0)+1,z:0},p.id);
+  spill(creekX(0));
+  assert.equal(m.acidPools.length,0);
+  spill(0); spill(.2); spill(1.5);
+  assert.equal(m.snapshot({events:false}).acid.length,2);
+  m.tick(.1);
+  const e = foe(m,'luchador',1,0,500);
+  m.tick(.1);
+  assert.equal(e.hp,495);
+  assert.equal(e.acid.by,p.id);
+  assert.ok(m.snapshot().en[0][10]&32);
+  e.x=-6;
+  for(let i=0;i<22;i++) m.tick(.1);
+  assert.ok(e.hp<495);
+  const hp=e.hp;
+  for(let i=0;i<21;i++) m.tick(.1);
+  assert.equal(e.hp,hp);
+  assert.deepEqual(m.snapshot().acid,[]);
+  assert.equal(m.snapshot().en[0][10]&32,0);
+});
+
+test('acid leaves a splash on the first bounce and floodwater clears it', () => {
+  const m=at(3,['t']), p=put(m,'t',0,4);
+  p.w='acido'; p.slots=[p.w,'pistol']; p.P=L.createPlayer(p.slots); p.tokens=3;
+  fire(m,'t',aim(p,0,floorAt(0,0),0));
+  for(let i=0;i<4 && !m.acidPools.length;i++) m.tick(.05);
+  assert.equal(m.shots[0].bounces,0);
+  assert.equal(m.acidPools.length,1);
+  m.flood={at:m.t-11.2};
+  m.tickAcid();
+  assert.equal(m.acidPools.length,0);
+});

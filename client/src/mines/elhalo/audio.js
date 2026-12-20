@@ -538,8 +538,46 @@ export function createAudio() {
       if (fclip(d, name, t, 0.58, 1.05 + Math.random() * 0.12)) return;
       nz(d, t, 0.2, { f: 600, f2: 2000, q: 1, v: 0.25 });
     },
-    boom(pan = 0, vol = 1, far = 0) {
-      const t = ctx.currentTime;
+    boom(pan = 0, vol = 1, far = 0, kind = null, distance = 0) {
+      const t = ctx.currentTime + orbitalDelay(distance);
+      if (kind === 6) {
+        const d = canyonSend(.18,pan,vol,far);
+        fclip(d,'waterSplash',t,.63,.82,.59);
+        tone(d,t,.32,145,{f2:41,v:.68});
+        nz(d,t,.34,{type:'lowpass',f:1600,f2:140,v:1.1});
+        nz(d,t+.06,1.65,{type:'highpass',f:3100,f2:7100,v:.24});
+        return;
+      }
+      if (kind === 0 || kind === 1 || kind === 2 || kind === 5) {
+        const rocket = kind===2, pitch = .96+Math.random()*.08;
+        const d = ctx.createBiquadFilter(), level = ctx.createGain();
+        d.type = 'lowpass';
+        d.frequency.value = 11500-10100*far;
+        level.gain.value = vol;
+        d.connect(level).connect(panBus(pan,impactBus()));
+        // A short pressure front, then a slower body and reflections off the canyon.
+        const span = rocket ? 1.57 : kind===5 ? 1.08 : .8;
+        if (kind===0 || kind===1) clip(d,'escopeta',t,.48,1.27,.093);
+        nz(d,t,.074,{ type:'highpass',f:rocket ? 1150 : 2400,f2:530,v:.53 });
+        fclip(d,'boom',t+.008,.94,pitch/span);
+        tone(d,t+.012,.47*span,rocket ? 97 : 144,{ f2:36,v:.76 });
+        nz(d,t+.017,.94*span,{ type:'lowpass',f:2100,f2:120,v:1.08 });
+        const echo = ctx.createBiquadFilter();
+        echo.type = 'lowpass';
+        echo.frequency.value = rocket ? 910 : 1560;
+        echo.connect(d);
+        fclip(echo,'boom',t+.16*span,.33,.79*pitch/span,1.1*span);
+        if (rocket) {
+          nz(d,t+.14,2.3,{type:'lowpass',f:510,f2:70,v:1.08});
+          tone(d,t+.09,1.31,68,{f2:29,v:.44,a:.07});
+        }
+        if (far<.6) {
+          for (let i=0; i<5; i++) nz(d,t+.13+Math.random()*.51*span,.087,
+            { f:900+Math.random()*3200,q:2.8,v:.17 });
+          if (rocket) fclip(d,'potBreak0',t+.36,.067,.73,.55);
+        }
+        return;
+      }
       if (fclip(canyonSend(0.32, pan, vol, far), 'boom', t, 0.95, 0.96 + Math.random() * 0.08)) return;
       const d = bus(vol, far, pan);
       tone(d, t, 0.6, 90, { f2: 30, v: 1 }); nz(d, t, 0.7, { type: 'lowpass', f: 2500, f2: 200, v: 0.9 }); for (let k = 0; k < 6; k++) tone(d, t + 0.05 + k * 0.04, 0.12, 900 + k * 260, { type: 'triangle', v: 0.08 });
