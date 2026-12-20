@@ -21,7 +21,7 @@ export const FEEL = {
   pistol: { kick: 0.02, side: 0.005, cap: 0.06, hold: 0.04, settle: 12, bloom: [0.5, 2.2], heat: 0.4, cool: 1.2, vm: [0.045, 0.22, 0.06], stiff: 260, damp: 20, flash: 1, eject: 'brass', hit: 0.6, streak: 5, reload: 'mag' },
   rifle: { kick: 0.0065, side: 0.0028, walk: 0.85, cap: 0.06, hold: 0.13, settle: 7, bloom: [0.55, 1.3], heat: 0.09, cool: 1.8, vm: [0.022, 0.035, 0.02], stiff: 320, damp: 26, flash: 0.8, eject: 'brass', hit: 0.3, streak: 7, reload: 'mag' },
   chispas: { kick: 0.011, side: 0.004, cap: 0.045, hold: 0.04, settle: 11, bloom: [0.6, 1.8], heat: 0.3, cool: 1.4, vm: [0.035, 0.14, 0.05], stiff: 240, damp: 18, flash: 0.9, hit: 0.45, streak: 5, reload: 'cell' },
-  revolver: { kick: 0.042, side: 0.008, cap: 0.1, hold: 0.06, settle: 8, bloom: [0.45, 1.6], heat: 0.38, cool: 1.4, vm: [0.072, 0.28, 0.08], stiff: 190, damp: 17, flash: 1.4, shake: 0.06, eject: 'brass', hit: 0.9, streak: 6, reload: 'mag' },
+  revolver: { kick: 0.042, side: 0.008, cap: 0.1, hold: 0.06, settle: 8, bloom: [0.45, 1.6], heat: 0.38, cool: 1.4, vm: [0.072, 0.28, 0.08], stiff: 190, damp: 17, flash: 1.4, shake: 0.06, hit: 0.9, streak: 6, reload: 'cylinder' },
   cuates: { kick: 0.0055, side: 0.0042, walk: 1.15, cap: 0.058, hold: 0.1, settle: 8.5, bloom: [0.65, 1.6], heat: 0.08, cool: 2.0, vm: [0.02, 0.045, 0.035], stiff: 340, damp: 24, flash: 0.85, eject: 'brass', hit: 0.22, streak: 6, reload: 'mag' },
   chata: { kick: 0.062, side: 0.014, cap: 0.11, hold: 0.08, settle: 6.5, vm: [0.095, 0.26, 0.1], stiff: 120, damp: 14, flash: 1.7, shake: 0.12, eject: 'shell', hit: 0.5, streak: 4, reload: 'mag' },
   agujas: { kick: 0.0028, side: 0.002, cap: 0.02, hold: 0.13, settle: 9, vm: [0.012, 0.02, 0.03], stiff: 340, damp: 24, flash: 0.45, hit: 0.2, reload: 'cell' },
@@ -108,6 +108,7 @@ export function spring(s, to, stiff, damp, dt) {
 
 // ---- reloads. Each is a list of [when (0..1 of the reload), what you hear, which way the gun jolts].
 export const RELOADS = {
+  cylinder: [[.001, 'grab', 0], [.16, 'emptyCylinder', -1], [.53, 'shell', 1], [.84, 'cylinder', 1]],
   mag: [[0.001, 'grab', 0], [0.16, 'magout', -1], [0.58, 'magin', 1], [0.84, 'rack', 0]],
   shells: [[0.001, 'grab', 0], [0.16, 'shell', 1], [0.31, 'shell', 1], [0.46, 'shell', 1], [0.61, 'shell', 1], [0.86, 'pump', 0]],
   break: [[0.04, 'clunk', -1], [0.18, 'shell', -1], [0.43, 'shell', 1], [0.61, 'shell', 1], [0.83, 'rack', 0]],

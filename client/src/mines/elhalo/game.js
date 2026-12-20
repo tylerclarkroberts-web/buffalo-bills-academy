@@ -1,3 +1,4 @@
+import { createFire } from './fire.js';
 // EL HALO engine (horde): one three.js scene (the canyon), a second tiny scene for the first-person gun, a third for
 // the lobby's rotating character preview, and DOM HUD updates by ref (no React re-render per frame). The match runs on
 // the server (server/elhalo/match.js): this file predicts your own movement, gun and (when you drive) the jeep, draws
@@ -283,6 +284,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // one real light flashes with each blast; it is always in the scene (dark) so lighting it compiles nothing mid-fight
   const blastLight = gfxTier === 'low' ? null : new THREE.PointLight(0xffc070, 0, 20, 1.5);
   if (blastLight) scene.add(blastLight);
+  const flames = createFire(scene, touch || gfxTier === 'low', reduceMotion);
   // ---- what a kill leaves behind, what a round makes where it lands, and what your own shield breaks into.
   // Gibs are pooled per enemy type (the colour is baked into the piece, so a type keeps its own pool) and come back
   // to it when they have settled; shards and rings are pooled the same way. Nothing here is left behind in a wave.
@@ -578,6 +580,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const wasMounted = me?.seat === 'm';
     const wasGunner = me?.seat === 'g';
     me = msg.me; myId = me.id; snap = s;
+    // One local crackle at most per snapshot, even across a whole trail.
+    if (s.fires?.length && mode === 'playing' && Math.random() < .42) {
+      let closest, distance = 14;
+      for (const patch of s.fires) {
+        const d = Math.hypot(pos.x-patch[0],pos.y-patch[1],pos.z-patch[2]);
+        if (d < distance) { distance = d; closest = patch; }
+      }
+      if (closest) sfx('crackle', 1-distance/14, panTo(closest[0],closest[2]));
+    }
     if (me.seat === 'g' && !wasGunner && s.jp) {
       yaw = s.js?.find(q=>q[0]===me.jid)?.[4] ?? s.jp[3]; pitch = 0; zoom = false; charging = null; burstQ = 0;
     }
@@ -1089,7 +1100,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       } else if (e[1] === 'key' && e[2]===myId) sfx('unlock');
     }
     else if (k === 'cx') { if (e[1] === myId) { sfx('buzz'); if (keypad) { keypad.code = ''; keypad.el.classList.remove('wrong'); void keypad.el.offsetWidth; keypad.el.classList.add('wrong'); paintKeypad(); } } }
-    else if (k === 'fl') {
+    else if (k === 'fl' && e.length === 2) {
       if (e[1]) feed(`${nameOf(e[1])} ABRIÓ LAS COMPUERTAS`,e[1]===myId,'',`${whoEn(e[1])} OPENED THE FLOODGATES`);
       // The warning must beat the water, even if a pickup is queued.
       showBanner({text:'¡AGUAS!', en:'FLOODGATES OPEN!', dur:3.5, big:true,
@@ -1164,8 +1175,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (k === 'fl') {
       const ox = e[2], oy = e[3], oz = e[4], dx = e[5], dy = e[6], dz = e[7];
-      emit(ox + dx * 1.4, oy + dy * 1.4 - 0.1, oz + dz * 1.4, touch ? 4 : 8, MARIGOLD, { speed: 7, up: 0.8, life: 0.36, g: -1.5, drag: 1.4 });
-      if (e[1] !== myId && near(ox, oz, 24)) heard('lanzallamas', ox, oz);
+      if (e[1] !== myId && near(ox, oz, 60)) {
+        flames.pulse(e[1], t, { x:ox, y:oy, z:oz }, { x:dx, y:dy, z:dz });
+        const distance = Math.hypot(ox-pos.x, oz-pos.z);
+        if (distance < 30) sfx('flame', e[1], 1-distance/30, panTo(ox,oz));
+      }
     }
     else if (k === 'rk' || k === 'nd') {
       const q = ents.pr.get(e[2]);
@@ -1547,7 +1561,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function shoot(id = P.current, meta = null) {
     const w = L.WEAPONS[id], F = L.feelOf(id), slot = P.weapons[id];
     const o = eye(), f = fwd(); // aim first: the kick lands after the round is out
-    sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted && !w.heat ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0); // the last quarter of a magazine sounds like it
+    if (w.kind === 'flame') sfx('flame', myId);
+    else sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted && !w.heat ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0); // the last quarter of a magazine sounds like it
     // bloom: tight for the first round, opening while the trigger is held (the reticle shows it)
     const spread = (w.spread || 0) * L.spreadMult(aimS, id) * (onGround ? 1 : 1.6) * (scopeKind() === 'optic' ? 0.16 : scoped() ? 0.2 : zoom ? 0.65 : 1);
     // the kick: up and a little sideways, and the weapons block of update() gives it back. Reduced motion keeps the
@@ -1572,8 +1587,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         targets.push(strike(o, d, aimRay(o, d, w.range * 1.6), id, w.range * 1.6, 1 / 3));
       }
     } else if (w.kind === 'flame') {
-      for (let i = 0; i < (touch ? 4 : 7); i++) {
-        emit(o.x + aim.x * (0.9 + R() * 2.2), o.y + aim.y * (0.9 + R() * 2.2) - 0.12, o.z + aim.z * (0.9 + R() * 2.2), 1, MARIGOLD, { speed: 6 + R() * 4, up: 0.7, life: 0.34, g: -1.4, drag: 1.5 });
+      flames.pulse(myId, t, o, f);
+      if (!reduceMotion) {
+        const r = Math.min(4, wallDist(o, f, w.range));
+        emit(o.x+f.x*r, o.y+f.y*r, o.z+f.z*r, 2, MARIGOLD, { speed: 1.8, up: 2, life: .42, g: 2 });
       }
     } else if (!w.kind || w.kind === 'beam' || w.kind === 'stream' || w.kind === 'needle_rifle') {
       const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
@@ -3371,7 +3388,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       vm.throwRig.rotation.set(-0.6 + tk * 2.1, tk * 1.2, 0.2);
     }
     // the flash: two or three frames of it, a new size and angle every round, and a light on the gun; the laser glows as it charges
-    const fl = vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[vmLast] || 0xffd060;
+    const fl = vmLast !== 'lanzallamas' && vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[vmLast] || 0xffd060;
     vm.flash.visible = fl || chg > 0.05; vm.glow.intensity = fl ? 0.7 * F.flash : chg * 0.5;
     if (vm.flash.visible) {
       g.updateMatrix(); vm.flash.position.copy(vm.muzzle[vmLast]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, fl ? gf.flashRoll : t * 9);
@@ -3417,6 +3434,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (kick && mode === 'playing' && !overview) camera.rotateX(kick * camera.fov / 70);
     resize();
     drawBursts();
+    flames.draw(t, myId, eye, fwd, muzzleOf, L.WEAPONS.lanzallamas.range, wallDist,
+      blastLight, ents.en.values(), e => enemyCenter(e, now), snap?.fires, waterHit);
     drawProjectiles(dt, now);
     world.traces?.tick(t);
     world.lighting.tick(t,nightK,camera.position,dt);
@@ -3424,8 +3443,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const p of ents.pl.values()) if (p.flags & 256) camo.apply(p.m.root, p.flags & 512, t);
     const cloaked = myPower() === 'invis';
     if (cloaked && localDriver) camo.apply(localDriver.root, me.cmr, t);
-    const atmosphere = scene.fog, eye = camera.position;
-    submerged = eye.y < (waterAt(eye.x,eye.z) ?? -Infinity);
+    const atmosphere = scene.fog, cameraPos = camera.position;
+    submerged = cameraPos.y < (waterAt(cameraPos.x,cameraPos.z) ?? -Infinity);
     mirrors?.update(camera,nightK,submerged,world.lighting.indoors);
     lens?.start();
     if (submerged) scene.fog = underwaterFog;
@@ -3649,6 +3668,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const m = o.material;
         if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.dispose(); });
       });
+      flames.dispose();
       camo.dispose();
       disposeCast(cast);
       world.lighting.dispose();

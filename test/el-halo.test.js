@@ -331,7 +331,7 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
     const s = fs.readFileSync(path.join(dir, f), 'utf8');
     for (const u of s.match(/\/api\/[a-z/]*/g) || []) assert.match(u, /^\/api\/elhalo/, `${f} only talks to /api/elhalo (${u})`);
     assert.doesNotMatch(s, /bankroll|canBet|wager|\bbet\b|ledger|balance/i, `${f} has no money in it`);
-    // the recordings are Tyler's own background track, CC0 gunshots in /elhalo/sfx/, ElevenLabs clips in
+    // the recordings are Tyler's own background track, CC0 and CC BY gunshots in /elhalo/sfx/, ElevenLabs clips in
     // /elhalo/foley/, and Google Lyria cues in /elhalo/lyria/, all served from client/public
     // Only this locally generated Blender library may accompany the recordings.
     const mediaStripped = s
@@ -347,11 +347,13 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
   assert.match(src('server/app.js'), /elhalo\.mount\(api, needPlayer\)/, 'signed-in players only');
 });
 
-test('the gunshots: every shot clip is in client/public, small, credited, and only real guns and CC0 packs', async () => {
+test('the gunshots: every shot clip is in client/public, small and credited with its license', async () => {
   const { SHOTS, CLIPS, SFX_URL } = await import('../client/src/mines/elhalo/audio.js');
   assert.equal(SFX_URL, '/elhalo/sfx/');
   const dir = path.join(ROOT, 'client/public/elhalo/sfx'), credits = src('client/public/credits/El-Halo-Sounds-LICENSE.txt');
   assert.match(credits, /CC0 1\.0/);
+  assert.match(credits, /44 Magnum\.wav.*dcsimon.*139979/);
+  assert.ok(credits.includes('https://creativecommons.org/licenses/by/3.0/'));
   for (const id of Object.keys(SHOTS)) assert.ok(L.WEAPONS[id], `${id} is a gun`);
   for (const id of L.WEAPON_IDS) if (L.WEAPONS[id].kind !== 'melee') assert.ok(SHOTS[id], `${id} has a recorded shot`);
   let total = 0;
