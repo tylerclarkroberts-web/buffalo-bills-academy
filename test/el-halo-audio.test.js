@@ -436,7 +436,42 @@ test('El Halo gives local shotguns and sniper a slower body and three fading ref
       assert.equal(shots(id, 0.8).length, 1, 'remote players keep their distance mix');
     }
     assert.ok(tails[0] < tails[1] && tails[1] < tails[2]);
-    assert.equal(shots('rifle', 1).length, 1);
+    const paths = layers => layers.map(s => Buffer.from(s.buf.bytes).toString().split('/').pop());
+    for (const id of ['rifle', 'rafaga', 'cuates', 'torreta', 'clavadora']) {
+      const local = paths(shots(id, 1));
+      assert.equal(local.length, 2, 'one close recording and one brief field layer');
+      assert.match(local[1], /^magnum[012]\.mp3$/);
+      assert.deepEqual(paths(shots(id, .6)), [local[0]]);
+    }
+    const takes = [0,1,2,0].map(i => {
+      const layers = paths(shots('revolver', 1));
+      assert.deepEqual(layers, Array(4).fill('magnum'+i+'.mp3'));
+      return layers[0];
+    });
+    assert.equal(new Set(takes).size, 3);
+    assert.deepEqual(paths(shots('revolver', .6)), ['magnum1.mp3']);
+    audio.close();
+  } finally {
+    mock.restore();
+  }
+});
+
+test('revolver uses the surviving Magnum take when the other recordings fail', async t => {
+  const mock = mockWebAudio();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', async url =>
+    new Response(String(url), { status: url.endsWith('/magnum2.mp3') ? 200 : 404 }));
+  try {
+    const { createAudio } = await import('../client/src/mines/elhalo/audio.js');
+    const audio = createAudio();
+    audio.gun('revolver');
+    assert.ok(mock.oscStarted.length, 'the unloaded revolver has an immediate fallback');
+    t.mock.timers.tick(1500);
+    await new Promise(setImmediate);
+    audio.gun('revolver');
+    const clips = mock.started.filter(s => s.buf.bytes);
+    assert.equal(clips.length, 4);
+    for (const s of clips) assert.equal(Buffer.from(s.buf.bytes).toString(), '/elhalo/sfx/magnum2.mp3');
     audio.close();
   } finally {
     mock.restore();

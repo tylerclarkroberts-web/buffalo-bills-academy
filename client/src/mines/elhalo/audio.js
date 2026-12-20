@@ -27,8 +27,8 @@ export const SHOTS = {
   laser: ['laser', 0.85, 0.63, 0.72, 0.5],
   chispas: ['chispas', 0.55, 1, 0.3, 0.18],
   agujas: ['agujas', 0.4, 1.25, 0.2, 0.1],
-  revolver: ['pistola', 1, 0.78, 0.65, 0.38],
-  cuates: ['rifle', 0.58, 1.28, 0.22, 0.12],
+  revolver: ['magnum0', .72, .98, .94, .29],
+  cuates: ['pistola', .68, 1.08, .145, .09],
   chata: ['escopetita', 0.92, 0.92, 0.6, 0.32],
   clavadora: ['torreta', 0.72, 1.2, 0.26, 0.16],
   plasma: ['chispas', 0.52, 1.18, 0.26, 0.14],
@@ -58,7 +58,21 @@ export const WEIGHT = {
   francotirador: [78, 30, 0.3, 1, 0.24, 0.55, 1.2],
   cohetes: [70, 30, 0.3, 0.9, 0.2, 0.45, 0.9],
 };
-export const CLIPS = [...new Set(Object.values(SHOTS).map((c) => c[0]))];
+const MAGNUM = [SHOTS.revolver[0], 'magnum1', 'magnum2'];
+export const CLIPS = [...new Set([...Object.values(SHOTS).map(c => c[0]), ...MAGNUM])];
+
+// Keep the action and the first reflection short enough to clear the next burst.
+// The travelling sound uses the same dry recording without the close layers.
+const REPORTS = {
+  revolver:  { drive: 1.12, rate: .66, level: .46, tail: .64, slap: .178 },
+  pistol:    { drive: 1.05, body: 'pistola', rate: .81, level: .34, tail: .22, slap: .092 },
+  chata:     { drive: 1.34, body: 'escopeta', rate: .73, level: .66, tail: .38, slap: .131 },
+  rifle:     { drive: .95, action: .044, rate: 1.16, crack: 1.06, cut: .11, level: .42 },
+  rafaga:    { drive: 1.04, action: .032, rate: .96, crack: 1.24, cut: .085, level: .44 },
+  cuates:    { drive: .89, action: .023, rate: 1.33, crack: 1.42, cut: .061, level: .29 },
+  torreta:   { drive: 1.13, action: .038, rate: .79, crack: .81, cut: .15, level: .49 },
+  clavadora: { drive: .98, action: .041, rate: 1.48, crack: 1.62, cut: .073, level: .32 },
+};
 
 export function createAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -153,6 +167,49 @@ export function createAudio() {
     shape.curve = blastCurve;
     shape.oversample = '2x';
     shot.connect(drive).connect(shape).connect(dest);
+  }
+
+  let cylinder = 0, fieldTake = 0;
+  function nextMagnum() {
+    for (let i = 0; i < MAGNUM.length; i++) {
+      const name = MAGNUM[cylinder++ % MAGNUM.length];
+      if (clips[name]) return name;
+    }
+    return 'magnum0';
+  }
+
+  function closeReport(shot, dest, id, name, t) {
+    const profile = REPORTS[id];
+    driveShot(shot, dest, profile.drive);
+    // Blend a short slice of the field transient with the close mic. Keep
+    // its long natural echo exclusive to the revolver.
+    if (id !== 'revolver') {
+      const field = MAGNUM[fieldTake++ % MAGNUM.length];
+      clip(shot, field, t+.003, profile.action ? profile.level : .46,
+        (profile.crack || (id === 'pistol' ? 1.19 : .84)) * (.98 + Math.random()*.04),
+        profile.cut || (id === 'pistol' ? .17 : .27));
+    }
+    if (profile.action) {
+      // A small metal return between rounds.
+      fclip(shot, 'gunRack', t + profile.action, .19, profile.rate, .065);
+      return;
+    }
+    const body = ctx.createBiquadFilter();
+    body.type = 'lowpass';
+    body.frequency.value = id === 'revolver' ? 1250 : 1750;
+    body.connect(shot);
+    clip(body, id === 'revolver' ? name : profile.body, t+.013, profile.level, profile.rate, profile.tail);
+    const reflection = ctx.createBiquadFilter();
+    reflection.type = 'bandpass';
+    reflection.frequency.value = 1150;
+    reflection.Q.value = .48;
+    reflection.connect(shot);
+    clip(reflection, name, t+profile.slap, .18, .9, profile.tail);
+    if (id === 'pistol') fclip(shot, 'gunRack', t+.039, .24, 1.24, .09);
+    if (id === 'revolver') {
+      fclip(shot, 'dryFire', t, .27, .93, .055);
+      clip(reflection, name, t+.356, .074, .76, .52);
+    }
   }
 
   function heavyShot(shot, dest, id, name, t) {
@@ -661,7 +718,9 @@ export function createAudio() {
       const t = ctx.currentTime, d = bus(vol, far, pan), j = 0.95 + Math.random() * 0.1, mine = vol >= 0.99 && far <= 0;
       if (low > 0 && mine) tone(d, t, 0.03, 2100 + low * 900, { type: 'square', v: 0.045 });
       const rec = SHOTS[id], shot = ctx.createGain();
-      if (mine && (id === 'escopeta' || id === 'escopetita' || id === 'francotirador')) heavyShot(shot, d, id, rec[0], t);
+      const name = id === 'revolver' ? nextMagnum() : rec?.[0];
+      if (mine && REPORTS[id]) closeReport(shot, d, id, name, t);
+      else if (mine && (id === 'escopeta' || id === 'escopetita' || id === 'francotirador')) heavyShot(shot, d, id, rec[0], t);
       else if (mine && id === 'cohetes') {
         driveShot(shot, d, 1.18);
         // The motor catches just after the launch and recedes past the end of the recording.
@@ -697,21 +756,22 @@ export function createAudio() {
         g.linearRampToValueAtTime(0.6, t + 0.01); g.setTargetAtTime?.(1, t + 0.09, 0.25);
       }
       let tape = shot;
-      if (rec && !space && clips[rec[0]]) {
+      if (rec && !space && clips[name]) {
         const shelf = ctx.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 170; shelf.gain.value = 7;
         const warmth = ctx.createBiquadFilter(); warmth.type = 'lowpass'; warmth.frequency.value = 11000 + Math.random() * 5000;
         shelf.connect(warmth).connect(shot);
         tape = shelf;
       }
       // Keep the old dry recording under the sniper's slower body and reflections.
+      const pitchVariation = id === 'revolver' ? .014 : .045;
       const taped = (id === 'francotirador' && fclip(tape,'sniperCrack',t,.7,.98+Math.random()*.04))
-        || (!!rec && clip(tape, rec[0], t, rec[1], rec[2] * (0.955 + Math.random() * 0.09), rec[3]));
+        || (!!rec && clip(tape, name, t, rec[1], rec[2] * (1 + (Math.random()*2 - 1)*pitchVariation), rec[3]));
       if (taped) {
         if (id === 'cohetes') fclip(shot, 'rocketLaunch', t, 0.85, 0.96 + Math.random() * 0.08, mine ? 0.76 : 1.05);
         // the recordings are only the crack: a sub sweep, a punch small speakers can play, a body and a rolling boom go under it
         const w = WEIGHT[id];
         if (w) {
-          const k = mine ? 1 : 0.55, rapid = (WEAPONS[id]?.rate || 0) >= 9; // fast guns' tails would pile into mud
+          const k = mine ? (REPORTS[id] ? .67 : 1) : .55, rapid = (WEAPONS[id]?.rate || 0) >= 9; // fast guns' tails would pile into mud
           tone(shot, t, w[2], w[0] * j, { f2: w[1], v: 0.55 * w[3] * k, a: 0.002 });
           tone(shot, t, w[2] * 0.6, w[0] * 2.2 * j, { f2: w[1] * 2.5, type: 'triangle', v: 0.22 * k, a: 0.002 });
           nz(shot, t + 0.004, w[4], { type: 'lowpass', f: 2400, f2: 260, v: 1.2 * w[5] * k });
@@ -720,6 +780,11 @@ export function createAudio() {
         return;
       }
       switch (id) {
+        case 'revolver':
+          nz(shot,t,.085,{ type:'highpass', f:2100, v:.88 });
+          nz(shot,t+.01,.56,{ type:'lowpass', f:2200, f2:180, v:.92 });
+          tone(shot,t,.24,122,{ f2:41, v:.64 });
+          return nz(shot,t+.18,.62,{ f:680, f2:230, q:.6, v:.24 });
         case 'pistol': nz(shot, t, 0.03, { type: 'highpass', f: 3600, v: 0.45 }); nz(shot, t, 0.17, { f: 950 * j, q: 0.6, v: 0.8 }); tone(shot, t, 0.18, 128 * j, { f2: 38, v: 0.75 }); return nz(shot, t + 0.02, 0.28, { type: 'lowpass', f: 1500, f2: 300, v: 0.16 });
         case 'torreta': nz(shot, t, 0.025, { type: 'highpass', f: 3000, v: 0.3 }); nz(shot, t, 0.08, { f: 1050 * j, q: 0.6, v: 0.6 }); return tone(shot, t, 0.09, 105 * j, { f2: 42, v: 0.65, type: 'square' });
         case 'rafaga': nz(shot, t, 0.02, { type: 'highpass', f: 4200, v: 0.3 }); nz(shot, t, 0.07, { f: 1700 * j, q: 0.9, v: 0.5 }); return tone(shot, t, 0.08, 235 * j, { f2: 50, v: 0.45, type: 'square' });
@@ -748,6 +813,11 @@ export function createAudio() {
       const t = ctx.currentTime;
       switch (what) {
         case 'grab': return fclip(sfx, 'weaponSwap', t, 0.42, 1.06) || nz(sfx, t, 0.04, { f: 1700, q: 2, v: 0.1 });
+        case 'cylinder':
+          return fclip(sfx,'dryFire',t,.62,.86,.12) || nz(sfx,t,.07,{ f:2450, q:3, v:.36 });
+        case 'emptyCylinder':
+          for (let i=0; i<3; i++) api.casing('brass', .12+i*.054);
+          return api.mech('cylinder');
         case 'magout':
           if (fclip(sfx, 'magOut', t, 0.62, 0.96 + Math.random() * 0.08)) return;
           nz(sfx, t, 0.05, { f: 2600, q: 4, v: 0.3 }); return tone(sfx, t, 0.08, 260, { f2: 120, v: 0.22 });

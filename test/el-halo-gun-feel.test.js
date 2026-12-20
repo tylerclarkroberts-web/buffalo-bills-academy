@@ -187,3 +187,9 @@ test('reload progress stays cosmetic and expires on stale or invalid input',()=>
   p.w='pistol';
   assert.equal(read(),0);
 });
+
+test('the revolver retains brass until the cylinder opens during reload', () => {
+  const f = L.feelOf('revolver');
+  assert.ok(!f.eject);
+  assert.deepEqual(L.reloadCues(f.reload, 0, 1, 'revolver'), ['grab','emptyCylinder','shell','cylinder']);
+});

@@ -1,4 +1,4 @@
-The El Halo gunshots (client/public/elhalo/sfx/, played by client/src/mines/elhalo/audio.js) are cut from two
+The El Halo gunshots (client/public/elhalo/sfx/, played by client/src/mines/elhalo/audio.js) include two
 public-domain packs: one shot each, mono, trimmed, high-passed at 40 Hz, resampled to 32 kHz and encoded as MP3.
 
 1. The Free Firearm Sound Library ("Prepared SFX Library", 2014), recorded by Ben Jaszczak, Brian Nelson,
@@ -25,6 +25,14 @@ public-domain packs: one shot each, mono, trimmed, high-passed at 40 Hz, resampl
    agujas.mp3      laserRetro_000.ogg
 
 Both packs are dedicated to the public domain. Credit is not required; it is given gladly.
+
+Revolver and field layers (CC BY 3.0)
+   magnum0.mp3, magnum1.mp3, magnum2.mp3
+   "44 Magnum.wav" by dcsimon, https://freesound.org/people/dcsimon/sounds/139979/
+   Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
+   Three individual shots excerpted from the HQ preview, converted to mono, filtered,
+   level matched, faded and encoded at 44.1 kHz. Playback adds pitch variation and echoes.
+   Short excerpts also add the initial crack to other guns.
 
 3. Retained sci-fi/fantastical foley & character voice clips (client/public/elhalo/foley/, optional via `npm run elhalo:sfx`):
    Generated with ElevenLabs Sound Effects & Text-to-Speech (mp3_44100_64). Procedural synths in audio.js
