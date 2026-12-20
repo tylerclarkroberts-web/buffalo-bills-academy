@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as L from '../server/elhalo/rules.js';
 import { Match } from '../server/elhalo/match.js';
-import { floorAt, rng as seeded } from '../server/elhalo/map.js';
+import { creekX, floorAt, rng as seeded } from '../server/elhalo/map.js';
 
 const EYE = 1.62;
 const at = (wave = 1, names = ['t', 'j']) => {
@@ -185,4 +185,63 @@ test('the focus beam and plasma bolts can hit El Toro in free-for-all', () => {
     for (let i = 0; i < 12 && m.shots.length; i++) m.projectiles(.05);
     assert.ok(toro.hp < before, id);
   }
+});
+
+test('dry fuel ignites late arrivals, keeps ticking on contact and wears off after leaving', () => {
+  const m = at(3, ['t']);
+  const p = put(m, 't', 0, 4);
+  p.w = 'lanzallamas'; p.slots = [p.w, 'pistol']; p.P = L.createPlayer(p.slots); p.tokens = 3;
+  const shot = aim(p, 0, floorAt(0,0), 0);
+  fire(m, 't', shot);
+  assert.equal(m.fires.length, 1);
+  for (let i=0; i<10; i++) m.tick(.1);
+  fire(m, 't', shot);
+  const patches = m.snapshot({ events:false }).fires;
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0][3], 5);
+  const e = foe(m, 'luchador', 0, 0, 500);
+  for (let i=0; i<10; i++) m.tick(.1);
+  assert.ok(e.hp < 500);
+  assert.equal(e.burn.by, p.id);
+  e.x = -6;
+  const hp = e.hp;
+  for (let i=0; i<32; i++) m.tick(.1);
+  assert.ok(e.hp < hp);
+  const cooled = e.hp;
+  for (let i=0; i<12; i++) m.tick(.1);
+  assert.equal(e.hp, cooled);
+  assert.deepEqual(m.snapshot().fires, []);
+  const late = foe(m, 'luchador', 0, 0, 500);
+  m.tick(.1);
+  assert.ok(!late.burn);
+});
+
+test('flames stick to walls but not water or empty air', () => {
+  const m = at();
+  const eye = x => ({ x, y:floorAt(x,0)+EYE, z:0 });
+  m.lightSurface('t', eye(creekX(0)), { x:0,y:-1,z:0 });
+  m.lightSurface('t', eye(0), { x:0,y:1,z:0 });
+  assert.equal(m.fires.length, 0);
+  m.lightSurface('t', eye(20), { x:1,y:0,z:0 });
+  assert.equal(m.fires.length, 1);
+  assert.ok(Math.abs(m.fires[0].x - 25.8) < .1);
+  const beside = foe(m, 'luchador', 25.1, 0);
+  m.tickFires();
+  assert.ok(beside.burn);
+  m.reset();
+  assert.equal(m.fires.length, 0);
+});
+
+test('the rising flood puts out surface fires and prevents relighting', () => {
+  const m = at();
+  const light = () => m.lightSurface('t', { x:0,y:floorAt(0,0)+EYE,z:0 }, { x:0,y:-1,z:0 });
+  m.flood = { at:0 };
+  m.t = 9;
+  light();
+  assert.equal(m.fires.length, 1);
+  m.t = 11.2;
+  m.tickFires();
+  assert.equal(m.fires.length, 0);
+  light();
+  assert.equal(m.fires.length, 0);
 });

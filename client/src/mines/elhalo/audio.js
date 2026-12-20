@@ -35,7 +35,7 @@ export const SHOTS = {
   carabina: ['chispas', 0.65, 0.92, 0.32, 0.22],
   aguijon: ['agujas', 0.68, 0.96, 0.3, 0.2],
   trabuco: ['cohete', 0.68, 0.94, 0.52, 0.3],
-  lanzallamas: ['cohete', 0.34, 1.45, 0.2, 0.08],
+  lanzallamas: ['chispas', .38, 1.32, 0, 0], // igniter only
   haz: ['laser', 0.28, 1.55, 0.18, 0.1],
   acido: ['cohete', 0.62, 0.66, 0.65, 0.36],
   arpon: ['franco', 1, 0.72, 1.0, 0.48],
@@ -307,7 +307,55 @@ export function createAudio() {
   let pumpGain = null, nextStroke = 0;
   const motors = [];
   let chargeBus = null;
+  // Each fuel pulse extends one voice per shooter. Schedule the tail on the
+  // audio clock so losing focus or missing a release can never leave a loop on.
+  const burners = new Map();
   const api = {
+    crackle(vol, pan) {
+      const t = ctx.currentTime, out = bus(vol,0,pan);
+      nz(out,t,.29,{ type:'lowpass', f:540, f2:170, v:.25 });
+      nz(out,t,.046,{ f:1200+Math.random()*2400, f2:500, v:.17 });
+    },
+    flame(id, vol = 1, pan = 0) {
+      const t = ctx.currentTime;
+      let voice = burners.get(id);
+      if (!voice || t > voice.until) {
+        const out = ctx.createGain(), stereo = ctx.createStereoPanner?.();
+        if (stereo) out.connect(stereo).connect(sfx);
+        else out.connect(sfx);
+        const [spark, level, rate] = SHOTS.lanzallamas;
+        if (!clip(out,spark,t,level,rate,.075)) nz(out,t,.048,{ f:3600, q:3, v:.56 });
+        tone(out,t,.16,152,{ f2:48, v:.32 });
+        nz(out,t+.02,.45,{ type:'lowpass', f:2400, f2:240, v:.85 });
+        const source = ctx.createBufferSource();
+        source.buffer = noise;
+        source.loop = true;
+        for (const [freq, level] of [[115,1.8],[420,.58],[1900,.14]]) {
+          const filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+          filter.type = 'bandpass';
+          filter.frequency.value = freq;
+          filter.Q.value = .78;
+          gain.gain.value = level;
+          source.connect(filter).connect(gain).connect(out);
+        }
+        source.start(t,Math.random());
+        voice = { source, out, stereo };
+        burners.set(id,voice);
+        source.onended = () => { if (burners.get(id) === voice) burners.delete(id); };
+      }
+      const { source, out, stereo } = voice;
+      if (stereo) stereo.pan.setTargetAtTime(pan,t,.02);
+      source.playbackRate.setTargetAtTime(.88+Math.random()*.24,t,.04);
+      nz(out,t+Math.random()*.085,.028,{ f:2100+Math.random()*2400, v:.16 });
+      voice.until = t+.19;
+      out.gain.cancelScheduledValues(t);
+      out.gain.setValueAtTime(vol,t);
+      out.gain.setValueAtTime(vol,voice.until);
+      out.gain.linearRampToValueAtTime(vol*.21,t+.25);
+      out.gain.linearRampToValueAtTime(vol*.38,t+.28);
+      out.gain.linearRampToValueAtTime(0,t+.43);
+      source.stop(t+.44);
+    },
     ctx,
     hasFoley(name) { return !!foley[name]; },
     hasLyria(name) { return !!lyria[name]; },

@@ -3,7 +3,7 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { arrival, floodHeight, surfaceAt, tunnelDepth } from './flood.js';
+import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
 import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
@@ -117,7 +117,7 @@ export class Match {
     this.teamScore = [0, 0]; this.endsAt = 0; this.pads = []; this.toroAt = []; this.pvpWin = null;
     this.bufNext = null; this.bfPh = 'idle'; this.bfUntil = 0;
     this.chile = null; this.chileAt = null; this.chileWave = 0;
-    this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = [];
+    this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = []; this.fires = [];
     this.equips = [];
     this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
     this.overshield = { up: true, at: 0, x: OVERSHIELD_SPOT.x, y: floorAt(OVERSHIELD_SPOT.x, OVERSHIELD_SPOT.z), z: OVERSHIELD_SPOT.z };
@@ -276,7 +276,7 @@ export class Match {
     const practiced = [...this.players.values()].some(p => p.practiced || p.ready);
     this.shutSecrets(!practiced && this.phase === 'lobby');
     this.jeep = null;
-    this.pickups = []; this.rollingBarrels = []; this.salsas = [];
+    this.pickups = []; this.rollingBarrels = []; this.salsas = []; this.fires = [];
     for (const b of this.barrels) b.ready = true;
     this.phase = 'break'; this.wave = 0; this.phaseUntil = this.t + MATCH.lobbyCountdown;
     this.nades = []; this.shots = []; this.equips = [];
@@ -897,11 +897,12 @@ export class Match {
         if (crossesArmor(o, { x: tx, y: ty, z: tz })) return false;
         return wallDist(o, { x: vx / dist, y: vy / dist, z: vz / dist }, dist) >= dist - rad - 0.2;
       };
+      this.lightSurface(p.id, o, d);
       this.ev('fl', p.id, r2(o.x), r2(o.y), r2(o.z), r2(d.x), r2(d.y), r2(d.z));
       for (const e of this.enemies) {
         if (e.dead) continue;
         if (!hitCone(e.x, this.lift(e) + e.st.height * 0.5, e.z, e.st.radius)) continue;
-        e.burn = { dps: w.burnDmg || 9, until: this.t + (w.burnSecs || 3), next: this.t + 0.35, by: p.id };
+        this.ignite(e, p.id);
         this.hurtEnemy(e, w.damage, 'gun', p, o, { push: L.SHOVE.gun, quietHit: hits > 0 });
         hits++;
       }
@@ -1194,6 +1195,7 @@ export class Match {
       this.flush(); return;
     }
     this.idleT = 0;
+    this.tickFires();
     if (this.phase === 'lobby') {
       this.vehicles(dt);
       this.tickCart();
@@ -3221,6 +3223,67 @@ export class Match {
     if (e.st.fly || e.st.etereo || !this.salsas.length) return false;
     return this.salsas.some((s) => Math.hypot(e.x - s.x, e.z - s.z) < L.SALSA.radius + e.st.radius * 0.4 && Math.abs(e.y - s.y) < 1.6);
   }
+  ignite(e, by) {
+    const w = WEAPONS.lanzallamas;
+    // Contact extends the burn without restarting the damage timer each frame.
+    const next = e.burn?.until > this.t ? e.burn.next : this.t + .35;
+    e.burn = { dps: w.burnDmg, until: this.t + w.burnSecs, next, by };
+  }
+  wetFire(q, age) {
+    if (q.y <= (surfaceAt(q.x,q.z,age) ?? -Infinity) + .06) return true;
+    if (age < 0 || !SECRET.crack) return false;
+    const d = railDistance(q);
+    if (d === null) return false;
+    const depth = tunnelDepth(d,age);
+    return depth > 0 && q.y <= railAt(d).y + depth + .06;
+  }
+  lightSurface(by, o, d) {
+    const w = WEAPONS.lanzallamas, age = this.flood ? this.t-this.flood.at : -1;
+    const dist = wallDist(o,d,w.range + .01);
+    if (dist > w.range || this.wetFire(o,age) || surfaceHit(o,d,dist,age)) return;
+    // Keep the anchor on the exposed side of a wall. Terrain rays advance in
+    // half-metre steps, so refine the last step to avoid burying the flame.
+    const at = s => ({ x:o.x+d.x*s, y:o.y+d.y*s, z:o.z+d.z*s });
+    let q = at(dist);
+    if (q.y < groundAt(q.x,q.z,q.y,[])) {
+      let lo = Math.max(0,dist-.5), hi = dist;
+      for (let i=0; i<6; i++) {
+        const mid = (lo+hi)/2, a = at(mid);
+        if (a.y < groundAt(a.x,a.z,a.y,[])) hi=mid;
+        else lo=mid;
+      }
+      q = at(lo);
+      q.y += .04;
+    } else q = at(Math.max(0,dist-.06));
+    if (this.wetFire(q,age) || crossesArmor(o,q)) return;
+    const old = this.fires.findIndex(a => Math.hypot(a.x-q.x,a.y-q.y,a.z-q.z) < .85 &&
+      !this.fireBlocked(a,q));
+    if (old >= 0) [q] = this.fires.splice(old,1);
+    if (this.fires.length >= w.maxPatches) this.fires.shift();
+    this.fires.push({ ...q, by, until:this.t+w.patchSecs });
+  }
+  fireBlocked(a,b) {
+    const x=b.x-a.x, y=b.y-a.y, z=b.z-a.z, l=Math.hypot(x,y,z);
+    return l > .01 && (crossesArmor(a,b) ||
+      wallDist(a,{ x:x/l, y:y/l, z:z/l },l) < l-.01);
+  }
+  tickFires() {
+    if (!this.fires.length) return;
+    const age = this.flood ? this.t-this.flood.at : -1;
+    this.fires = this.fires.filter(q => q.until > this.t && !this.wetFire(q,age));
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const bottom = this.lift(e), r = WEAPONS.lanzallamas.patchRadius + e.st.radius*.5;
+      for (let i=this.fires.length-1; i>=0; i--) {
+        const q = this.fires[i];
+        if (Math.abs(q.x-e.x)>r || Math.hypot(q.x-e.x,q.z-e.z)>r ||
+            bottom > q.y+1 || bottom+e.st.height < q.y-.25) continue;
+        if (this.fireBlocked(q,{ x:e.x, y:bottom+e.st.height*.5, z:e.z })) continue;
+        this.ignite(e,q.by);
+        break;
+      }
+    }
+  }
   tickSalsas(dt) {
     for (let i = this.salsas.length - 1; i >= 0; i--) {
       const s = this.salsas[i];
@@ -3665,6 +3728,7 @@ export class Match {
       ts: this.teamScore.slice(),
       pd: this.pads.map((q) => [L.PVP_PAD_IDX[q.d.id], q.pk ? 0 : Math.max(0, Math.ceil(q.at - this.t)), r2(q.y)]),
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],
+      fires: this.fires.map(q => [r2(q.x), r2(q.y), r2(q.z), r2(q.until - this.t)]),
       sa: this.salsas.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r1(Math.max(0, q.until - this.t))]),
       eq: this.equips.map((f) => [f.id, f.kind, r2(f.x), r2(f.y), r2(f.z), r1(Math.max(0, f.until - this.t))]),
       last: this.phase === 'over' ? this.last : undefined,
