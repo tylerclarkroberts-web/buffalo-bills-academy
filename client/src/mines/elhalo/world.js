@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, LOCKER, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
 import { mission } from './mision.js';
 import { buildBufadora } from './bufadora.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
@@ -337,11 +337,6 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       cyl(-14.5, 28, 0.7, 0.45, F - 0.62, F - 0.47, [1, 0.85, 0.3], 8); cyl(-14.5, 28, 0.03, 0.03, F - 0.47, F - 0.18, C.dark, 4); // chandelier, under the upper floor
       box(-20.3, -18.3, F, F + 0.45, 26.2, 28.6, [0.55, 0.15, 0.25]); box(-20.5, -20.3, F, F + 1.1, 26.2, 28.6, C.wood); // a bed upstairs
       box(-20.4, -19.4, y, y + 0.9, 24, 26.5, [0.55, 0.15, 0.25]); box(-15.5, -13.5, y, y + 0.75, 27, 29, C.wood); // sofa, table
-      // la armería: a dark walnut gun rack on the south wall, a rail top and bottom and a brass hook per gun
-      const ax0 = LOCKER.slots[0] - 0.45, ax1 = LOCKER.slots.at(-1) + 0.45, az = b.z0 + b.wall;
-      box(ax0, ax1, y + 0.15, y + 2.15, az, az + 0.06, [0.24, 0.13, 0.08]);
-      for (const ry of [y + 0.35, y + 1.75]) box(ax0, ax1, ry - 0.06, ry + 0.06, az + 0.06, az + 0.16, C.wood);
-      for (const sx of LOCKER.slots) box(sx - 0.05, sx + 0.05, y + 1.62, y + 1.7, az + 0.16, az + 0.3, [0.85, 0.65, 0.25]);
     }
   }
   const masonry = (g, col) => parts.push(paint(g, col));
@@ -1434,16 +1429,6 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
 
   // ---- wall crates: buy ammo, piñatas or salsa with points
   const flicker = surfaces ? stationLights(scene, STATIONS) : null;
-  // ---- la armería's sign, over the rack
-  {
-    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const x = cv.getContext('2d');
-    x.fillStyle = '#2a1420'; x.fillRect(0, 0, 256, 64); x.strokeStyle = '#ffc23a'; x.lineWidth = 5; x.strokeRect(4, 4, 248, 56);
-    x.fillStyle = '#ffc23a'; x.font = 'bold 44px VT323, monospace'; x.textAlign = 'center'; x.fillText('ARMERÍA', 128, 46);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) }));
-    const mid = (LOCKER.slots[0] + LOCKER.slots.at(-1)) / 2, mb = BUILDINGS.find((q) => q.id === LOCKER.b);
-    sign.position.set(mid, LOCKER.y + 2.45, mb.z0 + mb.wall + 0.02); scene.add(sign);
-  }
-
   // ---- papel picado strung strictly between physical anchors (cords added above into `town`)
   const picado = buildPicado(R, spans.map((s) => [s.a, s.end]));
   scene.add(picado); picado.castShadow = shadows !== 'baked';

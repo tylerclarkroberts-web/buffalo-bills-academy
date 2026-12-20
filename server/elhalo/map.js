@@ -1180,8 +1180,7 @@ export const STATIONS = [
     : s.b==='norte' ? [b.x0+w,s.z,Math.PI/2] : [b.x1-w,s.z,-Math.PI/2];
   return {...s,mx,mz,yaw};
 });
-// La Armería: a gun rack on the mansion's south wall. Loose guns left lying around get hung here when the next round starts.
-export const LOCKER = { b: 'mansion', z: 22.75, y: padOf(BUILDINGS[2]).y, slots: [-19.6, -18.9, -18.2, -17.5, -16.8, -16.1], reach: 2.4 };
+export { LOCKER } from './bunker.js';
 export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
 export function onBuildingRoof(x, z, y) {
   const b = buildingAt(x, z);

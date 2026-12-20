@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { STORES, BUNKER_CELLS, BUNKER_WALLS, BUNKER_HEADERS, KEY_HOOKS, bunkerFloor } from '../../../../server/elhalo/bunker.js';
+import { LOCKER, STORES, BUNKER_CELLS, BUNKER_WALLS, BUNKER_HEADERS, KEY_HOOKS, bunkerFloor } from '../../../../server/elhalo/bunker.js';
 
 // Linear vertex colours for the southern arsenal only. Muted olive paint,
 // gunmetal edging and faded khaki identification bands under utility lamps.
@@ -80,10 +80,10 @@ function furnish({box,pipe,part,plate}) {
     }
   }
   plate('DORMITORIO   B',59.4,1.18,23.05,0,3.37);
-  box(64.78,-.35,30,.4,1.05,.94,ivory);
-  box(64.569,-.35,30,.036,.59,.172,red);
-  box(64.567,-.35,30,.038,.17,.59,red);
-  plate('BÓVEDA   →',64.95,.66,30,-Math.PI/2,2.4);
+  box(64.78,-.35,32.7,.4,1.05,.94,ivory);
+  box(64.569,-.35,32.7,.036,.59,.172,red);
+  box(64.567,-.35,32.7,.038,.17,.59,red);
+  plate('BÓVEDA   →',64.95,.66,32.7,-Math.PI/2,2.4);
 
   // Fuel drums and strapped ammunition cases in the recessed supply bays.
   for(const [x,y,z,n] of STORES.crates) for(let j=0;j<n;j++) crate(x,y+.72*j,z);
@@ -202,7 +202,7 @@ export function buildArmory(map,{paint,interior,sign,riser}) {
     if(cell.x0===66.6) continue;
     // Stop at the inside corner of the vault liner. Its reveal owns the
     // last 30 cm on both jambs, so the two faces never occupy the same plane.
-    const end=cell.x0===65 ? hi-.3 : hi;
+    const end=cell.x0===65 && cell.z0===56.2 ? hi-.3 : hi;
     const span=end-lo, mid=(lo+end)/2;
     const panel=(a,y,w,h,t,inset,c)=>{
       const e=edge+side*(t/2-inset);
@@ -295,6 +295,20 @@ export function buildArmory(map,{paint,interior,sign,riser}) {
   plate('CUEVA  →',56,-.26,50.88,Math.PI);
   plate('03    ↑    MANDO',61.14,-.14,41,Math.PI/2);
   plate('01    ↓    DEPÓSITO',49.1,-.22,73.4,Math.PI/2,2.8);
+  // La Armería. The hooks share the server's pickup positions.
+  const { slots, y, z } = LOCKER;
+  const mid=(slots[0]+slots.at(-1))/2, width=slots.at(-1)-slots[0]+.72;
+  box(mid,y+1.17,z-.31,width,2.16,.1,olive);
+  for(const h of [.29,1.85]) box(mid,y+h,z-.21,width,.13,.12,steel);
+  for(const x of slots) {
+    box(x,y+1.06,z-.23,.045,1.54,.07,dark);
+    box(x,y+1.72,z-.12,.095,.08,.28,brass);
+    box(x,y+.34,z-.08,.32,.09,.34,steel);
+  }
+  for(const x of [68,72.4]) lamp(x,26,3.2,amber);
+  lamp(mid,31,3.2,cool);
+  plate('ARMERÍA',mid,y+2.7,z-.3,0,2.6,.54);
+  plate('ARMERÍA',64.86,1.85,29,-Math.PI/2);
   furnish({box,pipe,part,plate});
   hall.add(interior(pieces,lights,map,({x,y,z})=>y<0?.58+.42*THREE.MathUtils.smoothstep(y-bunkerFloor(x,z),0,.45):1));
   return hall;

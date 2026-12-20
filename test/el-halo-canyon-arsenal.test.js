@@ -492,6 +492,7 @@ test('lechuza is slower than player sprint and screeches to wind up before swoop
   const m = setup(['a']);
   const p = put(m, 'a', 0, 0);
   const owl = m.spawn('lechuza');
+  assert.ok(!m.events.some(e => e[0] === 'sh' && e[1] === owl.id), 'no false dive warning at spawn');
   owl.x = 0; owl.z = -6; owl.y = p.y + 5; owl.cool = 0; owl.rise = 0; owl.hist = [];
   m.events = [];
   m.tick(0.1);

@@ -1,13 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../server/elhalo/match.js';
-import { LOCKER, buildingAt, groundAt, rng, floorAt } from '../server/elhalo/map.js';
+import { LOCKER, stepBody, groundAt, rng, floorAt } from '../server/elhalo/map.js';
 
 const put = (m, id, x, z) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = floorAt(x, z); p.groundY = p.y; p.airT = 0; p.hist = []; return p; };
 const racked = (m) => m.pickups.filter((k) => k.rack);
 
-test('La Armería: loose weapons stay through the round + truck break (16 FIFO), then up to 6 rack on next wave start', () => {
-  for (const x of LOCKER.slots) assert.equal(buildingAt(x, LOCKER.z)?.id, 'mansion');
+test('the barracks doorway opens onto an unobstructed aisle along all twelve hooks', () => {
+  const p = { x:63, z:29 };
+  const walk = (x,z) => {
+    stepBody(p,x-p.x,z-p.z,.35,LOCKER.y,1.8);
+    assert.ok(Math.hypot(p.x-x,p.z-z)<.01);
+  };
+  walk(70,29);
+  walk(70,LOCKER.z+1);
+  for (const x of LOCKER.slots) walk(x,LOCKER.z+1);
+});
+
+test('La Armería: loose weapons stay through the round + truck break (16 FIFO), then up to 12 rack on next wave start', () => {
+  assert.equal(LOCKER.slots.length, 12);
+  for (const x of LOCKER.slots) assert.equal(floorAt(x, LOCKER.z), LOCKER.y);
   const m = new Match({ rnd: rng(3) });
   for (const n of ['t', 'j']) assert.ok(m.join(n, { name: n, nowMs: 0 }).ok);
   assert.ok(m.begin('t').ok);
@@ -36,7 +48,7 @@ test('La Armería: loose weapons stay through the round + truck break (16 FIFO),
   assert.equal(racked(m).length, 0, 'not yet swept onto rack during truck break');
   assert.ok(m.pickups.includes(gun) && m.pickups.includes(bossDrop), 'loose guns stay accessible through truck break');
 
-  // Next wave starts -> loose weapons (up to 6 newest, including the truck's staple sniper) move onto the mansion rack
+  // Next wave starts -> loose weapons (up to 12 newest, including the truck's staple sniper) move onto the bunker rack
   m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1);
   assert.equal(racked(m).length, 3);
   assert.ok(racked(m).some((k) => k.w === 'francotirador'), 'staple sniper from truck hangs on the rack');
@@ -44,7 +56,7 @@ test('La Armería: loose weapons stay through the round + truck break (16 FIFO),
   assert.deepEqual(m.snapshot().pk.find((k) => k[0] === gun.id).slice(5), ['escopeta', 1]);
   assert.equal(m.pickups.filter((k) => k.kind === 'weapon' && !k.rack).length, 0, 'floor is clear at start of next wave');
 
-  // 16-gun FIFO ground cap & max 6 racked overflow check
+  // 16-gun FIFO ground cap & max 12 racked overflow check
   for (let i = 0; i < 18; i++) {
     t.slots = ['rifle', 'pistol']; t.P.weapons.pistol = { mag: i + 1, reserve: 0 }; t.w = 'pistol'; m.t += 0.2;
     assert.ok(m.dropWeapon(t));
@@ -53,7 +65,7 @@ test('La Armería: loose weapons stay through the round + truck break (16 FIFO),
   assert.equal(groundP.length, 16, 'at most 16 loose weapons remain on the canyon floor');
   assert.equal(groundP[0].mag, 3, 'oldest loose drops evicted FIFO past 16');
   m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1);
-  assert.equal(racked(m).length, LOCKER.slots.length, 'only the newest 6 hang in La Armería');
+  assert.equal(racked(m).length, LOCKER.slots.length, 'only the newest 12 hang in La Armería');
   assert.equal(m.pickups.filter((k) => k.kind === 'weapon' && !k.rack).length, 0, 'excess ground drops cleared on wave start');
   // Put back our single racked 'escopeta' for rack swap check
   m.pickups = m.pickups.filter((k) => k.kind !== 'weapon');

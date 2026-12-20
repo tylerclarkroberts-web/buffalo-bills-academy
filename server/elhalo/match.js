@@ -1496,7 +1496,7 @@ export class Match {
   }
 
   // La Armería: guns left lying around stay on the ground through the wave + truck break (up to 16 FIFO),
-  // then when the next wave begins up to 6 go up on the mansion rack and any extra overflow clears off the floor.
+  // then when the next wave begins the newest go up on the bunker rack and any extra overflow clears off the floor.
   rackGun(k) {
     const racked = this.pickups.filter((q) => q.rack);
     let slot = LOCKER.slots.findIndex((_, i) => !racked.some((q) => q.slot === i));
@@ -1627,7 +1627,7 @@ export class Match {
     e.y = groundAt(e.x, e.z, 50);
     if (st.fly) e.y += st.fly.cruise;
     this.enemies.push(e); this.ev('sp', e.id);
-    if (type === 'chupacabra' || type === 'lechuza' || type === 'llorona' || type === 'gordo') this.ev('sh', e.id);
+    if (type === 'chupacabra' || type === 'llorona' || type === 'gordo') this.ev('sh', e.id);
     return e;
   }
 
@@ -2854,19 +2854,16 @@ export class Match {
     const { hit, submerged } = this.flood;
     const blame = this.phase === 'pvp' ? by : null; // PvP: whoever pulled the lever gets the drownings
     for (const p of this.alive()) {
-      // In the confined passage there is no air gap to escape into.
-      if (swept(p)) {
-        this.hurtPlayer(p,p.P.shield+p.P.health,null,blame,'agua');
-        continue;
-      }
-      if (!hit.has(p.id) && under(p) && (p.seat || p.y <= groundAt(p.x, p.z, p.y) + .25)) {
+      // The tunnel has its own travelling surge, outside the canyon flood grid.
+      const inSurge = swept(p);
+      if (!inSurge && !hit.has(p.id) && under(p) && (p.seat || p.y <= groundAt(p.x, p.z, p.y) + .25)) {
         hit.add(p.id);
         this.shoveDownstream(p);
       }
       // Test the new location after the shove. A jump, stairs or receding water can give air back.
       const eye = (p.crouched && !p.seat ? L.CROUCH_EYE : EYE) * (p.power?.id === 'gigante' ? L.CHILE.giganteScale : 1);
       const at = arrival(p.x, p.z);
-      if (since <= at || !pointInPoly(p.x, p.z) || p.y + eye >= floodHeight(p.x, p.z, since, at)) {
+      if (!inSurge && (since <= at || !pointInPoly(p.x, p.z) || p.y + eye >= floodHeight(p.x, p.z, since, at))) {
         submerged.delete(p.id);
         continue;
       }
