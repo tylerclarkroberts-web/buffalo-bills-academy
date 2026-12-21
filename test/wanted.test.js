@@ -1,4 +1,5 @@
-// Wanted-poster shame: count, cooldowns, kill switch, no Slack during tests, sample PNG.
+// Wanted posters: RETIRED from Slack. Pure helpers and sample PNG still work; the server never posts,
+// even when saved /data state says enabled: true.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -217,66 +218,6 @@ function plantShameTables(s, { actor, pal, n = SHAME_MIN, prefix, bots = false }
   }
 }
 
-test('a player on turn in 7 human-only holdem tables gets one poster, not a second, and not when killed', async (t) => {
-  const slack = mockSlack();
-  const s = await boot(t, { slackFetch: slack.fetch });
-  const ann = { id: 'ann-wanted', name: 'Ann Wait', createdAt: 1, bankroll: 5000, txns: [] };
-  const bob = { id: 'bob-wanted', name: 'Bob Pal', createdAt: 1, bankroll: 5000, txns: [] };
-  s.service.store.players[ann.id] = ann;
-  s.service.store.players[bob.id] = bob;
-  s.service.store.savePlayers();
-  plantShameTables(s, { actor: ann, pal: bob, prefix: 'W' });
-  assert.equal(s.service.wanted.countFor(ann, s.clock.t), 7);
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 1, JSON.stringify(slack.calls.map((c) => c.method)));
-  assert.doesNotMatch(slack.uploads[0].comment, /<!channel>|<!here>|<!everyone>/);
-  assert.match(slack.uploads[0].comment, /Sheriff's Office/);
-  assert.match(slack.uploads[0].comment, /Ann Wait is WANTED for making everyone else wait/);
-  assert.match(slack.uploads[0].comment, /holding up 7 games/);
-  assert.match(slack.uploads[0].comment, /One Thousand Years of Pain/);
-  assert.equal(slack.uploads[0].channel, 'CACADEMY99');
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 1, 'same streak does not post again');
-
-  // Kill switch: no further posts even after dropping below 7 and waiting 12h
-  const before = slack.uploads.length;
-  s.service.wanted.setConfig({ enabled: false });
-  // clear streak as if they acted, then re-offend after cooldown
-  const rec = s.service.wanted.state.players[ann.id];
-  rec.streak = false;
-  rec.lastAt = s.clock.t - SHAME_COOLDOWN_MS;
-  s.service.wanted.save();
-  s.clock.t += SHAME_COOLDOWN_MS;
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, before);
-});
-
-test('holding up 6 games does not post a wanted poster; 7 games does', async (t) => {
-  const slack = mockSlack();
-  const s = await boot(t, { slackFetch: slack.fetch });
-  const ann = { id: 'ann-threshold', name: 'Ann Wait', createdAt: 1, bankroll: 5000, txns: [] };
-  const bob = { id: 'bob-threshold', name: 'Bob Pal', createdAt: 1, bankroll: 5000, txns: [] };
-  s.service.store.players[ann.id] = ann;
-  s.service.store.players[bob.id] = bob;
-  s.service.store.savePlayers();
-  plantShameTables(s, { actor: ann, pal: bob, n: SHAME_MIN - 1, prefix: 'U' });
-  assert.equal(s.service.wanted.countFor(ann, s.clock.t), 6);
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 0, 'six games is still under the line');
-  assert.equal(slack.channelPosts.length, 0);
-
-  plantShameTables(s, { actor: ann, pal: bob, n: 1, prefix: 'V' });
-  assert.equal(s.service.wanted.countFor(ann, s.clock.t), 7);
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 1);
-  assert.match(slack.uploads[0].comment, /holding up 7 games/);
-});
-
 test('bot tables and blackjack do not trigger a poster, and no Slack is sent without a channel', async (t) => {
   const slack = mockSlack();
   const s = await boot(t, { env: { SLACK_ACADEMY_CHANNEL: '' }, slackFetch: slack.fetch });
@@ -289,24 +230,6 @@ test('bot tables and blackjack do not trigger a poster, and no Slack is sent wit
   await s.service.wanted.idle();
   assert.equal(slack.uploads.length, 0);
   assert.equal(slack.channelPosts.length, 0);
-});
-
-test('a Slack-matched player is @mentioned in the channel post', async (t) => {
-  const slack = mockSlack();
-  slack.slackUser = 'UANNWAIT1';
-  const s = await boot(t, { slackFetch: slack.fetch });
-  const ann = { id: 'ann-mention', name: 'Ann Wait', createdAt: 1, bankroll: 5000, txns: [], google: { email: 'ann@example.com' } };
-  const bob = { id: 'bob-mention', name: 'Bob Pal', createdAt: 1, bankroll: 5000, txns: [] };
-  s.service.store.players[ann.id] = ann;
-  s.service.store.players[bob.id] = bob;
-  s.service.store.savePlayers();
-  plantShameTables(s, { actor: ann, pal: bob, prefix: 'M' });
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 1);
-  assert.doesNotMatch(slack.uploads[0].comment, /<!channel>|<!here>|<!everyone>/);
-  assert.match(slack.uploads[0].comment, /<@UANNWAIT1> is WANTED/);
-  assert.doesNotMatch(slack.uploads[0].comment, /Ann Wait is WANTED/);
 });
 
 test('the admin sample route is owner-only and returns a PNG; toggle posts nothing to Slack', async (t) => {
@@ -344,123 +267,6 @@ test('the admin sample route is owner-only and returns a PNG; toggle posts nothi
   assert.equal(slack.uploads.length, 0);
   assert.equal(slack.channelPosts.length, 0);
   assert.equal(service.wanted.enabled, false);
-});
-
-test('a pasted C-ID uploads without conversations.list, even when channels:read is missing', async (t) => {
-  const slack = mockSlack();
-  slack.failList = true;
-  const s = await boot(t, { env: { SLACK_ACADEMY_CHANNEL: 'CACADEMY99', PUBLIC_URL: 'https://bba.test' }, slackFetch: slack.fetch });
-  const ann = { id: 'ann-cid', name: 'Ann Wait', createdAt: 1, bankroll: 5000, txns: [] };
-  const bob = { id: 'bob-cid', name: 'Bob Pal', createdAt: 1, bankroll: 5000, txns: [] };
-  s.service.store.players[ann.id] = ann;
-  s.service.store.players[bob.id] = bob;
-  s.service.store.savePlayers();
-  plantShameTables(s, { actor: ann, pal: bob, prefix: 'C' });
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.ok(!slack.calls.some((c) => c.method === 'conversations.list'), 'a C-ID must not look up the channel name');
-  const getUrl = slack.calls.find((c) => c.method === 'files.getUploadURLExternal');
-  assert.match(getUrl.contentType, /application\/x-www-form-urlencoded/);
-  assert.equal(slack.uploads.length, 1);
-  assert.equal(slack.uploads[0].channel, 'CACADEMY99');
-  assert.match(slack.uploads[0].comment, /Poster: <https:\/\/bba\.test\/wanted\/[a-f0-9]{32}\.png>/);
-  assert.equal(slack.channelPosts.length, 0);
-});
-
-test('the admin channel setting also accepts a C-ID and skips name lookup', async (t) => {
-  const slack = mockSlack();
-  slack.failList = true;
-  const s = await boot(t, { env: { SLACK_ACADEMY_CHANNEL: '#academy', PUBLIC_URL: 'https://bba.test' }, slackFetch: slack.fetch });
-  s.service.wanted.setConfig({ channel: 'CBUFFALO99' });
-  assert.equal(s.service.wanted.channel, 'CBUFFALO99');
-  const ann = { id: 'ann-admincid', name: 'Ann Wait', createdAt: 1, bankroll: 5000, txns: [] };
-  const bob = { id: 'bob-admincid', name: 'Bob Pal', createdAt: 1, bankroll: 5000, txns: [] };
-  s.service.store.players[ann.id] = ann;
-  s.service.store.players[bob.id] = bob;
-  s.service.store.savePlayers();
-  plantShameTables(s, { actor: ann, pal: bob, prefix: 'A' });
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.ok(!slack.calls.some((c) => c.method === 'conversations.list'));
-  assert.equal(slack.uploads[0].channel, 'CBUFFALO99');
-});
-
-test('a missing files:write scope falls back to a channel post with an inline image block, and logs the Slack error', async (t) => {
-  const slack = mockSlack();
-  slack.failUpload = true;
-  const warns = [];
-  const s = await boot(t, { env: { SLACK_ACADEMY_CHANNEL: 'CACADEMY99', PUBLIC_URL: 'https://bba.test' }, slackFetch: slack.fetch });
-  s.service.wanted.log = { warn: (msg) => warns.push(String(msg)) };
-  const ann = { id: 'ann-fallback', name: 'Ann Wait', createdAt: 1, bankroll: 5000, txns: [] };
-  const bob = { id: 'bob-fallback', name: 'Bob Pal', createdAt: 1, bankroll: 5000, txns: [] };
-  s.service.store.players[ann.id] = ann;
-  s.service.store.players[bob.id] = bob;
-  s.service.store.savePlayers();
-  plantShameTables(s, { actor: ann, pal: bob, prefix: 'F' });
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 0);
-  assert.equal(slack.channelPosts.length, 1);
-  const text = slack.channelPosts[0].text;
-  assert.doesNotMatch(text, /<!channel>|<!here>|<!everyone>/);
-  assert.match(text, /Ann Wait is WANTED/);
-  const m = text.match(/Poster: <(https:\/\/bba\.test\/wanted\/[a-f0-9]{32}\.png)>/);
-  assert.ok(m, text);
-  const blocks = slack.channelPosts[0].blocks;
-  assert.equal(blocks[0].type, 'section');
-  assert.equal(blocks[1].type, 'image');
-  assert.equal(blocks[1].image_url, m[1]);
-  assert.equal(blocks[1].alt_text, 'WANTED: Ann Wait');
-  const urlPath = new URL(m[1]).pathname;
-  const got = await fetch(s.base + urlPath);
-  assert.equal(got.status, 200);
-  assert.match(got.headers.get('content-type'), /image\/png/);
-  const buf = Buffer.from(await got.arrayBuffer());
-  assert.deepEqual([...buf.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  assert.equal((await fetch(s.base + '/wanted/not-a-real-id.png')).status, 404);
-  assert.ok(warns.some((w) => w.includes('[wanted] upload failed:') && w.includes('files.getUploadURLExternal') && w.includes('missing_scope') && w.includes('files:write')));
-  assert.ok(!warns.join(' ').includes('xoxb-'), 'logs must not include the token');
-});
-
-test('one sweep that finds several offenders posts one poster and queues the rest 10 minutes apart', async (t) => {
-  const slack = mockSlack();
-  const s = await boot(t, { env: { SLACK_ACADEMY_CHANNEL: 'CACADEMY99', PUBLIC_URL: 'https://bba.test' }, slackFetch: slack.fetch });
-  const pal = { id: 'pal-queue', name: 'Pal', createdAt: 1, bankroll: 5000, txns: [] };
-  s.service.store.players[pal.id] = pal;
-  const names = ['Keetch', 'Foffenstein', 'Breiden'];
-  const offenders = names.map((name, n) => {
-    const p = { id: `off-${n}`, name, createdAt: 1, bankroll: 5000, txns: [] };
-    s.service.store.players[p.id] = p;
-    plantShameTables(s, { actor: p, pal, prefix: `Q${n}` });
-    return p;
-  });
-  s.service.store.savePlayers();
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 1, 'only the first poster goes out immediately');
-  assert.equal(s.service.wanted.state.queue.length, 2);
-  const first = slack.uploads[0].comment;
-  s.clock.t += CHANNEL_GAP_MS - 1;
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 1, 'still inside the 10-minute gap');
-  s.clock.t += 1;
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 2);
-  assert.equal(s.service.wanted.state.queue.length, 1);
-  s.clock.t += CHANNEL_GAP_MS;
-  s.service.wanted.scan();
-  await s.service.wanted.idle();
-  assert.equal(slack.uploads.length, 3);
-  assert.equal(s.service.wanted.state.queue.length, 0);
-  const posted = slack.uploads.map((u) => {
-    if (/Keetch/.test(u.comment)) return 'Keetch';
-    if (/Foffenstein/.test(u.comment)) return 'Foffenstein';
-    if (/Breiden/.test(u.comment)) return 'Breiden';
-    return '?';
-  });
-  assert.deepEqual(new Set(posted), new Set(names));
 });
 
 test('SlackClient.uploadImage form-encodes getUploadURLExternal (JSON is rejected by Slack)', async () => {

@@ -1,3 +1,4 @@
+import { reportMissedTurn } from '../missedTurns.js';
 // v44 Blackjack service: persistence, bankroll moves, timers. Play money only.
 // Bankroll rule: you buy in for the table's buy-in (chips come out of your bankroll) and cash out what is left when
 // you leave or the game ends. A human house stakes a bank from their bankroll at the start and gets back whatever is
@@ -42,7 +43,17 @@ export class Blackjack {
   }
   recordEarnings(pid, net) { this.doc.earnings[pid] = cents((this.doc.earnings[pid] || 0) + net); }
   earnings(pid) { return { net: this.doc.earnings[pid] || 0, partial: this.doc.earningsSince != null && !(this.getPlayer(pid)?.createdAt > this.doc.earningsSince) }; }
-  save() { this.store.saveDoc('blackjack', this.doc); }
+  save() {
+    this.store.saveDoc('blackjack', this.doc);
+    for (const t of Object.values(this.doc.tables || {})) this.drainMissed(t);
+  }
+  /** Promptness: report seats whose clock ran out (bet, insurance or play) since the last save. */
+  drainMissed(t) {
+    const list = t?.missedTurns;
+    if (!Array.isArray(list) || !list.length) return;
+    t.missedTurns = [];
+    for (const seat of list) reportMissedTurn(this, t, t.seats?.[seat], 'blackjack', this.now());
+  }
   table(code) { const t = this.doc.tables[String(code || '').toUpperCase()]; if (!t) throw new GameError('No blackjack table with that code.', 404); return t; }
   mutate(t, actorId, fn) { const r = fn(); this.settleMoney(t); this.save(); this.changed(t, actorId); return r; }
   /** v48: after a saved change, tell listeners (Slack turn DMs). Never throws into the game. */

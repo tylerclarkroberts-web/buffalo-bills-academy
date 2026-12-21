@@ -1,3 +1,4 @@
+import { reportMissedTurn } from '../missedTurns.js';
 // Hoedown: Buffalo Bill's party board. 2–4 seats (friends, topped up with CPU cousins if you like), a board of
 // spaces around Dead Bug Gulch, and a mini game every round. Async like every other table here: each move has a clock
 // (2 minutes for a live party up to a day), the browser animates whatever happened since you last looked, and turn
@@ -519,8 +520,8 @@ export class Party {
       if (t.status !== 'playing' || !t.deadline || now < t.deadline) continue;
       const g = t.g;
       const miss = (i) => { const s = t.seats[i]; s.misses = (s.misses || 0) + 1; if (s.misses >= MAX_MISSES) s.away = true; };
-      if (g.phase === 'turn') { const seat = R.turnSeat(g); miss(seat); R.autoTurn(g, seat, { plain: true }); }
-      else if (g.phase === 'minigame') { for (const i of this.active(t)) if (g.mg.scores[i] === undefined) miss(i); this.finishMinigame(t); }
+      if (g.phase === 'turn') { const seat = R.turnSeat(g); miss(seat); reportMissedTurn(this, t, t.seats[seat], 'party', now); R.autoTurn(g, seat, { plain: true }); }
+      else if (g.phase === 'minigame') { for (const i of this.active(t)) if (g.mg.scores[i] === undefined) { miss(i); reportMissedTurn(this, t, t.seats[i], 'party', now); } this.finishMinigame(t); }
       this.clockOn(t);
       if (!this.active(t).length && t.seats.some((s) => human(s) && !s.left)) this.abandon(t, 'everyone went missing');
       else this.afterMove(t);

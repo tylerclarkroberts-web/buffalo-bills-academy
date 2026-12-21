@@ -1,3 +1,4 @@
+import { reportMissedTurn } from './missedTurns.js';
 // Glue between HTTP, the pure engine, storage, the turn-timer scheduler and live updates (SSE).
 import crypto from 'node:crypto';
 import * as G from './engine/game.js';
@@ -258,17 +259,22 @@ export class PokerService {
   }
 
   ctx() {
-    return { now: this.now(), bankrollOf: (id) => { const p = this.store.players[id]; if (!p) return 0; this.accounts.ensure(p); return p.bankroll; } };
+    return { missedTurns: [], now: this.now(), bankrollOf: (id) => { const p = this.store.players[id]; if (!p) return 0; this.accounts.ensure(p); return p.bankroll; } };
   }
 
   /** Apply a change to a table atomically: clone, change, save, notify, reschedule timers. */
   mutate(code, fn, actorId = null) {
     const current = this.getTable(code);
     const draft = structuredClone(current);
-    const result = fn(draft, this.ctx());
+    const ctx = this.ctx();
+    const result = fn(draft, ctx);
     draft.version = (current.version || 0) + 1;
     this.settleEconomy(draft);
     this.store.saveTable(draft);
+    // Promptness: report turn-clock timeouts (saved first, so a failed save never records a miss).
+    for (const seat of ctx.missedTurns || []) {
+      try { reportMissedTurn(this, draft, draft.seats[seat], 'holdem', ctx.now); } catch { /* never break play */ }
+    }
     this.recordHands(current, draft);
     if (draft.tourney && draft.sweep && draft.sweep.id !== current.sweep?.id && this.onTourneySweep) { try { this.onTourneySweep(draft); } catch (e) { console.error('onTourneySweep:', e.message); } } // a new clean sweep at a tourney table: the champion's cup
     this.notify(draft.code);

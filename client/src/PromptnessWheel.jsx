@@ -87,13 +87,13 @@ function playWinChime(ctxRef, muted, tier) {
 function wheelStatusLine(pr) {
   if (!pr) return '';
   const games = pr.activePokerGames ?? 0;
-  if (pr.wantedToday) return 'Wanted poster today · streak resets at midnight MT';
+  if (pr.missedToday ?? pr.wantedToday) return 'Missed a turn today · streak resets at midnight MT';
   if (pr.qualifyingToday) {
     const next = pr.nextReward;
     const reward = next?.kind === 'wheel' ? 'a Wheel spin' : money(next?.amount || 10);
-    return `On track for ${reward} at midnight MT · ${games}/6 games · Clean sheet`;
+    return `On track for ${reward} at midnight MT · ${games}/6 games · No missed turns`;
   }
-  return `${games}/6 games so far · 6+ games and no wanted poster keeps the streak`;
+  return `${games}/6 games so far · 6+ games and no missed turns keeps the streak`;
 }
 
 function pickSliceIndex(sliceKey) {
@@ -362,7 +362,7 @@ export function PromptnessWheelModal({ initialStatus, onClose, onStatusChange })
               )}
 
               <PromptnessProgress pr={pr} compact className="pp-in-wheel" todayText={wheelStatusLine(pr)} />
-              <p className="pw-rule">6+ active poker games · no wanted posters</p>
+              <p className="pw-rule">6+ active poker games · no missed turns</p>
               {!!pr?.recentSpins?.length && (
                 <div className="pw-card">
                   <p className="pw-kicker">Recent Spins</p>

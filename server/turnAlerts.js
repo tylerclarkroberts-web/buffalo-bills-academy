@@ -218,7 +218,7 @@ export class TurnAlerts {
 
   // ------------------------------------------------------------------ delivery
   mailHeaders(p) { return { 'List-Unsubscribe': `<${this.unsubUrl(p)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; }
-  /** Educational promptness line for wanted-poster games (Hold'em, Scum) only; empty otherwise. */
+  /** Educational promptness line for Hold'em and Scum turn reminders only; empty otherwise. */
   promptnessLine(p, f) {
     try {
       if (!this.promptnessNote || (f.game !== 'holdem' && f.game !== 'scum')) return '';

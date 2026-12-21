@@ -2,6 +2,10 @@
 // at once (same "your turn" as Up Next, so blackjack does not count; bot tables
 // do not count), Guntrad posts a WANTED poster to the Academy Slack channel.
 // Never throws, never awaits Slack on the game path. Tests stub the Slack client.
+//
+// RETIRED: Slack wanted-poster posts are permanently off. No saved /data state (wanted-posters
+// enabled: true), admin toggle, or env value can turn them back on. The doc still loads as before
+// so existing /data files and the admin endpoints keep working.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -9,6 +13,7 @@ import { listShameTurns } from './turns.js';
 import { tableHasBots, isBotPlayerId } from './slack.js';
 import { CRIME, PUNISHMENT, renderWantedPoster, sampleWantedPoster, SAMPLE_NAME } from './wantedPoster.js';
 
+export const WANTED_POSTERS_RETIRED = true;
 export const SHAME_MIN = 7;
 export const SHAME_COOLDOWN_MS = 12 * 3600 * 1000;
 export const CHANNEL_GAP_MS = 10 * 60 * 1000;
@@ -118,14 +123,16 @@ export class WantedShame {
     return dir;
   }
 
+  /** Always false: Slack wanted posters are retired and cannot be re-enabled by saved state or env. */
   get enabled() {
-    return envWantedEnabled(this.env) && this.state.enabled !== false;
+    return false;
   }
 
   get channel() { return resolveChannel(this.state, this.env); }
 
   status() {
     return {
+      retired: WANTED_POSTERS_RETIRED,
       enabled: this.enabled,
       envKill: !envWantedEnabled(this.env),
       toggle: this.state.enabled !== false,
@@ -165,7 +172,7 @@ export class WantedShame {
   /** Scan every human player. Never throws, never awaits Slack. */
   scan() {
     try {
-      if (!this.enabled) return;
+      if (WANTED_POSTERS_RETIRED || !this.enabled) return;
       if (!this.channel) return;
       if (!this.slack?.client?.enabled) return;
       const now = this.service.now();
@@ -225,6 +232,7 @@ export class WantedShame {
   }
 
   post(player, count, now) {
+    if (WANTED_POSTERS_RETIRED) return Promise.resolve({ ok: false, retired: true });
     const job = (async () => {
       const name = String(player.name || 'Unknown');
       const png = this.render({
@@ -280,6 +288,13 @@ export class WantedShame {
   }
 
   flush(now = this.service.now()) {
+    if (WANTED_POSTERS_RETIRED) {
+      // Never post. Drop anything queued by the old live state so no stale timer can send it.
+      if (this.flushTimer) { clearTimeout(this.flushTimer); this.flushTimer = null; }
+      if ((this.state.queue || []).length) { this.state.queue = []; this.save(); }
+      this.purgeExpired(now);
+      return { posted: false, retired: true };
+    }
     this.purgeExpired(now);
     const min = SHAME_MIN;
     this.state.queue = (this.state.queue || []).filter((q) => {

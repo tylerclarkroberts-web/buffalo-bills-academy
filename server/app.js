@@ -241,7 +241,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   slack.wanted = wanted;
   service.wanted = wanted;
   const promptnessBonus = new PromptnessBonus({ store: service.store, accounts, wanted, shop, barn, now: service.now, tickMs: env.PROMPTNESS_TICK_MS !== undefined ? Number(env.PROMPTNESS_TICK_MS) : 60_000 });
-  wanted.onPosted = (player, info) => promptnessBonus.recordWanted(player.id, info?.now);
+  // Slack wanted posters are retired; the Promptness streak now resets on missed turns (turn clock ran out).
+  const noteMissedTurn = (playerId, info = {}) => {
+    try { promptnessBonus.recordMissedTurn(playerId, info); } catch (e) { console.error('[promptness-bonus] missed turn:', e?.message || e); }
+  };
+  service.onMissedTurn = noteMissedTurn;
+  scum.onMissedTurn = noteMissedTurn;
+  bj.onMissedTurn = noteMissedTurn;
+  party.onMissedTurn = noteMissedTurn;
+  bichos.onMissedTurn = noteMissedTurn;
+  colonia.onMissedTurn = noteMissedTurn;
   promptnessBonus.alerts = alerts;
   promptnessBonus.service = service;
   alerts.promptnessNote = (pid) => promptnessBonus.turnNote(pid);
