@@ -7,7 +7,7 @@
 // The bunker, dam and railway use shared blast doors.
 // Units are metres; x runs across the canyon, z runs along it (north is -z).
 
-import { surveyRailway, itinerary, RUN_COUNT } from './railNetwork.js';
+import { surveyRailway, itinerary } from './railNetwork.js';
 import { BUNKER, FURNITURE, BUNKER_MOUTHS, bunkerCell, bunkerFloor, bunkerPush } from './bunker.js';
 
 export const BOUNDS = { x0: -41, x1: 45, z0: -76, z1: 76 };
@@ -675,7 +675,7 @@ export function waterHit(o, d, dist) {
 // ---- landmarks: East Side Cave loop (La Cueva del Eco) and West High Cliff Pass (El Paso Alto)
 export const CAVE = {
   pillar: { x0: 25.8, x1: 30.6, z0: -12.85, z1: 15.45 },
-  roof: { x0: 25.8, x1: 45, z0: -54, z1: 54, clearH: 5.3 },
+  roof: { x0: 25.8, x1: 45, z0: -54, z1: 54, clearH: 6.3 },
   northMouth: { x: 28.6, z: -15.2 },
   southMouth: { x: 28.6, z: 17.8 },
   mid: { x: 34.4, z: 1.5 },
@@ -1158,7 +1158,7 @@ function buildStatic() {
     add({x0:x-2.86,x1:x+2.1,z0:z-3.62,z1:z+3.62,y0:terrain(x,z)+(z<0 ? 4.24 : 3.47),y1:caveFloorY+7.2},
       'cave_brow','cueva',true,{noStand:true});
   for(const z of [-53.38,53.38])
-    add({x0:30.4,x1:37.7,z0:z-.77,z1:z+.77,y0:terrain(34,z)+3.64,y1:caveFloorY+6.45},
+    add({x0:30.4,x1:37.7,z0:z-.77,z1:z+.77,y0:caveFloorY+CAVE.roof.clearH-.25,y1:caveFloorY+CAVE.roof.clearH+1.15},
       'cave_brow','cueva',true,{noStand:true});
   add({ x0: CAVE.roof.x0, x1: CAVE.roof.x1, z0: CAVE.roof.z0, z1: CAVE.roof.z1, y0: caveFloorY + CAVE.roof.clearH, y1: 28 }, 'cave_roof', 'cueva', true, { noStand: true });
 
@@ -1562,7 +1562,7 @@ TRAIN.stops = TRAIN.points.filter(p=>p.pause).map(p=>p.distance);
 
 export const RAILWAY=surveyRailway(TRAIN.points,RAIL_BRIDGES,TUNNELS,terrain,railBridge,HALF_GAUGE);
 export function trainRun(code) {
-  if(!Number.isInteger(code) || code<0 || code>=RUN_COUNT) return TRAIN;
+  if(!RAILWAY.codes.has(code)) return TRAIN;
   const trip=itinerary(RAILWAY,TUNNELS,TRAIN_STATIONS,code,TRAIN_TAIL);
   const {points}=trip;
   const timing=timeRoute(points,true);

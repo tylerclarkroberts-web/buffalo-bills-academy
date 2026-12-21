@@ -213,6 +213,7 @@ test('impacts follow cactus and rock surfaces and both ends of the cave remain o
       ).intersectObject(rock);
       for (const x of [32, 34, 36]) {
         assert.ok(hits(x, CAVE.roof.clearH + 2).length, 'sky gap above portal at x=' + x);
+        assert.equal(hits(x,5.6).length,0,'rock clips rooftop rider at x='+x+' dir='+dir);
         assert.equal(hits(x,1.65).length,0,'portal blocked at x='+x+' dir='+dir);
       }
     }
