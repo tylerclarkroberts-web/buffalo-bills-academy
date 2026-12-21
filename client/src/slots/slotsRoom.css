@@ -1,0 +1,546 @@
+/* Walkable Avatar Slots Parlor — Vintage Western Saloon × Neon Casino Floor (Zero Scroll!) */
+.sr-screen {
+  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 10%, #2e1510, #120806 85%);
+  box-sizing: border-box;
+}
+.sr-empty {
+  max-width: 420px;
+  text-align: center;
+  padding: 24px;
+}
+
+.sr-shell {
+  width: 100%;
+  max-width: 1180px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid #784b24;
+  background: #170b08;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
+}
+
+/* Top HUD */
+.sr-hud-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: linear-gradient(180deg, #2a140b, #1c0c06);
+  border-bottom: 1px solid rgba(246, 185, 59, 0.25);
+}
+.sr-hud-l {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sr-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.sr-brand h1 {
+  margin: 0;
+  font-size: clamp(18px, 2.2vw, 24px);
+  color: #f8d47c;
+}
+.sr-sub {
+  font-size: 12px;
+  color: rgba(255, 232, 188, 0.65);
+}
+.sr-bank {
+  font-weight: 800;
+  font-size: 15px;
+  color: #ffeaa7;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(246, 185, 59, 0.35);
+}
+
+/* Walkable Floor Stage */
+.sr-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* Back Mahogany Wall */
+.sr-wall {
+  position: absolute;
+  inset: 0 0 54% 0;
+  background:
+    linear-gradient(180deg, #33180c 0%, #241008 75%, #160904 100%);
+  border-bottom: 4px solid #8c5a2b;
+  box-shadow: inset 0 -10px 24px rgba(0, 0, 0, 0.6);
+}
+.sr-sconce {
+  position: absolute;
+  top: 26%;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 200, 90, 0.24), transparent 70%);
+  transform: translate(-50%, -50%);
+}
+.sr-sconce.s1 { left: 18%; }
+.sr-sconce.s2 { left: 50%; }
+.sr-sconce.s3 { left: 82%; }
+
+.sr-marquee {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #4b150c, #240804);
+  border: 2px solid #f6b93b;
+  box-shadow: 0 0 24px rgba(246, 185, 59, 0.45), inset 0 0 10px rgba(255, 220, 120, 0.25);
+  white-space: nowrap;
+}
+.sr-marquee-txt {
+  font-family: 'Anton', Impact, sans-serif;
+  font-size: clamp(13px, 1.8vw, 19px);
+  letter-spacing: 2px;
+  color: #ffeaa7;
+  text-shadow: 0 0 10px rgba(255, 195, 18, 0.7);
+}
+.sr-bulbs {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff3b0;
+  box-shadow: 0 0 10px #f6b93b;
+  animation: sr-blink 1.1s ease-in-out infinite alternate;
+}
+@keyframes sr-blink {
+  from { opacity: 0.45; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.15); }
+}
+
+.sr-mobile-teaser {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9.5px;
+  letter-spacing: 1px;
+  font-weight: 700;
+  color: rgba(246, 185, 59, 0.72);
+  background: rgba(0, 0, 0, 0.45);
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 185, 59, 0.25);
+  white-space: nowrap;
+}
+
+/* Patterned Casino Carpet */
+.sr-carpet {
+  position: absolute;
+  inset: 46% 0 0 0;
+  background-color: #3f0e14;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 195, 90, 0.14), transparent 62%),
+    repeating-linear-gradient(45deg, rgba(246, 185, 59, 0.07) 0px, rgba(246, 185, 59, 0.07) 2px, transparent 2px, transparent 26px),
+    repeating-linear-gradient(-45deg, rgba(246, 185, 59, 0.07) 0px, rgba(246, 185, 59, 0.07) 2px, transparent 2px, transparent 26px);
+}
+
+/* Slot Cabinets */
+.sr-cab {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.18s ease;
+}
+.sr-cab.playable:hover, .sr-cab.near {
+  transform: translate(-50%, -53%) scale(1.04);
+}
+.sr-pool {
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 150px;
+  height: 36px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 200, 90, 0.34), transparent 72%);
+  pointer-events: none;
+}
+.cab-hobbit .sr-pool {
+  background: radial-gradient(ellipse, rgba(46, 213, 115, 0.36), transparent 72%);
+}
+.sr-cab.near .sr-pool {
+  box-shadow: 0 0 22px rgba(255, 220, 100, 0.65);
+}
+
+.cab-body {
+  width: clamp(134px, 16vw, 188px);
+  border-radius: 12px 12px 8px 8px;
+  overflow: hidden;
+  border: 2.5px solid #8a5a2b;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.72);
+  position: relative;
+}
+
+/* Tootin' Weenies Cabinet */
+.cab-tootin-body {
+  background: linear-gradient(180deg, #5e2212, #2b0f08);
+  border-color: #f6b93b;
+}
+.tootin-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  background: linear-gradient(180deg, #c0392b, #7d1911);
+  border-bottom: 2px solid #f6b93b;
+  font-family: 'Anton', Impact, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.7px;
+  color: #ffeaa7;
+}
+.cab-rat {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+}
+.tootin-glass {
+  padding: 10px 8px 8px;
+  background: linear-gradient(180deg, #1b0e08, #2b180c);
+}
+.mini-reels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: #0d0805;
+  border: 1.5px solid #a8763e;
+  font-size: 20px;
+  text-align: center;
+}
+.cab-badge {
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-align: center;
+  color: #f8d47c;
+  background: rgba(246, 185, 59, 0.14);
+  border: 1px solid rgba(246, 185, 59, 0.35);
+  border-radius: 999px;
+  padding: 2px 6px;
+}
+.cab-deck {
+  height: 16px;
+  background: linear-gradient(180deg, #8c5321, #4a280b);
+  border-top: 2px solid #d4a04a;
+}
+
+/* The Hobbit Hole Cabinet */
+.cab-hobbit-body {
+  background: linear-gradient(180deg, #2d1e12, #181009);
+  border-color: #2ed573;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.78), 0 0 20px rgba(46, 213, 115, 0.25);
+}
+.cab-pipe-arch {
+  height: 7px;
+  background: linear-gradient(180deg, #f3a66e, #b85c24 65%, #5c280e);
+}
+.hobbit-sign {
+  padding: 5px 8px;
+  background: linear-gradient(180deg, #1b2e1f, #0f1c12);
+  border-bottom: 2px solid #2ed573;
+  text-align: center;
+}
+.hobbit-sign span {
+  display: block;
+  font-family: 'Anton', Impact, sans-serif;
+  font-size: 14px;
+  letter-spacing: 0.8px;
+  color: #ffeaa7;
+}
+.cab-neon {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #7bed9f;
+  text-shadow: 0 0 8px rgba(46, 213, 115, 0.8);
+}
+.hobbit-glass {
+  padding: 8px 8px 8px;
+  background: #100c08;
+}
+.hh-mini {
+  border-color: #2ed573;
+  padding: 4px;
+}
+.hh-m-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+}
+.hh-badge {
+  color: #7bed9f;
+  background: rgba(46, 213, 115, 0.16);
+  border-color: rgba(46, 213, 115, 0.45);
+}
+.hh-deck {
+  background: linear-gradient(180deg, #3a2614, #1b1109);
+  border-top-color: #2ed573;
+}
+
+/* Coming Soon Cabinet */
+.cab-coming-body {
+  width: clamp(112px, 12.5vw, 148px);
+  background: linear-gradient(180deg, #2b1822, #180c12);
+  border-color: #6b4658;
+  opacity: 0.86;
+}
+.cab-tarp {
+  padding: 24px 8px 18px;
+  text-align: center;
+  background: repeating-linear-gradient(135deg, #3a1929 0px, #3a1929 10px, #2e1320 10px, #2e1320 20px);
+}
+.cab-plaque {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #d4a04a, #8a601b);
+  color: #1f1002;
+  font-family: 'Anton', Impact, sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.8px;
+}
+.cab-tarp small {
+  display: block;
+  margin-top: 5px;
+  font-size: 10px;
+  color: rgba(255, 220, 230, 0.65);
+}
+.cab-rope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #14080d;
+}
+.cab-rope .post {
+  width: 6px;
+  height: 16px;
+  border-radius: 3px;
+  background: #d4a04a;
+}
+.cab-rope .cord {
+  flex: 1;
+  height: 4px;
+  margin: 0 3px;
+  border-radius: 0 0 12px 12px;
+  background: #c0392b;
+}
+
+.cab-label {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff6e0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+}
+
+/* Walkable Player Avatar */
+.sr-avatar {
+  position: absolute;
+  transform: translate(-50%, -82%);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: left 0.04s linear, top 0.04s linear;
+}
+.sr-av-ring {
+  position: absolute;
+  bottom: 16px;
+  width: 52px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(246, 185, 59, 0.55), transparent 72%);
+  border: 1.5px solid rgba(255, 225, 130, 0.7);
+}
+.sr-av-sprite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sr-avatar.walk .sr-av-sprite {
+  animation: sr-bob 0.24s ease-in-out infinite alternate;
+}
+@keyframes sr-bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(-5px); }
+}
+.sr-av-head {
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.75));
+}
+.sr-av-legs {
+  display: flex;
+  gap: 8px;
+  margin-top: -6px;
+}
+.sr-av-legs .leg {
+  width: 9px;
+  height: 13px;
+  border-radius: 4px;
+  background: #2c1e16;
+  border: 1.5px solid #6b4c35;
+}
+.sr-avatar.walk .leg.l1 { animation: sr-stride 0.24s ease-in-out infinite alternate; }
+.sr-avatar.walk .leg.l2 { animation: sr-stride 0.24s ease-in-out infinite alternate-reverse; }
+@keyframes sr-stride {
+  from { transform: translateY(0) rotate(-10deg); }
+  to { transform: translateY(-3px) rotate(10deg); }
+}
+.sr-av-name {
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff8e7;
+  background: rgba(15, 8, 5, 0.85);
+  border: 1px solid rgba(246, 185, 59, 0.45);
+  white-space: nowrap;
+}
+
+/* Walk Destination Ripple */
+.sr-ripple {
+  position: absolute;
+  width: 34px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #ffeaa7;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 15;
+  animation: sr-rip 0.55s ease-out forwards;
+}
+@keyframes sr-rip {
+  from { opacity: 0.9; transform: translate(-50%, -50%) scale(0.4); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.7); }
+}
+
+.sr-toast {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffeaa7;
+  background: rgba(20, 10, 6, 0.92);
+  border: 1px solid #f6b93b;
+  white-space: nowrap;
+}
+
+/* Bottom Bar */
+.sr-hud-bot {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, #1d0d08, #120704);
+  border-top: 1px solid rgba(246, 185, 59, 0.22);
+}
+.sr-prompt, .sr-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sr-quick {
+  display: flex;
+  gap: 6px;
+}
+.sr-hh-quick, .sr-play-btn {
+  background: linear-gradient(180deg, #2ed573, #1eae58) !important;
+  color: #05210e !important;
+  border-color: #a4f9c8 !important;
+  font-weight: 800 !important;
+}
+
+/* Floating Back-to-Slots-Room pill when inside untouched Tootin' Weenies */
+.sr-tootin-wrap {
+  position: relative;
+}
+.sr-tootin-back {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 45;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  background: rgba(22, 11, 6, 0.92) !important;
+  border: 1.5px solid #f6b93b !important;
+  color: #ffeaa7 !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .sr-screen {
+    padding: 4px 6px;
+  }
+  .sr-hud-top {
+    padding: 6px 10px;
+  }
+  .sr-sub {
+    display: none;
+  }
+  .cab-body {
+    width: 146px;
+  }
+  .sr-hud-bot {
+    padding: 6px 10px;
+  }
+  .sr-hint {
+    flex-direction: column;
+    gap: 5px;
+  }
+  .sr-quick {
+    width: 100%;
+  }
+  .sr-quick button {
+    flex: 1;
+  }
+}

@@ -32,6 +32,7 @@ import { ITEM } from './catalog/index.js';
 import { Fawn } from './fawn.js';
 import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
+import { HobbitHoleSlots } from './slots/hobbitHole.js';
 import { Blackjack } from './blackjack/index.js';
 import { Scum, LIMITS as LIMITS_SCUM } from './scum/index.js';
 import { Avatars } from './avatars.js';
@@ -161,6 +162,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // v39 slots. SLOTS_TEST_FORCE (toot|stash|free) is honoured only with dev login, for the e2e recording.
   const slots = new Slots({ store: service.store, accounts, now: service.now, force: barnTest && ['toot', 'stash', 'free'].includes(env.SLOTS_TEST_FORCE) ? env.SLOTS_TEST_FORCE : null });
   service.slots = slots;
+  const hobbitSlots = new HobbitHoleSlots({ store: service.store, accounts, now: service.now, force: barnTest && ['cheapRent', 'fiveInOneBed', 'fiveFull'].includes(env.HOBBIT_SLOTS_FORCE) ? env.HOBBIT_SLOTS_FORCE : null });
+  service.hobbitSlots = hobbitSlots;
   // v44 blackjack (play money). BJ_TICK_MS=0 disables the clock (tests drive it).
   const bj = new Blackjack({ store: service.store, accounts, getPlayer: (id) => service.getPlayer(id), now: service.now, tickMs: env.BJ_TICK_MS !== undefined ? Number(env.BJ_TICK_MS) : 1000, avatars, barn });
   service.blackjack = bj;
@@ -736,7 +739,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); foff.forget(p.id);
+    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); foff.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away
@@ -812,6 +815,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/slots', needPlayer, wrap((req) => slots.view(req.player)));
   api.post('/slots/spin', needPlayer, wrap((req) => slots.spin(req.player, req.body?.bet)));
   api.post('/slots/end', needPlayer, wrap((req) => slots.end(req.player)));
+  api.get('/slots/hobbit-hole', needPlayer, wrap((req) => hobbitSlots.view(req.player)));
+  api.post('/slots/hobbit-hole/spin', needPlayer, wrap((req) => hobbitSlots.spin(req.player, req.body?.bet)));
+  api.post('/slots/hobbit-hole/end', needPlayer, wrap((req) => hobbitSlots.end(req.player)));
   // Horror Night override for local testing and the e2e: {on: true|false|null}. DEV_LOGIN only; never in production.
   if (barnTest) api.post('/dev/horror', needPlayer, wrap((req) => { const v = req.body?.on; mines.horrorForce = v === true || v === false ? v : null; return { force: mines.horrorForce, on: mines.horrorOn() }; }));
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
