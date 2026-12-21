@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ElHalo } from '../server/elhalo/index.js';
 import { Match } from '../server/elhalo/match.js';
-import { SOLIDS, MINE_CRATES, MINE_DOOR, HALF_GAUGE, RAIL_BRIDGES, groundAt, CAVE, TUNNELS, BUFADORA, creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRAIN_STATIONS, trainRun, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
+import { SOLIDS, MINE_CRATES, MINE_DOOR, HALF_GAUGE, RAIL_BRIDGES, groundAt, CAVE, TUNNELS, BUFADORA, creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRAIN_STATIONS, TRAIN_CARS, trainRun, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
 import { arrival } from '../server/elhalo/flood.js';
 import { ENEMY_TYPES } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
@@ -12,7 +12,7 @@ import { motor, resetDrive } from '../client/src/mines/elhalo/drive.js';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadWinterCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
-import { Group } from 'three';
+import { Group, Raycaster, Vector3 } from 'three';
 import { CART, railAt } from '../server/elhalo/minecart.js';
 import { streetTrack } from '../client/src/mines/elhalo/railPaths.js';
 import { layTracks, sidings } from '../client/src/mines/elhalo/winterRails.js';
@@ -243,6 +243,22 @@ test('steam deliveries take time to build speed, brake to both stops and clear t
   m.tick(.1);
   m.tick(.1);
   assert.equal(m.phase,'break');
+});
+
+test('only the porch planks reach riding height on the caboose',()=>{
+  const truck=makeTruck();
+  holidayTrain(truck);
+  const car=truck.root.getObjectByName(TRAIN_CARS.at(-1).name);
+  car.updateWorldMatrix(true,true);
+  const {front,back,top}=CABOOSE_DECK;
+  // Probe off-centre to avoid the shared diagonal between each pair of triangles.
+  const ray=new Raycaster(new Vector3(.13,top+.05,0),new Vector3(0,-1,0),0,.051);
+  for(let i=0;i<10;i++) {
+    ray.ray.origin.z=front+(back-front)*(i+.5)/10;
+    const hits=ray.intersectObject(car);
+    assert.equal(hits.length,1,`deck surface at plank ${i}`);
+    assert.ok(Math.abs(hits[0].point.y-top)<1e-5);
+  }
 });
 
 test('the caboose has a boardable back deck, carries a standing rider through both stops and leaves them inside the map',()=>{
