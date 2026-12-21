@@ -65,6 +65,61 @@ function rim(random,map,lowEnd) {
     roughness:.72,vertexColors:true,side:T.DoubleSide}));
 }
 
+// Folded reed blades, velvet cattails, notched pads and star-shaped
+// flowers. Keep the vent and the approach from the river clear.
+function wetland(random,lowEnd) {
+  const xyz=[], colors=[], color=new T.Color();
+  function tri(a,b,c,tone) {
+    xyz.push(...a,...b,...c);
+    color.setHex(tone);
+    for(let i=0;i<3;i++) colors.push(color.r,color.g,color.b);
+  }
+  function stalk(x,z,y,top,r,tone) {
+    for(let i=0;i<5;i++){
+      const point=(k,h)=>[x+r*cos(k*TAU/5),h,z+r*sin(k*TAU/5)];
+      const a=point(i,y), b=point(i+1,y), c=point(i+1,top), d=point(i,top);
+      tri(a,b,c,tone); tri(a,c,d,tone);
+      tri(d,c,[x,top+.025,z],tone);
+    }
+  }
+  for(const angle of [-2.23,-1.94,-1.14,-.95,-.48,.2,.38,.61,1.34,2.15]) {
+    const d=3.57+random()*.35;
+    for(let j=0;j<(lowEnd?11:22);j++) {
+      const x=d*cos(angle)+random()*.52-.26,z=d*sin(angle)+random()*.52-.26;
+      const a=random()*TAU,h=.42+random()*.86,w=.045+random()*.05;
+      const base=[x,-.43,z], tip=[x+.42*cos(a),h,z+.42*sin(a)];
+      const mid=k=>[x+.14*cos(a)+k*w*sin(a),h*.53-.06*Math.abs(k),z+.14*sin(a)-k*w*cos(a)];
+      for(const k of [-1,1]) {
+        tri(base,mid(0),mid(k),k<0?0x286741:0x479335);
+        tri(mid(k),mid(0),tip,k<0?0x60ae38:0xa5cc50);
+      }
+      if(j<2) {
+        stalk(x,z,-.38,h+.3,.017,0x84993d);
+        stalk(x,z,h+.08,h+.36,.053,0x99482a);
+      }
+    }
+  }
+  for(const a of [-2.6,-1.56,-.16,.87,1.78]) {
+    for(let j=0;j<5;j++){
+      const u=a+(j-2)*.107,d=3.08+random()*.51;
+      const x=d*cos(u),z=d*sin(u),y=.075-.014*z+j*.007;
+      const pad=t=>[x+.22*cos(t),y,z+.19*sin(t)];
+      for(let i=1;i<12;i++)tri([x,y-.018,z],pad(i*TAU/12),pad((i+1)*TAU/12),j%2?0x65a647:0x358454);
+      if(j!==2)continue;
+      for(let i=0;i<10;i++){
+        const t=i*TAU/10;
+        tri([x,y,z],[x+.16*cos(t),y+.13,z+.16*sin(t)],[x+.09*cos(t+.84),y+.09,z+.09*sin(t+.84)],i%2?0xffbedd:0xfff7ef);
+      }
+      stalk(x,z,y,y+.11,.05,0xffb639);
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  return new T.Mesh(geo,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+}
+
 function pool() {
   const material = new T.ShaderMaterial({
     uniforms: { time: {value:0}, pressure: {value:0} },
@@ -99,7 +154,7 @@ export function buildBufadora(scene, {lowEnd = false, reduceMotion = false, rock
   const random = rng(0xB0FA);
   const group = new T.Group(), rocks = rim(random,rock,lowEnd), basin = pool();
   group.position.set(x,y,z);
-  group.add(rocks, basin);
+  group.add(rocks, basin, wetland(rng(0xCA77),lowEnd));
   scene.add(group);
 
   // A tapered, fluting column opens into a falling crown. Flow lines and
@@ -124,14 +179,14 @@ export function buildBufadora(scene, {lowEnd = false, reduceMotion = false, rock
   group.add(jet,spray);
   const stamp = new T.Object3D();
   const drops = Array.from({length:count}, () => ({
-    a:random()*TAU, delay:random(), speed:7+random()*24, drift:.65+random()*2.1, size:.025+random()*.085,
+    a:random()*TAU, delay:random(), speed:7+random()*BF.launchVy, drift:.65+random()*2.1, size:.025+random()*.085,
   }));
 
   function column(age, pressure) {
     const clock = reduceMotion ? 0 : age;
     // Fresh water replaces the leading arc until pressure drops.
     const rise = Math.min(age, BF.launchVy / 15.2);
-    const height = Math.min(rise * (BF.launchVy - 7.6 * rise), 22 * pressure);
+    const height = Math.min(rise * (BF.launchVy - 7.6 * rise), .91 * BF.launchVy**2 / (2*15.2) * pressure**1.35);
     jet.material.opacity = .74 * Math.min(1,pressure*3,age*9);
     for (let j=0; j<=rows; j++) {
       const u = j/rows, crown = u**10;

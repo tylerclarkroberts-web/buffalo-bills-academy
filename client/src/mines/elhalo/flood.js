@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOUNDS, FLOOD, canyonSpanX, creekX, creekWaterY, terrain, pointInPoly } from '../../../../server/elhalo/map.js';
+import { BOUNDS, FLOOD, BUFADORA, hotSpring, canyonSpanX, creekX, creekWaterY, terrain, pointInPoly } from '../../../../server/elhalo/map.js';
 import { arrival, floodHeight } from '../../../../server/elhalo/flood.js';
 
 // Sample the shallows on the existing ground vertices. Water darkens the
@@ -11,7 +11,7 @@ function riverBed(geometry) {
   for (let i=0;i<p.count;i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), base = creekWaterY(z);
     if (y > base+FLOOD.depth+.4 || !pointInPoly(x,z)) continue;
-    const rest = Math.abs(x-creekX(z))<4.8 ? Math.max(0,base-y) : 0;
+    const rest = Math.abs(x-creekX(z))<4.8 || hotSpring(x,z) ? Math.max(0,base-y) : 0;
     wet.setXY(i,rest,0);
     samples.push({i,x,y,z,rest,at:arrival(x,z),last:-Infinity});
   }
@@ -48,7 +48,11 @@ export function buildFlood(lowEnd, reduced, groundGeometry) {
     const x = creekX(z), y = creekWaterY(z), fort = Math.abs(Math.abs(z)-53) <= 5.6;
     const fixed = fort || z < BOUNDS.z0+1 || z > BOUNDS.z1-1;
     const half = fort ? 1.52 : 2.65 + .18*Math.sin(z*.31);
-    const hl = fixed ? half : reach(x,z,y,-1), hr = fixed ? half : reach(x,z,y,1);
+    const hl = fixed ? half : reach(x,z,y,-1);
+    // Carry the existing water sheet across the whole cove. Terrain clips
+    // the irregular shoreline, including the lip where the hot water meets ice.
+    const cove = Math.abs(z-BUFADORA.z) < BUFADORA.pool+step;
+    const hr = cove ? BUFADORA.x+BUFADORA.pool+.6-x : fixed ? half : reach(x,z,y,1);
     const [left,right] = canyonSpanX(Math.max(-75.9,Math.min(75.9,z)));
     const dark = THREE.MathUtils.smoothstep(z,BOUNDS.z1,BOUNDS.z1+2);
     for (let c=0;c<width;c++) {

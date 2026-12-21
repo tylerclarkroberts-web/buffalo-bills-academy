@@ -34,7 +34,7 @@ test('only the steel cap reaches the gatehouse sill', () => {
   let tops = 0;
   secretParts({cyl(){},arcBox(){},box(x0,x1,y0,y1,z0,z1) {
     const z = g.z1-g.wall;
-    if (x0<0 && x1>0 && z0<z && z1>z && Math.abs(y1-sill)<.001) tops++;
+    if (x0<(g.x0+g.x1)/2 && x1>(g.x0+g.x1)/2 && z0<z && z1>z && Math.abs(y1-sill)<.001) tops++;
   }});
   assert.equal(tops,1);
 });

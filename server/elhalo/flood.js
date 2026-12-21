@@ -1,7 +1,7 @@
 // The server and renderer share a one-metre travel-time grid. Work out the
 // fastest route from the spillway once, so joining mid-surge needs only its age.
-import { RAIL_LENGTH } from './minecart.js';
-import { BOUNDS, DAM, FLOOD, MAP, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
+import { RAIL_LENGTH, railAt, railDistance } from './minecart.js';
+import { BOUNDS, DAM, FLOOD, MAP, SECRET, creekWaterY, terrain, pointInPoly, waterAt, waterHit } from './map.js';
 
 const edge = Math.max(-BOUNDS.x0, BOUNDS.x1) + 1;
 const W = edge*2+1, H = 157;
@@ -21,6 +21,15 @@ export function tunnelDepth(d,since) {
   const spread = .33 + .67*smooth(d/5);
   return smooth(age/.18)*(1.03+1.9*Math.exp(-age*1.9))*(1-smooth((age-6)/6))*fill*spread;
 }
+// Audio, drowning and persistent fire sample the same moving front.
+export function tunnelFlow(q,since) {
+  if (since<0 || !SECRET.crack) return null;
+  const d=railDistance(q);
+  if (d===null) return null;
+  const depth=tunnelDepth(d,since);
+  return {depth,arrival:tunnelArrival(d),surface:railAt(d).y+depth};
+}
+
 // Four drop gates straddle the permanent centre chute. A parcel leaving
 // the lip takes just under two seconds to hit the basin. Use the same
 // arcs for the falling sheets and the initial shoreline of the flood.

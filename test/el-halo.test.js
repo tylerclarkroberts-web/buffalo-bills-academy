@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BUILDINGS, OPENINGS, BOUNDS, canyonSpanX, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, floorAt, terrain, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
+import { BUILDINGS, OPENINGS, BOUNDS, canyonSpanX, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, floorAt, terrain, BUFADORA, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
 import { HALL_DOORS } from '../client/src/mines/doorHall.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -179,7 +179,11 @@ test('the canyon: two forts at the ends, a creek, three wide-open buildings, spa
     assert.ok(ops.some((o) => o.door), `${b.id} has a door`);
     assert.ok(STATIONS.some((s) => s.b === b.id && s.cost > 0), `${b.id} has a buy station`);
   }
-  for (const z of [-40, -30, 20, 40]) { const c = creekX(z); assert.ok(terrain(c, z) < (terrain(c - 5, z) + terrain(c + 5, z)) / 2 - 0.5, `the creek runs low at z ${z}`); }
+  for (const z of [-40, -30, 20, BUFADORA.z]) {
+    const c = creekX(z);
+    const east = z === BUFADORA.z ? BUFADORA.x + BUFADORA.pool + 1 : c + 5;
+    assert.ok(terrain(c,z) < (terrain(c-5,z) + terrain(east,z))/2 - .5, `the creek runs low at z ${z}`);
+  }
   for (const [x, z] of [...ENEMY_SPAWNS, ...PLAYER_SPAWNS]) {
     assert.ok(x >= BOUNDS.x0 && x <= BOUNDS.x1 && z >= BOUNDS.z0 && z <= BOUNDS.z1, `spawn ${x},${z}`);
     assert.ok(!insideSolid({ x, z, y: groundAt(x, z, 50) + 0.5 }), `spawn ${x},${z} is not inside a wall`);

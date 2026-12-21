@@ -175,7 +175,7 @@ export function headOf(type, x, y, z, yaw = 0) {
 
 // La Bufadora: a shared, server-timed geyser. Everyone sees the same rumble, then the same blast.
 // period is seconds between blows (from the moment the match leaves the lobby); warn is the gurgle lead-in.
-export const BUFADORA_RULES = { period: 60, warn: 4, blast: 4.8, fade: .65, launchVy: 28, enemyVy: 24 };
+export const BUFADORA_RULES = { period: 60, warn: 4, blast: 4.8, fade: .65, launchVy: 39, enemyVy: 24 };
 
 // One-shot tactical equipment drops (carried singly, consumed on use).
 export const EQUIP = {

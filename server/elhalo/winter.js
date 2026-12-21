@@ -1,14 +1,14 @@
-import { buildingAt, terrain, waterAt } from './map.js';
+import { buildingAt, terrain, waterAt, hotSpring } from './map.js';
 
 export function iceAt(x, z, feet) {
-  const ice = waterAt(x, z);
+  const ice = hotSpring(x,z) ? null : waterAt(x, z);
   return ice != null && Math.abs(feet - ice) < .12;
 }
 
 // Keep the avalanche out of the support calculation. It can bury a player on ice.
 export function winterFloor(winter, floor, x, z, ...args) {
   const y = floor(x, z, ...args);
-  return winter ? Math.max(y, waterAt(x, z) ?? -Infinity) : y;
+  return winter && !hotSpring(x,z) ? Math.max(y, waterAt(x, z) ?? -Infinity) : y;
 }
 
 // Street dogs follow the bare terrain under bridges, but stand on frozen water.

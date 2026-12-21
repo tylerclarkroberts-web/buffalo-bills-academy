@@ -31,7 +31,7 @@ test('El Paso Alto has a closed shell with both ends facing out', () => {
   }
 });
 
-test('rock seals the crest at both ends without crossing the truck tunnels', () => {
+test('rock seals the west end and leaves the east control room approach open, clear of both truck tunnels', () => {
   for (const low of [true,false]) for (const side of [-1,1]) {
     const rock = new THREE.Mesh(abutment(DAM,side,fbm2,low));
     if (side > 0) {
@@ -48,7 +48,8 @@ test('rock seals the crest at both ends without crossing the truck tunnels', () 
       for (const h of [0,1.6]) {
         const end = new THREE.Vector3(DAM.cx+r*Math.sin(a), CREST.y+h, DAM.cz-r*Math.cos(a));
         const ray = new THREE.Raycaster(end.addScaledVector(tangent,-1),tangent,0,h ? 2 : 1);
-        assert.ok(ray.intersectObject(rock).length, 'road end at radius '+r);
+        if(side<0) assert.ok(ray.intersectObject(rock).length, 'road end at radius '+r);
+        else if(r<DAM.rf+3.1) assert.equal(ray.intersectObject(rock).length,0,'clear control room threshold');
       }
     }
     const t = TUNNELS.find(t => t.z < 0 && t.x*side > 0);
@@ -206,7 +207,7 @@ test('canyon is an organic non-square polygon with East Cave loop and West High 
     prev = h;
   }
   // its canyon side is a sheer face: walking west into it from the floor stops at its foot
-  for (const z of [-15, -6, 0, 9, 15]) {
+  for (const z of [-15, -2, 0, 9, 15]) {
     const q = { x: -25, z }; let qy = groundAt(q.x, q.z, 50);
     for (let i = 0; i < 80; i++) { stepBody(q, -0.12, 0, 0.38, qy, 1.8, false); qy = groundAt(q.x, q.z, qy); }
     assert.ok(q.x > -27.5 && qy < 1.5, `El Paso Alto's face stops a climb at z=${z} (x ${q.x.toFixed(2)}, y ${qy.toFixed(2)})`);

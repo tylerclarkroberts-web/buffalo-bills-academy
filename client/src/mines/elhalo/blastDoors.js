@@ -27,7 +27,13 @@ export function buildBlastDoors(scene,map,{paint,interior,sign},reduceMotion) {
         box(frame,side*(w+.08),h/2,0,.2,h+.15,.86,steel);
       }
       if(mine) {
-        for(const side of [-1,1]) box(frame,side*2.48,h/2,0,1.96,h+.46,.34,steel);
+        // Return each jamb into the angled concrete cut. The valley
+        // wall starts farther from the door than its opposite.
+        for(const side of [-1,1]) {
+          box(frame,side*2.48,h/2,0,1.96,h+.46,.34,steel);
+          const reach=side>0 ? .42 : 1.35;
+          box(frame,side*(w+.21),h/2,reach/2,.38,h+.48,reach,concrete);
+        }
         box(frame,0,h+.16,0,w*2+.96,.33,.64,steel);
       } else box(frame,0,h+.34,0,w*2+1.14,.69,.87,steel);
       for(const side of [-1,1]) {
@@ -53,7 +59,8 @@ export function buildBlastDoors(scene,map,{paint,interior,sign},reduceMotion) {
       }
     }
     // Recessed rails and a pair of pressure locks.
-    box(frame,0,-.1,0,2*w+.16,.21,.94,steel);
+    // The mine doorway follows the grade of the ramp, so leave the sill flush.
+    if(!mine) box(frame,0,-.1,0,2*w+.16,.21,.94,steel);
     box(leaf,0,h/2,0,w*2,h,.24,dark);
     for(const face of [-1,1]) {
       const panel=(x,y,z,a,b,c,tint,angle)=>box(leaf,x,y,face*z,a,b,c,tint,angle);

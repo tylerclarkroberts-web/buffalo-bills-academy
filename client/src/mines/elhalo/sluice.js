@@ -116,7 +116,10 @@ export function currentMaterial(currents,time) {
       float froth = smoothstep(.08,.35,wake.g+mist.b+diffuseColor.r*.58);
       diffuseColor.rgb *= 1.+.86*wake.b+.6*mist.g;
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.69,.84,.88),froth*.83);
-      if(frozen>.5) diffuseColor.rgb = vec3(.72,.84,.93) + .09*wake.g + .09*mist.b;
+      if(frozen>.5) {
+        vec3 powder = vec3(.72,.84,.93) + .09*wake.g + .09*mist.b;
+        diffuseColor.rgb = mix(diffuseColor.rgb,powder,smoothstep(.02,.45,froth*.38+mist.g+wake.g));
+      }
     `);
   };
   return material;
@@ -178,7 +181,10 @@ export function buildSluice(parent,runs,map,currents,reduced) {
     const h = tunnelDepth(d,since);
     if (d>0 || (h>.1 && random()<.34)) emit(q.x+u*q.tz,q.y+.08+h,q.z-u*q.tx);
     if (impact) emit(impact.x,impact.pool+.1,impact.z+u*impact.dz,true);
-    if (since < FLOOD.delay+9 && random()<.6) emit(port.position.x-1.37,port.position.y-1.1,port.position.z+1.4);
+    if (since < FLOOD.delay+9 && random()<.6) {
+      const hit=port.localToWorld(new T.Vector3(-1.37,-1.1,1.4));
+      emit(hit.x,hit.y,hit.z);
+    }
   }
   function set(since) {
     if (since < 0 || since >= duration) since = -1;

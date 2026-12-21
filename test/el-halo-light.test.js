@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene, Vector3, Group } from 'three';
-import { creekX, terrain } from '../server/elhalo/map.js';
+import { creekX, terrain, LEVER } from '../server/elhalo/map.js';
 import { canyonLight, optics } from '../client/src/mines/elhalo/canyonLight.js';
 import { stride, fallPose } from '../client/src/mines/elhalo/motion.js';
 import { makeJeep } from '../client/src/mines/elhalo/models.js';
@@ -32,13 +32,13 @@ test('the closed rooms suppress sunlight beyond the probe grid and recover above
   const room = canyonLight({ shadows:'live', reduceMotion:true });
   const eye = new Vector3();
   for (const p of [[70,-.4,57], [20,-4.9,90], [-12,3,78], [55,12,-74], [32,20,-73],
-      [0,27.6,-85], [2,5,51], [-16,2,-25], [0,1.8,-52]]) {
+      [LEVER.x,LEVER.y+1,LEVER.z+.68], [2,5,51], [-16,2,-25], [0,1.8,-52]]) {
     room.tick(0,0,eye.set(...p),.016);
     assert.equal(room.indoors,true,'covered at '+p);
     assert.equal(room.local.w,0);
     assert.ok(room.local.y>0,'interior fill stays on');
   }
-  for (const p of [[0,31,-85], [20,27,-85], [-16,8,-25], [0,1.7,-42]]) {
+  for (const p of [[0,27.6,-85], [20,27,-85], [-16,8,-25], [0,1.7,-42]]) {
     room.tick(1,0,eye.set(...p),.016);
     assert.equal(room.indoors,false,'open at '+p);
   }

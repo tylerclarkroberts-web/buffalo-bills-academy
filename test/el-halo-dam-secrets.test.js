@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tryFire, addAmmo, startReload } from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { arrival, floodHeight, tunnelDepth, tunnelArrival } from '../server/elhalo/flood.js';
+import { arrival, floodHeight, tunnelDepth, tunnelArrival, tunnelFlow } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
 import { terrain, START_BELL, RADIO, rng, ENEMY_SPAWNS } from '../server/elhalo/map.js';
-import { SECRET, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segWorld, segFloor, CREST, SPILL_SLAB, GUN_DECK, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, MINE_RAMP, MINE_DOOR, STATION, mineRailFloor, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segLocal, segWorld, segFloor, CREST, SPILL_SLAB, GUN_DECK, RAIL_BRIDGES, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, DAM_PIERS, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
 
@@ -175,12 +175,13 @@ test('the visible passage lining leaves both directions clear through every bend
   }
 });
 
-test('the west mine wall closes around bends but leaves the side rooms open', async () => {
+test('walls close around mine bends and leave the side rooms open', async () => {
+  const rooms=MINE_ROOMS;
   const { Raycaster, Vector3 } = await import('three');
   const { buildPassage } = await import('../client/src/mines/elhalo/secrets.js');
-  const tunnel = buildPassage(null);
+  const tunnel = buildPassage(null,null,null,true);
   // Look slightly along the track in both directions to catch gaps between square-cut walls.
-  for (const s of new Set(MINE_ROOMS.map(r => r.s))) {
+  for (const s of new Set(rooms.map(r => r.s))) {
     for (const [x,y,z] of [[s.ax,s.ay,s.az], [s.bx,s.by,s.bz]]) {
       for (const tilt of [-.5,-.1,.1,.5]) {
         const dir = new Vector3(s.tz + tilt*s.tx, 0, -s.tx + tilt*s.tz).normalize();
@@ -189,7 +190,7 @@ test('the west mine wall closes around bends but leaves the side rooms open', as
       }
     }
   }
-  for (const {s, id, v0, v1, pillar} of MINE_ROOMS) {
+  for (const {s, id, v0, v1, pillar} of rooms) {
     const entries = pillar ? [(v0 + pillar.v0)/2, (pillar.v1 + v1)/2] : [(v0 + v1)/2];
     for (const v of entries) {
       const {x,z} = segWorld(s,0,v);
@@ -200,13 +201,13 @@ test('the west mine wall closes around bends but leaves the side rooms open', as
 });
 
 test('the control room has open firing lanes, solid steel frames and a solid player barrier', () => {
-  const m = setup(), g = GATEHOUSE, p = put(m,'a',0,g.z1-.83,g.y);
-  const e = Object.assign(m.spawn('luchador'),{x:0,z:-32,y:groundAt(0,-32,50)});
+  const m = setup(), g = GATEHOUSE, x=(LOOKOUT.posts[1]+LOOKOUT.posts[2])/2, p = put(m,'a',x,g.z1-.83,g.y);
+  const e = Object.assign(m.spawn('luchador'),{x:5,z:-29,y:groundAt(5,-29,50)});
   const origin = {x:p.x,y:p.y+1.62,z:p.z};
-  const dy = e.y + e.st.height/2 - origin.y, dz = e.z-origin.z, len = Math.hypot(dy,dz);
-  const dir = {x:0,y:dy/len,z:dz/len};
+  const dx=e.x-x, dy=e.y+e.st.height/2-origin.y, dz=e.z-origin.z, len=Math.hypot(dx,dy,dz);
+  const dir = {x:dx/len,y:dy/len,z:dz/len};
   assert.equal(m.castRay(p,origin,dir).hits[0]?.e,e);
-  const slot = {x:0,y:g.y+1.22,z:g.z1-g.wall/2};
+  const slot = {x,y:g.y+1.22,z:g.z1-g.wall/2};
   assert.equal(insideSolid(slot),false);
   for (const block of [{x:LOOKOUT.posts[1]},{y:g.y+LOOKOUT.sill-.01},{y:g.y+LOOKOUT.lintel+.01}]) {
     assert.ok(insideSolid({...slot,...block}));
@@ -243,7 +244,7 @@ test('the bypass follows the track downhill after the alarm and empties before t
   const top=railAt(RAIL_LENGTH), mouth=railAt(0);
   assert.equal(tunnelArrival(RAIL_LENGTH),FLOOD.delay);
   assert.notEqual(railDistance({x:-45.84,z:-3.16,y:4.75}),null,'outside of first bend');
-  assert.equal(railDistance({...top,x:top.x+.5}),null,'open stairs');
+  assert.equal(railDistance({...top,x:top.x+.5}),null,'open ramp');
   assert.equal(railDistance({...top,y:CREST.y}),null,'dam deck');
   assert.equal(railDistance({...mouth,x:mouth.x+.1}),null,'high ground');
 });
@@ -253,7 +254,7 @@ test('the lever sweeps the tunnel including fliers, a rider and players on foot,
   press(m,put(m,'a',KEY_SPOT.x-.5,KEY_SPOT.z,-2));
   const p = put(m,'a',LEVER.x,LEVER.z+.5,LEVER.y);
   m.openSecret('crack',p);
-  const top = railAt(CART.top), bottom = railAt(CART.bottom);
+  const top = railAt(CART.top), bottom = railAt(2); // just inside the flood boundary
   const rider = put(m,'b',top.x,top.z,top.y);
   const walker = put(m,'c',bottom.x,bottom.z,bottom.y);
   const foe = Object.assign(m.spawn('luchador'),railAt(63));
@@ -277,12 +278,12 @@ test('the lever sweeps the tunnel including fliers, a rider and players on foot,
   at(tunnelArrival(47)+.25);
   assert.ok(owl.dead);
   assert.equal(walker.state,'alive');
-  at(tunnelArrival(CART.bottom)+.25);
+  at(tunnelArrival(2)+.25);
   assert.equal(walker.state,'alive');
-  at(tunnelArrival(CART.bottom)+1.25);
+  at(tunnelArrival(2)+1.25);
   assert.ok(walker.P.health > 0 && walker.P.health < 100);
   put(m,'c',LEVER.x,LEVER.z+.5,LEVER.y);
-  at(tunnelArrival(CART.bottom)+1.5);
+  at(tunnelArrival(2)+1.5);
   assert.ok(!m.flood.submerged.has(walker.id));
   assert.equal(walker.state,'alive');
   assert.equal(p.state,'alive');
@@ -483,6 +484,15 @@ test('mine crate collision matches the visible stack and late joiners see settle
   gate.tick(1);
   assert.deepEqual(boards.instanceMatrix.array,settled);
 });
+test('the east cave is solid beside the railway, even after a blast and flood',()=>{
+  const m=setup(), x=38, z=-5.45, y=groundAt(36,z,1);
+  m.blast({x:x-1,z,y:y+.3},4,10,m.players.get('a'),'frag');
+  assert.ok(walk([[x+2,z]],{x:x-2,z},y).x<x-.35);
+  assert.ok(wallDist({x:36,y:y+1.5,z},{x:1,y:0,z:0},8)<2.2);
+  assert.equal(tunnelFlow({x:x-1,z,y},tunnelArrival(0)+.3),null);
+  assert.equal(SECRET.crack,false);
+});
+
 test('stacked crates seal the lower mine until a grenade opens the way to the dam crest', () => {
   const m = setup();
   assert.equal(SECRET.crack, false, 'a new match starts with everything shut');
@@ -495,14 +505,138 @@ test('stacked crates seal the lower mine until a grenade opens the way to the da
   assert.ok(stop.y>21 && stop.y<22.1);
   press(m,put(m,'a',stop.x,stop.z,stop.y));
   const up = walk(path.slice(1), { x: -33.5, z: -4 }, groundAt(-33.5, -4, 50));
-  assert.ok(up.y > CREST.y - 0.5, `the stair comes out on the crest (y ${up.y.toFixed(2)})`);
+  assert.ok(up.y > CREST.y - 0.5, `the ramp comes out on the crest (y ${up.y.toFixed(2)})`);
   // all over the crest, and never off it into the canyon below
   let at = walk([[MINIGUN.sx, MINIGUN.sz]], up, up.y);
   for (let k = 0; k < 120; k++) {
     const a = Math.sin(k * 12.9898) * 0.5, r = CREST.r0 - 1 + ((k * 7) % 9);
     at = walk([[DAM.cx + r * Math.sin(a), DAM.cz - r * Math.cos(a)]], at, at.y);
-    assert.ok(!pointInPoly(at.x, at.z), `still up on the dam after walk ${k}`);
+    assert.ok(!pointInPoly(at.x, at.z), `still up on the dam after walk ${k} at ${JSON.stringify(at)}`);
   }
+});
+
+test('the empty railway bridges carry a walker across the river in either direction',()=>{
+  for(const b of RAIL_BRIDGES) for(const side of [-1,1]) {
+    const x=side<0?b.x1+.5:b.x0-.5, end=side<0?b.x0-.5:b.x1+.5;
+    const p=walk([[end,b.z]],{x,z:b.z},groundAt(x,b.z,3));
+    assert.ok(Math.abs(p.x-end)<.3);
+    assert.ok(groundAt(0,b.z,b.y0)>terrain(0,b.z)+.75);
+  }
+});
+
+test('the pedestrian ramp reaches the mine through the blast door in both directions',()=>{
+  const m=setup(), door=BLAST_DOORS.find(d=>d.id==='mine');
+  const {a0,a1,r}=MINE_RAMP, path=[];
+  for(let j=0;j<45;j++) {
+    const v=STATION.len-9+j*.2;
+    path.push({x:STATION.ax+v*STATION.tx,z:STATION.az+v*STATION.tz});
+  }
+  for(let j=0;j<=86;j++) {
+    const a=a0+(a1+.02-a0)*j/86;
+    path.push({x:DAM.cx+r*Math.sin(a),z:DAM.cz-r*Math.cos(a)});
+  }
+  for(const q of path) q.y=mineRailFloor(q.x,q.z);
+  assert.ok(MINE_RAMP.r*(MINE_RAMP.a1-MINE_RAMP.a0)>14);
+  for(let i=1;i<path.length;i++) {
+    const a=path[i-1],b=path[i];
+    assert.ok(Math.abs(b.y-a.y)<.37*Math.hypot(b.x-a.x,b.z-a.z),'no steep step');
+  }
+  const above=path.find(q=>q.x>MINE_DOOR.x+2);
+  const shut=walk([[MINE_DOOR.x-1,MINE_DOOR.z]],above,above.y);
+  assert.ok(shut.x>door.x1,'blast door still blocks the ramp');
+  SECRET.doors|=door.bit;
+  for(const u of [-.55,0,.55]) {
+    const pts=path.map(q=>{
+      const a=Math.max(a0,Math.atan2(q.x-DAM.cx,DAM.cz-q.z));
+      return {x:q.x-u*Math.sin(a),z:q.z+u*Math.cos(a),y:q.y};
+    });
+    const body={...pts[0]},p=put(m,'a',body.x,body.z,body.y);
+    p.corr=null;
+    for(const q of pts.concat(pts.slice().reverse())) {
+      stepBody(body,q.x-body.x,q.z-body.z,.38,p.y,1.8);
+      const y=groundAt(body.x,body.z,p.y);
+      assert.ok(Math.hypot(body.x-q.x,body.z-q.z)<.01,'clear path at '+q.x);
+      assert.ok(Math.abs(q.y-y)<.08,'floor follows ramp at '+q.x);
+      m.move(p,body.x,y,body.z,.05);
+      assert.equal(p.corr,null,'server accepted walk at '+q.x);
+    }
+  }
+});
+
+test('the crest parapet stops fire above the spillway and leaves the view over its cap clear',()=>{
+  const dir={x:0,y:0,z:1};
+  const shot=h=>wallDist({x:DAM.cx,y:CREST.y+h,z:DAM.cz-DAM.rf-3},dir,6);
+  assert.ok(shot(.7)<3);
+  assert.equal(shot(1.5),6);
+});
+
+test('concrete piers stop bodies and shots along the crest, with solid caps',()=>{
+  assert.equal(DAM_PIERS.length,5);
+  for(const {a,shaft,cap} of DAM_PIERS) {
+    const pos=(r,v=0)=>segWorld(shaft.s,r,v);
+    const into={x:-Math.sin(a),y:0,z:Math.cos(a)};
+    const eye={...pos(DAM.rf+2.6),y:CREST.y+1.6};
+    assert.ok(Math.abs(wallDist(eye,into,6)-1.4)<.03);
+    assert.ok(insideSolid({...pos(DAM.rf+1),y:eye.y}));
+    assert.equal(groundAt(eye.x,eye.z,cap.y1),CREST.y);
+    const top=pos(DAM.rf+.9);
+    assert.equal(groundAt(top.x,top.z,cap.y1),cap.y1);
+    for(const v of [-.8,0,.8]) {
+      const q=pos(DAM.rf+2.6,v);
+      stepBody(q,3*into.x,3*into.z,.38,CREST.y,1.8);
+      assert.ok(Math.abs(segLocal(shaft.s,q.x,q.z).u-shaft.u1-.38)<.001);
+    }
+    for(const side of [-1,1]) {
+      const q=pos(DAM.rf+1,side*1.7);
+      stepBody(q,-2*side*shaft.tx,-2*side*shaft.tz,.38,CREST.y,1.8);
+      assert.ok(side*segLocal(shaft.s,q.x,q.z).v>1.27);
+    }
+  }
+});
+
+test('the gatehouse walls, window, console and apron rail block a player',()=>{
+  const g=GATEHOUSE;
+  for (const [x,z,dx,dz] of [
+    [g.x0+1,-81,-2,0],[g.x0+1,-77.5,-2,0],[g.x1-1,-79,2,0],
+    [g.x0+1,g.z0+1,0,-2],[g.x0+2,g.z1-1,0,2],[g.x0-2,g.z1-1,0,2],
+  ]) {
+    const q=stepBody({x,z},dx,dz,.38,g.y,1.8);
+    assert.ok(Math.hypot(q.x-x,q.z-z)<.62,JSON.stringify(q));
+  }
+  const q=stepBody({x:LEVER.x,z:LEVER.z+1},0,-2,.38,g.y,1.8);
+  assert.ok(q.z>LEVER.z+.3 && q.z<LEVER.z+.4);
+  assert.equal(ceilingAt(g.x0+1,-79,g.y,1.8),g.y+g.h);
+});
+
+test('gatehouse panels and trim have no overlapping outward faces',async()=>{
+  const { secretParts }=await import('../client/src/mines/elhalo/secrets.js');
+  const blocks=[];
+  secretParts({box:(...b)=>{if(b[0]>16) blocks.push(b.slice(0,6));},arcBox(){},cyl(){}});
+  assert.ok(blocks.length>0);
+  for(const [i,b] of blocks.entries()) for(const other of blocks.slice(0,i)) {
+    for(let face=0;face<6;face++) {
+      if(Math.abs(b[face]-other[face])>.0001) continue;
+      const axes=[0,2,4].filter(k=>k!==(face & ~1));
+      assert.ok(axes.some(k=>Math.min(b[k+1],other[k+1])-Math.max(b[k],other[k])<.0001),
+        'coplanar faces on '+JSON.stringify([b,other]));
+    }
+  }
+});
+
+test('the crest leads straight through the control room doorway to the lever and back',()=>{
+  const m=setup(),g=GATEHOUSE, z=(g.door.z0+g.door.z1)/2;
+  assert.equal(g.y,CREST.y);
+  const start={x:15,z:-83};
+  const approach=[[18.2,-80.5],[18.2,z],[g.x0+1,z]];
+  const up=walk([...approach,[LEVER.x,LEVER.z+.68]],start,CREST.y);
+  assert.ok(Math.hypot(up.x-LEVER.x,up.z-LEVER.z-.68)<.35,JSON.stringify(up));
+  assert.equal(up.y,g.y);
+  const p=put(m,'a',up.x,up.z,up.y);
+  m.action(p,.05);
+  assert.equal(p.prompt?.k,'lever');
+  const back=walk([...approach.reverse(),[start.x,start.z]],up,up.y);
+  assert.ok(Math.hypot(back.x-start.x,back.z-start.z)<.35,JSON.stringify(back));
+  assert.equal(back.y,CREST.y);
 });
 
 test('the east stairs lead over the dam and down the sealed mine to the backs of the explosive crates',()=>{
@@ -521,7 +655,7 @@ test('the east stairs lead over the dam and down the sealed mine to the backs of
     }
     assert.fail('stuck walking to '+[x,z]);
   };
-  for(const wp of [...PLANT.nodes,[14,-86.4],[6,-89.2],[-5,-89.2],[-12,-86.2],...path,[-40,-4]]) go(wp);
+  for(const wp of [...PLANT.nodes,[14,-86.4],[6,-89.2],[-5,-89.2],[-6,-86.6],...path,[-40,-4]]) go(wp);
   const eye={x:p.x,y:p.y+EYE,z:p.z}, east={x:1,y:0,z:0};
   assert.ok(wallDist(eye,east,8)<4);
   assert.ok(walk([[-33,-4]],body,p.y).x < -36);
@@ -926,7 +1060,7 @@ test('one shared cart sweeps bends downhill, then winches up slowly and nudges e
   assert.equal(m.snapshot().cart[0], CART.top);
   const line = [foe(86,'gordo'),foe(51),foe(8.8)];
   const high = foe(51); high.y += 4;
-  const aside = foe(51); aside.x += 1.15;
+  const aside = foe(51); aside.x += CART.halfWidth+aside.st.radius+.15;
   press(m,p); press(m,other);
   assert.equal(p.seat,'c');
   assert.equal(other.seat,null);
@@ -944,7 +1078,10 @@ test('one shared cart sweeps bends downhill, then winches up slowly and nudges e
   assert.ok(!high.dead && !aside.dead);
   assert.equal(other.P.health,100);
   assert.equal(m.cart.d,CART.bottom);
-  assert.ok(p.x < -38, 'dismount inside the tunnel clear of the intact crates');
+  assert.equal(SECRET.crack,false,'the cart stops behind the intact crates');
+  const stop=railAt(CART.bottom);
+  assert.ok(stop.x+CART.halfLength<MINE_CRATES.x0);
+  assert.ok(p.x<stop.x-CART.halfLength && p.z===stop.z,'dismount uphill of the parked cart');
   const up = foe(48), hp=up.hp, x=up.x;
   press(m,p);
   assert.equal(m.cart.dir,1);
@@ -953,6 +1090,37 @@ test('one shared cart sweeps bends downhill, then winches up slowly and nudges e
   assert.ok(Math.abs(up.x-x) > .65);
   assert.equal(m.cart.d,CART.top);
   assert.ok(p.x > top.x && p.x < VOIDS[0].nodes.at(-2)[0]);
+});
+
+test('the open mine mouth stays walkable past the parked cart and riders exit toward town', () => {
+  const m=setup(['a']), top=railAt(CART.top), stop=railAt(CART.bottom);
+  const p=put(m,'a',top.x,top.z,top.y);
+  m.openSecret('crack',p);
+  press(m,p);
+  m.t+=30;
+  m.tickCart();
+  assert.equal(m.cart.d,CART.bottom);
+  assert.ok(p.x>stop.x+CART.halfLength && p.x<CRACK.x);
+  const side=stop.z+1.17;
+  const inside=walk([[p.x,side],[stop.x-2,side]],p,p.y);
+  assert.ok(inside.x<stop.x-1.6,'enter beside the parked car');
+  const outside=walk([[CRACK.x,side],[CRACK.x+2,CRACK.z]],inside,inside.y);
+  assert.ok(outside.x>CRACK.x+1.6,'exit on foot');
+});
+
+test('a player beside the lower wall switch can safely wait for the downhill cart in PvP', () => {
+  const m = setup(['a','b']);
+  m.phase = 'pvp';
+  const [box] = CALL_BOXES;
+  const caller = put(m,'a',box.x,box.z+.25,box.y-1.18);
+  press(m,caller);
+  assert.equal(m.cart.dir,-1);
+  m.t+=30;
+  m.tickCart();
+  assert.equal(m.cart.d,CART.bottom);
+  assert.ok(!m.cart.hit.has(caller.id));
+  m.action(caller,.1);
+  assert.equal(caller.prompt.k,'cart');
 });
 
 test('both station calls send the empty cart, never reverse it or steal a ride', () => {
@@ -1018,7 +1186,7 @@ test('disconnect releases the seat, the empty cart reaches the stop and a new ma
   assert.ok(SECRET.parked);
 });
 
-test('a ground enemy follows the opened railway to the control room and can chase back out', () => {
+test('a ground enemy follows the opened railway to the crest and can chase back out', () => {
   const m=setup(), p=put(m,'a',0,-86,CREST.y);
   m.openSecret('crack',p);
   const e=Object.assign(m.spawn('luchador'), {x:-32,z:-4,y:groundAt(-32,-4,50),spd:4});
@@ -1030,14 +1198,25 @@ test('a ground enemy follows the opened railway to the control room and can chas
   }
 });
 
-test('La Doña can cross behind the open control room, reach the projecting turret and chase back', () => {
+test('the horde follows a player into the control room and back out',()=>{
+  const m=setup(), p=put(m,'a',LEVER.x,LEVER.z+.7,GATEHOUSE.y);
+  const e=Object.assign(m.spawn('luchador'),{x:5,z:-86,y:CREST.y,spd:4});
+  for(const goal of [[LEVER.x,LEVER.z+.7,GATEHOUSE.y],[5,-86,CREST.y]]) {
+    [p.x,p.z,p.y]=goal;
+    const distance=()=>Math.hypot(p.x-e.x,p.z-e.z,p.y-e.y);
+    for(let i=0;i<190 && distance()>2;i++){m.t+=.1;m.ai(.1);}
+    assert.ok(distance()<=2,'enemy at '+[e.x,e.y,e.z]);
+  }
+});
+
+test('La Doña can cross the crest road, reach the projecting turret and chase back', () => {
   const m = setup(), p = put(m,'a',MINIGUN.sx,MINIGUN.sz,CREST.y);
   m.openSecret('crack',p);
   press(m,p);
   const [x,z] = VOIDS[0].nodes.at(-1);
   const e = Object.assign(m.spawn('gordo'), { x,z,y:CREST.y });
   for (const reverse of [false,true]) {
-    if (reverse) { press(m,p); put(m,'a',-11,-85,CREST.y); }
+    if (reverse) { press(m,p); put(m,'a',-11,-84,CREST.y); }
     let crossed = false;
     const goal = { x:p.x, z:p.z }; // the slam can knock a dismounted player back
     const distance = () => Math.hypot(e.x-goal.x,e.z-goal.z);
@@ -1046,7 +1225,7 @@ test('La Doña can cross behind the open control room, reach the projecting turr
       assert.ok(e.y>=CREST.y, 'even the slam lands on the platform');
       if (Math.abs(e.x)<1) {
         crossed = true;
-        assert.ok(e.z+e.st.radius <= GATEHOUSE.z0);
+        assert.ok(crestPolar(e.x,e.z).r-e.st.radius >= CREST.r0-.001);
         assert.ok(crestPolar(e.x,e.z).r+e.st.radius <= CREST.r1+.001);
       }
     }
@@ -1258,6 +1437,8 @@ test('El Pilar de Otoño: per-match 4-digit code, Fortín Sur radio console, wal
 });
 
 test('El Pasadizo side bays and 2-door flank loops give cover, stay clear of the cart, flood, and hold pickups', () => {
+  const m=setup();
+  m.openSecret('crack',m.players.get('a'));
   assert.equal(MINE_ROOMS.length, 4);
   const loops = MINE_ROOMS.filter((rm) => rm.pillar);
   assert.equal(loops.length, 2, 'two 2-door flank loops');
@@ -1278,9 +1459,10 @@ test('El Pasadizo side bays and 2-door flank loops give cover, stay clear of the
     assert.equal(inOrbitalShelter(w.x, y + 0.5, w.z), true, `${rm.id} is underground shelter`);
     assert.ok(passageRoof(w.x, w.z, y) <= y + rm.ceil + 0.15, `${rm.id} has overhead rock`);
     // Included in spillway flood surge.
-    const rd = railDistance({ x: w.x, y: y + 0.2, z: w.z });
-    assert.notEqual(rd, null, `${rm.id} floods with the tunnel`);
-    assert.ok(tunnelDepth(rd, tunnelArrival(rd) + 0.3) > 0.22, `${rm.id} takes lethal flood surge`);
+    const point = { x: w.x, y: y + 0.2, z: w.z };
+    const flow=tunnelFlow(point,0);
+    assert.ok(flow, `${rm.id} floods with the tunnel`);
+    assert.ok(tunnelFlow(point,flow.arrival+.3).depth > .22, `${rm.id} takes lethal flood surge`);
 
     if (rm.pillar) {
       const p = rm.pillar;

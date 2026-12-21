@@ -108,6 +108,15 @@ export function buildTextures(size = 512) {
       return [c[0] * k, c[1] * k, c[2] * k];
     };
   }, (ctx, Sz, R) => { pebbles(Math.round(Sz * Sz / 700), [140, 70, 0.76, 0.6])(ctx, Sz, R); cracks(Math.round(Sz / 40), 'rgba(70,36,22,0.5)', false)(ctx, Sz, R); });
+  // Crushed granite packed under the sleepers. Small tile with a mix of
+  // pale chips and dark fines so it stays legible between two ties.
+  const ballast = make(Math.min(256,S), 427, R => {
+    const grit=tiling(R,31,2);
+    return (u,v,g)=>{
+      const k=82+grit(u,v)*93+g*66;
+      return [k,k*.94,k*.9];
+    };
+  },pebbles(1650,[88,120,.93,.88]));
   const sand = make(S, 37, (R) => {
     const big = tiling(R, 4, 3), fine = tiling(R, 32, 3);
     return (u, v, g) => {
@@ -170,7 +179,7 @@ export function buildTextures(size = 512) {
     return (u,v) => [255*swell(u,v), 255*swell(u+.35,v+.52), 255*froth(u,v)];
   });
   currents.colorSpace = THREE.NoColorSpace;
-  return { earth, scrub, sand, rock, plaster, concrete, tiles, wood, currents };
+  return { earth, scrub, sand, rock, plaster, concrete, tiles, wood, currents, ballast };
 }
 
 // ---- the three ways world.js wears them. All are ordinary lit materials with a few lines added to their shaders, so
