@@ -7,7 +7,7 @@ import { arrival } from '../server/elhalo/flood.js';
 import { ENEMY_TYPES } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
 import { santaNotice } from '../client/src/mines/elhalo/winterBunker.js';
-import { dogFloor, iceAt, TRACK_LIMIT } from '../server/elhalo/winter.js';
+import { dogFloor, iceAt, stepBoots, TRACK_LIMIT } from '../server/elhalo/winter.js';
 import { motor, resetDrive } from '../client/src/mines/elhalo/drive.js';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -106,6 +106,25 @@ test('the Spanish duty board rolls over at Denver midnight without a negative co
   assert.equal(headline('2026-12-25T07:00:00Z'),'¡HOY LLEGA SANTA!');
   assert.equal(headline('2026-12-26T07:00:00Z'),'SANTA YA PASÓ');
   assert.equal(headline('2027-01-01T07:00:00Z'),'SANTA YA PASÓ');
+});
+
+test('boots coast on release, brake against input and regain grip on shore', () => {
+  for (const fps of [30, 60, 120]) {
+    const slide = { x: 3.24, z: -4.32 };
+    let distance = 0;
+    for (let i = 0; i < 2 * fps; i++) {
+      stepBoots(slide, 0, 0, 1 / fps, true);
+      distance += Math.hypot(slide.x, slide.z) / fps;
+      if (i === fps - 1) assert.ok(slide.x > 1 && slide.z < -1);
+    }
+    assert.ok(distance > 4.1 && distance < 4.4);
+    assert.equal(Math.hypot(slide.x, slide.z), 0);
+  }
+  const slide = { x: 5.4, z: 0 };
+  for (let i = 0; i < 15; i++) stepBoots(slide, -5.4, 0, 1 / 60, true);
+  assert.ok(slide.x < 0);
+  stepBoots(slide, 0, 0, 1 / 60, false);
+  assert.equal(slide.x, 0);
 });
 
 test('braking and lateral grip both drop on ice without raising the speed cap',()=>{

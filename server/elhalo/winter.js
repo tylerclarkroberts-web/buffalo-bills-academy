@@ -5,6 +5,20 @@ export function iceAt(x, z, feet) {
   return ice != null && Math.abs(feet - ice) < .12;
 }
 
+export function stepBoots(slide, vx, vz, dt, icy) {
+  if (icy && !vx && !vz) {
+    // Lose speed steadily on release. A 5.4 m/s walk glides about 4.3 m.
+    const speed = Math.hypot(slide.x, slide.z);
+    const keep = speed ? Math.max(0, 1 - 3.4 * dt / speed) : 0;
+    slide.x *= keep;
+    slide.z *= keep;
+    return;
+  }
+  const grip = icy ? 1 - Math.exp(-dt * 3.2) : 1;
+  slide.x += (vx - slide.x) * grip;
+  slide.z += (vz - slide.z) * grip;
+}
+
 // Keep the avalanche out of the support calculation. It can bury a player on ice.
 export function winterFloor(winter, floor, x, z, ...args) {
   const y = floor(x, z, ...args);

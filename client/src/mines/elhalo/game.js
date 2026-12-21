@@ -16,7 +16,7 @@ import { winterScene } from './winter.js';
 import { holidayTrain } from './winterTrain.js';
 import { outfit, ornament } from './winterGear.js';
 import { holidayNamesEs, holidayNames } from './winterCast.js';
-import { iceAt, winterFloor, dogFloor } from '../../../../server/elhalo/winter.js';
+import { iceAt, stepBoots, winterFloor, dogFloor } from '../../../../server/elhalo/winter.js';
 import { picadoSpans } from './world.js';
 import { loadCast, loadWinterCast, disposeCast } from './cast.js';
 import { holdLongGun, releaseGrip, workWeapon } from './grip.js';
@@ -2777,9 +2777,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           if (d - moved <= lunge.stop + 0.05 || t >= lunge.until || (step > 0.05 && moved < step * 0.3)) land();
         } else {
           const spd = SPEED * (crouched ? CROUCH_SPEED : 1) * (myPower() === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1);
-          const grip = winter && me?.air == null && onGround && iceAt(pos.x,pos.z,pos.y) ? 1-Math.exp(-dt*3.2) : 1;
-          slide.x += ((fx*mz+rx*mx)*spd-slide.x)*grip;
-          slide.z += ((fz*mz+rz*mx)*spd-slide.z)*grip;
+          const icy = winter && me?.air == null && onGround && iceAt(pos.x,pos.z,pos.y);
+          stepBoots(slide, (fx*mz+rx*mx)*spd, (fz*mz+rz*mx)*spd, dt, icy);
           stepBody(pos,slide.x*dt,slide.z*dt,rad,pos.y,tall);
         }
         let px = 0, pz = 0;
