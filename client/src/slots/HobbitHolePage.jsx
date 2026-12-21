@@ -1,0 +1,622 @@
+// "The Hobbit Hole" Slot Machine — horrible tiny college basement apartment theme (ZERO LOTR!).
+// Server-authoritative (crypto.randomInt in server/slots/hobbitHole.js). Play money only.
+// Features: CHEAP RENT Free Spins (2x -> 12x Rent Savings Multiplier) & 5 PEOPLE IN ONE BED (expanding wild bunk pile-on).
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { api, useSession, refreshSession } from '../api.js';
+import { navigate } from '../App.jsx';
+import { SignIn } from '../Home.jsx';
+import { useMedia } from '../ui.jsx';
+import { HobbitSym, HOBBIT_SYM_META } from './hobbitArt.jsx';
+import { hobbitSfx, isMuted, setMuted } from './hobbitSfx.js';
+import './hobbitHole.css';
+
+const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+const ALL_FILL = [
+  'protein_shake', 'washer_dryer', 'weird_toilet', 'upstairs_couple',
+  'french_toast', 'creepy_roommate', 'great_parking', 'bunk_bed', 'door_tie',
+];
+const randSym = () => ALL_FILL[Math.floor(Math.random() * ALL_FILL.length)];
+
+const INITIAL_GRID = [
+  'great_parking', 'french_toast', 'protein_shake',
+  'door_tie', 'bunk_bed', 'weird_toilet',
+  'creepy_roommate', 'bunk_bed', 'washer_dryer',
+  'upstairs_couple', 'door_tie', 'french_toast',
+  'great_parking', 'weird_toilet', 'creepy_roommate',
+];
+
+const BUNK_SLOTS = [
+  { n: 1, short: 'Dude 1', mult: '1×' },
+  { n: 2, short: 'Dude 2', mult: '2×' },
+  { n: 3, short: 'Dude 3', mult: '3×' },
+  { n: 4, short: 'GF #1',  mult: '5×' },
+  { n: 5, short: 'GF #2',  mult: '10×' },
+];
+
+const RENT_LADDER = [2, 3, 5, 8, 12];
+
+function winCells(grid, wins) {
+  const on = new Set();
+  for (const w of wins || []) {
+    for (let r = 0; r < w.n; r++) {
+      for (let k = 0; k < 3; k++) {
+        const s = grid[r * 3 + k];
+        if (s === w.sym || s === 'bunk_bed') on.add(r * 3 + k);
+      }
+    }
+  }
+  return on;
+}
+
+function winTier(x) {
+  if (x >= 100) return { label: 'BASEMENT JACKPOT!', cls: 'tier-jackpot' };
+  if (x >= 50)  return { label: 'LANDLORD SPECIAL!', cls: 'tier-mega' };
+  if (x >= 20)  return { label: 'HUGE WIN!', cls: 'tier-huge' };
+  if (x >= 8)   return { label: 'BIG WIN!', cls: 'tier-big' };
+  if (x >= 3)   return { label: 'NICE!', cls: 'tier-nice' };
+  return null;
+}
+
+export default function HobbitHolePage() {
+  const { me } = useSession();
+  const [v, setV] = useState(null);
+  const [err, setErr] = useState('');
+  const [bet, setBet] = useState(() => Number(localStorage.getItem('bba.hobbitSlots.bet')) || 1);
+  const [turbo, setTurbo] = useState(() => localStorage.getItem('bba.hobbitSlots.turbo') === '1');
+  const [grid, setGrid] = useState(INITIAL_GRID);
+  const [spinning, setSpinning] = useState([]);
+  const [anticipateReel, setAnticipateReel] = useState(-1);
+  const [busy, setBusy] = useState(false);
+  const [glow, setGlow] = useState(new Set());
+  const [expandedReels, setExpandedReels] = useState([]);
+  const [bunkLevel, setBunkLevel] = useState(0); // 0..5 occupants lit on meter
+  const [shaking, setShaking] = useState(false);
+  const [coins, setCoins] = useState(0); // increments to trigger coin burst
+  const [cheapHud, setCheapHud] = useState(null); // { left, total, mult, totalSpins }
+  const [banner, setBanner] = useState(null); // { title, sub, kind }
+  const [win, setWin] = useState(null); // { amount, x }
+  const [cash, setCash] = useState(null);
+  const [muted, setMute] = useState(isMuted());
+  const [modal, setModal] = useState(null); // { kind: 'pays'|'summary'|'reality'|'break', data }
+  const [now, setNow] = useState(Date.now());
+  const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const skip = useRef(false);
+  const stageRef = useRef(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [, tick] = useState(0);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, [!!v, !!me]);
+
+  const load = async () => {
+    const r = await api('GET', '/slots/hobbit-hole');
+    setV(r);
+    setCash(r.bankroll);
+    if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: null } });
+  };
+
+  useEffect(() => {
+    document.title = "The Hobbit Hole · Slots Parlor · Buffalo Bill's Academy";
+    if (me) load().catch((e) => setErr(e.message));
+  }, [me?.id]);
+
+  useEffect(() => {
+    if (v && bet > v.maxBet && v.maxBet) {
+      const best = v.bets.filter((b) => b <= v.maxBet).at(-1);
+      if (best) setBet(best);
+    }
+  }, [v?.maxBet]);
+
+  useEffect(() => {
+    try { localStorage.setItem('bba.hobbitSlots.bet', String(bet)); } catch { /* ignore */ }
+  }, [bet]);
+
+  useEffect(() => {
+    try { localStorage.setItem('bba.hobbitSlots.turbo', turbo ? '1' : '0'); } catch { /* ignore */ }
+  }, [turbo]);
+
+  // Reel blur ticker while spinning
+  useEffect(() => {
+    if (!spinning.length || reduced) return undefined;
+    const id = setInterval(() => tick((n) => n + 1), 65);
+    return () => clearInterval(id);
+  }, [spinning.length, reduced]);
+
+  // Break countdown ticker
+  useEffect(() => {
+    if (modal?.kind !== 'break') return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [modal?.kind]);
+
+  const wait = (ms) => new Promise((resolve) => {
+    if (skip.current || reduced) return resolve();
+    const scaled = turbo ? Math.max(40, Math.round(ms * 0.45)) : ms;
+    const id = setTimeout(resolve, scaled);
+    const check = setInterval(() => {
+      if (skip.current) { clearTimeout(id); clearInterval(check); resolve(); }
+    }, 30);
+    setTimeout(() => clearInterval(check), scaled + 50);
+  });
+
+  const cell = useMemo(() => {
+    if (!size.w || !size.h) return 0;
+    const maxW = Math.floor((size.w - 44) / 5);
+    const maxH = Math.floor((size.h - 32) / 3);
+    return Math.max(44, Math.min(118, maxW, maxH));
+  }, [size.w, size.h]);
+
+  const spinReels = async (targetGrid) => {
+    setGlow(new Set());
+    setExpandedReels([]);
+    setAnticipateReel(-1);
+    setSpinning([0, 1, 2, 3, 4]);
+    hobbitSfx.spinStart();
+    await wait(240);
+
+    let scattersSeen = 0;
+    for (let r = 0; r < 5; r++) {
+      if (scattersSeen >= 2 && r >= 2 && !skip.current && !reduced) {
+        setAnticipateReel(r);
+        hobbitSfx.anticipation();
+        await wait(360);
+      } else {
+        await wait(r === 0 ? 110 : 120);
+      }
+      setGrid((prev) => {
+        const next = [...prev];
+        for (let k = 0; k < 3; k++) next[r * 3 + k] = targetGrid[r * 3 + k];
+        return next;
+      });
+      setSpinning((prev) => prev.filter((x) => x !== r));
+      setAnticipateReel(-1);
+      hobbitSfx.reelStop(r);
+
+      let reelScat = 0;
+      for (let k = 0; k < 3; k++) if (targetGrid[r * 3 + k] === 'door_tie') reelScat++;
+      if (reelScat > 0) {
+        scattersSeen += reelScat;
+        hobbitSfx.scatterLand(scattersSeen);
+      }
+    }
+  };
+
+  const playFiveInOneBed = async (feat, betAmt) => {
+    setBanner({
+      kind: 'bunk',
+      title: feat.occupants === 5 ? '5 PEOPLE IN ONE BED!!' : `BUNK BED PILE-ON! (${feat.occupants}/5)`,
+      sub: '3 dudes + 2 girlfriends · Expanding Wilds!',
+    });
+    setExpandedReels(feat.expandedReels);
+    setGrid(feat.grid);
+    setShaking(true);
+
+    for (let i = 1; i <= feat.occupants; i++) {
+      setBunkLevel(i);
+      hobbitSfx.bunkCreak(i);
+      await wait(i === 5 ? 360 : 210);
+    }
+
+    if (feat.occupants === 5) {
+      hobbitSfx.fiveInOneBed();
+      setCoins((c) => c + 1);
+      setBanner({
+        kind: 'five',
+        title: '5 PEOPLE IN ONE BED!! 10×',
+        sub: `All 3 dudes + 2 girlfriends crammed in! +${money(Math.round(feat.pay * betAmt * 100) / 100)}`,
+      });
+      await wait(950);
+    } else {
+      setBanner({
+        kind: 'bunk',
+        title: `${feat.occupants}/5 ON THE BUNK! ${feat.mult}×`,
+        sub: `${feat.roster[feat.roster.length - 1]} piled on! +${money(Math.round(feat.pay * betAmt * 100) / 100)}`,
+      });
+      await wait(650);
+    }
+    setShaking(false);
+    setGlow(winCells(feat.grid, feat.wins));
+    await wait(450);
+    setBanner(null);
+  };
+
+  const doSpin = async () => {
+    if (busy || !v || !v.maxBet || bet > v.maxBet || modal) return;
+    setErr('');
+    setBusy(true);
+    skip.current = false;
+    setWin(null);
+    setBanner(null);
+    setBunkLevel(0);
+    setCash((c) => (c != null ? Math.max(0, Math.round((c - bet) * 100) / 100) : c));
+
+    let resp;
+    try {
+      resp = await api('POST', '/slots/hobbit-hole/spin', { bet });
+    } catch (e) {
+      setBusy(false);
+      setErr(e.message || 'Spin failed');
+      if (v) setCash(v.bankroll);
+      if (e.until) setModal({ kind: 'break', data: { until: e.until, summary: null } });
+      return;
+    }
+
+    const res = resp.result;
+    await spinReels(res.grid);
+
+    // Show base bunk count if 1 bunk_bed landed without triggering pile-on
+    if (!res.fiveInOneBed && res.bunkCount > 0) {
+      setBunkLevel(res.bunkCount);
+    }
+
+    // Feature 1: 5 People in One Bed on base spin
+    if (res.fiveInOneBed) {
+      await playFiveInOneBed(res.fiveInOneBed, bet);
+    } else if (res.wins?.length) {
+      setGlow(winCells(res.grid, res.wins));
+      if (res.basePay >= 5) hobbitSfx.winBig();
+      else hobbitSfx.winSmall();
+      await wait(380);
+    }
+
+    // Feature 2: CHEAP RENT Free Spins
+    if (res.cheapRent) {
+      const cr = res.cheapRent;
+      hobbitSfx.cheapRentTrigger();
+      setCoins((c) => c + 1);
+      setBanner({
+        kind: 'rent',
+        title: "CHEAP RENT! $225/MO!",
+        sub: `${cr.spinsAwarded} Free Spins · Escalating 2× → 12× Rent Multiplier!`,
+      });
+      await wait(1100);
+      setBanner(null);
+
+      let running = cr.scatterPay;
+      for (let idx = 0; idx < cr.spins.length; idx++) {
+        const fs = cr.spins[idx];
+        const left = cr.spins.length - idx - 1;
+        setCheapHud({ left, total: running, mult: fs.rentMult, totalSpins: cr.spins.length });
+        setBunkLevel(0);
+        await spinReels(fs.grid);
+
+        if (fs.bunk) {
+          await playFiveInOneBed(fs.bunk, bet);
+        } else if (fs.wins?.length) {
+          setGlow(winCells(fs.finalGrid, fs.wins));
+          if (fs.pay >= 8) hobbitSfx.winBig();
+          else hobbitSfx.winSmall();
+        }
+
+        running = Math.round((running + fs.pay) * 1000) / 1000;
+        setCheapHud({ left, total: running, mult: fs.nextRentMult, totalSpins: cr.spins.length });
+
+        if (fs.retrigger > 0) {
+          hobbitSfx.cheapRentTrigger();
+          setBanner({ kind: 'rent', title: `+${fs.retrigger} MORE FREE SPINS!`, sub: 'Lease renewed at $225/mo!' });
+          await wait(550);
+          setBanner(null);
+        } else {
+          await wait(fs.pay > 0 ? 420 : 220);
+        }
+      }
+
+      setBanner({
+        kind: 'rent',
+        title: 'CHEAP RENT COMPLETE!',
+        sub: `Total Bonus: ${money(Math.round(cr.totalPay * bet * 100) / 100)} (Peak ${cr.maxRentMult}×)`,
+      });
+      setCoins((c) => c + 1);
+      hobbitSfx.winBig();
+      await wait(1000);
+      setBanner(null);
+      setCheapHud(null);
+    }
+
+    // Final win display & tier banner
+    const tier = winTier(resp.x);
+    setWin({ amount: resp.win, x: resp.x });
+    if (tier) {
+      setCoins((c) => c + 1);
+      if (resp.x >= 8) hobbitSfx.winBig();
+      setBanner({ kind: tier.cls, title: tier.label, sub: `${money(resp.win)} (${resp.x.toFixed(1)}×)` });
+      await wait(850);
+      setBanner(null);
+    } else if (resp.win > 0 && !res.cheapRent && !res.fiveInOneBed) {
+      hobbitSfx.winSmall();
+    }
+
+    setCash(resp.bankroll);
+    setV((prev) => prev ? { ...prev, bankroll: resp.bankroll, maxBet: resp.maxBet, session: resp.session } : prev);
+    setBusy(false);
+    refreshSession();
+
+    if (resp.breakUntil) {
+      setModal({ kind: 'break', data: { until: resp.breakUntil, summary: resp.reality } });
+    } else if (resp.reality) {
+      setModal({ kind: 'reality', data: resp.reality });
+    }
+  };
+
+  // Spacebar spin shortcut
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code === 'Space' && !modal && document.activeElement?.tagName !== 'BUTTON') {
+        e.preventDefault();
+        if (busy) skip.current = true;
+        else doSpin();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const endSession = async () => {
+    if (busy) return;
+    const r = await api('POST', '/slots/hobbit-hole/end');
+    setV((prev) => prev ? { ...prev, session: null, bankroll: r.bankroll } : prev);
+    if (r.summary) setModal({ kind: 'summary', data: r.summary });
+  };
+
+  if (!me) {
+    return (
+      <div className="screen hh-screen">
+        <div className="hh-empty panel">
+          <h1 className="western">The Hobbit Hole</h1>
+          <p>Sign in to play The Hobbit Hole slots (play money only).</p>
+          <SignIn />
+        </div>
+      </div>
+    );
+  }
+  if (!v) {
+    return <div className="screen hh-screen"><div className="hh-empty muted">{err || 'Flickering the basement fluorescent…'}</div></div>;
+  }
+
+  const allowed = v.bets.filter((b) => b <= v.maxBet);
+  const bi = v.bets.indexOf(bet);
+  const s = v.session;
+  const breakLeft = modal?.kind === 'break' ? Math.max(0, modal.data.until - now) : 0;
+
+  return (
+    <div className={`screen hh-screen ${reduced ? 'rm' : ''} ${cheapHud ? 'cheap-mode' : ''} ${shaking ? 'hh-shake' : ''}`} data-test="hobbit-slots">
+      <div className="hh-cabinet">
+        {/* Exposed basement copper pipe across the top */}
+        <div className="hh-pipe" aria-hidden="true">
+          <span className="hh-pipe-collar c1" />
+          <span className="hh-pipe-collar c2" />
+          <span className="hh-pipe-collar c3" />
+        </div>
+
+        {/* Header */}
+        <header className="hh-head">
+          <div className="hh-head-l">
+            <button className="btn ghost small hh-back" onClick={() => navigate('/slots')} disabled={busy} data-test="hh-back">← Room</button>
+            <div className="hh-title">
+              <h1>THE HOBBIT HOLE</h1>
+              <span className="hh-neon-tag">RENT $225/MO</span>
+            </div>
+          </div>
+          <div className="hh-head-r">
+            <span className="hh-cash num" data-test="hh-cash">{money(cash ?? v.bankroll)}</span>
+            <button
+              className={`btn ghost small hh-turbo ${turbo ? 'on' : ''}`}
+              onClick={() => setTurbo((t) => !t)}
+              aria-pressed={turbo}
+              title="Turbo spin speed"
+              data-test="hh-turbo"
+            >⚡</button>
+            <button
+              className="btn ghost small"
+              onClick={() => { const m = !muted; setMuted(m); setMute(m); }}
+              aria-pressed={muted}
+              aria-label={muted ? 'Unmute' : 'Mute'}
+              data-test="hh-mute"
+            >{muted ? '🔇' : '🔊'}</button>
+            <button className="btn ghost small" onClick={() => setModal({ kind: 'pays' })} disabled={busy} aria-label="Paytable" data-test="hh-pays">?</button>
+            <button className="btn ghost small hh-end" onClick={endSession} disabled={busy || !s} data-test="hh-end">End</button>
+          </div>
+        </header>
+
+        {/* Feature Strip: Bunk Bed Occupancy Meter OR Cheap Rent Multiplier Ladder */}
+        <div className="hh-feature-bar" data-test="hh-feature-bar">
+          {cheapHud ? (
+            <div className="hh-rent-hud" data-test="hh-rent-hud">
+              <span className="hh-rent-pill">CHEAP RENT · <b>{cheapHud.left}</b> LEFT</span>
+              <div className="hh-ladder">
+                {RENT_LADDER.map((m) => (
+                  <span key={m} className={`hh-step ${cheapHud.mult === m ? 'active' : cheapHud.mult > m ? 'done' : ''}`}>{m}×</span>
+                ))}
+              </div>
+              <span className="hh-rent-tot num">{money(Math.round(cheapHud.total * bet * 100) / 100)}</span>
+            </div>
+          ) : (
+            <div className="hh-bunk-meter" data-test="hh-bunk-meter">
+              <span className="hh-bunk-label">5 IN ONE BED</span>
+              <div className="hh-bunk-slots">
+                {BUNK_SLOTS.map((slot) => (
+                  <div
+                    key={slot.n}
+                    className={`hh-bunk-pip ${bunkLevel >= slot.n ? 'lit' : ''} ${slot.n === 5 && bunkLevel === 5 ? 'max' : ''}`}
+                  >
+                    <span className="pip-who">{slot.short}</span>
+                    <span className="pip-m">{slot.mult}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Reel Stage */}
+        <div className="hh-stage" ref={stageRef}>
+          <div
+            className="hh-reels"
+            style={{ '--hh-cell': `${cell}px`, visibility: cell ? 'visible' : 'hidden' }}
+            data-test="hh-machine"
+          >
+            {[0, 1, 2, 3, 4].map((r) => {
+              const isSpinning = spinning.includes(r);
+              const isExpanded = expandedReels.includes(r);
+              const isAnticipating = anticipateReel === r;
+              return (
+                <div
+                  key={r}
+                  className={`hh-reel ${isSpinning ? 'spin' : ''} ${isExpanded ? 'wild-reel' : ''} ${isAnticipating ? 'anticipate' : ''}`}
+                >
+                  {[0, 1, 2].map((k) => {
+                    const i = r * 3 + k;
+                    const sym = isSpinning ? (reduced ? grid[i] : randSym()) : grid[i];
+                    return (
+                      <div
+                        key={k}
+                        className={`hh-cell ${glow.has(i) ? 'glow' : ''} ${sym === 'bunk_bed' ? 'is-wild' : ''} ${sym === 'door_tie' ? 'is-scat' : ''}`}
+                        data-sym={sym}
+                        data-cell={i}
+                      >
+                        <HobbitSym s={sym} />
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+
+            {/* Coin fountain particles */}
+            {coins > 0 && !reduced && (
+              <div key={coins} className="hh-coins" aria-hidden="true">
+                {Array.from({ length: 18 }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className="hh-coin"
+                    style={{
+                      '--dx': `${((idx * 37) % 100) - 50}%`,
+                      '--dl': `${(idx % 6) * 0.06}s`,
+                      '--rx': `${((idx * 53) % 240) - 120}px`,
+                    }}
+                  >$</span>
+                ))}
+              </div>
+            )}
+
+            {/* Feature & Win Tier Banner */}
+            {banner && (
+              <div className={`hh-banner b-${banner.kind}`} role="status" data-test="hh-banner">
+                <b>{banner.title}</b>
+                {banner.sub && <span>{banner.sub}</span>}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Controls */}
+        <div className="hh-controls">
+          <div className="hh-bet" aria-label="Bet">
+            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.max(0, bi - 1)])} disabled={busy || bi <= 0} aria-label="Lower bet" data-test="hh-bet-down">−</button>
+            <span className="hh-betv num" data-test="hh-bet">{money(bet)}</span>
+            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.min(v.bets.length - 1, bi + 1)])} disabled={busy || !allowed.includes(v.bets[bi + 1])} aria-label="Raise bet" data-test="hh-bet-up">+</button>
+          </div>
+
+          {busy ? (
+            <button className="btn hh-spin skip" onClick={() => { skip.current = true; }} data-test="hh-skip">SKIP ›</button>
+          ) : (
+            <button
+              className="btn hh-spin"
+              onClick={doSpin}
+              disabled={!v.maxBet || bet > v.maxBet || !!modal}
+              data-test="hh-spin"
+            >SPIN</button>
+          )}
+
+          <div className="hh-win" role="status" data-test="hh-win">
+            {err ? <span className="err">{err}</span>
+              : win ? (win.amount > 0 ? <><span className="muted">WIN</span> <b className="num hh-win-num">{money(win.amount)}</b></> : <span className="muted">No win</span>)
+              : <span className="muted">243 Ways · Max {money(v.maxBet)}</span>}
+          </div>
+
+          <div className="hh-sess small muted" data-test="hh-session">
+            {s ? <><span className="num">{s.spins}</span> spins · <span className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{s.net >= 0 ? '+' : '−'}{money(Math.abs(s.net))}</span></> : '243 Ways · ~95.5% RTP'}
+          </div>
+        </div>
+      </div>
+
+      {/* Modals: Paytable / Session Summary / Reality / Break */}
+      {modal && (
+        <div className="hh-modal-bg" onClick={() => modal.kind !== 'break' && setModal(null)}>
+          <div className="hh-modal panel" onClick={(e) => e.stopPropagation()} data-test="hh-modal">
+            {modal.kind === 'pays' && (
+              <>
+                <div className="hh-modal-head">
+                  <h2>The Hobbit Hole · Paytable</h2>
+                  <button className="btn ghost small" onClick={() => setModal(null)}>×</button>
+                </div>
+                <div className="hh-pay-feats">
+                  <div className="hh-pf">
+                    <b>CHEAP RENT (3+ Tie on the Door)</b>
+                    <p>8 / 12 / 16 Free Spins + instant scatter pay. Every win climbs the Rent Savings Multiplier: <b>2× → 3× → 5× → 8× → 12×</b>! 2+ ties retrigger.</p>
+                  </div>
+                  <div className="hh-pf">
+                    <b>5 PEOPLE IN ONE BED (Makeshift Bunk Bed Wilds)</b>
+                    <p>2+ Bunk Beds (or a surprise pile-on) expand into FULL WILD REELS as 3 dudes + 2 girlfriends cram in: <b>2× → 3× → 5× → 10×</b>!</p>
+                  </div>
+                </div>
+                <div className="hh-pay-grid">
+                  {Object.keys(HOBBIT_SYM_META).map((sym) => {
+                    const meta = HOBBIT_SYM_META[sym];
+                    const p = v.paytable?.[sym];
+                    return (
+                      <div key={sym} className="hh-pay-row">
+                        <div className="hh-pay-ico"><HobbitSym s={sym} /></div>
+                        <div className="hh-pay-info">
+                          <b>{meta.name}</b>
+                          <span className="small muted">{p ? `3: ${p[0]}× · 4: ${p[1]}× · 5: ${p[2]}×` : meta.tier}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="small muted hh-pay-foot">243 ways left to right · Max win 2,500× bet · ~95.5% RTP · Play money only.</p>
+              </>
+            )}
+
+            {(modal.kind === 'summary' || modal.kind === 'reality' || modal.kind === 'break') && (
+              <>
+                <div className="hh-modal-head">
+                  <h2>{modal.kind === 'break' ? 'Basement Break Time' : modal.kind === 'reality' ? 'Session Check-In' : 'Session Summary'}</h2>
+                </div>
+                {modal.data?.summary || (modal.kind !== 'break' && modal.data) ? (() => {
+                  const d = modal.kind === 'break' ? modal.data.summary : modal.data;
+                  return (
+                    <div className="hh-sum">
+                      <div><span>Spins</span><b className="num">{d.spins}</b></div>
+                      <div><span>Wagered</span><b className="num">{money(d.wagered)}</b></div>
+                      <div><span>Won</span><b className="num">{money(d.won)}</b></div>
+                      <div><span>Net</span><b className={`num ${d.net >= 0 ? 'pos' : 'neg'}`}>{d.net >= 0 ? '+' : '−'}{money(Math.abs(d.net))}</b></div>
+                      <div><span>Biggest</span><b className="num">{money(d.biggest)} ({d.biggestX}×)</b></div>
+                    </div>
+                  );
+                })() : null}
+                {modal.kind === 'break' && (
+                  <p className="small muted">Machine resting for {Math.ceil(breakLeft / 1000)}s. Stretch your legs!</p>
+                )}
+                <div className="hh-modal-actions">
+                  {modal.kind === 'reality' && <button className="btn ghost" onClick={() => { setModal(null); endSession(); }}>End session</button>}
+                  {modal.kind === 'summary' && <button className="btn" onClick={() => setModal(null)}>Keep playing</button>}
+                  {modal.kind === 'break' && <button className="btn" disabled={breakLeft > 0} onClick={() => setModal(null)}>{breakLeft > 0 ? 'Resting…' : 'Back to the reels'}</button>}
+                  <button className="btn ghost" onClick={() => navigate('/slots')}>Back to Slots Room</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

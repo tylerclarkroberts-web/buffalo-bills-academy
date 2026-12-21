@@ -1,0 +1,430 @@
+/* High-Limit Las Vegas Walkable Slots Parlor (Zero Scroll!) */
+.sr-screen {
+  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 0%, #30120c, #0f0504 85%);
+  box-sizing: border-box;
+}
+.sr-empty {
+  max-width: 420px;
+  text-align: center;
+  padding: 24px;
+}
+
+.sr-shell {
+  width: 100%;
+  max-width: 1180px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 2.5px solid #d4a04a;
+  background: #140706;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85), 0 0 28px rgba(212, 160, 74, 0.22);
+}
+
+/* Top HUD */
+.sr-hud-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: linear-gradient(180deg, #34130b, #1c0905);
+  border-bottom: 1.5px solid rgba(212, 160, 74, 0.45);
+}
+.sr-hud-l {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sr-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.sr-brand h1 {
+  margin: 0;
+  font-size: clamp(17px, 2.2vw, 23px);
+  color: #ffeaa7;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+.sr-sub {
+  font-size: 12px;
+  color: rgba(255, 232, 188, 0.72);
+}
+.sr-bank {
+  font-weight: 800;
+  font-size: 15px;
+  color: #ffeaa7;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1.5px solid #d4a04a;
+}
+
+/* Walkable Floor Stage */
+.sr-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+.sr-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 45%;
+  pointer-events: none;
+}
+.sr-bg-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 42%, transparent 40%, rgba(10, 3, 2, 0.58) 100%),
+    linear-gradient(180deg, rgba(15, 5, 3, 0.35) 0%, transparent 25%, transparent 78%, rgba(10, 3, 2, 0.55) 100%);
+  pointer-events: none;
+}
+
+/* Overhead Vegas Marquee */
+.sr-marquee {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 22px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(72, 18, 10, 0.94), rgba(28, 7, 4, 0.94));
+  border: 2px solid #f6c453;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.75), 0 0 24px rgba(246, 185, 59, 0.5);
+  white-space: nowrap;
+}
+.sr-marquee-txt {
+  font-family: 'Anton', Impact, sans-serif;
+  font-size: clamp(13px, 1.8vw, 19px);
+  letter-spacing: 2.2px;
+  color: #fff4b8;
+  text-shadow: 0 0 12px rgba(255, 195, 18, 0.75);
+}
+.sr-bulbs {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff8c4;
+  box-shadow: 0 0 10px #f6b93b;
+  animation: sr-blink 1s ease-in-out infinite alternate;
+}
+@keyframes sr-blink {
+  from { opacity: 0.4; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.2); }
+}
+
+.sr-mobile-teaser {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  font-size: 9.5px;
+  letter-spacing: 1px;
+  font-weight: 800;
+  color: #ffeaa7;
+  background: rgba(16, 6, 4, 0.8);
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(246, 185, 59, 0.45);
+  white-space: nowrap;
+}
+
+/* 3D Las Vegas Cabinets */
+.sr-cab {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.2s cubic-bezier(0.2, 1.3, 0.4, 1), filter 0.2s ease;
+}
+.sr-cab.playable:hover, .sr-cab.near {
+  transform: translate(-50%, -53%) scale(1.06);
+  filter: drop-shadow(0 0 20px rgba(255, 215, 90, 0.65));
+}
+.sr-cab.cab-hobbit.playable:hover, .sr-cab.cab-hobbit.near {
+  filter: drop-shadow(0 0 22px rgba(46, 213, 115, 0.72));
+}
+.sr-pool {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 190px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 200, 80, 0.42), transparent 70%);
+  pointer-events: none;
+}
+.cab-hobbit .sr-pool {
+  background: radial-gradient(ellipse, rgba(46, 213, 115, 0.45), transparent 70%);
+}
+.cab-coming .sr-pool {
+  width: 150px;
+  background: radial-gradient(ellipse, rgba(180, 120, 60, 0.25), transparent 70%);
+}
+
+.sr-cab-img {
+  width: clamp(148px, 16.5vw, 210px);
+  height: auto;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.85));
+}
+.cab-coming .sr-cab-img {
+  width: clamp(128px, 13.5vw, 170px);
+  opacity: 0.92;
+}
+.cab-hobbit .sr-cab-img {
+  transform: scale(1.07);
+  transform-origin: bottom center;
+}
+
+.sr-cab-plate {
+  margin-top: 4px;
+  position: relative;
+  z-index: 2;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(36, 14, 8, 0.95), rgba(16, 6, 3, 0.95));
+  border: 1.5px solid #d4a04a;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.8);
+  text-align: center;
+  white-space: nowrap;
+}
+.cab-hobbit .sr-cab-plate {
+  border-color: #2ed573;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.85), 0 0 12px rgba(46, 213, 115, 0.35);
+}
+.sr-cab-plate b {
+  display: block;
+  font-family: 'Anton', Impact, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.8px;
+  color: #fff4c2;
+  line-height: 1.15;
+}
+.sr-cab-plate small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(255, 232, 185, 0.82);
+}
+.cab-hobbit .sr-cab-plate small {
+  color: #7bed9f;
+}
+
+/* Walkable Player Avatar */
+.sr-avatar {
+  position: absolute;
+  transform: translate(-50%, -82%);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: left 0.04s linear, top 0.04s linear;
+}
+.sr-av-ring {
+  position: absolute;
+  bottom: 16px;
+  width: 58px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(255, 215, 90, 0.65), transparent 72%);
+  border: 1.5px solid rgba(255, 238, 160, 0.85);
+  box-shadow: 0 0 14px rgba(246, 185, 59, 0.6);
+}
+.sr-av-sprite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sr-avatar.walk .sr-av-sprite {
+  animation: sr-bob 0.24s ease-in-out infinite alternate;
+}
+@keyframes sr-bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(-5px); }
+}
+.sr-av-head {
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.85));
+}
+.sr-av-legs {
+  display: flex;
+  gap: 8px;
+  margin-top: -6px;
+}
+.sr-av-legs .leg {
+  width: 9px;
+  height: 14px;
+  border-radius: 4px;
+  background: #241610;
+  border: 1.5px solid #8a6035;
+}
+.sr-avatar.walk .leg.l1 { animation: sr-stride 0.24s ease-in-out infinite alternate; }
+.sr-avatar.walk .leg.l2 { animation: sr-stride 0.24s ease-in-out infinite alternate-reverse; }
+@keyframes sr-stride {
+  from { transform: translateY(0) rotate(-10deg); }
+  to { transform: translateY(-3px) rotate(10deg); }
+}
+.sr-av-name {
+  margin-top: 3px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff8e7;
+  background: rgba(15, 6, 4, 0.9);
+  border: 1.5px solid #d4a04a;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+}
+
+.sr-ripple {
+  position: absolute;
+  width: 36px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid #ffeaa7;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 15;
+  animation: sr-rip 0.55s ease-out forwards;
+}
+@keyframes sr-rip {
+  from { opacity: 0.95; transform: translate(-50%, -50%) scale(0.4); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
+}
+
+.sr-toast {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffeaa7;
+  background: rgba(20, 8, 5, 0.94);
+  border: 1.5px solid #f6b93b;
+  white-space: nowrap;
+}
+
+/* Bottom Action Bar */
+.sr-hud-bot {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, #240d07, #120604);
+  border-top: 1.5px solid rgba(212, 160, 74, 0.4);
+}
+.sr-prompt, .sr-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sr-quick {
+  display: flex;
+  gap: 8px;
+}
+.sr-tw-quick {
+  border-color: #d4a04a !important;
+  color: #ffeaa7 !important;
+}
+.sr-hh-quick, .sr-play-btn {
+  background: linear-gradient(180deg, #55efc4, #2ed573 50%, #168a44) !important;
+  color: #04210d !important;
+  border: 1.5px solid #d4ffea !important;
+  font-weight: 800 !important;
+  box-shadow: 0 3px 12px rgba(46, 213, 115, 0.4);
+}
+
+/* Floating Back-to-Slots-Room pill when inside untouched Tootin' Weenies */
+.sr-tootin-wrap {
+  position: relative;
+}
+.sr-tootin-back {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 45;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  background: rgba(24, 9, 5, 0.94) !important;
+  border: 1.5px solid #f6b93b !important;
+  color: #ffeaa7 !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .sr-screen {
+    padding: 4px 6px;
+  }
+  .sr-hud-top {
+    padding: 6px 10px;
+  }
+  .sr-brand h1 {
+    font-size: 14.5px;
+    white-space: nowrap;
+  }
+  .sr-sub {
+    display: none;
+  }
+  .sr-cab-img {
+    width: 158px;
+  }
+  .sr-cab-plate {
+    padding: 3px 9px;
+  }
+  .sr-cab-plate b {
+    font-size: 11.5px;
+  }
+  .sr-cab-plate small {
+    font-size: 9px;
+  }
+  .sr-hud-bot {
+    padding: 6px 10px;
+  }
+  .sr-hint {
+    flex-direction: column;
+    gap: 5px;
+  }
+  .sr-quick {
+    width: 100%;
+  }
+  .sr-quick button {
+    flex: 1;
+  }
+}

@@ -310,7 +310,7 @@ function BlackjackPromo({ bare = false }) {
 function SlotsCard() {
   return (
     <section className="panel lb-card lb-slots" data-test="slots-card">
-      <div className="panel-head"><span className="western">Slots</span><span className="ph-sub">Three Lil' Squatches</span></div>
+      <div className="panel-head"><span className="western">Slots Parlor</span><span className="ph-sub">2 Machines</span></div>
       <div className="panel-body"><SlotsPromo bare /></div>
     </section>
   );
@@ -321,8 +321,8 @@ function SlotsPromo({ bare = false }) {
     <div className={`slots-promo ${bare ? 'bare' : ''}`} data-test={bare ? undefined : 'slots-card'}>
       <svg viewBox="0 0 100 100" className="sp-art" aria-hidden="true"><KingRat /></svg>
       <div className="sp-txt">
-        {!bare && <b className="western">Three Lil' Squatches</b>}
-        <span className="small sp-desc">{family ? FAMILY_GAME.slotsBlurb : "Tootin Weenies. Bets $1–$100."}</span>
+        {!bare && <b className="western">Slots Parlor</b>}
+        <span className="small sp-desc">{family ? FAMILY_GAME.slotsBlurb : "Tootin' Weenies & The Hobbit Hole. Bets $1–$100."}</span>
         <button className="btn small sp-go" onClick={() => navigate('/slots')} data-test="slots-go">Play the slots <span className="arrow">→</span></button>
       </div>
     </div>
