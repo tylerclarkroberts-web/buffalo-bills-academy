@@ -7,7 +7,7 @@ import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelFlow } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt } from './minecart.js';
 import { waterAt, creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
-  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
+  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, trainPushJeep, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, DAM, SPILL_SLAB, onMineRamp, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
@@ -267,7 +267,7 @@ export class Match {
     p.ready = !!on;
     if (p.ready) {
       p.practiced = true;
-      if (!this.jeep) this.spawnJeep();
+      if (!this.jeep && this.toroAt[0] == null) this.spawnJeep();
     } else this.exitJeep(p,true);
     if (p.ready && p.state !== 'alive') this.respawn(p);
     this.ev('rd', id, p.ready ? 1 : 0);
@@ -288,7 +288,7 @@ export class Match {
     // together so nobody is sealed behind a shutter or inside the mine crates.
     const practiced = [...this.players.values()].some(p => p.practiced || p.ready);
     this.shutSecrets(!practiced && this.phase === 'lobby');
-    this.jeep = null;
+    this.jeep = null; this.toroAt = [];
     this.pickups = []; this.rollingBarrels = []; this.salsas = []; this.fires = []; this.acidPools = [];
     for (const b of this.barrels) b.ready = true;
     this.phase = 'break'; this.wave = 0; this.phaseUntil = this.t + MATCH.lobbyCountdown;
@@ -496,7 +496,14 @@ export class Match {
     if (!p.seat && p.state === 'alive' && WEAPONS[p.w]?.kind === 'melee' && evs.some((e) => Array.isArray(e) && e[0] === 'L')) p.lungeMs = nowMs + 700;
     if (p.seat) {
       if (p.seat === 'd' && Array.isArray(msg.veh) && msg.veh.length === 4 && finite(...msg.veh)) this.drive(p, msg.veh, dt);
-      if (p.seat === 'g' && this.jeepOf(p)) { const gj = this.jeepOf(p); gj.ty = p.yaw; gj.tp = p.pitch; }
+      if (p.seat === 'g') {
+        const j = this.jeepOf(p);
+        // The gunner sees an interpolated chassis. Keep their aim relative to that pose.
+        if (j) {
+          if (finite(msg.traverse)) p.yaw = j.yaw + msg.traverse % (2*Math.PI);
+          j.ty = p.yaw; j.tp = p.pitch;
+        }
+      }
     } else if (p.state === 'alive' && Array.isArray(msg.p) && msg.p.length === 3 && finite(...msg.p)) this.move(p, msg.p[0], msg.p[1], msg.p[2], dt, nowMs);
     else if (p.state !== 'alive' && Array.isArray(msg.p) && finite(...msg.p) && Math.hypot(msg.p[0] - p.x, msg.p[2] - p.z) > 0.6) p.corr = [r2(p.x), r2(p.y), r2(p.z)];
     // fire-rate bucket for the gun in hand (a burst counts as its three rounds; slow, heavy guns can't bank shots)
@@ -628,7 +635,7 @@ export class Match {
   spawnJeep(spot = JEEP_SPAWN, { team = -1, idx = 0 } = {}) {
     const y = this.ground(spot.x, spot.z, 50);
     const j = { id: this.nextId++, idx, team, x: spot.x, y, z: spot.z, yaw: spot.yaw, spd: 0, driver: null, gunner: null, passenger: null, ty: 0, tp: 0, corr: null,
-      hp: L.PVP.toro.hp, idleT: 0, dead: false, home: { x: spot.x, z: spot.z, yaw: spot.yaw } };
+      hp: L.PVP.toro.hp, tires: Array(4).fill(L.PVP.toro.tireHp), flats: 0, idleT: 0, dead: false, home: { x: spot.x, z: spot.z, yaw: spot.yaw } };
     this.jeeps = [...this.jeeps.filter((q) => q.idx !== idx), j].sort((a, b) => a.idx - b.idx);
     this.ev('jp', j.id, team);
     return j;
@@ -737,12 +744,20 @@ export class Match {
     p.corr = [r2(p.x), r2(p.y), r2(p.z)];
     if (!quiet) this.ev('jx', p.id);
   }
+  turnJeep(j, yaw) {
+    const delta = yaw - j.yaw;
+    j.yaw = yaw;
+    j.ty = j.gunner ? j.ty + delta : yaw;
+    const gunner = this.players.get(j.gunner);
+    if (gunner) gunner.yaw = j.ty;
+  }
   drive(p, [x, y, z, yaw], dt) {
     const j = this.jeepOf(p); if (!j || j.dead || j.driver !== p.id) return;
     const reject = () => { j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; };
+    if (j.blowVy != null) return;
     if (!inCanyon(x, z, -0.5)) return reject();
     const dist = Math.hypot(x - j.x, z - j.z);
-    if (dist > MATCH.jeep.maxSpeed * Math.max(0.1, dt) + 1.5) return reject();
+    if (dist > MATCH.jeep.maxSpeed * L.toroGrip(j.flats) * Math.max(0.1, dt) + 1.5) return reject();
     const g = this.jeepFloor(x, z, j.y + 0.6);
     if (Math.abs(y - g) > 1.2) return reject();
     const q = { x, z }; collideJeep(q, g);
@@ -750,39 +765,56 @@ export class Match {
     const shoved = Math.hypot(q.x - x, q.z - z);
     if (shoved > 0.35) {
       // ramming the canyon face: park on the clamped pose rather than sinking into the rock
-      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = this.jeepFloor(q.x, q.z, j.y + 0.6); j.yaw = yaw; j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
+      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = this.jeepFloor(q.x, q.z, j.y + 0.6); this.turnJeep(j, yaw); j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
       return reject();
     }
     if (shoved > 1e-4) { x = q.x; z = q.z; j.corr = [r2(x), r2(g), r2(z), r2(yaw)]; }
     j.spd = j.spd * 0.5 + (dist / Math.max(0.05, dt)) * 0.5;
-    j.x = x; j.y = g; j.z = z; j.yaw = yaw;
+    j.x = x; j.y = g; j.z = z; this.turnJeep(j, yaw);
   }
 
-  // ---- El Toro in PvP: it can be shot up, blown up, and comes back to its spot a minute later
+  // ---- El Toro: it can be shot up, blown up, and comes back to its spot a minute later
   // where a ray (origin o, unit d) first meets a Toro's body (an oriented box), or Infinity
-  rayJeep(j, o, d) {
+  rayJeep(j, o, d, hit = {}) {
     const B = L.PVP.toro.box, c = Math.cos(j.yaw), s = Math.sin(j.yaw);
     const lx = o.x - j.x, lz = o.z - j.z;
     const ro = { x: lx * c - lz * s, y: o.y - j.y, z: lx * s + lz * c }, rd = { x: d.x * c - d.z * s, y: d.y, z: d.x * s + d.z * c };
-    let t0 = 0, t1 = Infinity;
-    for (const [a, lo, hi] of [['x', -B.hw, B.hw], ['y', B.y0, B.y1], ['z', -B.hl, B.hl]]) {
-      if (Math.abs(rd[a]) < 1e-9) { if (ro[a] < lo || ro[a] > hi) return Infinity; continue; }
-      let ta = (lo - ro[a]) / rd[a], tb = (hi - ro[a]) / rd[a]; if (ta > tb) [ta, tb] = [tb, ta];
-      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return Infinity;
+    const box = (x,z,w,l,bottom,top) => {
+      let t0 = 0, t1 = Infinity;
+      for (const [a, lo, hi] of [['x', x-w, x+w], ['y', bottom, top], ['z', z-l, z+l]]) {
+        if (Math.abs(rd[a]) < 1e-9) { if (ro[a] < lo || ro[a] > hi) return Infinity; continue; }
+        let ta = (lo - ro[a]) / rd[a], tb = (hi - ro[a]) / rd[a]; if (ta > tb) [ta, tb] = [tb, ta];
+        t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return Infinity;
+      }
+      return t0;
+    };
+    let t = box(0,0,B.hw,B.hl,B.y0,B.y1);
+    // Same order as the four wheel IDs in makeJeep. Only exposed rubber counts.
+    for (let i=0; i<4; i++) {
+      const wheel = box(i%2 ? 1 : -1, i<2 ? -1.25 : 1.25, .19,.5,0,1);
+      if (wheel < t) { t = wheel; hit.tire = i; }
     }
-    return t0;
+    return t;
   }
   jeepAt(x, y, z) { return this.jeeps.find((j) => !j.dead && this.rayJeep(j, { x, y, z }, { x: 0, y: -1, z: 0 }) === 0) || null; }
-  hurtJeep(j, dmg, by, how, from = null) {
-    if (this.phase !== 'pvp' || !j || j.dead || dmg <= 0) return;
+  hurtJeep(j, dmg, by, how, from = null, tire, weapon = by?.w) {
+    if (!j || j.dead || dmg <= 0) return;
     const riders = [j.driver, j.gunner, j.passenger].map((id) => id && this.players.get(id)).filter(Boolean);
     if (by && this.mode === 'teams' && !this.ff) { // your own side's Toro (or one only your side is riding) shrugs it off
       const ours = riders.length ? riders.every((r) => r.team === by.team) : j.team === by.team;
       if (ours) return;
     }
-    j.hp -= dmg * (L.PVP.toro.take[how] ?? 1);
+    const T = L.PVP.toro;
+    const bullet = how === 'gun' || how === 'head';
+    let type = bullet && T.heavy.includes(weapon) ? 'heavy' : how;
+    if (tire != null && j.tires[tire] > 0) {
+      j.tires[tire] -= dmg;
+      if (j.tires[tire] <= 0) j.flats |= 1 << tire;
+      type = 'tire';
+    }
+    j.hp -= dmg * (T.take[type] ?? 1);
     if (by?.id) this.ev('hm', by.id, 0, 0);
-    if (how === 'gun' || how === 'head') for (const r of riders) if (r.seat !== 'g') this.hurtPlayer(r, dmg * 0.25, from, by, how); // a few rounds get through the doors
+    if (bullet && tire == null) for (const r of riders) if (r.seat !== 'g') this.hurtPlayer(r, dmg * 0.25, from, by, how); // a few rounds get through the doors
     if (j.hp <= 0) this.wreckToro(j, by);
   }
   wreckToro(j, by) {
@@ -796,7 +828,7 @@ export class Match {
   }
   // wrecks clear away, and a fresh Toro turns up at its spot (with a warning first)
   tickToros() {
-    const spots = L.TORO_SPAWNS[this.mode === 'teams' ? 'teams' : 'ffa'];
+    const spots = this.phase === 'pvp' ? L.TORO_SPAWNS[this.mode === 'teams' ? 'teams' : 'ffa'] : [JEEP_SPAWN];
     this.toroWarn ||= [];
     this.jeeps = this.jeeps.filter((j) => !(j.dead && this.t >= j.wreckUntil));
     spots.forEach((spot, i) => {
@@ -841,10 +873,11 @@ export class Match {
       }
       if (best < wd) hits.push({ t: best, q, head });
     }
-    if (this.phase === 'pvp') for (const j of this.jeeps) {
-      if (j.dead) continue;
-      const t = this.rayJeep(j, o, d);
-      if (t < wd && t > 0) hits.push({ t, j, head: false });
+    for (const j of this.jeeps) {
+      if (j.dead || (p?.jid && p.jid === j.id)) continue;
+      const hit = {};
+      const t = this.rayJeep(j, o, d, hit);
+      if (t < wd && t > 0) hits.push({ t, j, tire: hit.tire, head: false });
     }
     hits.sort((a, b) => a.t - b.t);
     return { hits, wall: wd };
@@ -935,12 +968,12 @@ export class Match {
         const s = w.spread, dd = { x: d.x + (this.rnd() - 0.5) * 2 * s, y: d.y + (this.rnd() - 0.5) * 2 * s, z: d.z + (this.rnd() - 0.5) * 2 * s };
         const l = Math.hypot(dd.x, dd.y, dd.z); dd.x /= l; dd.y /= l; dd.z /= l;
         const h = this.castRay(p, o, dd, w.range * 1.6).hits[0]; if (!h) continue;
-        const k = h.e || h.q || h.j, cur = sum.get(k) || { dmg: 0, head: false, e: h.e, q: h.q, j: h.j };
+        const k = h.e || h.q || (h.tire == null ? h.j : h.j.id + "/" + h.tire), cur = sum.get(k) || { dmg: 0, head: false, e: h.e, q: h.q, j: h.j, tire: h.tire };
         cur.dmg += w.damage * L.falloff(id, h.t) * (h.head ? w.head : 1); cur.head = cur.head || h.head; sum.set(k, cur);
       }
       this.ev('sg', p.id, r2(o.x), r2(o.y), r2(o.z), r2(d.x), r2(d.y), r2(d.z), W_IDX[id]);
       const full = w.damage * w.pellets, shove = L.SHOVE[id]; // the whole load at point blank shoves the full distance
-      for (const h of sum.values()) { if (h.dmg <= 0) continue; if (h.e) this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, push: shove ? shove * Math.min(1, h.dmg / full) : undefined }); else if (h.j) this.hurtJeep(h.j, h.dmg, p, 'gun', { x: p.x, z: p.z }); else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head); }
+      for (const h of sum.values()) { if (h.dmg <= 0) continue; if (h.e) this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, push: shove ? shove * Math.min(1, h.dmg / full) : undefined }); else if (h.j) this.hurtJeep(h.j, h.dmg, p, 'gun', { x: p.x, z: p.z }, h.tire, id); else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head); }
       return;
     }
     const { hits, wall } = this.castRay(p, o, d, Math.min(220, (w.range || 140) * 1.5));
@@ -971,7 +1004,7 @@ export class Match {
         this.hurtEnemy(h.e, dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, stun: w.stun, push: L.SHOVE[id] });
         if (w.kind === 'needle_rifle' && !h.e.dead) this.trackNeedle(h.e, true, p, w);
       } else if (h.j) {
-        this.hurtJeep(h.j, dmg, p, 'gun', { x: p.x, z: p.z });
+        this.hurtJeep(h.j, dmg, p, 'gun', { x: p.x, z: p.z }, h.tire, id);
       } else {
         const hit = this.hurtPlayer(h.q, dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head, false, id);
         if (hit && w.kind === 'needle_rifle') this.trackNeedle(h.q, false, p, w);
@@ -1078,7 +1111,7 @@ export class Match {
         this.hurtPlayer(q, dmg, { x: at.x, z: at.z }, by && by !== q ? by : null, how, false, false, null, shieldStrip);
       }
     }
-    if (this.phase === 'pvp') for (const j of this.jeeps) {
+    for (const j of this.jeeps) {
       if (j.dead) continue;
       const dmg = L.splash(Math.hypot(j.x - at.x, j.y + 0.7 - at.y, j.z - at.z), radius + 1, damage);
       if (dmg > 0) this.hurtJeep(j, dmg, by, how, { x: at.x, z: at.z });
@@ -1353,7 +1386,9 @@ export class Match {
       const tk = truckAt(this.truck.t, this.winter), j = this.jeep;
       this.truckBody = truckBody(tk); this.truck.poses = null;
       if (this.truckBody && inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - this.truckBody.y) < 3.4) this.gift(p);
-      if (j && !j.driver) { // a parked jeep gets shoved out of the way
+      if (j && this.truckBody?.cars) {
+        this.trainImpact(j, this.truckBody);
+      } else if (j && !j.driver && j.blowVy == null) { // a parked jeep gets shoved out of the way
         const q = { x: j.x, z: j.z };
         if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collideJeep(q, j.y); j.x = q.x; j.z = q.z; j.y = this.jeepFloor(q.x, q.z, j.y + 0.6); }
       }
@@ -1372,7 +1407,7 @@ export class Match {
         if (p.state === 'alive') L.heal(p.P, p.hpMax || L.HEALTH.max, p.hpMax || L.HEALTH.max);
         else if (p.state === 'dead') this.respawn(p);
       }
-      if (this.wave >= MATCH.jeepWave && !this.jeep) this.spawnJeep();
+      if (this.wave >= MATCH.jeepWave && !this.jeep && this.toroAt[0] == null) this.spawnJeep();
       for (const b of this.barrels) b.ready = true; // fresh tepache barrel at each fort stair each wave
       this.scheduleChile();
       this.ev('wave', this.wave); return;
@@ -2524,7 +2559,7 @@ export class Match {
           if (!hitE) for (const q of ps) { if (q.id === s.by && s.age < 0.4) continue; if (q.id === s.by && (s.kind === 'needle' || s.kind === 'bolt')) continue; if (Math.hypot(nx - q.x, (ny - q.y - 1) * 0.7, nz - q.z) < 0.6) { hitQ = q; head = ny > q.y + 1.4; break; } }
         }
         const fl = voidFloor(nx,nz,ny) ?? terrain(nx,nz);
-        const hitJeep = this.phase === 'pvp' && s.kind !== 'needle' && !domeHit && !hitE && !hitQ && this.jeepAt(nx, ny, nz);
+        const hitJeep = s.kind !== 'needle' && !domeHit && !hitE && !hitQ && this.jeepAt(nx, ny, nz);
         const wall = insideSolid(next) || ny < fl || !!hitJeep;
         if ((s.kind === 'grenade_shot' || s.kind === 'fuel_rod') && !hitE && !hitQ && !hitJeep && !domeHit && wall && s.bounces > 0) {
           if (s.kind === 'fuel_rod') this.spillAcid(wasS, s.by);
@@ -2539,7 +2574,9 @@ export class Match {
         else if (s.kind === 'plasma_orb' && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.chargeRadius || 4.2, w.chargeDamage || 120, by, 'plasma_orb', 'grenade', 0.3, L.SHOVE.plasma_orb, { stun: w.chargeStun || 2.5, shieldStrip: !!w.chargeShieldStrip }); gone = true; }
         else if ((s.kind === 'grenade_shot' || s.kind === 'fuel_rod') && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, s.kind, 'grenade', 0.45, L.SHOVE[s.kind] || 2); gone = true; }
         else if (s.kind === 'bolt' && hitJeep) {
-          this.hurtJeep(hitJeep, w.damage, by, 'gun', wasS);
+          const hit = {};
+          this.rayJeep(hitJeep, wasS, { x:nx-wasS.x, y:ny-wasS.y, z:nz-wasS.z }, hit);
+          this.hurtJeep(hitJeep, w.damage, by, 'gun', wasS, hit.tire, s.w);
           gone = true;
         } else if (s.kind === 'bolt' && (domeHit || wall)) gone = true;
         else if (s.kind === 'bolt' && (hitE || hitQ)) {
@@ -2785,6 +2822,7 @@ export class Match {
       if (dist > 0.35 && wallDist(o, { x: dx / dist, y: dy / dist, z: dz / dist }, dist, true) < dist - 0.25) return 0;
       return L.splash(dist, rad, dmgMax);
     };
+    for (const j of this.jeeps) this.hurtJeep(j, losDmg(j.x, j.y+.7, j.z), by, 'pilar');
     for (const br of this.barrels) if (br.ready && losDmg(br.x, br.y + 0.5, br.z) > 0) { br.ready = false; this.ev('brx', r2(br.x), r2(br.y), r2(br.z)); }
     for (const e of this.enemies) {
       if (e.dead) continue;
@@ -3007,10 +3045,32 @@ export class Match {
     }
     return false;
   }
+  trainImpact(j, train) {
+    const q = { x: j.x, z: j.z };
+    if (!trainPushJeep(train, q, j.yaw, j.y)) return;
+    collideJeep(q, j.y);
+    const impact = Math.max(train.speed || 0, j.spd);
+    j.x = q.x; j.z = q.z; j.spd = 0;
+    if (j.blowVy == null) j.y = this.jeepFloor(q.x, q.z, j.y + .6);
+    if (j.driver) j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)];
+    if (impact > 4 && this.t >= (j.trainHitAt ?? 0)) {
+      j.trainHitAt = this.t + 1;
+      this.hurtJeep(j, impact * 32, null, 'train');
+    }
+  }
   vehicles(dt = 0.1) {
+    if (this.phase !== 'pvp' && this.toroAt[0] != null) this.tickToros();
     for (const j of this.jeeps) this.vehicle(j, dt);
   }
   vehicle(j, dt) {
+    if (j.blowVy != null) {
+      j.y += (j.blowVy - 8*dt)*dt;
+      j.blowVy -= 16*dt;
+      if (j.y <= j.landY) {
+        j.y = j.landY; j.blowVy = null;
+        if (j.driver) j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)];
+      }
+    }
     for (const id of [j.driver, j.gunner, j.passenger]) {
       const p = id && this.players.get(id);
       if (!p || !p.joined || !p.online || p.state !== 'alive' || !p.seat || (p.jid && p.jid !== j.id)) {
@@ -3018,7 +3078,7 @@ export class Match {
         if (j.gunner === id) j.gunner = null;
         if (j.passenger === id) j.passenger = null;
         if (p && (!p.jid || p.jid === j.id)) { p.seat = null; p.jid = null; }
-      }
+      } else Object.assign(p, this.seatPos(p.seat, j));
     }
     if (!j.driver) j.spd *= 0.5;
     if (j.dead) return;
@@ -3233,6 +3293,10 @@ export class Match {
       }
       if (boom) {
         this.ev('brx', r2(b.x), r2(b.y), r2(b.z));
+        for (const j of this.jeeps) {
+          const dmg = L.splash(Math.hypot(j.x-b.x,j.y+.7-b.y,j.z-b.z), L.BARREL.splashRadius+1, L.BARREL.splashDamage);
+          this.hurtJeep(j,dmg,by,'barrel');
+        }
         for (const e of this.enemies) {
           if (e.dead || e.st.fly) continue;
           const dist = Math.hypot(e.x - b.x, this.lift(e) + e.st.height * 0.5 - b.y, e.z - b.z);
@@ -3406,6 +3470,11 @@ export class Match {
     if (this.bfPh === 'blow') this.launchBufadora();
   }
   launchBufadora() {
+    for (const j of this.jeeps) {
+      if (j.dead || j.blowVy != null) continue;
+      const lift = this.ventSpeed(j, BF.enemyVy);
+      if (lift) { j.blowVy = lift; j.landY = j.y; j.spd = 0; }
+    }
     for (const p of this.alive()) {
       if (p.seat) continue; // riding EL TORO: stay in the jeep
       const lift = this.ventSpeed(p, BF.launchVy);
@@ -3794,8 +3863,8 @@ export class Match {
         .concat(this.fixedWeapons() ? POWER_GUNS.flatMap((g,i)=>this.t>=this.gunReady[i] ? [[-1-i,'weapon',g.x,g.y,g.z,g.w,0]] : []) : []),
       tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0, r2(this.truck.t)] : 0,
       jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.gunner ? j.ty : j.yaw), j.gunner ? r2(j.tp) : 0, j.passenger] : 0,
-      // every Toro: id, the jp fields, health %, team, wrecked
-      js: this.jeeps.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r2(q.yaw), q.driver, q.gunner, r2(q.gunner?q.ty:q.yaw), q.gunner?r2(q.tp):0, q.passenger, Math.max(0, Math.round(100 * q.hp / L.PVP.toro.hp)), q.team ?? -1, q.dead ? 1 : 0]),
+      // every Toro: id, the jp fields, health %, team, wrecked, flat tire mask, airborne
+      js: this.jeeps.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r2(q.yaw), q.driver, q.gunner, r2(q.gunner?q.ty:q.yaw), q.gunner?r2(q.tp):0, q.passenger, Math.max(0, Math.round(100 * q.hp / L.PVP.toro.hp)), q.team ?? -1, q.dead ? 1 : 0, q.flats || 0, q.blowVy != null ? 1 : 0]),
       md: this.mode, lk: this.limits.kills, lm: this.limits.mins,
       tl: this.phase === 'pvp' ? Math.max(0, Math.ceil(this.endsAt - this.t)) : 0,
       ts: this.teamScore.slice(),
