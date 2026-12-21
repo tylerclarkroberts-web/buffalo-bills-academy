@@ -974,7 +974,14 @@ export class Match {
       }
       this.ev('sg', p.id, r2(o.x), r2(o.y), r2(o.z), r2(d.x), r2(d.y), r2(d.z), W_IDX[id]);
       const full = w.damage * w.pellets, shove = L.SHOVE[id]; // the whole load at point blank shoves the full distance
-      for (const h of sum.values()) { if (h.dmg <= 0) continue; if (h.e) this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, push: shove ? shove * Math.min(1, h.dmg / full) : undefined }); else if (h.j) this.hurtJeep(h.j, h.dmg, p, 'gun', { x: p.x, z: p.z }, h.tire, id); else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head); }
+      for (const h of sum.values()) {
+        if (h.dmg <= 0) continue;
+        if (h.e) {
+          if (w.incendiary) this.ignite(h.e, p.id);
+          this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, push: shove ? shove * Math.min(1, h.dmg / full) : undefined });
+        } else if (h.j) this.hurtJeep(h.j, h.dmg, p, 'gun', { x: p.x, z: p.z }, h.tire, id);
+        else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head);
+      }
       return;
     }
     const { hits, wall } = this.castRay(p, o, d, Math.min(220, (w.range || 140) * 1.5));
@@ -1010,6 +1017,10 @@ export class Match {
         const hit = this.hurtPlayer(h.q, dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head, false, id);
         if (hit && w.kind === 'needle_rifle') this.trackNeedle(h.q, false, p, w);
       }
+    }
+    if (id === 'rayo' && (first || end < w.range * 1.5)) {
+      const impact = { x: o.x + d.x * end, y: o.y + d.y * end, z: o.z + d.z * end };
+      this.blast(impact, w.radius, w.splashDamage, p, 'plasma_orb', 'gun', .25);
     }
   }
   trackNeedle(tgt, isEnemy, by, w) {
@@ -1162,7 +1173,7 @@ export class Match {
     const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
     if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: this.ground(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
     // the big ones leave their gun behind for the wave + truck break (16-gun FIFO ground cap, no mid-wave timer despawn)
-    const drop = L.WEAPON_DROPS[e.type];
+    const drop = this.winter && e.type === 'nahual' ? 'rayo' : L.WEAPON_DROPS[e.type];
     if (drop) {
       const wDrops = this.pickups.filter((k) => k.kind === 'weapon' && !k.rack);
       if (wDrops.length >= 16) {

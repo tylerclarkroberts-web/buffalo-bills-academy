@@ -858,10 +858,10 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   };
 
   const muzzle = {
-    rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.29],
+    rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], rayo: [0, .02, -.315], chispas: [0, 0.005, -0.29],
     revolver: [0, 0.038, -0.44], cuates: [0.142, 0.012, -0.38], chata: [0, 0.04, -0.355],
     agujas: [0, 0.006, -0.30], clavadora: [0, 0.02, -0.46], plasma: [0, 0.008, -0.309], carabina: [0, 0.022, -0.59],
-    rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
+    rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.20],
     aguijon: [0, 0.02, -0.60], trabuco: [0, 0.028, -0.48], lanzallamas: [0, 0.02, -0.64], haz: [0, 0.016, -0.48],
     francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], acido: [0, 0.032, -0.55], arpon: [0, 0.028, -0.96],
     laser: [0, 0.02, -0.6], cohetes: [-0.068, 0.03, -0.616], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.84],
@@ -871,6 +871,17 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   const G = {
     ...canyonArms(painted, cyl, detailed),
     ...arsenal.bodies,
+    rayo: [
+      B(.064, .17, .081, 0, -.089, .082, iron, .27),
+      B(.074, .022, .09, 0, -.165, .104, gold, .27),
+      orb(.083, .076, .156, 0, .02, -.012, teal),
+      ring(.076, .009, 0, .02, -.017, gold),
+      cyl(.032, .032, .18, 16, 0, .02, -.221, lime),
+      ...[0, 1, 2, 3].map(i => ring(.068 - i*.008, .009, 0, .02, -.162 - i*.039, gold)),
+      cyl(.044, .038, .027, 16, 0, .02, -.296, iron),
+      orb(.026, .026, .016, 0, .02, -.299, lime),
+      ...[-1, 1].map(s => B(.013, .07, .146, s*.059, .065, .045, violet, -.33)),
+    ],
     agujas: [ // AGUJAS: faceted alien carbine carapace
       orb(0.076, 0.058, 0.17, 0, 0, -0.01, [0.34, 0.18, 0.46]),
       orb(0.052, 0.038, 0.125, 0, -0.046, -0.09, [0.24, 0.12, 0.34]),
@@ -881,6 +892,8 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
       B(0.068, 0.02, 0.082, 0, -0.175, 0.108, pink, 0.28),
     ],
     escopetita: [ // LA ESCOPETITA: clean oiled-walnut stock & steel frame (barrels pivot separately below)
+      B(.051, .052, .217, 0, -.003, .154, iron),
+      B(.053, .018, .062, 0, .012, .125, [1, .24, .02]),
       gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { Wood: wood, Metal: steel, Black: iron }, ['Wood', 'Metal', 'Black']),
     ],
     machete: [ // MACHETE DE ENERGÍA: contoured hilt & gold D-guard projector
@@ -919,7 +932,7 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   inlay(G, painted);
   if (ultra) receivers(G,{B,cyl,ring});
   const home = {
-    rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.76],
+    rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], rayo: [.16, -.155, -.35, .78], chispas: [0.16, -0.15, -0.36, 0.76],
     revolver: [0.16, -0.15, -0.36, 0.72], cuates: [0, -0.146, -0.392, 0.76], chata: [0.165, -0.14, -0.355, 0.77],
     agujas: [0.17, -0.16, -0.38, 0.7], clavadora: [0.17, -0.16, -0.38, 0.64], plasma: [0.175, -0.179, -0.392, 0.68], carabina: [0.165, -0.144, -0.385, 0.68],
     rafaga: [0.18, -0.183, -0.425, 0.58], escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75],
@@ -1012,8 +1025,9 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   addPart('escopetita', 'latch', meshPart([B(0.022, 0.016, 0.068, 0, 0, 0, steel), B(0.04, 0.012, 0.022, 0, 0.006, 0.028, steel)], [0, 0.028, 0.075]));
   const dbBarrels = groupPart([0, -0.024, 0.055]);
   dbBarrels.add(new THREE.Mesh(mergeGeometries([
-    gunModel('escopetita', [0, 0.024, -0.375], 0.6, 1.2, { DarkMetal: dark, DarkWood: [0.38, 0.22, 0.11] }, ['DarkMetal', 'DarkWood']),
-    cyl(0.0035, 0.0035, 0.009, 8, 0, 0.05, -0.36, gold, 'y'),
+    gunModel('escopetita', [0, 0.024, -0.375], 0.6, 1.2, { DarkMetal: dark, DarkWood: [0.38, 0.22, 0.11] }, ['DarkMetal', 'DarkWood']).scale(1, 1, .68),
+    cyl(0.0035, 0.0035, 0.009, 8, 0, 0.05, -0.245, gold, 'y'),
+    ...[-1, 1].map(s => ring(.017, .003, s*.018, .024, -.253, [1, .24, .02])),
   ]), m));
   addPart('escopetita', 'barrels', dbBarrels);
   const dbShell = meshPart([
@@ -1042,6 +1056,11 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
     jaw.material = ceramic || m;
     addPart('chispas',name,jaw);
   }
+  addPart('rayo', 'cell', meshPart([
+    cyl(.046, .046, .093, 16, 0, 0, 0, iron),
+    ring(.046, .008, 0, 0, .027, gold),
+    orb(.039, .039, .018, 0, 0, .045, lime),
+  ], [0, .02, .122]));
   addPart('chispas', 'cell', meshPart([
     cyl(.017,.017,.092,12,0,0,0,iron),cyl(.018,.018,.022,12,0,0,.028,lime),
   ],[0,.049,-.122]));
@@ -1173,6 +1192,7 @@ export function makeViewModels({ display = false, detailed = false, ultra = fals
   const HAND_POSE = {
     rifle: { r: [0.02, -0.115, 0.08], l: [-0.024, -0.101, -0.28] },
     pistol: { r: [0.01, -0.115, 0.18], l: [-0.02, -0.34, 0.18, [0, 0, 0], true] },
+    rayo: { r: [.01, -.08, .12], l: [-.02, -.34, .12, [0, 0, 0], true] },
     chispas: { r: [0.01, -0.039, 0.11], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
     revolver: { r: [0.01, -0.11, 0.14], l: [-0.02, -0.34, 0.14, [0, 0, 0], true] },
     cuates: { r: [0.14, -0.1, 0.08], l: [-0.14, -0.1, 0.08] },
@@ -1270,7 +1290,7 @@ export function makeWeaponDisplay(id,kit) {
   const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
 }
 const TP_CFG = {
-  rifle: [0.88, [0, 0.02, -0.14]], pistol: [0.95, [0, 0.04, -0.18]], chispas: [1.0, [0, 0.03, -0.12]],
+  rifle: [0.88, [0, 0.02, -0.14]], pistol: [0.95, [0, 0.04, -0.18]], rayo: [1, [0, .03, -.12]], chispas: [1.0, [0, 0.03, -0.12]],
   revolver: [0.92, [0, 0.03, -0.16]], cuates: [0.82, [0, 0.02, -0.12]], chata: [0.92, [0, 0.03, -0.12]],
   agujas: [0.95, [0, 0.03, -0.12]], clavadora: [0.86, [0, 0.02, -0.14]], plasma: [0.92, [0, 0.03, -0.12]], carabina: [0.84, [0, 0.02, -0.16]],
   rafaga: [0.8, [0, 0.02, -0.16]], escopeta: [0.82, [0, 0.01, -0.18]], escopetita: [0.95, [0, 0.03, -0.16]],

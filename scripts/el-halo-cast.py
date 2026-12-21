@@ -681,7 +681,7 @@ def sun_crest():
         face.reverse()
     m.finish(flat=True)
 
-# Pass -- --winter to build the December library without touching canyon.glb.
+# Pass -- --winter /path/to/mrgrinch to build the December library without touching canyon.glb.
 if '--winter' in sys.argv:
     from elhalo_winter import build
     OUT = OUT.with_name('winter.glb')

@@ -69,7 +69,7 @@ export const WEAPONS = {
   rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.065, damage: 15, spread: 0.0015, reload: 1.45, auto: false, range: 115, zoom: 2, scope: 'optic', head: 2, tier: 2 },
   // Tier 3: tactical, area denial, and specialists
   escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 8, reserve: 48, rate: 1.35, pellets: 10, damage: 21, spread: 0.065, reload: 1.7, auto: false, range: 18, head: 1.5, kind: 'pellets', tier: 3 },
-  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE DOUBLE-BARREL', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, spread: 0.085, reload: 1.65, auto: false, range: 15, head: 1.5, kind: 'pellets', tier: 3 },
+  escopetita: { id: 'escopetita', name: 'RECORTADA INCENDIARIA', en: 'INCENDIARY SAWED-OFF', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, incendiary: true, spread: 0.11, reload: 1.65, auto: false, range: 11, head: 1.5, kind: 'pellets', tier: 3 },
   aguijon: { id: 'aguijon', name: 'RIFLE AGUJÓN', en: 'NEEDLE RIFLE', mag: 15, reserve: 90, rate: 3.6, damage: 26, spread: 0.0018, reload: 1.5, auto: false, range: 140, zoom: 2.2, scope: 'optic', head: 2.2, kind: 'needle_rifle', combine: 4, combineDamage: 110, combineRadius: 2.6, tier: 3 },
   trabuco: { id: 'trabuco', name: 'TRABUCO', en: 'GRENADE LAUNCHER', mag: 6, reserve: 24, rate: 2.0, damage: 130, spread: 0.012, reload: 1.85, auto: false, head: 1, kind: 'grenade_shot', radius: 3.8, speed: 36, grav: 12, bounces: 1, fuse: 1.4, meleeBonus: 95, tier: 3 },
   lanzallamas: { id: 'lanzallamas', name: 'LANZALLAMAS', en: 'FLAMETHROWER', mag: 40, reserve: 120, rate: 10, damage: 15, spread: 0.14, reload: 2.1, auto: true, range: 11, head: 1, kind: 'flame', burnDmg: 9, burnSecs: 3, patchSecs: 5, patchRadius: 1.15, maxPatches: 24, tier: 3 },
@@ -84,6 +84,7 @@ export const WEAPONS = {
   martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 4 },
   // the jeep's mounted gun: endless belt, it just gets hot
   torreta: { id: 'torreta', name: 'AMETRALLADORA', en: 'MACHINE GUN', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
+  rayo: { id: 'rayo', name: 'PISTOLA DE RAYOS', en: 'RAY GUN', mag: 12, reserve: 48, rate: 3, damage: 55, spread: 0, reload: 1.8, auto: false, range: 65, head: 1.5, radius: 2.8, splashDamage: 80, tier: 4 },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const HAND_WEAPONS = WEAPON_IDS.filter((id) => !WEAPONS[id].mounted);

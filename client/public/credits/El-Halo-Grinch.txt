@@ -1,0 +1,9 @@
+El Halo — Christmas enemy (winter.glb)
+
+"Mr.Grinch" by Julia Lemke
+https://skfb.ly/6WxVJ
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Adapted for El Halo: simplified geometry, baked vertex colors, new pose,
+game animation rig, adjusted facial details, scarf and Santa hat.

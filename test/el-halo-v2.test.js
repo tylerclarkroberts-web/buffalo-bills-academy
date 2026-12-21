@@ -25,7 +25,7 @@ const send = (m, id, msg) => m.input(id, msg, (clock += 400));
 
 test('full armory, each gun its own thing; the truck hands them out by tier plus staples', () => {
   const hand = L.HAND_WEAPONS;
-  assert.equal(hand.length, 24, 'twenty-four guns you can carry'); assert.ok(L.WEAPONS.torreta.mounted, 'plus the mounted one on the jeep');
+  assert.equal(hand.length, 25, 'twenty-five guns you can carry'); assert.ok(L.WEAPONS.torreta.mounted, 'plus the mounted one on the jeep');
   const feel = new Set(hand.map((id) => { const w = L.WEAPONS[id]; return [w.kind || 'hitscan', w.rate, w.damage, w.mag, w.burst || 0, w.pellets || 0].join('/'); }));
   assert.equal(feel.size, hand.length, 'no two guns feel the same');
   for (const id of hand) assert.match(L.WEAPONS[id].name, /^[A-ZÁÉÍÓÚÑ ]+$/, `${id} has a Spanish name`);

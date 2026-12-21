@@ -28,6 +28,7 @@ export const SHOTS = {
   francotirador: ['franco', 1, 1, 1.3, 0.55],
   cohetes: ['cohete', 0.55, 0.72, 0.9, 0.4],
   laser: ['laser', 0.85, 0.63, 0.72, 0.5],
+  rayo: ['laser', .55, 1.42, .34, .18],
   chispas: ['chispas', 0.55, 1, 0.3, 0.18],
   agujas: ['agujas', 0.4, 1.25, 0.2, 0.1],
   revolver: ['magnum0', .72, .98, .94, .29],
@@ -996,6 +997,7 @@ export function createAudio() {
           nz(shot, t, 0.08, { type: 'lowpass', f: 600, v: 0.8 }); nz(shot, t, 0.6, { f: 380, f2: 1500, q: 0.7, v: 0.72 });
           return tone(shot, t, 0.26, 74, { f2: 38, v: 0.7 });
         }
+        case 'rayo': return tone(shot, t, .26, 1580, { f2: 88, type: 'triangle', v: .52 });
         case 'laser': tone(shot, t, 0.5, 220, { f2: 1800, type: 'sawtooth', v: 0.2 }); nz(shot, t, 0.5, { f: 3000, q: 2, v: 0.3 }); return tone(shot, t, 0.4, 62, { f2: 30, v: 0.75 });
         default: // the rifle
           nz(shot, t, 0.02, { type: 'highpass', f: 4500, v: 0.22 }); nz(shot, t, 0.08, { f: 1550 * j, q: 0.7, v: 0.55 }); tone(shot, t, 0.09, 165 * j, { f2: 50, v: 0.5, type: 'square' });
