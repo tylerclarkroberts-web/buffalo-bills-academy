@@ -106,9 +106,9 @@ export function surveyRailway(main,bridges,tunnels,terrain,railBridge,gauge) {
   const loop=grade([
     ...bend(a,bank(north),-5.4,6.5).slice(0,-1),...span(north).slice(0,-1),
     ...spline([
-      [north.x1,north.z],[11,north.z],[17,-62.45],[25,-61.7],[31,-59.5],[34,-54],[37,-42],[37,-34],
-      [33.3,-28],[33.2,-22],[35,-15],[35.38,-8.5],[34.98,-4],[33.9,1.4],
-      [33.15,6],[33.15,10],[38.46,24],[38.46,29],[33.4,37],[33.35,43],[34,54],
+      [north.x1,north.z],[11,north.z],[17,-62.45],[25,-61.7],[31,-59.5],[34,-54],[35,-45],[35,-30],
+      [35,-15],[34.8,-6],[33.5,6],
+      [34,11],[38,24],[38.4,29],[37.5,37],[34,54],
       [31,59.2],[26,63.35],[20,65.55],[14,south.z],[south.x1,south.z],
     ]),...span(south).reverse().slice(1),...bend(b,bank(south),-5.2,4.4).reverse().slice(1),
   ]);
@@ -125,9 +125,9 @@ export function surveyRailway(main,bridges,tunnels,terrain,railBridge,gauge) {
   function fork(id,bank,sign) {
     const t=tunnels.find(t=>t.id===id);
     const throat={x:t.x,z:t.z,y:terrain(t.x,t.z)+.106,yaw:Math.atan2(t.nx,t.nz)};
-    const west=onLoop(11,bank.z),east=onLoop(32,sign<0 ? -58 : 54);
+    const west=onLoop(11,bank.z),east=onLoop(32,sign<0 ? -58 : 56);
     const bridge=turnout(west,throat,-sign*5.4,4.6);
-    const cave=sign<0 ? turnout(east,throat,-6,6) : turnout(east,throat,9,7);
+    const cave=sign<0 ? turnout(east,throat,-6,6) : turnout(east,throat,9,6);
     levelFrog(cave,loop);
     levelFrog(cave,bridge);
     const throatEnd=bridge.length;

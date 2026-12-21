@@ -21,7 +21,11 @@ const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
 const deliveryCodes = [];
 for (let code = 0; code < RUN_COUNT; code++) {
   const { secs, departures } = trainRun(code);
-  if (secs <= 78 && secs - departures[1] <= 20) deliveryCodes.push(code);
+  // The quickest cave and dam runs take nearly 55 seconds. Keep them
+  // in rotation, but give trips within 50 seconds three chances each.
+  if (secs > 55 || secs - departures[1] > 20) continue;
+  deliveryCodes.push(code);
+  if (secs <= 50) deliveryCodes.push(code, code);
 }
 if (!deliveryCodes.length) throw new Error('No winter train fits the delivery schedule');
 export const EYE = L.EYE;
