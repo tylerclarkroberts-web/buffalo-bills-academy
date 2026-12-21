@@ -1078,7 +1078,10 @@ export class Match {
     let n = 0;
     for (const e of this.enemies) if (!e.dead && inCone(e.x, e.z, this.lift(e) + (e.st.fly ? -0.6 : 0), e.st.radius)) {
       const b = back && this.behind(e.x, e.z, e.yaw, p.x, p.z);
-      this.hurtEnemy(e, b ? dmg * L.MELEE.back : dmg, how, p, p, { back: b }); n++;
+      const damage = b ? dmg * L.MELEE.back : dmg;
+      // Keep a close target in reach for the follow-up bash.
+      const push = back && damage < e.hp ? 0.45 : undefined;
+      this.hurtEnemy(e, damage, how, p, p, { back: b, push }); n++;
     }
     for (const q of this.players.values()) if (q !== p && q.joined && q.online && q.state === 'alive' && !q.seat && inCone(q.x, q.z, q.y, P_RADIUS)) {
       const b = back && this.behind(q.x, q.z, q.yaw, p.x, p.z);

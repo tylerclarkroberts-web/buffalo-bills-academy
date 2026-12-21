@@ -74,6 +74,25 @@ test('friendly fire is off until the host turns it on', () => {
   assert.ok(a.P.shield < 100);
 });
 
+test('front bashes take two hits on basic enemies and a blade finishes a normal luchador in one', () => {
+  for (const diff of L.DIFF_IDS) for (const type of ['luchador', 'mariachi', 'chupacabra']) {
+    const m = setup(['t']);
+    m.diff = diff;
+    const p = put(m, 't', 0, 0);
+    p.yaw = Math.PI;
+    const e = m.spawn(type);
+    Object.assign(e, { x: 0, z: 2, y: groundAt(0, 2, 50), yaw: 0 });
+    m.melee(p);
+    assert.ok(e.hp > 0 && e.hp < e.maxHp);
+    m.t += L.MELEE.cooldown;
+    m.melee(p);
+    assert.ok(e.dead, diff + ' ' + type);
+  }
+  for (const id of ['revolver', 'chata', 'clavadora', 'trabuco', 'machete']) {
+    assert.ok(L.WEAPONS[id].meleeBonus >= L.ENEMIES.luchador.hp);
+  }
+});
+
 test('a hit from behind does three times the damage', () => {
   const m = setup(['t']);
   const p = put(m, 't', 0, 0);

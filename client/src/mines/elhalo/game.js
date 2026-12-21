@@ -3597,9 +3597,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (parts.belt) { const h = setHome(parts.belt); parts.belt.position.y = (h?.y || 0) + (gf.firedId === 'torreta' && gf.since < 0.09 ? Math.sin(t * 70) * 0.006 : 0); }
       }
     }
-    vm.slashArc.visible = (melee || atk.kind === 'bash') && ap.trail > 0.05;
+    vm.slashArc.visible = melee && !reduceMotion && ap.trail > 0.05;
     if (vm.slashArc.visible) {
-      vm.slashMat.opacity = Math.min(0.85, ap.trail * 0.9);
+      vm.slashMat.opacity = ap.trail * 0.2;
       vm.slashMat.color.setHex(vmLast === 'martillo' ? 0xc285ff : vmLast === 'machete' ? 0x88faff : 0xffe4a0);
       vm.slashArc.position.set(0.02, -0.02, -0.44);
       vm.slashArc.rotation.set(atk.kind === 'slam' ? 0.85 : 0.25, (atk.kind === 'slashL' ? -1 : 1) * (0.45 - ap.trail * 0.8), ap.trailRoll);
