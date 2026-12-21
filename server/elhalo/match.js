@@ -16,6 +16,14 @@ import { canyonGoal, mineRoomGoal, westApproach } from './hordeRoutes.js';
 import { dogsAt, eloteShout } from './critters.js';
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
+// Time the complete trip once at startup, including both pickup windows.
+// A distant exit can otherwise send the train around again after stop two.
+const deliveryCodes = [];
+for (let code = 0; code < RUN_COUNT; code++) {
+  const { secs, departures } = trainRun(code);
+  if (secs <= 78 && secs - departures[1] <= 20) deliveryCodes.push(code);
+}
+if (!deliveryCodes.length) throw new Error('No winter train fits the delivery schedule');
 export const EYE = L.EYE;
 const behindShutter = p => !SECRET.radioOpen && inRadio(p.x,p.y,p.z);
 const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
@@ -1485,7 +1493,7 @@ export class Match {
     }
     for (const e of this.enemies) e.dead = true; // anything left (test waves) is held off: the canyon goes quiet
     this.queue = []; this.notes = [];
-    const plan=this.winter ? trainRun(Math.floor(this.rnd()*RUN_COUNT)) : TRUCK;
+    const plan=this.winter ? trainRun(deliveryCodes[Math.floor(this.rnd()*deliveryCodes.length)]) : TRUCK;
     this.phase = 'truck'; this.phaseUntil = t + plan.secs;
     const wId = L.truckWeapon(this.wave, this.rnd, this.truckUsed);
     this.truckUsed ||= new Set();
