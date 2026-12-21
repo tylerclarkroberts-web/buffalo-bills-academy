@@ -8,8 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { Scene } from 'three';
 import { buildBufadora } from '../client/src/mines/elhalo/bufadora.js';
+import { winterFloor, iceAt } from '../server/elhalo/winter.js';
 import { Match } from '../server/elhalo/match.js';
-import { BUFADORA, creekWaterY, groundAt, rng as seeded } from '../server/elhalo/map.js';
+import { BUFADORA, creekWaterY, creekX, waterAt, terrain, groundAt, RADIO, rng as seeded } from '../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../server/elhalo/rules.js';
 import { createApp } from '../server/app.js';
 
@@ -87,13 +88,57 @@ test('a player standing on or over the hole is launched very high and lands with
     m.tick(dt);
     if (!p.launched && p.y <= g + 0.4) break;
   }
-  assert.ok(maxY > 18, `peaked at ${maxY.toFixed(1)} m`);
+  assert.ok(maxY > 44, `peaked at ${maxY.toFixed(1)} m`);
   assert.equal(p.P.health, hp, 'no fall damage (health)');
   assert.equal(p.P.shield, sh, 'no fall damage (shield)');
   assert.equal(p.state, 'alive');
   assert.equal(p.launched, false, 'cleared once they land');
   const g = groundAt(p.x, p.z, p.y);
   assert.ok(p.y <= g + 0.4, 'back on the ground');
+});
+
+test('the spring is still liquid beside the frozen river and only the throat launches players', () => {
+  const {x,z} = BUFADORA;
+  const y = creekWaterY(z);
+  assert.ok(x>creekX(z)+4);
+  assert.ok(iceAt(creekX(z),z,y));
+  for(const u of [x-3,x,x+3]) {
+    assert.equal(waterAt(u,z),y);
+    assert.ok(!iceAt(u,z,y));
+    assert.equal(winterFloor(true,groundAt,u,z,50),terrain(u,z));
+  }
+  assert.equal(waterAt(x+5,z),null);
+  const m = setup();
+  const visitor = put(m,'t',x+3,z);
+  m.triggerBufadora();
+  run(m,BF.warn+.1);
+  assert.ok(!visitor.launched);
+});
+
+test('a jet rider clears fort edges and lands on the radio roof, fort deck and mansion', () => {
+  for (const [x,z,expected] of [[1.6,49.6,RADIO.y+RADIO.h+.35],[-2,51,RADIO.y-.34],[-11,30,6.55]]) {
+    const m = setup(['t']);
+    const p = put(m,'t',BUFADORA.x,BUFADORA.z);
+    m.triggerBufadora();
+    run(m,BF.warn+.05);
+    p.corr = null;
+    const dt=.05;
+    let vy=BF.launchVy;
+    for(let i=0;i<120 && p.launched;i++) {
+      const u=Math.min(1,5.4*dt/Math.max(.001,Math.hypot(x-p.x,z-p.z)));
+      const nx=p.x+(x-p.x)*u, nz=p.z+(z-p.z)*u;
+      vy-=15.2*dt;
+      const y=Math.max(p.y+vy*dt,m.ground(nx,nz,p.y));
+      m.t+=dt;
+      m.move(p,nx,y,nz,dt);
+      assert.equal(p.corr,null);
+    }
+    assert.equal(p.launched,false);
+    assert.ok(Math.abs(p.y-expected)<.001 && Math.hypot(p.x-x,p.z-z)<.01);
+    m.move(p,x+.15,p.y,z,dt);
+    assert.equal(p.corr,null);
+    assert.equal(p.x,x+.15);
+  }
 });
 
 test('only players on or just above the hole are launched; a jeep rider is left alone', () => {
@@ -239,7 +284,7 @@ test('the plume rises from water, breaks up and drains on the shared clock', () 
     assert.ok(jet.visible && height() < 2);
     vent.tick('blow',1,5.4);
     const peak = height();
-    assert.ok(peak > 16 && peak < 26);
+    assert.ok(peak > 33 && peak < 45);
     vent.tick('blow',.05,6.35);
     assert.ok(height() < 2);
     vent.tick('blow',1,5.4);

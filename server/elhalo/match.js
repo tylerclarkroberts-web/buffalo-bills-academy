@@ -4,11 +4,11 @@ import { SnowTracks, winterFloor, dogFloor } from './winter.js';
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelDepth } from './flood.js';
-import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
+import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelFlow } from './flood.js';
+import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt } from './minecart.js';
 import { waterAt, creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
   buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
-  SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, SPILL_SLAB, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
+  SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, DAM, SPILL_SLAB, onMineRamp, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
 import { canyonGoal, mineRoomGoal, westApproach } from './hordeRoutes.js';
@@ -40,7 +40,11 @@ function inWorks(p) {
   return p.z < -41 && p.y < CREST.y-.25 && (p.x>41 || (p.x>17 && p.z<-69 && p.y>7));
 }
 function passageIndex(p,passage) {
-  if (p.y >= CREST.y-.25 && p.z < -74) return passage.segs.length;
+  // A gentle rail grade stays within a step of the road for several
+  // metres. Hand off to crest navigation only after clearing the lip.
+  if(passage===VOIDS[0] && p.x< -6 && p.z< -79 && onMineRamp(crestPolar(p.x,p.z)) && p.y<CREST.y-.001)
+    return passage.segs.length-.5;
+  if (p.y >= CREST.y-.25 && p.z < -67) return passage.segs.length;
   if(passage===PLANT ? !inWorks(p) : p.y<3 || (p.x>-32 && p.z>-74)) return -1;
   if (passage === VOIDS[0]) {
     const mr = mineRoomAt(p.x, p.z, p.y, 0.4);
@@ -60,30 +64,30 @@ function passageIndex(p,passage) {
   return index;
 }
 
-// From the hatch, pass both back corners of the gatehouse before turning
-// toward the gun. Take the same route in reverse when the gunner leaves.
+// The crest road is clear all the way to the turret approach.
 function crestGoal(e, target) {
-  const g = GATEHOUSE, entry = MINIGUN.approach;
-  const from = crestPolar(e.x,e.z), to = crestPolar(target.x,target.z);
+  const entry = MINIGUN.approach;
+  const from = crestPolar(e.x,e.z);
   const onPad = p => onGunDeck(p) && p.r < CREST.r0;
   const via = (x,z) => ({x,z,direct:false});
+  const g=GATEHOUSE, s=g.door, z=(s.z0+s.z1)/2, base=18.2;
+  const level=q=>q.y>=g.y-.5 && q.x>=g.x0+.7 ? 3 :
+    q.x>=base+.55 && q.x<=g.x0+.7 && q.z>=s.z0 && q.z<=s.z1 && q.y>=CREST.y-.25 ? 2 :
+    Math.abs(q.x-base)<.56 && q.z>s.z0+.18 && q.z<s.z1 && q.y>=CREST.y-.25 ? 1 : 0;
+  const u=level(e),v=level(target);
+  if (u>=2 || v>=2 || (u===1 && !onGunDeck(from))) {
+    if(u===v) return {x:target.x,z:target.z,direct:true};
+    if(u>v) return u===3 ? via(g.x0-.5,z) : u===2 ? via(base,z) : via(base,-80.5);
+    if(!u && (Math.abs(e.x-base)>.41 || e.z<-81)) return via(base,-80.5);
+    return u ? via(g.x0+1,z) : via(base,z);
+  }
+  const to = crestPolar(target.x,target.z);
   if (onPad(from) && !onGunDeck(to)) return via(entry.x,entry.z);
-
-  const inside = q => q.x > g.x0 && q.x < g.x1 && q.z > g.z0 && q.z < g.z1;
-  const door = (g.door.z0+g.door.z1)/2;
-  const entering = !inside(e) && inside(target);
-  if (inside(e) && !inside(target)) return via(g.x0+(Math.abs(e.z-door) > .38 ? .8 : -.8),door);
-  if (inside(e)) return { x:target.x,z:target.z,direct:true };
-
-  const back = g.z0-1.5, west = g.x0-1.4, east = g.x1+1.4;
-  const endX = entering ? west : target.x;
-  // Clear the near corner before heading across, then clear the far corner
-  // before turning down either side. Never divert someone in the doorway.
-  if (endX > g.x0 && e.x < g.x0 && e.z > back+.4) return via(west,back);
-  if (endX < g.x1 && e.x > g.x1 && e.z > back+.4) return via(east,back);
-  if (endX >= g.x1 && e.x < east-.4 && e.z < g.z0) return via(east,back);
-  if (endX <= g.x0 && e.x > west+.4 && e.z < g.z0) return via(west,back);
-  if (entering) return via(g.x0+(Math.abs(e.z-door) > .38 ? -.9 : .8), door);
+  // Follow the arc instead of aiming through the downstream parapet.
+  if (Math.abs(from.a-to.a)>.23) {
+    const a=from.a+.16*Math.sign(to.a-from.a), r=CREST.r0+2.2;
+    return via(DAM.cx+r*Math.sin(a),DAM.cz-r*Math.cos(a));
+  }
   if (onPad(to) && Math.abs(from.a-MINIGUN.a) > .022) return via(entry.x,entry.z);
   return { x:target.x,z:target.z,direct:true };
 }
@@ -556,11 +560,10 @@ export class Match {
     // voidFloor already allows a step up. Extra slack here selects the landing above the stairs.
     if (y < (carved ? voidFloor(x, z, y) ?? terrain(x, z) : terrain(x, z)) - 0.6) return reject();
     // La Bufadora: a launched player is allowed to go very high and come down. No fall damage, and no 3s hover snap.
-    // Walls, fort deck edges, and canyon faces still stop them.
+    // The jet clears the stair-only deck restriction. Physical walls still stop bodies.
     if (p.launched) {
       const q = { x: p.x, z: p.z };
       stepBody(q, x - p.x, z - p.z, P_RADIUS, y, 1.8);
-      fortStairOnly(q, p.x, p.z, p.y, P_RADIUS, y);
       boundsCollide(q, P_RADIUS, y);
       if (Math.hypot(q.x - x, q.z - z) > 1e-4) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
       const g2 = this.ground(x, z, y);
@@ -2266,7 +2269,7 @@ export class Match {
       const {x,z}=approach;
       tg={x,z,y:terrain(x,z)};
     } else if (bunker) return bunker;
-    const mine=VOIDS[0], below=p=>p.y<CREST.y-.25 && p.x<-17 &&
+    const mine=VOIDS[0], below=p=>p.y<CREST.y-.001 && p.x<-6 &&
       (p.x<MINE_CRATES.x0 || p.z<-74) && passageIndex(p,mine)>=0;
     const inMine=below(e), intoMine=below(tg);
     if (inMine || intoMine || SECRET.crack || inWorks(e) || inWorks(tg) || e.y>=CREST.y-.25 || tg.y>=CREST.y-.25) {
@@ -2598,8 +2601,9 @@ export class Match {
           g.x = was.x; g.y = was.y; g.z = was.z;
           // Loose stone absorbs a direct hit on either face. Let a frag
           // drop at the crates and run down its normal fuse.
-          const crateHit = !SECRET.crack && sx && g.x>=MINE_CRATES.x0-.6 && g.x<=MINE_CRATES.x1+.6
-            && g.z>MINE_CRATES.z0 && g.z<MINE_CRATES.z1 && g.y>MINE_CRATES.y0 && g.y<MINE_CRATES.y1;
+          const b=MINE_CRATES;
+          const crateHit = sx && !SECRET.crack && g.x>=b.x0-.6 && g.x<=b.x1+.6 &&
+            g.z>b.z0 && g.z<b.z1 && g.y>b.y0 && g.y<b.y1;
           if (sx || sz) { g.vx *= sx ? (crateHit ? -.06 : -B.wall) : B.slide; g.vz *= sz ? -B.wall : B.slide; }
           else if (sy) { g.vy *= -B.wall; g.vx *= B.slide; g.vz *= B.slide; }
           else { g.vx *= -B.wall; g.vz *= -B.wall; } // clipped a corner: straight back
@@ -2882,11 +2886,7 @@ export class Match {
       const at = arrival(q.x,q.z);
       return since > at && since < at+3 && q.y < floodHeight(q.x,q.z,since,at);
     };
-    const swept = q => {
-      if (!SECRET.crack) return false;
-      const d = railDistance(q);
-      return d !== null && tunnelDepth(d,since) > .22;
-    };
+    const swept = q => tunnelFlow(q,since)?.depth > .22;
     for (const e of this.enemies) if (!e.dead && (swept(e) || (!e.st.fly && under(e)))) {
       this.hurtEnemy(e, e.hp + 1e6, 'agua', by, null, { quietHit: true });
     }
@@ -3268,11 +3268,8 @@ export class Match {
   }
   surfaceWet(q, age) {
     if (q.y <= (surfaceAt(q.x,q.z,age) ?? -Infinity) + .06) return true;
-    if (age < 0 || !SECRET.crack) return false;
-    const d = railDistance(q);
-    if (d === null) return false;
-    const depth = tunnelDepth(d,age);
-    return depth > 0 && q.y <= railAt(d).y + depth + .06;
+    const flow=tunnelFlow(q,age);
+    return flow?.depth>0 && q.y<=flow.surface+.06;
   }
   lightSurface(by, o, d) {
     const w = WEAPONS.lanzallamas, age = this.flood ? this.t-this.flood.at : -1;

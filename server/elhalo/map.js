@@ -87,7 +87,15 @@ function chain(id, gate, nodes, hw, ceil) {
   return { id, gate, nodes, segs };
 }
 const CREST_Y = DAM.crest;
-const HATCH = [damAt(-0.42, DAM.rf + 4.35), damAt(-0.33, DAM.rf + 4.35)]; // the stair up through the crest road
+// The mine ramp follows the curve of the crest. Keep the winding room
+// at its original elevation and ease the grade to zero at the upper lip.
+export const MINE_RAMP={a0:-.42,a1:-.15,r:DAM.rf+4.35,hw:1.25,base:CREST_Y-4};
+const ramp=MINE_RAMP;
+const HATCH=[ramp.a0,ramp.a1].map(a=>[DAM.cx+ramp.r*Math.sin(a),DAM.cz-ramp.r*Math.cos(a)]);
+export function rampFloor(a) {
+  const t=Math.max(0,Math.min(1,(a-ramp.a0)/(ramp.a1-ramp.a0)));
+  return t>=1 ? CREST_Y : ramp.base+(CREST_Y-ramp.base)*t*(.7+1.6*t-1.3*t*t);
+}
 // East works. Flat pump halls link straight runs of stairs. Both the
 // door cuts and the stairs are drawn from these same travel segments.
 const east = [damAt(.42,DAM.rf+6.2),damAt(.33,DAM.rf+6.2)];
@@ -115,19 +123,30 @@ for(const room of PLANT_ROOMS) {
 }
 export const VOIDS = [
   // El Pasadizo: behind the stacked mine crates, north through the rock, round behind the north-west corner, into the
-  // dam's body and up a stair onto the crest. Floors rise evenly from the crates to the foot of the stair.
+  // dam's body and up the curved ramp. Floors rise evenly from the crates to the winding room.
   (() => {
-    const lo = 4.75, top = CREST_Y - 4, pts = [[-34.4, -4], [-45, -4], [-45, -16], [-45, -50], [-41, -64], [-36, -82], HATCH[0]];
+    const lo = 4.75, top = ramp.base, pts = [[-34.4, -4], [-45, -4], [-45, -16], [-45, -50], [-41, -64], [-36, -82], HATCH[0]];
     let run = 0; const len = [0]; for (let i = 2; i < pts.length; i++) { run += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); len.push(run); }
     const nodes = pts.map(([x, z], i) => [x, z, i < 2 ? lo : lo + (top - lo) * len[i - 1] / run]);
     nodes.push([...HATCH[1], CREST_Y]);
-    return chain('pasadizo', null, nodes, [1.58, 1.58, 1.58, 1.58, 1.58, 1.58, 1.2], [3, 3, 3, 3, 3, 3, 0]);
+    return chain('pasadizo', null, nodes, [1.58, 1.58, 1.58, 1.58, 1.58, 1.58, ramp.hw], [3, 3, 3, 3, 3, 3, 0]);
   })(),
   PLANT,
 ];
 // Widen just the upper platform, leaving the grade and stair centreline intact.
 export const STATION = VOIDS[0].segs.at(-2);
 STATION.hw = 3.1;
+// Square the platform to the ramp so the entire doorway meets the slope.
+export const stationEnd=Math.tan(ramp.a0-Math.atan2(STATION.tz,STATION.tx));
+const prevRun=VOIDS[0].segs.at(-3);
+const stationStart=(STATION.tx*prevRun.tz-STATION.tz*prevRun.tx)/(1+STATION.tx*prevRun.tx+STATION.tz*prevRun.tz);
+export function mineRailFloor(x,z) {
+  const a=Math.atan2(x-DAM.cx,DAM.cz-z);
+  if(a>=ramp.a0) return rampFloor(a);
+  const {u,v}=segLocal(STATION,x,z);
+  const t=(v-u*stationStart)/(STATION.len+u*(stationEnd-stationStart));
+  return STATION.ay+(STATION.by-STATION.ay)*Math.min(1,Math.max(0,t));
+}
 export const MINE_DOOR = { id:'mine', label:'KEEP OUT', x:STATION.bx-.64, z:STATION.bz,
   hw:1.17, floor:STATION.by-.12, height:2.73 };
 
@@ -153,7 +172,7 @@ export const MINE_ROOMS = [
   { id: 'loop2', seg: 4, v0: 3.5, v1: 13.5, u0: 1.58, u1: 6.8, ceil: 3.1,
     pillar: { u0: 1.58, u1: 2.78, v0: 5.7, v1: 11.3 },
     sign: { u: 6.72, v: 8.5, lines: ['ALMUERZO · 1984', 'DEJADO AQUÍ'] } },
-].map((rm) => {
+].map(rm=>{
   const s = VOIDS[0].segs[rm.seg];
   const rects = rm.pillar
     ? [
@@ -168,8 +187,8 @@ export const MINE_PILLARS = MINE_ROOMS.filter((rm) => rm.pillar).map((rm) => {
   const p = rm.pillar;
   return minePrism(rm.s, p.u0, p.u1, p.v0, p.v1, segFloor(rm.s, p.v0) - 0.5, segFloor(rm.s, p.v1) + rm.ceil + 0.3, { k: 'mine_pillar', room: rm.id });
 });
-// Cover props in local (u, v) coordinates — all kept at u >= 2.0, clear of the 0.53m rail half-width.
-export const MINE_PROPS = [
+// Cover props in local (u, v) coordinates — all kept at u >= 2.0, clear of the cable railway.
+const furnishings = [
   // bay1 (lower crate bay, seg 2)
   { room: 'bay1', k: 'crate', u0: 3.2, u1: 4.5, v0: 2.7, v1: 4.1, h: 1.85 },
   { room: 'bay1', k: 'crate', u0: 2.1, u1: 3.2, v0: 4.1, v1: 5.2, h: 1.05 },
@@ -189,12 +208,13 @@ export const MINE_PROPS = [
   { room: 'loop2', k: 'crate', u0: 5.65, u1: 6.75, v0: 3.7, v1: 4.9, h: 1.55 },
   { room: 'loop2', k: 'bench', u0: 6.05, u1: 6.78, v0: 10.0, v1: 11.9, h: 0.95 },
   { room: 'loop2', k: 'timber', u0: 5.2, u1: 6.5, v0: 12.3, v1: 13.3, h: 0.9 },
-].map((p) => {
-  const rm = MINE_ROOMS.find((r) => r.id === p.room), s = rm.s;
-  const f = segFloor(s, (p.v0 + p.v1) / 2);
-  return { ...p, s, floor: f, prism: minePrism(s, p.u0, p.u1, p.v0, p.v1, f - 0.5, f + p.h, { k: `mine_${p.k}`, room: p.room, noStand: p.h > 1.3 }) };
+];
+export const MINE_PROPS = furnishings.map(p=>{
+  const s=MINE_ROOMS.find(r=>r.id===p.room).s;
+  const f=segFloor(s,(p.v0+p.v1)/2);
+  return {...p,s,floor:f,prism:minePrism(s,p.u0,p.u1,p.v0,p.v1,f-.5,f+p.h,{k:`mine_${p.k}`,room:p.room,noStand:p.h>1.3})};
 });
-export const MINE_SOLIDS = MINE_PROPS.map((p) => p.prism);
+export const MINE_SOLIDS = MINE_PROPS.map(p=>p.prism);
 export const MINE_PICKUPS = (() => {
   const spot = (id, u, v) => {
     const rm = MINE_ROOMS.find((r) => r.id === id), p = segWorld(rm.s, u, v);
@@ -206,6 +226,7 @@ export const MINE_PICKUPS = (() => {
   };
 })();
 export function mineRoomAt(x, z, feet, pad = 0) {
+  if (x>0) return null;
   for (const rm of MINE_ROOMS) {
     const { u, v } = segLocal(rm.s, x, z);
     if (v < rm.v0 - pad || v > rm.v1 + pad || u < rm.u0 - pad || u > rm.u1 + pad) continue;
@@ -226,10 +247,12 @@ export const SECRET_HOLES = [
 ];
 export const CRACK = { x: -35.6, z: -4, y: 4.75, blast: 3.6 }; // a blast this near opens it
 export const ORBITAL = { warn: 7.5, barrage: 15, duration: 25, impacts: 64, blastRadius: 18, damage: 2200, bigDamage: 3600 };
-// The gatehouse door stays open. The console takes a key.
-export const GATEHOUSE = { x0: -3.2, x1: 3.0, z0: -87.9, z1: -83.3, y: CREST_Y, h: 3.6, wall: 0.25, door: { z0: -86.25, z1: -84.95 } };
-export const LOOKOUT = { sill: .92, lintel: 2.7, posts: [-2.9, -1.52, 1.32, 2.7], half: .065 };
-export const LEVER = { x: -0.1, z: -87.2, y: CREST_Y, range: 1.5 };
+// The control room opens directly onto the east end of the crest.
+export const GATEHOUSE = {x0:23.875,x1:30.925,z0:-82,z1:-76.6,y:CREST_Y,
+  h:3.6,wall:.25,door:{z0:-80.35,z1:-78.15}};
+export const LOOKOUT = {sill:.92,lintel:2.7,posts:[.3,1.74,4.66,6.75].map(dx=>GATEHOUSE.x0+dx),half:.065};
+export const LEVER = {x:GATEHOUSE.x0+4.05,z:GATEHOUSE.z0+.7,y:GATEHOUSE.y,range:1.5};
+export const APRON = {x0:17.55,x1:GATEHOUSE.x1,z0:GATEHOUSE.z0,z1:GATEHOUSE.z1,y:CREST_Y};
 // LA ABUELA projects out between the last two east piers. The clear floor
 // inside the low curb overlaps the crest, so a full body can cross the join.
 export const GUN_DECK = { a0:.283, a1:.377, r0:DAM.rf-3.25, r1:DAM.rf+2.4, curb:.26 };
@@ -250,14 +273,24 @@ export const MINIGUN = (() => {
 export const FLOOD = { delay: 2.6, speed: 10.5, depth: 3.2, z0: -74, duration: 41, pvpCooldown: 4 * 60, shove: 2.4, drownSecs: 3 };
 export const floodFront = (since) => FLOOD.z0 + Math.max(0, since - FLOOD.delay) * FLOOD.speed;
 export const floodLevel = (z) => creekWaterY(z) + FLOOD.depth;
-// the gatehouse's walls and roof, with an open west doorway
-const gh = GATEHOUSE, ghTop = gh.y + gh.h;
+// The observation slots stop bodies while the steel frame stops shots.
+const gh=GATEHOUSE, ghTop=gh.y+gh.h;
+// The shoulder drops away from the lookout towards the northeast train portal.
+// Use the same plane for shots and the visible top of the sandstone.
+const bankSlope=1.18;
+export const eastBankTop=x=>gh.y-.25+bankSlope*(x-26.4);
 export const DAM_SOLIDS = [
-  { x0: gh.x0, x1: gh.x1, z0: gh.z0, z1: gh.z0 + gh.wall }, { x0: gh.x0, x1: gh.x1, z0: gh.z1 - gh.wall, z1: gh.z1, lookout: true },
-  { x0: gh.x1 - gh.wall, x1: gh.x1, z0: gh.z0, z1: gh.z1 },
-  { x0: gh.x0, x1: gh.x0 + gh.wall, z0: gh.z0, z1: gh.door.z0 }, { x0: gh.x0, x1: gh.x0 + gh.wall, z0: gh.door.z1, z1: gh.z1 },
-].map((b) => ({ ...b, y0: gh.y - 0.2, y1: ghTop, k: 'gatehouse', b: 'presa', solid: true }))
-  .concat([{ x0: gh.x0, x1: gh.x1, z0: gh.z0, z1: gh.z1, y0: ghTop, y1: ghTop + 0.3, k: 'gatehouse_roof', b: 'presa', solid: true }]);
+  {x0:gh.x0,x1:gh.x1,z0:gh.z0,z1:gh.z0+gh.wall},
+  {x0:gh.x0,x1:gh.x0+gh.wall,z0:gh.door.z1,z1:gh.z1},
+  {x0:gh.x0,x1:gh.x1,z0:gh.z1-gh.wall,z1:gh.z1,lookout:true},
+  {x0:gh.x0,x1:gh.x0+gh.wall,z0:gh.z0,z1:gh.door.z0,westWindow:true},
+  {x0:gh.x1-gh.wall,x1:gh.x1,z0:gh.z0,z1:gh.z1},
+].map(b=>({...b,y0:gh.y-.2,y1:ghTop,k:'gatehouse',b:'presa',solid:true}));
+DAM_SOLIDS.push(
+  {...APRON,y0:CREST_Y-.28,y1:CREST_Y,over:true,noStand:true},
+  {x0:gh.x0,x1:gh.x0+gh.wall,z0:gh.door.z0,z1:gh.door.z1,y0:gh.y+2.55,y1:ghTop},
+  {x0:gh.x0,x1:gh.x1,z0:gh.z0,z1:gh.z1,y0:ghTop,y1:ghTop+.3},
+);
 // Only the stack at the lower entrance seals the mine. The crest stair and the bore behind
 // it are walkable even before the first explosion.
 export const MINE_CRATES = {
@@ -267,13 +300,19 @@ export const MINE_CRATES = {
 
 export const crestPolar = (x, z) => ({ r: Math.hypot(x - DAM.cx, z - DAM.cz), a: Math.atan2(x - DAM.cx, DAM.cz - z) });
 export const onGunDeck = p => p.r >= GUN_DECK.r0 && p.r <= GUN_DECK.r1 && p.a >= GUN_DECK.a0 && p.a <= GUN_DECK.a1;
-const hatches = [VOIDS[0].segs.at(-1), PLANT.segs.at(-1)];
-const inHatch = (x,z) => hatches.some(h => {
+export const onMineRamp=({a,r})=>a>=ramp.a0 && a<ramp.a1 && Math.abs(r-ramp.r)<ramp.hw;
+function inHatch(x,z) {
+  if (onMineRamp(crestPolar(x,z))) return true;
+  const h=PLANT.segs.at(-1);
   const u=(x-h.ax)*h.tx+(z-h.az)*h.tz;
   return u>0 && u<h.len && Math.abs((x-h.ax)*h.tz-(z-h.az)*h.tx)<h.hw;
-});
-// the floor and headroom of every carved place at (x, z) that someone with their feet at `feet` could be standing in
+}
+
 function voidsAt(x, z, feet, out = []) {
+  if (feet>=CREST.y-.45 && x>=APRON.x0 && x<=APRON.x1 && z>=APRON.z0 && z<=APRON.z1) {
+    const inside=x>=gh.x0 && feet<ghTop;
+    out.push({v:APRON,y:CREST.y,ceil:inside ? ghTop : Infinity,enclosed:inside});
+  }
   const room=bunkerCell(x,z);
   if(room && feet>=bunkerFloor(x,z,room)-1.7 && feet<=room.roof) {
     out.push({v:BUNKER, gate:null, y:bunkerFloor(x,z,room), ceil:room.roof, enclosed:true});
@@ -289,10 +328,23 @@ function voidsAt(x, z, feet, out = []) {
     if(v===PLANT) {
       if (feet>=CREST.y-.05 && !inHatch(x,z)) continue;
       const along=(x-sg.ax)*sg.tx+(z-sg.az)*sg.tz;
-      if(along<-.08 || along>sg.len+.08) continue;
+      // The two stairs meet at an angle. Allow the body radius around
+      // their common landing so crossing the corner cannot lose the floor.
+      const join=sg===PLANT.segs.at(-1) ? .58 : .08;
+      if(along< -join || along>sg.len+.08) continue;
+    }
+    if (sg===VOIDS[0].segs.at(-1)) {
+      const p=crestPolar(x,z);
+      if (p.a>=ramp.a0-.012 && p.a<=ramp.a1+.009 && Math.abs(p.r-ramp.r)<ramp.hw+.6) {
+        const y=mineRailFloor(x,z);
+        if(feet>=y-1.3 && feet<=CREST.y+9)
+          out.push({v,y,ceil:Infinity,enclosed:true});
+      }
+      continue;
     }
     if (sg===STATION && (x>sg.bx+.05 || (x<sg.ax && Math.abs(z-sg.bz)>1.6))) continue;
-    const u = Math.max(0, Math.min(sg.len, (x - sg.ax) * sg.tx + (z - sg.az) * sg.tz)), y = sg.ay + (sg.by - sg.ay) * u / sg.len;
+    const u = Math.max(0, Math.min(sg.len, (x - sg.ax) * sg.tx + (z - sg.az) * sg.tz));
+    const y=sg===STATION && x>sg.bx-1.45 ? mineRailFloor(x,z) : sg.ay+(sg.by-sg.ay)*u/sg.len;
     if (Math.hypot(x - (sg.ax + sg.tx * u), z - (sg.az + sg.tz * u)) - sg.hw > 0.8) continue;
     if (feet < y - 1.3 || feet > y + (sg.ceil ? Math.max(2.9, sg.ceil) : 9)) continue; // an open stairwell takes anyone over it, down the stairs
     out.push({ v, gate: v.gate, y, ceil: sg.ceil ? y + sg.ceil : Infinity, enclosed: true });
@@ -358,12 +410,25 @@ export function voidFloor(x, z, feet) {
 // Whichever needs the smaller nudge wins, so the way in from the canyon is seamless.
 function voidPush(v, o, r) {
   if(v===BUNKER) return bunkerPush(o,r);
+  if(v===APRON) return {
+    x:Math.max(v.x0+r,Math.min(v.x1-r,o.x)),
+    z:Math.max(v.z0+r,Math.min(v.z1-r,o.z)),
+  };
   if (v === CREST || v === GUN_DECK || v === SPILL_SLAB) {
     const p = crestPolar(o.x, o.z), rr = Math.max(v.r0 + r, Math.min(v.r1 - r, p.r)), pad = r / rr, a = Math.max(v.a0 + pad, Math.min(v.a1 - pad, p.a));
     return { x: DAM.cx + rr * Math.sin(a), z: DAM.cz - rr * Math.cos(a) };
   }
   let best = null;
   for (const s of v.segs) {
+    if(s===VOIDS[0].segs.at(-1)) {
+      const p=crestPolar(o.x,o.z);
+      const a=Math.max(ramp.a0,Math.min(ramp.a1,p.a));
+      const radius=Math.max(ramp.r-ramp.hw+r,Math.min(ramp.r+ramp.hw-r,p.r));
+      const x=DAM.cx+radius*Math.sin(a),z=DAM.cz-radius*Math.cos(a);
+      const m=Math.hypot(x-o.x,z-o.z);
+      if(!best || m<best.m) best={x,z,m};
+      continue;
+    }
     if(s.room) {
       const b=s.room, x=Math.max(b.x0+r,Math.min(b.x1-r,o.x)), z=Math.max(b.z0+r,Math.min(b.z1-r,o.z));
       const m=Math.hypot(x-o.x,z-o.z);
@@ -422,6 +487,21 @@ function eastRail(o,r) {
   }
 }
 export function boundsCollide(o, r, feet) {
+  // The apron overlaps the crest and gun deck. Keep the west edge open.
+  if(feet>=CREST.y-.45 && o.x>=APRON.x0 && o.x<=APRON.x1 && o.z>=APRON.z0 && o.z<=APRON.z1) {
+    o.z=Math.min(o.z,APRON.z1-r);
+    return o;
+  }
+  // Enter the recessed ramp at its uphill end, flush with the crest road.
+  if (feet>=CREST.y-.45 && o.x< -6 && o.z< -79) {
+    const p=crestPolar(o.x,o.z), off=p.r-ramp.r;
+    if (p.a>ramp.a0 && p.a<ramp.a1 && Math.abs(off)<ramp.hw+r &&
+        (Math.abs(off)>ramp.hw || feet>rampFloor(p.a)+.55)) {
+      const radius=ramp.r+Math.sign(off||1)*(ramp.hw+r);
+      o.x=DAM.cx+radius*Math.sin(p.a);
+      o.z=DAM.cz-radius*Math.cos(p.a);
+    }
+  }
   if (o.x>16 && o.z<-78 && feet>=CREST.y-.4 && feet<CREST.y+1) eastRail(o,r);
   const air = feet === undefined ? null : damAir(o.x, o.z, feet);
   if (feet > CREST.y + GUN_DECK.curb && onGunDeck(crestPolar(o.x,o.z))) return o;
@@ -457,7 +537,7 @@ export function boundsCollide(o, r, feet) {
 // a point (a muzzle, an eye) inside an enclosed carved place: the passage or the bunker
 // The open stairs stop enclosing a shot at deck height, even while the
 // shooter's feet are still on the last few steps.
-const enclosedAt = (p) => p.y >= CREST.y ? null : voidsAt(p.x, p.z, p.y - 1.6).find((q) => q.enclosed && isOpen(q) && p.y > q.y && p.y < q.ceil) || null;
+const enclosedAt = (p) => voidsAt(p.x, p.z, p.y - 1.6).find((q) => p.y<CREST.y && q.enclosed && isOpen(q) && p.y > q.y && p.y < q.ceil) || null;
 
 export function pointInPoly(x, z, poly = CANYON_POLY) {
   let inside = false;
@@ -529,10 +609,14 @@ export const creekX = (z) => {
   return fortPinch(z) * (13.6 * bend + 1.25 * Math.sin((z + 9) * .143));
 };
 export const creekWaterY = (z) => 1.05 - (z + 76) * 0.014;
+// La Bufadora feeds a shallow hot spring on the east bank. Only the
+// central vent throws riders. The spring shares the creek's water plane.
+export const BUFADORA = { x:6.65, z:40, r:2.2, pool:4.55 };
+export const hotSpring = (x,z) => (x-BUFADORA.x)**2+(z-BUFADORA.z)**2 < BUFADORA.pool**2;
 export const creekBedY = (z) => creekWaterY(z) - 0.42;
 // the creek's surface over (x, z), or null where there is no water: the sheet reaches out until the bank climbs above it
 export function waterAt(x, z) {
-  if (z < BOUNDS.z0 - 1.5 || z > BOUNDS.z1 || Math.abs(x - creekX(z)) > 4.8) return null;
+  if (z < BOUNDS.z0 - 1.5 || z > BOUNDS.z1 || (Math.abs(x - creekX(z)) > 4.8 && !hotSpring(x,z))) return null;
   const y = creekWaterY(z);
   return terrain(x, z) < y - 0.02 ? y : null;
 }
@@ -563,9 +647,9 @@ export const CAVE_SPURS = [
 // Alternating backs of the alcoves leave a winding path round the
 // central camouflage pickup. The two returns at either end frame the vault.
 export const CAVE_FINS = [
-  [28,36.65,-41,-34],[35.5,44,-28,-22],
-  [28,33.6,-8.5,-4],[34.9,39.2,6,10],
-  [28,36.45,24,29],[35.55,45,37,43],
+  [28,34.85,-41,-34],[35.65,44,-28,-22],
+  [28,33.35,-8.5,-4],[35.45,39.2,6,10],
+  [28,36.45,24,29],[35.65,45,37,43],
   [25.8,31,-54,-52.8],[37.1,45,-54,-52.8],
   [28,31,52.8,54],[37.1,45,52.8,54],
 ].map(([x0,x1,z0,z1])=>({x0,x1,z0,z1}));
@@ -620,8 +704,13 @@ function creekCut(x, z, h) {
   const inFort = Math.abs(Math.abs(z) - 53) <= 5.6;
   const core = inFort ? 1.15 : 1.75, outer = inFort ? 2.3 : 4.6;
   if (d <= core) return bed;
-  if (d < outer) return bed + (h - bed) * smooth((d - core) / (outer - core));
-  return h;
+  let bank = smooth((d - core) / (outer - core));
+  const dx=x-BUFADORA.x, dz=z-BUFADORA.z;
+  if (Math.abs(dx)<6 && Math.abs(dz)<6) {
+    const shore=BUFADORA.pool-.52+.23*Math.sin(1.7*dx+.9*dz)+.17*Math.cos(1.4*dz-.6*dx);
+    bank=Math.min(bank,smooth((Math.hypot(dx,dz)-shore+1.05)/1.5));
+  }
+  return bank===1 ? h : bed + (h - bed) * bank;
 }
 
 // ---- buildings. Openings: side n|s|e|w, u = metres from the low corner along that side, w = width.
@@ -705,7 +794,7 @@ export const inRadio = (x,y,z) => x>RADIO.x0 && x<RADIO.x1 && z>RADIO.z0 && z<RA
   && y>=RADIO.y-.08 && y<RADIO.y+RADIO.h;
 export const RADIO_SOLIDS = (() => {
   const {x0,x1,y,h,z0,z1,wall:w,door0,door1} = RADIO;
-  const block = (x0,x1,z0,z1,y0=y,y1=y+h,k='wall') => ({x0,x1,z0,z1,y0,y1,k,b:'radio',noStand:k!=='floor'});
+  const block = (x0,x1,z0,z1,y0=y,y1=y+h,k='wall') => ({x0,x1,z0,z1,y0,y1,k,b:'radio',noStand:k!=='floor' && k!=='roof'});
   return [
     block(x0,x1,z0,z1,y-.34,y,'floor'),
     block(x0-.23,x1+.23,z0-.3,z1+.23,y+h,y+h+.35,'roof'),
@@ -738,6 +827,28 @@ export const ORBITAL_CLUES = [
   { id: 'fortin_sur', slot: 4, x: 5.48, y: padOf(fortRect(FORTS[1])).y + 1.58, z: 50.72, ry: -Math.PI / 2 },
 ];
 
+// The abutments extend onto dry land. The ends of the approach ramps
+// and the two switch points use the same coordinates as the visible track.
+export const RAIL_BRIDGES = [
+  {x0:-8,x1:7,z:-62.55,y0:2.17,y1:1.42},
+  {x0:-9,x1:7,z:66.3,y0:.24,y1:.21},
+];
+export const RAIL_DECK_HALF=1.26;
+export const SLEEPER_DROP=.074;
+function bankRailHeight(x,z) {
+  return Math.max(terrain(x,z),terrain(x,z-HALF_GAUGE),terrain(x,z+HALF_GAUGE))+.106;
+}
+export function railBridge(x,z) {
+  if(Math.abs(z)<61 || x< -9 || x>7) return null;
+  for(const b of RAIL_BRIDGES) {
+    if(x<b.x0 || x>b.x1 || Math.abs(z-b.z)>RAIL_DECK_HALF) continue;
+    const left=b.x0+2,right=b.x1-3;
+    if(x<left) return b.y0+(bankRailHeight(b.x0,b.z)-b.y0)*(left-x)/2;
+    if(x>right) return b.y1+(bankRailHeight(b.x1,b.z)-b.y1)*(x-right)/3;
+    return b.y0+(b.y1-b.y0)*(x-left)/(right-left);
+  }
+  return null;
+}
 export function terrain(x, z) {
   let h = hills(x, z);
   let bw = 0, by = 0;
@@ -759,10 +870,37 @@ export function terrain(x, z) {
     const target=h+(top-h)*smooth(t)+.074*Math.sin(t*15.4)*Math.sin(Math.PI*t);
     h+=Math.max(0,target-h)*weight;
   }
+  // Level the street beside the shop under the main line.
+  if(x> -9 && x< -3 && z> -14 && z<1) {
+    const w=smooth(Math.min(x+9,-3-x,z+14,1-z)/1.8);
+    h+=(1.025-h)*w;
+  }
+  // Support the downhill sleeper ends on the bends past the shop
+  // and mansion, tapering back into the bank on both sides.
+  if(x> -8 && x< -1 && z> -2 && z<7) {
+    const w=smooth((3.1-Math.abs(x+4.6))/1.85)*smooth(Math.min(z+2,7-z)/3);
+    h+=(1.025-.024*z-h)*w;
+  }
+  if(x> -7.5 && x<0 && z>26 && z<38) {
+    const w=smooth(Math.min(x+7.5,-x,z-26,38-z)/2.5);
+    h+=(.05+.026*(z-32)-h)*w;
+  }
   // Blend the west landing flush to the gallery without raising the lane under it.
   if (x < RIDGE_FACE.x1 && Math.abs(z-20.8)<5) {
     const w = smooth((-27.6-x)/.95) * smooth((5-Math.abs(z-20.8))/3.6);
     h += (padOf(BUILDINGS[2]).y+BUILDINGS[2].floor-h)*w;
+  }
+  // Grade the bank under both north switches. A level shoulder keeps the
+  // inside rail from hanging over the hollow beside the fort.
+  if(x> -15 && x< -5 && z> -66 && z< -57) {
+    const w=smooth(Math.min(x+15,-5-x,z+66,-57-z)/2.4);
+    h+=(2.075-.01*(z+62.55)-h)*w;
+  }
+  // Level the triangle of track in front of Puesto Sur. Fade the grade
+  // back into Calle Real, the tunnel floor and the riverbank.
+  if(x> -22 && x< -6 && z>53 && z<70) {
+    const w=smooth(Math.min(x+22,-6-x,z-53,70-z)/3);
+    h+=(.235-.003*(x+13)**2-.012*(z-64)-h)*w;
   }
   // Flat apron across the west watch post and its two firing slits.
   if (z>70 && x<0) h+=(1.35-h)*smooth((z-70)/4)*smooth((8-Math.abs(x+12))/2);
@@ -781,10 +919,6 @@ export const CROSSINGS = [-8,18].map(z => ({
   // The eastern cave apron is lower at the south crossing. Keep both risers walkable.
   y:creekWaterY(z)+(z>0 ? .89 : 1.03),
 }));
-export const BUFADORA = ((z = 45.5) => {
-  const x = creekX(z);
-  return { x, z, r: 2.2, rockR: 3.15 };
-})();
 
 // Calle Real runs one way between the two western portals. Approach along
 // each bore's centreline so the cab and tail clear both jambs on the grade.
@@ -979,7 +1113,7 @@ function buildStatic() {
   for(const b of CAVE_FINS)
     add({...b,y0:-2,y1:caveFloorY+CAVE.roof.clearH+.5},'cave_fin','cueva',true,{noStand:true});
   for(const {x,z} of [CAVE.northMouth,CAVE.southMouth])
-    add({x0:x-2.86,x1:x+2.1,z0:z-3.62,z1:z+3.62,y0:terrain(x,z)+3.47,y1:caveFloorY+7.2},
+    add({x0:x-2.86,x1:x+2.1,z0:z-3.62,z1:z+3.62,y0:terrain(x,z)+(z<0 ? 4.24 : 3.47),y1:caveFloorY+7.2},
       'cave_brow','cueva',true,{noStand:true});
   for(const z of [-53.38,53.38])
     add({x0:30.4,x1:37.7,z0:z-.77,z1:z+.77,y0:terrain(34,z)+3.64,y1:caveFloorY+6.45},
@@ -1037,7 +1171,7 @@ function buildStatic() {
   const taken = [
     ...circles.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.35 })),
     { x: ELOTE.x, z: ELOTE.z, r: 2.2 },
-    { x: BUFADORA.x, z: BUFADORA.z, r: BUFADORA.r + 1.2 }, { x: JEEP_SPAWN.x, z: JEEP_SPAWN.z, r: 3 },
+    { x: BUFADORA.x, z: BUFADORA.z, r: BUFADORA.pool + .6 }, { x: JEEP_SPAWN.x, z: JEEP_SPAWN.z, r: 3 },
     ...BUILDINGS.map((b) => ({ x: b.buy.x, z: b.buy.z, r: 1.2 })),
     ...ENTRY_SPOTS.map((e) => ({ x: e.x, z: e.z, r: 2.4 })),
     ...[...PLAYER_SPAWNS, ...ENEMY_SPAWNS, ...AMMO_SPOTS, ...NADE_SPOTS].map(([x, z]) => ({ x, z, r: 1.4 })),
@@ -1046,13 +1180,19 @@ function buildStatic() {
   const P = rng(1987);
   let saguaros=0;
   for (let i = 0, tries = 0; i < 32 && tries < 700; tries++) {
-    const x = BOUNDS.x0 + 2 + P() * (BOUNDS.x1 - BOUNDS.x0 - 4), z = BOUNDS.z0 + 4 + P() * (BOUNDS.z1 - BOUNDS.z0 - 8);
+    let x = BOUNDS.x0 + 2 + P() * (BOUNDS.x1 - BOUNDS.x0 - 4), z = BOUNDS.z0 + 4 + P() * (BOUNDS.z1 - BOUNDS.z0 - 8);
     if (!inCanyon(x, z, 2.2) || (x < -24 && Math.abs(z)<59)) continue;
     if ((x>-3 && z>-20 && z<32) || (x>24.5 && Math.abs(z)<56)) continue;
     if (x > RIDGE_FACE.x0 - 1.2 && x < RIDGE_FACE.x1 + 1.2 && Math.abs(z) < RIDGE_FACE.z1 + 1.2) continue;
     if (Math.abs(x - creekX(z)) < 3.6 || nearPad(x, z, 4.8) || !free(x, z, 0.9)) continue;
     if (ENTRY_SPOTS.some((e) => Math.hypot(e.x - x, e.z - z) < 4.8)) continue;
-    const y = terrain(x, z), k = P(); i++; taken.push({ x, z, r: 0.9 });
+    const k = P(); i++; taken.push({ x, z, r: 0.9 });
+    // Replant the cacti along the verge before building their body and arms.
+    if (Math.hypot(x+11,z+63.72)<.5) z-=2.4;
+    if (Math.hypot(x-17.92,z-64.8)<.5) z-=1.8;
+    if (Math.hypot(x-29.17,z-61.49)<.5) z+=1.65;
+    if (Math.hypot(x-24,z-64)<.5) z+=3;
+    const y=terrain(x,z);
     if (approach.some(([a,b]) => segHitsRect(a,b,{x0:x,x1:x,z0:z,z1:z},2.5))) continue;
     const noStand = x < RIDGE_FACE.x1 + 8 && Math.abs(z) < RIDGE_FACE.z1 + 3; // no hopping off a cactus up El Paso Alto's face
     if (k < .38 && saguaros < 9) {
@@ -1083,6 +1223,15 @@ function buildStatic() {
     talus.push({ x, z, y, r, sq });
     if (r >= 0.35) stops.push({ x, z, r, y0: y - 0.5, y1: y + r * (0.25 + sq), k: 'talus', over: r * (0.25 + sq) <= STEP });
   }
+  // Move rocks off the switches after seeding the canyon so the
+  // remaining cover stays put. The rock mesh and collider share this record.
+  for(const [cx,cz,x,z] of [[-12.3,66.4,-9.2,69.7],[28.4,58.6,26.8,57.35],[17.62,-66.17,16.1,-67.2]]) {
+    const rock=circles.find(c=>c.k==='rock' && Math.hypot(c.x-cx,c.z-cz)<1);
+    if(rock) {
+      const y=terrain(x,z);
+      Object.assign(rock,{x,z,y0:y-.5,y1:y+rock.r*1.1});
+    }
+  }
   // Add landmarks after the seeded scatter so existing cover stays put.
   for (const [x,z,h] of [[17.8,-20,2.35],[19,-32,1.84],[-17,-46,2.58],
     [18,24,2.12],[14,42,2.64],[-23,36,1.86]]) {
@@ -1106,9 +1255,10 @@ function buildStatic() {
   // Two corners of the old cemetery enclosure. Leave both bridge exits
   // and the walk between the graves clear, all the way to the cave.
   for (const [z,side] of [[-17,1],[29,-1]]) {
-    const y=terrain(19,z);
-    add({x0:15,x1:23.5,z0:z-.29,z1:z+.29,y0:y-.8,y1:y+1.18},'gardenWall','panteon');
-    add({x0:23,x1:23.5,z0:z+(side>0?.29:-5),z1:z+(side>0?5:-.29),y0:y-.8,y1:y+1.1},'gardenWall','panteon');
+    const y=terrain(19,z), end=side>0 ? 21.1 : 23.5;
+    add({x0:15,x1:end,z0:z-.29,z1:z+.29,y0:y-.8,y1:y+1.18},'gardenWall','panteon');
+    // The north wall ends before the track curves into the side portal.
+    if (side<0) add({x0:end-.5,x1:end,z0:z-5,z1:z-.29,y0:y-.8,y1:y+1.1},'gardenWall','panteon');
   }
   for (const [x,z,side] of [[8,-3,-1],[4,14,1],[20.5,8,-1]]) {
     const y=terrain(x,z), back=z+side*.26;
@@ -1148,7 +1298,10 @@ const bunkerSolids = [...watchPost, ...FURNITURE];
 export const SOLIDS = [...bunkerSolids, ...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS, ...RADIO_SOLIDS, pedestal];
 // The waist-high sill still stops a player. Shots pass between the visible
 // steel mullions, in either direction, including physical projectiles.
-const shotSolids = SOLIDS.filter(b => b !== pedestal).flatMap(b => b.lookout ? [
+const shotSolids = SOLIDS.filter(b => b !== pedestal).flatMap(b => b.westWindow ? [
+  {...b,y1:gh.y+LOOKOUT.sill}, {...b,y0:gh.y+LOOKOUT.lintel},
+  {...b,z1:gh.z0+.65}, {...b,z0:gh.door.z0-.25},
+] : b.lookout ? [
   { ...b, y1: gh.y + LOOKOUT.sill },
   { ...b, y0: gh.y + LOOKOUT.lintel },
   ...LOOKOUT.posts.map(x => ({ ...b, x0: x - LOOKOUT.half, x1: x + LOOKOUT.half })),
@@ -1251,9 +1404,11 @@ export const CHOKE_SPOTS = [
 
 export const TRUCK_STOPS = [{ at: 5, secs: 7 }, { at: 9, secs: 7 }];
 export const TRUCK_SPEED = 19;
-export const HALF_GAUGE = .854;
+// The mine and town railways share a gauge.
+export const HALF_GAUGE = .68;
+export const TRAIN_WIDTH_SCALE = HALF_GAUGE / .854;
 // Measured from the caboose axle midpoint, positive toward the rear.
-export const CABOOSE_DECK = { front:1.07, back:3.06, half:.93, top:.8 };
+export const CABOOSE_DECK = { front:1.07, back:3.06, half:.93*TRAIN_WIDTH_SCALE, top:.8 };
 export const TRAIN_CARS = [
   // Axle offsets from the engine, deck length and ride height.
   { name:'Pinos', centre:5.25, axle:1.02, length:3.04, top:2.26 },
@@ -1384,16 +1539,15 @@ export const TRUCK_PARTS = [
 export function truckBody(tk) {
   if (!tk || tk.done) return null;
   const { x, z, yaw, stopped } = tk;
-  const b = { x, z, yaw, stopped, accel: tk.accel, y: truckGround(x, z), c: Math.cos(yaw), s: Math.sin(yaw) };
+  const b = { x, z, yaw, stopped, distance:tk.distance, accel: tk.accel, y: truckGround(x, z), c: Math.cos(yaw), s: Math.sin(yaw) };
   // Support the wheels and bumpers even when the centre is still in the creek.
-  for (const u of [-TRUCK_HALF, TRUCK_HALF]) {
+  for (const u of [-truckHalf(b), truckHalf(b)]) {
     for (const v of [-2.85, -1.85, 1.6, 3.55]) {
       const p = fromTruck(b, u, v);
       b.y = Math.max(b.y, truckGround(p.x, p.z) - (Math.abs(v) > 2 ? 0.4 : 0.08));
     }
   }
   if (tk.distance !== undefined) {
-    b.distance = tk.distance;
     b.speed = tk.speed;
     b.cars = TRAIN_CARS.map(car => {
       const front = trainRailAt(tk.distance-car.centre+car.axle);
@@ -1405,6 +1559,7 @@ export function truckBody(tk) {
   }
   return b;
 }
+const truckHalf = b => TRUCK_HALF * (b.distance!==undefined || b.car ? TRAIN_WIDTH_SCALE : 1);
 const toTruck = (b, x, z) => { const dx = x - b.x, dz = z - b.z; return { u: dx * b.c - dz * b.s, v: dx * b.s + dz * b.c }; };
 const fromTruck = (b, u, v) => ({ x: b.x + u * b.c + v * b.s, z: b.z - u * b.s + v * b.c });
 // A short hop from the open end or either side lands between the handrails.
@@ -1427,7 +1582,7 @@ export function cabooseLanding(b, pos) {
 export function truckTop(b, x, z, feet, pad = 0) {
   let h = -Infinity; if (!b) return h;
   for (const car of b.cars || []) h = Math.max(h,truckTop(car,x,z,feet,pad));
-  const { u, v } = toTruck(b, x, z); if (Math.abs(u) > TRUCK_HALF + pad) return h;
+  const { u, v } = toTruck(b, x, z); if (Math.abs(u) > truckHalf(b) + pad) return h;
   if (b.car) {
     const {deck,top,length}=b.car;
     const end=deck ? deck.front : length/2;
@@ -1450,7 +1605,7 @@ export function truckPush(b, o, r, feet, height) {
     const half = b.car.length/2, deck = b.car.deck;
     // Once boots clear the platform, only the cabin blocks forward motion.
     const end = !deck ? half : feet + STEP < b.y + deck.top ? deck.back : deck.front;
-    const p = pushOut(u,v,r,{ x0:-TRUCK_HALF, x1:TRUCK_HALF, z0:-half, z1:end });
+    const p = pushOut(u,v,r,{ x0:-truckHalf(b), x1:truckHalf(b), z0:-half, z1:end });
     if (p) Object.assign(o,fromTruck(b,p.x,p.z));
     return !!p;
   }
@@ -1458,7 +1613,7 @@ export function truckPush(b, o, r, feet, height) {
   for (let i = 0; i < TRUCK_PARTS.length;) {
     if (b.y + TRUCK_PARTS[i].top <= feet + STEP) { i++; continue; }
     const v0 = TRUCK_PARTS[i].v0; while (i < TRUCK_PARTS.length && b.y + TRUCK_PARTS[i].top > feet + STEP) i++; // a run of tall parts
-    const p = pushOut(q.u, q.v, r, { x0: -TRUCK_HALF, x1: TRUCK_HALF, z0: v0, z1: TRUCK_PARTS[i - 1].v1 });
+    const p = pushOut(q.u, q.v, r, { x0: -truckHalf(b), x1: truckHalf(b), z0: v0, z1: TRUCK_PARTS[i - 1].v1 });
     if (p) { q = { u: p.x, v: p.z }; moved = true; }
   }
   if (moved) { const w = fromTruck(b, q.u, q.v); o.x = w.x; o.z = w.z; }
@@ -1484,7 +1639,9 @@ export const collideJeep = (o,y) => collide(o,1,y,1.6,false,jeepSolids);
 export function groundAt(x, z, feet, solids = SOLIDS) {
   let h = terrain(x, z);
   if (bunkerCell(x,z)) h = bunkerFloor(x,z);
-  else if (!pointInPoly(x, z)) { const v = voidFloor(x, z, feet); if (v !== null) h = v; }
+  else if (feet>=CREST.y-.5 || !pointInPoly(x, z)) { const v = voidFloor(x, z, feet); if (v !== null) h = v; }
+  const crossing=railBridge(x,z);
+  if (crossing!==null && crossing-SLEEPER_DROP<=feet+STEP) h=Math.max(h,crossing-SLEEPER_DROP);
   const cart = SECRET.parked;
   if (cart && x >= cart.x0 && x <= cart.x1 && z >= cart.z0 && z <= cart.z1 && cart.y1 <= feet + STEP) h = Math.max(h, cart.y1);
   for (const c of solids) {
@@ -1562,7 +1719,7 @@ export function passageRoof(x,z,feet) {
       if (!s.ceil) continue;
       if (s.room) {
         const b=s.room;
-        if (x>=b.x0 && x<=b.x1 && z>=b.z0 && z<=b.z1) roof=Math.min(roof,b.y+b.height);
+        if (feet<b.y+b.height && x>=b.x0 && x<=b.x1 && z>=b.z0 && z<=b.z1) roof=Math.min(roof,b.y+b.height);
         continue;
       }
       const u = (x-s.ax)*s.tx+(z-s.az)*s.tz;
@@ -1637,7 +1794,8 @@ function rayPrism(o, d, w) {
     [ox * w.nx + oz * w.nz, d.x * w.nx + d.z * w.nz, 0, w.thick],
   ];
   let tmin = 0, tmax = Infinity;
-  for (let i = 0; i < 3; i++) {
+  if(w.eastBank) ax.push([o.y-eastBankTop(o.x), d.y-bankSlope*d.x, -Infinity, 0]);
+  for (let i = 0; i < ax.length; i++) {
     const [oa, da, lo, hi] = ax[i];
     if (Math.abs(da) < 1e-9) { if (oa < lo || oa > hi) return Infinity; continue; }
     let t1 = (lo - oa) / da, t2 = (hi - oa) / da;
@@ -1655,7 +1813,8 @@ export function crossesArmor(a,b) {
 }
 
 const DAM_LAYERS = [[CANYON_Y0, 3], [3, 8], [8, 13], [13, 18], [18, 22], [22, DAM.crest - 0.8]];
-const deckPrisms = [GUN_SLAB,SPILL_SLAB].flatMap(({r0,r1,a0,a1,depth,y=CREST.y}) => {
+export const CREST_WALL={r0:DAM.rf-.3,r1:DAM.rf+.3,a0:-DAM.th-.012,a1:GUN_DECK.a0,y:CREST.y+1.1,depth:1.1};
+const deckPrisms = [GUN_SLAB,SPILL_SLAB,CREST_WALL].flatMap(({r0,r1,a0,a1,depth,y=CREST.y}) => {
   const n = Math.ceil((a1-a0)*r1/1.1), span = (a1-a0)/n, len = span*r1*1.02;
   return Array.from({length:n}, (_,i) => {
     const a = a0 + (i+.5)*span, tx = Math.cos(a), tz = Math.sin(a);
@@ -1666,7 +1825,7 @@ const deckPrisms = [GUN_SLAB,SPILL_SLAB].flatMap(({r0,r1,a0,a1,depth,y=CREST.y})
       z0:az-tx*thick+Math.min(0,tz*len), z1:az+Math.max(0,tz*len), y0:y-depth,y1:y};
   });
 });
-export const RAY_WALLS = CANYON_WALLS.flatMap((w, k) => (!DAM_WALLS.includes(k) ? [w] : DAM_LAYERS.map(([y0, y1]) => {
+export const RAY_WALLS = CANYON_WALLS.flatMap((w, k) => (!DAM_WALLS.includes(k) ? [k===TUNNELS[0].wall ? {...w,y1:CREST.y,eastBank:true} : w] : DAM_LAYERS.map(([y0, y1]) => {
   const o = damBack((y0 + y1) / 2) - 0.15, ax = w.ax + w.nx * o, az = w.az + w.nz * o, bx = w.bx + w.nx * o, bz = w.bz + w.nz * o;
   const cx = ax + w.nx * w.thick, cz = az + w.nz * w.thick, ex = bx + w.nx * w.thick, ez = bz + w.nz * w.thick;
   return { ...w, ax, az, bx, bz, y0, y1, x0: Math.min(ax, bx, cx, ex), x1: Math.max(ax, bx, cx, ex), z0: Math.min(az, bz, cz, ez), z1: Math.max(az, bz, cz, ez) };
@@ -1713,7 +1872,7 @@ export function wallDist(o, d, max, noGround = false) {
       }
     }
   }
-  if (Math.max(o.y, o.y+d.y*best) >= SPILL_SLAB.y-SPILL_SLAB.depth && Math.min(o.y, o.y+d.y*best) <= CREST.y)
+  if (Math.max(o.y, o.y+d.y*best) >= SPILL_SLAB.y-SPILL_SLAB.depth && Math.min(o.y, o.y+d.y*best) <= CREST_WALL.y)
     for (const w of deckPrisms) best = Math.min(best, rayPrism(o,d,w));
   for (const w of RAY_WALLS) {
     const h = rayPrism(o,d,w);
@@ -1732,7 +1891,7 @@ const inBox = (p, c) => p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && 
 export const insideSolid = (p) => GATED.some(c => gateShut(c) && inBox(p,c)) || shotSolids.some((c) => (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c)))
   || (p.x < -34 && p.z < -12 && [...MINE_SOLIDS, ...MINE_PILLARS].some((c) => { if (p.y <= c.y0 || p.y >= c.y1) return false; const lv = segLocal(c.s, p.x, p.z); return lv.u > c.u0 && lv.u < c.u1 && lv.v > c.v0 && lv.v < c.v1; }))
   || (p.y < CREST.y && p.y > SPILL_SLAB.y-SPILL_SLAB.depth && deckPrisms.some(w => rayPrism(p,{x:0,y:1,z:0},w) === 0))
-  || (!pointInPoly(p.x, p.z) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && (canyonOutDist(p.x, p.z) < CANYON_THICK || (p.x>36 && p.x<76 && p.z>-4 && p.z<90) || (p.z>75 && p.z<96 && p.x>-18 && p.x<57)) && !inVoid(p.x, p.z, p.y - 1));
+  || (!pointInPoly(p.x, p.z) && !(p.y>=CREST.y && p.x>=20 && p.x<=32.6 && p.z<-66) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && (canyonOutDist(p.x, p.z) < CANYON_THICK || (p.x>36 && p.x<76 && p.z>-4 && p.z<90) || (p.z>75 && p.z<96 && p.x>-18 && p.x<57)) && !inVoid(p.x, p.z, p.y - 1));
 
 export function indoorAt(x, z, y) {
   const b = buildingAt(x, z);

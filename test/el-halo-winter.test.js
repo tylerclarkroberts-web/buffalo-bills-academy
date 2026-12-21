@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ElHalo } from '../server/elhalo/index.js';
 import { Match } from '../server/elhalo/match.js';
-import { creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_EXIT, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
+import { SOLIDS, MINE_CRATES, MINE_DOOR, HALF_GAUGE, RAIL_BRIDGES, groundAt, CAVE, TUNNELS, BUFADORA, creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_EXIT, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
 import { arrival } from '../server/elhalo/flood.js';
 import { ENEMY_TYPES } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
@@ -13,6 +13,9 @@ import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadWinterCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import { Group } from 'three';
+import { CART, railAt } from '../server/elhalo/minecart.js';
+import { streetTrack } from '../client/src/mines/elhalo/railPaths.js';
+import { layTracks, sidings } from '../client/src/mines/elhalo/winterRails.js';
 import { holidayTrain } from '../client/src/mines/elhalo/winterTrain.js';
 import { makeEnemy, makeTruck, makePlayerModel, outfitGeoms } from '../client/src/mines/elhalo/models.js';
 import { holidayNames } from '../client/src/mines/elhalo/winterCast.js';
@@ -253,9 +256,186 @@ test('the caboose has a boardable back deck, carries a standing rider through bo
   assert.ok(rider.z>69 && m.truck,'released at the south portal before despawn');
 });
 
+test('the railway joins cleanly at each switch',()=>{
+  const main=streetTrack();
+  const [{points:loop},{points:north},{points:south},{points:spur}]=sidings();
+  function joins(p,line) {
+    const q=line.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<.001);
+    assert.ok(q,'missing join at '+[p.x,p.z]);
+    assert.ok(Math.abs(p.y-q.y)<.001,'same rail height');
+    assert.ok(Math.abs(Math.sin(p.yaw-q.yaw))<.001,'parallel ends');
+  }
+  for(const branch of [loop,north,south]) joins(branch[0],main);
+  joins(loop.at(-1),main);
+  for(const branch of [north,south]) joins(branch.at(-1),loop);
+  joins(spur[0],loop);
+  for(const [p,id] of [[main[0],'noroeste'],[main.at(-1),'suroeste'],[spur.at(-1),'noreste']]) {
+    const t=TUNNELS.find(t=>t.id===id),dx=p.x-t.x,dz=p.z-t.z;
+    const d=dx*t.nx+dz*t.nz;
+    assert.ok(Math.abs(dx*t.nz-dz*t.nx)<.001 && d>4.3 && d<t.depth,'ends inside '+id);
+  }
+});
+
+test('the rails of each turnout cross once at grade without doubling back',()=>{
+  const main=streetTrack();
+  const [{points:loop},{points:north},{points:south},{points:spur}]=sidings();
+  // Intersect the actual offset rails. Matching centrelines at the tip
+  // alone missed a second crossing in the cave and a step at the shop.
+  function lane(path,side) {
+    return path.map(p=>{
+      const x=p.x+side*Math.cos(p.yaw),z=p.z-side*Math.sin(p.yaw);
+      return {x,z,y:p.y};
+    });
+  }
+  function crossings(a,b) {
+    let count=0;
+    for(let i=1;i<a.length;i++) {
+      const p=a[i-1],q=a[i],x=q.x-p.x,z=q.z-p.z;
+      for(let j=1;j<b.length;j++) {
+        const u=b[j-1],v=b[j],dx=v.x-u.x,dz=v.z-u.z;
+        if(Math.abs(u.x-p.x)>2 || Math.abs(u.z-p.z)>2) continue;
+        const det=x*dz-z*dx;
+        if(Math.abs(det)<1e-8) continue;
+        const t=((u.x-p.x)*dz-(u.z-p.z)*dx)/det;
+        const s=((u.x-p.x)*z-(u.z-p.z)*x)/det;
+        if(t<=0 || t>1 || s<=0 || s>1) continue;
+        // Ignore the coincident tips of the tapered blades.
+        if(Math.min(i-1+t,a.length-i-t)<3) continue;
+        const dy=p.y+t*(q.y-p.y)-u.y-s*(v.y-u.y);
+        assert.ok(Math.abs(dy)<.025,'split level crossing at '+[p.x,p.z]);
+        count++;
+      }
+    }
+    return count;
+  }
+  for(const [a,b] of [[spur,loop],[loop,main],[north,main],[south,main],
+    [north,loop],[south,loop]]) {
+    assert.equal(crossings(a,b),0,'route crosses its own approach');
+    const rails=[-HALF_GAUGE,HALF_GAUGE];
+    // Opposite signed lateral offsets depend on the direction of each path.
+    let frogs=0;
+    for(const u of rails) for(const v of rails) frogs+=crossings(lane(a,u),lane(b,v));
+    assert.equal(frogs,a===loop ? 2 : 1,'unexpected crossing count near '+[a[0].x,a[0].z]);
+  }
+});
+
+test('unserved railway extensions have continuous grades and meet the main line',()=>{
+  const [outer,north,south,...branches]=sidings();
+  assert.equal(branches.length,1,'only the level branch into the northeast tunnel remains');
+  const northEast=TUNNELS.find(t=>t.id==='noreste');
+  const end=branches[0].points.at(-1);
+  assert.ok(Math.hypot(end.x-northEast.x-5*northEast.nx,end.z-northEast.z-5*northEast.nz)<.01);
+  assert.ok(branches[0].points.every(p=>p.y-terrain(p.x,p.z)<.55));
+  for(const {points} of [outer,north,south]) {
+    const p=points[0];
+    assert.ok(TRAIN.points.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.001));
+  }
+  for(const {points} of [outer,north,south,...branches]) {
+    assert.ok(points.every(p=>Math.hypot(p.x-BUFADORA.x,p.z-BUFADORA.z)>BUFADORA.pool+3),
+      'all rails stay clear of the hot spring and its banks');
+    for(let i=1;i<points.length;i++) {
+      const a=points[i-1],b=points[i];
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z,a.y-b.y)<.55);
+    }
+  }
+});
+
+test('the three approaches meet at rail height and stay clear across both rails',()=>{
+  const [loop,north,south,spur]=sidings();
+  for(const [branch,b] of [[north,RAIL_BRIDGES[0]],[south,RAIL_BRIDGES[1]]]) {
+    const end=branch.points.at(-1);
+    assert.ok(Math.hypot(end.x-b.x0,end.z-b.z)<.001);
+    assert.ok(Math.abs(Math.cos(end.yaw))<.04,'turnout joins the span tangentially');
+    assert.ok(loop.points.some(p=>Math.hypot(p.x-end.x,p.z-end.z,p.y-end.y)<.001));
+  }
+  for(const points of [loop.points,north.points,south.points,spur.points,streetTrack()]) {
+    for(const side of [-HALF_GAUGE,0,HALF_GAUGE]) {
+      let prev=null;
+      for(const p of points) {
+        const x=p.x+side*Math.cos(p.yaw), z=p.z-side*Math.sin(p.yaw);
+        if(!inCanyon(x,z,1)) continue;
+        const y=groundAt(x,z,prev?.y ?? p.y);
+        assert.ok(Math.abs(p.y-y)<.31,'grounded rail at '+[x,z]);
+        if(prev) {
+          const body={x:prev.x,z:prev.z};
+          stepBody(body,x-prev.x,z-prev.z,.38,prev.y,1.8);
+          assert.ok(Math.hypot(x-body.x,z-body.z)<.01,'clear rail at '+[x,z]);
+        }
+        prev={x,y,z};
+      }
+    }
+  }
+});
+
+test('both river crossings carry a player from bank to bank on either rail in either season',()=>{
+  for(const winter of [false,true]) {
+    const m=new Match({december:()=>winter}),p=m.join('a').player;
+    for(const b of RAIL_BRIDGES) for(const offset of [-.94,0,.94]) for(const dir of [-1,1]) {
+      const start=dir===1 ? b.x0-1 : b.x1+1;
+      const z=b.z+offset, y=m.ground(start,z,4);
+      Object.assign(p,{x:start,y,z,groundY:y,corr:null});
+      for(let i=1;i<=(b.x1-b.x0+2)*4;i++) {
+        const x=start+dir*i/4, next=m.ground(x,z,p.y);
+        assert.ok(Math.abs(next-p.y)<.18,'continuous approach at '+[x,z]);
+        assert.ok(next>(waterAt(x,z) ?? -Infinity)+.45,'above the river');
+        m.move(p,x,next,z,.05);
+        assert.equal(p.corr,null,'server accepted step at '+[x,z]);
+        assert.ok(Math.abs(p.x-x)<.01 && Math.abs(p.y-next)<.01);
+      }
+    }
+  }
+});
+
+test('rendered rails stop inside the mine and leave the dam and east cave wall clear',()=>{
+  const mesh=layTracks(), pos=mesh.geometry.attributes.position;
+  const snow=mesh.geometry.attributes.snowCap;
+  let snowyBed=false, snowyTies=false;
+  const stop=railAt(CART.bottom);
+  let lower=false, upper=false;
+  for(let i=0;i<pos.count;i++) {
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    if(y>6) {
+      assert.ok(x<MINE_DOOR.x && z<0,'high rails only inside the west mine');
+      if(x>MINE_DOOR.x-1) upper=true;
+    }
+    if(z>-8 && z<-2 && x< -9) {
+      assert.ok(x<MINE_CRATES.x0,'no rails, ballast or buffers outside the mine');
+      assert.equal(snow.getX(i),0,'the lower platform is sheltered');
+      if(x>stop.x+CART.halfLength) lower=true;
+    }
+    if(x>37) assert.ok(Math.abs(z+5.45)>2,'no turnout at the sealed wall');
+    const cover=snow.getX(i);
+    if(y>6) assert.equal(cover,0,'dry inside the mine');
+    if(x>30 && Math.abs(z)<4) {
+      if(cover===1) snowyBed=true;
+      if(cover>.6 && cover<.7) snowyTies=true;
+    }
+  }
+  assert.ok(snowyBed && snowyTies,'both ballast and sleepers catch snow in the cave');
+  assert.ok(lower,'mine rails extend past the parked cart');
+  assert.ok(upper,'mine rails still reach the winch');
+});
+
+test('the outer loop follows the cave floor through both portals with clearance for the train',()=>{
+  const [outer]=sidings();
+  const cave=outer.points.filter(p=>p.x>30 && p.z>=CAVE.roof.z0 && p.z<=CAVE.roof.z1);
+  assert.ok(cave[0].z<-53.6 && cave.at(-1).z>53.6);
+  for(const p of cave) {
+    assert.ok(Math.abs(p.y-terrain(p.x,p.z)-.106)<.05);
+    for(const b of SOLIDS) {
+      if(b.y0>p.y+3.1 || b.y1<p.y) continue;
+      const d=b.r ? Math.hypot(p.x-b.x,p.z-b.z)-b.r :
+        Math.hypot(Math.max(0,b.x0-p.x,p.x-b.x1),Math.max(0,b.z0-p.z,p.z-b.z1));
+      assert.ok(d>1.1, `${b.k} at ${p.x}, ${p.z}`);
+    }
+  }
+});
+
 test('all twelve axles stay on the rail profile from the northwest to the southwest tunnel',()=>{
   const scene=new Group(), truck=makeTruck(), original=truck.root.children[0];
-  const train=holidayTrain(truck,scene), body=truck.root.children.at(-1), track=scene.children[0];
+  const track=layTracks();
+  scene.add(track);
+  const train=holidayTrain(truck), body=truck.root.children.at(-1);
   train.setActive(true);
   assert.equal(original.visible,false);
   assert.ok(body.visible && track.visible && truck.show.visible);
@@ -300,7 +480,7 @@ test('all twelve axles stay on the rail profile from the northwest to the southw
   assert.ok(frontClacks>25 && rearClacks>25);
   train.setActive(false);
   assert.ok(original.visible && truck.show.visible);
-  assert.ok(!body.visible && !track.visible);
+  assert.ok(!body.visible && track.visible, "the railway stays in place off season");
 });
 
 for (const mode of ['horda','ffa','teams']) for (const winter of [true,false]) {

@@ -7,12 +7,13 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { frost } from './winter.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUFADORA, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, MINE_RAMP, GATEHOUSE, APRON, CREST_WALL, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
 import { mission } from './mision.js';
 import { buildBufadora } from './bufadora.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { landscape } from './panteon.js';
 import { portal, sandstone, sandstoneShelf, ridgeStone, abutment, carveEastWorks } from './scenery.js';
+import { railClearance } from './railPaths.js';
 import { secretParts, buildSecrets } from './secrets.js';
 import { buildFlood } from './flood.js';
 import { GROUNDED } from './models.js';
@@ -497,7 +498,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
 
   // La Presa El Tapón, the blocks on it (the curved face itself is drawn further down, with its own material): along
   // the crest a road between two parapets, corbels under the downstream one, tall pillars standing out of the face,
-  // lamps; over the spillway a bridge and the gatehouse; out in the reservoir, two intake towers. r is measured from
+  // lamps; over the spillway a bridge; out in the reservoir, two intake towers. r is measured from
   // the dam's plan centre, a is the plan angle (0 = its middle).
   {
     const { r: R, cx: CX, cz: CZ, th: TH, crest: Yc, road, chute: A0 } = DAM, rf = R - 0.15 + damBack(Yc), CW = 0.066;
@@ -518,17 +519,18 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       }
     };
     const deck = GUN_DECK;
-    const span = [[-TH-.012, A0-CW], [A0+CW, deck.a0], [deck.a1, TH+.012]];
-    const [h0, h1, hr0, hr1] = [-0.425, -0.325, rf + 3.1, rf + 5.6]; // the crest road, with the hole the passage's stair comes up through
-    arcBox(rf, rf + road, Yc - 0.8, Yc, -TH - 0.012, h0, CON); arcBox(rf, rf + road, Yc - 0.8, Yc, h1, -h1, CON);
-    arcBox(rf, rf + road, Yc-.8,Yc,-h0,TH+.012,CON);
-    arcBox(rf,rf+4.95,Yc-.8,Yc,-h1,-h0,CON);
-    arcBox(rf+7.45,rf+road,Yc-.8,Yc,-h1,-h0,CON);
-    arcBox(rf, hr0, Yc - 0.8, Yc, h0, h1, CON); arcBox(hr1, rf + road, Yc - 0.8, Yc, h0, h1, CON);
-    for (const [a0, a1] of span) {
-      arcBox(rf - 0.3, rf + 0.3, Yc, Yc + 1.1, a0, a1, CON); // downstream parapet
-      arcBox(rf - 0.42, rf + 0.2, Yc - 0.45, Yc, a0, a1, CON2); // its cornice
-    }
+    const {a0:h0,a1:h1,r,hw}=MINE_RAMP;
+    // Cut the long west access ramp independently of the short pump stairs.
+    arcBox(rf,rf+road,Yc-.8,Yc,-TH-.012,h0,CON);
+    arcBox(rf,rf+road,Yc-.8,Yc,h1,.325,CON);
+    arcBox(rf,rf+road,Yc-.8,Yc,.425,TH+.012,CON);
+    arcBox(rf,rf+4.95,Yc-.8,Yc,.325,.425,CON);
+    arcBox(rf+7.45,rf+road,Yc-.8,Yc,.325,.425,CON);
+    arcBox(rf,r-hw,Yc-.8,Yc,h0,h1,CON);
+    arcBox(r+hw,rf+road,Yc-.8,Yc,h0,h1,CON);
+    const wall=CREST_WALL;
+    arcBox(wall.r0,wall.r1,Yc,wall.y,wall.a0,wall.a1,CON);
+    arcBox(rf-.42,rf+.2,Yc-.45,Yc,wall.a0,wall.a1,CON2);
     arcBox(rf + road - 0.4, rf + road, Yc, Yc + 1, -TH - 0.012, TH + 0.012, CON); // upstream parapet
     // The upstream skirt remains visible as the water falls. A conduit runs
     // along the inside of the parapet, interrupted by junction boxes.
@@ -540,7 +542,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     arcBox(nose-.04,nose+.12,Yc-.53,Yc-.39,left,right,iron);
     arcBox(nose,deck.r0,Yc,Yc+deck.curb,left,right,CON2);
     arcBox(nose-.02,deck.r0+.02,Yc+deck.curb,Yc+deck.curb+.035,left,right,pipe);
-    for (const [a0,a1] of [[left,deck.a0],[deck.a1,right]]) {
+    {
+      const a0=left,a1=deck.a0;
       arcBox(nose+.25,rf,Yc,Yc+deck.curb,a0,a1,CON2,1);
       arcBox(nose+.25,rf,Yc+deck.curb,Yc+deck.curb+.035,a0-.0003,a1+.0003,pipe,1);
       for (let i=0;i<4;i++) arcBox(nose+.52+i*.75,nose+.75+i*.75,Yc+deck.curb+.035,Yc+deck.curb+.043,a0,a1,[.95,.62,.16],1);
@@ -566,7 +569,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       arcBox(rf+road-1.04,rf+road-.66,Yc,Yc+.021,a-.005,a+.005,iron,1);
       for (let j=-3;j<=3;j++) arcBox(rf+road-1,rf+road-.71,Yc+.021,Yc+.029,a+j*.0012-.0003,a+j*.0012+.0003,pipe,1);
     }
-    const PILLARS = [-0.4, -0.26, -0.12, 0.12, 0.26, 0.4];
+    const PILLARS = [-0.4, -0.26, -0.12, 0.12, 0.26];
     for (let a = -TH + 0.03; a < TH - 0.02; a += 2.4 / rf) { // corbels under the cornice
       if (Math.abs(a - A0) < CW + 0.02 || PILLARS.some((p) => Math.abs(a - p) < 0.03)) continue;
       arcBox(rf - 0.6, rf + 0.3, Yc - 2.6, Yc - 0.45, a - 0.006, a + 0.006, CON2, 1);
@@ -588,7 +591,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       box(x - 0.2, x + 0.2, Yc + 3.2, Yc + 3.6, z - 0.2, z + 0.2, [1, 0.84, 0.45]);
       box(x - 0.26, x + 0.26, Yc + 3.6, Yc + 3.72, z - 0.26, z + 0.26, C.dark);
     }
-    // the spillway: training walls down both sides of the chute, piers, and the gatehouse on the bridge over it
+    // the spillway: training walls down both sides of the chute, piers, and the bridge over it
     for (const s of [-1, 1]) {
       const a = A0 + s * (CW - 0.004);
       for (let y = -1; y < Yc - 0.8; y += 0.5) { const r = R - 0.15 + damBack(y + 0.25); arcBox(r - 0.7, r + 0.4, y, y + 0.5, a - 0.004, a + 0.004, CON2, 1); }
@@ -690,7 +693,12 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   scene.add(nopales,tall);
   const stoneTargets = [];
   const solid = [town, trunks, nopales, tall, canopy]; // what throws and takes the sun's shadow
-  if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true, shadowSide: THREE.FrontSide })); scene.add(roofs); solid.push(roofs); }
+  const tiles = new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true, shadowSide: THREE.FrontSide });
+  if (roofParts.length) {
+    const roofs = new THREE.Mesh(mergeGeometries(roofParts), tiles);
+    scene.add(roofs);
+    solid.push(roofs);
+  }
 
   // ---- ground: baked desert earth, sand along the creek, a little dry scrub where the water reaches. One smooth
   // sheet; textures.js blends the surfaces by the `splat` on each vertex.
@@ -698,13 +706,16 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   const W = BOUNDS.x1 - BOUNDS.x0 + 10, Hl = BOUNDS.z1 - BOUNDS.z0 + 10;
   const gg = new THREE.PlaneGeometry(W, Hl, Math.round(W / step), Math.round(Hl / step)); gg.rotateX(-Math.PI / 2);
   const gp = gg.attributes.position;
+  const trackDistance=railClearance();
   const inside = (x, z) => [Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z))];
   for (let i = 0; i < gp.count; i++) {
     let gx = gp.getX(i); const gz = gp.getZ(i);
     // El Paso Alto: the columns at its face move out to its top and foot edges, so the ground's drop stays inside the stone
     if (gx >= RIDGE_FACE.x0 && gx < RIDGE_FACE.x1 + step && Math.abs(gz) < RIDGE_FACE.z1 + step) gp.setX(i, gx = gx > RIDGE_FACE.x1 ? RIDGE_FACE.x1 + 0.02 : RIDGE_FACE.x0 - 0.02);
     const [x, z] = inside(gx, gz);
-    let y = terrain(x, z);
+    // Bed the ballast and bridge approaches into the snow. The rail bed
+    // covers the cut, so collision keeps the original walking surface.
+    let y = terrain(x, z)-.047*(1-smooth((trackDistance(gx,gz)-.95)/.8));
     // keep terrain skirt below recessed tunnel & river-cavern floor slabs so nothing flickers
     const inTun = TUNNELS.some((tn) => Math.abs((gx - tn.x) * tn.tx + (gz - tn.z) * tn.tz) < tn.width * 0.5 + 1.2 && (gx - tn.x) * tn.nx + (gz - tn.z) * tn.nz > -0.45);
     const inCav = Math.abs(gx) < 3.5 && gz > BOUNDS.z1 - 0.35;
@@ -786,7 +797,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       if (road.some(([ax,az,bx,bz])=>segHitsRect({x:ax,z:az},{x:bx,z:bz},{x0:x,x1:x,z0:z,z1:z},2.3))) continue;
       grass.push([x,z]);
     }
-    const verge = new THREE.Mesh(roadShoulders(contact,grass), new THREE.MeshLambertMaterial({
+    const verge = new THREE.Mesh(roadShoulders(contact,grass,trackDistance), new THREE.MeshLambertMaterial({
       vertexColors: true, side: THREE.DoubleSide, flatShading: true,
     }));
     scene.add(bluffs, verge);
@@ -1037,13 +1048,41 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     rg.setIndex(idx); rg.computeVertexNormals();
     const rn = rg.attributes.normal, last = (M - 1) * RN, va = new THREE.Vector3(), vb = new THREE.Vector3(); // the join: both ends share one shading
     for (let j = 0; j < RN; j++) { va.fromBufferAttribute(rn, j).add(vb.fromBufferAttribute(rn, last + j)).normalize(); rn.setXYZ(j, va.x, va.y, va.z); rn.setXYZ(last + j, va.x, va.y, va.z); }
-    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs); stoneTargets.push(cliffs);
+    const cliffs = new THREE.Mesh(rg, rockMat); cliffs.name='Canyon walls'; scene.add(cliffs); solid.push(cliffs); stoneTargets.push(cliffs);
   }
 
   // Hard cover reaches the server's top plane. Loose fragments stay small.
   const coverParts=[];
   const rockParts = [ridgeStone(RIDGE_FACE,MAP.boxes.filter(b=>b.k==='ridge_face'),terrain,fbm2,lowEnd),
     abutment(DAM,-1,fbm2,lowEnd), abutment(DAM,1,fbm2,lowEnd)];
+  // A continuous sandstone shoulder supports the crest and the control room.
+  {
+    const house=GATEHOUSE;
+    // Bed into the canyon rim above the truck portal. Keep the ledges
+    // between the valley and the galleries, including the upper pump hall.
+    const buttress=(x,z,w,d,y0,y1,angle=0)=>{
+      const cliff=sandstoneShelf({x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,y0,y1,k:'cave_rock'},fbm2,lowEnd);
+      cliff.translate(-x,0,-z).rotateY(-angle).translate(x,0,z);
+      const positions=cliff.getAttribute('position');
+      const faces=Array.from({length:positions.count},(_,i)=>i);
+      carveEastWorks(positions.array,faces);
+      cliff.setIndex(faces);
+      rockParts.push(cliff.toNonIndexed());
+    };
+    // Keep a solid rock cap above the upper pump room and behind the stairwell.
+    buttress(32.4,-74.3,10.4,9.1,24.42,25.58,.08);
+    buttress(31.8,-87.7,10.3,6.4,24.35,30.6);
+    buttress(30.6,-85.9,10.7,4.85,24.35,29.1);
+    buttress(33.9,-81.6,5.1,6.4,24.35,28.8);
+    buttress(22.5,-73.8,7.4,4.5,7,23.7,.58);
+    buttress(26.4,-70.6,6.7,4.8,7,22.2,.59);
+    buttress(31.8,-69.1,9.3,2.8,4,24.85);
+    buttress(34,-66.6,8,6.3,1,20,.59);
+    buttress(39.5,-63,8.7,6.7,1,21,.59);
+    buttress((house.x0+house.x1)/2,(house.z0+house.z1)/2,
+      house.x1-house.x0+1.8,house.z1-house.z0+1.1,14,house.y-.5);
+    buttress((APRON.x0+house.x0)/2,-76.6,house.x0-APRON.x0+.4,4.7,4,house.y-.6);
+  }
   for (const c of MAP.circles) {
     if (c.k !== 'rock') continue;
     const y = c.y0 + .5;
@@ -1467,7 +1506,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   lighting.apply(rockMat,'rock');
   const blobs = buildBlobs(scene, shadows, lighting);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek, ultra:!!surfaces });
-  const secrets = buildSecrets(scene, { mat, tex, walls, detailedTown, flood: creek.flood, lowEnd, reduceMotion });
+  const secrets = buildSecrets(scene, { mat, tex, walls, detailedTown, christmas, flood: creek.flood, lowEnd, reduceMotion });
 
   const bellRing = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.45, 24),
@@ -1490,6 +1529,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     secrets.tickLake(t, night.k);
   };
   frost(groundMat,christmas,'ground');
+  frost(tiles,christmas,'tiles');
   for (const m of new Set([mat,walls])) frost(m,christmas);
   frost(rockMat,christmas,'rim');
   frost(beyond.material,christmas,'hills');
@@ -1868,7 +1908,8 @@ function buildCreek(scene, { christmas, lowEnd, showcase, current, reduceMotion,
   const wake = new THREE.Vector4(0, 0, 0, 0);
   const impacts = Array.from({length:4}, () => new THREE.Vector4(0,0,-20,0));
   let splashIndex = 0;
-  const U = { uChristmas:christmas, uSnowDay:christmas.day, uDome:{value:null}, uImpact:{value:impacts}, uSwell: flood.swell, uCurrents: {value:currents}, uFloodAge: flood.age, uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
+  const spring = new THREE.Vector3(BUFADORA.x,BUFADORA.z,BUFADORA.pool);
+  const U = { uSpring:{value:spring}, uChristmas:christmas, uSnowDay:christmas.day, uDome:{value:null}, uImpact:{value:impacts}, uSwell: flood.swell, uCurrents: {value:currents}, uFloodAge: flood.age, uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44, side: THREE.DoubleSide, forceSinglePass: true });
   m.addEventListener('dispose', () => currents.dispose());
   m.onBeforeCompile = (s) => {
@@ -1878,7 +1919,7 @@ function buildCreek(scene, { christmas, lowEnd, showcase, current, reduceMotion,
         transformed.y += (1.-uChristmas)*clamp(aEdge * 2.5,0.,1.) * (1.-smoothstep(.0,.32,flow.z)) * .58 * (sin(position.z * 1.9 - uTime * 2.3) * 0.07 + sin(position.x * 2.6 + position.z * 1.1 + uTime * 1.7) * 0.06);
         transformed.y += uSwell * max(0.,aEdge) * (.19+.12*sin(position.z*1.6-uTime*7.));
         vEdge = aEdge; vWater = transformed; vFlow = flow;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow, uFloodAge, uSwell, uChristmas, uSnowDay;\nuniform sampler2D uCurrents;\nvarying vec3 vFlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform vec3 uSpring; uniform float uGlow, uFloodAge, uSwell, uChristmas, uSnowDay;\nuniform sampler2D uCurrents;\nvarying vec3 vFlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (vEdge < 0. && vFlow.z < .002) discard;
         // Break up the grid with fine cross-currents. Fade the fine detail
@@ -1967,6 +2008,10 @@ function buildCreek(scene, { christmas, lowEnd, showcase, current, reduceMotion,
           outgoingLight += directionalLights[0].color * pow(shine, 84.) * .19;
         #endif
         diffuseColor.a = mix(diffuseColor.a, 1.0, fres * 0.5);
+        float springDistance = distance(vWater.xz,uSpring.xy);
+        float warm = 1.-smoothstep(uSpring.z-.18,uSpring.z+.14,springDistance);
+        vec3 thermal = mix(vec3(.015,.22,.26),vec3(.12,.76,.62),smoothstep(1.9,4.4,springDistance));
+        outgoingLight = mix(outgoingLight,thermal*(.23+.77*uSnowDay),.46*warm*(1.-rise));
         if (uChristmas>.5) {
           // Fractures are fixed in world space. Only the avalanche carries moving powder.
           vec3 frost = texture2D(uCurrents,vWater.xz*.125).rgb-.5;
@@ -1991,8 +2036,11 @@ function buildCreek(scene, { christmas, lowEnd, showcase, current, reduceMotion,
           ice = mix(ice*(.21+.79*sun),reflection,.14+.52*fres);
           vec3 powder = mix(vec3(.39,.57,.79),vec3(.96,.99,1.),.58+.33*frothMask+.38*chop.b+.22*fizz.r);
           vec3 moon = vec3(.13,.21,.39);
-          outgoingLight = mix(ice,powder*mix(moon,vec3(1.),sun),rise);
-          diffuseColor.a = .98;
+          // The snow breaks apart as the crest passes, exposing the water beneath.
+          float snowCover = clamp(.22 + .68*vFlow.y + .4*chop.g + .25*frothMask,0.,1.);
+          vec3 surge = mix(outgoingLight,powder*mix(moon,vec3(1.),sun),snowCover);
+          outgoingLight = mix(mix(ice,outgoingLight,warm),surge,rise);
+          diffuseColor.a = mix(.98,diffuseColor.a,warm*(1.-rise));
         }
         #include <opaque_fragment>`);
     if (showcase) {

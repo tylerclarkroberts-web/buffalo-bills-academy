@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import cart from './assets/cart.json' with { type: 'json' };
-import { CART, CALL_BOXES, railAt, stationState } from '../../../../server/elhalo/minecart.js';
+import { HALF_GAUGE } from '../../../../server/elhalo/map.js';
+import { CART, CART_OFFSET, CALL_BOXES, railAt, stationState } from '../../../../server/elhalo/minecart.js';
 
 // Blender pieces use the passage's warm local light, even at night.
 function casting(finishes,map) {
@@ -123,6 +124,7 @@ export function buildRailway(tunnel,map,sign) {
     wheels.push(w);
     car.add(w);
   }
+  car.scale.x=HALF_GAUGE/.46;
   tunnel.add(car);
   const metal=new THREE.MeshBasicMaterial({color:0x493a32, fog:false});
   const hemp=new THREE.MeshBasicMaterial({color:0xb88750, fog:false});
@@ -142,9 +144,13 @@ export function buildRailway(tunnel,map,sign) {
   const pulley=wheel.clone();
   pulley.position.set(0,.25,0);
   winch.add(pulley);
+  // Mount the winch on the wall while the pulley follows the siding.
+  const mount=new THREE.Group();
+  mount.position.x=CART_OFFSET-1.42;
+  winch.add(mount);
   const drum=new THREE.Group();
   drum.position.set(-1.28,1.37,.22);
-  winch.add(drum);
+  mount.add(drum);
   const axle=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.47,16).rotateZ(Math.PI/2),hemp);
   drum.add(axle);
   const coils = Array.from({length:9},(_,i)=>new THREE.TorusGeometry(.2,.018,5,16)
@@ -158,7 +164,7 @@ export function buildRailway(tunnel,map,sign) {
   }
   const bracket=new THREE.Mesh(new THREE.BoxGeometry(.42,.97,.72),metal);
   bracket.position.set(-1.5,1.37,.22);
-  winch.add(bracket);
+  mount.add(bracket);
   const ribs=[];
   for(const side of [-1,1]) {
     ribs.push(new THREE.BoxGeometry(.22,1.93,.08).translate(-1.587,.97,.22+side*.345));
@@ -166,10 +172,10 @@ export function buildRailway(tunnel,map,sign) {
       .rotateZ(Math.PI/2).translate(-1.47,.34+j*.37,.22+side*.345));
   }
   ribs.push(new THREE.BoxGeometry(.53,.13,.92).translate(-1.47,.94,.22));
-  winch.add(new THREE.Mesh(mergeGeometries(ribs),new THREE.MeshBasicMaterial({map,color:0x906b43,fog:false})));
+  mount.add(new THREE.Mesh(mergeGeometries(ribs),new THREE.MeshBasicMaterial({map,color:0x906b43,fog:false})));
   const lead=new THREE.CatmullRomCurve3([
     new THREE.Vector3(0,.137,-.18),new THREE.Vector3(0,.13,.07),
-    new THREE.Vector3(-.075,.21,.18),new THREE.Vector3(-1.16,1.27,.36),
+    new THREE.Vector3(-.075,.21,.18),new THREE.Vector3(mount.position.x-1.16,1.27,.36),
   ]);
   winch.add(new THREE.Mesh(new THREE.TubeGeometry(lead,16,.023,6),hemp));
   let last, lastDir;

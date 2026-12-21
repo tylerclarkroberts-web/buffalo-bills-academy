@@ -2,7 +2,7 @@ import { BUNKER_CELLS } from '../../../../server/elhalo/bunker.js';
 // Warm broken sandstone and the cut-stone portals built into it. The town
 // and rocks each keep their existing batch and shadow pass.
 import * as THREE from 'three';
-import { PLANT, PLANT_ROOMS, VOIDS, MINE_ROOMS, segWorld, segFloor } from '../../../../server/elhalo/map.js';
+import { eastBankTop, PLANT, PLANT_ROOMS, GATEHOUSE, VOIDS, MINE_ROOMS, segWorld, segFloor } from '../../../../server/elhalo/map.js';
 
 // Continuous sandstone beds over the separate collision boxes. Recesses
 // under the harder layers catch shade, with scree collecting at their feet.
@@ -192,21 +192,31 @@ function bore(s){
     Math.max(s.ax,s.bx)+dx,Math.max(s.ay,s.by)+s.ceil+.08,Math.max(s.az,s.bz)+dz);
 }
 const works=[
+  volume(GATEHOUSE.x0,GATEHOUSE.y-.2,GATEHOUSE.z0-1.22,GATEHOUSE.x1,GATEHOUSE.y+GATEHOUSE.h,GATEHOUSE.z1),
+
   ...PLANT_ROOMS.map(b=>volume(b.x0-.05,b.y-.05,b.z0-.05,b.x1+.05,b.y+b.height+.05,b.z1+.05)),
   ...PLANT.segs.filter(s=>!s.room).map(bore),
   ...BUNKER_CELLS.map(b=>volume(b.x0+.04,Math.min(b.y,b.endY)-.1,b.z0+.04,b.x1-.04,b.roof-.04,b.z1-.04)),
 ];
-const mines = [
-  ...VOIDS[0].segs.map(bore),
-  ...MINE_ROOMS.map(rm => {
-    const cs = [[rm.u0, rm.v0], [rm.u1, rm.v0], [rm.u0, rm.v1], [rm.u1, rm.v1]].map(([u, v]) => segWorld(rm.s, u, v));
-    return volume(
-      Math.min(...cs.map(c => c.x)) - .08, segFloor(rm.s, rm.v0) - .08, Math.min(...cs.map(c => c.z)) - .08,
-      Math.max(...cs.map(c => c.x)) + .08, segFloor(rm.s, rm.v1) + rm.ceil + .08, Math.max(...cs.map(c => c.z)) + .08,
-    );
-  }),
-];
+function roomCut(rm) {
+  const cs = [[rm.u0, rm.v0], [rm.u1, rm.v0], [rm.u0, rm.v1], [rm.u1, rm.v1]].map(([u, v]) => segWorld(rm.s, u, v));
+  return volume(
+    Math.min(...cs.map(c => c.x)) - .08, segFloor(rm.s, rm.v0) - .08, Math.min(...cs.map(c => c.z)) - .08,
+    Math.max(...cs.map(c => c.x)) + .08, segFloor(rm.s, rm.v1) + rm.ceil + .08, Math.max(...cs.map(c => c.z)) + .08,
+  );
+}
+const mines=[...VOIDS[0].segs.map(bore),...MINE_ROOMS.map(roomCut)];
 export function carveEastWorks(pos,faces,includeWest=false) {
+  // Slope the rock away from the window before cutting the pump rooms.
+  for(let i=0;i<pos.length;i+=3) {
+    const x=pos[i],z=pos[i+2];
+    if(x>=18 && x<38 && z<-62 && z>-83) {
+      const cap=Math.min(GATEHOUSE.y-.25,Math.max(19,eastBankTop(x),GATEHOUSE.y-.25-.78*(z-GATEHOUSE.z1)));
+      const blend=THREE.MathUtils.smoothstep(34-x,0,6)*THREE.MathUtils.smoothstep(-62-z,0,4)
+        *THREE.MathUtils.smoothstep(z,-83,-82);
+      pos[i+1]-=Math.max(0,pos[i+1]-cap)*blend;
+    }
+  }
   const tri=new THREE.Triangle();
   let n=0;
   for(let i=0;i<faces.length;i+=3) {
@@ -248,7 +258,11 @@ export function abutment(dam,side,noise,lowEnd) {
         * THREE.MathUtils.smoothstep(h,14,20) * (1-THREE.MathUtils.smoothstep(h,27,30)) : 0;
       const radial = toe - lip * (1-u)/2 + (68-toe)*(1+u)/2 - inset*.66*u;
       const y = h + crown*(2.5*noise(u*2+side,v*1.8)+.65*u-1.15-.07*outward+side*.42);
-      pos.push(dam.cx+side*(radial*sin+outward*cos),y,dam.cz-radial*cos+outward*sin);
+      // The gatehouse sits flush with the top of the eastern shoulder.
+      const x=dam.cx+side*(radial*sin+outward*cos), z=dam.cz-radial*cos+outward*sin;
+      const cut=side>0 ? THREE.MathUtils.smoothstep(62-radial,0,4) : 0;
+      const bench=25.82-.45*Math.max(0,z+70);
+      pos.push(x,y-cut*Math.max(0,y-bench),z);
       const k = (.72+.37*grit)*(j===7 ? .74 : j>=10 ? 1.11 : 1);
       rgb.push(.74*k,.431*k,.25*k);
       uv.push((radial+.6*outward)*.19,(y+.2*grit)*.17);

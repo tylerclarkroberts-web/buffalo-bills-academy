@@ -33,8 +33,8 @@ export function eastBluffs(ultra=false) {
   // Wall, centre along wall, half-width, setback, summit. Offset the
   // second row to break the skyline without affecting the tunnel mouth.
   const stacks = [
-    [11, 5, 5, 5, 32], [11, 13, 6, 6, 23], [12, 4, 7, 7, 37],
-    [12, 12, 5, 4, 26], [13, 6, 7, 5, 21],
+    [11, 5, 5, 5, 22], [11, 13, 6, 6, 23], [12, 4, 7, 7, 21],
+    [12, 12, 5, 4, 19], [13, 6, 7, 5, 21],
     [11, 3, 3, 0, 17], [11, 8, 3.8, 0, 13], [11, 14, 5, 0, 16],
     [12, 3, 4, 0, 20], [12, 9, 4, 0, 12], [12, 14, 3.6, 0, 15],
     [13, 5, 5, 0, 13],
@@ -117,7 +117,7 @@ export function eastBluffs(ultra=false) {
 
 // Low tufts and broken stone along the two verges. All blades share a
 // single opaque batch, with dark roots and sun-bleached tips.
-export function roadShoulders(contact, grass = []) {
+export function roadShoulders(contact, grass = [], trackDistance=()=>Infinity) {
   const mesh = batch(), random = rng(2289);
   function tuft(x,z,h,dry,count) {
     contact(x, z, count===27 ? .5 : .32);
@@ -143,6 +143,7 @@ export function roadShoulders(contact, grass = []) {
     const t = random(), side = (random() > .5 ? 1 : -1) * (2.2 + random() ** 2 * 5);
     const x = ax + t * (bx - ax) + side * (bz - az) / length;
     const z = az + t * (bz - az) - side * (bx - ax) / length;
+    if(trackDistance(x,z)<1.45) continue;
     const density = fbm2(x * .38, z * .38);
     if (density > .535) {
       const h = .08 + random() ** 2 * .39, dry = random();
@@ -158,7 +159,7 @@ export function roadShoulders(contact, grass = []) {
       }
     }
   }
-  for(const [x,z] of grass) tuft(x,z,.14+random()*.23,random()*.7,13);
+  for(const [x,z] of grass) if(trackDistance(x,z)>=1.45) tuft(x,z,.14+random()*.23,random()*.7,13);
   return mesh.finish();
 }
 

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { decorateBunker } from './winterBunker.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MAP, terrain, rng, BUILDINGS, OPENINGS } from '../../../../server/elhalo/map.js';
+import { GATEHOUSE, MAP, terrain, rng, BUILDINGS, OPENINGS } from '../../../../server/elhalo/map.js';
 import { TRACK_LIFE, TRACK_LIMIT } from '../../../../server/elhalo/winter.js';
 
 const gold = 0xffcc42, red = 0xe6263c, pine = 0x086043, white = 0xf5faff;
@@ -41,7 +41,7 @@ export function parts() {
 
 export function frost(material, active, surface = 'town') {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
-  const rim = surface==='rim';
+  const rim = surface==='rim', capped=rim || surface==='track';
   // Loose sandstone and the canyon walls share this material. Only the rim has crest data.
   if (rim) material.defaultAttributeValues={snowCap:[-10]};
   material.customProgramCacheKey = () => key + '-frost-' + surface;
@@ -50,8 +50,8 @@ export function frost(material, active, surface = 'town') {
     shader.uniforms.uChristmas = active;
     shader.uniforms.uSnowDay = active.day;
     const varyings = 'varying vec3 vSnowPos; varying float vSnowSlope, vCap;\n';
-    shader.vertexShader = (rim?'attribute float snowCap;\n':'') + varyings + shader.vertexShader.replace('void main() {',`void main() {
-      vSnowPos = position; vSnowSlope = normal.y; vCap = ${rim?'snowCap':'-10.'};`);
+    shader.vertexShader = (capped?'attribute float snowCap;\n':'') + varyings + shader.vertexShader.replace('void main() {',`void main() {
+      vSnowPos = position; vSnowSlope = normal.y; vCap = ${capped?'snowCap':'-10.'};`);
     shader.fragmentShader = 'uniform float uChristmas, uSnowDay; ' + varyings +
       // Sediment replaces Three's normal-map chunk and the road paints over it.
       // Apply snow once both have finished but before lighting is evaluated.
@@ -62,6 +62,18 @@ export function frost(material, active, surface = 'town') {
           float n = fract(sin(dot(grain,vec2(12.9898,78.233)))*43758.5453);
           float cover = smoothstep(.49,.91,vSnowSlope+.075*(n-.5));
           vec3 snow = vec3(.74,.86,1.)*(.95+.06*n);
+          ${surface==='town' ? `
+            if (vSnowPos.x > ${GATEHOUSE.x0} && vSnowPos.x < ${GATEHOUSE.x1} &&
+                vSnowPos.z > ${GATEHOUSE.z0.toFixed(2)} && vSnowPos.z < ${GATEHOUSE.z1} &&
+                vSnowPos.y > ${(GATEHOUSE.y-1).toFixed(2)} && vSnowPos.y < ${GATEHOUSE.y+GATEHOUSE.h}) cover=0.;
+          ` : ''}
+          ${surface==='track' ? `
+            // Drifts catch the gravel shoulders and break up over worn ties.
+            vec2 p=vSnowPos.xz;
+            float drift=.13*sin(dot(p,vec2(2.7,.93)))+.11*sin(dot(p,vec2(-4.1,5.7)))+.2*(n-.5);
+            cover=smoothstep(.27,.94,vCap+drift)*smoothstep(.35,.88,abs(vSnowSlope));
+            snow*=.89+.1*drift;
+          ` : ''}
           ${rim || surface==='hills' ? `
             vec2 q=vSnowPos.xz;
             float drift=.52*sin(dot(q,vec2(1.06,.72)))+.27*cos(dot(q,vec2(-1.8,2.51)))
@@ -69,6 +81,10 @@ export function frost(material, active, surface = 'town') {
             float depth=${rim?'max(vCap,(vSnowPos.y-26.)*.55)':'(vSnowPos.y-8.)*.37'} + drift + .74*vSnowSlope;
             cover=max(cover,smoothstep(-.18,.32,depth));
             snow*=.91+.06*drift+.085*max(0.,vSnowSlope);` : '' }
+          ${surface==='tiles' ? `
+            // Powder follows the ridges of the old clay tiles. Leave the fascia exposed.
+            float tile = dot(diffuseColor.rgb,vec3(.6,.3,.1));
+            snow *= .83+.32*tile+.035*sin(vSnowPos.x*1.6+vSnowPos.z*.52);` : '' }
           ${surface==='ground' ? `
             // Keep the canyon's gravel, paired wheel ruts and packed shoulders under the powder.
             vec2 drift = gu * mat2(.04,-.08,.09,.27);

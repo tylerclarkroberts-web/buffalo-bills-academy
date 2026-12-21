@@ -5,7 +5,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { Match, EYE } from '../server/elhalo/match.js';
 import {
-  MAP, CAVE, PLANT, PLANT_ROOMS, terrain, damPoint, wallDist, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
+  MAP, CAVE, GATEHOUSE, LOOKOUT, PLANT, PLANT_ROOMS, terrain, damPoint, wallDist, BUILDINGS, START_BELL, ENEMY_TUNNELS, ENEMY_SPAWNS,
   OVERSHIELD_SPOT, fortRects, floorAt, groundAt, insideSolid, inCanyon, BLAST_DOORS, MINIGUN,
 } from '../server/elhalo/map.js';
 import { WEAPONS, SHOVE, ENEMIES, CHILE, EQUIP, EQUIP_IDS } from '../server/elhalo/rules.js';
@@ -174,6 +174,17 @@ test('impacts follow cactus and rock surfaces and both ends of the cave remain o
         assert.equal(hits.length,0,'clear dam passage from '+start.toArray()+' to '+end.toArray());
       }
     }
+    // The former side entrance should be continuous rock at all eye heights.
+    const cliffs=[scene.getObjectByName('Canyon walls'),scene.getObjectByName('Canyon sandstone')];
+    for(const z of [-6.8,-5.45,-4]) for(const y of [1.2,2.3,3.6]) {
+      const ray=new THREE.Raycaster(new THREE.Vector3(35,y,z),new THREE.Vector3(1,0,0),.01,4);
+      assert.ok(ray.intersectObjects(cliffs,false).length,'closed cave at '+[y,z]);
+    }
+    // The lowered window must see the same firing lane as the server.
+    const lookout=new THREE.Vector3((LOOKOUT.posts[1]+LOOKOUT.posts[2])/2,GATEHOUSE.y+1.62,GATEHOUSE.z1-.83);
+    const view=new THREE.Vector3(5,groundAt(5,-29,50)+.95,-29).sub(lookout);
+    const lane=new THREE.Raycaster(lookout,view.clone().normalize(),.01,view.length());
+    assert.equal(lane.intersectObjects(cliffs,false).length,0,'unobstructed view down the valley');
     // Check the entire room volume, including the high pipe runs in 03.
     const rooms=PLANT_ROOMS.map(r=>new THREE.Box3(
       new THREE.Vector3(r.x0+.04,r.y+.04,r.z0+.04),

@@ -25,7 +25,7 @@ import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { LOCKER, bunkerCell } from '../../../../server/elhalo/bunker.js';
-import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
+import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, hotSpring, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, BLAST_DOORS, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
@@ -38,8 +38,8 @@ import { tyrePrints } from './ride.js';
 import { alignSleeve, poseHands } from './handling.js';
 import { animateBody, fallPose } from './motion.js';
 import { activeCamo } from './camo.js';
-import { arrival, surfaceAt, surfaceHit, tunnelDepth, tunnelArrival } from '../../../../server/elhalo/flood.js';
-import { railAt, railDistance, cartDistance, parkedCart, CALL_BOXES } from '../../../../server/elhalo/minecart.js';
+import { arrival, surfaceAt, surfaceHit, tunnelFlow } from '../../../../server/elhalo/flood.js';
+import { railAt, cartDistance, parkedCart, CALL_BOXES } from '../../../../server/elhalo/minecart.js';
 import { optics } from './canyonLight.js';
 import { physicalKit, surfaceLibrary, reflections } from './ultra.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
@@ -133,7 +133,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     return model;
   }
   const river = world.secrets.flood;
-  const waterAt = (x,z) => winter && river.age.value < 0 ? null : surfaceAt(x,z,river.age.value);
+  const waterAt = (x,z) => winter && river.age.value < 0 && !hotSpring(x,z) ? null : surfaceAt(x,z,river.age.value);
   const waterHit = (o,d,len) => surfaceHit(o,d,len,river.age.value);
   world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
@@ -448,7 +448,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // ---- local state
   let mode = 'loading', t = 0, raf = 0, last = performance.now(), frames = 0, fps = 60, fpsT = 0, fpsN = 0;
   let stepLift = 0;
-  let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
+  let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, inJet = false, yaw = 0, pitch = 0;
   let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, shieldPop = 0, alarmT = 0, bob = 0, stepDist = 0.65, emptyT = 0, hitMark = 0, headMark = 0, barrelSpin = 0;
   const atk = { kind: 'bash', t: -1, dur: L.ATTACKS.bash.dur, combo: 0, lastAt: -9 };
   const dmgHits = [];
@@ -630,7 +630,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       underwaterFog.color.setHex(winter?0xb1cee7:0x145668);
       if (winter) festival ??= winterScene(scene,world,picadoSpans(),gfx0.phoneDogs,reduceMotion);
       for (const m of [jeep,...extraJeeps.values(),...jeepPool]) outfit(m.root,'jeep',winter);
-      if (winter) train ??= holidayTrain(truck,scene);
+      if (winter) train ??= holidayTrain(truck);
       train?.setActive(winter);
       for (const d of dogs) outfit(d.m.root,'dog',winter);
       slide.x=slide.z=0;
@@ -905,7 +905,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         lastAg = me.ag;
         if (gained > 0) ammoToast = { n: gained, until: t + 1.8 };
       }
-      if (me.corr) { slide.x=slide.z=0; stepLift = 0; onTruck = boarding = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
+      if (me.corr) { slide.x=slide.z=0; stepLift = 0; onTruck = boarding = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { inJet = false; yaw = me.corr[3]; pitch = 0; } }
       // the jeep: get in, drive, get out
       if (me.seat === 'd' && !veh && jeepObj) { const j = cur(jeepObj, now); veh = { x: j.x, y: j.y, z: j.z, yaw: j.yaw }; resetDrive(veh); yaw = j.yaw; pitch = -0.12; }
       if (me.seat !== 'd') veh = null;
@@ -1326,7 +1326,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (near(BUFADORA.x, BUFADORA.z, 55)) { sfx('blow', panTo(BUFADORA.x, BUFADORA.z), volTo(BUFADORA.x, BUFADORA.z, 55)); shake = Math.max(shake, 0.7); }
       if (!reduceMotion) emit(BUFADORA.x, world.bufadora.y + 1, BUFADORA.z, touch ? 40 : 90, [...BLUE, ...STEAM], { speed: 6, up: 14, life: 1.6, g: 8, drag: 1.1 });
     }
-    else if (k === 'bfl') { if (e[1] === myId) { vy = e[2] || 28; onGround = false; shake = Math.max(shake, 0.85); } }
+    else if (k === 'bfl') { if (e[1] === myId) { vy = e[2] || L.BUFADORA_RULES.launchVy; inJet = true; onGround = false; shake = Math.max(shake, 0.85); } }
     else if (k === 'bfe') { const en = ents.en.get(e[1]); if (en) { sfxAt('waterSplash', en.to.x, en.to.z, 40); emit(en.to.x, en.to.y + 0.4, en.to.z, 18, BLUE, { speed: 3, up: 8, life: 1.1, g: 6 }); } }
     else if (k === 'chile') { const cx = e[2] ?? 15.2, cz = e[4] ?? 2.8; sfxAt('chileSpawn', cx, cz, 55); }
     else if (k === 'poof') {
@@ -1470,7 +1470,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   const setMode = (m, extra = {}) => { if (m !== 'playing' && charging !== null) sfx('stopCharge'); mode = m; onMode(m, extra); };
   function enterPlay() {
-    vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! DISPARA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : snap?.ph === 'pvp' ? '¡A LA RETA!' : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
+    inJet = false; vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! DISPARA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : snap?.ph === 'pvp' ? '¡A LA RETA!' : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
     setMode('playing'); info();
   }
 
@@ -2343,10 +2343,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const wash = age > FLOOD.delay && age < FLOOD.duration
           ? Math.max(.16*Math.max(0,1-Math.abs(floodFront(age)-pos.z)/45),
             .2*drain*THREE.MathUtils.smoothstep(age,15,19)*THREE.MathUtils.smoothstep(FLOOD.duration-age,0,6)) : 0;
-        const rail = SECRET.crack && age>0 ? railDistance(pos) : null;
-        const rush = rail === null ? 0 : Math.max(.14*tunnelDepth(rail,age),
-          .32*Math.max(0,1-Math.abs(age-tunnelArrival(rail))/2.5));
-        audio.setCreek(winter ? 0 : creekV + wash + rush, rush > wash ? 0 : wash > creekV ? panTo(0,76) : pan);
+        const flow=tunnelFlow(pos,age);
+        const rush=flow ? Math.max(.14*flow.depth,
+          .32*Math.max(0,1-Math.abs(age-flow.arrival)/2.5)) : 0;
+        audio.setCreek((winter ? 0 : creekV) + wash + rush, rush > wash ? 0 : wash > creekV ? panTo(0,76) : pan);
       } else audio.setCreek(0, 0);
     }
     if (audio && audio.setAmbience) {
@@ -2799,8 +2799,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         vy = Math.min(0,vy);
       }
       if (alive) slideDam(pos,rad,y0,pos.y);
-      if (alive) fortStairOnly(pos, x0, z0, y0, rad, pos.y);
-      const gTruck = truckTop(tb, pos.x, pos.z, pos.y), gy = Math.max(groundAt(pos.x, pos.z, onGround ? y0 : pos.y), gTruck), wasAir = !onGround, impactSpeed = -vy;
+      if (alive && !inJet) fortStairOnly(pos, x0, z0, y0, rad, pos.y);
+      // On descent the jet can clear a roof's entire thickness in one frame.
+      // Search from the previous foot height before accepting the new one.
+      const feet = onGround || vy < 0 ? y0 : pos.y;
+      const gTruck = truckTop(tb, pos.x, pos.z, pos.y);
+      const gy = Math.max(groundAt(pos.x, pos.z, feet), gTruck), wasAir = !onGround, impactSpeed = -vy;
       if (pos.y <= gy) { pos.y = gy; vy = 0; onGround = true; } else if (pos.y - gy > 0.05) onGround = false;
       // Physics clears a whole tread at once. Ease that rise out of the eye
       // and aim together. Gravity already provides the blend on the way down.
@@ -2808,7 +2812,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!wasAir && onGround && rise>.06 && rise<=.46) stepLift=Math.min(.44,stepLift+rise);
       stepLift *= Math.exp(-17*dt);
       if (stepLift<.001) stepLift=0;
-      if (onGround) boarding = false;
+      if (onGround) { boarding = false; inJet = false; }
       onTruck = onGround ? gTruck >= gy : onTruck && Number.isFinite(gTruck); // carry a jump only while still over the truck
       const inCreek = pos.y <= (waterAt(pos.x,pos.z) ?? -Infinity) + .22;
       if (alive && wasAir && onGround && impactSpeed > 2.2) sfx('land', Math.min(1, (impactSpeed - 2) / 9), inCreek);
@@ -3276,13 +3280,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
             // Heavy spray rolls out ahead of the jet, above the churning foot.
             emit(x,y+1.2,z+1.65,touch ? 2 : 4,MIST,{speed:3,up:4,life:2,g:.8,drag:1.3,look:'puff',size:4.6});
           });
-          if (SECRET.crack) sec.sluice.spray(fSince,R,(x,y,z,impact) => {
+          const sprayTunnel=(x,y,z,impact) => {
             if (!near(x,z,28)) return;
             emit(x,y,z,touch ? 3 : 7,WATER,{speed:2,up:2.7,life:.47,g:10,drag:.6,look:'spark'});
             if (impact) {
               emit(x,y,z,touch ? 1 : 2,MIST,{speed:1.6,up:1.2,life:.75,g:.8,drag:1.4,look:'puff',size:1.8});
             } else if (R()<.3) emit(x,y,z,1,MIST,{speed:1.6,up:1.3,life:.36,g:.7,drag:1.4,look:'puff'});
-          });
+          };
+          if (SECRET.crack) sec.sluice.spray(fSince,R,sprayTunnel);
         }
         const dz = Math.abs(front - pos.z);
         if (dz < 16 && !reduceMotion) shake = Math.max(shake, .17 * (1 - dz / 16));
@@ -3641,7 +3646,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // measured in real time: the scale governor has to be able to see a slow machine (a clamped step can never read under 20)
     fpsT += raw; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (!ultra && gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
     pollPad(dt);
-    if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = Math.max(groundAt(pos.x, pos.z, pos.y), truckTop(truckNow(now), pos.x, pos.z, pos.y)); if (pos.y <= gy) { pos.y = gy; vy = 0; } onTruck = boarding = false; } sendInput(now); }
+    if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { const y0 = pos.y; vy -= GRAV * dt; pos.y += vy * dt; const gy = Math.max(groundAt(pos.x, pos.z, y0), truckTop(truckNow(now), pos.x, pos.z, pos.y)); if (pos.y <= gy) { pos.y = gy; vy = 0; inJet = false; } onTruck = boarding = false; } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);
     animate(dt, now);
     effects(dt, now);

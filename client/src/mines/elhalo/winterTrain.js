@@ -1,39 +1,52 @@
 import * as T from 'three';
 import { parts } from './winter.js';
-import { JOINT_LENGTH, layTracks } from './winterRails.js';
-import { CABOOSE_DECK, HALF_GAUGE, TRAIN, TRAIN_CARS, trainRailAt, truckAt } from '../../../../server/elhalo/map.js';
+import { JOINT_LENGTH } from './winterRails.js';
+import { CABOOSE_DECK, HALF_GAUGE, TRAIN_WIDTH_SCALE, TRAIN, TRAIN_CARS, trainRailAt, truckAt } from '../../../../server/elhalo/map.js';
 
 const red=0xcf1533, cherry=0x921727, fir=0x086548, holly=0x05382f;
 const coal=0x232437, brass=0xffb736, butter=0xffe598, snow=0xfffaf0, steel=0x99afc1;
 const sides=[-1,1], radius=.425;
-const stackZ=-1.31;
+const stackZ=-2.12, stackTop=2.59;
 
 const axles=[-2.1,-1.2,-.3,.6,1.65,2.93,...TRAIN_CARS.flatMap(({centre,axle})=>[centre-axle,centre+axle])];
+
+// The logging engine shares the same twelve rolling axles and brake timing.
+const iron=0x1e2530, black=0x10141b, plate=0x333e4b, rim=0x596369, gold=0xc7984f;
+const bulbs=[0xff3931,0xffce38,0x39fb91,0x42aaff,0xfff2bd,0xff7035,0x995bff];
+function strand(body,lights,a,b,n) {
+  body.rod(black,a,b,.017);
+  for(let i=0;i<n;i++){
+    const p=a.map((v,j)=>v+(b[j]-v)*(i+.5)/n);
+    lights.ball(bulbs[i%bulbs.length],...p,.034,.041,.034);
+  }
+}
 
 function drivers(root) {
   const wheel=parts(), motion=parts();
   // Both sides of an axle turn together. The crank pins all have the same throw.
   for(const side of sides) {
-    const x=HALF_GAUGE*side;
-    for(const [r,w,c] of [[radius,.17,coal],[.379,.19,brass],[.335,.198,cherry],[.282,.202,coal],[.106,.255,brass]]) {
+    const x=HALF_GAUGE*side/TRAIN_WIDTH_SCALE;
+    for(const [r,w,c] of [[radius,.17,black],[.379,.19,rim],[.335,.198,iron],[.282,.202,black],[.106,.255,rim]]) {
       wheel.add(new T.CylinderGeometry(r,r,w,24).rotateZ(Math.PI/2),c,x,0,0);
     }
-    for(let j=0;j<6;j++) wheel.add(new T.BoxGeometry(.055,.61,.05).rotateX(j*Math.PI/6),red,.958*side,0,0);
+    for(let j=0;j<6;j++) wheel.add(new T.BoxGeometry(.055,.61,.05).rotateX(j*Math.PI/6),plate,.958*side,0,0);
     wheel.ball(steel,.999*side,.177,0,.055,.069,.069);
     motion.box(steel,1.013*side,0,-.75,.052,.076,2.7);
     for(const z of [-2.1,-1.2,-.3,.6]) {
-      motion.ball(brass,1.015*side,0,z,.055,.088,.088);
-      motion.ball(coal,1.06*side,0,z,.02,.045,.045);
+      motion.ball(rim,1.015*side,0,z,.055,.088,.088);
+      motion.ball(black,1.06*side,0,z,.02,.045,.045);
     }
   }
   const prototype=wheel.finish(root);
   const pairs=axles.map((z,i)=>{
     const mesh=i===0?prototype:prototype.clone();
     if(i) root.add(mesh);
+    mesh.scale.x=TRAIN_WIDTH_SCALE;
     mesh.name='Axle '+i;
     return {mesh,z};
   });
   const rods=motion.finish(root);
+  rods.scale.x=TRAIN_WIDTH_SCALE;
   return (sample,angle)=>{
     // Each axle follows the rail under it as the cab and wagon take a bend.
     const wheels=pairs.map(({mesh,z})=>{
@@ -54,103 +67,104 @@ function drivers(root) {
 }
 
 function engine(body,lights) {
-  const drum=(c,r,z,l,y=1.03)=>body.add(new T.CylinderGeometry(r,r,l,24).rotateX(Math.PI/2),c,0,y,z);
-  body.box(coal,0,.48,-.72,1.58,.26,3.89);
-  body.box(cherry,0,.66,-.72,1.89,.17,3.86);
-  body.box(brass,0,.76,-.72,1.94,.05,3.88);
-  drum(fir,.53,-1.41,2.14);
-  for(const z of [-2.44,-2.2,-1.75,-1.04,-.54]) drum(brass,.553,z,.056);
-  drum(coal,.537,-2.52,.135);
-  drum(brass,.495,-2.598,.051);
-  drum(0xf0c787,.447,-2.637,.042);
-  // A wind-up toy face with rosy cheeks and a curved enamel smile.
+  const drum=(c,r,z,l,y=1.27,x=0)=>body.add(new T.CylinderGeometry(r,r,l,28).rotateX(Math.PI/2),c,x,y,z);
+  const upright=(c,r,y,z,h)=>body.add(new T.CylinderGeometry(r,r,h,20),c,0,y,z);
+  body.box(black,0,.59,-.7,1.67,.32,3.86);
+  drum(iron,.592,-1.44,2.27);
+  for(const z of [-2.49,-2.19,-1.56,-.94,-.47]) drum(plate,.605,z,.042);
+  // Riveted smokebox, brass latch and a hooded headlamp.
+  drum(black,.592,-2.56,.146);
+  drum(plate,.514,-2.646,.066);
+  drum(black,.454,-2.687,.04);
+  for(let i=0;i<16;i++){
+    const a=i*Math.PI/8;
+    body.ball(rim,.482*Math.cos(a),1.27+.482*Math.sin(a),-2.698,.028);
+  }
+  drum(cherry,.142,-2.728,.062);
+  drum(gold,.067,-2.771,.038);
+  body.box(black,0,1.89,-2.54,.53,.086,.42);
+  drum(black,.165,-2.57,.345,2.076);
+  drum(gold,.147,-2.75,.038,2.076);
+  lights.ball(0xffe8a1,0,2.076,-2.78,.127,.127,.032);
+  body.box(cherry,0,.554,-2.7,2.06,.4,.219);
+  body.box(black,0,.32,-2.73,1.98,.084,.32);
+  body.box(iron,0,.45,-2.861,.34,.18,.21);
   for(const s of sides) {
-    body.ball(coal,s*.156,1.12,-2.67,.061,.091,.028);
-    lights.ball(snow,s*.156-.015,1.153,-2.695,.018);
-    body.ball(0xf17867,.285*s,.99,-2.67,.077,.041,.016);
+    body.box(plate,.79*s,.986,-1.48,.461,.106,2.28);
+    body.box(gold,1.022*s,.99,-1.48,.015,.026,2.28);
+    for(const z of [-2.02,-1.05]) drum(black,.168,z,.89,.786,.733*s);
+    for(const z of [-2.37,-1.66,-1.4,-.69]) drum(rim,.174,z,.032,.786,.733*s);
+    body.rod(plate,[.59*s,1.47,-2.22],[.59*s,1.47,-.3],.079);
+    body.rod(iron,[.59*s,1.47,-2.22],[.46*s,1.65,-2.38],.079);
+    body.rod(rim,[.63*s,1.71,-2.3],[.63*s,1.71,-.34],.022);
+    for(let j=0;j<4;j++){
+      const z=-1.01+j*.188;
+      body.rod(black,[.785*s,.91,z],[.785*s,1.53,z],.083);
+      for(const h of [.96,1.42])body.rod(rim,[.785*s,h,z],[.785*s,h+.044,z],.096);
+      body.rod(plate,[.81*s,.92,z],[.81*s,.57,z+.082],.034);
+    }
+    body.box(iron,.81*s,1.55,-.724,.33,.09,.833);
+    strand(body,lights,[1.033*s,1.037,-2.59],[1.033*s,1.037,-1.15],10);
+    strand(body,lights,[1.033*s,1.037,-1.15],[1.006*s,1.614,-1.09],5);
+    strand(body,lights,[1.006*s,1.614,-1.09],[1.006*s,1.614,-.29],6);
+    for(const x of [.43,.86])body.ball(rim,x*s,.55,-2.818,.045);
+    lights.ball(0xff4422,.96*s,.69,-2.82,.046);
   }
-  body.add(new T.TorusGeometry(.143,.018,6,18,Math.PI*.75).rotateZ(Math.PI*1.125),cherry,0,1.026,-2.68);
-  body.box(red,0,.47,-2.67,1.88,.23,.18);
-  for(let j=-5;j<=5;j++) body.add(new T.BoxGeometry(.104,.35,.095).rotateX(.31),j%2?snow:red,j*.149,.27,-2.74);
-  body.box(brass,0,.109,-2.794,1.83,.063,.085);
-  for(const s of sides) {
-    body.box(coal,s*.682,.817,-2.375,.314,.24,.25);
-    lights.ball(0xffed9a,s*.682,.836,-2.52,.107,.107,.056);
-    body.rod(brass,[.548*s,1.15,-2.4],[.548*s,1.15,-.35],.041);
-    for(const z of [-2.22,-1.9,-.86,-.51]) body.ball(brass,.54*s,1.15,z,.064);
-    body.box(cherry,.754*s,.921,-1.28,.157,.31,.84);
-    for(let i=0;i<5;i++) body.box(brass,.84*s,.92,-1.57+i*.148,.023,.183,.056);
+  strand(body,lights,[-1,.78,-2.81],[1,.78,-2.81],16);
+  upright(black,.166,2.175,stackZ,.77);
+  upright(plate,.187,stackTop-.036,stackZ,.072);
+  upright(black,.137,stackTop,stackZ,.01);
+  for(const z of [-1.707,-.742]){
+    upright(iron,.241,1.934,z,.34);
+    upright(plate,.27,1.81,z,.11);
+    body.ball(plate,0,2.09,z,.241,.172,.241);
   }
-  // Flared funnel, steam dome, and a polished brass bell.
-  for(const [y,bottom,top,h,c] of [[1.57,.237,.172,.16,brass],[1.81,.166,.196,.37,coal],
-    [2.056,.187,.304,.17,coal],[2.16,.314,.314,.057,brass],[2.195,.28,.28,.022,coal]]) {
-    body.add(new T.CylinderGeometry(top,bottom,h,18),c,0,y,stackZ);
-  }
-  body.ball(brass,0,1.55,-.685,.215,.243,.215);
-  body.add(new T.TorusGeometry(.147,.025,6,16,Math.PI),brass,0,1.66,-2.034);
-  body.add(new T.CylinderGeometry(.063,.114,.13,12),brass,0,1.666,-2.034);
-  body.ball(butter,0,1.582,-2.034,.042);
+  body.add(new T.TorusGeometry(.148,.024,6,18,Math.PI),black,0,1.997,-1.23);
+  body.add(new T.CylinderGeometry(.058,.126,.154,14),gold,0,2.01,-1.23);
+  body.ball(brass,0,1.918,-1.23,.032);
 }
 
 function cabin(body,lights) {
-  body.box(fir,0,1.623,.399,1.79,1.716,1.54);
-  body.box(red,0,1.151,.392,1.83,.685,1.59);
-  for(const y of [.87,1.434,1.532,2.335]) body.box(brass,0,y,.394,1.863,.039,1.616);
-  for(const s of sides) {
-    for(const z of [-.276,1.07]) body.box(holly,.895*s,1.58,z,.096,1.573,.125);
-    for(const z of [.075,.705]) {
-      body.box(brass,.91*s,1.946,z,.08,.686,.563);
-      lights.box(0xffce72,.957*s,1.946,z,.026,.594,.49);
-      body.box(holly,.977*s,1.946,z,.026,.61,.035);
+  body.box(iron,0,1.164,.407,1.88,.868,1.51);
+  body.box(black,0,1.992,.407,1.68,.829,1.44);
+  for(const s of sides){
+    body.box(plate,.93*s,1.57,.41,.082,.08,1.57);
+    for(const z of [-.3,.63,1.105])body.box(plate,.922*s,2,z,.086,.86,.083);
+    for(const z of [.16,.86]) {
+      body.box(0x506778,.844*s,1.99,z,.019,.697,z<.5?.813:.39);
+      lights.box(0xe5a761,.859*s,1.736,z,.014,.062,z<.5?.813:.39);
     }
-    body.box(brass,.473*s,1.982,-.408,.716,.618,.062);
-    lights.box(0xffdc8a,.473*s,1.982,-.451,.613,.528,.034);
-    body.box(holly,.473*s,1.982,-.479,.042,.548,.034);
-    // A little holly sprig on each side panel.
-    for(const k of sides) body.add(new T.SphereGeometry(1,8,5).scale(.06,.093,.224).rotateX(k*.35),fir,.938*s,1.183,.39+k*.224);
-    for(const k of [-1,0,1]) body.ball(butter,.99*s,k?1.102:1.21,.39+.096*k,.068);
+    body.box(0x435763,.51*s,2,-.333,.553,.62,.055);
+    body.box(plate,.932*s,2.358,.406,.308,.065,1.7);
+    body.rod(rim,[1.014*s,.84,1.13],[1.014*s,2.3,1.13],.028);
+    for(let j=0;j<3;j++)body.box(plate,.92*s,.33+j*.185,1.21,.24,.043,.327);
+    strand(body,lights,[1.069*s,2.441,-.485],[1.069*s,2.441,1.29],14);
+    strand(body,lights,[.969*s,.856,-.33],[.969*s,.856,1.151],11);
+    strand(body,lights,[.969*s,.856,-.33],[1.006*s,1.614,-.29],5);
+    for(const z of [-.46,1.28])strand(body,lights,[0,2.637,z],[1.067*s,2.449,z],8);
   }
-  body.box(cherry,0,2.459,.39,2.055,.19,1.873);
-  body.box(brass,0,2.374,.39,2.07,.061,1.902);
-  body.box(red,0,2.625,.39,1.898,.205,1.755);
-  body.box(snow,0,2.782,.39,1.923,.134,1.789);
-  for(let i=-5;i<=5;i++) {
-    body.ball(snow,i*.179,2.747,-.483,.136,.066+.027*Math.cos(i*5),.092);
-    lights.ball(i%2?0xff5e42:butter,i*.18,2.321,-.566,.047,.062,.047);
-  }
+  for(let i=-4;i<=4;i++) body.box(iron,.23*i,2.577-.009*i*i,.41,.256,.115,1.766,-.078*i);
 }
 
 function tender(body,lights) {
-  body.box(coal,0,.481,1.35,.36,.18,.664);
-  body.box(holly,0,.745,2.407,1.77,.59,2.07);
-  for(let i=0;i<4;i++) body.box(i%2?red:cherry,0,.9+i*.16,2.403,1.839,.154,2.093);
-  for(const y of [.832,1.47]) body.box(brass,0,y,2.405,1.886,.068,2.134);
+  body.box(black,0,.52,1.36,.43,.24,.718);
+  body.box(iron,0,1.184,2.413,1.852,1.02,2.047);
+  for(const h of [.712,1.685])body.box(plate,0,h,2.413,1.96,.077,2.1);
+  for(let i=0;i<46;i++){
+    const z=1.58+1.67*((i*.618)%1), x=.674*Math.sin(i*7.235);
+    body.ball(i%3?black:plate,x,1.71+.152*Math.cos(x*2.3),z,.191,.128,.18);
+  }
   for(const s of sides) {
-    for(const z of [1.47,2.34,3.337]) body.box(fir,.929*s,1.144,z,.071,.612,.112);
-    lights.ball(red,s*.747,1.2,3.47,.071);
-  }
-  const gifts=[
-    [-.49,1.887,.78,.875,fir],[.37,1.87,.853,.718,red],
-    [-.424,2.654,.738,.532,0x24649c],[.426,2.701,.652,.474,fir],
-    [0,3.212,.39,.213,0xc82449]
-  ];
-  for(const [x,z,w,h,c] of gifts) {
-    const y=1.492+h/2;
-    body.box(c,x,y,z,w,h,w*.9);
-    body.box(c,x,y+h*.429,z,w+.035,h*.148,w*.9+.037);
-    body.box(brass,x,y,z,w+.044,h+.014,w*.157);
-    body.box(brass,x,y,z,w*.157,h+.015,w*.9+.044);
-    for(const side of sides) {
-      const loop=new T.TorusGeometry(w*.136,w*.031,6,12).scale(1,.57,1).rotateZ(.46*side);
-      body.add(loop,butter,x+side*w*.118,1.49+h+w*.094,z);
+    for(const h of [.767,1.733]){
+      strand(body,lights,[.99*s,h,1.406],[.99*s,h,3.46],16);
+      for(let i=0;i<12;i++)body.ball(rim,.933*s,h+(h>1?-.136:.068),1.5+i*.164,.02);
     }
+    for(const z of [1.452,3.38])body.box(plate,.941*s,1.18,z,.065,1,.085);
+    lights.ball(red,.798*s,1.322,3.452,.054);
   }
-  body.add(new T.TorusGeometry(.273,.061,7,19),fir,0,1.164,3.471);
-  for(let i=0;i<9;i++) lights.ball(i%2?red:butter,.276*Math.sin(i*.698),1.164+.276*Math.cos(i*.698),3.531,.036);
+  strand(body,lights,[-.98,1.73,3.465],[.98,1.73,3.465],14);
 }
 
-// Each car is centred between its own axle pair. A drawbar reaches from
-// the front buffer to the previous car, with clearance for the curves.
 function chassis(body,len) {
   body.box(coal,0,.509,0,1.61,.224,len);
   body.box(holly,0,.688,0,1.83,.175,len);
@@ -213,7 +227,8 @@ function mailCoach(body,lights) {
 }
 
 function caboose(body,lights) {
-  const {front,back,top,half}=CABOOSE_DECK;
+  const {front,back,top}=CABOOSE_DECK;
+  const half=CABOOSE_DECK.half/TRAIN_WIDTH_SCALE;
   const post=back-.13;
   const middle=(front+back)/2;
   // An open, brass-edged boarding platform with inset timber treads.
@@ -275,9 +290,7 @@ function align(group,a,b,centre) {
 }
 
 // La Troca still owns the collision, shadow and spinning weapon.
-export function holidayTrain(truck,scene) {
-  const tracks=layTracks();
-  scene.add(tracks);
+export function holidayTrain(truck) {
   const root=new T.Group(), loco=new T.Group(), wagon=new T.Group();
   root.name='Expreso Navideño';
   root.add(loco,wagon);
@@ -287,6 +300,7 @@ export function holidayTrain(truck,scene) {
       engine(body,lights);
       cabin(body,lights);
     } else tender(body,lights);
+    group.scale.x=TRAIN_WIDTH_SCALE;
     body.finish(group);
     lights.finish(group,new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
   }
@@ -296,6 +310,7 @@ export function holidayTrain(truck,scene) {
     chassis(body,car.length);
     const paint=[pines,mailCoach,caboose][i];
     paint(body,lights);
+    group.scale.x=TRAIN_WIDTH_SCALE;
     body.finish(group);
     lights.finish(group,new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
     root.add(group);
@@ -307,7 +322,7 @@ export function holidayTrain(truck,scene) {
   return {
     setActive(active) {
       truck.root.children[0].visible=!active;
-      root.visible=tracks.visible=active;
+      root.visible=active;
       lastTime=undefined;
     },
     tick(c,time,dt,calm,stopped,sound) {
@@ -346,7 +361,7 @@ export function holidayTrain(truck,scene) {
       idleIn-=dt;
       if(calm || !(puff || (stopped && idleIn<=0))) return;
       idleIn=.86;
-      const tip=new T.Vector3(0,2.21,stackZ).applyQuaternion(loco.quaternion).add(loco.position);
+      const tip=new T.Vector3(0,stackTop,stackZ).applyQuaternion(loco.quaternion).add(loco.position);
       return {x:c.x+tip.x*cos+tip.z*sin,y:c.y+tip.y,z:c.z-tip.x*sin+tip.z*cos};
     }
   };
