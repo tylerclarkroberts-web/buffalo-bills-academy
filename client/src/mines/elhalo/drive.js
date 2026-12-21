@@ -1,5 +1,6 @@
 import { iceAt, winterFloor } from '../../../../server/elhalo/winter.js';
-import { BOUNDS, collideJeep, jeepGround, truckPush } from '../../../../server/elhalo/map.js';
+import { toroGrip } from '../../../../server/elhalo/pvp.js';
+import { trainPushJeep, BOUNDS, collideJeep, jeepGround, truckPush } from '../../../../server/elhalo/map.js';
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const approach = (n, target, step) => n + clamp(target - n, -step, step);
@@ -35,7 +36,7 @@ export function motor(v, dt, throttle, steer, wet, ice = false) {
   const lateral = v.side * c + v.spd * s;
   v.spd = v.spd * c - v.side * s;
   v.side = lateral * Math.exp(-dt * (ice ? 1.25 : wet ? 4 : 8));
-  const scale = Math.max(1, Math.hypot(v.spd, v.side) / (v.spd < 0 ? 7 : 17));
+  const scale = Math.max(1, Math.hypot(v.spd, v.side) / ((v.spd < 0 ? 7 : 17) * toroGrip(v.flats)));
   v.spd /= scale;
   v.side /= scale;
 }
@@ -51,7 +52,7 @@ export function driveJeep(v, dt, throttle, steer, waterAt, truck, winter = false
     const q = { x: clamp(x, BOUNDS.x0 + 1, BOUNDS.x1 - 1), z: clamp(z, BOUNDS.z0 + 1, BOUNDS.z1 - 1) };
     const floor = winterFloor(winter, jeepGround, q.x, q.z, v.y + .6);
     collideJeep(q, floor);
-    if (truckPush(truck, q, 1, floor, 1.6)) collideJeep(q, floor);
+    if (truck?.cars ? trainPushJeep(truck, q, v.yaw, floor) : truckPush(truck, q, 1, floor, 1.6)) collideJeep(q, floor);
     const nx = q.x - x, nz = q.z - z, lengthSq = nx * nx + nz * nz;
     const y = lengthSq ? winterFloor(winter, jeepGround, q.x, q.z, v.y + .6) : floor;
     if (Math.abs(y - v.y) > 1.1) { v.spd = v.side = 0; break; }

@@ -6,6 +6,7 @@ import { groundAt, waterAt } from '../../../../server/elhalo/map.js';
 const clamp=(x,k)=>Math.min(k,Math.max(-k,x));
 export function suspension(body, halfTrack = 1, radius = .5, front = -1.25, rear = 1.25) {
   const axle = {value:new T.Vector4(halfTrack,radius,front,rear)};
+  const flats = {value:new T.Vector4()};
   const wheelbase = rear - front;
   const roll={value:new T.Vector4(0,0,0,0)}, steer={value:0}, springs={value:new T.Vector4(0,0,0,0)};
   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
@@ -14,12 +15,12 @@ export function suspension(body, halfTrack = 1, radius = .5, front = -1.25, rear
   for (const m of [body.material,depth]) {
     m.customProgramCacheKey=()=>'vehicle-suspension';
     m.onBeforeCompile=s=>{
-      Object.assign(s.uniforms,{roll,steer,springs,axle});
+      Object.assign(s.uniforms,{roll,steer,springs,axle,flats});
       s.vertexShader=`
         attribute float wheel;
         uniform float steer;
         uniform vec4 roll;
-        uniform vec4 springs, axle;
+        uniform vec4 springs, axle, flats;
         mat3 spinWheel() {
           float a=wheel<2.5 ? steer : 0.;
           float r=roll[int(wheel)-1];
@@ -35,6 +36,7 @@ export function suspension(body, halfTrack = 1, radius = .5, front = -1.25, rear
           int i=int(wheel)-1;
           vec3 hub=vec3(i%2==0 ? -axle.x : axle.x,axle.y,i<2 ? axle.z : axle.w);
           transformed=spinWheel()*(position-hub)+hub;
+          transformed.y*=1.-.38*flats[i];
           transformed.y+=springs[i];
         }
       `);
@@ -43,7 +45,8 @@ export function suspension(body, halfTrack = 1, radius = .5, front = -1.25, rear
 
   let lastYaw, distance=0;
   const points=Array.from({length:4},()=>new T.Vector3());
-  return function ride(j,old,dt,calm,print,splash,water=waterAt) {
+  return function ride(j,old,dt,calm,print,splash,water=waterAt,mask=0) {
+    for (let i=0; i<4; i++) flats.value.setComponent(i, (mask >> i) & 1);
     const dx=j.x-old.x, dz=j.z-old.z, delta=Math.hypot(dx,dz);
     const reset=lastYaw==null || delta>2 || dt<=0;
     const sin=Math.sin(j.yaw), cos=Math.cos(j.yaw);

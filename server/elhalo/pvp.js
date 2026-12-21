@@ -39,7 +39,9 @@ export const PVP = {
     hp: 1000, respawn: 60, warn: 10, wreck: 5, tow: 30, runOver: 260, hitEvery: 0.6,
     blastRadius: 6, blastDamage: 320,
     // what a hit on El Toro does to El Toro, by how it was done
-    take: { gun: 0.5, head: 0.5, melee: 1, grenade: 1.5 },
+    take: { gun: 0.06, head: 0.06, heavy: 0.65, tire: 1, melee: 1, grenade: 1.5 },
+    heavy: ['francotirador', 'laser', 'arpon', 'torreta', 'haz'],
+    tireHp: 40,
     // the box players shoot at, in El Toro's own frame (-z forward): half width, from/to height, half length
     box: { hw: 1.05, y0: 0.15, y1: 1.15, hl: 2.15 },
   },
@@ -179,4 +181,11 @@ export function buildPvpBoard(players, mode, winners) {
   const top = Math.max(0, ...rows.map((r) => r.frags));
   for (const r of rows) { r.topKiller = top > 0 && r.frags === top; r.topReviver = false; }
   return rows;
+}
+
+// El Toro can limp home on the rims.
+export function toroGrip(flats) {
+  let grip = 1;
+  for (let i=0; i<4; i++) if (flats & (1 << i)) grip -= .18;
+  return grip;
 }
