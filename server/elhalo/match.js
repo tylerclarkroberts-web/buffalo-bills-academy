@@ -3,12 +3,11 @@ import { SnowTracks, winterFloor, dogFloor } from './winter.js';
 // The server owns the lobby, enemies (and their leaps), waves, the street dogs and the elote man, the supply truck, the jeep, grenades, rockets, needles, damage
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
-import { RUN_COUNT } from './railNetwork.js';
 import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelFlow } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt } from './minecart.js';
 import { waterAt, creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
-  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, trainRun, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, trainPushJeep, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
+  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRAIN_STATIONS, RAILWAY, trainRun, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, trainPushJeep, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, DAM, SPILL_SLAB, onMineRamp, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
@@ -19,13 +18,14 @@ const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
 // Time the complete trip once at startup, including both pickup windows.
 // A distant exit can otherwise send the train around again after stop two.
 const deliveryCodes = [];
-for (let code = 0; code < RUN_COUNT; code++) {
-  const { secs, departures } = trainRun(code);
-  // The quickest cave and dam runs take nearly 55 seconds. Keep them
-  // in rotation, but give trips within 50 seconds three chances each.
-  if (secs > 55 || secs - departures[1] > 20) continue;
-  deliveryCodes.push(code);
-  if (secs <= 50) deliveryCodes.push(code, code);
+for (const code of RAILWAY.codes) {
+  const { secs, departures, calls } = trainRun(code);
+  // The single southeast approach leaves one short cave run. Give it
+  // the two slots previously served by the removed spur.
+  const cave = calls.includes(TRAIN_STATIONS.find(s=>s.sheltered).name);
+  if (secs > (cave ? 58 : 55) || secs - departures[1] > 20) continue;
+  const weight = secs <= 50 ? 3 : cave ? 2 : 1;
+  for (let i=0; i<weight; i++) deliveryCodes.push(code);
 }
 if (!deliveryCodes.length) throw new Error('No winter train fits the delivery schedule');
 export const EYE = L.EYE;

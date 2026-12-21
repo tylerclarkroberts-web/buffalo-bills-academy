@@ -180,7 +180,7 @@ test('canyon is an organic non-square polygon with East Cave loop and West High 
   const caveFloor = groundAt(CAVE.mid.x, CAVE.mid.z, 50);
   assert.equal(insideSolid({ x: CAVE.mid.x, y: caveFloor + 1.2, z: CAVE.mid.z }), false, 'cave gallery is open inside');
   const caveCeil = ceilingAt(CAVE.mid.x, CAVE.mid.z, caveFloor, 1.8);
-  assert.ok(caveCeil < caveFloor + 6 && caveCeil > caveFloor + 3.5, `cave roof encloses vaulted headroom (${(caveCeil - caveFloor).toFixed(2)}m)`);
+  assert.ok(Math.abs(caveCeil - caveFloor - CAVE.roof.clearH) < .01, `cave roof encloses vaulted headroom (${(caveCeil - caveFloor).toFixed(2)}m)`);
 
   // Walk through East Cave from northMouth around pillar to southMouth
   const p = { x: CAVE.northMouth.x, z: CAVE.northMouth.z };

@@ -120,24 +120,23 @@ export function surveyRailway(main,bridges,tunnels,terrain,railBridge,gauge) {
   s.yaw=-Math.PI/2;
   const northJoin=join(-51.5), southJoin=join(69.5);
   const nw=turnout(northJoin,n,5.6,4.6),sw=turnout(southJoin,s,4.2,-5.6);
-  // Both eastern portals have a fork. A train can approach from either
-  // the bridge or the cave without running backwards or turning in place.
-  function fork(id,bank,sign) {
+  // Only the northeast portal also connects to the cave.
+  function portal(id,bank,sign) {
     const t=tunnels.find(t=>t.id===id);
     const throat={x:t.x,z:t.z,y:terrain(t.x,t.z)+.106,yaw:Math.atan2(t.nx,t.nz)};
-    const west=onLoop(11,bank.z),east=onLoop(32,sign<0 ? -58 : 56);
+    const west=onLoop(11,bank.z);
     const bridge=turnout(west,throat,-sign*5.4,4.6);
-    const cave=sign<0 ? turnout(east,throat,-6,6) : turnout(east,throat,9,6);
-    levelFrog(cave,loop);
-    levelFrog(cave,bridge);
     const throatEnd=bridge.length;
     for(let i=1;i<=24;i++) bridge.push({...throat,x:t.x+t.nx*5*i/24,z:t.z+t.nz*5*i/24});
-    const fromCave=bridge.slice(throatEnd).reverse().concat(cave.slice().reverse());
     const fromBridge=bridge.slice().reverse();
-    const entries=sign<0 ? [fromCave,fromBridge] : [fromBridge,fromCave];
-    return {bridge,cave,entries};
+    if(sign>0) return {bridge,entries:[fromBridge]};
+    const cave=turnout(onLoop(32,-58),throat,-6,6);
+    levelFrog(cave,loop);
+    levelFrog(cave,bridge);
+    const fromCave=bridge.slice(throatEnd).reverse().concat(cave.slice().reverse());
+    return {bridge,cave,entries:[fromCave,fromBridge]};
   }
-  const ne=fork('noreste',north,-1),se=fork('sureste',south,1);
+  const ne=portal('noreste',north,-1),se=portal('sureste',south,1);
   // Clockwise from the north bridge. Each entry ends on a vertex of
   // this ring. Reversing an entry of the other handedness gives an exit.
   const ring=[
@@ -158,18 +157,25 @@ export function surveyRailway(main,bridges,tunnels,terrain,railBridge,gauge) {
     const p=points.at(-1);
     return {points,index:ring.indexOf(nearest(ring,p.x,p.z))};
   }));
-  return {branches:[loop,nw,sw,ne.bridge,se.bridge,ne.cave,se.cave].map(points=>({points})),access,ring};
+  // Preserve wire codes while omitting trips that need a missing approach.
+  const codes=new Set();
+  for(let code=0;code<access.length**2*2*stopPairs.length;code++) {
+    const {entrance,exit,direction}=decode(code);
+    if(access[entrance][direction] && access[exit][1-direction]) codes.add(code);
+  }
+  return {codes,branches:[loop,nw,sw,ne.bridge,se.bridge,ne.cave].map(points=>({points})),access,ring};
 }
 
 const stopPairs=[[0,1],[0,2],[0,3],[1,2],[1,3],[2,3]];
-export const RUN_COUNT=4*4*2*stopPairs.length;
+function decode(code) {
+  const selection=Math.floor(code/stopPairs.length),doors=Math.floor(selection/2);
+  return {entrance:doors%4,exit:Math.floor(doors/4),direction:selection%2};
+}
 export function itinerary(network,tunnels,stations,code,tail) {
   const {access,ring}=network;
   // Only this integer crosses the wire. The server and late joiners
   // reconstruct the same path, pauses and car positions from it.
-  const selection=Math.floor(code/stopPairs.length);
-  const doors=Math.floor(selection/2),direction=selection%2;
-  const entrance=doors%4,exit=Math.floor(doors/4);
+  const {entrance,exit,direction}=decode(code);
   const start=access[entrance][direction],end=access[exit][1-direction];
   const stops=stopPairs[code%stopPairs.length].map(i=>stations[i]);
   const pending=new Map(stops.map(s=>[nearest(ring,s.x,s.z),s]));

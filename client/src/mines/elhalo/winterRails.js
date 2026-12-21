@@ -240,7 +240,7 @@ export function layTracks(tex={},christmas) {
     shade=1;
   }
 
-  const [loop,north,south,neBridge,seBridge,neCave,seCave]=sidings().map(s=>s.points);
+  const [loop,north,south,neBridge,seBridge,neCave]=sidings().map(s=>s.points);
   const main=streetTrack();
   track(main,{street:true,light:p=>Math.min(nw(p),sw(p))});
   for(const path of [loop,north,south]) {
@@ -250,15 +250,12 @@ export function layTracks(tex={},christmas) {
     crossing(path,main);
     crossing(path,path===loop ? main : loop,true);
   }
-  for(const [bridge,cave,light] of [[neBridge,neCave,ne],[seBridge,seCave,se]]) {
-    track(bridge,{branch:true,bladeStart:true,light});
-    track(cave,{branch:true,bladeStart:true,bladeEnd:true,light});
-    for(const path of [bridge,cave]) {
-      switchGear(path[0],1);
-      crossing(path,loop);
-    }
-    crossing(cave,bridge,true);
+  for(const [path,light] of [[neBridge,ne],[seBridge,se],[neCave,ne]]) {
+    track(path,{branch:true,bladeStart:true,bladeEnd:path===neCave,light});
+    switchGear(path[0],1);
+    crossing(path,loop);
   }
+  crossing(neCave,neBridge,true);
 
   // The same stops face inward at both terminals. Leave the middle
   // open so the cable can pass between them to the winding drum.

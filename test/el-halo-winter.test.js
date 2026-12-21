@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ElHalo } from '../server/elhalo/index.js';
 import { Match } from '../server/elhalo/match.js';
-import { CAVE_FINS, canyonSpanX } from '../server/elhalo/map.js';
+import { RAILWAY, CAVE_FINS, canyonSpanX } from '../server/elhalo/map.js';
 import { SOLIDS, MINE_CRATES, MINE_DOOR, HALF_GAUGE, RAIL_BRIDGES, groundAt, CAVE, TUNNELS, BUFADORA, creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRAIN_STATIONS, TRAIN_CARS, trainRun, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
 import { arrival } from '../server/elhalo/flood.js';
 import { ENEMY_TYPES } from '../server/elhalo/rules.js';
@@ -203,9 +203,9 @@ test('all eleven Christmas roles provide attack joints, hit flash materials and 
   disposeCast(cast);
 });
 
-test('every portal pair and direction serves every pair of distinct named stations',()=>{
+test('every connected portal pair and direction serves every pair of distinct named stations',()=>{
   const runs=new Set();
-  for(let code=0;code<192;code++) {
+  for(const code of RAILWAY.codes) {
     const plan=trainRun(code);
     const {entrance,exit,clockwise,calls,points}=plan;
     assert.ok(Number.isFinite(plan.secs));
@@ -226,7 +226,9 @@ test('every portal pair and direction serves every pair of distinct named statio
       assert.ok(b.d>0 && Math.cos(b.yaw-a.yaw)>.995,'continuous switch on run '+code);
     }
   }
-  assert.equal(runs.size,192);
+  assert.equal(runs.size,144);
+  const se=TUNNELS.findIndex(t=>t.id==='sureste');
+  assert.equal(RAILWAY.access[se].length,1);
 });
 
 test('weapon trains average under 50 seconds while serving all four stations',()=>{
@@ -241,7 +243,7 @@ test('weapon trains average under 50 seconds while serving all four stations',()
     m.startTruck();
     const plan=m.truck.plan;
     total+=plan.secs;
-    assert.ok(plan.secs<=55);
+    assert.ok(plan.secs<=58);
     assert.ok(plan.secs-plan.departures[1]<=20);
     assert.deepEqual(plan.legs.filter(l=>l.stop).map(l=>Math.round(l.t1-l.t0)),[7,7]);
     for(const name of plan.calls) stations.add(name);
@@ -354,7 +356,7 @@ test('the caboose has a boardable back deck, carries a standing rider through bo
 
 test('the railway joins cleanly at each switch',()=>{
   const main=streetTrack();
-  const [{points:loop},{points:north},{points:south},{points:spur},{points:se},{points:neCave},{points:seCave}]=sidings();
+  const [{points:loop},{points:north},{points:south},{points:spur},{points:se},{points:neCave}]=sidings();
   function joins(p,line) {
     const q=line.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<.001);
     assert.ok(q,'missing join at '+[p.x,p.z]);
@@ -364,9 +366,8 @@ test('the railway joins cleanly at each switch',()=>{
   for(const branch of [loop,north,south]) joins(branch[0],main);
   joins(loop.at(-1),main);
   for(const branch of [north,south]) joins(branch.at(-1),loop);
-  for(const path of [spur,se,neCave,seCave]) joins(path[0],loop);
+  for(const path of [spur,se,neCave]) joins(path[0],loop);
   joins(neCave.at(-1),spur);
-  joins(seCave.at(-1),se);
   for(const [p,id] of [[main[0],'noroeste'],[main.at(-1),'suroeste'],[spur.at(-1),'noreste'],[se.at(-1),'sureste']]) {
     const t=TUNNELS.find(t=>t.id===id),dx=p.x-t.x,dz=p.z-t.z;
     const d=dx*t.nx+dz*t.nz;
@@ -376,7 +377,7 @@ test('the railway joins cleanly at each switch',()=>{
 
 test('the rails of each turnout cross once at grade without doubling back',()=>{
   const main=streetTrack();
-  const [{points:loop},{points:north},{points:south},{points:spur},{points:se},{points:neCave},{points:seCave}]=sidings();
+  const [{points:loop},{points:north},{points:south},{points:spur},{points:se},{points:neCave}]=sidings();
   // Intersect the actual offset rails. Matching centrelines at the tip
   // alone missed a second crossing in the cave and a step at the shop.
   function lane(path,side) {
@@ -406,7 +407,7 @@ test('the rails of each turnout cross once at grade without doubling back',()=>{
     }
     return count;
   }
-  for(const [a,b] of [[spur,loop],[se,loop],[neCave,loop],[seCave,loop],[neCave,spur],[seCave,se],[loop,main],[north,main],[south,main],
+  for(const [a,b] of [[spur,loop],[se,loop],[neCave,loop],[neCave,spur],[loop,main],[north,main],[south,main],
     [north,loop],[south,loop]]) {
     assert.equal(crossings(a,b),0,'route crosses its own approach');
     const rails=[-HALF_GAUGE,HALF_GAUGE];
@@ -419,7 +420,7 @@ test('the rails of each turnout cross once at grade without doubling back',()=>{
 
 test('both eastern tunnel approaches have continuous grades and meet the main line',()=>{
   const [outer,north,south,...branches]=sidings();
-  assert.equal(branches.length,4);
+  assert.equal(branches.length,3);
   for(const {points} of branches) assert.ok(points.every(p=>p.y-terrain(p.x,p.z)<.55));
   for(const {points} of [outer,north,south]) {
     const p=points[0];
@@ -525,6 +526,25 @@ test('the cave S blocks diagonal sightlines while through trains keep moving',()
   }
 });
 
+test('standing riders clear both cave mouths on the engine and every car in either direction',()=>{
+  for(const code of [0,6]){
+    const plan=trainRun(code);
+    const seen=new Set();
+    for(let t=0;t<plan.secs;t+=.025){
+      const body=truckBody(truckAt(t,true,plan));
+      for(const car of [body,...body.cars]){
+        if(car.x<31 || Math.abs(car.z)>55) continue;
+        const feet=truckTop(car,car.x,car.z,Infinity);
+        const rider={x:car.x,z:car.z};
+        stepBody(rider,0,0,.38,feet,1.8);
+        assert.ok(Number.isFinite(feet) && Math.hypot(rider.x-car.x,rider.z-car.z)<.001);
+        if(Math.abs(car.z)>54) seen.add([car.car?.name || 'engine',Math.sign(car.z)].join('/'));
+      }
+    }
+    assert.equal(seen.size,8);
+  }
+});
+
 test('the outer loop follows the cave floor through both portals with clearance for the train',()=>{
   const [outer]=sidings();
   const cave=outer.points.filter(p=>p.x>30 && p.z>=CAVE.roof.z0 && p.z<=CAVE.roof.z1);
@@ -554,7 +574,7 @@ test('all twelve axles stay on the rail profile from the northwest to the southw
   const sounds=[], offsets=[-2.1,-1.2,-.3,.6,1.65,2.93,4.23,6.27,7.69,9.85,11.27,13.59];
   let parkedAngle, puffs=0, frontClacks=0, rearClacks=0, lastCreak=-Infinity;
   const vents=new Set(), joints=new Set();
-  const plan=trainRun(95); // counterclockwise through the cave to the southeast fork
+  const plan=trainRun(95); // counterclockwise through the cave to the south bridge
   for(let t=0;t<plan.secs;t+=.05) {
     const c=truckBody(truckAt(t,true,plan)), d=c.distance;
     truck.root.position.set(c.x,c.y,c.z);

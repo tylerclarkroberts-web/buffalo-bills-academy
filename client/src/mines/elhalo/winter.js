@@ -336,17 +336,16 @@ function trail(group, low) {
   };
 }
 
-// East face of La Michoacana, across the roofline from Main Street.
+// Freestanding beside the southwest tunnel, facing the approach from town.
 function spiderStore(group) {
-  const shop = BUILDINGS.find(b => b.id === 'michoacana');
   const sign = new T.Group();
-  const x = shop.x1 - .6, z = (shop.z0 + shop.z1) / 2;
-  sign.position.set(x, terrain(x,z) + shop.h, z);
-  sign.rotation.y = Math.PI / 2;
+  const x = -28, z = 62;
+  sign.position.set(x, terrain(x,z), z);
+  sign.rotation.y = Math.atan2(1.25,-1);
   group.add(sign);
   const frame = parts();
-  for (const side of [-1,1]) frame.box(pine, side*2.7, .56, 0, .19, 1.5, .19);
-  frame.box(pine, 0, 2.25, 0, 8.2, 3.2, .18);
+  for (const side of [-1,1]) frame.box(pine, side*2.7, 1.3, 0, .19, 3.2, .19);
+  frame.box(pine, 0, 4, 0, 8.2, 3.2, .18);
   frame.finish(sign);
 
   const canvas = document.createElement('canvas');
@@ -389,7 +388,7 @@ function spiderStore(group) {
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   const face = new T.Mesh(new T.PlaneGeometry(8,3), new T.MeshBasicMaterial({map}));
-  face.position.set(0,2.25,.1);
+  face.position.set(0,4,.1);
   sign.add(face);
   return english => {
     c.fillStyle = cream; c.fillRect(384,24,616,336);
