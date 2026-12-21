@@ -150,7 +150,9 @@ test('reloadPose & attackPose: multi-stage articulated channels return cleanly t
     }
     const strike = L.attackPose(kind, 0.35);
     assert.ok(Math.abs(strike.rx) + Math.abs(strike.ry) + Math.abs(strike.rz) > 0.2, `${kind} swings visibly mid-attack`);
-    assert.ok(strike.trail > 0 || strike.crush > 0, `${kind} emits slash trail or crush curve`);
+    if (kind === "bash") {
+      for (let i = 0; i <= 100; i++) assert.equal(L.attackPose(kind, i / 100).trail, 0);
+    } else assert.ok(strike.trail > 0 || strike.crush > 0, `${kind} emits slash trail or crush curve`);
     const poised = L.attackPose(kind, 0, { lunge: 1 });
     assert.ok(Math.abs(poised.rx) + Math.abs(poised.rz) > 0.4, `${kind} holds windup pose on lunge`);
   }

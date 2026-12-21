@@ -22,7 +22,7 @@ export const HEALTH = { max: 100, burst: 50, drain: 30 };   // health never refi
 // Grenades. Piñatas (frags) bounce and go off on a timer; pegajosas stick to whatever they touch first.
 export const GRENADES = { start: 2, max: 3, fuse: 1.7, radius: 5.5, damage: 120, speed: 15, lift: 4.5 };
 export const STICKY = { start: 0, max: 2, fuse: 2.4, stuckFuse: 1.1, radius: 4.6, damage: 170, speed: 14, lift: 4, grab: 0.75 };
-export const MELEE = { damage: 60, range: 2.6, cooldown: 0.75, back: 3 };   // from behind: three times the damage
+export const MELEE = { damage: 70, range: 2.6, cooldown: 0.625, back: 3 };   // from behind: three times the damage
 export const BARREL = {
   cost: 250, speed: 9.5, radius: 1.15, damage: 190,
   splashRadius: 3.8, splashDamage: 110, push: 5.2, heavyPush: 3.4, stun: 1.4, range: 2.2,
@@ -58,12 +58,12 @@ export const WEAPONS = {
   // Tier 1: early sidearms, paired SMGs, hand cannon
   chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', en: 'SPARK PISTOL', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8,
     charge: 0.75, chargeCost: 5, chargeDamage: 120, chargeRadius: 4.2, chargeStun: 2.5, chargeSpeed: 46, chargeShieldStrip: true, tier: 1 },
-  revolver: { id: 'revolver', name: 'REVÓLVER', en: 'REVOLVER', mag: 6, reserve: 36, rate: 2.3, damage: 44, spread: 0.004, reload: 1.45, auto: false, range: 68, head: 2.5, meleeBonus: 85, tier: 1 },
+  revolver: { id: 'revolver', name: 'REVÓLVER', en: 'REVOLVER', mag: 6, reserve: 36, rate: 2.3, damage: 44, spread: 0.004, reload: 1.45, auto: false, range: 68, head: 2.5, meleeBonus: 95, tier: 1 },
   cuates: { id: 'cuates', name: 'LAS CUATES', en: 'TWIN SMGS', mag: 60, reserve: 240, rate: 16, damage: 7, spread: 0.042, reload: 1.6, auto: true, range: 30, head: 1.4, paired: true, tier: 1 },
-  chata: { id: 'chata', name: 'LA CHATA', en: 'MAULER', mag: 5, reserve: 30, rate: 2.1, pellets: 7, damage: 22, spread: 0.072, reload: 1.35, auto: false, range: 14, head: 1.5, kind: 'pellets', meleeBonus: 90, tier: 1 },
+  chata: { id: 'chata', name: 'LA CHATA', en: 'MAULER', mag: 5, reserve: 30, rate: 2.1, pellets: 7, damage: 22, spread: 0.072, reload: 1.35, auto: false, range: 14, head: 1.5, kind: 'pellets', meleeBonus: 98, tier: 1 },
   // Tier 2: mainline mid-range weapons
   agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.45, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
-  clavadora: { id: 'clavadora', name: 'CLAVADORA', en: 'SPIKE RIFLE', mag: 36, reserve: 180, rate: 9, damage: 14, spread: 0.025, reload: 1.5, auto: true, range: 55, head: 1.5, kind: 'bolt', speed: 46, grav: 4.5, boltColor: 0xff9a3c, meleeBonus: 85, tier: 2 },
+  clavadora: { id: 'clavadora', name: 'CLAVADORA', en: 'SPIKE RIFLE', mag: 36, reserve: 180, rate: 9, damage: 14, spread: 0.025, reload: 1.5, auto: true, range: 55, head: 1.5, kind: 'bolt', speed: 46, grav: 4.5, boltColor: 0xff9a3c, meleeBonus: 95, tier: 2 },
   plasma: { id: 'plasma', name: 'RIFLE DE PLASMA', en: 'PLASMA RIFLE', mag: 100, reserve: 0, rate: 9.2, damage: 13, spread: 0.022, reload: 1.8, auto: true, range: 55, head: 1.4, kind: 'bolt', speed: 68, grav: 0, boltColor: 0x45d9ff, shieldMult: 1.6, stun: 0.25, heat: true, heatPerShot: 5.5, coolRate: 28, tier: 2 },
   carabina: { id: 'carabina', name: 'CARABINA', en: 'CARBINE', mag: 18, reserve: 108, rate: 4.8, damage: 22, spread: 0.002, reload: 1.4, auto: false, range: 105, zoom: 2, scope: 'optic', head: 2, tier: 2 },
   rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.065, damage: 15, spread: 0.0015, reload: 1.45, auto: false, range: 115, zoom: 2, scope: 'optic', head: 2, tier: 2 },
@@ -71,12 +71,12 @@ export const WEAPONS = {
   escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 8, reserve: 48, rate: 1.35, pellets: 10, damage: 21, spread: 0.065, reload: 1.7, auto: false, range: 18, head: 1.5, kind: 'pellets', tier: 3 },
   escopetita: { id: 'escopetita', name: 'RECORTADA INCENDIARIA', en: 'INCENDIARY SAWED-OFF', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, incendiary: true, spread: 0.11, reload: 1.65, auto: false, range: 11, head: 1.5, kind: 'pellets', tier: 3 },
   aguijon: { id: 'aguijon', name: 'RIFLE AGUJÓN', en: 'NEEDLE RIFLE', mag: 15, reserve: 90, rate: 3.6, damage: 26, spread: 0.0018, reload: 1.5, auto: false, range: 140, zoom: 2.2, scope: 'optic', head: 2.2, kind: 'needle_rifle', combine: 4, combineDamage: 110, combineRadius: 2.6, tier: 3 },
-  trabuco: { id: 'trabuco', name: 'TRABUCO', en: 'GRENADE LAUNCHER', mag: 6, reserve: 24, rate: 2.0, damage: 130, spread: 0.012, reload: 1.85, auto: false, head: 1, kind: 'grenade_shot', radius: 3.8, speed: 36, grav: 12, bounces: 1, fuse: 1.4, meleeBonus: 95, tier: 3 },
+  trabuco: { id: 'trabuco', name: 'TRABUCO', en: 'GRENADE LAUNCHER', mag: 6, reserve: 24, rate: 2.0, damage: 130, spread: 0.012, reload: 1.85, auto: false, head: 1, kind: 'grenade_shot', radius: 3.8, speed: 36, grav: 12, bounces: 1, fuse: 1.4, meleeBonus: 99, tier: 3 },
   lanzallamas: { id: 'lanzallamas', name: 'LANZALLAMAS', en: 'FLAMETHROWER', mag: 40, reserve: 120, rate: 10, damage: 15, spread: 0.14, reload: 2.1, auto: true, range: 11, head: 1, kind: 'flame', burnDmg: 9, burnSecs: 3, patchSecs: 5, patchRadius: 1.15, maxPatches: 24, tier: 3 },
   haz: { id: 'haz', name: 'HAZ DE LUZ', en: 'FOCUS BEAM', mag: 100, reserve: 0, rate: 10, damage: 10, rampMax: 26, rampSecs: 1.2, spread: 0, reload: 1.9, auto: true, range: 75, head: 1.35, kind: 'stream', shieldMult: 1.35, heat: true, heatPerShot: 6.2, coolRate: 30, tier: 3 },
   // Tier 4: power weapons
   francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 4 },
-  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 4 },
+  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, meleeBonus: 99, auto: false, head: 1, kind: 'melee', tier: 4 },
   acido: { id: 'acido', name: 'CAÑÓN DE ÁCIDO', en: 'ACID CANNON', mag: 5, reserve: 20, rate: 1.8, damage: 175, spread: 0.01, reload: 2.0, auto: false, head: 1, kind: 'fuel_rod', radius: 4.8, speed: 38, grav: 6, bounces: 1, fuse: 2.6, poolRadius: 2.15, poolSecs: 4, corrosionSecs: 2, corrosionDamage: 5, tier: 4 },
   arpon: { id: 'arpon', name: 'ARPÓN', en: 'SKEWER', mag: 1, reserve: 12, rate: 0.85, damage: 230, spread: 0, reload: 2.0, auto: false, range: 170, zoom: 1.6, scope: 'optic', head: 2.5, pierce: 4, tier: 4 },
   laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 10, reserve: 0, zoom: 2.5, scope: 'optic', rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 1.35, pierce: 6, tier: 4 },

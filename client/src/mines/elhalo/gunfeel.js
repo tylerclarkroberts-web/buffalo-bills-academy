@@ -310,20 +310,19 @@ export function attackPose(kind = 'bash', p = 0, { lunge = 0 } = {}) {
   }
 
   // 'bash': quick stocked elbow/butt strike across chest
-  if (p < 0.22) {
-    const k = seg(p, 0, 0.22);
+  if (p < 0.14) {
+    const k = seg(p, 0, 0.14);
     return { ...zero, x: 0.06 * k, y: 0.03 * k, z: 0.08 * k, rx: 0.18 * k, ry: -0.45 * k, rz: 0.35 * k };
   }
-  if (p < 0.48) {
-    const k = seg(p, 0.22, 0.48);
+  if (p < 0.36) {
+    const k = seg(p, 0.14, 0.36);
     return {
       ...zero,
       x: lerp(0.06, -0.22, k), y: lerp(0.03, -0.04, k), z: lerp(0.08, -0.24, k),
       rx: lerp(0.18, -0.32, k), ry: lerp(-0.45, 0.78, k), rz: lerp(0.35, 0.85, k),
-      camY: 0.035 * Math.sin(k * Math.PI), camR: -0.03 * Math.sin(k * Math.PI),
-      trail: Math.sin(k * Math.PI) * 0.45, trailRoll: -0.2,
+      camY: 0.014 * Math.sin(k * Math.PI), camR: -0.008 * Math.sin(k * Math.PI),
     };
   }
-  const k = 1 - seg(p, 0.48, 1.0);
+  const k = 1 - seg(p, 0.36, 1.0);
   return { ...zero, x: -0.22 * k, y: -0.04 * k, z: -0.24 * k, rx: -0.32 * k, ry: 0.78 * k, rz: 0.85 * k };
 }
