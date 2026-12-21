@@ -479,6 +479,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let aimK = 0; // 0..1: how far the gun has come up
   let overview = false, autopilot = null, zoom = false, charging = null, burstQ = 0, burstT = 0, lunge = null, nadeKind = 'frag', wvSeen = -1, nightK = 0, engineT = 0, actTap = false;
   let restAt = 0; // when the trigger was last down (touch: the gun reloads itself after a rest)
+  let gunBase = 0;
   let veh = null; // the jeep, while you drive it: { x, y, z, yaw, spd }
   const spent = { frag: 0, sticky: 0 };
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
@@ -661,7 +662,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (closest) sfx('crackle', 1-distance/14, panTo(closest[0],closest[2]));
     }
     if (me.seat === 'g' && !wasGunner && s.jp) {
-      yaw = s.js?.find(q=>q[0]===me.jid)?.[4] ?? s.jp[3]; pitch = 0; zoom = false; charging = null; burstQ = 0;
+      yaw = gunBase = s.js?.find(q=>q[0]===me.jid)?.[4] ?? s.jp[3]; pitch = 0; zoom = false; charging = null; burstQ = 0;
     }
     if (me.look) vm.wearPoncho(Number(me.look[0]));
     if (me.seat === 'm' && !wasMounted) {
@@ -859,10 +860,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else if (truckObj) { truckObj = null; truckStart = null; onTruck = boarding = false; truckWas = null; truck.root.visible = false; }
     // El Toro: every one of them (s.js); the one you're in is the one your client predicts and rides
     const toroRows = s.js || (s.jp ? [[-1, ...s.jp]] : []), seenJ = new Set();
-    for (const [id, x, y, z, yw, driver, gunner, ty, tp, passenger = null, hp = 100, team = -1, dead = 0] of toroRows) {
+    for (const [id, x, y, z, yw, driver, gunner, ty, tp, passenger = null, hp = 100, team = -1, dead = 0, flats = 0, air = 0] of toroRows) {
       seenJ.add(id);
       let o = toroObjs.get(id); if (!o) { o = { id }; toroObjs.set(id, o); }
-      lerpTo(o, x, y, z, yw, s.t); Object.assign(o, { driver, gunner, passenger, ty, tp, hp, team, dead: !!dead });
+      lerpTo(o, x, y, z, yw, s.t); Object.assign(o, { driver, gunner, passenger, traverse: ty-yw, tp, hp, team, dead: !!dead, flats, air });
     }
     for (const id of [...toroObjs.keys()]) if (!seenJ.has(id)) toroObjs.delete(id);
     const pjid = msg.me?.jid && toroObjs.has(msg.me.jid) ? msg.me.jid : toroRows[0]?.[0];
@@ -2507,7 +2508,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const dry = !driving && s.mag === 0 && (melee || (!w.reserve && !w.heat) || s.reserve <= 0);
     const needReload = !driving && !melee && s.mag === 0 && (s.reserve > 0 || w.heat);
     let read;
-    if (driving) read = jeepObj && snap?.ph === 'pvp' ? `${jeepObj.hp ?? 100}%` : '—';
+    if (driving) read = jeepObj ? `${jeepObj.hp ?? 100}%` : '—';
     else if (melee) read = w.mag ? String(s.mag) : '∞';
     else if (w.heat) read = `${Math.round(s.mag)}%`;
     else if (w.mounted) read = String(s.mag);
@@ -2732,7 +2733,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (seat === 'd' && veh) drive(dt, mz, mx);
     else if (seat === 'm') { pos.x = MINIGUN.sx; pos.y = MINIGUN.y; pos.z = MINIGUN.sz; vy = 0; onGround = true; }
-    else if (seat) { const j = jeepNow(performance.now()); if (j) { const s = seatAt(j, seat); pos.x = s.x; pos.y = s.y; pos.z = s.z; } vy = 0; onGround = true; }
+    else if (seat) {
+      const j = jeepNow(performance.now());
+      if (j) {
+        if (seat === 'g') {
+          yaw += Math.atan2(Math.sin(j.yaw-gunBase), Math.cos(j.yaw-gunBase));
+          gunBase = j.yaw;
+        }
+        const s = seatAt(j, seat); pos.x = s.x; pos.y = s.y; pos.z = s.z;
+      }
+      vy = 0; onGround = true;
+    }
     const tb = seat ? null : truckNow(performance.now());
     if (!alive || !tb?.cars || !truckWas?.cars || lunge) boarding = false;
     if (!seat) {
@@ -2912,7 +2923,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // EL TORO, from the driver's seat: arcade handling, checked by the server like your feet are
   function drive(dt, throttle, steer) {
     const v = veh;
-    driveJeep(v, dt, throttle, steer, waterAt, truckNow(performance.now()),winter);
+    v.flats = jeepObj?.flats || 0;
+    if (jeepObj?.air) {
+      Object.assign(v, cur(jeepObj, performance.now(), 0));
+      resetDrive(v);
+    } else driveJeep(v, dt, throttle, steer, waterAt, truckNow(performance.now()),winter);
     const s = seatAt(v, 'd'); pos.x = s.x; pos.y = s.y; pos.z = s.z;
     if (Math.abs(v.spd) > 2 && t > engineT) { sfx('engine'); engineT = t + 0.45; }
   }
@@ -2929,6 +2944,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (gf.rlId===P.current && L.reloading(P,t)) msg.rp=L.reloadStep(gf.rlP);
     const curSlot = P.weapons[P.current];
     if (curSlot && !L.WEAPONS[P.current]?.mounted) msg.am = [curSlot.mag, curSlot.reserve];
+    if (me?.seat === 'g') msg.traverse = +(yaw - gunBase).toFixed(4);
     if (veh) msg.veh = [+veh.x.toFixed(2), +veh.y.toFixed(2), +veh.z.toFixed(2), +veh.yaw.toFixed(3)];
     if (sender.send(msg)) { pending = []; actTap = false; }
     else if (pending.length > 40) pending = pending.slice(-40);
@@ -3210,26 +3226,26 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const sign = (j.x-old.x)*Math.sin(j.yaw) + (j.z-old.z)*Math.cos(j.yaw);
         world.wake.set(j.x, j.z, sign > 0 ? j.yaw+Math.PI : j.yaw, Math.min(1, travel/(dt*9)));
       }
-      jeep.ride(j,old,dt,reduceMotion || !jeepObj?.driver,wheelContact,jeepObj?.driver ? wheelSplash : null,waterAt);
+      jeep.ride(j,old,dt,reduceMotion || !jeepObj?.driver,wheelContact,jeepObj?.driver ? wheelSplash : null,waterAt,jeepObj?.flats);
       jeep.root.position.set(j.x, j.y, j.z); jeep.root.rotation.y = j.yaw;
       // Park the unmanned gun in vehicle space. Even a server yaw one
       // tick behind local steering made the old turret swing on every turn.
       const gunner = jeepObj?.gunner;
-      const ty = me?.seat === 'g' ? yaw : jeepObj?.ty, tp = me?.seat === 'g' ? pitch : jeepObj?.tp;
-      jeep.turret.rotation.set(gunner ? tp : 0, gunner ? ty - j.yaw : 0, 0, 'YXZ');
+      const { traverse, tp } = jeepObj;
+      jeep.turret.rotation.set(gunner ? tp : 0, gunner ? traverse : 0, 0, 'YXZ');
       if (!reduceMotion && gunner && ents.pl.get(gunner)?.recoil>0) jeep.rotor.rotation.z+=dt*26;
       jeep.turret.visible = me?.seat !== 'g' && !jeepObj?.dead;
       jeep.root.rotation.z = jeepObj?.dead ? 0.32 : 0; // a wreck sits crooked and smokes
-      if (jeepObj?.dead && R() < dt * 14) emit(j.x, j.y + 1.2, j.z, 1, SMOKE, { speed: 0.6, up: 2.2, life: 1.6, g: -0.6, look: 'puff' });
+      if ((jeepObj?.dead || jeepObj?.hp < 30) && R() < dt * (jeepObj.dead ? 14 : 4)) emit(j.x, j.y + 1.2, j.z, 1, SMOKE, { speed: 0.6, up: 2.2, life: 1.6, g: -0.6, look: 'puff' });
     }
     for (const [id, m] of extraJeeps) { // the other Toros
       const o = toroObjs.get(id), c = o && cur(o, now); if (!c) continue;
-      m.ride(c, m.root.position, dt, reduceMotion || !o.driver, wheelContact, o.driver ? wheelSplash : null, waterAt);
+      m.ride(c, m.root.position, dt, reduceMotion || !o.driver, wheelContact, o.driver ? wheelSplash : null, waterAt,o.flats);
       m.root.position.set(c.x, c.y, c.z); m.root.rotation.y = c.yaw; m.root.rotation.z = o.dead ? 0.32 : 0;
-      m.turret.rotation.set(o.gunner?o.tp:0,o.gunner?o.ty-c.yaw:0,0,'YXZ');
+      m.turret.rotation.set(o.gunner?o.tp:0,o.gunner?o.traverse:0,0,'YXZ');
       if (!reduceMotion && o.gunner && ents.pl.get(o.gunner)?.recoil>0) m.rotor.rotation.z+=dt*26;
       m.turret.visible = !o.dead;
-      if (o.dead && R() < dt * 14) emit(c.x, c.y + 1.2, c.z, 1, SMOKE, { speed: 0.6, up: 2.2, life: 1.6, g: -0.6, look: 'puff' });
+      if ((o.dead || o.hp < 30) && R() < dt * (o.dead ? 14 : 4)) emit(c.x, c.y + 1.2, c.z, 1, SMOKE, { speed: 0.6, up: 2.2, life: 1.6, g: -0.6, look: 'puff' });
       if (o.driver && near(c.x, c.z, 30) && t > (o.engineT || 0)) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30) * 0.6); o.engineT = t + 0.8; }
     }
     world.flattenCacti(j,dt, scars.uproot);

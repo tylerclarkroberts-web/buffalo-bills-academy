@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../server/elhalo/match.js';
-import { CANYON_POLY, MAP, JEEP_SPAWN, terrain, waterAt, creekX, ELOTE, collideJeep, stepBody } from '../server/elhalo/map.js';
+import { BUFADORA, CANYON_POLY, MAP, JEEP_SPAWN, terrain, waterAt, creekX, ELOTE, collideJeep, stepBody } from '../server/elhalo/map.js';
 import { groundAt, TRUCK, TRUCK_SPEED, truckAt, truckBody } from '../server/elhalo/map.js';
 import { driveJeep, motor, resetDrive } from '../client/src/mines/elhalo/drive.js';
 import { makeJeep, makeTruck } from '../client/src/mines/elhalo/models.js';
@@ -182,4 +182,90 @@ test('delivery wheels roll by distance, steer into the bend and freeze at the pi
   assert.deepEqual(roll.value, parked);
   step(stop.t1 + .025);
   assert.notEqual(roll.value.z, parked.z);
+});
+
+function toroAt(x=0, z=20) {
+  const m = new Match();
+  for (const id of ['driver','gunner','shot']) m.join(id, { name:id, nowMs:0 });
+  m.begin('driver');
+  m.phase = 'wave';
+  m.wave = 15;
+  const j = m.spawnJeep({ x, z, yaw:0 });
+  const [driver, gunner, shot] = [...m.players.values()];
+  return { m, j, driver, gunner, shot };
+}
+
+test('horde armor resists rifle fire, loses tires and explodes once before a fresh Toro arrives', () => {
+  const {m,j,shot} = toroAt();
+  const hp = j.hp;
+  const shoot = (w,z) => {
+    shot.w=w; shot.tokens=1;
+    Object.assign(shot,{x:4,y:j.y,z});
+    m.shot(shot,{x:4,y:j.y+.5,z},{x:-1,y:0,z:0});
+  };
+  shoot('rifle',20);
+  assert.ok(j.hp < hp && j.hp > hp-1);
+  for (let i=0;i<4;i++) shoot('rifle',18.75);
+  assert.equal(j.flats,2);
+  assert.equal(m.snapshot().js[0][13],2);
+  const v = run({...jeep(),flats:j.flats},300,1);
+  assert.ok(v.spd < 14 && v.spd > 10);
+  const before=j.hp;
+  shoot('francotirador',20);
+  assert.ok(j.hp < before-60);
+  for (let i=0;i<2;i++) m.blast({x:0,y:j.y+.7,z:20},6.8,340,shot,'rocket');
+  assert.ok(j.dead);
+  assert.equal(m.snapshot().ev.filter(e=>e[0]==='tx').length,1);
+  m.t+=6; m.vehicles();
+  assert.equal(m.jeep,null);
+  m.t+=55; m.vehicles();
+  assert.ok(m.jeep && m.jeep.id!==j.id && !m.jeep.flats && m.jeep.hp===hp);
+});
+
+test('turret keeps its traverse when the driver turns', () => {
+  const {m,j,driver,gunner}=toroAt();
+  m.enterJeep(driver,j); m.enterJeep(gunner,j);
+  j.ty=gunner.yaw=.4;
+  m.drive(driver,[j.x,j.y,j.z,1],.1);
+  assert.equal(j.yaw,1);
+  assert.equal(j.ty,1.4);
+  assert.equal(gunner.yaw,j.ty);
+  m.input(gunner.id,{yaw:.5,traverse:.4,pitch:.2},400);
+  assert.equal(j.ty,1.4);
+  assert.equal(j.tp,.2);
+});
+
+test('La Bufadora carries both seats through one launch and ignores grounded input until landing', () => {
+  const {m,j,driver,gunner}=toroAt(BUFADORA.x,BUFADORA.z);
+  m.enterJeep(driver,j); m.enterJeep(gunner,j);
+  const floor=j.y;
+  m.bufNext=m.t;
+  for (let i=0;i<15;i++) { m.tickBufadora(); m.vehicles(.1); m.t+=.1; }
+  m.drive(driver,[j.x,floor,j.z,0],.1);
+  assert.ok(j.y>floor+16);
+  assert.equal(driver.y,j.y-.25);
+  assert.equal(gunner.y,j.y+.85);
+  assert.equal(m.snapshot().js[0][14],1);
+  for (let i=0;i<20;i++) { m.tickBufadora(); m.vehicles(.1); m.t+=.1; }
+  assert.equal(j.y,floor);
+  assert.equal(driver.seat,'d');
+  assert.equal(gunner.seat,'g');
+});
+
+test('the locomotive and caboose shove and damage driven or parked Toros, with no repeated damage per tick', () => {
+  const train=truckBody(truckAt(24,true));
+  for (const car of [train,train.cars.at(-1)]) {
+    const {m,j,driver}=toroAt(car.x,car.z);
+    if (car===train) m.enterJeep(driver,j);
+    j.y=car.y;
+    const hp=j.hp;
+    m.trainImpact(j,train);
+    assert.ok(Math.hypot(j.x-car.x,j.z-car.z)>1);
+    assert.ok(j.hp<hp);
+    if (j.driver) assert.ok(j.corr);
+    const after=j.hp;
+    Object.assign(j,{x:car.x,y:car.y,z:car.z});
+    m.trainImpact(j,train);
+    assert.equal(j.hp,after);
+  }
 });

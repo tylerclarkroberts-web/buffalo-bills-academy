@@ -1805,3 +1805,18 @@ export function segHitsRect(a, b, r, m = 0) {
   }
   return true;
 }
+
+// Test the nose and tail too, so a broadside train cannot pass through an axle.
+export function trainPushJeep(train, q, yaw, y) {
+  if (!train?.cars) return false;
+  let moved = false;
+  for (const offset of [0, -1.15, 1.15]) {
+    const x = q.x + Math.sin(yaw)*offset, z = q.z + Math.cos(yaw)*offset;
+    const point = { x, z };
+    if (truckPush(train, point, 1.05, y, 1.6)) {
+      q.x += point.x-x; q.z += point.z-z;
+      moved = true;
+    }
+  }
+  return moved;
+}
