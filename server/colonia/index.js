@@ -1,3 +1,4 @@
+import { reportMissedTurn } from '../missedTurns.js';
 // Colonia service: games in colonia.json, invite links (/colonia/CODE), 24-hour goes like Scum and Bichos.
 // Free to play: no buy-in and no bets. A win pays a cash prize to the winner's bankroll and XP to their Barn bug.
 // The server holds the whole map; a player is only ever sent the tiles they
@@ -319,6 +320,7 @@ export class Colonia {
     for (const t of Object.values(this.doc.tables)) {
       if (t.status !== 'playing' || !t.deadline || now < t.deadline) continue;
       const i = t.state.up, seat = t.seats[i];
+      reportMissedTurn(this, t, seat, 'colonia', now);
       seat.skips = (seat.skips || 0) + 1;
       if (seat.skips >= MAX_MISSES) { seat.left = true; this.walkOff(t, i); }
       else { this.record(t, apply(t.state, i, { k: 'end' }).map((e) => ({ ...e, timeout: true }))); this.afterTurn(t); }

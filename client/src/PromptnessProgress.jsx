@@ -56,7 +56,7 @@ export function PromptnessProgress({ pr, onOpen, compact = false, className = ''
   );
 }
 
-/** Lobby banners: pre-wanted-poster warning (jump straight to the oldest table) and the dismissible settlement celebration. */
+/** Lobby banners: missed-a-turn-today notice and the dismissible settlement celebration. */
 export function PromptnessBanners({ me, onOpenWheel, onStatusChange }) {
   const [st, setSt] = useState(me?.promptness || null);
   const [warnHidden, setWarnHidden] = useState('');

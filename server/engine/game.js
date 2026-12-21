@@ -540,6 +540,8 @@ export function tick(t, ctx) {
   const h = t.hand;
   if (h && h.toAct !== null && h.deadline !== null && h.deadline <= ctx.now) {
     const seat = h.toAct; const s = t.seats[seat];
+    // Promptness: the turn clock ran out on this seat (a real missed turn, unlike voluntary folds / pre-set auto-checks).
+    if (Array.isArray(ctx.missedTurns) && s && !s.bot) ctx.missedTurns.push(seat);
     s.timeouts = (s.timeouts || 0) + 1;
     if (s.timeouts >= AFK_BOOT_AFTER) { // fold (committed chips stay in the pot); the rest is cashed out when the hand ends
       s.leaving = true; s.afkBoot = true;

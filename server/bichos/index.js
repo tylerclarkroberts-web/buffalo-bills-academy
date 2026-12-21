@@ -1,3 +1,4 @@
+import { reportMissedTurn } from '../missedTurns.js';
 // Bichos service: matches in bichos.json, invite links (/bichos/CODE), 24-hour turns like every other table game.
 // Free to play: no buy-in, no bets, no bankroll or ledger. The server owns the truth. A turn arrives as its list of
 // inputs; the server re-runs it from the saved start state with the same deterministic sim the browser used and
@@ -407,6 +408,7 @@ export class Bichos {
     for (const t of Object.values(this.doc.tables)) {
       if (t.status !== 'playing' || !t.deadline || now < t.deadline) continue;
       const seat = t.seats[t.state.team];
+      reportMissedTurn(this, t, seat, 'bichos', now);
       seat.skips = (seat.skips || 0) + 1;
       const pend = t.pending?.n === t.state.turn ? t.pending.events : [];
       const last = pend.length ? pend[pend.length - 1].f : -1;

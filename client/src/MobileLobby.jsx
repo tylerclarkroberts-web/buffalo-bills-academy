@@ -404,7 +404,7 @@ export default function MobileLobby({
         </button>
       )}
 
-      {/* Compact active banners (PR #528 pre-wanted warning, midnight notice, host/afk/invite) — 0px when none active */}
+      {/* Compact active banners (missed-turn notice, midnight notice, host/afk/invite) — 0px when none active */}
       <div className="ml-banners">
         {errBox}
         <InviteGate me={me} path="/" />

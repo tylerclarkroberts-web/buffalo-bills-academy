@@ -257,16 +257,17 @@ test('days 1-4 pay 10, 20, 40, 69; days 5+ grant persistent wheel spins for cash
   }
 });
 
-test('wanted poster put up during the day disqualifies and resets streak even if cleared later that day', () => {
+test('a missed turn during the day disqualifies and resets the streak at midnight settlement; legacy wanted records no longer do', () => {
   const dir = tmpDir();
   try {
     let clock = mstNoon(2026, 12, 10);
     const store = new Store(dir);
     const accounts = new Accounts({ store, now: () => clock });
     const alice = addPlayer(store, accounts, 'alice');
-    for (let i = 1; i <= 6; i++) store.saveTable(makeTable(`T${i}`, ['alice', 'bob']));
+    for (let i = 1; i <= 6; i++) store.saveTable(makeTable('T' + i, ['alice', 'bob']));
 
-    const wantedStub = { state: { players: { alice: { lastAt: 0, streak: false } }, posters: {} } };
+    // Legacy live state: a wanted poster recorded for alice must no longer disqualify.
+    const wantedStub = { state: { players: { alice: { lastAt: 0, streak: true } }, posters: {} } };
     const bonus = new PromptnessBonus({ store, accounts, wanted: wantedStub, now: () => clock, tickMs: 0 });
 
     clock = mstAfterMidnight(2026, 12, 11); bonus.tick();
@@ -274,18 +275,65 @@ test('wanted poster put up during the day disqualifies and resets streak even if
     assert.equal(alice.bankroll, STARTING_BANKROLL + 30);
 
     clock = mstNoon(2026, 12, 12);
-    wantedStub.state.players.alice = { lastAt: clock, streak: true };
     bonus.recordWanted('alice', clock);
-    wantedStub.state.players.alice.streak = false;
+    assert.equal(bonus.status(alice).missedToday, false, 'legacy wanted poster does not count');
+    bonus.recordMissedTurn('alice', { now: clock, game: 'holdem', tableId: 'T1' });
+    const st = bonus.status(alice);
+    assert.equal(st.missedToday, true);
+    assert.equal(st.wantedToday, true, 'legacy field mirrors missedToday');
+    assert.equal(st.missedTurnsToday, 1);
+    assert.equal(st.qualifyingToday, false);
+    assert.match(st.warning.headline, /missed a turn today/);
+    assert.doesNotMatch(JSON.stringify(st), /wanted poster/i);
 
     clock = mstAfterMidnight(2026, 12, 13);
     assert.equal(bonus.tick().paid.length, 0);
     assert.equal(bonus.status(alice).streak, 0);
+    assert.equal(bonus.status(alice).missedToday, false, 'the next MT day starts clean');
 
     clock = mstAfterMidnight(2026, 12, 14);
     const r4 = bonus.tick();
     assert.equal(r4.paid[0].streak, 1);
     assert.equal(r4.paid[0].amount, 10);
+    bonus.shutdown();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('existing live promptness-bonus.json (streaks, payouts, spins, notices, dailyWanted) loads with zero data loss', () => {
+  const dir = tmpDir();
+  try {
+    const clock = mstNoon(2026, 12, 12);
+    const store = new Store(dir);
+    const accounts = new Accounts({ store, now: () => clock });
+    const alice = addPlayer(store, accounts, 'alice');
+    const live = {
+      currentDay: '2026-12-12', lastSettledDay: '2026-12-11',
+      dailyWanted: { '2026-12-11': ['alice'] },
+      players: { alice: { streak: 6, lastQualifiedDay: '2026-12-11', lastPaidDay: '2026-12-11', lastPaidAmount: 69, totalEarned: 139, bestStreak: 6, spinsEarned: 2, spinsUsed: 1, history: [] } },
+      payouts: { '2026-12-08:alice': { day: '2026-12-08', playerId: 'alice', streak: 1, amount: 10, paid: true, at: 1 } },
+      spins: {
+        '2026-12-10:alice': { id: '2026-12-10:alice', day: '2026-12-10', playerId: 'alice', streak: 5, grantedAt: 1, spunAt: null, prize: null },
+        '2026-12-11:alice': { id: '2026-12-11:alice', day: '2026-12-11', playerId: 'alice', streak: 6, grantedAt: 2, spunAt: null, prize: null },
+      },
+      notices: { alice: { id: '2026-12-11:wheel', day: '2026-12-11', kind: 'wheel', streak: 6, amount: 0, title: 't', body: 'b', at: 1, dismissed: false } },
+      warnSent: {},
+    };
+    store.saveDoc(PROMPTNESS_DOC, structuredClone(live));
+    const bonus = new PromptnessBonus({ store, accounts, now: () => clock, tickMs: 0 });
+    const rec = bonus.doc.players.alice;
+    assert.equal(rec.streak, 6);
+    assert.equal(rec.spinsEarned, 2);
+    assert.deepEqual(bonus.doc.payouts, live.payouts);
+    assert.deepEqual(bonus.doc.spins, live.spins);
+    assert.deepEqual(bonus.doc.notices, live.notices);
+    assert.deepEqual(bonus.doc.dailyMissed, {});
+    const st = bonus.status(alice);
+    assert.equal(st.streak, 6);
+    assert.equal(st.unclaimedSpins, 2);
+    assert.equal(st.missedToday, false, 'yesterday legacy wanted record does not mark today');
+    assert.equal(st.notice.id, '2026-12-11:wheel');
     bonus.shutdown();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

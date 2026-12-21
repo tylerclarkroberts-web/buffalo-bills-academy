@@ -1,3 +1,4 @@
+import { reportMissedTurn } from '../missedTurns.js';
 // Async Scum service: tables in scum.json, invite links (/scum/CODE), a clock that passes for you, bots, seat
 // avatars and who-is-here dots. No buy-in and no betting (canBet stays off). Title payouts (flag `payouts`, default
 // on): when a round's titles are set, King +$100, Queen +$50, Commoner $0, Baby Scum -$5, Scum -$10, on the real
@@ -337,8 +338,13 @@ export class Scum {
       if (r.phase === 'exchange') {
         const p = r.exchange.pairs.find((x) => (!x.paid && (bot(x.from) ? now >= x.at + this.botMs : now >= x.due)) || (x.paid && !x.given && (bot(x.to) ? now >= x.at + this.botMs : now >= x.due)));
         if (!p) return;
-        if (!p.paid) this.doTribute(t, p.from, bot(p.from) ? S.botBeg(this.rng) : '', true);
-        else this.doGive(t, p.to, bot(p.to) ? botGift(r.hands[p.to], p.n) : S.autoGift(r, p.to, p.n), true);
+        if (!p.paid) {
+          if (!bot(p.from)) reportMissedTurn(this, t, t.seats[p.from], 'scum', now); // tribute clock ran out
+          this.doTribute(t, p.from, bot(p.from) ? S.botBeg(this.rng) : '', true);
+        } else {
+          if (!bot(p.to)) reportMissedTurn(this, t, t.seats[p.to], 'scum', now); // give-back clock ran out
+          this.doGive(t, p.to, bot(p.to) ? botGift(r.hands[p.to], p.n) : S.autoGift(r, p.to, p.n), true);
+        }
         continue;
       }
       if (r.phase === 'done') { this.finishRound(t); continue; }
@@ -348,6 +354,7 @@ export class Scum {
       if (!isBot && r.pile && !S.bestFollow(r, s)) { this.doPass(t, s, null, true); continue; }
       if (!(isBot ? now >= (r.turnAt || 0) + this.botMs : now >= r.deadline)) return;
       if (isBot) { const m = botMove(r, s, { rng: this.rng }); if (m.play) this.doPlay(t, s, m.play); else this.doPass(t, s); continue; }
+      reportMissedTurn(this, t, t.seats[s], 'scum', now); // the play clock ran out (forced passes above never get here)
       const m = S.bugMove(r, s); const bug = this.bugOf(t, s);
       if (m.play) this.doPlay(t, s, m.play, bug); else this.doPass(t, s, bug);
     }

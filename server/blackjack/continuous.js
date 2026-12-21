@@ -18,6 +18,8 @@ export function laneView(t, seat) {
   const v = { lane: seat };
   for (const k of LANE_KEYS) Object.defineProperty(v, k, { get: () => lane[k], set: (x) => { lane[k] = x; }, enumerable: true });
   for (const k of SHARED_KEYS) Object.defineProperty(v, k, { get: () => t[k], set: (x) => { t[k] = x; }, enumerable: true });
+  // Promptness missed-turn notes land on the real table.
+  Object.defineProperty(v, 'missedTurns', { get: () => t.missedTurns, set: (x) => { Object.defineProperty(t, 'missedTurns', { value: x, writable: true, configurable: true, enumerable: false }); }, enumerable: false, configurable: true });
   Object.defineProperty(v, 'seats', { get: () => t.seats.map((s, i) => (i === seat ? s : null)), enumerable: true });
   return v;
 }

@@ -76,30 +76,10 @@ export function Grid({ cols, rows, onRow, initial, empty = 'Nothing yet.', rowKe
 
 
 function WantedAdmin() {
-  const { data, error, reload } = useLoad('/admin/wanted');
-  const [busy, setBusy] = useState(false);
-  const [channel, setChannel] = useState('');
-  useEffect(() => { if (data?.channel != null) setChannel(data.channel); }, [data]);
-  const save = async (patch) => {
-    setBusy(true);
-    try { await api('POST', '/admin/wanted', patch); await reload(); } finally { setBusy(false); }
-  };
   return (
     <div className="bo-panel bo-pov-card" data-test="bo-wanted">
       <header><h3>Wanted posters</h3></header>
-      <p className="bo-note">When a human player is on turn in seven or more games at once (not blackjack, and not at tables with bots), Guntrad posts a WANTED poster in the Academy Slack channel (a plain post, no @channel ping). Default is <code>#buffalo-bills-academy</code>, overridable here or with <code>SLACK_ACADEMY_CHANNEL</code>. The bot needs <code>chat:write</code> and <code>files:write</code>, and must be invited to the channel. Pasting a channel C-ID here or in <code>SLACK_ACADEMY_CHANNEL</code> makes <code>channels:read</code> optional (still needed to resolve a #name; plus <code>groups:read</code> if the channel is private). After adding scopes and reinstalling the Slack app, set the new bot token on Fly (<code>SLACK_BOT_TOKEN</code>); a reinstall issues a new token and the old one keeps only its original scopes. If the file upload fails, the fallback text includes a public poster link. At most one poster is sent every ten minutes; the rest are queued.</p>
-      {error && <p className="muted small">Could not load the wanted-poster settings.</p>}
-      {data && (
-        <>
-          <p className="small" data-test="bo-wanted-status">{data.envKill ? 'Killed by SLACK_WANTED_POSTERS=0.' : data.toggle ? (data.channelSet ? `On · posting to ${data.channel}` : 'On · no channel configured, so nothing will post.') : 'Off (admin toggle).'}</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <button type="button" className="bo-btn bo-pov-btn" disabled={busy || data.envKill} data-test="bo-wanted-toggle" onClick={() => save({ enabled: !data.toggle })}>{data.toggle ? 'Turn posters off' : 'Turn posters on'}</button>
-            <input aria-label="Slack channel" data-test="bo-wanted-channel" value={channel} onChange={(e) => setChannel(e.target.value)} placeholder="#channel or C…" style={{ minHeight: 44, minWidth: 180, padding: '0 10px' }}/>
-            <button type="button" className="bo-btn bo-pov-btn" disabled={busy} data-test="bo-wanted-channel-save" onClick={() => save({ channel })}>Save channel</button>
-            <a className="bo-btn bo-pov-btn" data-test="bo-wanted-preview" href="/api/admin/wanted-poster" target="_blank" rel="noreferrer">Sample poster</a>
-          </div>
-        </>
-      )}
+      <p className="bo-note" data-test="bo-wanted-status">Retired: wanted posters are no longer posted to Slack. The Promptness streak now resets when a player misses a turn (lets their turn clock run out) on a human table.</p>
     </div>
   );
 }

@@ -1,3 +1,9 @@
+// Promptness: seats whose clock ran out, kept off the saved table (non-enumerable) until the service drains them.
+function noteMissed(t, seat) {
+  if (seat == null || seat < 0) return;
+  if (!Array.isArray(t.missedTurns)) Object.defineProperty(t, 'missedTurns', { value: [], writable: true, configurable: true, enumerable: false });
+  t.missedTurns.push(seat);
+}
 // v44 Blackjack table engine. Pure state machine over a plain JSON table (persisted by ./index.js).
 // Every function takes `now` (ms) and `rng(n)` explicitly; the server passes Date.now and crypto.randomInt.
 // Money here is table chips; ./index.js moves bankroll money in and out (buy-in, cash-out, a human house's bank).
@@ -488,7 +494,7 @@ export function advance(t, now, rng) {
     const all = waiting.length === 0;
     const timeUp = r.deadline && now >= r.deadline;
     const anyBet = Object.values(r.bets).some((b) => !b.out);
-    if (timeUp) for (const [, i] of waiting) if (!r.bets[i]) { r.bets[i] = { out: true }; log(t, now, `${seatName(t, i)} sits this round out (no bet in time).`, { k: 'out', seat: i }); }
+    if (timeUp) for (const [, i] of waiting) if (!r.bets[i]) { r.bets[i] = { out: true }; noteMissed(t, i); log(t, now, `${seatName(t, i)} sits this round out (no bet in time).`, { k: 'out', seat: i }); }
     // Don't run a bots-only deal while a human is still at the table (same stack-overflow class as settle).
     const humanIn = Object.entries(r.bets).some(([i, b]) => !b.out && t.seats[+i] && !t.seats[+i].bot);
     if ((all || timeUp) && anyBet) {
@@ -504,11 +510,12 @@ export function advance(t, now, rng) {
   }
   if (r.phase === 'insurance') {
     const need = r.hands.filter((h) => !(h.seat in r.insurance));
-    if (r.deadline && now >= r.deadline) for (const h of need) r.insurance[h.seat] = 0;
+    if (r.deadline && now >= r.deadline) for (const h of need) { r.insurance[h.seat] = 0; noteMissed(t, h.seat); }
     if (r.hands.every((h) => h.seat in r.insurance)) return peek(t, now, rng);
     return;
   }
   if (r.phase === 'play' && r.deadline && now >= r.deadline) {
+    noteMissed(t, r.hands[r.turn]?.seat);
     doAct(t, r.turn, 'stand', now, rng, true); nextTurn(t, now, rng);
   }
 }
