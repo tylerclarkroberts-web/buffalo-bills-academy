@@ -171,13 +171,13 @@ function decode(code) {
   const selection=Math.floor(code/stopPairs.length),doors=Math.floor(selection/2);
   return {entrance:doors%4,exit:Math.floor(doors/4),direction:selection%2};
 }
-export function itinerary(network,tunnels,stations,code,tail) {
+export function itinerary(network,tunnels,stations,code,tail,express=false) {
   const {access,ring}=network;
   // Only this integer crosses the wire. The server and late joiners
   // reconstruct the same path, pauses and car positions from it.
   const {entrance,exit,direction}=decode(code);
   const start=access[entrance][direction],end=access[exit][1-direction];
-  const stops=stopPairs[code%stopPairs.length].map(i=>stations[i]);
+  const stops=express ? [] : stopPairs[code%stopPairs.length].map(i=>stations[i]);
   const pending=new Map(stops.map(s=>[nearest(ring,s.x,s.z),s]));
   const points=[],calls=[];
   function add(p,station) {

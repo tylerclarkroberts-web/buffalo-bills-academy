@@ -13,7 +13,7 @@ import { impactScars } from './impactScars.js';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadSierra, fitArms, fitScenery } from './sierra.js';
 import { winterScene } from './winter.js';
-import { holidayTrain } from './winterTrain.js';
+import { holidayTrain, loadCaboose } from './winterTrain.js';
 import { outfit, ornament } from './winterGear.js';
 import { holidayNamesEs, holidayNames } from './winterCast.js';
 import { iceAt, stepBoots, winterFloor, dogFloor } from '../../../../server/elhalo/winter.js';
@@ -25,7 +25,7 @@ import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { LOCKER, bunkerCell } from '../../../../server/elhalo/bunker.js';
-import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, trainRun, TUNNELS, JEEP_SPAWN, BUFADORA, hotSpring, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
+import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, trainCover, freightCeiling, freightLanding, trainRun, TUNNELS, JEEP_SPAWN, BUFADORA, hotSpring, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, BLAST_DOORS, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
@@ -537,6 +537,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const sender = inputSender();
   const truck = makeTruck(rich,ultra); truck.root.visible = false; scene.add(truck.root);
   let train;
+  const trains=new Map();
+  let cabooseArt;
   let truckObj = null, truckGun = null, truckGunIdx = -1, truckStart = null, truckWas = null, onTruck = false, boarding = false; // truckStart: the match time its clock read 0
   const pots = pottery(scene,world.lighting,(x,y,z)=>{
     sfxAt('potBreak', x, z, 36);
@@ -610,7 +612,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const truckTime = now => truckStart !== null && Number.isFinite(drawOff) ? now / 1000 - drawOff - truckStart : null;
   const truckNow = now => {
     const time=truckTime(now);
-    return truckObj && time!==null ? truckBody(truckAt(time,winter,truckObj.plan)) : null;
+    return truckObj && time!==null ? truckBody(truckAt(time,!!truckObj.plan,truckObj.plan ?? undefined)) : null;
   };
 
   const padTags = new Map(); // PvP: a countdown over an empty pad near you
@@ -639,8 +641,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       underwaterFog.color.setHex(winter?0xb1cee7:0x145668);
       if (winter) festival ??= winterScene(scene,world,picadoSpans(),gfx0.phoneDogs,reduceMotion,englishOn);
       for (const m of [jeep,...extraJeeps.values(),...jeepPool]) outfit(m.root,'jeep',winter);
-      if (winter) train ??= holidayTrain(truck);
-      train?.setActive(winter);
+      train?.setActive(false);
+      train=trains.get(winter);
       for (const d of dogs) outfit(d.m.root,'dog',winter);
       slide.x=slide.z=0;
     }
@@ -859,13 +861,31 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.el !== undefined && s.el !== eloteSay) { eloteSay = s.el; syncEloteBubbles(); if (s.el >= 0) sfxAt('elote', ELOTE.x, ELOTE.z, 22, s.el); }
     // the supply truck
     if (s.tk) {
-      const [x, z, yw, wi] = s.tk;
+      const [x,z,yw,wi,stopped,elapsed,code,layout=null,supply]=s.tk;
       if (!truckObj) { truckObj = {}; truck.root.visible = true; }
-      if (winter && truckObj.plan?.code !== s.tk[6]) truckObj.plan = trainRun(s.tk[6]);
+      if(code!=null){
+        if(!train){
+          const model=holidayTrain(truck,winter);
+          trains.set(winter,model);
+          train=model;
+          // Keep the playable fallback until the textured car is ready.
+          cabooseArt ??= loadCaboose().catch(()=>null);
+          cabooseArt.then(art=>{ if(art && !disposed) model.fitCaboose(art); });
+        }
+        if(truckObj.plan?.code!==code || truckObj.plan.freight!==layout){
+          truckObj.plan=trainRun(code,layout);
+          train.setActive(true);
+        }
+        train.load(layout,supply);
+      } else {
+        train?.setActive(false);
+        truckObj.plan=null;
+      }
+      truck.show.visible=wi>=0;
       lerpTo(truckObj, x, truckGround(x, z), z, yw, s.t);
-      const st = s.t - s.tk[5]; if (truckStart === null || Math.abs(st - truckStart) > 0.05) truckStart = Number.isFinite(st) ? st : null;
-      if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi],cast.player?.weaponKit); truck.show.add(truckGun); truckGunIdx = wi; }
-      truckObj.stopped = !!s.tk[4];
+      const st = s.t - elapsed; if (truckStart === null || Math.abs(st - truckStart) > 0.05) truckStart = Number.isFinite(st) ? st : null;
+      if (wi>=0 && wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi],cast.player?.weaponKit); truck.show.add(truckGun); truckGunIdx = wi; }
+      truckObj.stopped = !!stopped;
     } else if (truckObj) { truckObj = null; truckStart = null; onTruck = boarding = false; truckWas = null; truck.root.visible = false; }
     // El Toro: every one of them (s.js); the one you're in is the one your client predicts and rides
     const toroRows = s.js || (s.jp ? [[-1, ...s.jp]] : []), seenJ = new Set();
@@ -1249,6 +1269,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'sw8') {
       if (e[1] === myId && !reduceMotion) floodSplash(pos.x - Math.sin(yaw), waterAt(pos.x,pos.z) ?? pos.y, pos.z - Math.cos(yaw));
     }
+    else if (k === 'freight') {
+      const portal=TUNNELS[e[1]];
+      sfxAt('trainWhistle',portal.x,portal.z,220);
+      say('TREN DE CARGA · 5 s',t+3,'FREIGHT TRAIN · 5s');
+    }
+    else if (k === 'freightLoot' && e[1]===myId) {
+      sfx('pickup');
+      say('SUMINISTROS DEL TREN',t+1.8,'TRAIN SUPPLIES');
+    }
+    else if (k === 'tr' && truckObj?.plan?.freight!=null) {
+      say('ARMA EN LA CALLE PRINCIPAL',t+3,'WEAPON ON MAIN STREET');
+    }
     else if (k === 'tr') {
       const portal=winter && TUNNELS[e[2]];
       const route=truckObj?.plan?.calls?.join(' → ');
@@ -1261,9 +1293,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       else feed(`${nameOf(e[1])} AGARRÓ ${wname(e[2])}`, false, '', `${nameOf(e[1])} TOOK ${L.WEAPONS[e[2]]?.en || wname(e[2])}`);
     }
     else if (k === 'tg0') {
-      const portal=winter && TUNNELS[e[1]];
-      big(winter?'SE VA EL EXPRESO NAVIDEÑO':'SE VA LA TROCA', 1.6);
-      sfxAt(winter?'trainWhistle':'honk', ...(portal ? [portal.x,portal.z] : TRUCK_PATH.at(-1)), 200);
+      const portal=TUNNELS[e[1]];
+      if(portal && !winter) say('SE VA EL TREN',t+1.6,'TRAIN DEPARTING');
+      else big(winter?'SE VA EL EXPRESO NAVIDEÑO':'SE VA LA TROCA', 1.6);
+      sfxAt(portal?'trainWhistle':'honk', ...(portal ? [portal.x,portal.z] : TRUCK_PATH.at(-1)), 200);
     }
     else if (k === 'jp') {
       const tm = L.TEAMS[e[2]];
@@ -1517,7 +1550,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const enemyHead = (e, now) => { const c = cur(e, now); return L.headOf(e.type, c.x, c.y, c.z, c.yaw); };
   // what the crosshair is on: { d, head } (local guess; the server decides the real hits)
   function aimRay(o, d, maxD = 140) {
-    let hitD = wallDist(o, d, maxD), hit = null, head = false; const now = performance.now();
+    let hitD = Math.min(wallDist(o, d, maxD), trainCover(truckWas,o,d)), hit = null, head = false; const now = performance.now();
     for (const e of ents.en.values()) {
       const tb = L.raySphere(o, d, enemyCenter(e, now), L.ENEMIES[e.type].radius * 1.4), hd = enemyHead(e, now), th = L.raySphere(o, d, hd, hd.r);
       const hh = th < Infinity && th <= tb + 0.45 + L.ENEMIES[e.type].head.f * 1.4, tt = hh ? th : Math.min(tb, th); if (tt < hitD) { hitD = tt; hit = e; head = hh; }
@@ -2580,7 +2613,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const stTag = (me?.sk || 0) >= L.STREAK.paradoAt ? ` · ★${L.streakTier(me.sk).name}` : '';
     const plan = truckObj?.plan;
     const route = plan?.calls?.filter((_,i) => plan.departures[i] > snap.tk[5]).join(' → ').toUpperCase();
-    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `${winter?(route || 'EXPRESO NAVIDEÑO'):'LA TROCA'} · ${snap.cd}s` : '') + stTag;
+    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `${plan?.freight!=null?'TREN':winter?(route || 'EXPRESO NAVIDEÑO'):'LA TROCA'} · ${snap.cd}s` : '') + stTag;
     set('left', 'text', leftEs, TR(leftEs));
     }
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
@@ -2663,10 +2696,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       pr.k === 'exit' ? `${E} · BAJAR` :
       pr.k === 'buy' ? `${E} · ${pr.label} ${pr.cost} PTS` :
       pr.ready === false ? pr.label : `${E} · ${pr.label}`;
-    const board = !pr && !sk && onGround && !onTruck && !me?.seat && cabooseLanding(truckWas,pos);
+    const freight = !pr && !sk && onGround && !onTruck && !me?.seat && freightLanding(truckWas,pos);
+    const board = freight || !pr && !sk && onGround && !onTruck && !me?.seat && cabooseLanding(truckWas,pos);
     const jumpKey = padOn ? 'A · ' : PAD ? '' : 'ESPACIO · ';
-    set('prompt','text',board ? jumpKey+'SALTA AL FURGÓN' : ptxt,
-      board ? (padOn?'A · ':PAD?'':'SPACE · ')+'HOP ON THE CABOOSE' : TR(ptxt));
+    set('prompt','text',board ? jumpKey+(freight?'SUBE AL TREN':'SALTA AL FURGÓN') : ptxt,
+      board ? (padOn?'A · ':PAD?'':'SPACE · ')+(freight?'BOARD TRAIN':'HOP ON THE CABOOSE') : TR(ptxt));
     set('prompt', '.on', (!!pr || !!board) && !keypad && !(sk && (pr.k==='swap' || pr.k==='pickup')) && !(watching && pr.k==='orbital') && st === 'alive');
     set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
@@ -2771,9 +2805,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if ((onTruck || boarding) && truckWas && tb) {
         // Turn with the car under your feet. The locomotive may already be
         // around the bend while the caboose is still on the straight.
-        const from = boarding ? truckWas.cars.at(-1) : truckWas;
-        const to = boarding ? tb.cars.at(-1) : tb;
-        const q = truckCarry(from,to,{x:pos.x,z:pos.z,y:pos.y,yaw});
+        const from = boarding ? truckWas.cars.at(boarding.index) : truckWas;
+        const to = boarding ? tb.cars.at(boarding.index) : tb;
+        // Let an approaching door catch up before matching its speed.
+        const ahead=boarding && boarding.index>=0 && (pos.x-from.x)*from.s+(pos.z-from.z)*from.c<-.15;
+        const q = ahead ? {...pos,yaw} : truckCarry(from,to,{x:pos.x,z:pos.z,y:pos.y,yaw});
         pos.y = q.y; stepBody(pos, q.x - pos.x, q.z - pos.z, RADIUS, pos.y, 1.8);
         gf.lastY += q.yaw-yaw; yaw = q.yaw;
       }
@@ -2783,7 +2819,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const tall = bulky ? L.CHILE.giganteHeight : 1.8;
       if (alive) {
         const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-        const landing = boarding && cabooseLanding(tb);
+        const landing = boarding && (boarding.index===-1 ? cabooseLanding(tb) : freightLanding(tb,null,boarding.index));
         if (landing) {
           // Keep the ordinary jump arc and approach the deck at walking
           // speed relative to it. Resume free movement as soon as we land.
@@ -2811,7 +2847,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (bulky) sealIndoors(pos, rad, pos.y, tall);
         if (input.edges.has('KeyC') || input.edges.has('crouch')) crouched = !crouched;
         if ((input.edges.has('Space') || input.edges.has('jump')) && onGround) {
-          boarding = !onTruck && !lunge && !!cabooseLanding(tb,pos);
+          boarding = !onTruck && !lunge && (freightLanding(tb,pos) || (cabooseLanding(tb,pos) && {index:-1}));
+          if (boarding && boarding.index>=0) boarding.until=t+.55;
           vy = JUMP * (myPower() === 'schnuttin' ? L.CHILE.schnuttinJump : 1);
           onGround = false; crouched = false;
         }
@@ -2819,8 +2856,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       // gravity. Stepping or jumping off a roof is just a drop: no fall damage, and the server lets you come down.
       vy -= GRAV * (myPower() === 'schnuttin' ? L.CHILE.schnuttinGravity : 1) * dt; pos.y += vy * dt;
       if (vy > 0) {
-        const ceil = ceilingAt(pos.x, pos.z, y0, tall) - tall;
+        const doorway=boarding && boarding.index>=0 ? freightLanding(tb,null,boarding.index) : null;
+        const ceil = Math.min(ceilingAt(pos.x, pos.z, y0, tall),freightCeiling(tb,pos)-.09,(doorway?.ceiling ?? Infinity)-.09) - tall;
         if (pos.y > ceil) { pos.y = Math.max(y0, ceil); vy = 0; }
+      }
+      // A low boxcar roof cuts a jump short. Let the rider catch the
+      // sill while the open doorway comes alongside, then release normally.
+      if (boarding && boarding.index>=0 && t<boarding.until && vy<=0) {
+        const car=tb.cars[boarding.index];
+        const sill=car.y+.8;
+        if (pos.y<sill && y0>=sill-.08) { pos.y=sill; vy=0; }
       }
       // A descending stair can lower the roof faster than gravity lowers
       // the player, even after the upward part of the jump has ended.
@@ -3228,16 +3273,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     // the truck rolls through, the gun on offer spins over the bed
     if (truckObj) {
-      const c = truckNow(now) || truckBody(truckAt(snap.tk[5],winter,truckObj.plan)) || { ...cur(truckObj,now), plan:truckObj.plan };
+      const c = truckNow(now) || truckBody(truckAt(snap.tk[5],!!truckObj.plan,truckObj.plan ?? undefined)) || { ...cur(truckObj,now), plan:truckObj.plan };
       const stopped = c.stopped ?? truckObj.stopped;
-      if (winter) {
+      if (truckObj.plan) {
         train.tick(c,truckTime(now) ?? snap.tk[5],dt,reduceMotion,stopped,
           (name,source,...args)=>sfxAt(name,source.x,source.z,name==='trainWhistle'?80:38,...args),
           near(c.x,c.z,55) ? trainSteam : null);
       } else truck.ride(c, truck.root.position, dt, reduceMotion, wheelContact, wheelSplash, waterAt);
       truck.root.position.set(c.x, c.y, c.z); truck.root.rotation.y = c.yaw;
       truck.show.rotation.y += dt * 1.8; truck.show.position.y = 3.6 + Math.sin(tt * 2) * 0.12;
-      if (!winter && !stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
+      if (!truckObj.plan && !stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
     }
     const j = jeepNow(now);
     world.wake.w = 0;
@@ -3927,7 +3972,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (o.isSkinnedMesh) o.skeleton.dispose();
         else if (o.geometry) o.geometry.dispose();
         const m = o.material;
-        if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.dispose(); });
+        if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.normalMap?.dispose(); x.metalnessMap?.dispose(); x.dispose(); });
       });
       flames.dispose();
       camo.dispose();

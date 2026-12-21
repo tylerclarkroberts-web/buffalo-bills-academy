@@ -560,7 +560,7 @@ test('the outer loop follows the cave floor through both portals with clearance 
   }
 });
 
-test('all twelve axles stay on the rail profile from the northwest to the southwest tunnel',()=>{
+test('all eighteen axles stay on the rail profile from the northwest to the southwest tunnel',()=>{
   const scene=new Group(), truck=makeTruck(), original=truck.root.children[0];
   const track=layTracks();
   scene.add(track);
@@ -570,8 +570,8 @@ test('all twelve axles stay on the rail profile from the northwest to the southw
   assert.ok(body.visible && track.visible && truck.show.visible);
   assert.equal(truck.show.parent,truck.root);
   const axles=body.children.filter(o=>o.name.startsWith('Axle '));
-  assert.equal(axles.length,12);
-  const sounds=[], offsets=[-2.1,-1.2,-.3,.6,1.65,2.93,4.23,6.27,7.69,9.85,11.27,13.59];
+  assert.equal(axles.length,18);
+  const sounds=[], offsets=[-2.1,-1.2,-.3,.6,1.65,2.93,...TRAIN_CARS.flatMap(c=>[c.centre-c.axle,c.centre+c.axle])];
   let parkedAngle, puffs=0, frontClacks=0, rearClacks=0, lastCreak=-Infinity;
   const vents=new Set(), joints=new Set();
   const plan=trainRun(95); // counterclockwise through the cave to the south bridge
@@ -595,7 +595,7 @@ test('all twelve axles stay on the rail profile from the northwest to the southw
         if (Math.hypot(source.x-c.x,source.z-c.z)<3) frontClacks++;
         else {
           const tail=c.cars.at(-1);
-          assert.ok(Math.hypot(source.x-tail.x,source.z-tail.z)<1.2);
+          assert.ok(Math.hypot(source.x-tail.x,source.z-tail.z)<tail.car.axle+.08);
           rearClacks++;
         }
       }

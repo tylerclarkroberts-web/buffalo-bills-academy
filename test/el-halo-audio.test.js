@@ -481,16 +481,16 @@ test('revolver uses the surviving Magnum take when the other recordings fail', a
   }
 });
 
-test('only a winter lobby loads the train samples and each cue uses its recording', async t=>{
+test('every season loads the train samples once and each cue uses its recording', async t=>{
   const mock=mockWebAudio(), fetched=[];
   t.mock.method(globalThis,'fetch',async url=>{ fetched.push(url); return new Response(url); });
   try {
     const {createAudio}=await import('../client/src/mines/elhalo/audio.js');
     const audio=createAudio();
-    audio.season(false);
+    await audio.season(false);
     await audio.loadExtra();
     const trainRequests=()=>fetched.filter(url=>url.startsWith(FOLEY_URL+'train'));
-    assert.deepEqual(trainRequests(),[]);
+    assert.equal(trainRequests().length,9);
     await audio.season(true);
     await audio.season(true);
     assert.equal(trainRequests().length,9);

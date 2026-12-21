@@ -1472,12 +1472,15 @@ export const TRUCK_SPEED = 19;
 export const HALF_GAUGE = .68;
 export const TRAIN_WIDTH_SCALE = HALF_GAUGE / .854;
 // Measured from the caboose axle midpoint, positive toward the rear.
-export const CABOOSE_DECK = { front:1.07, back:3.06, half:.93*TRAIN_WIDTH_SCALE, top:.8 };
+export const CABOOSE_DECK = { front:2.29, back:3.58, half:.76, top:.91 };
 export const TRAIN_CARS = [
   // Axle offsets from the engine, deck length and ride height.
   { name:'Pinos', centre:5.25, axle:1.02, length:3.04, top:2.26 },
   { name:'Correo', centre:8.77, axle:1.08, length:3.12, top:2.65 },
-  { name:'Furgón de cola', centre:12.43, axle:1.16, length:3.34, top:2.55, deck:CABOOSE_DECK }
+  freightCar({centre:12.55, axle:1.32, length:3.52},'timber'),
+  freightCar({centre:16.75, axle:1.51, length:3.98},'boxcar'),
+  freightCar({centre:20.95, axle:1.32, length:3.52},'crates'),
+  { name:'Furgón de cola', centre:26.25, axle:1.96, length:6.12, top:2.55, deck:CABOOSE_DECK }
 ];
 export const TRAIN_TAIL = TRAIN_CARS.at(-1).centre + CABOOSE_DECK.back;
 function truckPlan(steam=false) {
@@ -1516,7 +1519,7 @@ function truckPlan(steam=false) {
   return timeRoute(points,steam);
 }
 function timeRoute(points,steam) {
-  const lateral = steam ? 3.4 : 19;
+  const lateral = steam ? 3.65 : 19;
   // Limit cornering speed, then work backwards for braking and forwards
   // for acceleration using v² = u² + 2as.
   for (let i = 0; i < points.length; i++) {
@@ -1537,7 +1540,7 @@ function timeRoute(points,steam) {
   let t = 0;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1], b = points[i];
-    const pull = steam ? Math.min(2.12 - .08*a.speed, .92 + .5*a.speed) : 12;
+    const pull = steam ? Math.min(2.12 - .045*a.speed, .92 + .5*a.speed) : 12;
     b.speed = Math.min(b.speed, Math.sqrt(a.speed ** 2 + 2 * pull * b.d));
     const dt = 2 * b.d / (a.speed + b.speed);
     legs.push({ a, b, t0: t, t1: t + dt, accel: (b.speed - a.speed) / dt });
@@ -1560,14 +1563,94 @@ for (const p of TRAIN.points) {
 TRAIN.length = railLength;
 TRAIN.stops = TRAIN.points.filter(p=>p.pause).map(p=>p.distance);
 
+// One set of local bounds for the meshes, standing surfaces and gunfire.
+// The first two slots keep their own wheelbases as their loads change.
+function freightCar({centre,axle,length},kind,supplySlot=false) {
+  const end=length/2;
+  const boxes=[];
+  function part(type,x0,x1,y0,y1,z0,z1) {
+    boxes.push({type,x0,x1,y0,y1,z0,z1});
+  }
+  part('deck',-.75,.75,.4,.8,-end,end);
+  if(kind==='boxcar'){
+    part('roof',-.8,.8,2.9,3.03,-end,end);
+    for(const side of [-1,1]){
+      const z=side*(end-.065);
+      part('end',-.75,.75,.8,2.9,z-.065,z+.065);
+      for(const x of [-.69,.69]){
+        const edge=side*.82;
+        part('siding',x-.06,x+.06,.8,2.9,Math.min(edge,z),Math.max(edge,z));
+      }
+    }
+  } else {
+    part(kind,-.69,.69,.8,kind==='timber'?1.82:2.12,-end+.06,-.55);
+  }
+  return {kind,centre,axle,length,boxes,supplySlot};
+}
+
+export const FREIGHT_LOADS = [
+  ['boxcar','crates'], ['timber','boxcar'], ['crates','boxcar'], ['boxcar','timber']
+].map(pair=>[...pair.map((kind,i)=>freightCar(TRAIN_CARS[i],kind,kind==='boxcar')),...TRAIN_CARS.slice(pair.length)]);
+
+// Express trips use the first exit in the chosen direction. These are the
+// through routes along Main Street and the cave, without a lap or a stop.
+export const FREIGHT_ROUTES=[12,24,30,54,90,96,102,132,138,156,168,174];
+
+export function trainCover(train,o,d) {
+  if(!train?.cars) return Infinity;
+  let hit=Infinity;
+  for(const b of [train,...train.cars]){
+    const {u,v}=toTruck(b,o.x,o.z);
+    const origin={x:u,y:o.y-b.y,z:v};
+    const dir={x:d.x*b.c-d.z*b.s,y:d.y,z:d.x*b.s+d.z*b.c};
+    if(b.car?.boxes){
+      for(const box of b.car.boxes) hit=Math.min(hit,rayBox(origin,dir,box));
+    } else {
+      const half=truckHalf(b);
+      const block=(z0,z1,y1)=>{hit=Math.min(hit,rayBox(origin,dir,{x0:-half,x1:half,y0:.35,y1,z0,z1}));};
+      if(!b.car) for(const q of TRUCK_PARTS) block(q.v0,q.v1,q.top);
+      else {
+        const {length,deck,top}=b.car;
+        block(-length/2,deck?.front ?? length/2,top);
+        if(deck) block(deck.front,deck.back,deck.top);
+      }
+    }
+  }
+  return hit;
+}
+
+export function freightLanding(train,pos,index) {
+  if(!train?.cars) return null;
+  for(const [i,b] of train.cars.entries()){
+    if(!b.car.boxes || (index!=null && i!==index)) continue;
+    const z=b.car.kind==='boxcar'?0:.46;
+    if(pos){
+      const {u,v}=toTruck(b,pos.x,pos.z);
+      if(Math.abs(u)>2.2 || v-z < -3.6 || v-z > 1.2 || pos.y>b.y+.5 || pos.y<b.y-1) continue;
+    }
+    const target=fromTruck(b,0,z);
+    if(inCanyon(target.x,target.z,1)) return {...target,index:i,ceiling:b.car.kind==='boxcar'?b.y+2.9:Infinity};
+  }
+  return null;
+}
+
+export function freightCeiling(train,pos) {
+  for(const b of train?.cars || []){
+    if(b.car.kind!=='boxcar') continue;
+    const {u,v}=toTruck(b,pos.x,pos.z);
+    if(Math.abs(u)<.8 && Math.abs(v)<b.car.length/2 && pos.y<b.y+2.9) return b.y+2.9;
+  }
+  return Infinity;
+}
+
 export const RAILWAY=surveyRailway(TRAIN.points,RAIL_BRIDGES,TUNNELS,terrain,railBridge,HALF_GAUGE);
-export function trainRun(code) {
+export function trainRun(code, freight=null) {
   if(!RAILWAY.codes.has(code)) return TRAIN;
-  const trip=itinerary(RAILWAY,TUNNELS,TRAIN_STATIONS,code,TRAIN_TAIL);
+  const trip=itinerary(RAILWAY,TUNNELS,TRAIN_STATIONS,code,TRAIN_TAIL,freight!==null);
   const {points}=trip;
   const timing=timeRoute(points,true);
   const halts=timing.legs.filter(l=>l.stop);
-  return {...trip,...timing,length:points.at(-1).distance,
+  return {...trip,...timing,freight,length:points.at(-1).distance,
     stops:halts.map(l=>l.a.distance),departures:halts.map(l=>l.t1)};
 }
 
@@ -1628,7 +1711,7 @@ export function truckBody(tk) {
     b.speed = tk.speed;
     b.plan = tk.plan;
     b.y = trainRailAt(tk.distance,tk.plan).y;
-    b.cars = TRAIN_CARS.map(car => {
+    b.cars = (FREIGHT_LOADS[tk.plan?.freight] ?? TRAIN_CARS).map(car => {
       const front = trainRailAt(tk.distance-car.centre+car.axle,tk.plan);
       const rear = trainRailAt(tk.distance-car.centre-car.axle,tk.plan);
       const yaw = Math.atan2(rear.x-front.x,rear.z-front.z);
@@ -1647,7 +1730,7 @@ export function cabooseLanding(b, pos) {
   const car=b?.cars?.at(-1);
   if (!car) return null;
   const deck=car.car.deck;
-  const target=fromTruck(car,0,deck.back-.72);
+  const target=fromTruck(car,0,(deck.front+deck.back)/2);
   if (!inCanyon(target.x,target.z,1)) return null;
   if (pos) {
     const {u,v}=toTruck(car,pos.x,pos.z);
@@ -1663,6 +1746,13 @@ export function truckTop(b, x, z, feet, pad = 0) {
   for (const car of b.cars || []) h = Math.max(h,truckTop(car,x,z,feet,pad));
   const { u, v } = toTruck(b, x, z); if (Math.abs(u) > truckHalf(b) + pad) return h;
   if (b.car) {
+    if(b.car.boxes){
+      for(const box of b.car.boxes){
+        if(u>=box.x0-pad && u<=box.x1+pad && v>=box.z0-pad && v<=box.z1+pad && feet+STEP>=b.y+box.y1)
+          h=Math.max(h,b.y+box.y1);
+      }
+      return h;
+    }
     const {deck,top,length}=b.car;
     const end=deck ? deck.front : length/2;
     if (v>=-length/2-pad && v<=end+pad && b.y+top<=feet+STEP) return b.y+top;
@@ -1680,6 +1770,15 @@ export function truckPush(b, o, r, feet, height) {
   if (feet + height <= b.y) return moved;
   const { u, v } = toTruck(b, o.x, o.z);
   if (b.car) {
+    if(b.car.boxes){
+      for(const box of b.car.boxes){
+        if(feet+height<=b.y+box.y0 || feet+STEP>=b.y+box.y1) continue;
+        const local=toTruck(b,o.x,o.z);
+        const p=pushOut(local.u,local.v,r,box);
+        if(p){ Object.assign(o,fromTruck(b,p.x,p.z)); moved=true; }
+      }
+      return moved;
+    }
     if (feet + STEP >= b.y + b.car.top) return false;
     const half = b.car.length/2, deck = b.car.deck;
     // Once boots clear the platform, only the cabin blocks forward motion.
