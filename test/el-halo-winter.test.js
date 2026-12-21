@@ -14,8 +14,27 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadWinterCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import { Group } from 'three';
 import { holidayTrain } from '../client/src/mines/elhalo/winterTrain.js';
-import { makeEnemy, makeTruck } from '../client/src/mines/elhalo/models.js';
+import { makeEnemy, makeTruck, makePlayerModel, outfitGeoms } from '../client/src/mines/elhalo/models.js';
 import { holidayNames } from '../client/src/mines/elhalo/winterCast.js';
+
+test('Santa hats replace only the headwear for the winter match without changing the saved look',()=>{
+  const look=Object.freeze([1,2,3,0,1,0,0]);
+  const bare=[1,3,0,0,1,0,0];
+  for (const sculpted of [false,true]) {
+    const shape=(outfit,winter)=>outfitGeoms(outfit,[1,0,0],true,sculpted,winter)
+      .map(g=>[g.attributes.position.array,g.attributes.color.array]);
+    const standard=shape(look,false);
+    const santa=shape(look,true);
+    assert.notDeepEqual(standard,santa);
+    assert.deepEqual(santa,shape(bare,true));
+    assert.deepEqual(standard,shape(look,false));
+    assert.ok(santa.every(([v])=>v.every(Number.isFinite)));
+  }
+  const fallback=makePlayerModel(0,null,look,null,false,true);
+  const geometry=fallback.body.children[0].geometry;
+  geometry.computeBoundingBox();
+  assert.ok(geometry.boundingBox.max.y>2.7 && geometry.boundingBox.max.y<2.9);
+});
 
 test('season locks at Denver midnight on lobby creation, including late joins and reconnects', () => {
   let now = Date.parse('2026-12-01T06:59:59Z');

@@ -163,10 +163,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   pvCam.position.set(0, 1.55, 6.2); pvCam.lookAt(0, 1.3, 0);
   let pvModel = null, pvLook = null, pvColor = 0, previewOutfit = L.DEFAULT_LOOK;
   function setPreview(look, color = pvColor) {
-    const key = `${lookArr(look).join('')}:${color}`; if (pvModel && key === pvLook) return; pvLook = key; pvColor = color;
+    const key = `${lookArr(look).join('')}:${color}:${winter}`; if (pvModel && key === pvLook) return; pvLook = key; pvColor = color;
     if (pvModel) { pvSpin.remove(pvModel.root); disposeTree(pvModel.root); }
     previewOutfit = lookArr(look);
-    pvModel = dress(makePlayerModel(color, null, previewOutfit, cast, rich));
+    pvModel = dress(makePlayerModel(color, null, previewOutfit, cast, rich, winter));
     pvModel.arms[1].rotation.x = -.72;
     holdLongGun(pvModel,'rifle',-.27,0);
     pvModel.legs[0].rotation.z=.095;
@@ -612,6 +612,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     if (!!s.winter !== winter) {
       winter = !!s.winter;
+      setPreview(previewOutfit);
+      if (localDriver) {
+        jeep.root.remove(localDriver.root);
+        disposeTree(localDriver.root);
+        localDriver = null;
+      }
       NAME=winter?holidayNamesEs:CLASSIC;
       if (winter && !winterLoad) {
         winterLoad = loadWinterCast().then(library => {
@@ -703,8 +709,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look, , team = -1, , , , jid = 0] = r;
       if (id === myId || (flags & 8)) continue; seenP.add(id);
       let p = ents.pl.get(id);
-      if (p && (p.look !== look || p.color !== color || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
-      if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, color, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
+      if (p && (p.winter !== winter || p.look !== look || p.color !== color || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
+      if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich, winter)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, color, look, winter, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
       if (p.wIdx !== wIdx && p.m.gunMount) {
         p.draw=p.wIdx<0 ? 0 : 1;
         p.reload=0;
@@ -923,7 +929,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // Attach to the predicted cart so the driver never lags behind it.
     if (veh && me.in && cast.player && !localDriver) {
       const color = s.pl.find(r => r[0] === myId)?.[14] ?? pvColor;
-      localDriver = dress(makePlayerModel(color, null, lookArr(me.look), cast, rich));
+      localDriver = dress(makePlayerModel(color, null, lookArr(me.look), cast, rich, winter));
       localDriver.gunMount.visible = false;
       localDriver.root.position.set(-.42, .36, -.07);
       localDriver.root.scale.setScalar(.79);

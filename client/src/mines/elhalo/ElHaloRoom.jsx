@@ -103,6 +103,7 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
         )}
         <div className="elh-lb-looks" id="elh-looks" data-test="elhalo-looks">
           {LOOK_KEYS.map((k, i) => {
+            if (info?.winter && (k === 'sombrero' || k === 'hatColor')) return null;
             const opts = LOOK[k], v = look[i] ?? 0, o = opts[v];
             const rawName = typeof o === 'string' ? o : o?.name ?? String(v);
             const enName = LOOK_EN[k]?.[v];
