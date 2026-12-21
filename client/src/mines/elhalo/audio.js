@@ -384,7 +384,96 @@ export function createAudio() {
   let chargeBus = null;
   // Each fuel pulse extends one voice per shooter. Schedule the tail on the
   // audio clock so losing focus or missing a release can never leave a loop on.
-  const burners = new Map();
+  const burners = new Map(), beams = new Map();
+  // Keep a single oscillator bank per shooter. Each pulse moves the stop
+  // forward on the audio clock, even if the release event never arrives.
+  function focus(id, vol, pan, power) {
+    const t = ctx.currentTime;
+    let voice = beams.get(id);
+    if (!voice || voice.until < t) {
+      const gain = ctx.createGain(), stereo = ctx.createStereoPanner?.();
+      if (stereo) gain.connect(stereo).connect(sfx);
+      else gain.connect(sfx);
+      const waves = [.501, 1, 2.013].map(ratio => {
+        const wave = ctx.createOscillator();
+        wave.type = ratio<=1 ? 'triangle' : 'sine';
+        wave.frequency.value = 156*ratio;
+        wave.connect(gain);
+        wave.start(t);
+        return { wave, ratio };
+      });
+      voice = { gain, stereo, waves };
+      beams.set(id,voice);
+      waves[0].wave.onended = () => { if (beams.get(id)===voice) beams.delete(id); };
+      clip(gain,'laser',t,.72,1.7,.11);
+      nz(gain,t,.37,{type:'highpass',f:3700,f2:1200,v:.75});
+    }
+    voice.until = t+.19;
+    voice.stereo?.pan.setTargetAtTime(pan,t,.025);
+    const level = vol*(.095+.075*power);
+    nz(voice.gain,t,.23,{ f:820+power*1250, f2:520, q:2.5, v:.79 });
+    const g = voice.gain.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(voice.level ?? 0,t);
+    g.linearRampToValueAtTime(level,t+.022);
+    g.setValueAtTime(level,voice.until);
+    g.linearRampToValueAtTime(0,t+.27);
+    voice.level = level;
+    for (const {wave,ratio} of voice.waves) {
+      wave.frequency.setTargetAtTime((156+143*power)*ratio,t,.047);
+      wave.stop(t+.28);
+    }
+  }
+
+  function alienShot(id,d,t,j,heat) {
+    switch (id) {
+      case 'trabuco': {
+        // Gas escapes first. A hollow tube resonance drops into the chest note.
+        const tube = ctx.createBiquadFilter();
+        tube.type='lowpass'; tube.frequency.value=660;
+        tube.connect(d);
+        clip(tube,'cohete',t,.42,.74,.19);
+        fclip(d,'tubeLoad',t+.095,.27,1.37,.115);
+        nz(d,t,.073,{f:1520,f2:360,q:.67,v:.73});
+        nz(d,t+.006,.34,{f:410*j,f2:108,q:2.7,v:1.7});
+        tone(d,t,.42,186*j,{f2:48,v:.96,a:.008});
+        tone(d,t+.019,.32,116*j,{f2:58,v:.67,a:.026});
+        tone(d,t+.009,.22,337*j,{f2:105,v:.37,type:'triangle'});
+        nz(d,t+.05,.59,{type:'lowpass',f:690,f2:95,v:.92});
+        return;
+      }
+      case 'arpon':
+        fclip(d,'gunRack',t,.83,.69,.39);
+        clip(d,'franco',t+.014,.68,.86,.42);
+        nz(d,t,.21,{type:'lowpass',f:3600,f2:380,v:1.2});
+        tone(d,t+.008,.43,118*j,{f2:32,v:.82});
+        tone(d,t+.023,.29,880*j,{f2:153,v:.23,type:'triangle'});
+        return;
+      case 'plasma':
+        clip(d,'chispas',t,.34,1.32+j*.08,.12);
+        nz(d,t,.09,{f:4300,f2:1200,q:1.7,v:.64});
+        tone(d,t,.18,(740+heat*420)*j,{type:'triangle',f2:93,v:.44});
+        tone(d,t,.13,167*j,{f2:64,v:.37});
+        if (heat>.98) nz(d,t+.07,.95,{type:'highpass',f:5600,f2:820,v:.29});
+        return;
+      case 'carabina':
+        clip(d,'rifle',t,.67,1.22*j,.18);
+        clip(d,'chispas',t+.012,.39,.82*j,.26);
+        nz(d,t,.062,{type:'highpass',f:2400,v:.54});
+        tone(d,t,.19,220*j,{f2:71,v:.5});
+        tone(d,t+.01,.19,1740*j,{f2:520,v:.13,type:'triangle'});
+        return;
+      case 'agujas': case 'aguijon': {
+        const rifle = id==='aguijon';
+        clip(d,'agujas',t,rifle ? .68 : .47,(rifle ? .86 : 1.22)*j,.22);
+        nz(d,t,.065,{f:3500,f2:1350,v:.55});
+        for (const f of [1920,2750,3890])
+          tone(d,t,.15,f*j*(rifle ? .68 : 1),{f2:f*.36,v:.109});
+        if (rifle) tone(d,t,.21,198,{f2:56,v:.58});
+        return;
+      }
+    }
+  }
   const api = {
     season(value, idle=false) {
       christmas=value;
@@ -415,6 +504,19 @@ export function createAudio() {
     chime(pan,vol,type) {
       const hz=({luchador:740,mariachi:440,granjero:660,padre:988,chupacabra:830,llorona:554,cucuy:147,nahual:330,volador:1175,gordo:196,lechuza:1320})[type]||660;
       bells(bus(vol,0,pan),[hz,hz*.75]);
+    },
+    focus,
+    metalHit(pan,vol) {
+      const t=ctx.currentTime, d=canyonSend(.26,pan,vol);
+      fclip(d,'barrelKick',t,.48,1.32,.23);
+      nz(d,t,.15,{f:1900,f2:340,v:.72});
+      for (const f of [850,1370,2630]) tone(d,t,.44,f,{v:.12,f2:f*.92});
+    },
+    crystalHit(pan,vol) {
+      const d=canyonSend(.29,pan,vol), t=ctx.currentTime;
+      fclip(d,'potBreak1',t,.72,1.55,.48);
+      for(let i=0;i<9;i++) tone(d,t+Math.random()*.14,.44,1380+Math.random()*4020,{v:.095});
+      nz(d,t,.29,{f:4850,f2:960,v:.86});
     },
     crackle(vol, pan) {
       const t = ctx.currentTime, out = bus(vol,0,pan);
@@ -586,8 +688,46 @@ export function createAudio() {
       if (fclip(d, name, t, 0.58, 1.05 + Math.random() * 0.12)) return;
       nz(d, t, 0.2, { f: 600, f2: 2000, q: 1, v: 0.25 });
     },
-    boom(pan = 0, vol = 1, far = 0) {
-      const t = ctx.currentTime;
+    boom(pan = 0, vol = 1, far = 0, kind = null, distance = 0) {
+      const t = ctx.currentTime + orbitalDelay(distance);
+      if (kind === 6) {
+        const d = canyonSend(.18,pan,vol,far);
+        fclip(d,'waterSplash',t,.63,.82,.59);
+        tone(d,t,.32,145,{f2:41,v:.68});
+        nz(d,t,.34,{type:'lowpass',f:1600,f2:140,v:1.1});
+        nz(d,t+.06,1.65,{type:'highpass',f:3100,f2:7100,v:.24});
+        return;
+      }
+      if (kind === 0 || kind === 1 || kind === 2 || kind === 5) {
+        const rocket = kind===2, pitch = .96+Math.random()*.08;
+        const d = ctx.createBiquadFilter(), level = ctx.createGain();
+        d.type = 'lowpass';
+        d.frequency.value = 11500-10100*far;
+        level.gain.value = vol;
+        d.connect(level).connect(panBus(pan,impactBus()));
+        // A short pressure front, then a slower body and reflections off the canyon.
+        const span = rocket ? 1.57 : kind===5 ? 1.08 : .8;
+        if (kind===0 || kind===1) clip(d,'escopeta',t,.48,1.27,.093);
+        nz(d,t,.074,{ type:'highpass',f:rocket ? 1150 : 2400,f2:530,v:.53 });
+        fclip(d,'boom',t+.008,.94,pitch/span);
+        tone(d,t+.012,.47*span,rocket ? 97 : 144,{ f2:36,v:.76 });
+        nz(d,t+.017,.94*span,{ type:'lowpass',f:2100,f2:120,v:1.08 });
+        const echo = ctx.createBiquadFilter();
+        echo.type = 'lowpass';
+        echo.frequency.value = rocket ? 910 : 1560;
+        echo.connect(d);
+        fclip(echo,'boom',t+.16*span,.33,.79*pitch/span,1.1*span);
+        if (rocket) {
+          nz(d,t+.14,2.3,{type:'lowpass',f:510,f2:70,v:1.08});
+          tone(d,t+.09,1.31,68,{f2:29,v:.44,a:.07});
+        }
+        if (far<.6) {
+          for (let i=0; i<5; i++) nz(d,t+.13+Math.random()*.51*span,.087,
+            { f:900+Math.random()*3200,q:2.8,v:.17 });
+          if (rocket) fclip(d,'potBreak0',t+.36,.067,.73,.55);
+        }
+        return;
+      }
       if (fclip(canyonSend(0.32, pan, vol, far), 'boom', t, 0.95, 0.96 + Math.random() * 0.08)) return;
       const d = bus(vol, far, pan);
       tone(d, t, 0.6, 90, { f2: 30, v: 1 }); nz(d, t, 0.7, { type: 'lowpass', f: 2500, f2: 200, v: 0.9 }); for (let k = 0; k < 6; k++) tone(d, t + 0.05 + k * 0.04, 0.12, 900 + k * 260, { type: 'triangle', v: 0.08 });
@@ -761,11 +901,16 @@ export function createAudio() {
     },
     // ---- the guns. vol: 0..1 (how near), far: 0..1 (how muffled by the distance), low: 0..1 as the magazine runs dry.
     // Recorded shots drive the round with subtle pitch/filter variation and canyon slapback; synthesis adds weight and covers missing clips.
-    gun(id, vol = 1, far = 0, low = 0, pan = 0) {
+    gun(id, vol = 1, far = 0, low = 0, pan = 0, heat = 0) {
+      if (id==='haz') return focus('preview',vol,pan,heat);
       if (id === 'machete') return api.slash(vol, far, pan);
       if (id === 'martillo') return api.slam(vol, far, pan);
-      const t = ctx.currentTime, d = bus(vol, far, pan), j = 0.95 + Math.random() * 0.1, mine = vol >= 0.99 && far <= 0;
+      const alien = ['trabuco', 'arpon', 'plasma', 'carabina', 'agujas', 'aguijon'].includes(id);
+      const t = ctx.currentTime, mine = vol >= 0.99 && far <= 0;
+      const d = alien ? canyonSend(id === 'trabuco' ? .19 : .13, pan, vol, far) : bus(vol, far, pan);
       if (low > 0 && mine) tone(d, t, 0.03, 2100 + low * 900, { type: 'square', v: 0.045 });
+      if (alien) return alienShot(id, d, t, .96 + Math.random() * .08, heat);
+      const j = 0.95 + Math.random() * 0.1;
       const rec = SHOTS[id], shot = ctx.createGain();
       const name = id === 'revolver' ? nextMagnum() : rec?.[0];
       if (mine && REPORTS[id]) closeReport(shot, d, id, name, t);

@@ -1,3 +1,5 @@
+import { alienEffects } from './alienEffects.js';
+import { makeAcidPool } from './acid.js';
 import { createFire } from './fire.js';
 // EL HALO engine (horde): one three.js scene (the canyon), a second tiny scene for the first-person gun, a third for
 // the lobby's rotating character preview, and DOM HUD updates by ref (no React re-render per frame). The match runs on
@@ -65,6 +67,7 @@ const PARTY = { luchador: [0.95, 0.3, 0.55], mariachi: [0.16, 0.16, 0.22], granj
 const gibColor = (type) => DEATH[type]?.[0] || PARTY[type] || PICADO[0];
 const hexOf = (c) => (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
 const TRACER = { chispas: 0x7dff5a, francotirador: 0xffffff, torreta: 0xffc04a, rafaga: 0xfff0b0, laser: 0xff3040, revolver: 0xffe4a0, cuates: 0xffd26a, carabina: 0x7dff88, aguijon: 0xff5ce0, haz: 0x3ef0ff, arpon: 0xffd07a, plasma: 0x45d9ff, clavadora: 0xff9a3c };
+const ACID = [[.14,.82,.01],[.6,1,.04],[.88,1,.28]];
 const FLASH = { chispas: 0x7dff5a, agujas: 0xff4fc0, laser: 0xff3040, cohetes: 0xffa040, plasma: 0x45d9ff, carabina: 0x6dff88, aguijon: 0xff5ce0, lanzallamas: 0xff7b24, haz: 0x3ef0ff, acido: 0x8cff3a, trabuco: 0xff9a3c, arpon: 0xffe09a };
 const SEND_MS = 100;
 const lookArr = (s) => (typeof s === 'string' ? s.split('').map((c) => c.charCodeAt(0) - 48) : Array.isArray(s) ? s : L.DEFAULT_LOOK.slice());
@@ -307,6 +310,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // one real light flashes with each blast; it is always in the scene (dark) so lighting it compiles nothing mid-fight
   const blastLight = gfxTier === 'low' ? null : new THREE.PointLight(0xffc070, 0, 20, 1.5);
   if (blastLight) scene.add(blastLight);
+  const alien = alienEffects(scene, touch || gfxTier==='low', reduceMotion);
   const flames = createFire(scene, touch || gfxTier === 'low', reduceMotion);
   // ---- what a kill leaves behind, what a round makes where it lands, and what your own shield breaks into.
   // Gibs are pooled per enemy type (the colour is baked into the piece, so a type keeps its own pool) and come back
@@ -509,7 +513,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const shouts = []; // ¡ÁGUILA! bubbles riding on the enemy that shouted
   const rings = []; // landing marks on the ground
   let serverT = 0, serverAt = 0;
-  const ents = { en: new Map(), pl: new Map(), pj: new Map(), gr: new Map(), pk: new Map(), pr: new Map(), br: new Map(), sa: new Map(), eq: new Map() };
+  const ents = { en: new Map(), pl: new Map(), pj: new Map(), gr: new Map(), pk: new Map(), pr: new Map(), br: new Map(), sa: new Map(), acid: new Map(), eq: new Map() };
   const firstBarrel = makeBarrel();
   const deckBarrels = FORT_BARRELS.map((b,i) => { const m = i ? makeBarrel(firstBarrel) : firstBarrel; m.position.set(b.x, b.y + 0.42, b.z); scene.add(m); return m; });
   const fixedChiles = Object.entries(L.FIXED_CHILES).map(([key, id]) => {
@@ -669,7 +673,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         e = { id, type, m, phase: R() * 6, seed: R() * 10, jt: 0, atkT: 0, shotT: 0, prevSt: 'walk' }; ents.en.set(id, e);
         if (mode !== 'loading') emit(x, y + 0.8, z, 20, L.FOLKLORE.includes(type) || type === 'chupacabra' ? SMOKE : MARIGOLD, { speed: 3, up: 3, life: 1.2, g: 4 });
       }
-      lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
+      lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra; e.needles = r[11] || 0;
     }
     for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); const { root } = e.m;
       const vx=e.hitX || Math.sin(c.yaw), vz=e.hitZ || Math.cos(c.yaw);
@@ -708,7 +712,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle',cast.player?.weaponKit));
         p.wIdx=wIdx;
       }
-      lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat; p.team = team; p.jid = jid;
+      lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.needles = r[26] || 0; p.pitch = pt; p.bleed = bleed; p.seat = seat; p.team = team; p.jid = jid;
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
     // notes, grenades, rockets and needles, pickups
@@ -769,6 +773,22 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       lerpTo(o, x, y + 0.42, z, 0, s.t); o.dir = dir;
     }
     for (const [id, o] of ents.br) if (!seenB.has(id)) { scene.remove(o.m); disposeTree(o.m); ents.br.delete(id); }
+    const activeAcid = new Set();
+    for (const [id,x,y,z,rem] of s.acid || []) {
+      activeAcid.add(id);
+      let m = ents.acid.get(id);
+      if (!m) {
+        m = makeAcidPool(id,x,y,z,L.WEAPONS.acido.poolRadius,waterAt);
+        scene.add(m);
+        ents.acid.set(id,m);
+      }
+      m.material.opacity = .94*Math.min(1,rem/.65);
+    }
+    for (const [id,m] of ents.acid) if (!activeAcid.has(id)) {
+      scene.remove(m);
+      disposeTree(m);
+      ents.acid.delete(id);
+    }
     const seenS = new Set();
     for (const [id, x, y, z, rem] of s.sa || []) {
       seenS.add(id); let o = ents.sa.get(id);
@@ -969,15 +989,35 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // A hidden tab has no frame loop, but the stream keeps coming: anything only drawn or heard would pile up for the
   // paused loop and play back all at once on return. These kinds are looks and sounds only ('lp' keeps its leap path).
   const tabHidden = () => typeof document !== 'undefined' && document.hidden;
-  const SHOW_ONLY = new Set(['s', 'sg', 'x', 'lx', 'ag', 'rk', 'nd', 'swing', 'cl', 'tk', 'wash', 'bfe', 'blk', 'ffb']);
+  const SHOW_ONLY = new Set(['pin','ion','s', 'sg', 'x', 'lx', 'ag', 'rk', 'nd', 'swing', 'cl', 'tk', 'wash', 'bfe', 'blk', 'ffb']);
   function event(e) {
     const k = e[0];
     if (SHOW_ONLY.has(k) && tabHidden()) return;
+    if (k === 'pin') {
+      const [,enemy,player,x,y,z,dx,dy,dz] = e;
+      if (!near(x,z,110)) return;
+      const target = enemy!=null ? ents.en.get(enemy) : ents.pl.get(player);
+      if (target || (enemy==null && player==null && y>(waterAt(x,z) ?? -Infinity)))
+        alien.pin(t,target,x,y,z,dx,dy,dz);
+      if (!reduceMotion) emit(x,y,z,12,GOLD,{speed:7,up:2,g:9,life:.32,look:'spark'});
+      sfxAt('metalHit',x,z,38);
+      return;
+    }
+    if (k === 'ion') {
+      if (near(e[1],e[3],50)) plasmaBurst(e[1],e[2],e[3],0x40deff,null,.64);
+      return;
+    }
     if (k === 's') { // somebody else's round: a flash at their muzzle, a streak to where it went, and what it did there
       if (e[1] === myId) return;
       const sh = ents.pl.get(e[1]); if (sh) sh.recoil = 1;
       const id = WIDS[e[9]] || 'rifle', F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, b = { x: e[5], y: e[6], z: e[7] };
       const len = Math.hypot(b.x - o.x, b.y - o.y, b.z - o.z) || 1, d = { x: (b.x - o.x) / len, y: (b.y - o.y) / len, z: (b.z - o.z) / len }, seen = near(o.x, o.z, 60);
+      if (id==='haz') {
+        b.contact=!!e[8] || len<L.WEAPONS.haz.range*1.5-.05;
+        const power=alien.focus(e[1],t,o,b,e[8]);
+        if (seen) sfx('focus',e[1],volTo(o.x,o.z,60),panTo(o.x,o.z),power);
+        return;
+      }
       bursts.push({ by: e[1], id, F, targets: [b], seen, o });
       if (id==='laser' && len<219.8) scars.laser(world,o,d,len);
       if (e[8]) { // it landed on somebody: a plasma burst in their own colour
@@ -1250,7 +1290,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (q) q.launchBy = e[1];
       if (e[1] !== myId) {
         const p = ents.pl.get(e[1]);
-        if (p) { p.recoil = 1; heard(k === 'rk' ? 'cohetes' : 'agujas', p.to.x, p.to.z); }
+        if (p) { p.recoil = 1; heard(WIDS[e[3]] || (k === 'rk' ? 'cohetes' : 'agujas'), p.to.x, p.to.z); }
       }
     }
     else if (k === 'cb') { if (e[1] === myId) { say('¡SUPERCOMBINADO!', t + 1.2); sfx('combine'); } }
@@ -1542,7 +1582,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function strike(o, d, r, id, reach, share = 1) {
     const hp = { x: o.x + d.x * r.d, y: o.y + d.y * r.d, z: o.z + d.z * r.d };
     if (r.hit) {
-      emit(hp.x, hp.y, hp.z, share < 1 ? 3 : 6, id === 'chispas' ? [[0.5, 1, 0.4], [0.8, 1, 0.6]] : PICADO, { speed: share < 1 ? 2 : 2.5, up: 1, life: share < 1 ? 0.4 : 0.5 });
+      if (id==='carabina') plasmaBurst(hp.x,hp.y,hp.z,0x67ff9c,d,.68);
+      else if (id==='aguijon') plasmaBurst(hp.x,hp.y,hp.z,0xff5ce0,d,.52);
+      else if (id==='arpon') pop(hp.x,hp.y,hp.z,0xffad38,.19,.09);
+      else emit(hp.x, hp.y, hp.z, share < 1 ? 3 : 6, id === 'chispas' ? [[0.5, 1, 0.4], [0.8, 1, 0.6]] : PICADO, { speed: share < 1 ? 2 : 2.5, up: 1, life: share < 1 ? 0.4 : 0.5 });
       if (r.hit.type) { rock(r.hit, d.x, d.z, L.feelOf(id).hit * share); if (r.head) pop(hp.x, hp.y, hp.z, 0xffe36a, 0.2 * Math.min(1, r.d / 4), 0.09); }
     } else if (r.d < reach - 0.05) {
       const w = waterHit(o, d, r.d);
@@ -1561,11 +1604,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   // Resolve after recoil, body animation and both camera projections have
   // settled for this frame. Hit tests still use the original aim ray.
+  function focusEnd() {
+    const o=eye(), d=fwd(), reach=L.WEAPONS.haz.range*1.5;
+    const r=aimRay(o,d,reach);
+    return { x:o.x+d.x*r.d, y:o.y+d.y*r.d, z:o.z+d.z*r.d, contact:r.d<reach-.05 };
+  }
   function drawBursts() {
     for (const { by, id, F, targets, seen, o } of bursts) {
       // Through a scope the gun is hidden. Looking end-on down a tracer
       // at the eye draws its white end cap over the entire reticle.
-      if (by === myId && scoped() && id!=='laser') continue;
+      if (by === myId && scoped() && id!=='laser' && id!=='arpon') continue;
       const mz = by===myId && scoped()
         ? new THREE.Vector3(.23,-.22,-.68).applyQuaternion(camera.quaternion).add(camera.position)
         : muzzleOf(by) || o;
@@ -1626,7 +1674,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const w = L.WEAPONS[id], F = L.feelOf(id), slot = P.weapons[id];
     const o = eye(), f = fwd(); // aim first: the kick lands after the round is out
     if (w.kind === 'flame') sfx('flame', myId);
-    else sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted && !w.heat ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0); // the last quarter of a magazine sounds like it
+    else if (id!=='haz') sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted && !w.heat ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0, 0, w.heat ? 1-slot.mag/w.mag : 0); // the last quarter of a magazine sounds like it
     // bloom: tight for the first round, opening while the trigger is held (the reticle shows it)
     const spread = (w.spread || 0) * L.spreadMult(aimS, id) * (onGround ? 1 : 1.6) * (scopeKind() === 'optic' ? 0.16 : scoped() ? 0.2 : zoom ? 0.65 : 1);
     // the kick: up and a little sideways, and the weapons block of update() gives it back. Reduced motion keeps the
@@ -1656,7 +1704,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const r = Math.min(4, wallDist(o, f, w.range));
         emit(o.x+f.x*r, o.y+f.y*r, o.z+f.z*r, 2, MARIGOLD, { speed: 1.8, up: 2, life: .42, g: 2 });
       }
-    } else if (!w.kind || w.kind === 'beam' || w.kind === 'stream' || w.kind === 'needle_rifle') {
+    } else if (w.kind === 'stream') {
+      const reach=w.range*1.5, r=aimRay(o,aim,reach);
+      const end=aim.clone().multiplyScalar(r.d).add(o);
+      const power=alien.focus(myId,t,o,end,r.hit);
+      sfx('focus',myId,1,0,power);
+      if (!reduceMotion && r.d<reach-.05)
+        emit(end.x,end.y,end.z,4,[[.22,.94,1],[.83,1,1]],{speed:3,up:1,life:.17,g:2,look:'spark'});
+    } else if (!w.kind || w.kind === 'beam' || w.kind === 'needle_rifle') {
       const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
       if (w.kind==='beam') {
         const dist=wallDist(o,aim,reach);
@@ -1795,7 +1850,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (dd < 55) {
       const vol = volTo(x, z, 55), far = Math.max(0, (dd - 8) / 47), pan = panTo(x, z);
       if (kind === 4) sfx('slam', vol, far, pan);
-      else sfx('boom', pan, vol, far);
+      else if (kind!==3) sfx('boom', pan, vol, far, kind, dd);
     }
     const isRocket = kind === 2, scaleK = isRocket ? 1.45 : kind === 3 ? 1.18 : 1;
     const kick = Math.max(0, (isRocket ? .95 : kind === 4 ? .9 : .7) - dd / (isRocket ? 34 : 25));
@@ -1807,8 +1862,33 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (blastLight && dd < 55) { blastLight.color.setHex(0xdff8ff); blastLight.position.set(x, wy + 0.8, z); blastLight.intensity = 45; }
       return;
     }
-    const cols = kind === 1 ? BLUE : kind === 3 ? PINK : kind === 4 ? DUST : isRocket ? [[1, 0.45, 0.08], [1, 0.78, 0.2], [0.95, 0.22, 0.06], ...SMOKE] : [...PICADO, ...MARIGOLD, [1, 1, 1]];
-    emit(x, y + 0.2, z, Math.round((touch ? 105 : 165) * (isRocket ? 1.25 : 1)), cols, { speed: kind === 4 ? 7 : isRocket ? 11.5 : 9, up: kind === 4 ? 2 : isRocket ? 6.5 : 5, life: isRocket ? 2.1 : 1.9, g: 5.5, drag: 1.15 });
+    if (kind===3) {
+      alien.shatter(t,x,y,z);
+      plasmaBurst(x,y,z,0xff39ce,null,2.3);
+      sfxAt('crystalHit',x,z,45);
+      if (!reduceMotion) emit(x,y,z,touch ? 18 : 38,PINK,{speed:12,up:3,life:.52,g:8,look:'spark'});
+      if (blastLight && !reduceMotion && dd<40) {
+        blastLight.color.setHex(0xff34c9);
+        blastLight.position.set(x,y+.4,z);
+        blastLight.intensity=76;
+      }
+      return;
+    }
+    const explosive = kind===0 || kind===1 || kind===2 || kind===5;
+    if (kind===6) {
+      emit(x,y+.15,z,reduceMotion ? 6 : touch ? 24 : 45,ACID,{speed:6,up:4,life:.96,g:13,drag:.6,look:'puff'});
+      emit(x,y+.2,z,12,ACID,{speed:2.7,up:1,life:.85,g:-1.1,look:'puff'});
+      if (blastLight && dd<55) {
+        blastLight.color.setHex(0x88ff12);
+        blastLight.position.set(x,y+.8,z);
+        blastLight.intensity = reduceMotion ? 14 : 59;
+      }
+      return;
+    }
+    if (!explosive) {
+      const cols = kind===3 ? PINK : kind===4 ? DUST : [...PICADO,...MARIGOLD,[1,1,1]];
+      emit(x,y+.2,z,touch ? 105 : 165,cols,{speed:kind===4 ? 7 : 9,up:kind===4 ? 2 : 5,life:1.9,g:5.5,drag:1.15});
+    }
     const color = kind === 1 ? 0x7fe8ff : kind === 3 ? 0xff6ad0 : kind === 4 ? 0xd8b080 : isRocket ? 0xff7b29 : 0xffd27a;
     const gy = terrain(Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z)));
     const flash = (geo, look, col, atX, atY, atZ, life, big, op) => {
@@ -1823,7 +1903,30 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       for (const scorch of damagePaint) scorch(x,y,z);
     }
     if (kind === 4) { flash(ringGeo, 'plain', color, x, gy + 0.15, z, 0.32, 17, 0.85).rotation.x = -Math.PI / 2; return; }
-    // multi-stage detonation: blinding core flash, inner additive fireball, rolling outer smoke-fireball plumes, and dual shockwave rings
+    if (explosive) {
+      flames.detonate(t,x,y,z,isRocket);
+      if (!reduceMotion) {
+        emit(x,y+.18,z,touch ? 12 : 24,kind===1 ? BLUE : MARIGOLD,
+          {speed:17*scaleK,up:6,life:.65,g:15,drag:1.45,look:'spark'});
+        // Ground bursts throw a low skirt of dust out ahead of the hot gas.
+        const floor = groundAt(x,z,y);
+        if (Math.abs(y-floor)<2.2 && wy===null) {
+          const count = touch ? 5 : 8;
+          for (let i=0; i<count; i++) {
+            const angle=i*2*Math.PI/count+R()*.32, speed=(3.8+R()*2)*scaleK;
+            const m=blastMesh('cloud',plumeGeo,0xb59775,.57,x,floor+.18,z);
+            blasts.push({m,life:.87,dur:.87,s0:.16,big:1.63*scaleK,op:.57,ease:true,
+              spin:angle,rise:.94,cooling:.55,driftX:Math.sin(angle)*speed,driftZ:Math.cos(angle)*speed});
+          }
+        }
+      }
+      if (blastLight && dd<55) {
+        blastLight.color.setHex(kind===1 ? color : 0xff9b44);
+        blastLight.position.set(x,y+.85,z);
+        blastLight.intensity = reduceMotion ? 18 : isRocket ? 138 : 78;
+      }
+      return;
+    }
     if (rich) {
       // The core burns out quickly. The outer lobes roll up and cool to soot.
       flash(coreGeo,'addBoth',0xffefb9,x,y,z,.105,13*scaleK,.86);
@@ -1831,7 +1934,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const a = i*2.4, spread = (.3+i*.13)*scaleK;
         const dx = Math.cos(a)*spread, dz = Math.sin(a)*spread;
         const life = .48 + .095*i, smoke = i>4;
-        const hue = smoke ? 0x645857 : kind===1 || kind===3 ? color : i%2 ? 0xff5712 : 0xffc052;
+        const hue = smoke ? 0x645857 : kind===3 ? color : i%2 ? 0xff5712 : 0xffc052;
         const m = blastMesh('cloud',plumeGeo,hue,1,x+dx,y+.18,z+dz);
         m.renderOrder = 8-i;
         if (!smoke) m.material.color.multiplyScalar(3.5);
@@ -1840,28 +1943,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
     } else {
       flash(coreGeo, 'addBoth', 0xfffbe6, x, y, z, 0.14, 22 * scaleK, 1).rotation.set(R() * 3, R() * 3, R() * 3);
-      flash(flashGeo, 'add', isRocket ? 0xff9428 : color, x, y, z, 0.28, 16 * scaleK, 0.85).renderOrder = 1;
-      flash(flashGeo, 'plain', isRocket ? 0xff5218 : color, x, y, z, 0.42, 14 * scaleK, 0.58).renderOrder = 2;
-      if (isRocket && !reduceMotion) {
-        for (const [ox, oz, dly] of [[-0.45, 0.35, 0.48], [0.45, -0.35, 0.46]]) {
-          const lobe = flash(flashGeo, 'plain', 0xff8a24, x + ox, y + 0.45, z + oz, dly, 10 * scaleK, 0.48);
-          lobe.renderOrder = 2;
-        }
-        if (y - gy < 3.5) flash(ringGeo, 'plain', 0xe2b886, x, gy + 0.14, z, 0.56, 26, 0.52).rotation.x = -Math.PI / 2;
-      }
+      flash(flashGeo, 'add', color, x, y, z, 0.28, 16 * scaleK, 0.85).renderOrder = 1;
+      flash(flashGeo, 'plain', color, x, y, z, 0.42, 14 * scaleK, 0.58).renderOrder = 2;
     }
     if (!reduceMotion && !rich) {
-      const aura = flash(ringGeo, 'addBoth', isRocket ? 0xffe0a0 : color, x, y, z, 0.26, 23 * scaleK, 0.8);
+      const aura = flash(ringGeo, 'addBoth', color, x, y, z, 0.26, 23 * scaleK, 0.8);
       aura.quaternion.copy(camera.quaternion);
     }
     if (y - gy < 3.0) flash(ringGeo, 'plain', color, x, gy + 0.12, z, 0.46, 19 * scaleK, rich ? .24 : .72).rotation.x = -Math.PI / 2;
-    emit(x, y + 0.3, z, touch ? 14 : isRocket ? 34 : 24, [[1, 0.96, 0.72], [1, 0.74, 0.26]], { speed: isRocket ? 18 : 14, up: 6, life: 0.6, g: 13, drag: 2.2, look: 'spark' });
-    if (kind !== 1) {
-      emit(x, y + 0.5, z, touch ? 10 : isRocket ? 24 : 14, SMOKE, { speed: isRocket ? 3.4 : 2.4, up: isRocket ? 3.2 : 2.2, life: 2.6, g: -1.4, drag: 1.35, look: 'puff' });
-      emit(x, y + 0.35, z, touch ? 5 : isRocket ? 12 : 6, [[1, 0.55, 0.12], [1, 0.32, 0.06]], { speed: 2.2, up: 2.8, life: 0.9, g: -2.2, drag: 1.8, look: 'puff' });
-    }
+    emit(x, y + 0.3, z, touch ? 14 : 24, [[1, 0.96, 0.72], [1, 0.74, 0.26]], { speed: 14, up: 6, life: 0.6, g: 13, drag: 2.2, look: 'spark' });
+    emit(x, y + 0.5, z, touch ? 10 : 14, SMOKE, { speed: 2.4, up: 2.2, life: 2.6, g: -1.4, drag: 1.35, look: 'puff' });
+    emit(x, y + 0.35, z, touch ? 5 : 6, [[1, 0.55, 0.12], [1, 0.32, 0.06]], { speed: 2.2, up: 2.8, life: 0.9, g: -2.2, drag: 1.8, look: 'puff' });
     if (y - gy < 3.0) emit(x, gy + 0.2, z, touch ? 6 : 12, DUST, { speed: 6.5, up: 1.6, life: 1.1, g: 3, drag: 1.8, look: 'puff' });
-    if (blastLight && dd < 55) { blastLight.color.setHex(color); blastLight.position.set(x, y + 0.8, z); blastLight.intensity = isRocket ? 115 : 75; }
+    if (blastLight && dd < 55) { blastLight.color.setHex(color); blastLight.position.set(x, y + 0.8, z); blastLight.intensity = 75; }
   }
   function bash() { // F: the stock smack with whatever is in hand
     if (!L.tryMelee(P, t)) return;
@@ -2912,6 +3006,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         e.jt -= dt; if (e.jt <= 0) { e.jt = 0.12 + R() * 0.5; e.jx = (R() - 0.5) * 0.5; e.jz = (R() - 0.5) * 0.35; }
         m.root.rotation.z = e.jz; m.root.rotation.y += e.jx; m.root.position.y += Math.abs(Math.sin(e.phase)) * 0.12;
       }
+      if (e.extra & 32 && !reduceMotion && R()<dt*15)
+        emit(c.x,c.y+.78,c.z,2,ACID,{ speed:.86, up:.59, life:.56, g:3, look:'puff' });
       if (e.extra & 4 && R() < dt * 10) emit(c.x, c.y + 1.4, c.z, 1, BLUE, { speed: 1, up: 1, life: 0.4, g: 0 });
       if (e.extra & 8 && R() < dt * 10) emit(c.x, c.y + 0.25, c.z, 1, [[0.95, 0.25, 0.08], [1, 0.6, 0.1]], { speed: 1.2, up: 1.8, life: 0.5, g: 3 });
       if (e.haste && R() < dt * 6) emit(c.x, c.y + 1.2, c.z, 1, GOLD, { speed: 0.5, up: 1, life: 0.6, g: -1 });
@@ -3063,6 +3159,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       o.m.position.set(c.x, c.y, c.z);
       o.m.rotation.x += dt * 13 * (o.dir || 1);
       if (R() < dt * 24) emit(c.x, c.y - 0.15, c.z, 1, [...MARIGOLD, ...DUST], { speed: 2, up: 1.5, life: 0.6, g: 5 });
+    }
+    if (!reduceMotion) for (const m of ents.acid.values()) {
+      const {x,y,z} = m.position;
+      if (R()<dt*9) emit(x+(R()-.5)*2,y+.15,z+(R()-.5)*2,1,ACID,
+        { speed:.38, up:.84, life:.68, g:-.5, look:'puff' });
     }
     for (const o of ents.sa.values()) {
       const k = Math.max(0.1, Math.min(1, (o.rem ?? 10) / 2));
@@ -3317,6 +3418,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (o.kind === 0) {
         if (R() < dt * 55) emit(px, py, pz, 1, SMOKE, { speed: 0.45, up: 0.55, life: 0.9, g: -0.6, look: 'puff' });
         if (!reduceMotion && R() < dt * 45) emit(px, py, pz, 1, [[1, 0.85, 0.35], [1, 0.45, 0.1]], { speed: 1.8, up: 0.3, life: 0.25, g: 4, look: 'spark' });
+      } else if (o.kind === 6 && !reduceMotion) {
+        emit(px,py,pz,2,[[.1,.56,1],[.46,1,1]],{speed:.73,life:.14,g:0,look:'spark'});
+      } else if (o.kind === 4 && !reduceMotion) {
+        emit(px,py,pz,1,ACID,{speed:.55,up:.1,life:.27,g:2,look:'puff'});
       } else if (o.kind === 1 && !reduceMotion && R() < dt * 24) {
         emit(px, py, pz, 1, PINK, { speed: 0.7, up: 0.2, life: 0.22, g: 0, look: 'spark' });
       }
@@ -3483,11 +3588,23 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       vm.throwRig.rotation.set(-0.6 + tk * 2.1, tk * 1.2, 0.2);
     }
     // the flash: two or three frames of it, a new size and angle every round, and a light on the gun; the laser glows as it charges
-    const fl = vmLast !== 'lanzallamas' && vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[vmLast] || 0xffd060;
+    const fl = vmLast !== 'haz' && vmLast !== 'lanzallamas' && vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[vmLast] || 0xffd060;
     vm.flash.visible = fl || chg > 0.05; vm.glow.intensity = fl ? 0.7 * F.flash : chg * 0.5;
     if (vm.flash.visible) {
       g.updateMatrix(); vm.flash.position.copy(vm.muzzle[vmLast]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, fl ? gf.flashRoll : t * 9);
       vm.flash.scale.setScalar(fl ? gf.flashK * (0.3 + vmKick * 0.25) : chg * 0.9); vm.flashMat.color.setHex(col); vm.glow.color.setHex(col); vm.glow.position.copy(vm.flash.position);
+    }
+    if (vmLast==='plasma' && ws && !reduceMotion) {
+      const heat = 1-ws.mag/W.mag;
+      g.updateMatrix();
+      vm.glow.position.copy(vm.muzzle[vmLast]).applyMatrix4(g.matrix);
+      vm.glow.color.setHex(heat>.8 ? 0xff6129 : 0x32cbff);
+      vm.glow.intensity += heat*heat*.52;
+    } else if (vmLast==='haz' && gf.firedId==='haz' && gf.since<.17) {
+      g.updateMatrix();
+      vm.glow.position.copy(vm.muzzle[vmLast]).applyMatrix4(g.matrix);
+      vm.glow.color.setHex(0x23eaff);
+      vm.glow.intensity=.42;
     }
   }
 
@@ -3529,6 +3646,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (kick && mode === 'playing' && !overview) camera.rotateX(kick * camera.fov / 70);
     resize();
     drawBursts();
+    alien.draw(t,myId,muzzleOf,focusEnd,ents.en,ents.pl,L.ENEMIES);
     flames.draw(t, myId, eye, fwd, muzzleOf, L.WEAPONS.lanzallamas.range, wallDist,
       blastLight, ents.en.values(), e => enemyCenter(e, now), snap?.fires, waterHit);
     drawProjectiles(dt, now);

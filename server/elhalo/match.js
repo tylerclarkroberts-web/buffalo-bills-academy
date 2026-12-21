@@ -126,7 +126,7 @@ export class Match {
     this.teamScore = [0, 0]; this.endsAt = 0; this.pads = []; this.toroAt = []; this.pvpWin = null;
     this.bufNext = null; this.bfPh = 'idle'; this.bfUntil = 0;
     this.chile = null; this.chileAt = null; this.chileWave = 0;
-    this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = []; this.fires = [];
+    this.barrels = FORT_BARRELS.map((b) => ({ ...b, ready: true })); this.rollingBarrels = []; this.salsas = []; this.fires = []; this.acidPools = [];
     this.equips = [];
     this.camo = { up: true, at: 0, x: CAMO_SPOT.x, y: floorAt(CAMO_SPOT.x, CAMO_SPOT.z), z: CAMO_SPOT.z };
     this.overshield = { up: true, at: 0, x: OVERSHIELD_SPOT.x, y: floorAt(OVERSHIELD_SPOT.x, OVERSHIELD_SPOT.z), z: OVERSHIELD_SPOT.z };
@@ -285,7 +285,7 @@ export class Match {
     const practiced = [...this.players.values()].some(p => p.practiced || p.ready);
     this.shutSecrets(!practiced && this.phase === 'lobby');
     this.jeep = null;
-    this.pickups = []; this.rollingBarrels = []; this.salsas = []; this.fires = [];
+    this.pickups = []; this.rollingBarrels = []; this.salsas = []; this.fires = []; this.acidPools = [];
     for (const b of this.barrels) b.ready = true;
     this.phase = 'break'; this.wave = 0; this.phaseUntil = this.t + MATCH.lobbyCountdown;
     this.nades = []; this.shots = []; this.equips = [];
@@ -945,6 +945,15 @@ export class Match {
     const end = use.length && use.length === (w.pierce || 1) ? use[use.length - 1].t : wall;
     const first = use[0];
     this.ev('s', p.id, r2(o.x), r2(o.y), r2(o.z), r2(o.x + d.x * end), r2(o.y + d.y * end), r2(o.z + d.z * end), first ? (first.e ? 1 : 2) : 0, W_IDX[id], first?.head ? 1 : 0);
+    if (id === 'arpon') {
+      // A piercing shot can cross several bodies before it hits masonry.
+      for (const h of use) {
+        this.ev('pin', h.e?.id ?? null, h.q?.id ?? null,
+          r2(o.x+d.x*h.t), r2(o.y+d.y*h.t), r2(o.z+d.z*h.t), r2(d.x), r2(d.y), r2(d.z));
+      }
+      if (use.length < w.pierce && wall < Math.min(220,w.range*1.5)-.01)
+        this.ev('pin',null,null,r2(o.x+d.x*wall),r2(o.y+d.y*wall),r2(o.z+d.z*wall),r2(d.x),r2(d.y),r2(d.z));
+    }
     for (const h of use) {
       let baseDmg = w.damage;
       if (w.kind === 'stream' && w.rampMax) {
@@ -997,7 +1006,12 @@ export class Match {
       for (const q of this.players.values()) if (q !== p && q.joined && q.online && q.state === 'alive') consider({ q }, { x: q.x, y: q.y + 1, z: q.z });
       s.tgt = best;
     }
-    this.shots.push(s); this.ev(kind === 'rocket' || kind === 'fuel_rod' || kind === 'grenade_shot' ? 'rk' : 'nd', p.id, s.id);
+    this.shots.push(s);
+    // Only variants need an extra field. A close impact can consume the
+    // projectile before the next snapshot, leaving no mesh to identify it.
+    if (kind === 'rocket') this.ev('rk',p.id,s.id);
+    else if (kind === 'needle') this.ev('nd',p.id,s.id);
+    else this.ev(kind === 'fuel_rod' || kind === 'grenade_shot' ? 'rk' : 'nd',p.id,s.id,W_IDX[p.w]);
   }
   throwNade(p, o, kind = 'frag') {
     const cp = Math.cos(p.pitch), f = { x: -Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: -Math.cos(p.yaw) * cp };
@@ -1050,6 +1064,7 @@ export class Match {
   blast(at, radius, damage, by, kindName, how = 'grenade', selfK = 0.5, push = 0.8, { stun = 0, shieldStrip = false } = {}) {
     const kind = { frag: 0, sticky: 1, rocket: 2, combine: 3, slam: 4, grenade_shot: 5, fuel_rod: 6, plasma_orb: 7 }[kindName] ?? 0;
     if (kind===4 && by && crossesArmor({x:by.x,y:by.y+.4,z:by.z},at)) at={x:by.x,y:by.y+.4,z:by.z};
+    if (kindName === 'fuel_rod') this.spillAcid(at, by?.id);
     this.ev('x', r2(at.x), r2(at.y), r2(at.z), kind);
     if (!SECRET.crack && kind !== 4 && Math.hypot(at.x - CRACK.x, at.z - CRACK.z) < CRACK.blast && Math.abs(at.y - CRACK.y - 1) < 3) this.openSecret('crack', by);
     for (const e of this.enemies) { if (e.dead) continue; const dmg = L.splash(Math.hypot(e.x - at.x, this.lift(e) + e.st.height * 0.5 - at.y, e.z - at.z), radius, damage); if (dmg > 0 && !crossesArmor(at,{x:e.x,y:this.lift(e)+e.st.height*.5,z:e.z})) this.hurtEnemy(e, dmg, how, by, at, { stun, push: push * (kind === 4 ? 1 : 0.4 + 0.6 * Math.min(1, dmg / damage)) }); }
@@ -1216,6 +1231,7 @@ export class Match {
       this.tickOrbital();
       this.tickBarrels(dt);
       this.tickSalsas(dt);
+      this.tickAcid();
       for (const p of online) {
         p.hist.unshift([p.x, p.y, p.z]); p.hist.length = Math.min(p.hist.length, 5);
         if (p.firing > 0) p.firing--;
@@ -1307,6 +1323,7 @@ export class Match {
       if (!took && k.life <= 0 && k.dropped && !k.rack && !this.isPvp()) { this.rackGun(k); continue; }
       if (took || k.life <= 0) this.pickups.splice(i, 1);
     }
+    this.tickAcid();
     for (const p of online) if (p.state === 'alive') L.tickHeat(p.P, t, dt);
     for (const e of this.enemies) {
       if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 6);
@@ -2474,8 +2491,11 @@ export class Match {
       if (gone && (s.kind === 'grenade_shot' || s.kind === 'fuel_rod')) {
         this.blast(s, w.radius, w.damage, by, s.kind, 'grenade', 0.45, L.SHOVE[s.kind] || 2);
       }
-      for (let k = 0; k < 4 && !gone; k++) {
-        const h = dt / 4;
+      // Keep the faster rounds from skipping narrow targets between samples.
+      const fast = s.kind === 'plasma_orb' || s.kind === 'grenade_shot' || s.kind === 'fuel_rod';
+      const steps = fast ? Math.max(4, Math.ceil(Math.hypot(s.vx,s.vy,s.vz)*dt/.25)) : 4;
+      for (let k = 0; k < steps && !gone; k++) {
+        const h = dt / steps;
         if (s.grav) s.vy -= s.grav * h;
         if (s.kind === 'needle' && s.tgt && s.age >= 0.09) { // steer smoothly after leaving the gun barrel straight
           const T = s.tgt.e && !s.tgt.e.dead ? { x: s.tgt.e.x, y: this.lift(s.tgt.e) + s.tgt.e.st.height * 0.55, z: s.tgt.e.z } : s.tgt.q && s.tgt.q.state === 'alive' ? { x: s.tgt.q.x, y: s.tgt.q.y + 1, z: s.tgt.q.z } : null;
@@ -2504,12 +2524,14 @@ export class Match {
         const hitJeep = this.phase === 'pvp' && s.kind !== 'needle' && !domeHit && !hitE && !hitQ && this.jeepAt(nx, ny, nz);
         const wall = insideSolid(next) || ny < fl || !!hitJeep;
         if ((s.kind === 'grenade_shot' || s.kind === 'fuel_rod') && !hitE && !hitQ && !hitJeep && !domeHit && wall && s.bounces > 0) {
+          if (s.kind === 'fuel_rod') this.spillAcid(wasS, s.by);
           s.bounces--;
           if (ny < fl + 0.05) { s.vy = Math.abs(s.vy) * 0.62; s.vx *= 0.85; s.vz *= 0.85; s.y = fl + 0.14; }
           else { s.vx = -s.vx * 0.65; s.vz = -s.vz * 0.65; s.vy *= 0.75; }
           continue;
         }
-        s.x = nx; s.y = ny; s.z = nz;
+        // Detonate on the exposed face so residue cannot land inside a wall.
+        if (!(fast && wall)) { s.x = nx; s.y = ny; s.z = nz; }
         if (s.kind === 'rocket' && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, 'rocket', 'grenade', 0.38, L.SHOVE.rocket); gone = true; }
         else if (s.kind === 'plasma_orb' && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.chargeRadius || 4.2, w.chargeDamage || 120, by, 'plasma_orb', 'grenade', 0.3, L.SHOVE.plasma_orb, { stun: w.chargeStun || 2.5, shieldStrip: !!w.chargeShieldStrip }); gone = true; }
         else if ((s.kind === 'grenade_shot' || s.kind === 'fuel_rod') && (domeHit || hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, s.kind, 'grenade', 0.45, L.SHOVE[s.kind] || 2); gone = true; }
@@ -2534,6 +2556,8 @@ export class Match {
           gone = true;
         } else if (wall) gone = true;
       }
+      if (gone && s.w === 'plasma' && s.life > 0)
+        this.ev('ion', r2(s.x), r2(s.y), r2(s.z));
       if (gone) this.shots.splice(i, 1);
     }
     // grenades. Does the straight line a to b run into a wall, rock, or bubble dome?
@@ -3242,7 +3266,7 @@ export class Match {
     const next = e.burn?.until > this.t ? e.burn.next : this.t + .35;
     e.burn = { dps: w.burnDmg, until: this.t + w.burnSecs, next, by };
   }
-  wetFire(q, age) {
+  surfaceWet(q, age) {
     if (q.y <= (surfaceAt(q.x,q.z,age) ?? -Infinity) + .06) return true;
     if (age < 0 || !SECRET.crack) return false;
     const d = railDistance(q);
@@ -3253,7 +3277,7 @@ export class Match {
   lightSurface(by, o, d) {
     const w = WEAPONS.lanzallamas, age = this.flood ? this.t-this.flood.at : -1;
     const dist = wallDist(o,d,w.range + .01);
-    if (dist > w.range || this.wetFire(o,age) || surfaceHit(o,d,dist,age)) return;
+    if (dist > w.range || this.surfaceWet(o,age) || surfaceHit(o,d,dist,age)) return;
     // Keep the anchor on the exposed side of a wall. Terrain rays advance in
     // half-metre steps, so refine the last step to avoid burying the flame.
     const at = s => ({ x:o.x+d.x*s, y:o.y+d.y*s, z:o.z+d.z*s });
@@ -3268,22 +3292,59 @@ export class Match {
       q = at(lo);
       q.y += .04;
     } else q = at(Math.max(0,dist-.06));
-    if (this.wetFire(q,age) || crossesArmor(o,q)) return;
+    if (this.surfaceWet(q,age) || crossesArmor(o,q)) return;
     const old = this.fires.findIndex(a => Math.hypot(a.x-q.x,a.y-q.y,a.z-q.z) < .85 &&
-      !this.fireBlocked(a,q));
+      !this.surfaceBlocked(a,q));
     if (old >= 0) [q] = this.fires.splice(old,1);
     if (this.fires.length >= w.maxPatches) this.fires.shift();
     this.fires.push({ ...q, by, until:this.t+w.patchSecs });
   }
-  fireBlocked(a,b) {
+  surfaceBlocked(a,b) {
     const x=b.x-a.x, y=b.y-a.y, z=b.z-a.z, l=Math.hypot(x,y,z);
     return l > .01 && (crossesArmor(a,b) ||
       wallDist(a,{ x:x/l, y:y/l, z:z/l },l) < l-.01);
   }
+  spillAcid(at, by) {
+    const w = WEAPONS.acido;
+    // Find the first floor or roof below the burst, including in the mine.
+    const down = { x:0, y:-1, z:0 };
+    const dist = wallDist(at, down, 14);
+    if (dist >= 14) return;
+    const { x, z } = at;
+    const floor = groundAt(x,z,at.y);
+    const y = Math.max(at.y-dist, Math.min(at.y, floor));
+    const age = this.flood ? this.t-this.flood.at : -1;
+    const pool = { x,y,z,by,until:this.t+w.poolSecs };
+    if (this.surfaceWet(pool,age) || surfaceHit(at,down,at.y-y,age)) return;
+    const old = this.acidPools.findIndex(a => Math.hypot(a.x-x,a.y-y,a.z-z)<.9 && !this.surfaceBlocked(a,pool));
+    if (old >= 0) this.acidPools.splice(old,1);
+    if (this.acidPools.length >= 16) this.acidPools.shift();
+    this.acidPools.push({ ...pool, id:this.nextId++ });
+  }
+  tickAcid() {
+    const w = WEAPONS.acido, age = this.flood ? this.t-this.flood.at : -1;
+    if (this.acidPools.length) this.acidPools = this.acidPools.filter(a => a.until>this.t && !this.surfaceWet(a,age));
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const y = this.lift(e);
+      for (let i=this.acidPools.length-1; i>=0; i--) {
+        const a = this.acidPools[i];
+        if (Math.abs(a.y-y)>.65 || Math.hypot(a.x-e.x,a.z-e.z)>w.poolRadius ||
+            this.surfaceBlocked({ x:a.x,y:a.y+.15,z:a.z },{ x:e.x,y:y+.35,z:e.z })) continue;
+        // Overlaps refresh one timer, never multiply damage or delay a tick.
+        e.acid = { by:a.by, until:this.t+w.corrosionSecs, next:e.acid?.until>this.t ? e.acid.next : this.t };
+        break;
+      }
+      if (e.acid && e.acid.until>this.t && this.t>=e.acid.next) {
+        e.acid.next = this.t+.5;
+        this.hurtEnemy(e,w.corrosionDamage,'salsa',this.players.get(e.acid.by) || null,null,{ quietHit:true });
+      }
+    }
+  }
   tickFires() {
     if (!this.fires.length) return;
     const age = this.flood ? this.t-this.flood.at : -1;
-    this.fires = this.fires.filter(q => q.until > this.t && !this.wetFire(q,age));
+    this.fires = this.fires.filter(q => q.until > this.t && !this.surfaceWet(q,age));
     for (const e of this.enemies) {
       if (e.dead) continue;
       const bottom = this.lift(e), r = WEAPONS.lanzallamas.patchRadius + e.st.radius*.5;
@@ -3291,7 +3352,7 @@ export class Match {
         const q = this.fires[i];
         if (Math.abs(q.x-e.x)>r || Math.hypot(q.x-e.x,q.z-e.z)>r ||
             bottom > q.y+1 || bottom+e.st.height < q.y-.25) continue;
-        if (this.fireBlocked(q,{ x:e.x, y:bottom+e.st.height*.5, z:e.z })) continue;
+        if (this.surfaceBlocked(q,{ x:e.x, y:bottom+e.st.height*.5, z:e.z })) continue;
         this.ignite(e,q.by);
         break;
       }
@@ -3704,6 +3765,7 @@ export class Match {
   }
 
   snapshot({ events = true } = {}) {
+    const embedded = target => target.needles && this.t-target.needles.t <= 3 ? target.needles.n : 0;
     const pl = [];
     for (const p of this.players.values()) {
       const here = p.joined && p.online;
@@ -3714,10 +3776,10 @@ export class Match {
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
         p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : p.seat === 'c' ? 5 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads,
         // PvP (appended, the client reads rows by index): team (-1 none), assists, frags, spawn-protected, the Toro they're in
-        p.team ?? -1, p.assists || 0, p.frags || 0, this.t < (p.protectUntil || 0) ? 1 : 0, p.jid || 0]);
+        p.team ?? -1, p.assists || 0, p.frags || 0, this.t < (p.protectUntil || 0) ? 1 : 0, p.jid || 0, here && p.state === 'alive' ? embedded(p) : 0]);
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
-      (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0) | (e.burn && e.burn.until > this.t ? 16 : 0)]);
+      (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0) | (e.burn && e.burn.until > this.t ? 16 : 0) | (e.acid?.until > this.t ? 32 : 0), embedded(e)]);
     const tk = this.truck ? truckAt(this.truck.t, this.winter) : null, j = this.jeep;
     const brMask = (this.barrels[0]?.ready ? 1 : 0) | (this.barrels[1]?.ready ? 2 : 0);
     const s = {
@@ -3742,6 +3804,7 @@ export class Match {
       ts: this.teamScore.slice(),
       pd: this.pads.map((q) => [L.PVP_PAD_IDX[q.d.id], q.pk ? 0 : Math.max(0, Math.ceil(q.at - this.t)), r2(q.y)]),
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],
+      acid: this.acidPools.map(q => [q.id,r2(q.x),r2(q.y),r2(q.z),r2(q.until-this.t)]),
       fires: this.fires.map(q => [r2(q.x), r2(q.y), r2(q.z), r2(q.until - this.t)]),
       sa: this.salsas.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r1(Math.max(0, q.until - this.t))]),
       eq: this.equips.map((f) => [f.id, f.kind, r2(f.x), r2(f.y), r2(f.z), r1(Math.max(0, f.until - this.t))]),

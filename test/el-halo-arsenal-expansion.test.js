@@ -245,3 +245,93 @@ test('the rising flood puts out surface fires and prevents relighting', () => {
   light();
   assert.equal(m.fires.length, 0);
 });
+
+test('faster charged spark, launcher and acid rounds keep their speeds and hit at 10 Hz', () => {
+  for (const [id,speed] of [['chispas',46],['trabuco',36],['acido',38]]) {
+    const m = at(3,['t']), p = put(m,'t',0,8);
+    p.w = id; p.slots = [id,'pistol']; p.P = L.createPlayer(p.slots); p.tokens = 3;
+    const e = foe(m,'luchador',0,0,900);
+    fire(m,'t',aim(p,0,p.y+EYE,0,id==='chispas' ? 'c' : undefined));
+    assert.equal(m.shots[0].vz,-speed);
+    for (let i=0; i<3; i++) m.tick(.1);
+    assert.ok(e.hp<900,id);
+    assert.equal(m.acidPools.length,id==='acido' ? 1 : 0);
+  }
+});
+
+test('acid coats dry ground, burns late arrivals without stacking and wears off', () => {
+  const m = at(3,['t']);
+  const p = put(m,'t',0,10);
+  const spill = x => m.spillAcid({x,y:floorAt(x,0)+1,z:0},p.id);
+  spill(creekX(0));
+  assert.equal(m.acidPools.length,0);
+  spill(0); spill(.2); spill(1.5);
+  assert.equal(m.snapshot({events:false}).acid.length,2);
+  m.tick(.1);
+  const e = foe(m,'luchador',1,0,500);
+  m.tick(.1);
+  assert.equal(e.hp,495);
+  assert.equal(e.acid.by,p.id);
+  assert.ok(m.snapshot().en[0][10]&32);
+  e.x=-6;
+  for(let i=0;i<22;i++) m.tick(.1);
+  assert.ok(e.hp<495);
+  const hp=e.hp;
+  for(let i=0;i<21;i++) m.tick(.1);
+  assert.equal(e.hp,hp);
+  assert.deepEqual(m.snapshot().acid,[]);
+  assert.equal(m.snapshot().en[0][10]&32,0);
+});
+
+test('acid leaves a splash on the first bounce and floodwater clears it', () => {
+  const m=at(3,['t']), p=put(m,'t',0,4);
+  p.w='acido'; p.slots=[p.w,'pistol']; p.P=L.createPlayer(p.slots); p.tokens=3;
+  fire(m,'t',aim(p,0,floorAt(0,0),0));
+  for(let i=0;i<4 && !m.acidPools.length;i++) m.tick(.05);
+  assert.equal(m.shots[0].bounces,0);
+  assert.equal(m.acidPools.length,1);
+  m.flood={at:m.t-11.2};
+  m.tickAcid();
+  assert.equal(m.acidPools.length,0);
+});
+
+test('embedded crystals follow the server count, expire, and clear on a supercombine', () => {
+  const m = at(3,['t','q']), p = put(m,'t',0,8), q = put(m,'q',4,4);
+  const e = foe(m,'luchador',0,0);
+  const w=L.WEAPONS.aguijon;
+  m.trackNeedle(e,true,p,w);
+  m.trackNeedle(q,false,p,w);
+  const state = m.snapshot({events:false});
+  assert.equal(state.en[0][11],1);
+  assert.equal(state.pl.find(r=>r[0]==='q')[26],1);
+  m.t+=3.1;
+  assert.equal(m.snapshot().en[0][11],0);
+  for (let i=0;i<4;i++) m.trackNeedle(e,true,p,w);
+  const combined=m.snapshot();
+  assert.equal(combined.en[0][11],0);
+  assert.ok(combined.ev.some(r=>r[0]==='cb'));
+});
+
+test('a skewer leaves a shaft on each pierced enemy', () => {
+  const m=at(3,['t']), p=put(m,'t',0,8);
+  p.w='arpon'; p.slots=[p.w,'pistol']; p.P=L.createPlayer(p.slots); p.tokens=3;
+  const a=foe(m,'luchador',0,4), b=foe(m,'luchador',0,0);
+  fire(m,'t',aim(p,0,b.y+1,0));
+  const pins=m.snapshot().ev.filter(r=>r[0]==='pin' && r[1]!=null);
+  assert.deepEqual(pins.map(r=>r[1]),[a.id,b.id]);
+  assert.ok(pins.every(r=>r.slice(3).every(Number.isFinite)));
+});
+
+test('close projectile impacts retain the correct launch sound for other players', () => {
+  for (const id of ['trabuco','plasma','acido','clavadora']) {
+    const m=at(3,['t']), p=put(m,'t',0,4);
+    p.w=id; p.slots=[id,'pistol']; p.P=L.createPlayer(p.slots); p.tokens=3;
+    const e=foe(m,'luchador',0,0);
+    fire(m,'t',aim(p,0,e.y+1,0));
+    for (let i=0;i<4;i++) m.tick(.05);
+    const events=m.snapshot().ev;
+    const launch=events.find(r=>r[0]==='nd' || r[0]==='rk');
+    assert.equal(L.WEAPON_IDS[launch[3]],id);
+    if (id==='plasma') assert.ok(events.some(r=>r[0]==='ion'));
+  }
+});

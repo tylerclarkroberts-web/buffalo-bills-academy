@@ -40,3 +40,24 @@ test('surface flames remain visible after the jet stops until the server clears 
   assert.equal(batch.visible, false);
   fire.dispose();
 });
+
+test('detonations cool to smoke, expire and stay within the shared batch', () => {
+  for (const small of [true,false]) {
+    const scene = new Scene(), fire = createFire(scene,small,false);
+    const batch = scene.children[0];
+    const draw = t => fire.draw(t,'me',null,null,null,0,null,null,[],null);
+    fire.detonate(0,0,1,0,false);
+    draw(.12);
+    assert.ok(batch.count>0 && batch.instanceMatrix.array[9]<-2);
+    draw(1);
+    assert.equal(batch.instanceMatrix.array[9],-2);
+    draw(1.45);
+    assert.equal(batch.count,0);
+    for (let i=0; i<30; i++) fire.detonate(2,0,1,0,true);
+    draw(3.45);
+    assert.ok(batch.count>0 && batch.count<=batch.instanceMatrix.count);
+    draw(4.1);
+    assert.equal(batch.visible,false);
+    fire.dispose();
+  }
+});
