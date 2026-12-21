@@ -41,6 +41,7 @@ export const STAGE_II_NAME = {
   archaea: 'High Hook', megamonodontium: 'Drop Shaft', douglassarachne: 'Wire Brush', sirenobethylus: 'Tail Vise',
   deinocroton: 'Blood Bank', meganeuropsis: 'Pit Hawk', pambdelurion: 'Rock Crusher',
   chrysomallon: 'Forge Shell', polymita: 'Carnival Coil', conus: 'Venom Spire', janthina: 'Drift Crown',
+  cypraea: 'Royal Gold', papustyla: 'Emerald Jewel',
 };
 
 // Sources for diet and range fills that were not already on the roster in bugs.js.

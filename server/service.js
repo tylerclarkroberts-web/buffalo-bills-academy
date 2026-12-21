@@ -326,6 +326,16 @@ export class PokerService {
       if (!p) continue;
       const won = (lh.winners || []).filter((w) => w.playerId === id).reduce((a, w) => a + w.amount, 0);
       this.accounts.recordHand(p, { won: won > 0, amount: won, pot });
+      if (after.econ && won > 0 && this.pokerStatus) {
+        const contributed = (lh.contributed && Number.isFinite(lh.contributed[id]))
+          ? lh.contributed[id]
+          : (hp?.find((x) => x && x.playerId === id)?.total || 0);
+        const netWon = Math.max(0, won - contributed);
+        if (netWon > 0) {
+          try { this.pokerStatus.recordPokerWin(id, netWon, { tableCode: after.code, tableName: after.name, handNumber: lh.number, pot }); }
+          catch (e) { console.error('[poker-status] recordPokerWin:', e?.message || e); }
+        }
+      }
     }
     if (ids.size) this.store.savePlayers();
     if (this.onHandsRecorded) { try { this.onHandsRecorded(after); } catch (e) { console.error('onHandsRecorded:', e.message); } }

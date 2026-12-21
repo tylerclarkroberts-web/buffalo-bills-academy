@@ -10,6 +10,8 @@ import { ModeToggles, useModes } from './modes/Modes.jsx';
 import { displayTableName, familyHandle, FAMILY_GAME } from './modes/family.js';
 import { money } from './util.js';
 import { PromptnessBanners } from './PromptnessProgress.jsx';
+import { PokerStatusBar } from './PokerStatusBar.jsx';
+import { PokerPlinkoModal } from './PokerPlinkoModal.jsx';
 import { InviteGate } from './NotifyCard.jsx';
 import './mobile-lobby.css';
 
@@ -283,6 +285,9 @@ export default function MobileLobby({
     : tabProp === 'tables' || tabProp === 'turns' ? 'tables'
     : 'upnow';
   const [view, setView] = useState(initialView);
+  const [plinkoOpen, setPlinkoOpen] = useState(false);
+  const [pokerSt, setPokerSt] = useState(null);
+  const livePokerStatus = pokerSt || me?.pokerStatus || null;
   const [tablesSub, setTablesSub] = useState(tabProp === 'turns' ? 'turns' : 'tables');
   const [now, setNow] = useState(() => Date.now());
 
@@ -402,6 +407,18 @@ export default function MobileLobby({
           <span className="ml-pp-v">{prLabel}</span>
           <span className="ml-pp-c" aria-hidden="true">›</span>
         </button>
+      )}
+
+      {/* Sleek Las Vegas Poker Status Bar */}
+      {livePokerStatus && (
+        <PokerStatusBar ps={livePokerStatus} variant="mobile" self onOpen={() => setPlinkoOpen(true)} />
+      )}
+      {plinkoOpen && (
+        <PokerPlinkoModal
+          initialStatus={livePokerStatus}
+          onClose={() => setPlinkoOpen(false)}
+          onStatusChange={(st) => setPokerSt(st)}
+        />
       )}
 
       {/* Compact active banners (missed-turn notice, midnight notice, host/afk/invite) — 0px when none active */}

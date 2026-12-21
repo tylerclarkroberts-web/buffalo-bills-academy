@@ -303,7 +303,10 @@ export class Mines {
   gear(playerId) {
     const own = this.owned(playerId) || {}; const has = MINE_ITEMS.filter((x) => own[x.id]);
     return { rate: Math.max(1, ...has.map((x) => x.rate || 0)),
-      lamp: has.some((x) => x.lamp), nephew: has.some((x) => x.nephew), shafts: SHAFTS.filter((s) => !(s.id === '13' && !this.shaft13Open) && (!s.permit || own[s.permit])) };
+      lamp: has.some((x) => x.lamp), nephew: has.some((x) => x.nephew),
+      pickaxeBonus: Math.max(0, ...has.map((x) => x.pickaxeBonus || 0)),
+      pickaxe: has.find((x) => x.pickaxeBonus)?.name || null,
+      shafts: SHAFTS.filter((s) => !(s.id === '13' && !this.shaft13Open) && (!s.permit || own[s.permit])) };
   }
   /** The mech part on the partner, if it is evolved and fit to come down: 'lamp', 'plunger', 'hoist' or 'drill' (catalog/mine.js). */
   part(playerId) {
@@ -543,7 +546,8 @@ export class Mines {
       ...(gear.lamp ? { lamp: true } : {}), ...(!alone && this.part(player.id) ? { part: this.part(player.id) } : {}),
       ...(shaft.twin && this.twinInt(100) < shaft.twin ? { twin: true } : {}), collected: 0, worth: 0, index: 0, outcome: rollOutcome(this.randInt),
       // The roof is looser the farther out a pool is: nothing at the lift, the shaft's rate halfway, double it at the far end.
-      pools: chain.map((p, i) => ({ id: `p${i}`, x: p.x, y: p.y, rich: richAt(out(p), shaft.quality), roll: this.poolInt(100000), quantity: null, remaining: null,
+      ...(gear.pickaxe ? { pickaxe: gear.pickaxe } : {}),
+      pools: chain.map((p, i) => ({ id: `p${i}`, x: p.x, y: p.y, rich: gear.pickaxeBonus ? +(richAt(out(p), shaft.quality) * (1 + gear.pickaxeBonus)).toFixed(4) : richAt(out(p), shaft.quality), roll: this.poolInt(100000), quantity: null, remaining: null,
         ...(shaft.caveIn && this.caveInt(100) < shaft.caveIn * 2 * out(p) / far ? { cave: true } : {}) })) }); // decided now, sprung on arrival
     const purplePool = purpleSpot(maze, chain[0]); if (purplePool) shift.purplePool = purplePool; // the same tile for everyone in this shaft today
     if (!quiet && this.horrorOn(now)) shift.horror = { lightsOutMs: lightsOutMs(shift.id) }; // stamped at clock-in: the whole shift is one kind of night
