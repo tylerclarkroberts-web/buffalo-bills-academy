@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { frost } from './winter.js';
-import { BOUNDS, BUFADORA, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, MINE_RAMP, GATEHOUSE, APRON, CREST_WALL, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUFADORA, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, MINE_RAMP, GATEHOUSE, APRON, DAM_PIERS, CREST_WALL, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
 import { mission } from './mision.js';
 import { buildBufadora } from './bufadora.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
@@ -530,7 +530,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     arcBox(r+hw,rf+road,Yc-.8,Yc,h0,h1,CON);
     const wall=CREST_WALL;
     arcBox(wall.r0,wall.r1,Yc,wall.y,wall.a0,wall.a1,CON);
-    arcBox(rf-.42,rf+.2,Yc-.45,Yc,wall.a0,wall.a1,CON2);
+    arcBox(rf-.42,rf+.2,Yc-.45,Yc-.025,wall.a0,wall.a1,CON2);
     arcBox(rf + road - 0.4, rf + road, Yc, Yc + 1, -TH - 0.012, TH + 0.012, CON); // upstream parapet
     // The upstream skirt remains visible as the water falls. A conduit runs
     // along the inside of the parapet, interrupted by junction boxes.
@@ -538,7 +538,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     // Cantilever over the last sluice. The steel stringers sit above the
     // shutter housing, and the low curb leaves the canyon visible at the gun.
     const {r0:nose,r1,a0:left,a1:right,depth} = GUN_SLAB;
-    arcBox(nose,r1,Yc-depth,Yc,left,right,CON);
+    arcBox(nose,r1,Yc-depth,Yc+.014,left,right,CON);
     arcBox(nose-.04,nose+.12,Yc-.53,Yc-.39,left,right,iron);
     arcBox(nose,deck.r0,Yc,Yc+deck.curb,left,right,CON2);
     arcBox(nose-.02,deck.r0+.02,Yc+deck.curb,Yc+deck.curb+.035,left,right,pipe);
@@ -569,15 +569,13 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       arcBox(rf+road-1.04,rf+road-.66,Yc,Yc+.021,a-.005,a+.005,iron,1);
       for (let j=-3;j<=3;j++) arcBox(rf+road-1,rf+road-.71,Yc+.021,Yc+.029,a+j*.0012-.0003,a+j*.0012+.0003,pipe,1);
     }
-    const PILLARS = [-0.4, -0.26, -0.12, 0.12, 0.26];
     for (let a = -TH + 0.03; a < TH - 0.02; a += 2.4 / rf) { // corbels under the cornice
-      if (Math.abs(a - A0) < CW + 0.02 || PILLARS.some((p) => Math.abs(a - p) < 0.03)) continue;
+      if (Math.abs(a - A0) < CW + 0.02 || DAM_PIERS.some((p) => Math.abs(a - p.a) < 0.03)) continue;
       arcBox(rf - 0.6, rf + 0.3, Yc - 2.6, Yc - 0.45, a - 0.006, a + 0.006, CON2, 1);
     }
-    for (const a of PILLARS) { // the pillars, out of the face from well down, up past the parapet
-      arcBox(rf - 1.3, rf + 1.2, Yc - 7.5, Yc + 3, a - 0.018, a + 0.018, CON, 1);
-      arcBox(rf - 1.45, rf + 1.35, Yc + 3, Yc + 3.35, a - 0.021, a + 0.021, CON2, 1);
-      for (const h of [.17,2.63]) arcBox(rf+1.18,rf+1.25,Yc+h,Yc+h+.12,a-.018,a+.018,CON2,1);
+    for (const {a,shaft,cap} of DAM_PIERS) {
+      for (const b of [shaft,cap]) arcBox(b.r0,b.r1,b.y0,b.y1,a-b.half,a+b.half,b===shaft ? CON : CON2,1);
+      for (const h of [.17,2.63]) arcBox(rf+1.18,rf+1.25,Yc+h,Yc+h+.12,a-.0178,a+.0178,CON2,1);
       for (const side of [-1,1]) {
         const end = a + side*.015;
         arcBox(rf+1.19,rf+1.24,Yc+.29,Yc+2.63,end-.0007,end+.0007,iron,1);
@@ -595,7 +593,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     for (const s of [-1, 1]) {
       const a = A0 + s * (CW - 0.004);
       for (let y = -1; y < Yc - 0.8; y += 0.5) { const r = R - 0.15 + damBack(y + 0.25); arcBox(r - 0.7, r + 0.4, y, y + 0.5, a - 0.004, a + 0.004, CON2, 1); }
-      arcBox(rf - 0.7, rf - 0.1, Yc - 0.8, Yc + 1.1, a - 0.006, a + 0.006, CON, 1); // the parapet closes over the chute
+      arcBox(rf - 0.7, rf - 0.1, Yc - 0.8, Yc + 1.08, a - 0.006, a + 0.006, CON, 1); // the parapet closes over the chute
     }
     // Header over the permanent chute, flush with the four drop gates.
     const lip=SPILL_SLAB;

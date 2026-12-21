@@ -67,43 +67,49 @@ export function secretParts({ box, cyl, arcBox }) {
   }
   arcBox(DAM.rf+4.95,DAM.rf+7.45,Yc+.94,Yc+1.02,.424,.426,STEEL,1);
   // The gatehouse threshold and the gun deck share a level landing.
-  const g=GATEHOUSE, top=g.y+g.h, w=g.wall, s=g.door;
-  box(APRON.x0,APRON.x1,g.y-1.2,g.y+.008,APRON.z0,APRON.z1,CONC_D);
+  const g=GATEHOUSE, top=g.y+g.h, w=g.wall, s=g.door, floor=g.y+.032;
+  box(APRON.x0,APRON.x1,g.y-1.2,floor,APRON.z0,APRON.z1,CONC_D);
   // Low guard beside the exposed valley edge, leaving the door clear.
-  box(APRON.x0,g.x0,g.y,g.y+.28,g.z1-.19,g.z1,CONC_D);
+  box(APRON.x0,g.x0,floor,g.y+.28,g.z1-.19,g.z1-.008,CONC_D);
   for(let i=0;i<=4;i++) {
     const x=APRON.x0+.08+i*(g.x0-APRON.x0-.16)/4;
-    box(x-.04,x+.04,g.y+.28,g.y+1,g.z1-.14,g.z1-.06,STEEL);
+    box(x-.04,x+.04,g.y+.28,g.y+1,g.z1-.155,g.z1-.045,STEEL);
   }
   for(const h of [.56,.95]) box(APRON.x0,g.x0,g.y+h,g.y+h+.06,g.z1-.14,g.z1-.06,[.97,.53,.06]);
-  box(g.x0,g.x0+w,g.y,g.y+LOOKOUT.sill,g.z0,s.z0,CREAM);
-  box(g.x0,g.x0+w,g.y+LOOKOUT.lintel,top,g.z0,s.z0,CREAM);
-  box(g.x0,g.x0+w,g.y,top,g.z0,g.z0+.65,CREAM);
-  box(g.x0,g.x0+w,g.y,top,s.z0-.25,s.z0,CREAM);
-  box(g.x0,g.x0+w,g.y,top,s.z1,g.z1,CREAM);
-  box(g.x0-.06,g.x0+w+.06,g.y+LOOKOUT.sill-.06,g.y+LOOKOUT.sill,g.z0,s.z0,STEEL);
-  box(g.x1-w,g.x1,g.y,top,g.z0,g.z1,CREAM);
-  box(g.x0+w,g.x1-w,g.y,top,g.z0,g.z0+w,CREAM);
-  box(g.x0,g.x0+w,g.y+2.55,top,s.z0,s.z1,CREAM);
-  for(const z of [s.z0-.09,s.z1]) box(g.x0-.08,g.x0+w+.04,g.y,g.y+2.63,z,z+.09,STEEL);
+  // Butt the window panels against the jambs. Overlapping their front
+  // faces makes the stained concrete and metal trim compete for depth.
+  const sill=g.y+LOOKOUT.sill, lintel=g.y+LOOKOUT.lintel;
+  const near=g.z0+.65, far=s.z0-.25;
+  box(g.x0,g.x0+w,floor,top,g.z0,near,CREAM);
+  box(g.x0,g.x0+w,floor,sill-.06,near,far,CREAM);
+  box(g.x0,g.x0+w,lintel,top,near,far,CREAM);
+  box(g.x0,g.x0+w,floor,top,far,s.z0-.09,CREAM);
+  box(g.x0,g.x0+w,floor,top,s.z1+.09,g.z1,CREAM);
+  box(g.x0-.06,g.x0+w+.06,sill-.06,sill,near,far,STEEL);
+  box(g.x1-w,g.x1,floor,top,g.z0,g.z1,CREAM);
+  box(g.x0+w,g.x1-w,floor,top,g.z0,g.z0+w,CREAM);
+  box(g.x0,g.x0+w,g.y+2.64,top,s.z0-.09,s.z1+.09,CREAM);
+  for(const z of [s.z0-.09,s.z1]) box(g.x0-.08,g.x0+w+.04,floor,g.y+2.64,z,z+.09,STEEL);
   box(g.x0-.08,g.x0+w+.04,g.y+2.55,g.y+2.64,s.z0,s.z1,STEEL);
   box(g.x0-.23,g.x1+.23,top,top+.3,g.z0-.24,g.z1+.24,[.61,.21,.1]);
-  const sill=g.y+LOOKOUT.sill;
-  box(g.x0+w,g.x1-w,g.y,sill-.06,g.z1-w,g.z1,CREAM);
+  box(g.x0+w,g.x1-w,floor,sill-.06,g.z1-w,g.z1,CREAM);
   box(g.x0+w,g.x1-w,g.y+LOOKOUT.lintel,top,g.z1-w,g.z1,CREAM);
-  for(const x of LOOKOUT.posts) box(x-LOOKOUT.half,x+LOOKOUT.half,sill,g.y+LOOKOUT.lintel,g.z1-w,g.z1,STEEL);
-  box(g.x0,g.x1,sill-.06,sill,g.z1-w-.1,g.z1+.06,STEEL);
+  for(const x of LOOKOUT.posts) box(Math.max(g.x0+w,x-LOOKOUT.half),Math.min(g.x1-w,x+LOOKOUT.half),sill,lintel,g.z1-w,g.z1,STEEL);
+  box(g.x0+w,g.x1-w,sill-.06,sill,g.z1-w-.1,g.z1+.06,STEEL);
   // inside: the lever's panel, a desk and the dials
-  box(LEVER.x - 0.7, LEVER.x + 0.7, g.y, g.y + 1.5, g.z0 + w, g.z0 + w + 0.4, [0.38, 0.42, 0.4]);
+  box(LEVER.x - 0.7, LEVER.x + 0.7, floor, g.y + 1.5, g.z0 + w, g.z0 + w + 0.4, [0.38, 0.42, 0.4]);
   box(LEVER.x - 0.55, LEVER.x + 0.55, g.y + 1.5, g.y + 2.3, g.z0 + w, g.z0 + w + 0.12, [0.3, 0.33, 0.32]);
   // Cable trays, service skirting and the engineer's desk.
   // Stop the skirting beneath the cap. Only the steel owns the horizontal sill.
   const enamel = [.08,.26,.23], band = g.y+LOOKOUT.sill-.06;
-  for (const z of [g.z0 + w, g.z1 - w]) {
-    const edge=g.x1-w-.04;
-    box(g.x0+w,edge,g.y,band-.04,z-.04,z+.04,enamel);
-    box(g.x0+w,edge,band-.04,band,z-.045,z+.045,[.82,.47,.1]);
-    for (const h of [2.88,3.02]) box(g.x0+w,g.x1-w,g.y+h,g.y+h+.06,z-.09,z+.09,STEEL);
+  for (const [z,side] of [[g.z0+w,1],[g.z1-w,-1]]) {
+    const trim=(y0,y1,depth,color)=>{
+      const spans=side>0 && y0<band ? [[g.x0+w,LEVER.x-.7],[LEVER.x+.7,g.x1-w]] : [[g.x0+w,g.x1-w]];
+      for(const [x0,x1] of spans) box(x0,x1,y0,y1,Math.min(z,z+side*depth),Math.max(z,z+side*depth),color);
+    };
+    trim(floor,band-.04,.04,enamel);
+    trim(band-.04,band,.045,[.82,.47,.1]);
+    for (const h of [2.88,3.02]) trim(g.y+h,g.y+h+.06,.09,STEEL);
   }
   // Clipboard, stacked logbooks and coffee on the desk by the door.
   const dx=g.x1-w-1.23, dz=g.z1-w-.98;
@@ -168,7 +174,7 @@ function switchboard(map) {
   for(const a of [-.152,.152]) panel(a-.028,a+.028,.81,1.351,.48,.539,STEEL);
   for(let j=0;j<5;j++) panel(.383,.568,1.02+.072*j,1.059+.072*j,.448,.474,j===4?gold:[.31,1.7,.86]);
   // Ribbed rubber mat and a service pipe along the far wall.
-  for (let i = 0; i < 14; i++) panel(-.91,.91,.006,.024,.39+i*.09,.474+i*.09,[.12,.14,.15]);
+  for (let i = 0; i < 14; i++) panel(-.91,.91,.032,.05,.39+i*.09,.474+i*.09,[.12,.14,.15]);
   riser(parts,GATEHOUSE.x1-.42,y+1.4,z+1.29,Math.PI/2);
 
   return exposedInterior(parts, [
@@ -998,7 +1004,7 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, chri
   const g = GATEHOUSE;
   const keys = buildKeys(scene,reduceMotion);
   const panelZ=g.z0+g.wall;
-  for(const [text,dx,h,d,w] of [['PRESA  /  06',-1.64,2.34,.274,1.06],['LLAVE',-.46,.94,.478,.27],['NIVEL',.47,.9,.46,.32]]) {
+  for(const [text,dx,h,d,w] of [['PRESA  /  06',-1.64,2.34,.29,1.06],['LLAVE',-.46,.94,.478,.27],['NIVEL',.47,.9,.46,.32]]) {
     const tag=sign([text],w,w*.185,{bg:'#192824',fg:'#ffe7ac',font:'bold 39px monospace'});
     tag.position.set(LEVER.x+dx,g.y+h,panelZ+d);scene.add(tag);
   }

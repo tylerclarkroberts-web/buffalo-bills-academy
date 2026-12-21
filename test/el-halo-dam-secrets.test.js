@@ -7,7 +7,7 @@ import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival, tunnelFlow } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
 import { terrain, START_BELL, RADIO, rng, ENEMY_SPAWNS } from '../server/elhalo/map.js';
-import { SECRET, MINE_RAMP, MINE_DOOR, STATION, mineRailFloor, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segWorld, segFloor, CREST, SPILL_SLAB, GUN_DECK, RAIL_BRIDGES, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, MINE_RAMP, MINE_DOOR, STATION, mineRailFloor, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segLocal, segWorld, segFloor, CREST, SPILL_SLAB, GUN_DECK, RAIL_BRIDGES, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, DAM_PIERS, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
 
@@ -568,6 +568,59 @@ test('the crest parapet stops fire above the spillway and leaves the view over i
   const shot=h=>wallDist({x:DAM.cx,y:CREST.y+h,z:DAM.cz-DAM.rf-3},dir,6);
   assert.ok(shot(.7)<3);
   assert.equal(shot(1.5),6);
+});
+
+test('concrete piers stop bodies and shots along the crest, with solid caps',()=>{
+  assert.equal(DAM_PIERS.length,5);
+  for(const {a,shaft,cap} of DAM_PIERS) {
+    const pos=(r,v=0)=>segWorld(shaft.s,r,v);
+    const into={x:-Math.sin(a),y:0,z:Math.cos(a)};
+    const eye={...pos(DAM.rf+2.6),y:CREST.y+1.6};
+    assert.ok(Math.abs(wallDist(eye,into,6)-1.4)<.03);
+    assert.ok(insideSolid({...pos(DAM.rf+1),y:eye.y}));
+    assert.equal(groundAt(eye.x,eye.z,cap.y1),CREST.y);
+    const top=pos(DAM.rf+.9);
+    assert.equal(groundAt(top.x,top.z,cap.y1),cap.y1);
+    for(const v of [-.8,0,.8]) {
+      const q=pos(DAM.rf+2.6,v);
+      stepBody(q,3*into.x,3*into.z,.38,CREST.y,1.8);
+      assert.ok(Math.abs(segLocal(shaft.s,q.x,q.z).u-shaft.u1-.38)<.001);
+    }
+    for(const side of [-1,1]) {
+      const q=pos(DAM.rf+1,side*1.7);
+      stepBody(q,-2*side*shaft.tx,-2*side*shaft.tz,.38,CREST.y,1.8);
+      assert.ok(side*segLocal(shaft.s,q.x,q.z).v>1.27);
+    }
+  }
+});
+
+test('the gatehouse walls, window, console and apron rail block a player',()=>{
+  const g=GATEHOUSE;
+  for (const [x,z,dx,dz] of [
+    [g.x0+1,-81,-2,0],[g.x0+1,-77.5,-2,0],[g.x1-1,-79,2,0],
+    [g.x0+1,g.z0+1,0,-2],[g.x0+2,g.z1-1,0,2],[g.x0-2,g.z1-1,0,2],
+  ]) {
+    const q=stepBody({x,z},dx,dz,.38,g.y,1.8);
+    assert.ok(Math.hypot(q.x-x,q.z-z)<.62,JSON.stringify(q));
+  }
+  const q=stepBody({x:LEVER.x,z:LEVER.z+1},0,-2,.38,g.y,1.8);
+  assert.ok(q.z>LEVER.z+.3 && q.z<LEVER.z+.4);
+  assert.equal(ceilingAt(g.x0+1,-79,g.y,1.8),g.y+g.h);
+});
+
+test('gatehouse panels and trim have no overlapping outward faces',async()=>{
+  const { secretParts }=await import('../client/src/mines/elhalo/secrets.js');
+  const blocks=[];
+  secretParts({box:(...b)=>{if(b[0]>16) blocks.push(b.slice(0,6));},arcBox(){},cyl(){}});
+  assert.ok(blocks.length>0);
+  for(const [i,b] of blocks.entries()) for(const other of blocks.slice(0,i)) {
+    for(let face=0;face<6;face++) {
+      if(Math.abs(b[face]-other[face])>.0001) continue;
+      const axes=[0,2,4].filter(k=>k!==(face & ~1));
+      assert.ok(axes.some(k=>Math.min(b[k+1],other[k+1])-Math.max(b[k],other[k])<.0001),
+        'coplanar faces on '+JSON.stringify([b,other]));
+    }
+  }
 });
 
 test('the crest leads straight through the control room doorway to the lever and back',()=>{
