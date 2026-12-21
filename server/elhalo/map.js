@@ -689,9 +689,9 @@ export const CAVE_SPURS = [
 // Alternating backs of the alcoves leave a winding path round the
 // central camouflage pickup. The two returns at either end frame the vault.
 export const CAVE_FINS = [
-  [28,34.85,-41,-34],[35.65,44,-28,-22],
+  [28,32.8,-41,-34],[37.2,44,-28,-22],
   [28,33.35,-8.5,-4],[35.45,39.2,6,10],
-  [28,36.45,24,29],[35.65,45,37,43],
+  [28,36.45,24,29],[39.5,45,37,43],
   [25.8,31,-54,-52.8],[37.1,45,-54,-52.8],
   [28,31,52.8,54],[37.1,45,52.8,54],
 ].map(([x0,x1,z0,z1])=>({x0,x1,z0,z1}));

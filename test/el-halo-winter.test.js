@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ElHalo } from '../server/elhalo/index.js';
 import { Match } from '../server/elhalo/match.js';
+import { CAVE_FINS, canyonSpanX } from '../server/elhalo/map.js';
 import { SOLIDS, MINE_CRATES, MINE_DOOR, HALF_GAUGE, RAIL_BRIDGES, groundAt, CAVE, TUNNELS, BUFADORA, creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRAIN_STATIONS, TRAIN_CARS, trainRun, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
 import { arrival } from '../server/elhalo/flood.js';
 import { ENEMY_TYPES } from '../server/elhalo/rules.js';
@@ -228,21 +229,25 @@ test('every portal pair and direction serves every pair of distinct named statio
   assert.equal(runs.size,192);
 });
 
-test('weapon trains keep every station pairing without a long ride after the last stop',()=>{
+test('weapon trains average under 50 seconds while serving all four stations',()=>{
   const m=new Match({december:()=>true});
   m.join('driver');
   m.wave=1;
-  const pairs=new Set();
-  for(let i=0;i<192;i++){
-    m.rnd=()=>i/192;
+  const stations=new Set();
+  let total=0;
+  const samples=280;
+  for(let i=0;i<samples;i++){
+    m.rnd=()=>(i+.5)/samples;
     m.startTruck();
     const plan=m.truck.plan;
-    assert.ok(plan.secs<=78);
+    total+=plan.secs;
+    assert.ok(plan.secs<=55);
     assert.ok(plan.secs-plan.departures[1]<=20);
     assert.deepEqual(plan.legs.filter(l=>l.stop).map(l=>Math.round(l.t1-l.t0)),[7,7]);
-    pairs.add([...plan.calls].sort().join('|'));
+    for(const name of plan.calls) stations.add(name);
   }
-  assert.equal(pairs.size,6);
+  assert.ok(total/samples>=40 && total/samples<=50);
+  assert.deepEqual(stations,new Set(TRAIN_STATIONS.map(s=>s.name)));
 });
 
 test('steam deliveries take time to build speed, brake to both stops and clear the tunnel before the break',()=>{
@@ -504,6 +509,20 @@ test('rendered rails stop inside the mine and leave the dam and east cave wall c
   assert.ok(snowyBed && snowyTies,'both ballast and sleepers catch snow in the cave');
   assert.ok(lower,'mine rails extend past the parked cart');
   assert.ok(upper,'mine rails still reach the winch');
+});
+
+test('the cave S blocks diagonal sightlines while through trains keep moving',()=>{
+  // Even the easternmost ray past the first and last right-hand walls
+  // must hit the intervening left-hand rock.
+  const right = CAVE_FINS.find(b=>b.z0<=9 && b.z1>=9 && b.x1>=canyonSpanX(9)[1]);
+  const left = CAVE_FINS.find(b=>b.z0<=25 && b.z1>=25 && b.x0<=CAVE.pillar.x1);
+  const exit = CAVE_FINS.find(b=>b.z0<=53 && b.z1>=53 && b.x1>=canyonSpanX(53)[1]);
+  assert.ok(right && left && exit);
+  assert.ok(right.x0+(exit.x0-right.x0)*(25-9)/(53-9)<left.x1);
+  for(const code of [0,6]){
+    const cave=trainRun(code).points.filter(p=>p.x>30 && Math.abs(p.z)<50);
+    assert.ok(cave.length>400 && cave.every(p=>p.speed>6.5));
+  }
 });
 
 test('the outer loop follows the cave floor through both portals with clearance for the train',()=>{
