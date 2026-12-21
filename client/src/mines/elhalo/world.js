@@ -530,7 +530,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     arcBox(r+hw,rf+road,Yc-.8,Yc,h0,h1,CON);
     const wall=CREST_WALL;
     arcBox(wall.r0,wall.r1,Yc,wall.y,wall.a0,wall.a1,CON);
-    arcBox(rf-.42,rf+.2,Yc-.45,Yc-.025,wall.a0,wall.a1,CON2);
+    arcBox(wall.skirt,rf+.2,Yc-.45,Yc-.025,wall.a0,wall.a1,CON2);
     arcBox(rf + road - 0.4, rf + road, Yc, Yc + 1, -TH - 0.012, TH + 0.012, CON); // upstream parapet
     // The upstream skirt remains visible as the water falls. A conduit runs
     // along the inside of the parapet, interrupted by junction boxes.

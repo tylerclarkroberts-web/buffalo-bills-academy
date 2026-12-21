@@ -1169,6 +1169,20 @@ export function createAudio() {
       if (!foley.trainRail) return api.railClack(false,pan,vol);
       fclip(canyonSend(.1,pan,vol),'trainRail',ctx.currentTime,.215,.96+.24*speed/11);
     },
+    // Quiet accents under the main wheel beats. The whistle, brakes and
+    // regular clacks still work if the extra winter bank hasn't arrived.
+    trainJoint(speed,rattle,pan=0,vol=1) {
+      const name=rattle?'trainRattle':'trainJoint';
+      if (!foley[name]) return;
+      const pace=Math.min(1,speed/11);
+      fclip(bus(vol,0,pan),name,ctx.currentTime,(rattle ? .125 : .089)+.063*pace,.78+.29*pace);
+    },
+    trainCreak(bend,pan=0,vol=1) {
+      if (foley.trainCreak) fclip(bus(vol,0,pan),'trainCreak',ctx.currentTime,.17+.1*bend,.84-.24*bend);
+    },
+    trainDrain(pan=0,vol=1) {
+      if (foley.trainDrain) fclip(canyonSend(.12,pan,vol),'trainDrain',ctx.currentTime,.32,.95);
+    },
     trainBell(pan=0,vol=1) {
       const t=ctx.currentTime, d=canyonSend(.24,pan,vol);
       for(const delay of [0,.36]) {

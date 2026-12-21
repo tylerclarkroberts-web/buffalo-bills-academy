@@ -7,7 +7,7 @@ import { Match, EYE } from '../server/elhalo/match.js';
 import { arrival, floodHeight, tunnelDepth, tunnelArrival, tunnelFlow } from '../server/elhalo/flood.js';
 import { CART, CALL_BOXES, railAt, railDistance, RAIL_LENGTH } from '../server/elhalo/minecart.js';
 import { terrain, START_BELL, RADIO, rng, ENEMY_SPAWNS } from '../server/elhalo/map.js';
-import { SECRET, MINE_RAMP, MINE_DOOR, STATION, mineRailFloor, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segLocal, segWorld, segFloor, CREST, SPILL_SLAB, GUN_DECK, RAIL_BRIDGES, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, DAM_PIERS, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
+import { SECRET, MINE_RAMP, MINE_DOOR, STATION, mineRailFloor, BLAST_DOORS, crossesArmor, VOIDS, MINE_ROOMS, MINE_PROPS, MINE_PICKUPS, segLocal, segWorld, segFloor, CREST, CREST_WALL, SPILL_SLAB, GUN_DECK, RAIL_BRIDGES, crestPolar, CRACK, MINE_CRATES, PLANT, ORBITAL_CONSOLE, ORBITAL_CLUES, ORBITAL, inOrbitalShelter, passageRoof, LEVER, MINIGUN, FLOOD, DAM, DAM_PIERS, GATEHOUSE, LOOKOUT, insideSolid, wallDist, ceilingAt, groundAt, stepBody, slideDam, pointInPoly, floodLevel } from '../server/elhalo/map.js';
 
 import { KEY_SPOT, KEY_HOOKS, POWER_GUNS, bunkerFloor } from '../server/elhalo/bunker.js';
 
@@ -306,6 +306,36 @@ test('a rifle can fire out of the upper dam stairs while the deck and spillway s
   assert.ok(Math.abs(wallDist(o,down,12)-(30-SPILL_SLAB.y))<.01);
   assert.ok(insideSolid({...o,y:SPILL_SLAB.y-.12}));
   assert.equal(wallDist({x:10,y:30,z:-85},down,12),4);
+});
+
+test('walking or jumping back from the spillway header cannot put a player inside the dam', () => {
+  for (const off of [-.048, 0, .048]) for (const fps of [30, 60, 120]) {
+    const a = DAM.chute + off, dx = Math.sin(a), dz = -Math.cos(a);
+    const m = setup(), r = SPILL_SLAB.r0 + .5;
+    const p = put(m, 'a', DAM.cx + r * dx, DAM.cz + r * dz, SPILL_SLAB.y);
+    const b = { x:p.x, z:p.z };
+    let vy = 0;
+    let onCap = false;
+    for (let i = 0; i < 2 * fps; i++) {
+      if (i === fps / 2) vy = 7.8;
+      stepBody(b, dx * 5 / fps, dz * 5 / fps, .38, p.y, 1.8);
+      vy -= 15.2 / fps;
+      const h = groundAt(b.x, b.z, p.y), y = Math.max(h, p.y + vy / fps);
+      if (y === h) vy = 0;
+      assert.ok(h >= SPILL_SLAB.y);
+      if (i < fps / 2) {
+        assert.equal(h, SPILL_SLAB.y);
+        assert.ok(crestPolar(b.x, b.z).r + .38 <= CREST_WALL.skirt + 1e-6);
+      }
+      if (y === CREST_WALL.y) onCap = true;
+      p.corr = null;
+      m.move(p, b.x, y, b.z, 1 / fps);
+      assert.equal(p.corr, null, `snap at ${fps} fps on frame ${i}`);
+    }
+    assert.ok(onCap);
+    assert.equal(p.y, CREST.y);
+    assert.ok(crestPolar(p.x,p.z).r > CREST_WALL.r1);
+  }
 });
 
 test('the downstream parapet stops walking, but jumping over it lands in the canyon', () => {

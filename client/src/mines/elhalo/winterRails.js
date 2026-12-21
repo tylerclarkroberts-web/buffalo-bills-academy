@@ -190,7 +190,7 @@ export function layTracks(tex={},christmas) {
     return 1-.995*T.MathUtils.smoothstep(d,0,4.3);
   };
   const portal=id=>dark(TUNNELS.find(t=>t.id===id));
-  const ne=portal('noreste'),sw=portal('suroeste'),nw=portal('noroeste');
+  const ne=portal('noreste'),se=portal('sureste'),sw=portal('suroeste'),nw=portal('noroeste');
   function track(points,{street=false,branch=false,light=()=>1,bladeStart=false,bladeEnd=false}={}) {
     exposed=street || branch;
     let last=points[0],distance=street ? last.distance : 0,nextTie=Math.ceil(distance/tiePitch);
@@ -240,7 +240,7 @@ export function layTracks(tex={},christmas) {
     shade=1;
   }
 
-  const [{points:loop},{points:north},{points:south},{points:spur}]=sidings();
+  const [loop,north,south,neBridge,seBridge,neCave,seCave]=sidings().map(s=>s.points);
   const main=streetTrack();
   track(main,{street:true,light:p=>Math.min(nw(p),sw(p))});
   for(const path of [loop,north,south]) {
@@ -250,9 +250,15 @@ export function layTracks(tex={},christmas) {
     crossing(path,main);
     crossing(path,path===loop ? main : loop,true);
   }
-  track(spur,{branch:true,bladeStart:true,light:ne});
-  switchGear(spur[0],1);
-  crossing(spur,loop);
+  for(const [bridge,cave,light] of [[neBridge,neCave,ne],[seBridge,seCave,se]]) {
+    track(bridge,{branch:true,bladeStart:true,light});
+    track(cave,{branch:true,bladeStart:true,bladeEnd:true,light});
+    for(const path of [bridge,cave]) {
+      switchGear(path[0],1);
+      crossing(path,loop);
+    }
+    crossing(cave,bridge,true);
+  }
 
   // The same stops face inward at both terminals. Leave the middle
   // open so the cable can pass between them to the winding drum.

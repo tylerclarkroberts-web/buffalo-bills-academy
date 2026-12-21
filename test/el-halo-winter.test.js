@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ElHalo } from '../server/elhalo/index.js';
 import { Match } from '../server/elhalo/match.js';
-import { SOLIDS, MINE_CRATES, MINE_DOOR, HALF_GAUGE, RAIL_BRIDGES, groundAt, CAVE, TUNNELS, BUFADORA, creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_EXIT, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
+import { SOLIDS, MINE_CRATES, MINE_DOOR, HALF_GAUGE, RAIL_BRIDGES, groundAt, CAVE, TUNNELS, BUFADORA, creekX, terrain, waterAt, FLOOD, TRUCK, TRAIN, TRAIN_TAIL, TRAIN_STATIONS, trainRun, CABOOSE_DECK, cabooseLanding, inCanyon, stepBody, trainRailAt, truckAt, truckBody, truckTop, truckPush, truckCarry } from '../server/elhalo/map.js';
 import { arrival } from '../server/elhalo/flood.js';
 import { ENEMY_TYPES } from '../server/elhalo/rules.js';
 import { dogsAt } from '../server/elhalo/critters.js';
@@ -176,25 +176,55 @@ test('all eleven Christmas roles provide attack joints, hit flash materials and 
   disposeCast(cast);
 });
 
+test('every portal pair and direction serves every pair of distinct named stations',()=>{
+  const runs=new Set();
+  for(let code=0;code<192;code++) {
+    const plan=trainRun(code);
+    const {entrance,exit,clockwise,calls,points}=plan;
+    assert.ok(Number.isFinite(plan.secs));
+    assert.equal(new Set(calls).size,2);
+    runs.add([entrance,exit,clockwise,...calls.slice().sort()].join('/'));
+    const halts=points.filter(p=>p.pause);
+    assert.equal(halts.length,2);
+    halts.forEach((p,i)=>{
+      const station=TRAIN_STATIONS.find(s=>s.name===calls[i]);
+      assert.ok(Math.hypot(p.x-station.x,p.z-station.z)<3.1);
+    });
+    for(const [point,id] of [[points[0],entrance],[trainRailAt(plan.length-TRAIN_TAIL,plan),exit]]) {
+      const t=TUNNELS[id];
+      assert.ok(Math.hypot(point.x-t.x-9.5*t.nx,point.z-t.z-9.5*t.nz)<.01);
+    }
+    for(let i=1;i<points.length;i++) {
+      const a=points[i-1],b=points[i];
+      assert.ok(b.d>0 && Math.cos(b.yaw-a.yaw)>.995,'continuous switch on run '+code);
+    }
+  }
+  assert.equal(runs.size,192);
+});
+
 test('steam deliveries take time to build speed, brake to both stops and clear the tunnel before the break',()=>{
   const m=new Match({december:()=>true});
   m.join('driver');
   m.wave=1;
   m.startTruck();
-  assert.equal(m.phaseUntil-m.t,TRAIN.secs);
-  assert.ok(TRAIN.secs>TRUCK.secs);
-  for(const leg of TRAIN.legs) assert.ok(leg.accel<=2.13 && leg.accel>=-2.56 && leg.a.speed<=11);
-  const stops=TRAIN.legs.filter(l=>l.stop);
+  const plan=m.truck.plan;
+  const snapshot=m.snapshot();
+  assert.equal(snapshot.tk[6],plan.code);
+  assert.deepEqual(trainRun(snapshot.tk[6]).calls,plan.calls);
+  assert.equal(m.phaseUntil-m.t,plan.secs);
+  assert.ok(plan.secs>TRUCK.secs);
+  for(const leg of plan.legs) assert.ok(leg.accel<=2.13 && leg.accel>=-2.56 && leg.a.speed<=11);
+  const stops=plan.legs.filter(l=>l.stop);
   assert.equal(stops.length,2);
   for(const {t0,t1} of stops) {
     assert.ok(Math.abs(t1-t0-7)<1e-6);
-    assert.equal(truckAt(t0,true).speed,0);
-    assert.deepEqual(truckAt(t0,true),truckAt(t1-.01,true));
-    assert.ok(truckAt(t0-1,true).speed<2);
-    assert.ok(truckAt(t1+1,true).speed<1.5);
+    assert.equal(truckAt(t0,true,plan).speed,0);
+    assert.deepEqual(truckAt(t0,true,plan),truckAt(t1-.01,true,plan));
+    assert.ok(truckAt(t0-1,true,plan).speed<2);
+    assert.ok(truckAt(t1+1,true,plan).speed<1.5);
   }
-  const tail=trainRailAt(TRAIN.length-TRAIN_TAIL);
-  assert.ok((tail.x-TRUCK_EXIT.x)*TRUCK_EXIT.nx+(tail.z-TRUCK_EXIT.z)*TRUCK_EXIT.nz>9);
+  const tail=trainRailAt(plan.length-TRAIN_TAIL,plan), exit=TUNNELS[plan.exit];
+  assert.ok((tail.x-exit.x)*exit.nx+(tail.z-exit.z)*exit.nz>9);
   m.truck.t=42;
   m.tick(.05);
   const b=m.truckBody, car=b.cars.at(-1);
@@ -207,7 +237,7 @@ test('steam deliveries take time to build speed, brake to both stops and clear t
   truckCarry(b,m.truckBody,rider);
   const next=m.truckBody.cars.at(-1);
   assert.ok(Math.hypot(rider.x-next.x,rider.z-next.z)<.001);
-  m.truck.t=TRAIN.secs-.25;
+  m.truck.t=plan.secs-.25;
   m.tick(.1);
   assert.equal(m.phase,'truck');
   m.tick(.1);
@@ -220,7 +250,8 @@ test('the caboose has a boardable back deck, carries a standing rider through bo
   const p=m.join('rider').player;
   m.wave=1;
   m.startTruck();
-  m.truck.t=12;
+  const plan=m.truck.plan;
+  m.truck.t=plan.legs.find(l=>l.stop).t0-1;
   m.tick(.1);
   const b=m.truckBody, car=b.cars.at(-1);
   const rear=v=>({x:car.x+car.s*v,z:car.z+car.c*v,y:car.y});
@@ -234,7 +265,7 @@ test('the caboose has a boardable back deck, carries a standing rider through bo
   const rider={...cabooseLanding(b),y:deck,yaw:Math.atan2(car.s,car.c)};
   Object.assign(p,rider,{corr:null,groundY:deck});
   let stops=0;
-  for(;m.truck.t<TRAIN.secs;){
+  for(;m.truck.t<plan.secs;){
     const prev=m.truckBody;
     m.tick(.1);
     if (!m.truckBody) break;
@@ -253,12 +284,13 @@ test('the caboose has a boardable back deck, carries a standing rider through bo
     assert.equal(p.corr,null,'no drift or server correction at '+m.truck.t);
   }
   assert.equal(stops,2);
-  assert.ok(rider.z>69 && m.truck,'released at the south portal before despawn');
+  const exit=TUNNELS[plan.exit];
+  assert.ok(Math.hypot(rider.x-exit.x,rider.z-exit.z)<2 && m.truck,'released at the exit portal before despawn');
 });
 
 test('the railway joins cleanly at each switch',()=>{
   const main=streetTrack();
-  const [{points:loop},{points:north},{points:south},{points:spur}]=sidings();
+  const [{points:loop},{points:north},{points:south},{points:spur},{points:se},{points:neCave},{points:seCave}]=sidings();
   function joins(p,line) {
     const q=line.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<.001);
     assert.ok(q,'missing join at '+[p.x,p.z]);
@@ -268,8 +300,10 @@ test('the railway joins cleanly at each switch',()=>{
   for(const branch of [loop,north,south]) joins(branch[0],main);
   joins(loop.at(-1),main);
   for(const branch of [north,south]) joins(branch.at(-1),loop);
-  joins(spur[0],loop);
-  for(const [p,id] of [[main[0],'noroeste'],[main.at(-1),'suroeste'],[spur.at(-1),'noreste']]) {
+  for(const path of [spur,se,neCave,seCave]) joins(path[0],loop);
+  joins(neCave.at(-1),spur);
+  joins(seCave.at(-1),se);
+  for(const [p,id] of [[main[0],'noroeste'],[main.at(-1),'suroeste'],[spur.at(-1),'noreste'],[se.at(-1),'sureste']]) {
     const t=TUNNELS.find(t=>t.id===id),dx=p.x-t.x,dz=p.z-t.z;
     const d=dx*t.nx+dz*t.nz;
     assert.ok(Math.abs(dx*t.nz-dz*t.nx)<.001 && d>4.3 && d<t.depth,'ends inside '+id);
@@ -278,7 +312,7 @@ test('the railway joins cleanly at each switch',()=>{
 
 test('the rails of each turnout cross once at grade without doubling back',()=>{
   const main=streetTrack();
-  const [{points:loop},{points:north},{points:south},{points:spur}]=sidings();
+  const [{points:loop},{points:north},{points:south},{points:spur},{points:se},{points:neCave},{points:seCave}]=sidings();
   // Intersect the actual offset rails. Matching centrelines at the tip
   // alone missed a second crossing in the cave and a step at the shop.
   function lane(path,side) {
@@ -308,7 +342,7 @@ test('the rails of each turnout cross once at grade without doubling back',()=>{
     }
     return count;
   }
-  for(const [a,b] of [[spur,loop],[loop,main],[north,main],[south,main],
+  for(const [a,b] of [[spur,loop],[se,loop],[neCave,loop],[seCave,loop],[neCave,spur],[seCave,se],[loop,main],[north,main],[south,main],
     [north,loop],[south,loop]]) {
     assert.equal(crossings(a,b),0,'route crosses its own approach');
     const rails=[-HALF_GAUGE,HALF_GAUGE];
@@ -319,13 +353,10 @@ test('the rails of each turnout cross once at grade without doubling back',()=>{
   }
 });
 
-test('unserved railway extensions have continuous grades and meet the main line',()=>{
+test('both eastern tunnel approaches have continuous grades and meet the main line',()=>{
   const [outer,north,south,...branches]=sidings();
-  assert.equal(branches.length,1,'only the level branch into the northeast tunnel remains');
-  const northEast=TUNNELS.find(t=>t.id==='noreste');
-  const end=branches[0].points.at(-1);
-  assert.ok(Math.hypot(end.x-northEast.x-5*northEast.nx,end.z-northEast.z-5*northEast.nz)<.01);
-  assert.ok(branches[0].points.every(p=>p.y-terrain(p.x,p.z)<.55));
+  assert.equal(branches.length,4);
+  for(const {points} of branches) assert.ok(points.every(p=>p.y-terrain(p.x,p.z)<.55));
   for(const {points} of [outer,north,south]) {
     const p=points[0];
     assert.ok(TRAIN.points.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<.001));
@@ -340,15 +371,15 @@ test('unserved railway extensions have continuous grades and meet the main line'
   }
 });
 
-test('the three approaches meet at rail height and stay clear across both rails',()=>{
-  const [loop,north,south,spur]=sidings();
+test('all approaches meet at rail height and stay clear across both rails',()=>{
+  const [loop,north,south]=sidings();
   for(const [branch,b] of [[north,RAIL_BRIDGES[0]],[south,RAIL_BRIDGES[1]]]) {
     const end=branch.points.at(-1);
     assert.ok(Math.hypot(end.x-b.x0,end.z-b.z)<.001);
     assert.ok(Math.abs(Math.cos(end.yaw))<.04,'turnout joins the span tangentially');
     assert.ok(loop.points.some(p=>Math.hypot(p.x-end.x,p.z-end.z,p.y-end.y)<.001));
   }
-  for(const points of [loop.points,north.points,south.points,spur.points,streetTrack()]) {
+  for(const points of [...sidings().map(s=>s.points),streetTrack()]) {
     for(const side of [-HALF_GAUGE,0,HALF_GAUGE]) {
       let prev=null;
       for(const p of points) {
@@ -443,14 +474,25 @@ test('all twelve axles stay on the rail profile from the northwest to the southw
   const axles=body.children.filter(o=>o.name.startsWith('Axle '));
   assert.equal(axles.length,12);
   const sounds=[], offsets=[-2.1,-1.2,-.3,.6,1.65,2.93,4.23,6.27,7.69,9.85,11.27,13.59];
-  let parkedAngle, puffs=0, frontClacks=0, rearClacks=0;
-  for(let t=0;t<TRAIN.secs;t+=.05) {
-    const c=truckBody(truckAt(t,true)), d=c.distance;
+  let parkedAngle, puffs=0, frontClacks=0, rearClacks=0, lastCreak=-Infinity;
+  const vents=new Set(), joints=new Set();
+  const plan=trainRun(95); // counterclockwise through the cave to the southeast fork
+  for(let t=0;t<plan.secs;t+=.05) {
+    const c=truckBody(truckAt(t,true,plan)), d=c.distance;
     truck.root.position.set(c.x,c.y,c.z);
     truck.root.rotation.y=c.yaw;
-    const tip=train.tick(c,t,.05,false,c.stopped,(name,source,speed)=>{
+    train.tick(c,t,.05,false,c.stopped,(name,source,speed,variant)=>{
       sounds.push(name);
       if (name==='trainChuff' || name==='trainClack') assert.ok(!c.stopped && speed>0);
+      if (name==='trainJoint') {
+        assert.ok(!c.stopped && speed>0);
+        joints.add(variant);
+      }
+      if (name==='trainCreak') {
+        assert.ok(!c.stopped && d-lastCreak>=17);
+        assert.ok(Math.hypot(source.x-c.cars.at(-1).x,source.z-c.cars.at(-1).z)<.5);
+        lastCreak=d;
+      }
       if (name==='trainClack') {
         if (Math.hypot(source.x-c.x,source.z-c.z)<3) frontClacks++;
         else {
@@ -459,25 +501,40 @@ test('all twelve axles stay on the rail profile from the northwest to the southw
           rearClacks++;
         }
       }
+    },(x,y,z,count,opts)=>{
+      assert.ok(Number.isFinite(x+y+z+opts.vx+opts.vy+opts.vz));
+      if(y>c.y+1.6) {
+        if(count===6) puffs++;
+        if(c.stopped) vents.add('idle');
+        if(opts.vy>3) vents.add('whistle');
+      } else if(c.stopped) {
+        const side=(x-c.x)*c.c-(z-c.z)*c.s;
+        assert.ok(side*(opts.vx*c.c-opts.vz*c.s)>0,'steam moves out from the cylinder');
+        vents.add(side>0?'right':'left');
+      }
     });
-    if(tip) {
-      assert.ok(tip.y>c.y+1.6);
-      puffs++;
-    }
     if(c.stopped) {
       parkedAngle??=axles[0].rotation.x;
       assert.equal(axles[0].rotation.x,parkedAngle);
     } else parkedAngle=undefined;
     truck.root.updateMatrixWorld();
     axles.forEach((axle,i)=>{
-      const p=trainRailAt(d-offsets[i]);
+      const p=trainRailAt(d-offsets[i],plan);
       const [x,y,z]=axle.matrixWorld.elements.slice(12,15);
       assert.ok(Math.hypot(x-p.x,y-.425-p.y,z-p.z)<1e-5);
     });
   }
-  for(const cue of ['trainBell','trainBrake','trainWhistle']) assert.equal(sounds.filter(n=>n===cue).length,2,cue);
-  assert.ok(puffs>30 && sounds.filter(n=>n==='trainChuff').length>puffs);
+  assert.deepEqual(vents,new Set(['idle','whistle','left','right']));
+  assert.deepEqual(joints,new Set([false,true]));
+  assert.ok(lastCreak>0);
+  for(const cue of ['trainBell','trainBrake','trainWhistle','trainDrain']) assert.equal(sounds.filter(n=>n===cue).length,2,cue);
+  assert.ok(puffs>30);
+  assert.equal(sounds.filter(n=>n==='trainChuff').length,puffs);
   assert.ok(frontClacks>25 && rearClacks>25);
+  const late=truckBody(truckAt(5,true,plan));
+  const unexpected=()=>assert.fail('no replay on a time jump, no steam with reduced motion');
+  train.tick(late,5,.05,true,false,unexpected,unexpected);
+  train.tick(late,5.5,.05,true,false,unexpected,unexpected);
   train.setActive(false);
   assert.ok(original.visible && truck.show.visible);
   assert.ok(!body.visible && track.visible, "the railway stays in place off season");

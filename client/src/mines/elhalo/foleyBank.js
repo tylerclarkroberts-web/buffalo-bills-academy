@@ -16,6 +16,10 @@ export const ELHALO_FOLEY = {
   trainPuff: { source: 'supplied', winter: true },
   trainPuffAlt: { source: 'supplied', winter: true },
   trainRail: { source: 'supplied', winter: true },
+  trainJoint: { source: 'supplied', winter: true },
+  trainRattle: { source: 'supplied', winter: true },
+  trainCreak: { source: 'supplied', winter: true },
+  trainDrain: { source: 'supplied', winter: true },
   // Weapons, explosions & melee
   rocketLaunch: { source: 'cc0' },
   boom: { source: 'cc0' },
