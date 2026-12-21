@@ -932,6 +932,15 @@ export class Match {
     const end = use.length && use.length === (w.pierce || 1) ? use[use.length - 1].t : wall;
     const first = use[0];
     this.ev('s', p.id, r2(o.x), r2(o.y), r2(o.z), r2(o.x + d.x * end), r2(o.y + d.y * end), r2(o.z + d.z * end), first ? (first.e ? 1 : 2) : 0, W_IDX[id], first?.head ? 1 : 0);
+    if (id === 'arpon') {
+      // A piercing shot can cross several bodies before it hits masonry.
+      for (const h of use) {
+        this.ev('pin', h.e?.id ?? null, h.q?.id ?? null,
+          r2(o.x+d.x*h.t), r2(o.y+d.y*h.t), r2(o.z+d.z*h.t), r2(d.x), r2(d.y), r2(d.z));
+      }
+      if (use.length < w.pierce && wall < Math.min(220,w.range*1.5)-.01)
+        this.ev('pin',null,null,r2(o.x+d.x*wall),r2(o.y+d.y*wall),r2(o.z+d.z*wall),r2(d.x),r2(d.y),r2(d.z));
+    }
     for (const h of use) {
       let baseDmg = w.damage;
       if (w.kind === 'stream' && w.rampMax) {
@@ -984,7 +993,12 @@ export class Match {
       for (const q of this.players.values()) if (q !== p && q.joined && q.online && q.state === 'alive') consider({ q }, { x: q.x, y: q.y + 1, z: q.z });
       s.tgt = best;
     }
-    this.shots.push(s); this.ev(kind === 'rocket' || kind === 'fuel_rod' || kind === 'grenade_shot' ? 'rk' : 'nd', p.id, s.id);
+    this.shots.push(s);
+    // Only variants need an extra field. A close impact can consume the
+    // projectile before the next snapshot, leaving no mesh to identify it.
+    if (kind === 'rocket') this.ev('rk',p.id,s.id);
+    else if (kind === 'needle') this.ev('nd',p.id,s.id);
+    else this.ev(kind === 'fuel_rod' || kind === 'grenade_shot' ? 'rk' : 'nd',p.id,s.id,W_IDX[p.w]);
   }
   throwNade(p, o, kind = 'frag') {
     const cp = Math.cos(p.pitch), f = { x: -Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: -Math.cos(p.yaw) * cp };
@@ -2529,6 +2543,8 @@ export class Match {
           gone = true;
         } else if (wall) gone = true;
       }
+      if (gone && s.w === 'plasma' && s.life > 0)
+        this.ev('ion', r2(s.x), r2(s.y), r2(s.z));
       if (gone) this.shots.splice(i, 1);
     }
     // grenades. Does the straight line a to b run into a wall, rock, or bubble dome?
@@ -3736,6 +3752,7 @@ export class Match {
   }
 
   snapshot({ events = true } = {}) {
+    const embedded = target => target.needles && this.t-target.needles.t <= 3 ? target.needles.n : 0;
     const pl = [];
     for (const p of this.players.values()) {
       const here = p.joined && p.online;
@@ -3746,10 +3763,10 @@ export class Match {
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
         p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : p.seat === 'p' ? 3 : p.seat === 'm' ? 4 : p.seat === 'c' ? 5 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads,
         // PvP (appended, the client reads rows by index): team (-1 none), assists, frags, spawn-protected, the Toro they're in
-        p.team ?? -1, p.assists || 0, p.frags || 0, this.t < (p.protectUntil || 0) ? 1 : 0, p.jid || 0]);
+        p.team ?? -1, p.assists || 0, p.frags || 0, this.t < (p.protectUntil || 0) ? 1 : 0, p.jid || 0, here && p.state === 'alive' ? embedded(p) : 0]);
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
-      (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0) | (e.burn && e.burn.until > this.t ? 16 : 0) | (e.acid?.until > this.t ? 32 : 0)]);
+      (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0) | (e.burn && e.burn.until > this.t ? 16 : 0) | (e.acid?.until > this.t ? 32 : 0), embedded(e)]);
     const tk = this.truck ? truckAt(this.truck.t) : null, j = this.jeep;
     const brMask = (this.barrels[0]?.ready ? 1 : 0) | (this.barrels[1]?.ready ? 2 : 0);
     const s = {
