@@ -484,7 +484,7 @@ export function createAudio() {
         api.setTension(0);
       }
       applyMusic();
-      if (christmas && !idle) return loadFoley(winterFoley);
+      if (!idle) return loadFoley(winterFoley);
     },
     winterAttack(type,pan,vol) {
       const d=bus(vol,0,pan), t=ctx.currentTime;

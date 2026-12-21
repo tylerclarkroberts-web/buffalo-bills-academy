@@ -1,7 +1,8 @@
 import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { parts } from './winter.js';
 import { JOINT_LENGTH } from './winterRails.js';
-import { CABOOSE_DECK, HALF_GAUGE, TRAIN_WIDTH_SCALE, TRAIN, TRAIN_CARS, trainRailAt, truckAt } from '../../../../server/elhalo/map.js';
+import { FREIGHT_LOADS, CABOOSE_DECK, HALF_GAUGE, TRAIN_WIDTH_SCALE, TRAIN, TRAIN_CARS, trainRailAt, truckAt } from '../../../../server/elhalo/map.js';
 
 const red=0xcf1533, cherry=0x921727, fir=0x086548, holly=0x05382f;
 const coal=0x232437, brass=0xffb736, butter=0xffe598, snow=0xfffaf0, steel=0x99afc1;
@@ -10,10 +11,11 @@ const stackZ=-2.12, stackTop=2.59;
 
 const axles=[-2.1,-1.2,-.3,.6,1.65,2.93,...TRAIN_CARS.flatMap(({centre,axle})=>[centre-axle,centre+axle])];
 
-// The logging engine shares the same twelve rolling axles and brake timing.
+// The logging engine shares the same rolling axles and brake timing.
 const iron=0x1e2530, black=0x10141b, plate=0x333e4b, rim=0x596369, gold=0xc7984f;
 const bulbs=[0xff3931,0xffce38,0x39fb91,0x42aaff,0xfff2bd,0xff7035,0x995bff];
 function strand(body,lights,a,b,n) {
+  if(lights.holiday===false) return;
   body.rod(black,a,b,.017);
   for(let i=0;i<n;i++){
     const p=a.map((v,j)=>v+(b[j]-v)*(i+.5)/n);
@@ -175,11 +177,11 @@ function chassis(body,{length:len,deck}) {
   // The porch has its own floor. Stop the sill at the threshold so the
   // brass trim and wooden boards never share the same top face.
   const end=deck?.front ?? len/2, centre=(end-len/2)/2;
-  body.box(holly,0,.688,centre,1.83,.175,end+len/2);
-  body.box(brass,0,.776,centre,1.85,.048,end+len/2);
+  body.box(deck?iron:holly,0,.688,centre,1.83,.175,end+len/2);
+  body.box(deck?black:brass,0,.776,centre,1.85,.048,end+len/2);
   body.box(coal,0,.49,-len/2-.18,.26,.14,.76);
   for(const s of sides) {
-    body.ball(brass,s*.91,.686,0,.053);
+    body.ball(deck?plate:brass,s*.91,.686,0,.053);
     for(const k of sides) body.box(steel,s*.61,.52,k*len/2,.27,.19,.093);
   }
 }
@@ -234,60 +236,191 @@ function mailCoach(body,lights) {
   }
 }
 
+// Preserve the baked plank grain, weathering and marker lights. The body
+// atlas also paints the wheels red, so separate those by local height.
+function freightPaint(material) {
+  material.roughness=1;
+  material.onBeforeCompile=shader=>{
+    const height='varying float carHeight;\n';
+    shader.vertexShader=height+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      carHeight=position.y;
+    `);
+    shader.fragmentShader=height+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      vec3 base=diffuseColor.rgb;
+      float paint=smoothstep(.055,.18,base.r-base.g);
+      float trim=smoothstep(.24,.52,base.g);
+      vec3 iron=base*vec3(.35,.45,.56);
+      vec3 siding=base*vec3(.59,.61,.28);
+      vec3 brass=base*vec3(.68,.39,.10);
+      vec3 body=mix(mix(iron,siding,paint),brass,trim);
+      vec3 wheel=vec3(.13,.16,.20)*dot(base,vec3(.4,.4,.2));
+      diffuseColor.rgb=mix(wheel,body,smoothstep(.58,.72,carHeight));
+    `);
+  };
+}
+
+// The supplied model includes both wheel trucks. Match its track gauge
+// below the frame and lengthen only the rear step and rails for boarding.
+export async function loadCaboose(load=url=>new GLTFLoader().loadAsync(url)) {
+  const {scene}=await load(new URL('./assets/caboose.glb',import.meta.url).href);
+  const {top,front,back}=CABOOSE_DECK;
+  const lengthScale=front/3.6, extension=back-4.37*lengthScale;
+  scene.traverse(node=>{
+    if(!node.isMesh) return;
+    if(node.name==='caboose_body') freightPaint(node.material);
+    if(node.name==='caboose_window_glass') {
+      node.material.color.setHex(0x182b38);
+      node.material.roughness=.48;
+    }
+    const g=node.geometry,p=g.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
+      // Move each wheel assembly out as a unit, clear of the end steps.
+      const undercarriage=y<.84 && Math.abs(z)<3.8;
+      const shift=undercarriage ? Math.max(-1,Math.min(1,x/.65))*(HALF_GAUGE-.75*.595) : 0;
+      const step=Math.min(1,Math.max(0,(z-3.81)/.56));
+      p.setXYZ(i,(x*.595+shift)/TRAIN_WIDTH_SCALE,y*top/1.33,z*lengthScale+extension*step);
+    }
+    p.needsUpdate=true;
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+  });
+  return scene;
+}
+
+function holidayTrim(body,lights) {
+  const {front,back}=CABOOSE_DECK;
+  for(const s of sides){
+    strand(body,lights,[s*1.1,2.39,-front],[s*1.1,2.39,front],24);
+    strand(body,lights,[s*.94,1.65,front],[s*.94,1.65,back-.08],9);
+  }
+  body.add(new T.TorusGeometry(.29,.074,7,22),fir,0,1.62,front+.1);
+  for(let i=0;i<12;i++) lights.ball(i%2?red:butter,.29*Math.sin(i*.524),1.62+.29*Math.cos(i*.524),front+.17,.044);
+  for(const s of sides) body.ball(red,s*.12,1.92,front+.18,.13,.09,.07);
+}
+
 function caboose(body,lights) {
   const {front,back,top}=CABOOSE_DECK;
-  const half=CABOOSE_DECK.half/TRAIN_WIDTH_SCALE;
-  const post=back-.13;
-  const middle=(front+back)/2;
-  // An open, brass-edged boarding platform with inset timber treads.
-  body.box(coal,0,.528,middle,1.57,.212,back-front);
-  const plank=(back-front)/10, thickness=.068;
-  body.box(holly,0,top-thickness-.064,middle,half*2,.128,back-front);
-  for(let i=0;i<10;i++) {
-    const z=front+plank*(i+.5);
-    body.box(i===9?brass:i%2?0xa6582a:0xbe7137,0,top-thickness/2,z,half*2,thickness,plank-.009);
-    for(const s of sides) body.ball(brass,s*.731,top,z,.023,.009,.023);
+  const holiday=lights.holiday, oxide=0x952f27, seam=0x672521, glass=0x213c4c;
+  const start=-2.89, mid=(start+front)/2, span=front-start;
+  // Vertical boards, a black tar roof and a raised lookout over the centre.
+  body.box(seam,0,1.59,mid,1.78,1.58,span);
+  for(let i=0;i<44;i++){
+    body.box([0xb33f32,0xb94535,0xad392e,0xb74033][i%4],0,1.58,start+(i+.5)*span/44,1.82,1.53,span/44-.005);
   }
-  body.box(cherry,0,.524,back,1.814,.311,.07);
-  for(let i=-6;i<=6;i++) body.box(i%2?snow:red,i*.133,.534,back+.036,.132,.178,.026,.26);
-  // Red plank siding, a raised glazed cupola and a rear brakeman's porch.
-  body.box(cherry,0,1.557,-.274,1.78,1.57,2.571);
-  for(let i=0;i<9;i++) body.box(red,0,.894+.166*i,-.274,1.813,.155,2.59);
-  body.box(holly,0,2.351,-.27,1.944,.182,2.806);
-  body.box(brass,0,2.26,-.27,1.96,.057,2.821);
-  body.box(snow,0,2.486,-.27,1.955,.123,2.795);
-  body.box(cherry,0,2.766,-.177,1.47,.552,.962);
-  body.box(holly,0,3.058,-.177,1.667,.12,1.164);
-  body.box(snow,0,3.164,-.177,1.661,.111,1.161);
-  for(const s of sides) {
-    for(const z of [-1.484,.94]) body.box(brass,s*.896,1.509,z,.072,1.445,.071);
-    for(const z of [-1.05,.5]) {
-      body.box(holly,s*.915,1.757,z,.075,.646,.606);
-      lights.box(0xffbd55,s*.963,1.757,z,.031,.527,.496);
-      body.box(brass,s*.986,1.757,z,.032,.544,.046);
+  body.box(oxide,0,2.36,mid,1.91,.12,span+.16);
+  body.box(black,0,2.46,mid,2,.11,span+.34);
+  body.box(holiday?snow:plate,0,2.53,mid,1.91,.05,span+.28);
+  body.box(oxide,0,2.83,mid,1.63,.58,1.29);
+  body.box(black,0,3.15,mid,1.81,.095,1.45);
+  body.box(holiday?snow:plate,0,3.21,mid,1.75,.04,1.41);
+  // Keep the planks flush with the riding surface.
+  const plank=(back-front)/10;
+  body.box(iron,0,.56,(front+back)/2,1.76,.33,back-front);
+  for(let i=0;i<10;i++) body.box(i%2?0x754732:0x865940,0,top-.04,front+(i+.5)*plank,1.86,.08,plank-.007);
+  body.box(black,0,.52,back,1.91,.22,.09);
+  for(const s of sides){
+    const x=s*.93;
+    for(const z of [start+.04,mid-.66,mid+.66,front-.04]){
+      body.box(oxide,x,1.58,z,.044,1.54,.046);
+      for(const y of [.91,2.27]) body.box(rim,x*1.03,y,z,.02,.028,.027);
     }
-    for(const k of sides) {
-      lights.box(butter,.75*s,2.775,-.177+.203*k,.034,.331,.318);
-      lights.box(butter,k*.327,2.775,-.177+.493*s,.533,.331,.03);
+    for(const k of sides){
+      const z=mid+k*1.13;
+      body.box(seam,x,1.8,z,.07,.58,.52);
+      body.box(oxide,x*1.04,1.8,z,.048,.53,.48);
+      body.box(glass,x*1.07,1.81,z,.02,.41,.37);
+      body.box(black,x*1.08,2.04,z,.085,.034,.51);
+      body.box(glass,s*.823,2.85,mid+k*.35,.025,.36,.29);
+      body.box(glass,k*.36,2.85,mid+s*.65,.53,.34,.026);
+      const end=mid+k*(span/2-.22);
+      body.rod(black,[x,2.56,end],[x,2.72,end],.025);
+      body.rod(black,[x,2.72,end],[x,2.72,mid+k*.78],.025);
     }
-    const x=s*(half-.058);
-    for(const z of [front+.084,middle,post]) {
-      body.rod(brass,[x,top,z],[x,1.625,z],.04);
-      body.box(holly,x,.851,z,.146,.107,.149);
+    // Cream block numerals on both flanks, read from outside the car.
+    for(const [i,row] of ['0100111','1100001','0100111','0100100','1110111'].entries()){
+      for(let j=0;j<row.length;j++) if(row[j]==='1')
+        body.box(0xedd7a1,x,1.34-i*.046,mid+s*(3-j)*.042,.025,.047,.043);
     }
-    for(const y of [1.12,1.59]) body.rod(brass,[x,y,post],[x,y,front],.04);
-    body.box(coal,x,1.78,post,.24,.314,.214);
-    lights.ball(0xff260a,x,1.78,post+.132,.106,.118,.068);
-    body.box(brass,x,1.948,post,.252,.044,.234);
-    for(let i=0;i<6;i++) lights.ball(i%2?butter:red,x,1.545,front+.232+i*.307,.045);
+    for(const z of [front+.08,back-.11]){
+      body.rod(black,[x,.75,z],[x,1.62,z],.032);
+      body.box(iron,x,.82,z,.12,.09,.13);
+    }
+    for(const y of [1.17,1.61]) body.rod(black,[x,y,front],[x,y,back-.1],.03);
+    for(let i=0;i<3;i++) body.box(plate,x,.28+i*.17,back-.33,.28,.055,.44);
+    body.box(black,x,1.7,back-.11,.16,.23,.17);
+    lights.ball(0xff3218,x,1.7,back-.012,.062,.076,.04);
+    body.box(oxide,0,1.57,mid+s*span/2,.79,1.53,.065);
+    body.box(glass,0,1.89,mid+s*(span/2+.04),.54,.48,.026);
+    body.box(rim,.29,1.46,mid+s*(span/2+.06),.11,.035,.04);
   }
-  // The wreath hangs on the door, clear of the boarding edge.
-  body.box(holly,0,1.51,1.055,.821,1.464,.096);
-  lights.box(butter,0,1.843,1.112,.544,.511,.021);
-  body.add(new T.TorusGeometry(.308,.084,7,22),fir,0,1.492,1.19);
-  for(let i=0;i<12;i++) lights.ball(i%2?red:butter,.303*Math.sin(i*.524),1.492+.303*Math.cos(i*.524),1.263,.044);
-  for(const s of sides) body.ball(red,s*.129,1.806,1.268,.147,.102,.079);
-  body.ball(brass,0,1.806,1.351,.077);
+}
+
+// Paint over the same solids that stop bullets and carry riders. The open
+// door on either side stays clear all the way down to the brass sill.
+function freightBody(car,holiday) {
+  const group=new T.Group(), body=parts(), lights=parts();
+  group.name=car.kind;
+  chassis(body,car);
+  const paint=holiday?cherry:0x93462d, edge=0x462d25;
+  const end=car.length/2;
+  for(let i=0;i<14;i++) body.box(i%2?0x975633:0xb37346,0,.8,(i-6.5)*car.length/14,1.84,.02,car.length/14-.009);
+  for(const b of car.boxes){
+    if(b.type==='deck') continue;
+    const x=(b.x0+b.x1)/2/TRAIN_WIDTH_SCALE,z=(b.z0+b.z1)/2;
+    const w=(b.x1-b.x0)/TRAIN_WIDTH_SCALE,h=b.y1-b.y0,d=b.z1-b.z0;
+    if(b.type==='timber'){
+      for(let i=0;i<5;i++){
+        const y=.9+i*.2;
+        body.box(i%2?0xc38b4d:0x9f6537,0,y,z,w,.188,d);
+        for(const s of sides) body.box(0xe5bf82,s*w/2,y,z,.012,.16,d-.04);
+      }
+      for(const k of sides) body.box(iron,0,1.31,z+k*.28,w+.035,1.06,.06);
+    } else if(b.type==='crates'){
+      for(const s of sides){
+        body.box(0x915021,s*w/4,1.46,z,w/2-.02,h,d);
+        for(const k of sides){
+          body.box(0xe0ac60,s*w/4,1.46+k*.59,z,w/2,.12,d+.05);
+          body.box(0xca8c42,s*w/4+k*.36,1.46,z,.08,1.11,d+.04);
+        }
+        body.rod(0xd9a861,[s*w/2,.89,z-.43],[s*w/2,2.03,z+.43],.07);
+      }
+    } else {
+      body.box(b.type==='roof'?(holiday?snow:rim):paint,x,b.y0+h/2,z,w,h,d);
+      if(b.type==='siding'){
+        for(let i=0;i<5;i++) body.box(edge,x,1.84,z+(i-2)*d/5,w+.04,h,.022);
+        body.box(gold,x,1.12,z,w+.05,.085,d);
+      }
+    }
+  }
+  for(const s of sides){
+    for(const z of [-end+.16,end-.16]) body.box(brass,s*.91,.645,z,.04,.14,.28);
+    if(car.kind==='boxcar'){
+      for(const k of sides) body.box(iron,s*.88,1.85,k*.86,.16,2.12,.095);
+      body.box(iron,s*.95,2.83,0,.08,.15,car.length);
+      if(holiday) strand(body,lights,[s,2.81,-end],[s,2.81,end],16);
+    }
+  }
+  body.finish(group);
+  group.scale.x=TRAIN_WIDTH_SCALE;
+  if(car.kind==='boxcar'){
+    lights.box(butter,0,2.866,0,.35,.04,.56);
+    lights.finish(group,new T.MeshBasicMaterial({vertexColors:true}));
+    if(!car.supplySlot) return group;
+    const stash=parts();
+    stash.box(fir,0,1.02,0,.75,.44,.56);
+    stash.box(holly,0,1.237,0,.8,.09,.6);
+    for(const s of sides){
+      stash.box(brass,s*.22,1.05,0,.06,.47,.61);
+      stash.box(butter,s*.38,1.04,0,.025,.09,.36);
+      stash.box(butter,s*.38,1.04,0,.025,.28,.085);
+    }
+    group.stash=stash.finish(group);
+    group.stash.name='Freight supplies';
+  }
+  return group;
 }
 
 // Orient a carriage along the chord between its axles, including the grade.
@@ -298,12 +431,13 @@ function align(group,a,b,centre) {
 }
 
 // La Troca still owns the collision, shadow and spinning weapon.
-export function holidayTrain(truck) {
+export function holidayTrain(truck, holiday=true) {
   const root=new T.Group(), loco=new T.Group(), wagon=new T.Group();
-  root.name='Expreso Navideño';
+  root.name=holiday?'Expreso Navideño':'El Carguero';
   root.add(loco,wagon);
   for(const group of [loco,wagon]) {
     const body=parts(), lights=parts();
+    lights.holiday=holiday;
     if(group===loco) {
       engine(body,lights);
       cabin(body,lights);
@@ -313,10 +447,16 @@ export function holidayTrain(truck) {
     lights.finish(group,new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
   }
   const cars=TRAIN_CARS.map((car,i)=>{
+    if(car.boxes){
+      const freight=freightBody(car,holiday);
+      root.add(freight);
+      return freight;
+    }
     const group=new T.Group(), body=parts(), lights=parts();
+    lights.holiday=holiday;
     group.name=car.name;
     chassis(body,car);
-    const paint=[pines,mailCoach,caboose][i];
+    const paint=car.deck?caboose:[pines,mailCoach][i];
     paint(body,lights);
     group.scale.x=TRAIN_WIDTH_SCALE;
     body.finish(group);
@@ -324,11 +464,39 @@ export function holidayTrain(truck) {
     root.add(group);
     return group;
   });
+  const tail=cars.at(-1), fallback=tail.children.slice();
+  if(holiday){
+    const trim=parts(), lights=parts();
+    holidayTrim(trim,lights);
+    trim.finish(tail);
+    lights.finish(tail,new T.MeshBasicMaterial({vertexColors:true}));
+  }
+  const original=cars.slice(), variants=new Map();
   const spin=drivers(root);
   truck.root.add(root);
   let lastTime, lastDistance, parked, lastCreak;
   let stackAt, drainAt, drainUntil, whistleUntil;
   return {
+    fitCaboose(model) {
+      for(const mesh of fallback) mesh.visible=false;
+      for(const i of [axles.length-2,axles.length-1]) root.getObjectByName('Axle '+i).visible=false;
+      tail.add(model.clone());
+    },
+    load(layout,supply) {
+      const manifest=FREIGHT_LOADS[layout];
+      for(let i=0;i<2;i++){
+        cars[i].visible=false;
+        const spec=manifest?.[i];
+        if(spec && !variants.has(spec)){
+          const group=freightBody(spec,holiday);
+          root.add(group);
+          variants.set(spec,group);
+        }
+        cars[i]=spec?variants.get(spec):original[i];
+        cars[i].visible=true;
+        if(cars[i].stash) cars[i].stash.visible=!!supply;
+      }
+    },
     setActive(active) {
       truck.root.children[0].visible=!active;
       root.visible=active;
