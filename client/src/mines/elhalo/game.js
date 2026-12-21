@@ -25,7 +25,7 @@ import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { LOCKER, bunkerCell } from '../../../../server/elhalo/bunker.js';
-import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, hotSpring, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
+import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, trainRun, TUNNELS, JEEP_SPAWN, BUFADORA, hotSpring, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, BLAST_DOORS, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
@@ -176,8 +176,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // pooled effects: one Points cloud for confetti/dust/petals/sparks, tracers, beams, blast flashes
   const PN = gfx0.particles;
-  // Each particle is one of three looks, all in the same cloud: paper (confetti that tumbles and comes to rest), a puff
-  // (dust, steam, smoke: soft, swelling as it thins) or a spark. aLook = life left 1..0, a seed (negative once it has
+  // Each particle is one of four looks, all in the same cloud: paper (confetti that tumbles and comes to rest), a puff
+  // (dust, steam, smoke: soft, swelling as it thins) a spark, or wispy steam. aLook = life left 1..0, a seed (negative once it has
   // landed), the look, and its size in metres.
   const pGeo = new THREE.BufferGeometry(), pPos = new Float32Array(PN * 3), pCol = new Float32Array(PN * 3), pLook = new Float32Array(PN * 4);
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute('aLook', new THREE.BufferAttribute(pLook, 4));
@@ -191,7 +191,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       void main() {
         vCol = color; vLook = aLook;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        float puff = step(0.5, aLook.z) * step(aLook.z, 1.5);
+        float puff = step(0.5, aLook.z) * step(aLook.z, 1.5) + step(2.5, aLook.z);
         gl_PointSize = min(uMax, aLook.w * mix(1.0, 0.7 + 1.5 * (1.0 - aLook.x), puff) * uPx / max(0.1, -mvPosition.z));
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -209,9 +209,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         } else if (vLook.z < 1.5) { // puff
           float d = length(p) * 2.0; if (d > 1.0) discard;
           a = (1.0 - d * d) * 0.4 * smoothstep(0.0, 0.4, vLook.x); c *= uAmb; // dust and smoke take the hour's light
-        } else { // spark: a hot dot
+        } else if (vLook.z < 2.5) { // spark: a hot dot
           float d = length(p) * 2.0; if (d > 1.0) discard;
           a = (1.0 - d) * min(1.0, vLook.x * 3.0); c = mix(c, vec3(1.0), (1.0 - d) * 0.6);
+        } else { // Cylinder and stack steam. Let each wisp roll as it expands.
+          float age = 1.0 - vLook.x;
+          vec2 phase = vec2(seed * 24.0, seed * 41.0) + age * vec2(2.3, -3.1);
+          vec2 q = p + .067 * sin(p.yx * 12.0 + phase) + .029 * sin(p * 26.0 - phase.yx);
+          float cloud = 1.0 - smoothstep(.04, .43, length(q));
+          a = cloud * .32 * smoothstep(0.0, .6, vLook.x);
+          c *= uAmb * (.86 + .14 * cloud);
         }
         gl_FragColor = vec4(c, a);
         #include <colorspace_fragment>
@@ -225,18 +232,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     pMat.uniforms.uTime.value = (performance.now() / 1000) % 600; pMat.uniforms.uAmb.value.setRGB(1 - 0.84 * nightK, 1 - 0.78 * nightK, 1 - 0.6 * nightK);
   };
   let pNext = 0;
-  const LOOK = { paper: 0, puff: 1, spark: 2 };
+  const LOOK = { paper: 0, puff: 1, spark: 2, steam: 3 };
   // pale, greyish colours come out as puffs, bright ones as paper (or sparks, if nothing pulls them down); `look` overrides
-  const emit = (x, y, z, n, colors, { speed = 4, up = 2, life = 1.2, g = 9, drag = 1.5, look, size = 1 } = {}) => {
+  const emit = (x, y, z, n, colors, { speed = 4, up = 2, life = 1.2, g = 9, drag = 1.5, look, size = 1, vx = 0, vy = 0, vz = 0 } = {}) => {
     for (let k = 0; k < n; k++) {
       const i = pNext; pNext = (pNext + 1) % PN; const p = parts[i], c = colors[k % colors.length];
       const a = R() * Math.PI * 2, e = (R() - 0.3) * Math.PI * 0.5, s = speed * (0.3 + R() * 0.7);
-      p.vx = Math.cos(a) * Math.cos(e) * s; p.vz = Math.sin(a) * Math.cos(e) * s; p.vy = Math.sin(e) * s + up * R(); p.life = p.span = life * (0.5 + R() * 0.5); p.g = g; p.drag = drag;
+      p.vx = vx + Math.cos(a) * Math.cos(e) * s; p.vz = vz + Math.sin(a) * Math.cos(e) * s; p.vy = vy + Math.sin(e) * s + up * R(); p.life = p.span = life * (0.5 + R() * 0.5); p.g = g; p.drag = drag;
       const hi = Math.max(c[0], c[1], c[2]), kd = LOOK[look] ?? ((hi - Math.min(c[0], c[1], c[2])) / (hi || 1) < 0.48 ? 1 : g <= 0 ? 2 : 0);
       pPos[i * 3] = x; pPos[i * 3 + 1] = y; pPos[i * 3 + 2] = z; pCol.set(c, i * 3);
-      pLook[i * 4] = 1; pLook[i * 4 + 1] = 0.05 + R() * 0.95; pLook[i * 4 + 2] = kd; pLook[i * 4 + 3] = size * (kd === 1 ? 0.5 : kd === 2 ? 0.16 : 0.21) * (touch ? 1.25 : 1) * (0.75 + R() * 0.5);
+      pLook[i * 4] = 1; pLook[i * 4 + 1] = 0.05 + R() * 0.95; pLook[i * 4 + 2] = kd; pLook[i * 4 + 3] = size * (kd === 3 ? 0.64 : kd === 1 ? 0.5 : kd === 2 ? 0.16 : 0.21) * (touch ? 1.25 : 1) * (0.75 + R() * 0.5);
     }
   };
+  const trainSteam = (x,y,z,count,options) => emit(x,y,z,touch ? Math.ceil(count/2) : count,STEAM,options);
   const tracers = Array.from({ length: 24 }, () => { const m = rich ? tracerBody() : new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let trNext = 0;
   const beams = Array.from({length:4},()=>{
@@ -602,7 +610,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const truckTime = now => truckStart !== null && Number.isFinite(drawOff) ? now / 1000 - drawOff - truckStart : null;
   const truckNow = now => {
     const time=truckTime(now);
-    return truckObj && time!==null ? truckBody(truckAt(time,winter)) : null;
+    return truckObj && time!==null ? truckBody(truckAt(time,winter,truckObj.plan)) : null;
   };
 
   const padTags = new Map(); // PvP: a countdown over an empty pad near you
@@ -853,6 +861,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.tk) {
       const [x, z, yw, wi] = s.tk;
       if (!truckObj) { truckObj = {}; truck.root.visible = true; }
+      if (winter && truckObj.plan?.code !== s.tk[6]) truckObj.plan = trainRun(s.tk[6]);
       lerpTo(truckObj, x, truckGround(x, z), z, yw, s.t);
       const st = s.t - s.tk[5]; if (truckStart === null || Math.abs(st - truckStart) > 0.05) truckStart = Number.isFinite(st) ? st : null;
       if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi],cast.player?.weaponKit); truck.show.add(truckGun); truckGunIdx = wi; }
@@ -1240,12 +1249,22 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'sw8') {
       if (e[1] === myId && !reduceMotion) floodSplash(pos.x - Math.sin(yaw), waterAt(pos.x,pos.z) ?? pos.y, pos.z - Math.cos(yaw));
     }
-    else if (k === 'tr') { big(winter?'¡LLEGÓ EL EXPRESO NAVIDEÑO!':'¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfxAt(winter?'trainWhistle':'honk', ...TRUCK_PATH[0], 200); }
+    else if (k === 'tr') {
+      const portal=winter && TUNNELS[e[2]];
+      const route=truckObj?.plan?.calls?.join(' → ');
+      const suffix=route ? ' · '+route : '';
+      big(winter?'¡LLEGÓ EL EXPRESO NAVIDEÑO!':'¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1])+suffix, (L.WEAPONS[e[1]]?.en || wname(e[1]))+suffix);
+      sfxAt(winter?'trainWhistle':'honk', ...(portal ? [portal.x,portal.z] : TRUCK_PATH[0]), 200);
+    }
     else if (k === 'tg') {
       if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
       else feed(`${nameOf(e[1])} AGARRÓ ${wname(e[2])}`, false, '', `${nameOf(e[1])} TOOK ${L.WEAPONS[e[2]]?.en || wname(e[2])}`);
     }
-    else if (k === 'tg0') { big(winter?'SE VA EL EXPRESO NAVIDEÑO':'SE VA LA TROCA', 1.6); sfxAt(winter?'trainWhistle':'honk', ...TRUCK_PATH.at(-1), 200); }
+    else if (k === 'tg0') {
+      const portal=winter && TUNNELS[e[1]];
+      big(winter?'SE VA EL EXPRESO NAVIDEÑO':'SE VA LA TROCA', 1.6);
+      sfxAt(winter?'trainWhistle':'honk', ...(portal ? [portal.x,portal.z] : TRUCK_PATH.at(-1)), 200);
+    }
     else if (k === 'jp') {
       const tm = L.TEAMS[e[2]];
       if (tm) feed(`EL TORO DEL ${tm.name} ESTÁ LISTO`, false, '', `THE ${tm.en} TORO IS READY`);
@@ -2559,7 +2578,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else {
     set('score', 'text', (me?.pts ?? 0).toLocaleString()); set('wave', 'text', String(Math.max(1, snap?.wv || 1)));
     const stTag = (me?.sk || 0) >= L.STREAK.paradoAt ? ` · ★${L.streakTier(me.sk).name}` : '';
-    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `${winter?'EXPRESO NAVIDEÑO':'LA TROCA'} · ${snap.cd}s` : '') + stTag;
+    const plan = truckObj?.plan;
+    const route = plan?.calls?.filter((_,i) => plan.departures[i] > snap.tk[5]).join(' → ').toUpperCase();
+    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `${winter?(route || 'EXPRESO NAVIDEÑO'):'LA TROCA'} · ${snap.cd}s` : '') + stTag;
     set('left', 'text', leftEs, TR(leftEs));
     }
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
@@ -3208,13 +3229,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     // the truck rolls through, the gun on offer spins over the bed
     if (truckObj) {
-      const c = truckNow(now) || cur(truckObj, now);
+      const c = truckNow(now) || truckBody(truckAt(snap.tk[5],winter,truckObj.plan)) || { ...cur(truckObj,now), plan:truckObj.plan };
       const stopped = c.stopped ?? truckObj.stopped;
       if (winter) {
-        const puff=train.tick(c,truckTime(now) ?? snap.tk[5],dt,reduceMotion,stopped,
-          (name,source,...args)=>sfxAt(name,source.x,source.z,name==='trainWhistle'?80:38,...args));
-        if (puff && near(c.x,c.z,46)) emit(puff.x,puff.y,puff.z,touch?3:6,STEAM,
-          {speed:.59,up:2.25,life:1.14,g:-.37,drag:.62,look:'puff',size:1.45});
+        train.tick(c,truckTime(now) ?? snap.tk[5],dt,reduceMotion,stopped,
+          (name,source,...args)=>sfxAt(name,source.x,source.z,name==='trainWhistle'?80:38,...args),
+          near(c.x,c.z,55) ? trainSteam : null);
       } else truck.ride(c, truck.root.position, dt, reduceMotion, wheelContact, wheelSplash, waterAt);
       truck.root.position.set(c.x, c.y, c.z); truck.root.rotation.y = c.yaw;
       truck.show.rotation.y += dt * 1.8; truck.show.position.y = 3.6 + Math.sin(tt * 2) * 0.12;

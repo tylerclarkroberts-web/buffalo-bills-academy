@@ -92,6 +92,9 @@ function engine(body,lights) {
   for(const s of sides) {
     body.box(plate,.79*s,.986,-1.48,.461,.106,2.28);
     body.box(gold,1.022*s,.99,-1.48,.015,.026,2.28);
+    // Cylinder drain pipes turn outboard below the running boards.
+    body.rod(brass,[.79*s,.77,-2.29],[.94*s,.68,-2.29],.037);
+    body.rod(iron,[.94*s,.68,-2.29],[1.06*s,.68,-2.29],.05);
     for(const z of [-2.02,-1.05]) drum(black,.168,z,.89,.786,.733*s);
     for(const z of [-2.37,-1.66,-1.4,-.69]) drum(rim,.174,z,.032,.786,.733*s);
     body.rod(plate,[.59*s,1.47,-2.22],[.59*s,1.47,-.3],.079);
@@ -122,6 +125,8 @@ function engine(body,lights) {
   body.add(new T.TorusGeometry(.148,.024,6,18,Math.PI),black,0,1.997,-1.23);
   body.add(new T.CylinderGeometry(.058,.126,.154,14),gold,0,2.01,-1.23);
   body.ball(brass,0,1.918,-1.23,.032);
+  upright(brass,.046,2.32,-.742,.19);
+  upright(gold,.074,2.414,-.742,.048);
 }
 
 function cabin(body,lights) {
@@ -318,18 +323,19 @@ export function holidayTrain(truck) {
   });
   const spin=drivers(root);
   truck.root.add(root);
-  let lastTime, lastDistance, parked, idleIn=0;
+  let lastTime, lastDistance, parked, lastCreak;
+  let stackAt, drainAt, drainUntil, whistleUntil;
   return {
     setActive(active) {
       truck.root.children[0].visible=!active;
       root.visible=active;
       lastTime=undefined;
     },
-    tick(c,time,dt,calm,stopped,sound) {
-      const {distance,speed}=c.distance===undefined ? truckAt(time,true) : c;
+    tick(c,time,dt,calm,stopped,sound,steam) {
+      const {distance,speed}=c.distance===undefined ? truckAt(time,true,c.plan) : c;
       const sin=Math.sin(c.yaw), cos=Math.cos(c.yaw);
       const sample=offset=>{
-        const p=trainRailAt(distance-offset), dx=p.x-c.x, dz=p.z-c.z;
+        const p=trainRailAt(distance-offset,c.plan), dx=p.x-c.x, dz=p.z-c.z;
         return {position:new T.Vector3(dx*cos-dz*sin,p.y-c.y,dx*sin+dz*cos),yaw:p.yaw-c.yaw};
       };
       const wheels=spin(sample,calm?0:-distance/radius);
@@ -341,28 +347,77 @@ export function holidayTrain(truck) {
       // on joining, after a tab was hidden, or when the next delivery begins.
       const continuous=time>=lastTime && time-lastTime<.35;
       const crossed=(interval,offset=0)=>continuous && Math.floor((distance-offset)/interval)>Math.floor((lastDistance-offset)/interval);
-      // Two exhaust beats per wheel turn, but just one visible plume.
       const stroke=Math.PI*radius;
       const leaving=continuous && parked && !stopped;
-      const puff=!stopped && (crossed(2*stroke) || leaving);
-      if (!stopped && (crossed(stroke) || leaving)) sound('trainChuff',c,speed,Math.floor(distance/stroke)%2===1);
-      // The front and rear axles reach each joint at different times.
+      const beat=!stopped && (crossed(stroke) || leaving);
+      const alternate=Math.floor(distance/stroke)%2===1;
+      if (!continuous) {
+        lastCreak=distance;
+        stackAt=drainAt=time;
+        drainUntil=whistleUntil=0;
+      }
+      if (beat) sound('trainChuff',c,speed,alternate);
       if (continuous && !stopped) {
         for (const offset of [axles[0],axles.at(-1)]) {
           const at=distance-offset;
-          if (at>=0 && crossed(JOINT_LENGTH,offset)) sound('trainClack',trainRailAt(at),speed);
+          if (at>=0 && crossed(JOINT_LENGTH,offset)) sound('trainClack',trainRailAt(at,c.plan),speed);
+        }
+        // The freight bogie runs between the two louder end beats.
+        const offset=axles[7], at=distance-offset;
+        if (at>=0 && crossed(JOINT_LENGTH,offset)) {
+          sound('trainJoint',trainRailAt(at,c.plan),speed,Math.floor(at/JOINT_LENGTH)%3===1);
+        }
+        // The caboose frame flexes when the coupler swings into a bend.
+        const bend=Math.abs(Math.sin(cars.at(-1).rotation.y-cars.at(-2).rotation.y));
+        if (bend>.19 && distance-lastCreak>17) {
+          sound('trainCreak',trainRailAt(distance-TRAIN_CARS.at(-1).centre,c.plan),Math.min(1,bend*1.7));
+          lastCreak=distance;
         }
       }
-      if(continuous && stopped!==parked) sound(stopped?'trainBrake':'trainWhistle',c);
-      if(continuous && TRAIN.stops.some(s=>lastDistance<s-10 && distance>=s-10)) sound('trainBell',c);
+      if(continuous && stopped!==parked) {
+        sound(stopped?'trainBrake':'trainWhistle',c);
+        drainAt=time;
+        drainUntil=time+(stopped?1.55:1.12);
+        if(leaving) {
+          sound('trainDrain',c);
+          whistleUntil=time+.87;
+        }
+      }
+      if(continuous && (c.plan||TRAIN).stops.some(s=>lastDistance<s-10 && distance>=s-10)) sound('trainBell',c);
       lastDistance=distance;
       lastTime=time;
       parked=stopped;
-      idleIn-=dt;
-      if(calm || !(puff || (stopped && idleIn<=0))) return;
-      idleIn=.86;
-      const tip=new T.Vector3(0,stackTop,stackZ).applyQuaternion(loco.quaternion).add(loco.position);
-      return {x:c.x+tip.x*cos+tip.z*sin,y:c.y+tip.y,z:c.z-tip.x*sin+tip.z*cos};
+      if(calm || !steam) return;
+
+      // Use the locomotive's actual axle chord on grades and curves. Steam
+      // starts with a little of the engine's motion and rises as it slows.
+      const heading=c.yaw+loco.rotation.y;
+      const sx=Math.sin(heading), cz=Math.cos(heading);
+      function vent(x,y,z,count,forward,side,options) {
+        const p=new T.Vector3(x*TRAIN_WIDTH_SCALE,y,z).applyQuaternion(loco.quaternion).add(loco.position);
+        steam(c.x+p.x*cos+p.z*sin,c.y+p.y,c.z-p.x*sin+p.z*cos,count,
+          {...options,look:'steam',vx:side*cz-forward*sx,vz:-side*sx-forward*cz});
+      }
+      // Full exhaust pulses on the stroke, with lighter wisps in between.
+      if (beat || time>=stackAt) {
+        stackAt=time+(stopped ? .24 : .077);
+        vent(0,stackTop,stackZ,beat?6:stopped?2:3,speed*.28,0,{
+          speed:beat?1.05:.59,up:1.05,vy:beat?2.58:1.43,life:beat?1.91:1.32,
+          g:-.55,drag:.83,size:beat?1.88:1.19
+        });
+        if (time<whistleUntil) vent(0,2.44,-.742,3,speed*.3,0,
+          {speed:.56,up:.85,vy:3.8,life:.77,g:-.48,drag:1.47,size:.95});
+      }
+      const releasing=time<drainUntil;
+      if ((releasing && time>=drainAt) || (!releasing && beat)) {
+        drainAt=time+.085;
+        for(const side of sides) {
+          if(!releasing && side!==(alternate?1:-1)) continue;
+          const push=releasing ? 2.6+1.6*(drainUntil-time) : 2.15;
+          vent(side*1.06,.68,-2.29,3,speed*.4,side*push,
+            {speed:1.16,up:.56,vy:.11,life:releasing?1.1:.74,g:-1.75,drag:2.08,size:releasing?1.14:.95});
+        }
+      }
     }
   };
 }

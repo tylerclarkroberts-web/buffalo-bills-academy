@@ -7,6 +7,7 @@
 // The bunker, dam and railway use shared blast doors.
 // Units are metres; x runs across the canyon, z runs along it (north is -z).
 
+import { surveyRailway, itinerary, RUN_COUNT } from './railNetwork.js';
 import { BUNKER, FURNITURE, BUNKER_MOUTHS, bunkerCell, bunkerFloor, bunkerPush } from './bunker.js';
 
 export const BOUNDS = { x0: -41, x1: 45, z0: -76, z1: 76 };
@@ -262,8 +263,8 @@ export const GUN_SLAB = { r0:GUN_DECK.r0-.22, r1:DAM.rf+.04, a0:GUN_DECK.a0-.004
 // Walkable header above the permanent centre spillway, below the crest road.
 export const SPILL_SLAB = { r0:DAM.rf-1.76, r1:DAM.rf+.1, a0:DAM.chute-.066,
   a1:DAM.chute+.066, y:DAM.lip+.38, depth:.31 };
-const overSpill = p => p.r>=SPILL_SLAB.r0 && p.r<=SPILL_SLAB.r1 &&
-  p.a>=SPILL_SLAB.a0 && p.a<=SPILL_SLAB.a1;
+const atSpill = p => p.a>=SPILL_SLAB.a0 && p.a<=SPILL_SLAB.a1;
+const overSpill = p => p.r>=SPILL_SLAB.r0 && p.r<=SPILL_SLAB.r1 && atSpill(p);
 export const MINIGUN = (() => {
   const a = (GUN_DECK.a0 + GUN_DECK.a1)/2, r = GUN_DECK.r0 + .58;
   const [x,z] = damAt(a,r), [sx,sz] = damAt(a,r+.82), [mx,mz] = damAt(a,DAM.rf+2.35);
@@ -407,7 +408,9 @@ function damAir(x, z, feet) {
   if (Math.abs(p.a) > DAM.th - .025 || p.r < DAM.r - 1) return null;
   if (onGunDeck(p) && feet >= CREST.y - .5) return null;
   if (overSpill(p) && feet >= SPILL_SLAB.y-STEP) return null;
-  const lip = feet >= CREST.y + 1.1;
+  // Leave room to step down off the back of the parapet without the crest
+  // snapping the body inward the instant the feet drop below the cap.
+  const lip = feet >= CREST_WALL.y || (p.r >= CREST_WALL.r1 && feet + STEP >= CREST_WALL.y);
   const limit = lip ? CREST.r0 + 1 : slideRadius(feet);
   return p.r <= limit ? { ...p, limit, lip } : null;
 }
@@ -532,7 +535,19 @@ export function boundsCollide(o, r, feet) {
   if (o.x>16 && o.z<-78 && feet>=CREST.y-.4 && feet<CREST.y+1) eastRail(o,r);
   const air = feet === undefined ? null : damAir(o.x, o.z, feet);
   if (feet > CREST.y + GUN_DECK.curb && onGunDeck(crestPolar(o.x,o.z))) return o;
-  if (feet >= SPILL_SLAB.y-STEP && overSpill(crestPolar(o.x,o.z))) return o;
+  if (feet >= SPILL_SLAB.y-STEP && o.z < -68) {
+    const p = crestPolar(o.x, o.z);
+    if (overSpill(p)) {
+      // The header overlaps the dam, but is too low to step onto the crest.
+      // Keep the body outside the skirt and parapet until it clears the top.
+      const limit = CREST_WALL.skirt - r;
+      if (feet + STEP < CREST_WALL.y && p.r > limit) {
+        o.x = DAM.cx + limit * Math.sin(p.a);
+        o.z = DAM.cz - limit * Math.cos(p.a);
+      }
+      return o;
+    }
+  }
   if (air) {
     if (!air.lip && air.r > air.limit - r) {
       o.x = DAM.cx + (air.limit - r) * Math.sin(air.a);
@@ -1217,8 +1232,9 @@ function buildStatic() {
     // Replant the cacti along the verge before building their body and arms.
     if (Math.hypot(x+11,z+63.72)<.5) z-=2.4;
     if (Math.hypot(x-17.92,z-64.8)<.5) z-=1.8;
-    if (Math.hypot(x-29.17,z-61.49)<.5) z+=1.65;
-    if (Math.hypot(x-24,z-64)<.5) z+=3;
+    if (Math.hypot(x-29.17,z-61.49)<.5) z-=3.5;
+    if (Math.hypot(x-24,z-64)<.5) z-=3;
+    if (Math.hypot(x-25.56,z+64.98)<.5) z+=7;
     const y=terrain(x,z);
     if (approach.some(([a,b]) => segHitsRect(a,b,{x0:x,x1:x,z0:z,z1:z},2.5))) continue;
     const noStand = x < RIDGE_FACE.x1 + 8 && Math.abs(z) < RIDGE_FACE.z1 + 3; // no hopping off a cactus up El Paso Alto's face
@@ -1247,6 +1263,7 @@ function buildStatic() {
     const y = terrain(x, z); i++; taken.push({ x, z, r });
     // Preserve the rest of the seeded scree, leaving the stair landing clear.
     if (BUNKER_MOUTHS.some(h=>Math.hypot(h.x-x,h.z-z)<3+r)) continue;
+    if (x>23 && x<30 && z>63 && z<68) continue; // southeast cave switch
     talus.push({ x, z, y, r, sq });
     if (r >= 0.35) stops.push({ x, z, r, y0: y - 0.5, y1: y + r * (0.25 + sq), k: 'talus', over: r * (0.25 + sq) <= STEP });
   }
@@ -1322,7 +1339,24 @@ const watchPost=[[-17,-13.55],[-10.45,-7]].map(([x0,x1])=>({
   x0,x1,z0:75.8,z1:76.2,y0:.85,y1:5.12,k:'watchPost',noStand:true,
 }));
 const bunkerSolids = [...watchPost, ...FURNITURE];
-export const SOLIDS = [...bunkerSolids, ...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS, ...RADIO_SOLIDS, pedestal];
+// Sign and bench centres. Facing is the direction from the seat to the track.
+export const TRAIN_STATIONS = [
+  {name:'La Misión',x:-8.5,z:-28,yaw:Math.PI/2},
+  {name:'La Mansión',x:-12.65,z:42,yaw:Math.PI/2},
+  {name:'La Presa',x:18,z:-59.95,yaw:Math.PI},
+  {name:'Cueva del Eco',sheltered:true,x:37.65,z:-15.2,yaw:-Math.PI/2},
+].map(p=>({...p,y:terrain(p.x,p.z)}));
+const benches=TRAIN_STATIONS.flatMap(({x,y,z,yaw})=>{
+  const across=Math.abs(Math.cos(yaw))>.5;
+  const dx=across?1.18:.36, dz=across ? .36 : 1.18;
+  const backX=x-.266*Math.sin(yaw), backZ=z-.266*Math.cos(yaw);
+  const sx=across ? 1.22 : .09, sz=across ? .09 : 1.22;
+  return [
+    {x0:x-dx,x1:x+dx,z0:z-dz,z1:z+dz,y0:y-.25,y1:y+1.02,k:'bench'},
+    {x0:backX-sx,x1:backX+sx,z0:backZ-sz,z1:backZ+sz,y0:y+1.7,y1:y+2.33,k:'stationSign'},
+  ];
+});
+export const SOLIDS = [...benches,...bunkerSolids, ...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops, ...DAM_SOLIDS, ...RADIO_SOLIDS, pedestal];
 // The waist-high sill still stops a player. Shots pass between the visible
 // steel mullions, in either direction, including physical projectiles.
 const shotSolids = SOLIDS.filter(b => b !== pedestal).flatMap(b => b.guard ? [
@@ -1448,7 +1482,6 @@ export const TRAIN_CARS = [
 export const TRAIN_TAIL = TRAIN_CARS.at(-1).centre + CABOOSE_DECK.back;
 function truckPlan(steam=false) {
   const cruise = steam ? 11 : TRUCK_SPEED;
-  const lateral = steam ? 3.4 : 19;
   // Round each waypoint with a quadratic bend. Sample once, so riders,
   // collisions and rendering all follow the same distance and heading.
   const points = [];
@@ -1480,6 +1513,10 @@ function truckPlan(steam=false) {
     points[0].speed = 5;
   }
 
+  return timeRoute(points,steam);
+}
+function timeRoute(points,steam) {
+  const lateral = steam ? 3.4 : 19;
   // Limit cornering speed, then work backwards for braking and forwards
   // for acceleration using v² = u² + 2as.
   for (let i = 0; i < points.length; i++) {
@@ -1523,10 +1560,21 @@ for (const p of TRAIN.points) {
 TRAIN.length = railLength;
 TRAIN.stops = TRAIN.points.filter(p=>p.pause).map(p=>p.distance);
 
+export const RAILWAY=surveyRailway(TRAIN.points,RAIL_BRIDGES,TUNNELS,terrain,railBridge,HALF_GAUGE);
+export function trainRun(code) {
+  if(!Number.isInteger(code) || code<0 || code>=RUN_COUNT) return TRAIN;
+  const trip=itinerary(RAILWAY,TUNNELS,TRAIN_STATIONS,code,TRAIN_TAIL);
+  const {points}=trip;
+  const timing=timeRoute(points,true);
+  const halts=timing.legs.filter(l=>l.stop);
+  return {...trip,...timing,length:points.at(-1).distance,
+    stops:halts.map(l=>l.a.distance),departures:halts.map(l=>l.t1)};
+}
+
 // The cars follow by distance, including while the engine brakes and waits.
 // Extend the first tangent backwards into the tunnel for the initial rollout.
-export function trainRailAt(distance) {
-  const points = TRAIN.points;
+export function trainRailAt(distance,plan=TRAIN) {
+  const points = plan.points;
   let lo=1, hi=points.length-1;
   while(lo<hi) {
     const i=(lo+hi)>>1;
@@ -1539,8 +1587,7 @@ export function trainRailAt(distance) {
     yaw:a.yaw + Math.atan2(Math.sin(turn),Math.cos(turn))*k };
 }
 
-export function truckAt(t, winter=false) {
-  const plan = winter ? TRAIN : TRUCK;
+export function truckAt(t, winter=false, plan=winter ? TRAIN : TRUCK) {
   const legs = plan.legs;
   let lo = 0, hi = legs.length - 1;
   while (lo < hi) {
@@ -1554,7 +1601,7 @@ export function truckAt(t, winter=false) {
   const turn = b.yaw - a.yaw;
   const yaw = a.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
   return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw, accel, stopped: !!stop, done: t >= plan.secs,
-    distance: winter ? a.distance + k*b.d : undefined, speed: a.speed + accel*dt };
+    plan:winter ? plan : undefined, distance: winter ? a.distance + k*b.d : undefined, speed: a.speed + accel*dt };
 }
 
 // ---- the truck is solid. Its frame: u across, v along (the nose is at -v, as in makeTruck); tops over its ground.
@@ -1579,9 +1626,11 @@ export function truckBody(tk) {
   }
   if (tk.distance !== undefined) {
     b.speed = tk.speed;
+    b.plan = tk.plan;
+    b.y = trainRailAt(tk.distance,tk.plan).y;
     b.cars = TRAIN_CARS.map(car => {
-      const front = trainRailAt(tk.distance-car.centre+car.axle);
-      const rear = trainRailAt(tk.distance-car.centre-car.axle);
+      const front = trainRailAt(tk.distance-car.centre+car.axle,tk.plan);
+      const rear = trainRailAt(tk.distance-car.centre-car.axle,tk.plan);
       const yaw = Math.atan2(rear.x-front.x,rear.z-front.z);
       return { x:(front.x+rear.x)/2, z:(front.z+rear.z)/2, y:(front.y+rear.y)/2,
         c:Math.cos(yaw), s:Math.sin(yaw), car };
@@ -1679,6 +1728,13 @@ export function groundAt(x, z, feet, solids = SOLIDS) {
     if (c.noStand) continue;
     if (c.r) { if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r && c.y1 <= feet + STEP && c.y1 > h) h = c.y1; }
     else if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y1 <= feet + STEP && c.y1 > h) h = c.y1;
+  }
+  // Catch a jump back from the header on the parapet before stepping down
+  // onto the road. The spillway slab itself ends halfway under this wall.
+  if (z < -68 && feet + STEP >= CREST_WALL.y) {
+    const p = crestPolar(x,z);
+    if (atSpill(p) && p.r >= CREST_WALL.r0 && p.r <= CREST_WALL.r1)
+      h = Math.max(h, CREST_WALL.y);
   }
   if (z < -68 && feet >= CREST.y) for (const c of crestBlocks) {
     if (c.y1 > feet + STEP || c.y1 <= h) continue;
@@ -1851,7 +1907,7 @@ export function crossesArmor(a,b) {
 }
 
 const DAM_LAYERS = [[CANYON_Y0, 3], [3, 8], [8, 13], [13, 18], [18, 22], [22, DAM.crest - 0.8]];
-export const CREST_WALL={r0:DAM.rf-.3,r1:DAM.rf+.3,a0:-DAM.th-.012,a1:GUN_DECK.a0,y:CREST.y+1.1,depth:1.1};
+export const CREST_WALL={skirt:DAM.rf-.42,r0:DAM.rf-.3,r1:DAM.rf+.3,a0:-DAM.th-.012,a1:GUN_DECK.a0,y:CREST.y+1.1,depth:1.1};
 const upstreamWall={r0:DAM.rf+DAM.road-.4,r1:DAM.rf+DAM.road,a0:-DAM.th-.012,a1:DAM.th+.012,y:CREST.y+1,depth:1};
 const deckPrisms = [GUN_SLAB,SPILL_SLAB,CREST_WALL,upstreamWall].flatMap(({r0,r1,a0,a1,depth,y=CREST.y}) => {
   const n = Math.ceil((a1-a0)*r1/1.1), span = (a1-a0)/n, len = span*r1*1.02;

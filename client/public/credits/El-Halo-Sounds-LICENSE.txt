@@ -141,5 +141,9 @@ Original filenames identify the contributors and the source recordings.
    trainPuff.mp3     freesound_community-steam-engine-speeding-up-28760.mp3
    trainPuffAlt.mp3  freesound_community-steam-engine-speeding-up-28760.mp3
    trainRail.mp3     scottishperson-sound-effect-steam-train-248534.mp3
+   trainJoint.mp3    arunangshubanerjee-loose-railway-track-sound-trains-passing-loopable-332669.mp3
+   trainRattle.mp3   kokoreli777-inside-old-train-169418.mp3
+   trainCreak.mp3    kokoreli777-inside-old-train-169418.mp3
+   trainDrain.mp3    freesound_community-air-or-steam-pressure-release-29600.mp3
 
 Remaining short UI ticks, hitmarkers and shield alarm pulses are synthesised live in audio.js.

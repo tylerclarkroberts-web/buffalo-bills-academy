@@ -3,11 +3,12 @@ import { SnowTracks, winterFloor, dogFloor } from './winter.js';
 // The server owns the lobby, enemies (and their leaps), waves, the street dogs and the elote man, the supply truck, the jeep, grenades, rockets, needles, damage
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
+import { RUN_COUNT } from './railNetwork.js';
 import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelFlow } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt } from './minecart.js';
 import { waterAt, creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
-  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, trainPushJeep, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
+  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, trainRun, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, trainPushJeep, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, DAM, SPILL_SLAB, onMineRamp, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
@@ -542,7 +543,7 @@ export class Match {
   // so a rider is never dropped off the mattress for lag
   nearbyTruck(x, z) {
     if (this.phase !== 'truck' || !this.truckBody || Math.hypot(x - this.truckBody.x, z - this.truckBody.z) > (this.winter ? TRAIN_TAIL + 6 : 10)) return [];
-    return this.truck.poses ??= [-0.3, -0.2, -0.1, 0, 0.1].map(d => d ? truckBody(truckAt(this.truck.t + d, this.winter)) : this.truckBody);
+    return this.truck.poses ??= [-0.3, -0.2, -0.1, 0, 0.1].map(d => d ? truckBody(truckAt(this.truck.t + d, this.winter, this.truck.plan)) : this.truckBody);
   }
   move(p, x, y, z, dt, nowMs = 0) {
     // A late packet from the old position must preserve the new spawn's facing direction.
@@ -1383,7 +1384,7 @@ export class Match {
     if (this.phase === 'break' && this.isPvp()) { if (t >= this.phaseUntil) this.startPvp(); return; }
     if (this.phase === 'truck') {
       this.truck.t += t - this.truck.at; this.truck.at = t;
-      const tk = truckAt(this.truck.t, this.winter), j = this.jeep;
+      const tk = truckAt(this.truck.t, this.winter, this.truck.plan), j = this.jeep;
       this.truckBody = truckBody(tk); this.truck.poses = null;
       if (this.truckBody && inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - this.truckBody.y) < 3.4) this.gift(p);
       if (j && this.truckBody?.cars) {
@@ -1392,7 +1393,7 @@ export class Match {
         const q = { x: j.x, z: j.z };
         if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collideJeep(q, j.y); j.x = q.x; j.z = q.z; j.y = this.jeepFloor(q.x, q.z, j.y + 0.6); }
       }
-      if (tk.done) { this.truck = null; this.truckBody = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0'); }
+      if (tk.done) { this.truck = null; this.truckBody = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0', tk.plan?.exit); }
       return;
     }
     if (this.phase === 'break' && t >= this.phaseUntil) {
@@ -1470,20 +1471,21 @@ export class Match {
     }
     for (const e of this.enemies) e.dead = true; // anything left (test waves) is held off: the canyon goes quiet
     this.queue = []; this.notes = [];
-    this.phase = 'truck'; this.phaseUntil = t + (this.winter ? TRAIN : TRUCK).secs;
+    const plan=this.winter ? trainRun(Math.floor(this.rnd()*RUN_COUNT)) : TRUCK;
+    this.phase = 'truck'; this.phaseUntil = t + plan.secs;
     const wId = L.truckWeapon(this.wave, this.rnd, this.truckUsed);
     this.truckUsed ||= new Set();
     const pool = L.TRUCK_BRACKETS[L.truckBracket(this.wave)];
     if (pool.every((id) => this.truckUsed.has(id) || id === wId)) this.truckUsed.clear();
     this.truckUsed.add(wId);
-    this.truck = { n: this.wave, at: t, t: 0, weapon: wId };
+    this.truck = { n: this.wave, at: t, t: 0, plan, weapon: wId };
     L.TRUCK_ALWAYS.forEach((staple, idx) => {
       if (!this.pickups.some((k) => k.kind === 'weapon' && k.w === staple)) {
         const x = -2.8 - idx * 1.4, z = -4.2;
         this.spawnWeaponPickup(staple, null, null, { at: { x, z, y: this.ground(x, z, 50) } });
       }
     });
-    this.ev('tr', this.truck.weapon);
+    this.ev('tr', this.truck.weapon, plan.entrance);
   }
   spawnWeaponPickup(w, p, slot = null, { offset = 0.55, at = null } = {}) {
     if (!WEAPONS[w] || WEAPONS[w].mounted) return null;
@@ -3144,7 +3146,7 @@ export class Match {
       p.actWas = p.act; return;
     }
     if (this.truck && p.truckGot !== this.truck.n) {
-      const tk = truckAt(this.truck.t, this.winter);
+      const tk = truckAt(this.truck.t, this.winter, this.truck.plan);
       if (Math.hypot(tk.x - p.x, tk.z - p.z) < MATCH.truck.reach) { if (edge) this.gift(p); else p.prompt = { k: 'truck', label: WEAPONS[this.truck.weapon].name }; p.actWas = p.act; return; }
     }
     const downed = [...this.players.values()].find((q) => q !== p && q.joined && q.online && q.state === 'downed' && Math.hypot(q.x - p.x, q.z - p.z) < MATCH.reviveRange);
@@ -3846,7 +3848,7 @@ export class Match {
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
       (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0) | (e.burn && e.burn.until > this.t ? 16 : 0) | (e.acid?.until > this.t ? 32 : 0), embedded(e)]);
-    const tk = this.truck ? truckAt(this.truck.t, this.winter) : null, j = this.jeep;
+    const tk = this.truck ? truckAt(this.truck.t, this.winter, this.truck.plan) : null, j = this.jeep;
     const brMask = (this.barrels[0]?.ready ? 1 : 0) | (this.barrels[1]?.ready ? 2 : 0);
     const s = {
       winter: this.winter, trackReset: this.winter && !events, tracks: this.tracks?.sample(this, !events),
@@ -3861,7 +3863,7 @@ export class Match {
       fk: this.keys.map(k=>k.owner!=null || k.spent ? null : [r2(k.x),r2(k.y),r2(k.z),k.homeAt ? 1 : 0]),
       pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || k.eq || 0, k.rack ? 1 : 0])
         .concat(this.fixedWeapons() ? POWER_GUNS.flatMap((g,i)=>this.t>=this.gunReady[i] ? [[-1-i,'weapon',g.x,g.y,g.z,g.w,0]] : []) : []),
-      tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0, r2(this.truck.t)] : 0,
+      tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0, r2(this.truck.t), this.truck.plan?.code ?? null] : 0,
       jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.gunner ? j.ty : j.yaw), j.gunner ? r2(j.tp) : 0, j.passenger] : 0,
       // every Toro: id, the jp fields, health %, team, wrecked, flat tire mask, airborne
       js: this.jeeps.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), r2(q.yaw), q.driver, q.gunner, r2(q.gunner?q.ty:q.yaw), q.gunner?r2(q.tp):0, q.passenger, Math.max(0, Math.round(100 * q.hp / L.PVP.toro.hp)), q.team ?? -1, q.dead ? 1 : 0, q.flats || 0, q.blowVy != null ? 1 : 0]),

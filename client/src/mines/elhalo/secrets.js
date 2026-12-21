@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import valve from './assets/valve.json' with { type: 'json' };
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, MINE_RAMP, rampFloor, stationEnd, SECRET, VOIDS, MINE_ROOMS, MINE_PROPS, segWorld, segFloor, DAM, CRACK, RADIO, RADIO_DOOR, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, APRON, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
+import { frost } from './winter.js';
+import { TRAIN_STATIONS, rng, MINE_RAMP, rampFloor, stationEnd, SECRET, VOIDS, MINE_ROOMS, MINE_PROPS, segWorld, segFloor, DAM, CRACK, RADIO, RADIO_DOOR, RADIO_SOLIDS, ORBITAL_CLUES, ORBITAL, GATEHOUSE, APRON, LOOKOUT, LEVER, FLOOD, damPoint, terrain } from '../../../../server/elhalo/map.js';
 import { mineCrates } from './mineCrates.js';
 
 import { FALL_TIME, SPILL_SECONDS } from '../../../../server/elhalo/flood.js';
@@ -39,6 +40,53 @@ function sign(lines, w, h, { bg = '#2a1420', fg = '#ffc23a', font = 'bold 40px V
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: !bg, alphaTest: bg ? 0 : 0.3 }));
 }
 const CONC_D = [0.55, 0.53, 0.49], SAND = [0.74, 0.46, 0.3], ROCKD = [0.36, 0.22, 0.16], WOOD = [0.42, 0.26, 0.15], STEEL = [0.28, 0.3, 0.32], CONC = [0.6, 0.58, 0.54], CREAM = [0.9, 0.86, 0.76];
+
+// Two-sided enamel nameboards so the same halt reads from either direction.
+function buildStations(scene,christmas) {
+  const pieces=[], iron=[.043,.072,.067], green=[.022,.135,.106], brass=[.86,.5,.13];
+  const cedar=[.53,.195,.066], honey=[.65,.272,.087];
+  const box=(x,y,z,w,h,d,col)=>pieces.push(boxG(x-w/2,x+w/2,y-h/2,y+h/2,z-d/2,z+d/2,col));
+  for(let i=0;i<4;i++) box(0,.49,-.15+i*.127,2.08,.064,.116,i%2?cedar:honey);
+  for(let i=0;i<3;i++) box(0,.68+i*.132,-.216,2.08,.12,.066,i%2?honey:cedar);
+  for(const side of [-1,1]) {
+    const x=side*1.11,leg=side*.91;
+    for(const z of [-.18,.23]) {
+      box(leg,.153,z,.068,.63,.077,iron);
+      box(leg,.04,z,.132,.1,.147,green);
+    }
+    box(leg,.43,.034,.09,.091,.56,iron);
+    box(leg,.692,-.28,.074,.626,.077,iron);
+    box(leg,.608,.224,.045,.21,.051,iron);
+    box(leg,.721,.034,.088,.051,.506,green);
+    for(let i=0;i<3;i++) box(leg,.68+i*.132,-.179,.028,.028,.014,brass);
+    box(x,1.032,-.266,.106,2.61,.112,green);
+    box(x,.08,-.266,.164,.42,.18,iron);
+    for(const y of [.285,1.65,2.33]) box(x,y,-.266,.144,.053,.15,brass);
+    pieces.push(paint(new THREE.SphereGeometry(.078,10,6).translate(x,2.413,-.266),brass));
+  }
+  box(0,2,-.266,2.44,.606,.156,green);
+  box(0,2,-.266,2.364,.526,.166,brass);
+  box(0,2,-.266,2.328,.489,.176,green);
+  box(0,2.308,-.266,2.52,.046,.215,iron);
+  const model=mergeGeometries(pieces);
+  for(const {x,y,z,yaw,name,sheltered} of TRAIN_STATIONS) {
+    const mat=new THREE.MeshLambertMaterial({vertexColors:true});
+    if(christmas && !sheltered) frost(mat,christmas);
+    const bench=new THREE.Mesh(model,mat);
+    bench.name=name;
+    bench.position.set(x,y,z);
+    bench.rotation.y=yaw;
+    bench.castShadow=bench.receiveShadow=true;
+    const label=sign([name.toUpperCase()],2.26,.45,{bg:'#094638',fg:'#fff1bf',font:'bold 56px Georgia, serif',px:512});
+    for(const face of [1,-1]) {
+      const board=face===1?label:label.clone();
+      board.position.set(0,1.99,-.266+face*.093);
+      board.rotation.y=face===1?0:Math.PI;
+      bench.add(board);
+    }
+    scene.add(bench);
+  }
+}
 
 // ---- the bits that never move: merged into the town. box/cyl are world.js's helpers.
 export function secretParts({ box, cyl, arcBox }) {
@@ -1001,6 +1049,7 @@ export function buildSecrets(scene, { mat, tex, walls, detailedTown, flood, chri
   const { crest: Yc } = DAM, group = (parts) => { const m = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(m); return m; };
   const crates=mineCrates(scene,paint,walls,detailedTown,reduceMotion,sign);
   scene.add(layTracks(tex,christmas));
+  buildStations(scene,christmas);
   const g = GATEHOUSE;
   const keys = buildKeys(scene,reduceMotion);
   const panelZ=g.z0+g.wall;

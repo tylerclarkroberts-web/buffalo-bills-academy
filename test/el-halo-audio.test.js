@@ -96,9 +96,9 @@ function mockWebAudio() {
 
 test('El Halo foley & voice clips: every entry is present in client/public, compact, and credited', () => {
   assert.equal(FOLEY_URL, '/elhalo/foley/');
-  assert.equal(FOLEY_CLIPS.length, 79);
-  assert.equal(Object.keys(ELHALO_FOLEY).length, 69);
-  assert.equal(Object.values(ELHALO_FOLEY).filter(s=>s.source==='supplied').length,12);
+  assert.equal(FOLEY_CLIPS.length, 83);
+  assert.equal(Object.keys(ELHALO_FOLEY).length, 73);
+  assert.equal(Object.values(ELHALO_FOLEY).filter(s=>s.source==='supplied').length,16);
   assert.equal(Object.keys(ELHALO_VOICES).length, 10);
 
   const dir = path.join(ROOT, 'client/public/elhalo/foley');
@@ -120,7 +120,7 @@ test('El Halo foley & voice clips: every entry is present in client/public, comp
     assert.ok(size > 1000 && size < 300_000, `${name}.mp3 size is sensible (${size} B)`);
     assert.match(credits, new RegExp(`\\b${name}\\.mp3\\b`), `${name}.mp3 is credited`);
   }
-  assert.ok(winter < 65_000, 'train recordings stay under 65 kB');
+  assert.ok(winter < 90_000, 'train recordings stay under 90 kB');
   assert.ok(total < 1_600_000, `foley bank stays under 1.6 MB (${total} B)`);
 });
 
@@ -493,15 +493,20 @@ test('only a winter lobby loads the train samples and each cue uses its recordin
     assert.deepEqual(trainRequests(),[]);
     await audio.season(true);
     await audio.season(true);
-    assert.equal(trainRequests().length,5);
+    assert.equal(trainRequests().length,9);
     audio.trainWhistle(.5,.6);
     audio.trainChuff(1,false,-.5,.4);
     audio.trainChuff(9,true,-.5,.4);
     audio.trainClack(9,.7,.5);
     audio.trainBrake(.4,.6);
+    audio.trainJoint(9,false,.2,.4);
+    audio.trainJoint(6,true,.3,.5);
+    audio.trainCreak(.6,-.5,.6);
+    audio.trainDrain(.5,.4);
     assert.equal(mock.oscStarted.length,0);
     assert.deepEqual(mock.started.map(s=>Buffer.from(s.buf.bytes).toString()),
-      ['trainWhistle','trainPuff','trainPuffAlt','trainRail','trainRelease'].map(name=>FOLEY_URL+name+'.mp3'));
+      ['trainWhistle','trainPuff','trainPuffAlt','trainRail','trainRelease',
+        'trainJoint','trainRattle','trainCreak','trainDrain'].map(name=>FOLEY_URL+name+'.mp3'));
     assert.ok(mock.started[1].src.playbackRate.value < mock.started[2].src.playbackRate.value);
     assert.ok(mock.panners.some(p=>p.pan.value===.7));
     audio.close();
