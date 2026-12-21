@@ -170,10 +170,13 @@ function tender(body,lights) {
   strand(body,lights,[-.98,1.73,3.465],[.98,1.73,3.465],14);
 }
 
-function chassis(body,len) {
+function chassis(body,{length:len,deck}) {
   body.box(coal,0,.509,0,1.61,.224,len);
-  body.box(holly,0,.688,0,1.83,.175,len);
-  body.box(brass,0,.776,0,1.85,.048,len);
+  // The porch has its own floor. Stop the sill at the threshold so the
+  // brass trim and wooden boards never share the same top face.
+  const end=deck?.front ?? len/2, centre=(end-len/2)/2;
+  body.box(holly,0,.688,centre,1.83,.175,end+len/2);
+  body.box(brass,0,.776,centre,1.85,.048,end+len/2);
   body.box(coal,0,.49,-len/2-.18,.26,.14,.76);
   for(const s of sides) {
     body.ball(brass,s*.91,.686,0,.053);
@@ -238,11 +241,11 @@ function caboose(body,lights) {
   const middle=(front+back)/2;
   // An open, brass-edged boarding platform with inset timber treads.
   body.box(coal,0,.528,middle,1.57,.212,back-front);
-  body.box(holly,0,.672,middle,half*2,.128,back-front);
-  const plank=(back-front)/10;
+  const plank=(back-front)/10, thickness=.068;
+  body.box(holly,0,top-thickness-.064,middle,half*2,.128,back-front);
   for(let i=0;i<10;i++) {
     const z=front+plank*(i+.5);
-    body.box(i===9?brass:i%2?0xa6582a:0xbe7137,0,top-.034,z,half*2,.068,plank-.009);
+    body.box(i===9?brass:i%2?0xa6582a:0xbe7137,0,top-thickness/2,z,half*2,thickness,plank-.009);
     for(const s of sides) body.ball(brass,s*.731,top,z,.023,.009,.023);
   }
   body.box(cherry,0,.524,back,1.814,.311,.07);
@@ -312,7 +315,7 @@ export function holidayTrain(truck) {
   const cars=TRAIN_CARS.map((car,i)=>{
     const group=new T.Group(), body=parts(), lights=parts();
     group.name=car.name;
-    chassis(body,car.length);
+    chassis(body,car);
     const paint=[pines,mailCoach,caboose][i];
     paint(body,lights);
     group.scale.x=TRAIN_WIDTH_SCALE;
