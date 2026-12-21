@@ -35,6 +35,34 @@ const aim = (p, x, y, z, meta) => {
 let clock = 5000;
 const fire = (m, id, ev) => m.input(id, { ev: [ev] }, (clock += 500));
 
+test('ray gun splashes nearby enemies and drops from the winter nahual', () => {
+  const m = at(3, ['t']);
+  const p = put(m, 't', 0, 8);
+  m.takeWeapon(p, 'rayo');
+  const target = foe(m, 'luchador', 0, 0);
+  const other = foe(m, 'luchador', 1.4, 0);
+  fire(m, 't', aim(p, 0, target.y + 1, 0));
+  assert.ok(target.hp < other.hp && other.hp < 5000);
+  assert.equal(p.P.weapons.rayo.mag, L.WEAPONS.rayo.mag - 1);
+  for (const winter of [false, true]) {
+    m.winter = winter;
+    m.hurtEnemy(foe(m, 'nahual', 4, 4, 1), 100, 'gun', p);
+    assert.equal(m.pickups.filter(k => k.kind === 'weapon').at(-1).w, winter ? 'rayo' : 'chispas');
+  }
+});
+
+test('sawed-off pellets ignite survivors once per volley', () => {
+  const m = at(3, ['t']);
+  const p = put(m, 't', 0, 3);
+  m.takeWeapon(p, 'escopetita');
+  const target = foe(m, 'luchador', 0, 0);
+  fire(m, 't', aim(p, 0, target.y + 1, 0));
+  assert.equal(target.burn.by, p.id);
+  const hp = target.hp;
+  for (let i = 0; i < 9; i++) m.tick(.05);
+  assert.equal(hp - target.hp, Math.round(.35 * L.WEAPONS.lanzallamas.burnDmg));
+});
+
 test('chispas overcharge fires a splashing plasma orb that stuns enemies and strips PvP shields', () => {
   const m = at(2, ['t', 'j']);
   m.ff = true;

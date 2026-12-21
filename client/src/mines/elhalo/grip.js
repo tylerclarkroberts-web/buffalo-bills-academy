@@ -65,6 +65,7 @@ export function releaseGrip(hero) {
 // on this player's clone, and always restore from home after an interruption.
 const sidearms={
   pistol:[[0,-.06,-.039],[-.055,-.102,-.082]],
+  rayo:[[0,-.078,.08],[-.047,-.062,-.118]],
   chispas:[[0,-.011,0],[-.047,-.062,-.206]],
   revolver:[[0,-.065,-.031],[-.055,-.105,-.069]],
   chata:[[0,-.025,-.043],[-.049,-.087,-.109]],

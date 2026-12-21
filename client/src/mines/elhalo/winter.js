@@ -336,9 +336,78 @@ function trail(group, low) {
   };
 }
 
-export function winterScene(scene, world, spans, low, calm) {
+// East face of La Michoacana, across the roofline from Main Street.
+function spiderStore(group) {
+  const shop = BUILDINGS.find(b => b.id === 'michoacana');
+  const sign = new T.Group();
+  const x = shop.x1 - .6, z = (shop.z0 + shop.z1) / 2;
+  sign.position.set(x, terrain(x,z) + shop.h, z);
+  sign.rotation.y = Math.PI / 2;
+  group.add(sign);
+  const frame = parts();
+  for (const side of [-1,1]) frame.box(pine, side*2.7, .56, 0, .19, 1.5, .19);
+  frame.box(pine, 0, 2.25, 0, 8.2, 3.2, .18);
+  frame.finish(sign);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024; canvas.height = 384;
+  const c = canvas.getContext('2d'), cream = '#fff1c3', ink = '#29192b';
+  c.fillStyle = cream; c.fillRect(0,0,1024,384);
+  c.strokeStyle = '#b51f36'; c.lineWidth = 9; c.strokeRect(12,12,1000,360);
+  c.textAlign = 'center';
+  c.save();
+  function oval(x,y,w,h,color) {
+    c.fillStyle = color; c.beginPath(); c.ellipse(x,y,w,h,0,0,Math.PI*2); c.fill();
+  }
+  c.translate(205,216);
+  c.lineCap = c.lineJoin = 'round';
+  for (const s of [-1,1]) {
+    for (const [x,y,foot,end] of [[100,-99,150,-66],[139,-43,166,3],[131,26,151,84],[91,69,96,119]]) {
+      c.beginPath(); c.moveTo(0,0); c.lineTo(s*x,y); c.lineTo(s*foot,end);
+      c.lineWidth = 21; c.strokeStyle = ink; c.stroke();
+      oval(s*x,y,14,14,'#ce612a');
+    }
+  }
+  oval(0,-23,88,81,'#60322a');
+  for (let i=0; i<80; i++) {
+    const a = i*Math.PI/40, x = Math.cos(a), y = Math.sin(a);
+    c.strokeStyle = ink; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(74*x,20+59*y);
+    c.lineTo((81+i%5)*x,20+(66+i%7)*y); c.stroke();
+  }
+  oval(0,20,78,63,ink);
+  for (const s of [-1,1]) {
+    oval(s*25,10,17,21,cream); oval(s*22,12,10,14,ink);
+    oval(s*50,22,6,6,cream); oval(s*13,66,7,17,cream);
+  }
+  c.fillStyle = '#cf1938'; c.beginPath(); c.moveTo(-69,-52);
+  c.quadraticCurveTo(0,-233,104,-122); c.lineTo(51,-127); c.lineTo(70,-51); c.fill();
+  c.shadowColor = '#722635'; c.shadowBlur = 6;
+  oval(104,-122,22,22,'white');
+  for (let i=-4;i<=4;i++) oval(i*17,-52+i*i*.45,17,17,'white');
+  c.restore();
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  const face = new T.Mesh(new T.PlaneGeometry(8,3), new T.MeshBasicMaterial({map}));
+  face.position.set(0,2.25,.1);
+  sign.add(face);
+  return english => {
+    c.fillStyle = cream; c.fillRect(384,24,616,336);
+    c.fillStyle = '#b51f36'; c.font = 'italic 900 119px Georgia';
+    c.fillText(english ? 'Sydney’s' : 'de Sydney', 691, english ? 137 : 233, 564);
+    c.fillStyle = '#114935'; c.font = english ? '900 82px Arial' : '900 64px Arial';
+    c.fillText(english ? 'TARANTULA STORE' : 'TIENDA DE TARÁNTULAS', 691, english ? 236 : 108, 570);
+    c.fillStyle = ink; c.font = 'bold 36px monospace';
+    c.fillText(english ? 'WE COUNT THE LEGS TWICE' : 'CONTAMOS LAS PATAS DOS VECES', 682, 319, 595);
+    map.needsUpdate = true;
+  };
+}
+
+export function winterScene(scene, world, spans, low, calm, english = false) {
   const group=new T.Group(), random=rng(2512);
   scene.add(group); trees(group,spans,world.christmas.day);
+  const setEnglish = spiderStore(group);
+  setEnglish(english);
   const updateBoard=decorateBunker(group,parts);
   let minute=-1;
   const updateTracks=trail(group,low);
@@ -423,6 +492,7 @@ export function winterScene(scene, world, spans, low, calm) {
   const lake=world.secrets.lake, original=lake.material;
   const ice=new T.MeshLambertMaterial({color:0x99d9f9,side:T.DoubleSide});
   return {
+    setEnglish,
     get active() { return group.visible; },
     sync(s,full,eye) {
       group.visible=!!s.winter; world.trunks.visible=world.canopy.visible=!group.visible; world.christmas.value=Number(group.visible);

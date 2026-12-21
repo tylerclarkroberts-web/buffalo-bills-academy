@@ -165,7 +165,14 @@ test('all eleven Christmas roles provide attack joints, hit flash materials and 
     assert.equal(model.legs.length,2);
     assert.ok(model.mats.every(m=>m.emissive));
     if(type==='gordo') assert.ok(model.barFg);
-    if(type==='nahual') assert.ok(model.wolf);
+    if(type==='nahual') {
+      assert.ok(model.wolf);
+      assert.equal(holidayNames[type], 'THE GRINCH');
+      const mesh = model.man.mesh;
+      const skin = mesh.geometry.attributes.skinIndex;
+      const joints = new Set(Array.from({length:skin.count}, (_,i)=>skin.getX(i)));
+      for (let i=0; i<9; i++) assert.ok(joints.has(i), 'missing Grinch joint '+i);
+    }
     model.root.traverse(o=>{
       if(o.geometry) {
         o.geometry.computeBoundingSphere();

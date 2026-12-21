@@ -20,6 +20,7 @@
 export const FEEL = {
   pistol: { kick: 0.02, side: 0.005, cap: 0.06, hold: 0.04, settle: 12, bloom: [0.5, 2.2], heat: 0.4, cool: 1.2, vm: [0.045, 0.22, 0.06], stiff: 260, damp: 20, flash: 1, eject: 'brass', hit: 0.6, streak: 5, reload: 'mag' },
   rifle: { kick: 0.0065, side: 0.0028, walk: 0.85, cap: 0.06, hold: 0.13, settle: 7, bloom: [0.55, 1.3], heat: 0.09, cool: 1.8, vm: [0.022, 0.035, 0.02], stiff: 320, damp: 26, flash: 0.8, eject: 'brass', hit: 0.3, streak: 7, reload: 'mag' },
+  rayo: { kick: .025, side: .004, cap: .07, hold: .045, settle: 10, vm: [.065, .19, .06], stiff: 210, damp: 18, flash: 1.4, hit: .55, streak: 9, reload: 'cell' },
   chispas: { kick: 0.011, side: 0.004, cap: 0.045, hold: 0.04, settle: 11, bloom: [0.6, 1.8], heat: 0.3, cool: 1.4, vm: [0.035, 0.14, 0.05], stiff: 240, damp: 18, flash: 0.9, hit: 0.45, streak: 5, reload: 'cell' },
   revolver: { kick: 0.042, side: 0.008, cap: 0.1, hold: 0.06, settle: 8, bloom: [0.45, 1.6], heat: 0.38, cool: 1.4, vm: [0.072, 0.28, 0.08], stiff: 190, damp: 17, flash: 1.4, shake: 0.06, hit: 0.9, streak: 6, reload: 'cylinder' },
   cuates: { kick: 0.0055, side: 0.0042, walk: 1.15, cap: 0.058, hold: 0.1, settle: 8.5, bloom: [0.65, 1.6], heat: 0.08, cool: 2.0, vm: [0.02, 0.045, 0.035], stiff: 340, damp: 24, flash: 0.85, eject: 'brass', hit: 0.22, streak: 6, reload: 'mag' },

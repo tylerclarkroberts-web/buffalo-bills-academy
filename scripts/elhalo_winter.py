@@ -1,4 +1,4 @@
-"""December cast. Build with Blender's el-halo-cast.py -- --winter."""
+"""December cast. Build with Blender's el-halo-cast.py -- --winter /path/to/mrgrinch."""
 from math import sin, cos, pi, tau
 from elhalo_mesh import Model, tint
 
@@ -415,38 +415,103 @@ def spirit(angel,face,gleam):
     m.finish()
 
 
-def toy(gleam):
-    m=Model('nahual')
-    m.lathe(0,0,[(.39,.235,.164),(.751,.285,.177),(.899,.197,.144)],blue,10)
-    m.box(0,1.112,0,.446,.394,.379,brass)
-    m.box(0,1.124,-.18,.406,.314,.066,red)
-    m.box(0,.654,-.18,.373,.309,.043,brass)
-    m.star(0,.657,-.206,.14,red)
-    for s in sides:
-        gleam(m,s*.099,1.164,-.222,.051,ice)
-        m.oval(s*.236,1.13,0,.05,.102,.102,steel,8)
-        m.rod((0,1.307,0),(s*.098,1.451,0),.027,.026,gold)
-        m.star(s*.106,1.469,-.005,.087,gold)
-        m.rod((s*.019,1.181,-.252),(s*.169,1.252,-.252),.021,.024,ink)
-    for i in range(-3,4):
-        m.box(i*.037,1.013,-.23,.029,.076,.022,ivory,True)
+def grinch():
+    # Julia Lemke, Mr.Grinch. See public/credits/El-Halo-Grinch.txt.
+    # Pass -- --winter /path/to/mrgrinch (containing source/ and textures/).
+    import bpy
+    import sys
+    import numpy as np
+    from pathlib import Path
+    folder = Path(sys.argv[sys.argv.index('--winter')+1])
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=str(folder/'source'/'GrinchFinal.fbx'), use_anim=False)
+    imported = set(bpy.data.objects) - before
+    # Replace the separate high-poly eyeballs with readable painted eyes.
+    meshes = sorted((o for o in imported if o.type == 'MESH'
+                     and len(o.data.materials)==1 and o.data.materials[0].name=='body'),
+                    key=lambda o:o.name)
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in meshes:
+        obj.select_set(True)
+    obj = bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.join()
+    bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.delete_loose()
+    bpy.ops.mesh.remove_doubles(threshold=.000001)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    mod = obj.modifiers.new('Winter LOD','DECIMATE')
+    mod.ratio = .009
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.mesh.delete_loose()
+    bpy.ops.object.mode_set(mode='OBJECT')
+    mesh = obj.data
+    image = bpy.data.images.load(str(folder/'textures'/'GrinchFinal_BaseColor.body.png'))
+    w,h = image.size
+    pixels = np.empty(w*h*4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(h,w,4)
+    uv = mesh.uv_layers.active.data
+    colors = {}
+    for face in mesh.polygons:
+        for i in face.loop_indices:
+            u,v = uv[i].uv
+            rgb = pixels[int(v*h)%h,int(u*w)%w,:3]
+            colors[mesh.loops[i].vertex_index] = tuple(rgb)
+
+    # FBX is Z-up, looking along +X. Fold the T-pose down around
+    # each shoulder before binding the four existing walk-cycle joints.
+    m = Model('nahual')
     for arm in (False,True):
-        for s in sides:
-            x=s*(.282 if arm else .116)
-            y=.807 if arm else .448
-            m.joint(x,y,0)
-            m.oval(x,y,0,.105,.096,.109,red)
-            m.rod((x,y,0),(x,y-.234,0),.073,.065,steel,8)
-            m.hinge(x,y-.202,0)
-            m.rod((x,y-.189,0),(x,y-.351,0),.088,.097,red,8)
-            m.oval(x,y-.357,-.041,.101,.094,.136,coal,8)
-            for j in range(3):
-                a=y-.113-j*.076
-                m.lathe(x,0,[(a,.096,.096),(a+.027,.096,.096)],gold,8,True)
+        for side in sides:
+            m.joint(side*(.184 if arm else .089),1.014 if arm else .442,0)
+            m.hinge(side*(.272 if arm else .089),.754 if arm else .233,0)
+    for vertex in mesh.vertices:
+        a,b,c = vertex.co
+        x,y,z = (b-.002)*4.4, (c+.0033)*3.6, -(a+.025)*4.4
+        side = 1 if x>0 else -1
+        bone, distal = 0, False
+        if y>1.10:
+            scale = 1 + .44*min(1,(y-1.10)/.09)
+            x *= scale
+            z = (z+.04)*scale-.04
+            y = 1.10+(y-1.10)*1.12
+        if abs(x)>.17 and .91<y<1.105:
+            reach = abs(x)-.184
+            x = side*(.184 + reach*.34 + (y-1.014)*.94)
+            y = 1.014 - reach*.80 + (y-1.014)*.34
+            z -= max(0,reach-.31)*.39
+            bone,distal = (3 if side<0 else 4), reach>.31
+        elif y<.44:
+            bone,distal = (1 if side<0 else 2), y<.233
+        m.points.append((x,y,z))
+        m.colors.append((*colors[vertex.index], (bone*16+8*distal)/255))
+    m.faces.extend(list(f.vertices) for f in mesh.polygons)
+    for item in set(bpy.data.objects)-before:
+        bpy.data.objects.remove(item,do_unlink=True)
+    m.bone,m.distal = 0,False
+    # Keep the expression legible under the brim at street distance.
+    for s in sides:
+        m.oval(s*.059,1.306,-.163,.055,.033,.024,(1,.81,.13),10)
+        m.oval(s*.045,1.305,-.186,.016,.022,.009,wine,8)
+        m.oval(s*.041,1.312,-.194,.005,.006,.004,white,6,True)
+        m.rod((s*.006,1.315,-.189),(s*.11,1.354,-.166),.014,.022,ink,8)
+        m.rod((s*.11,1.354,-.166),(s*.155,1.37,-.128),.022,.003,ink,8)
+    m.rod((-.05,1.211,-.186),(-.108,1.225,-.158),.007,.006,ink)
+    m.rod((-.108,1.225,-.158),(-.135,1.253,-.138),.006,.002,ink)
+    m.oval(0,1.27,-.207,.034,.019,.016,(.08,.14,.008),8)
+    piping(m,1.085,.161,.164,red,.058)
+    m.rod((-.104,1.11,-.13),(-.139,.868,-.19),.055,.047,wine)
+    cap(m,1.438,.187,red)
     m.finish()
 
 
 def build(boots,arms,face,gleam):
+    grinch()
     santa(boots,face)
     for name in ('padre','mariachi','volador'):
         villagers(name,boots,arms,face)
@@ -455,6 +520,5 @@ def build(boots,arms,face,gleam):
     krampus(boots,gleam)
     quadruped('chupacabra',gleam)
     quadruped('wolf',gleam)
-    toy(gleam)
     spirit(True,face,gleam)
     spirit(False,face,gleam)

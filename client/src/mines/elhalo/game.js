@@ -66,9 +66,9 @@ const DEATH = { chupacabra: [[0.42, 0.48, 0.4], [0.45, 0.08, 0.1], [0.2, 0.22, 0
 const PARTY = { luchador: [0.95, 0.3, 0.55], mariachi: [0.16, 0.16, 0.22], granjero: [0.82, 0.58, 0.24], padre: [0.95, 0.82, 0.3] };
 const gibColor = (type) => DEATH[type]?.[0] || PARTY[type] || PICADO[0];
 const hexOf = (c) => (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
-const TRACER = { chispas: 0x7dff5a, francotirador: 0xffffff, torreta: 0xffc04a, rafaga: 0xfff0b0, laser: 0xff3040, revolver: 0xffe4a0, cuates: 0xffd26a, carabina: 0x7dff88, aguijon: 0xff5ce0, haz: 0x3ef0ff, arpon: 0xffd07a, plasma: 0x45d9ff, clavadora: 0xff9a3c };
+const TRACER = { rayo: 0xbaff30, escopetita: 0xff6314, chispas: 0x7dff5a, francotirador: 0xffffff, torreta: 0xffc04a, rafaga: 0xfff0b0, laser: 0xff3040, revolver: 0xffe4a0, cuates: 0xffd26a, carabina: 0x7dff88, aguijon: 0xff5ce0, haz: 0x3ef0ff, arpon: 0xffd07a, plasma: 0x45d9ff, clavadora: 0xff9a3c };
 const ACID = [[.14,.82,.01],[.6,1,.04],[.88,1,.28]];
-const FLASH = { chispas: 0x7dff5a, agujas: 0xff4fc0, laser: 0xff3040, cohetes: 0xffa040, plasma: 0x45d9ff, carabina: 0x6dff88, aguijon: 0xff5ce0, lanzallamas: 0xff7b24, haz: 0x3ef0ff, acido: 0x8cff3a, trabuco: 0xff9a3c, arpon: 0xffe09a };
+const FLASH = { rayo: 0xbaff30, escopetita: 0xff6314, chispas: 0x7dff5a, agujas: 0xff4fc0, laser: 0xff3040, cohetes: 0xffa040, plasma: 0x45d9ff, carabina: 0x6dff88, aguijon: 0xff5ce0, lanzallamas: 0xff7b24, haz: 0x3ef0ff, acido: 0x8cff3a, trabuco: 0xff9a3c, arpon: 0xffe09a };
 const SEND_MS = 100;
 const lookArr = (s) => (typeof s === 'string' ? s.split('').map((c) => c.charCodeAt(0) - 48) : Array.isArray(s) ? s : L.DEFAULT_LOOK.slice());
 // the English behind a line of Spanish: the dictionary is a fixed table, so one lookup per string and then it is free
@@ -637,7 +637,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       } else if (winterCast) replaceCast(winter ? winterCast : cast);
       NAME_EN=winter?holidayNames:CLASSIC_EN;
       underwaterFog.color.setHex(winter?0xb1cee7:0x145668);
-      if (winter) festival ??= winterScene(scene,world,picadoSpans(),gfx0.phoneDogs,reduceMotion);
+      if (winter) festival ??= winterScene(scene,world,picadoSpans(),gfx0.phoneDogs,reduceMotion,englishOn);
       for (const m of [jeep,...extraJeeps.values(),...jeepPool]) outfit(m.root,'jeep',winter);
       if (winter) train ??= holidayTrain(truck);
       train?.setActive(winter);
@@ -2634,7 +2634,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       set(dk, '.flesh', !!(a && a.flesh));
       if (a) set(dk, 'rot', a.angle.toFixed(2));
     }
-    set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas' || id === 'revolver' || id === 'chata'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
+    set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'rayo' || id === 'chispas' || id === 'revolver' || id === 'chata'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
     const nextSeat = me?.pr?.next;
     set('seatSwitch','.on', !!nextSeat && st==='alive');
     if (nextSeat) {
@@ -3892,6 +3892,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     getControls: () => ({ ...controls }),
     setEnglish(v) {
       englishOn = !!v;
+      festival?.setEnglish(englishOn);
       syncEloteBubbles();
       if (H.feed) for (const d of H.feed.children) {
         const es = d.getAttribute('data-es'), en = d.getAttribute('data-en');
