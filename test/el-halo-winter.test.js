@@ -228,6 +228,23 @@ test('every portal pair and direction serves every pair of distinct named statio
   assert.equal(runs.size,192);
 });
 
+test('weapon trains keep every station pairing without a long ride after the last stop',()=>{
+  const m=new Match({december:()=>true});
+  m.join('driver');
+  m.wave=1;
+  const pairs=new Set();
+  for(let i=0;i<192;i++){
+    m.rnd=()=>i/192;
+    m.startTruck();
+    const plan=m.truck.plan;
+    assert.ok(plan.secs<=78);
+    assert.ok(plan.secs-plan.departures[1]<=20);
+    assert.deepEqual(plan.legs.filter(l=>l.stop).map(l=>Math.round(l.t1-l.t0)),[7,7]);
+    pairs.add([...plan.calls].sort().join('|'));
+  }
+  assert.equal(pairs.size,6);
+});
+
 test('steam deliveries take time to build speed, brake to both stops and clear the tunnel before the break',()=>{
   const m=new Match({december:()=>true});
   m.join('driver');
