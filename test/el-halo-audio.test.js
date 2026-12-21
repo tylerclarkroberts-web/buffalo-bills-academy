@@ -20,7 +20,8 @@ function mockWebAudio() {
 
   const param = (v = 0) => ({
     value: v,
-    setValueAtTime(val) { this.value = val; },
+    cancelScheduledValues() {},
+    setValueAtTime(val) { this.initial ??= val; this.value = val; },
     linearRampToValueAtTime(val) { this.value = val; },
     exponentialRampToValueAtTime(val) { this.value = val; },
     setTargetAtTime(val) { this.value = val; },
@@ -555,6 +556,35 @@ test('rocket and grenade reports travel after the flash, with a longer rocket ta
       assert.ok(frag[1].at<rocket[1].at);
     }
     assert.deepEqual(report(6).map(s=>s.name),['waterSplash.mp3']);
+    audio.close();
+  } finally {
+    mock.restore();
+  }
+});
+
+test('the Focus Beam retunes a sustained voice and the launcher has a hollow falling note', async () => {
+  const mock=mockWebAudio();
+  try {
+    const {createAudio}=await import('../client/src/mines/elhalo/audio.js');
+    const audio=createAudio();
+    audio.focus('me',1,0,0);
+    const count=mock.oscStarted.length;
+    const first=mock.oscStarted[0].osc.frequency.value;
+    audio.ctx.currentTime+=.1;
+    audio.focus('me',1,0,1);
+    assert.equal(mock.oscStarted.length,count);
+    assert.ok(mock.oscStarted[0].osc.frequency.value>first);
+    audio.ctx.currentTime+=.4;
+    audio.focus('me',1,0,0);
+    assert.equal(mock.oscStarted.length,2*count);
+    audio.gun('trabuco');
+    const notes=mock.oscStarted.slice(2*count);
+    assert.ok(notes.some(({ osc }) => osc.frequency.initial > 160 && osc.frequency.value < 60));
+    for (const id of ['agujas','aguijon','arpon','plasma','carabina']) {
+      const n=mock.oscStarted.length;
+      audio.gun(id);
+      assert.ok(mock.oscStarted.length>n,id+' has a fallback before recordings load');
+    }
     audio.close();
   } finally {
     mock.restore();
