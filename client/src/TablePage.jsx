@@ -512,6 +512,7 @@ function seatDeg(pos, N) {
 }
 
 export function TableFelt({ code, highFive, view, now, onSit, onSay, onCalhoun, hold, rp, bugPose, onSweep, sweepLate }) {
+  const { me } = useSession();
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const bubble = (t) => (family ? familyMask(t) : t);
