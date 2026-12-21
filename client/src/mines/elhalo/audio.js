@@ -9,8 +9,11 @@ import { WEAPONS } from '../../../../server/elhalo/rules.js';
 // The camera and the report share the same travel time, even when muted.
 export const orbitalDelay = distance => Math.min(.48, distance / 340);
 
+const regularFoley = FOLEY_CLIPS.filter(name => !ELHALO_FOLEY[name]?.winter);
+const winterFoley = FOLEY_CLIPS.filter(name => ELHALO_FOLEY[name]?.winter);
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 export const MUSIC_URL = '/elhalo/musica.mp3';
+export const CHRISTMAS_MUSIC_URL = '/elhalo/feliz-navidad.mp3';
 export const MUSIC_LEVELS = [['ALTA', 0.5], ['BAJA', 0.18], ['OFF', 0]];
 export const SFX_URL = '/elhalo/sfx/';
 export { FOLEY_URL, FOLEY_CLIPS, ELHALO_LYRIA_URL, LYRIA_CLIPS };
@@ -128,7 +131,7 @@ export function createAudio() {
     })).then((r) => r.some(Boolean));
   };
   const loadClips = () => loadBank(CLIPS, (name) => `${SFX_URL}${name}.mp3`, clips, true);
-  const loadFoley = (names = FOLEY_CLIPS) => loadBank(names, (name) => `${FOLEY_URL}${name}.mp3`, foley, (n) => !ELHALO_FOLEY[n]?.loop);
+  const loadFoley = (names = regularFoley) => loadBank(names, (name) => `${FOLEY_URL}${name}.mp3`, foley, (n) => !ELHALO_FOLEY[n]?.loop);
   const loadLyria = () => loadBank(LYRIA_CLIPS, (name) => `${ELHALO_LYRIA_URL}${name}.mp3`, lyria, false);
   const clipTimer = setTimeout(loadClips, 1500); // after the canyon itself has loaded
   // Make the warning and close-quarters tells available even on a late join.
@@ -350,16 +353,31 @@ export function createAudio() {
   let lastGrunt = -99, simultaneous = 0;
   let lastEloteVoice = -99, lastSplashAt = -99, lastMedalAt = -99;
   let casingAlt = 0, swingAlt = 0, potAlt = 0, stepAlt = 0, creekAlt = 0;
+  let christmas=false, awaitingLobby=false;
+  function bells(dest, notes, gap=.11) {
+    notes.forEach((hz,i)=>{
+      const t=ctx.currentTime+i*gap;
+      tone(dest,t,.48,hz,{v:.16});
+      tone(dest,t,.23,hz*2.71,{v:.048});
+    });
+  }
   function ensureEl() {
-    if (el || typeof Audio === 'undefined') return el;
-    el = new Audio(MUSIC_URL); el.loop = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
+    if (typeof Audio === 'undefined') return null;
+    const url = christmas ? CHRISTMAS_MUSIC_URL : MUSIC_URL;
+    if (el) {
+      if (el.getAttribute('src') !== url) { el.pause(); el.src = url; }
+      return el;
+    }
+    el = new Audio(url); el.loop = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
     try { ctx.createMediaElementSource(el).connect(music); } catch { el.volume = 0.5; }
     return el;
   }
   function applyMusic() {
-    music.gain.value = MUSIC_LEVELS[level][1] * (api._mazoOn && mazoSrc ? 0.35 : 1);
-    const want = playing && !muted && MUSIC_LEVELS[level][1] > 0;
-    if (want) { ensureEl(); el.play().catch(() => {}); } else if (el) el.pause();
+    // Wait for the server to lock the season before loading either recording.
+    const gain=awaitingLobby ? 0 : MUSIC_LEVELS[level][1];
+    music.gain.value = gain * (api._mazoOn && mazoSrc ? 0.35 : 1);
+    if (playing && !muted && gain>0) ensureEl()?.play().catch(() => {});
+    else if (el && !el.paused) el.pause();
   }
   let pumpGain = null, nextStroke = 0;
   const motors = [];
@@ -368,6 +386,36 @@ export function createAudio() {
   // audio clock so losing focus or missing a release can never leave a loop on.
   const burners = new Map();
   const api = {
+    season(value, idle=false) {
+      christmas=value;
+      awaitingLobby=idle;
+      if(christmas) {
+        api.mazoStop();
+        api.setTension(0);
+      }
+      applyMusic();
+      if (christmas && !idle) return loadFoley(winterFoley);
+    },
+    winterAttack(type,pan,vol) {
+      const d=bus(vol,0,pan), t=ctx.currentTime;
+      if(type==='gordo') {
+        for(const at of [0,.22,.44]) tone(d,t+at,.21,170,{type:'triangle',f2:92,v:.35});
+      } else if(type==='llorona') {
+        tone(d,t,1.4,660,{f2:1175,v:.18});
+        tone(d,t,1.5,665,{f2:1185,v:.14});
+      } else if(type==='granjero'||type==='luchador') {
+        nz(d,t,.22,{f:2300,f2:430,q:1.2,v:.4});
+      } else if(type==='mariachi') {
+        tone(d,t,.11,350,{type:'triangle',f2:95,v:.28});
+        nz(d,t,.05,{f:2300,v:.22});
+      } else {
+        bells(d,type==='padre'?[660,830,988]:type==='chupacabra'?[1245,1480,1245]:[988,1318]);
+      }
+    },
+    chime(pan,vol,type) {
+      const hz=({luchador:740,mariachi:440,granjero:660,padre:988,chupacabra:830,llorona:554,cucuy:147,nahual:330,volador:1175,gordo:196,lechuza:1320})[type]||660;
+      bells(bus(vol,0,pan),[hz,hz*.75]);
+    },
     crackle(vol, pan) {
       const t = ctx.currentTime, out = bus(vol,0,pan);
       nz(out,t,.29,{ type:'lowpass', f:540, f2:170, v:.25 });
@@ -425,7 +473,7 @@ export function createAudio() {
     get musicPlaying() { return !!el && !el.paused; },
     // 0 = quiet street, 1 = the whole canyon is on top of you. The caller smooths it; this just follows.
     setTension(x) {
-      const v = Math.max(0, Math.min(1, Number(x) || 0));
+      const v = christmas ? 0 : Math.max(0, Math.min(1, Number(x) || 0));
       tension = v;
       if (!v) { if (tensionNodes) tensionNodes.g.gain.value = 0; return 0; }
       const n = ensureTension(), t = ctx.currentTime;
@@ -636,6 +684,7 @@ export function createAudio() {
     pickup() { const t = ctx.currentTime; tone(sfx, t, 0.08, 1320, { type: 'triangle', v: 0.2 }); tone(sfx, t + 0.07, 0.12, 1760, { type: 'triangle', v: 0.2 }); },
     wave() { const t = ctx.currentTime; [74, 78, 81, 86].forEach((n, k) => horn(t + k * 0.12, n, 0.14 + (k === 3 ? 0.4 : 0), 0.22)); },
     death() {
+      if (christmas) return bells(sfx,[784,659,494,392],.23);
       if (playStinger('gameover', 0.52)) return;
       const t = ctx.currentTime; [74, 73, 72, 71].forEach((n, k) => horn(t + k * 0.28, n - 12, 0.3 + (k === 3 ? 0.6 : 0), 0.22));
     },
@@ -940,6 +989,7 @@ export function createAudio() {
     screech(pan = 0, vol = 1, behind = 0) {
       // Keep the dive cue dry and soften the high end behind the listener.
       const t = ctx.currentTime, d = bus(vol, behind * .8, pan);
+      if (christmas) return bells(d,[1760,1480,1175,880],.09);
       if (fclip(d, 'lechuzaScreech', t, 0.78, 0.94 + Math.random() * 0.12)) return;
       tone(d, t, 0.6, 2400, { f2: 1200, type: 'sawtooth', v: 0.08 }); nz(d, t, 0.6, { f: 2800, q: 4, v: 0.3 });
     },
@@ -952,6 +1002,41 @@ export function createAudio() {
       const t = ctx.currentTime, d = canyonSend(0.28, pan, vol);
       if (fclip(d, 'nahualHowl', t, 0.8, 0.95 + Math.random() * 0.1)) return;
       tone(d, t, 1.4, 420, { f2: 760, type: 'triangle', v: 0.15, a: 0.3 });
+    },
+    trainWhistle(pan=0,vol=1) {
+      const t=ctx.currentTime, d=canyonSend(.32,pan,vol);
+      if (fclip(d,'trainWhistle',t,.66)) return;
+      for(const [delay,duration] of [[0,.46],[.62,.23]]) {
+        nz(d,t+delay,duration,{f:2700,f2:1300,q:.8,v:.12});
+        for(const hz of [514,647,778]) tone(d,t+delay,duration,hz,{f2:hz*.92,v:.126,a:.065});
+      }
+    },
+    trainChuff(speed,alternate,pan=0,vol=1) {
+      const t=ctx.currentTime, d=bus(vol,0,pan);
+      const pace=Math.min(1,speed/11), span=.21-.112*pace;
+      const puff=alternate?'trainPuffAlt':'trainPuff';
+      if (fclip(d,puff,t,alternate ? .25 : .35,.87+.37*pace)) return;
+      nz(d,t,span,{type:'lowpass',f:1090+pace*530,f2:128,v:.47});
+      nz(d,t+.022,span*.7,{f:2950,f2:880,q:.7,v:.105});
+      tone(d,t,.085,98+pace*28,{f2:55,v:.16});
+    },
+    trainClack(speed,pan=0,vol=1) {
+      if (!foley.trainRail) return api.railClack(false,pan,vol);
+      fclip(canyonSend(.1,pan,vol),'trainRail',ctx.currentTime,.215,.96+.24*speed/11);
+    },
+    trainBell(pan=0,vol=1) {
+      const t=ctx.currentTime, d=canyonSend(.24,pan,vol);
+      for(const delay of [0,.36]) {
+        nz(d,t+delay,.027,{f:3290,f2:920,v:.17});
+        for(const [f,v] of [[812,.14],[1626,.07],[2263,.035]]) tone(d,t+delay,.78,f,{v,a:.005});
+      }
+    },
+    trainBrake(pan=0,vol=1) {
+      const t=ctx.currentTime, d=canyonSend(.14,pan,vol);
+      if (fclip(d,'trainRelease',t,.41)) return;
+      nz(d,t,.86,{type:'highpass',f:4180,f2:1180,v:.21});
+      nz(d,t,.45,{f:1810,f2:770,q:9,v:.14});
+      tone(d,t+.08,.18,97,{f2:48,v:.17});
     },
     honk(pan = 0, vol = 1) {
       const t = ctx.currentTime, d = canyonSend(0.22, pan, vol);
@@ -970,6 +1055,7 @@ export function createAudio() {
     },
     beep(hi) { tone(sfx, ctx.currentTime, 0.12, hi ? 1320 : 880, { type: 'square', v: 0.08 }); },
     night() {
+      if (christmas) return bells(sfx,[659,784,988,1318],.22);
       if (playStinger('nightfall', 0.52)) return;
       const t = ctx.currentTime; [62, 61, 57, 56].forEach((n, k) => tone(sfx, t + k * 0.35, 0.8, midi(n - 12), { type: 'triangle', v: 0.18, a: 0.1 }));
     },
@@ -1023,6 +1109,11 @@ export function createAudio() {
     },
     // La Presa: the floodgate siren, the wall of water, and the radio keypad's beep, buzz and clunk
     siren(vol = 1) {
+      if (christmas) {
+        const d=bus(vol,0,0), t=ctx.currentTime;
+        nz(d,t,3,{type:'lowpass',f:105,f2:490,v:1.3});
+        for (const n of [0,.27,.89,1.22]) nz(d,t+n,.24,{f:3600,f2:360,q:2,v:.85});
+      }
       // Lock pins kick out in pairs, followed by the drop gates hitting their stops.
       const steel = canyonSend(.39,0,vol);
       for (const delay of [.72,.95,1.18]) {
@@ -1052,10 +1143,15 @@ export function createAudio() {
         horn.start(t); horn.stop(t+4.61);
       }
     },
-    surge() { fclip(sfx,'surge',ctx.currentTime,.92); },
+    surge() {
+      if(!christmas) return fclip(sfx,'surge',ctx.currentTime,.92);
+      const t=ctx.currentTime;
+      nz(sfx,t,3.8,{type:'lowpass',f:250,f2:1550,v:1.1});
+      for(let i=0;i<8;i++) nz(sfx,t+1.4+i*.13,.32,{f:1750-i*120,q:.9,v:.27});
+    },
     floodRoar(vol = 1, pan = 0, near = 1) {
       const t = ctx.currentTime, d = canyonSend(0.35, 0, vol);
-      fclip(canyonSend(.32,pan,vol*near),'spillway',t,.78,.69);
+      if(!christmas) fclip(canyonSend(.32,pan,vol*near),'spillway',t,.78,.69);
       nz(d, t, 7, { type: 'lowpass', f: 300, f2: 900, v: 0.9 });
       nz(d, t + 0.4, 6.4, { type: 'bandpass', f: 1300, f2: 600, q: 0.7, v: 0.45 });
       tone(d, t, 6, 42, { f2: 30, v: 0.55, a: 0.6 });
@@ -1146,6 +1242,7 @@ export function createAudio() {
       tone(d, t, 0.09, 640, { f2: 260, type: 'triangle', v: 0.14 });
     },
     footstep(wet = false, vol = 1) {
+      if (christmas && !wet) return nz(sfx,ctx.currentTime,.17,{f:1750,f2:330,q:.7,v:.31*vol});
       const t = ctx.currentTime, v = Math.max(0.15, Math.min(1, Number(vol) || 1));
       const clipName = wet ? (creekAlt++ % 2 ? 'creekStep1' : 'creekStep0') : `canyonStep${stepAlt++ % 3}`;
       if (fclip(sfx, clipName, t, (wet ? 0.34 : 0.22) * v, 0.93 + Math.random() * 0.14)) return;
@@ -1161,7 +1258,7 @@ export function createAudio() {
     },
     // Lyria fairground hammer loop when decoded; frantic square-wave chiptune fallback otherwise.
     mazoStart() {
-      if (api._mazoOn) return;
+      if (christmas || api._mazoOn) return;
       api._mazoOn = true;
       if (lyria.mazo) {
         const t = ctx.currentTime;

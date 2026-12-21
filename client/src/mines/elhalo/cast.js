@@ -73,8 +73,18 @@ function unpack(node) {
   return { near: g, far, joints, children };
 }
 
-export async function loadCast(load = url => new GLTFLoader().loadAsync(url), ultra = false, art = null) {
-  const { scene } = await load(new URL('./assets/canyon.glb', import.meta.url).href);
+const loadGLB = url => new GLTFLoader().loadAsync(url);
+
+export function loadCast(load = loadGLB, ultra = false, art = null) {
+  return loadLibrary(load(new URL('./assets/canyon.glb', import.meta.url).href), ultra, art);
+}
+
+export function loadWinterCast(load = loadGLB) {
+  return loadLibrary(load(new URL('./assets/winter.glb', import.meta.url).href));
+}
+
+async function loadLibrary(file, ultra, art) {
+  const { scene } = await file;
   const sculpts = await art;
   const cast = Object.create(null);
   const materials = new Set();

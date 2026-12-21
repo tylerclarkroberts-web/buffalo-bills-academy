@@ -1,3 +1,4 @@
+import { SnowTracks, winterFloor, dogFloor } from './winter.js';
 // EL HALO horde match: one shared world, simulated here and streamed to every client (server/elhalo/index.js).
 // The server owns the lobby, enemies (and their leaps), waves, the street dogs and the elote man, the supply truck, the jeep, grenades, rockets, needles, damage
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
@@ -5,8 +6,8 @@
 import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelDepth } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt, railDistance } from './minecart.js';
-import { creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
-  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
+import { waterAt, creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
+  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRAIN, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, SPILL_SLAB, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
@@ -88,8 +89,15 @@ function crestGoal(e, target) {
 }
 
 export class Match {
-  constructor({ rnd = Math.random, looks = null, onWaveClear = null, onPvpEnd = null, bestWave = null } = {}) {
-    this.rnd = rnd; this.looks = looks; this.onWaveClear = onWaveClear; this.onPvpEnd = onPvpEnd; this.bestWave = bestWave; // looks: (playerId) => saved look array, or null
+  ground(...args) { return winterFloor(this.winter, groundAt, ...args); }
+  jeepFloor(...args) { return winterFloor(this.winter, jeepGround, ...args); }
+  openLobby() {
+    this.phase = 'lobby';
+    this.winter = this.december();
+    this.tracks = this.winter ? new SnowTracks() : null;
+  }
+  constructor({ december = () => false, rnd = Math.random, looks = null, onWaveClear = null, onPvpEnd = null, bestWave = null } = {}) {
+    this.december = december; this.rnd = rnd; this.looks = looks; this.onWaveClear = onWaveClear; this.onPvpEnd = onPvpEnd; this.bestWave = bestWave; // looks: (playerId) => saved look array, or null
     this.diff = L.DEFAULT_DIFF;   // how hard the match bites; the host sets it in the lobby
     this.ff = false;              // friendly fire: off by default, so a stray grenade is not a friendship test
     this.mode = L.DEFAULT_MODE;   // HORDA, or one of the PvP modes (pvp.js); the host sets it in the lobby
@@ -110,6 +118,7 @@ export class Match {
 
   // ---- lifecycle. idle (nobody) -> lobby (pick your look, get ready) -> break (countdown) -> wave -> truck -> break -> wave ...
   reset(hard = false) {
+    this.winter = false; this.tracks = null;
     this.t = 0; this.phase = 'idle'; this.wave = 0; this.phaseUntil = 0; this.queue = []; this.spawnT = 0;
     this.enemies = []; this.notes = []; this.nades = []; this.shots = []; this.pickups = []; this.events = []; this.nextId = 1;
     this.idleT = 0; this.last = this.last || null;
@@ -126,7 +135,7 @@ export class Match {
     this.shutSecrets();
     if (hard) { this.players.clear(); this.mode = L.DEFAULT_MODE; return; }
     for (const [id, p] of this.players) { if (!p.joined) this.players.delete(id); else { this.paintTeam(p, true); this.freshStats(p); } }
-    if (this.online().length) { this.phase = 'lobby'; this.pickHost(); }
+    if (this.online().length) { this.openLobby(); this.pickHost(); }
   }
   baseShieldMax(p) { return L.SHIELD.max + (L.streakTier(p.streak)?.shieldBonus || 0); }
   syncShieldMax(p) { p.shMax = this.baseShieldMax(p) * (p.power?.id === 'gigante' ? L.CHILE.giganteVitals : 1); }
@@ -165,12 +174,12 @@ export class Match {
       if (look !== undefined) p.look = L.cleanLook(look);
       p.bestWave = Math.max(p.bestWave || 0, this.bestWave?.(id) || 0);
     }
+    if (this.phase === 'idle') { this.openLobby(); this.wave = 0; }
     const was = p.joined;
     p.joined = true; p.online = true; p.offT = 0; p.lastIn = nowMs; p.tokens = 3;
     // a late arrival to NORTE VS SUR goes to whichever side is short
     if (!was && this.mode === 'teams' && this.pvpLive()) { p.team = L.smallerTeam(this.online().filter((q) => q !== p)); this.paintTeam(p); }
     if (!was) { p.joinedAt = this.t + this.nextId * 1e-6; p.ready = false; if (p.state !== 'downed' && p.state !== 'dead') this.respawn(p); else if (p.state === 'dead' && !(p.until > this.t)) this.respawn(p); this.ev('j', id, p.name); }
-    if (this.phase === 'idle') { this.phase = 'lobby'; this.wave = 0; }
     this.pickHost();
     return { ok: true, player: p };
   }
@@ -300,7 +309,7 @@ export class Match {
     const far = PLAYER_SPAWNS.map(([x, z]) => ({ x, z, d: Math.min(99, ...this.enemies.map((e) => Math.hypot(e.x - x, e.z - z))) })).sort((a, b) => b.d - a.d);
     const s = far[Math.floor(this.rnd() * Math.min(3, far.length))];
     this.exitJeep(p, true);
-    p.x = s.x + (this.rnd() - 0.5) * 1.5; p.z = s.z + (this.rnd() - 0.5) * 1.5; p.y = groundAt(p.x, p.z, 50); p.groundY = p.y; p.airT = 0;
+    p.x = s.x + (this.rnd() - 0.5) * 1.5; p.z = s.z + (this.rnd() - 0.5) * 1.5; p.y = this.ground(p.x, p.z, 50); p.groundY = p.y; p.airT = 0;
     p.yaw = Math.atan2(p.x, p.z); p.pitch = 0; // face down the canyon toward the middle
     if (!p.slots || p.state === 'dead' || !p.wv) { p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1; }
     const nades = p.P?.nades; p.P = L.createPlayer(p.slots); if (nades && p.state === 'downed') p.P.nades = nades;
@@ -328,7 +337,7 @@ export class Match {
     const teams = this.mode === 'teams';
     const pts = teams ? L.PVP_SPAWNS.teams[p.team === 1 ? 1 : 0] : L.PVP_SPAWNS.ffa;
     const foes = this.alive().filter((q) => q !== p && !(teams && q.team === p.team));
-    const eye = (x, z) => ({ x, y: groundAt(x, z, 50) + EYE, z });
+    const eye = (x, z) => ({ x, y: this.ground(x, z, 50) + EYE, z });
     const i = L.pickSpawn(pts, foes, { rnd: this.rnd, last: p.lastSpawn, seen: (pt, f) => !this.segBlocked(eye(pt[0], pt[1]), { x: f.x, y: f.y + EYE, z: f.z }) });
     const [sx, sz] = pts[i];
     p.lastSpawn = i;
@@ -336,7 +345,7 @@ export class Match {
     if (p.power) this.clearPower(p);
     p.x = sx + (this.rnd() * 2 - 1) * L.PVP.spawnJitter;
     p.z = sz + (this.rnd() * 2 - 1) * L.PVP.spawnJitter;
-    p.y = groundAt(p.x, p.z, 50); p.groundY = p.y; p.airT = 0; p.launched = false;
+    p.y = this.ground(p.x, p.z, 50); p.groundY = p.y; p.airT = 0; p.launched = false;
     p.yaw = Math.atan2(p.x, p.z); p.pitch = 0; // facing the middle of the canyon
     p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1;
     p.P = L.createPlayer(p.slots);
@@ -350,7 +359,7 @@ export class Match {
   }
   startPvp() {
     this.phase = 'pvp'; this.wave = 0; this.endsAt = this.t + this.limits.mins * 60;
-    this.pads = L.PVP_PADS.map((d) => ({ d, pk: null, at: this.t, warned: true, y: d.y !== undefined ? groundAt(d.x, d.z, d.y) : floorAt(d.x, d.z) }));
+    this.pads = L.PVP_PADS.map((d) => ({ d, pk: null, at: this.t, warned: true, y: d.y !== undefined ? this.ground(d.x, d.z, d.y) : floorAt(d.x, d.z) }));
     const spots = L.TORO_SPAWNS[this.mode === 'teams' ? 'teams' : 'ffa'];
     this.jeeps = []; this.toroAt = spots.map(() => this.t);
     for (const b of this.barrels) { b.ready = true; b.backAt = 0; }
@@ -437,7 +446,7 @@ export class Match {
       if (L.START_WEAPONS.includes(s) || !WEAPONS[s]) continue;
       const slot = q.P.weapons[s]; if (!slot) continue;
       const a = n++ * 2.1, x = q.x + Math.sin(a) * 0.5, z = q.z + Math.cos(a) * 0.5;
-      this.spawnWeaponPickup(s, q, { ...slot }, { at: { x, z, y: groundAt(x, z, q.y + 0.6) } });
+      this.spawnWeaponPickup(s, q, { ...slot }, { at: { x, z, y: this.ground(x, z, q.y + 0.6) } });
     }
   }
 
@@ -521,8 +530,8 @@ export class Match {
   // the truck's top under you as your client drew it: anywhere from a tick ahead of ours to 0.3 s behind (the ping),
   // so a rider is never dropped off the mattress for lag
   nearbyTruck(x, z) {
-    if (this.phase !== 'truck' || !this.truckBody || Math.hypot(x - this.truckBody.x, z - this.truckBody.z) > 10) return [];
-    return this.truck.poses ??= [-0.3, -0.2, -0.1, 0, 0.1].map(d => d ? truckBody(truckAt(this.truck.t + d)) : this.truckBody);
+    if (this.phase !== 'truck' || !this.truckBody || Math.hypot(x - this.truckBody.x, z - this.truckBody.z) > (this.winter ? TRAIN_TAIL + 6 : 10)) return [];
+    return this.truck.poses ??= [-0.3, -0.2, -0.1, 0, 0.1].map(d => d ? truckBody(truckAt(this.truck.t + d, this.winter)) : this.truckBody);
   }
   move(p, x, y, z, dt, nowMs = 0) {
     // A late packet from the old position must preserve the new spawn's facing direction.
@@ -543,7 +552,7 @@ export class Match {
     const ride = tb && !tb.stopped && onTruck ? TRUCK_SPEED * dt + 1 : 0;
     if (dist > top * Math.max(0.1, dt) + MOVE_SLACK + ride) return reject();
     const topAt = (x, z) => poses.reduce((h, b) => Math.max(h, truckTop(b, x, z, y, 0.6)), -Infinity);
-    const g = Math.max(groundAt(x, z, y), topAt(x, z));
+    const g = Math.max(this.ground(x, z, y), topAt(x, z));
     // voidFloor already allows a step up. Extra slack here selects the landing above the stairs.
     if (y < (carved ? voidFloor(x, z, y) ?? terrain(x, z) : terrain(x, z)) - 0.6) return reject();
     // La Bufadora: a launched player is allowed to go very high and come down. No fall damage, and no 3s hover snap.
@@ -554,7 +563,7 @@ export class Match {
       fortStairOnly(q, p.x, p.z, p.y, P_RADIUS, y);
       boundsCollide(q, P_RADIUS, y);
       if (Math.hypot(q.x - x, q.z - z) > 1e-4) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
-      const g2 = groundAt(x, z, y);
+      const g2 = this.ground(x, z, y);
       p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
       const air = y - g2;
       // A ground packet sent before the blast can arrive before the launch event reaches the client.
@@ -592,7 +601,11 @@ export class Match {
     // the server, but don't rewind a moving client for rounding at a curve.
     if (pushed > 1e-4) { x = q.x; z = q.z; }
     if (pushed > .008) p.corr = [r2(x), r2(y), r2(z)];
-    const gNow = Math.max(groundAt(x, z, y), topAt(x, z));
+    const gNow = Math.max(this.ground(x, z, y), topAt(x, z));
+    if (this.winter && y < gNow - .02 && gNow === waterAt(x,z)) {
+      y = gNow;
+      p.corr = [r2(x),r2(y),r2(z)];
+    }
     p.moving = dist > 0.03 ? 1 : 0; p.x = x; p.y = y; p.z = z;
     const air = y - gNow;
     if (air >= 0.25) p.airT += dt;
@@ -610,7 +623,7 @@ export class Match {
 
   // ---- the jeep (wave 15+, or one per fort in NORTE VS SUR): the driver's client drives it like its own feet, the server checks the moves
   spawnJeep(spot = JEEP_SPAWN, { team = -1, idx = 0 } = {}) {
-    const y = groundAt(spot.x, spot.z, 50);
+    const y = this.ground(spot.x, spot.z, 50);
     const j = { id: this.nextId++, idx, team, x: spot.x, y, z: spot.z, yaw: spot.yaw, spd: 0, driver: null, gunner: null, passenger: null, ty: 0, tp: 0, corr: null,
       hp: L.PVP.toro.hp, idleT: 0, dead: false, home: { x: spot.x, z: spot.z, yaw: spot.yaw } };
     this.jeeps = [...this.jeeps.filter((q) => q.idx !== idx), j].sort((a, b) => a.idx - b.idx);
@@ -694,7 +707,7 @@ export class Match {
         p.x = q.x+.36; p.z = VOIDS[0].segs.at(-1).az;
       }
       if (!this.cart.dir && this.cart.d === CART.bottom && !SECRET.crack) p.x = q.x-1.5;
-      p.groundY = p.y = groundAt(p.x, p.z, q.y); p.airT = 0; p.hist = [];
+      p.groundY = p.y = this.ground(p.x, p.z, q.y); p.airT = 0; p.hist = [];
       p.corr = [r2(p.x), r2(p.y), r2(p.z)];
       return;
     }
@@ -708,16 +721,16 @@ export class Match {
     }
     const j = this.jeepOf(p) || this.jeep; if (!p.seat || !j) { p.seat = null; p.jid = null; return; }
     this.releaseSeat(p,j);
-    const r = rightOf(j.yaw), side = p.seat === 'd' ? -1 : 1, fy = groundAt(j.x, j.z, j.y + 1);
+    const r = rightOf(j.yaw), side = p.seat === 'd' ? -1 : 1, fy = this.ground(j.x, j.z, j.y + 1);
     let spot = null;
     for (const s of [side, -side]) {
       const q = { x: j.x, z: j.z };
       stepBody(q, r.x * 2.2 * s, r.z * 2.2 * s, P_RADIUS, fy, 1.8);
-      const qy = groundAt(q.x, q.z, j.y + 1);
+      const qy = this.ground(q.x, q.z, j.y + 1);
       if (Math.hypot(q.x - j.x, q.z - j.z) >= 1.1 && !insideSolid({ x: q.x, y: qy + 0.5, z: q.z })) { spot = q; break; }
     }
     if (!spot) spot = { x: j.x, z: j.z };
-    p.seat = null; p.x = spot.x; p.z = spot.z; p.y = groundAt(p.x, p.z, j.y + 1); p.groundY = p.y; p.airT = 0; p.hist = [];
+    p.seat = null; p.x = spot.x; p.z = spot.z; p.y = this.ground(p.x, p.z, j.y + 1); p.groundY = p.y; p.airT = 0; p.hist = [];
     p.corr = [r2(p.x), r2(p.y), r2(p.z)];
     if (!quiet) this.ev('jx', p.id);
   }
@@ -727,14 +740,14 @@ export class Match {
     if (!inCanyon(x, z, -0.5)) return reject();
     const dist = Math.hypot(x - j.x, z - j.z);
     if (dist > MATCH.jeep.maxSpeed * Math.max(0.1, dt) + 1.5) return reject();
-    const g = jeepGround(x, z, j.y + 0.6);
+    const g = this.jeepFloor(x, z, j.y + 0.6);
     if (Math.abs(y - g) > 1.2) return reject();
     const q = { x, z }; collideJeep(q, g);
     canyonCollide(q, 1.0);
     const shoved = Math.hypot(q.x - x, q.z - z);
     if (shoved > 0.35) {
       // ramming the canyon face: park on the clamped pose rather than sinking into the rock
-      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = jeepGround(q.x, q.z, j.y + 0.6); j.yaw = yaw; j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
+      if (shoved < 2 && inCanyon(q.x, q.z, 0.9)) { j.x = q.x; j.z = q.z; j.y = this.jeepFloor(q.x, q.z, j.y + 0.6); j.yaw = yaw; j.spd *= 0.4; j.corr = [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw)]; return; }
       return reject();
     }
     if (shoved > 1e-4) { x = q.x; z = q.z; j.corr = [r2(x), r2(g), r2(z), r2(yaw)]; }
@@ -1079,9 +1092,9 @@ export class Match {
       else {
         const px = e.x, pz = e.z;
         stepBody(e, dx / dd * k, dz / dd * k, e.st.radius, e.y, e.st.height, true);
-        const nextY = groundAt(e.x, e.z, e.y);
+        const nextY = this.ground(e.x, e.z, e.y);
         fortStairOnly(e, px, pz, e.y, e.st.radius, nextY);
-        e.y = groundAt(e.x, e.z, e.y);
+        e.y = this.ground(e.x, e.z, e.y);
       }
     }
     if (by) { by.pts += MATCH.points.hit + (head ? MATCH.points.head : 0); by.score += MATCH.points.hit + (head ? MATCH.points.head : 0); if (!quietHit) this.ev('hm', by.id, head ? 1 : 0, back ? 1 : 0); }
@@ -1095,7 +1108,7 @@ export class Match {
       ...(how === 'pilar' && from ? [r2(from.x), r2(from.z)] : []));
     const roll = this.rnd();
     const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
-    if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
+    if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: this.ground(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
     // the big ones leave their gun behind for the wave + truck break (16-gun FIFO ground cap, no mid-wave timer despawn)
     const drop = L.WEAPON_DROPS[e.type];
     if (drop) {
@@ -1104,14 +1117,14 @@ export class Match {
         const idx = this.pickups.indexOf(wDrops[0]);
         if (idx >= 0) this.pickups.splice(idx, 1);
       }
-      this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, at: this.t, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: Infinity });
+      this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, at: this.t, x: e.x, z: e.z, y: this.ground(e.x, e.z, e.y + 1), life: Infinity });
     }
     // heavy/folklore enemies often drop one-shot tactical equipment; wave 2+ horde occasionally drops it too
     const heavyEq = ['gordo', 'cucuy', 'llorona', 'nahual', 'lechuza'].includes(e.type);
     const eqOdds = heavyEq ? 0.45 : (this.wave >= 2 ? 0.06 : 0);
     if (eqOdds > 0 && this.rnd() < eqOdds && this.pickups.filter((k) => k.kind === 'equip').length < 3) {
       const eq = L.EQUIP_IDS[Math.floor(this.rnd() * L.EQUIP_IDS.length)];
-      this.pickups.push({ id: this.nextId++, kind: 'equip', eq, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: 35 });
+      this.pickups.push({ id: this.nextId++, kind: 'equip', eq, x: e.x, z: e.z, y: this.ground(e.x, e.z, e.y + 1), life: 35 });
     }
   }
 
@@ -1317,12 +1330,12 @@ export class Match {
     if (this.phase === 'break' && this.isPvp()) { if (t >= this.phaseUntil) this.startPvp(); return; }
     if (this.phase === 'truck') {
       this.truck.t += t - this.truck.at; this.truck.at = t;
-      const tk = truckAt(this.truck.t), j = this.jeep;
+      const tk = truckAt(this.truck.t, this.winter), j = this.jeep;
       this.truckBody = truckBody(tk); this.truck.poses = null;
       if (this.truckBody && inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - this.truckBody.y) < 3.4) this.gift(p);
       if (j && !j.driver) { // a parked jeep gets shoved out of the way
         const q = { x: j.x, z: j.z };
-        if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collideJeep(q, j.y); j.x = q.x; j.z = q.z; j.y = jeepGround(q.x, q.z, j.y + 0.6); }
+        if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collideJeep(q, j.y); j.x = q.x; j.z = q.z; j.y = this.jeepFloor(q.x, q.z, j.y + 0.6); }
       }
       if (tk.done) { this.truck = null; this.truckBody = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0'); }
       return;
@@ -1402,7 +1415,7 @@ export class Match {
     }
     for (const e of this.enemies) e.dead = true; // anything left (test waves) is held off: the canyon goes quiet
     this.queue = []; this.notes = [];
-    this.phase = 'truck'; this.phaseUntil = t + TRUCK.secs;
+    this.phase = 'truck'; this.phaseUntil = t + (this.winter ? TRAIN : TRUCK).secs;
     const wId = L.truckWeapon(this.wave, this.rnd, this.truckUsed);
     this.truckUsed ||= new Set();
     const pool = L.TRUCK_BRACKETS[L.truckBracket(this.wave)];
@@ -1412,7 +1425,7 @@ export class Match {
     L.TRUCK_ALWAYS.forEach((staple, idx) => {
       if (!this.pickups.some((k) => k.kind === 'weapon' && k.w === staple)) {
         const x = -2.8 - idx * 1.4, z = -4.2;
-        this.spawnWeaponPickup(staple, null, null, { at: { x, z, y: groundAt(x, z, 50) } });
+        this.spawnWeaponPickup(staple, null, null, { at: { x, z, y: this.ground(x, z, 50) } });
       }
     });
     this.ev('tr', this.truck.weapon);
@@ -1427,7 +1440,7 @@ export class Match {
       q = { x: p.x, z: p.z };
       stepBody(q, f.x * offset, f.z * offset, P_RADIUS, p.y, 1.8);
     }
-    const y = at?.y !== undefined ? at.y : groundAt(q.x, q.z, p.y + 0.6);
+    const y = at?.y !== undefined ? at.y : this.ground(q.x, q.z, p.y + 0.6);
     const wDrops = this.pickups.filter((k) => k.kind === 'weapon' && !k.rack);
     if (wDrops.length >= 16) {
       const idx = this.pickups.indexOf(wDrops[0]);
@@ -1626,7 +1639,7 @@ export class Match {
       side: this.rnd() < 0.5 ? 1 : -1, hold: false, aiming: false, aimT: 0, burstLeft: 0, burstT: 0, repos: null, reposT: 2 + this.rnd() * 3, reposLeft: 0,
       stunUntil: 0, jit: 0, jx: 0, jz: 0, wolf: false, shiftT: st.shift ? st.shift.every * this.rnd() : 0, wailT: st.wail ? 3 + this.rnd() * 3 : 0, blinkT: st.blink ? st.blink.every : 0,
       climb: null, swoop: 0, swoopWind: 0, rise: 0, fortRoute: null, leapS: null, lcool: st.leap ? 1.5 + this.rnd() * 2 : 0, grabT: 0, recover: 0 };
-    e.y = groundAt(e.x, e.z, 50);
+    e.y = this.ground(e.x, e.z, 50);
     if (st.fly) e.y += st.fly.cruise;
     this.enemies.push(e); this.ev('sp', e.id);
     if (type === 'chupacabra' || type === 'llorona' || type === 'gordo') this.ev('sh', e.id);
@@ -1644,7 +1657,7 @@ export class Match {
         // Integrate constant gravity exactly, even if a tick ends at the apex.
         e.y += (e.blowVy - 8 * dt) * dt;
         e.blowVy -= 16 * dt;
-        const floor = groundAt(e.x, e.z, e.y);
+        const floor = this.ground(e.x, e.z, e.y);
         if (e.y <= floor) { e.y = floor; e.blowVy = null; }
         else continue; // in the air off La Bufadora: no walking or leaping this tick
       }
@@ -1879,7 +1892,7 @@ export class Match {
     let vx = 0, vz = 0;
     if (eb || fortAt(e.x, e.z, e.y) || onFortStair(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y)) {
       const dest = e.repos || { x: 0, z: 0 };
-      const g = this.goalFor(e, { x: dest.x, y: groundAt(dest.x, dest.z, 50), z: dest.z }, dt);
+      const g = this.goalFor(e, { x: dest.x, y: this.ground(dest.x, dest.z, 50), z: dest.z }, dt);
       vx = g.x - e.x; vz = g.z - e.z;
     } else if (!e.los || d > pr.range * 0.92) {
       if (e.repos) {
@@ -1911,7 +1924,7 @@ export class Match {
         const x = tg.x + Math.cos(a) * rr, z = tg.z + Math.sin(a) * rr;
         if (!inCanyon(x, z, 1.0) || buildingAt(x, z) || fortAt(x, z)) continue;
         if (rb && x > rb.x0 - 3 && x < rb.x1 + 3 && z > rb.z0 - 3 && z < rb.z1 + 3) continue;
-        const gy = groundAt(x, z, 50);
+        const gy = this.ground(x, z, 50);
         if (!outdoorClear(x, z, gy, e.st.radius, Math.min(e.st.height, 2.2))) continue;
         const o = { x, y: gy + e.st.height * 0.85, z };
         const to = { x: tg.x - o.x, y: tg.y + 1.2 - o.y, z: tg.z - o.z };
@@ -1934,7 +1947,7 @@ export class Match {
     for (const s of [-1, 1]) for (const rr of [R, R * 1.25]) {
       const x = tg.x + px * s * rr, z = tg.z + pz * s * rr;
       if (!inCanyon(x, z, 1.0) || buildingAt(x, z) || fortAt(x, z)) continue;
-      const gy = groundAt(x, z, 50);
+      const gy = this.ground(x, z, 50);
       if (!outdoorClear(x, z, gy, e.st.radius, Math.min(e.st.height, 2.2))) continue;
       const o = { x, y: gy + e.st.height * 0.85, z };
       const to = { x: tg.x - o.x, y: tg.y + 1.2 - o.y, z: tg.z - o.z };
@@ -2013,7 +2026,7 @@ export class Match {
       if (!tg || tg.state !== 'alive' || !this.leapOk(e, tg)) { e.leapS = null; e.lcool = 1.5; return; }
       // take off: the landing spot is wherever the target is right now (capped at the leap's range)
       let dx = tg.x - e.x, dz = tg.z - e.z; const d = Math.hypot(dx, dz) || 1, far = Math.min(d, Lp.range + 1.5);
-      const to = { x: e.x + dx / d * far, z: e.z + dz / d * far }; boundsCollide(to, st.radius, tg.y); to.y = groundAt(to.x, to.z, tg.y + 0.5);
+      const to = { x: e.x + dx / d * far, z: e.z + dz / d * far }; boundsCollide(to, st.radius, tg.y); to.y = this.ground(to.x, to.z, tg.y + 0.5);
       const inside = buildingAt(e.x, e.z), apex = inside ? Math.min(Lp.apex, Math.max(0.6, inside.h - st.height - 0.5)) : Lp.apex;
       e.leapS = { ph: 'air', t: 0, dur: Lp.air, from: { x: e.x, y: e.y, z: e.z }, to, apex };
       e.state = 'leap'; this.ev('lp', e.id, r2(to.x), r2(to.y), r2(to.z), Lp.air, r2(Lp.radius), r2(apex), r2(e.x), r2(e.y), r2(e.z));
@@ -2027,7 +2040,7 @@ export class Match {
     if (k < 1) return;
     // landing: the shockwave. Full damage near the middle, fading to a third at the edge; knocked back out of it.
     e.x = s.to.x; e.z = s.to.z; e.y = s.to.y; e.leapS = null; e.lcool = Lp.cool; e.recover = Lp.recover; e.state = 'slam';
-    collide(e, st.radius, e.y, st.height, true); e.y = groundAt(e.x, e.z, e.y + 0.3);
+    collide(e, st.radius, e.y, st.height, true); e.y = this.ground(e.x, e.z, e.y + 0.3);
     this.ev('lx', r2(e.x), r2(e.y), r2(e.z), r2(Lp.radius), e.type === 'gordo' ? 1 : 0, e.id);
     for (const p of ps) {
       if (p.seat || p.state !== 'alive' || behindShutter(p)) continue;
@@ -2040,7 +2053,7 @@ export class Match {
         stepBody(q, ux * Lp.push, uz * Lp.push, P_RADIUS, p.y, 1.8);
         if (p.power?.id === 'gigante') sealIndoors(q, P_RADIUS * L.CHILE.giganteRadius, p.y, L.CHILE.giganteHeight);
         fortStairOnly(q, p.x, p.z, p.y, P_RADIUS, p.y);
-        if (!insideSolid({ x: q.x, y: p.y + 0.6, z: q.z })) { p.x = q.x; p.z = q.z; p.y = groundAt(q.x, q.z, p.y + 0.5); p.groundY = p.y; p.airT = 0; p.hist = []; p.corr = [r2(p.x), r2(p.y), r2(p.z)]; }
+        if (!insideSolid({ x: q.x, y: p.y + 0.6, z: q.z })) { p.x = q.x; p.z = q.z; p.y = this.ground(q.x, q.z, p.y + 0.5); p.groundY = p.y; p.airT = 0; p.hist = []; p.corr = [r2(p.x), r2(p.y), r2(p.z)]; }
         this.ev('kb', p.id);
       }
     }
@@ -2142,9 +2155,9 @@ export class Match {
     const dx = e.x - px, dz = e.z - pz;
     e.x = px; e.z = pz;
     stepBody(e, dx, dz, st.radius, py, st.height, true);
-    const nextY = groundAt(e.x, e.z, py);
+    const nextY = this.ground(e.x, e.z, py);
     fortStairOnly(e, px, pz, py, st.radius, nextY);
-    e.y = groundAt(e.x, e.z, py);
+    e.y = this.ground(e.x, e.z, py);
     const face = tg && (e.state !== 'walk' || Math.hypot(tg.x - e.x, tg.z - e.z) < 12) ? { x: tg.x - e.x, z: tg.z - e.z } : vl > 0.1 ? { x: vx, z: vz } : null;
     if (face && !['windup', 'grab', 'slam'].includes(e.state)) e.yaw = Math.atan2(-face.x, -face.z);
     e.chk.t += dt;
@@ -2423,7 +2436,7 @@ export class Match {
       let best = null, bd = Infinity;
       for (const c of cs) {
         if (Math.hypot(c.x - e.x, c.z - e.z) < 0.6) continue;
-        const blockedCorner = insideSolid({ x: c.x, y: groundAt(c.x, c.z, 50) + 0.6, z: c.z });
+        const blockedCorner = insideSolid({ x: c.x, y: this.ground(c.x, c.z, 50) + 0.6, z: c.z });
         const cost = Math.hypot(c.x - e.x, c.z - e.z) + Math.hypot(p.x - c.x, p.z - c.z)
           + (segHitsRect(e, c, r, r.rock ? 0.05 : 0.3) ? 40 : 0) + (segHitsRect(c, p, r, 0.3) ? 20 : 0)
           + (hitObs(c, r) || (r.rock && segHitObs(e, c)) || blockedCorner ? 80 : 0);
@@ -2547,7 +2560,7 @@ export class Match {
           const pl = !e && [...this.players.values()].find((q) => q.joined && q.online && q.state === 'alive' && (q.id !== g.by || g.age > 0.5) && Math.hypot(g.x - q.x, (g.y - q.y - 1) * 0.7, g.z - q.z) < 0.7);
           if (e || pl) { const o = e || pl, oy = e ? this.lift(e) : pl.y; g.on = { e, q: pl, dx: (g.x - o.x) * 0.5, dy: Math.max(0.4, g.y - oy), dz: (g.z - o.z) * 0.5 }; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, e ? 1 : pl ? 2 : 0); break; }
         }
-        const floor = groundAt(g.x, g.z, was.y) + 0.12;
+        const floor = this.ground(g.x, g.z, was.y) + 0.12;
         const solid = blocked(was, g);
         if (g.kind === 'sticky' && (g.y < floor || solid)) { if (solid) { g.x = was.x; g.y = was.y; g.z = was.z; } else g.y = floor; g.on = { wall: true }; g.vx = g.vy = g.vz = 0; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, 0); break; }
         if (g.y < floor) { // the ground, a roof, a crate: a real drop bounces (and says so), a slow one just rolls to a stop
@@ -2626,7 +2639,7 @@ export class Match {
     const k = this.carriedKey(p);
     if (!k) return;
     const { x,z } = p;
-    const y = groundAt(x,z,p.y);
+    const y = this.ground(x,z,p.y);
     Object.assign(k,{ x,y,z,owner:null,homeAt:this.t+60 });
   }
   canReachPickup(p,k,r) {
@@ -2818,7 +2831,7 @@ export class Match {
     if (giant) sealIndoors(q, r, p.y, height);
     fortStairOnly(q, p.x, p.z, p.y, r, p.y);
     boundsCollide(q, r, p.y);
-    p.x = q.x; p.z = q.z; p.y = groundAt(q.x, q.z, p.y);
+    p.x = q.x; p.z = q.z; p.y = this.ground(q.x, q.z, p.y);
     p.groundY = p.y; p.airT = 0; p.hist = [];
     p.corr = [r2(p.x), r2(p.y), r2(p.z)];
     this.breakShield(p);
@@ -2858,7 +2871,7 @@ export class Match {
     for (const p of this.alive()) {
       // The tunnel has its own travelling surge, outside the canyon flood grid.
       const inSurge = swept(p);
-      if (!inSurge && !hit.has(p.id) && under(p) && (p.seat || p.y <= groundAt(p.x, p.z, p.y) + .25)) {
+      if (!inSurge && !hit.has(p.id) && under(p) && (p.seat || p.y <= this.ground(p.x, p.z, p.y) + .25)) {
         hit.add(p.id);
         this.shoveDownstream(p);
       }
@@ -2916,7 +2929,7 @@ export class Match {
         else {
           const shift = (side < 0 ? -1 : 1)*(CART.halfWidth+e.st.radius+.12) - side;
           stepBody(e, q.tz*shift, -q.tx*shift, e.st.radius, e.y, e.st.height, true);
-          e.y = groundAt(e.x, e.z, e.y);
+          e.y = this.ground(e.x, e.z, e.y);
           this.hurtEnemy(e, 8, 'cart', rider, null, { stun: .55 });
         }
       }
@@ -2999,7 +3012,7 @@ export class Match {
       const away = Math.hypot(j.x - j.home.x, j.z - j.home.z) > 6;
       if (j.driver || j.gunner || j.passenger || !away) j.idleT = 0;
       else if ((j.idleT += dt) >= L.PVP.toro.tow) {
-        j.idleT = 0; j.x = j.home.x; j.z = j.home.z; j.yaw = j.home.yaw; j.y = groundAt(j.x, j.z, 50); j.spd = 0;
+        j.idleT = 0; j.x = j.home.x; j.z = j.home.z; j.yaw = j.home.yaw; j.y = this.ground(j.x, j.z, 50); j.spd = 0;
         this.ev('tt', j.id);
       }
     }
@@ -3012,12 +3025,12 @@ export class Match {
     if (this.ammoT <= 0) {
       this.ammoT = MATCH.spots.ammoEvery;
       const open = free(AMMO_SPOTS, ['ammo']);
-      if (open.length && this.pickups.filter((k) => k.spot && k.kind === 'ammo').length < MATCH.spots.maxAmmo) { const [x, z, py] = open[Math.floor(this.rnd() * open.length)]; this.pickups.push({ id: this.nextId++, kind: 'ammo', spot: true, x, z, y: py ?? groundAt(x, z, 50), life: 90 }); }
+      if (open.length && this.pickups.filter((k) => k.spot && k.kind === 'ammo').length < MATCH.spots.maxAmmo) { const [x, z, py] = open[Math.floor(this.rnd() * open.length)]; this.pickups.push({ id: this.nextId++, kind: 'ammo', spot: true, x, z, y: py ?? this.ground(x, z, 50), life: 90 }); }
     }
     if (this.nadeT <= 0) {
       this.nadeT = MATCH.spots.nadeEvery;
       const open = free(NADE_SPOTS, ['frag', 'sticky']);
-      if (open.length && this.pickups.filter((k) => k.spot && k.kind !== 'ammo').length < MATCH.spots.maxNades) { const [x, z, py] = open[Math.floor(this.rnd() * open.length)]; this.pickups.push({ id: this.nextId++, kind: this.rnd() < 0.55 ? 'frag' : 'sticky', spot: true, x, z, y: py ?? groundAt(x, z, 50), life: 90 }); }
+      if (open.length && this.pickups.filter((k) => k.spot && k.kind !== 'ammo').length < MATCH.spots.maxNades) { const [x, z, py] = open[Math.floor(this.rnd() * open.length)]; this.pickups.push({ id: this.nextId++, kind: this.rnd() < 0.55 ? 'frag' : 'sticky', spot: true, x, z, y: py ?? this.ground(x, z, 50), life: 90 }); }
     }
   }
 
@@ -3047,7 +3060,7 @@ export class Match {
       p.actWas = p.act; return;
     }
     if (this.truck && p.truckGot !== this.truck.n) {
-      const tk = truckAt(this.truck.t);
+      const tk = truckAt(this.truck.t, this.winter);
       if (Math.hypot(tk.x - p.x, tk.z - p.z) < MATCH.truck.reach) { if (edge) this.gift(p); else p.prompt = { k: 'truck', label: WEAPONS[this.truck.weapon].name }; p.actWas = p.act; return; }
     }
     const downed = [...this.players.values()].find((q) => q !== p && q.joined && q.online && q.state === 'downed' && Math.hypot(q.x - p.x, q.z - p.z) < MATCH.reviveRange);
@@ -3170,7 +3183,7 @@ export class Match {
       for (let sub = 0; sub < 3 && !boom; sub++) {
         const h = dt / 3;
         b.z += L.BARREL.speed * b.s * h;
-        b.y = groundAt(b.x, b.z, b.y + 0.6);
+        b.y = this.ground(b.x, b.z, b.y + 0.6);
         for (const e of this.enemies) {
           if (e.dead || e.st.fly || b.hits.has(e.id)) continue;
           if (Math.hypot(e.x - b.x, e.z - b.z) < L.BARREL.radius + e.st.radius && Math.abs(this.lift(e) - b.y) < 2.2) {
@@ -3180,8 +3193,8 @@ export class Match {
             if (!e.dead && !e.st.etereo) {
               const px = e.x, pz = e.z, pushDist = e.st.heavy ? L.BARREL.heavyPush : L.BARREL.push;
               stepBody(e, (e.x - b.x) * 0.25, b.s * pushDist, e.st.radius, e.y, e.st.height, true);
-              fortStairOnly(e, px, pz, e.y, e.st.radius, groundAt(e.x, e.z, e.y));
-              e.y = groundAt(e.x, e.z, e.y);
+              fortStairOnly(e, px, pz, e.y, e.st.radius, this.ground(e.x, e.z, e.y));
+              e.y = this.ground(e.x, e.z, e.y);
             }
           }
         }
@@ -3245,11 +3258,11 @@ export class Match {
     // half-metre steps, so refine the last step to avoid burying the flame.
     const at = s => ({ x:o.x+d.x*s, y:o.y+d.y*s, z:o.z+d.z*s });
     let q = at(dist);
-    if (q.y < groundAt(q.x,q.z,q.y,[])) {
+    if (q.y < this.ground(q.x,q.z,q.y,[])) {
       let lo = Math.max(0,dist-.5), hi = dist;
       for (let i=0; i<6; i++) {
         const mid = (lo+hi)/2, a = at(mid);
-        if (a.y < groundAt(a.x,a.z,a.y,[])) hi=mid;
+        if (a.y < this.ground(a.x,a.z,a.y,[])) hi=mid;
         else lo=mid;
       }
       q = at(lo);
@@ -3310,7 +3323,7 @@ export class Match {
     // pressure, and each body can only catch the jet once per eruption.
     if (actor.blastUntil === this.bfUntil) return 0;
     const d = Math.hypot(actor.x - BUFADORA.x, actor.z - BUFADORA.z) / (BUFADORA.r + .15);
-    if (d > 1 || actor.y >= groundAt(BUFADORA.x, BUFADORA.z, 50) + 5) return 0;
+    if (d > 1 || actor.y >= this.ground(BUFADORA.x, BUFADORA.z, 50) + 5) return 0;
     actor.blastUntil = this.bfUntil;
     const pressure = this.bfPh === 'blow' ? Math.min(1, (this.bfUntil - this.t) / BF.fade) : 1;
     return r2(speed * (1 - .36 * d * d) * Math.sqrt(pressure));
@@ -3478,7 +3491,7 @@ export class Match {
     let vx = 0, vy = 0, vz = 0, grounded = true;
     const x = p.x, z = p.z;
     // The field lands on whatever the caster stands on: an upper floor or a roof, not the ground floor under them.
-    let y = groundAt(x, z, p.y + 0.4);
+    let y = this.ground(x, z, p.y + 0.4);
     if (kind === 'drenaje') {
       const f = fwdOf(p.yaw);
       const dx = finite(dir[0]) ? dir[0] : f.x, dy = finite(dir[1]) ? dir[1] : 0.12, dz = finite(dir[2]) ? dir[2] : f.z;
@@ -3500,8 +3513,8 @@ export class Match {
         const was = { x: f.x, y: f.y, z: f.z };
         f.vy -= 18 * dt;
         f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
-        const fl = groundAt(f.x, f.z, f.y + 0.4);
-        if (this.segBlocked(was, f)) { f.x = was.x; f.z = was.z; f.y = groundAt(f.x, f.z, was.y + 0.5); f.vx = f.vy = f.vz = 0; f.grounded = true; }
+        const fl = this.ground(f.x, f.z, f.y + 0.4);
+        if (this.segBlocked(was, f)) { f.x = was.x; f.z = was.z; f.y = this.ground(f.x, f.z, was.y + 0.5); f.vx = f.vy = f.vz = 0; f.grounded = true; }
         else if (f.y <= fl) { f.y = fl; f.vx = f.vy = f.vz = 0; f.grounded = true; }
       }
       f.tickT -= dt;
@@ -3546,7 +3559,7 @@ export class Match {
         const needAmmo = Object.entries(p.P.weapons).some(([id, s]) => WEAPONS[id]?.reserve && s.reserve < WEAPONS[id].reserve);
         if (!needHp && !needAmmo) continue;
         const d = Math.hypot(dg.x - p.x, dg.z - p.z);
-        if (d < bestD && Math.abs(terrain(dg.x, dg.z) - p.y) < 3.5) {
+        if (d < bestD && Math.abs(dogFloor(this.winter, dg.x, dg.z) - p.y) < 3.5) {
           bestD = d;
           best = { di, dg, p, needHp, needAmmo, hpMax };
         }
@@ -3557,7 +3570,7 @@ export class Match {
     const dx = best.dg.x - best.p.x, dz = best.dg.z - best.p.z, l = Math.hypot(dx, dz) || 1;
     const q = { x: best.p.x, z: best.p.z };
     stepBody(q, (dx / l) * 1.35, (dz / l) * 1.35, 0.35, best.p.y, 1.4);
-    const gy = floorAt(q.x, q.z);
+    const gy = winterFloor(this.winter, floorAt, q.x, q.z);
     if (this.pickups.filter((k) => k.kind !== 'weapon').length < 15) {
       this.pickups.push({ id: this.nextId++, kind, dog: true, x: q.x, z: q.z, y: gy, life: 35 });
     }
@@ -3606,7 +3619,7 @@ export class Match {
     const f = e.fling;
     f.vy -= 18 * dt;
     const nx = e.x + f.vx * dt, ny = e.y + f.vy * dt, nz = e.z + f.vz * dt;
-    const floor = groundAt(nx, nz, ny);
+    const floor = this.ground(nx, nz, ny);
     const dist = Math.hypot(nx - e.x, ny - e.y, nz - e.z);
     const dir = dist > 1e-5 ? { x: (nx - e.x) / dist, y: (ny - e.y) / dist, z: (nz - e.z) / dist } : { x: 0, y: -1, z: 0 };
     const wall = wallDist({ x: e.x, y: e.y + Math.max(0.4, (e.st.height || 1.6) * 0.5), z: e.z }, dir, dist + 0.2, true);
@@ -3705,9 +3718,10 @@ export class Match {
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
       (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0) | (e.burn && e.burn.until > this.t ? 16 : 0)]);
-    const tk = this.truck ? truckAt(this.truck.t) : null, j = this.jeep;
+    const tk = this.truck ? truckAt(this.truck.t, this.winter) : null, j = this.jeep;
     const brMask = (this.barrels[0]?.ready ? 1 : 0) | (this.barrels[1]?.ready ? 2 : 0);
     const s = {
+      winter: this.winter, trackReset: this.winter && !events, tracks: this.tracks?.sample(this, !events),
       t: r2(this.t), ph: this.phase, wv: this.wave, cd: ['break', 'over', 'truck'].includes(this.phase) ? Math.max(0, Math.ceil(this.phaseUntil - this.t)) : 0,
       left: this.queue.length + this.enemies.filter((e) => !e.dead).length, pl, en, host: this.host, nt: this.night ? 1 : 0,
       df: this.diff, ff: this.ff ? 1 : 0,

@@ -146,7 +146,7 @@ test('the delivery truck slows into both stops, stays put and pulls away gradual
     assert.ok(distance(t0, -.1) < .1 && distance(t0, -.5) > 1);
     assert.ok(distance(t1, .1) < .1 && distance(t1, .5) > 1);
   }
-  // Keep the nose aligned with actual travel, including the tight south loop.
+  // Keep the nose aligned with actual travel, including the approach to the south tunnel.
   for (let t = 0; t < TRUCK.secs; t += .01) {
     const p = truckAt(t), q = truckAt(t + .01);
     const dx = q.x - p.x, dz = q.z - p.z;

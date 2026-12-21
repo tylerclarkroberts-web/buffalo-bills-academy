@@ -95,9 +95,9 @@ function mockWebAudio() {
 
 test('El Halo foley & voice clips: every entry is present in client/public, compact, and credited', () => {
   assert.equal(FOLEY_URL, '/elhalo/foley/');
-  assert.equal(FOLEY_CLIPS.length, 74);
-  assert.equal(Object.keys(ELHALO_FOLEY).length, 64);
-  assert.equal(Object.values(ELHALO_FOLEY).filter(s=>s.source==='supplied').length,7);
+  assert.equal(FOLEY_CLIPS.length, 79);
+  assert.equal(Object.keys(ELHALO_FOLEY).length, 69);
+  assert.equal(Object.values(ELHALO_FOLEY).filter(s=>s.source==='supplied').length,12);
   assert.equal(Object.keys(ELHALO_VOICES).length, 10);
 
   const dir = path.join(ROOT, 'client/public/elhalo/foley');
@@ -111,13 +111,15 @@ test('El Halo foley & voice clips: every entry is present in client/public, comp
   const actual = fs.readdirSync(dir).sort();
   assert.deepEqual(actual, FOLEY_CLIPS.map((n) => `${n}.mp3`).sort(), 'foley dir matches FOLEY_CLIPS');
 
-  let total = 0;
+  let total = 0, winter = 0;
   for (const name of FOLEY_CLIPS) {
     const size = fs.statSync(path.join(dir, `${name}.mp3`)).size;
-    total += size;
+    if (ELHALO_FOLEY[name]?.winter) winter += size;
+    else total += size;
     assert.ok(size > 1000 && size < 300_000, `${name}.mp3 size is sensible (${size} B)`);
     assert.match(credits, new RegExp(`\\b${name}\\.mp3\\b`), `${name}.mp3 is credited`);
   }
+  assert.ok(winter < 65_000, 'train recordings stay under 65 kB');
   assert.ok(total < 1_600_000, `foley bank stays under 1.6 MB (${total} B)`);
 });
 
@@ -474,6 +476,87 @@ test('revolver uses the surviving Magnum take when the other recordings fail', a
     for (const s of clips) assert.equal(Buffer.from(s.buf.bytes).toString(), '/elhalo/sfx/magnum2.mp3');
     audio.close();
   } finally {
+    mock.restore();
+  }
+});
+
+test('only a winter lobby loads the train samples and each cue uses its recording', async t=>{
+  const mock=mockWebAudio(), fetched=[];
+  t.mock.method(globalThis,'fetch',async url=>{ fetched.push(url); return new Response(url); });
+  try {
+    const {createAudio}=await import('../client/src/mines/elhalo/audio.js');
+    const audio=createAudio();
+    audio.season(false);
+    await audio.loadExtra();
+    const trainRequests=()=>fetched.filter(url=>url.startsWith(FOLEY_URL+'train'));
+    assert.deepEqual(trainRequests(),[]);
+    await audio.season(true);
+    await audio.season(true);
+    assert.equal(trainRequests().length,5);
+    audio.trainWhistle(.5,.6);
+    audio.trainChuff(1,false,-.5,.4);
+    audio.trainChuff(9,true,-.5,.4);
+    audio.trainClack(9,.7,.5);
+    audio.trainBrake(.4,.6);
+    assert.equal(mock.oscStarted.length,0);
+    assert.deepEqual(mock.started.map(s=>Buffer.from(s.buf.bytes).toString()),
+      ['trainWhistle','trainPuff','trainPuffAlt','trainRail','trainRelease'].map(name=>FOLEY_URL+name+'.mp3'));
+    assert.ok(mock.started[1].src.playbackRate.value < mock.started[2].src.playbackRate.value);
+    assert.ok(mock.panners.some(p=>p.pan.value===.7));
+    audio.close();
+  } finally { mock.restore(); }
+});
+
+test('December loops the supplied recording, respects mute and leaves generated music off', async () => {
+  const mock = mockWebAudio(), old=globalThis.Audio;
+  let player;
+  globalThis.Audio=class {
+    constructor(src) { this.src=src; player=this; }
+    getAttribute(k) { return this[k]; }
+    paused=true;
+    async play() { this.paused=false; }
+    pause() { this.paused=true; }
+  };
+  try {
+    const {createAudio}=await import('../client/src/mines/elhalo/audio.js');
+    const audio=createAudio();
+    audio.season(false,true);
+    audio.music(true);
+    assert.equal(audio.musicPlaying,false);
+    audio.season(true);
+    audio.setMusicLevel(0);
+    audio.mazoStart();
+    assert.equal(audio.musicPlaying,true);
+    assert.equal(player.src,'/elhalo/feliz-navidad.mp3');
+    assert.equal(player.loop,true);
+    audio.setMusicLevel(2);
+    assert.equal(audio.musicPlaying,false);
+    audio.setMusicLevel(1);
+    audio.setMuted(true);
+    assert.equal(audio.musicPlaying,false);
+    audio.setMuted(false);
+    assert.equal(audio.musicPlaying,true);
+    assert.equal(audio.setTension(1),0);
+    assert.equal(mock.started.length,0);
+    assert.equal(mock.oscStarted.length,0);
+    audio.trainWhistle(.5,.6);
+    const whistle=mock.oscStarted.length;
+    assert.ok(whistle>0);
+    audio.trainChuff(11,false,-.5,.4);
+    audio.trainClack(11,.5,.5);
+    audio.trainBell(-.5,.4);
+    audio.trainBrake(-.5,.4);
+    assert.ok(mock.oscStarted.length>whistle);
+    audio.season(false);
+    assert.equal(audio.musicPlaying,true);
+    assert.equal(player.src,'/elhalo/musica.mp3');
+    audio.season(true);
+    assert.equal(audio.musicPlaying,true);
+    assert.equal(player.src,'/elhalo/feliz-navidad.mp3');
+    audio.close();
+  } finally {
+    if(old===undefined) delete globalThis.Audio;
+    else globalThis.Audio=old;
     mock.restore();
   }
 });

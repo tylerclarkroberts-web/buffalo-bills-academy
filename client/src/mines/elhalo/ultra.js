@@ -187,7 +187,7 @@ export function reflections(renderer,scene,water,hands,preview) {
       s.fragmentShader.replace('outgoingLight = mix(outgoingLight, reflection,',`
         vec4 reflectedPos=riverVP*vec4(vWater,1.);
         vec2 uvR=reflectedPos.xy/max(.001,reflectedPos.w)*.5+.5;
-        uvR+=.008*(ripple+swell.xy*4.+chop.xy*3.)*(1.-foam);
+        uvR+=(1.-uChristmas)*.008*(ripple+swell.xy*4.+chop.xy*3.)*(1.-foam);
         vec2 edge=min(uvR,1.-uvR);
         float visible=mirrorOn*(1.-rise)*smoothstep(.0,.046,min(edge.x,edge.y));
         reflection=mix(reflection,texture2D(riverMap,uvR).rgb,visible);

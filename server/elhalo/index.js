@@ -28,7 +28,7 @@ export class ElHalo {
     this.tickMs = tickMs; this.now = now; this.testHooks = testHooks;
     try { this.reconcile(); } catch (e) { console.error('[elhalo] reconcile', e.message); }
     this.match = new Match({
-      rnd,
+      rnd, december: () => denverDay(this.now()).slice(5, 7) === '12',
       looks: (id) => cleanLook(this.lookDoc[id] || DEFAULT_LOOK, this.bestWaveOf(id)),
       bestWave: (id) => this.bestWaveOf(id),
       onWaveClear: (wave, survivors, diff) => this.awardWave(wave, survivors, diff),

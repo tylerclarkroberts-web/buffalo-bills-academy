@@ -118,5 +118,5 @@ export function buildSpillways(parent,map,currents,lowEnd,reduced) {
     const {x,z}=spillPoint(gate,random()*2-1,FALL_TIME);
     emit(x,Math.max(terrain(x,z),creekWaterY(z),floodHeight(x,z,since))+.4,z+1);
   }
-  return {set,spray};
+  return {set,spray,frozen:material.userData.frozen};
 }

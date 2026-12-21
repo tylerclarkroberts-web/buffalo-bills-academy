@@ -5,7 +5,7 @@ import { finish } from './townSurfaces.js';
 
 // Timber and stone join the town batch. Leaf sprays share one atlas.
 // The trunks and the solid parts of the tombs stop gunfire.
-export function landscape({parts,paint,box,cyl,lowEnd}) {
+export function landscape({parts,paint,box,cyl,lowEnd,treeParts=parts}) {
   const random=rng(1949), lime=[.98,.88,.67], stone=[.67,.43,.27], honey=[.98,.52,.08];
   const teal=[.024,.32,.31], iron=[.056,.074,.068], timber=[.46,.215,.086];
   const shade=(c,k)=>c.map(v=>v*k);
@@ -25,7 +25,7 @@ export function landscape({parts,paint,box,cyl,lowEnd}) {
     if (t.k!=='tree') continue;
     const {x,z,y0}=t;
     const {wood,crown}=parkTree(t,crowns.length,lowEnd);
-    parts.push(wood);
+    treeParts.push(wood);
     crowns.push(crown);
     flowers(x,y0+.4,z+.55,lowEnd?2:5);
   }

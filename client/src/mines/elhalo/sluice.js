@@ -98,12 +98,14 @@ function channel(runs) {
 // drawing a separate transparent layer inside the passage.
 export function currentMaterial(currents,time) {
   const material = new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,fog:false});
+  material.userData.frozen={value:0};
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,{currents:{value:currents},time});
+    Object.assign(shader.uniforms,{currents:{value:currents},time,frozen:material.userData.frozen});
     shader.vertexShader = 'varying vec2 stream;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nstream=uv;');
     shader.fragmentShader = `
       varying vec2 stream;
+      uniform float frozen;
       uniform sampler2D currents;
       uniform float time;
     `+shader.fragmentShader.replace('#include <color_fragment>',`
@@ -114,6 +116,7 @@ export function currentMaterial(currents,time) {
       float froth = smoothstep(.08,.35,wake.g+mist.b+diffuseColor.r*.58);
       diffuseColor.rgb *= 1.+.86*wake.b+.6*mist.g;
       diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.69,.84,.88),froth*.83);
+      if(frozen>.5) diffuseColor.rgb = vec3(.72,.84,.93) + .09*wake.g + .09*mist.b;
     `);
   };
   return material;
@@ -268,5 +271,5 @@ export function buildSluice(parent,runs,map,currents,reduced) {
       if (wet) sh.p.needsUpdate = sh.color.needsUpdate = true;
     }
   }
-  return {set,spray};
+  return {set,spray,frozen:material.userData.frozen};
 }
