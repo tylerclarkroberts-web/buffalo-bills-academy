@@ -7,6 +7,8 @@ import { navigate, goToMines } from './App.jsx';
 import { SignIn } from './Home.jsx';
 import { PromptnessWheelModal } from './PromptnessWheel.jsx';
 import { PromptnessProgress } from './PromptnessProgress.jsx';
+import { PokerStatusBar } from './PokerStatusBar.jsx';
+import { PokerPlinkoModal } from './PokerPlinkoModal.jsx';
 import { Link } from './Shell.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { FitDialog } from './avatar/FitEditor.jsx';
@@ -34,6 +36,7 @@ export function Profile({ id }) {
   const [p, setP] = useState(null);
   const [err, setErr] = useState('');
   const [wheelOpen, setWheelOpen] = useState(false);
+  const [plinkoOpen, setPlinkoOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [renameError, setRenameError] = useState('');
   const [renaming, setRenaming] = useState(false);
@@ -103,6 +106,7 @@ export function Profile({ id }) {
   return (
     <div className="screen profile">
       {wheelOpen && self && me && <PromptnessWheelModal initialStatus={p.promptness} onClose={() => setWheelOpen(false)} onStatusChange={(st) => setP((prev) => (prev ? { ...prev, promptness: st } : prev))} />}
+      {plinkoOpen && self && me && <PokerPlinkoModal initialStatus={p.pokerStatus} onClose={() => setPlinkoOpen(false)} onStatusChange={(st) => setP((prev) => (prev ? { ...prev, pokerStatus: st } : prev))} />}
       <div className="pf-head">
         {self && me ? <button type="button" className="btn ghost pf-avatar" aria-label="Change avatar" onClick={() => navigate('/profile/face')}>
           <span aria-hidden="true"><Bust id={p.id} avatar={p.avatar} size={wide ? 84 : 58} /></span>
@@ -124,6 +128,9 @@ export function Profile({ id }) {
           {p.grandCicada && <p className="pf-watch pf-cicada" data-test="pf-cicada">Wears the Grand Cicada{p.grandCicada.since ? ` · since ${new Date(p.grandCicada.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.casiRoach && <p className="pf-watch pf-roach" data-test="pf-roach">Wears the Casi-roach{p.casiRoach.since ? ` · since ${new Date(p.casiRoach.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.tourney?.total > 0 && <TrophyCase data={p.tourney} size={26} />}
+          {p.pokerStatus && (
+            <PokerStatusBar ps={p.pokerStatus} variant="profile" self={self && !!me} onOpen={self && me ? () => setPlinkoOpen(true) : undefined} />
+          )}
           {self && me && p.promptness && (<>
             <PromptnessProgress pr={p.promptness} compact onOpen={() => setWheelOpen(true)} />
             <div style={{ marginTop: 6 }}>

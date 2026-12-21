@@ -5,6 +5,8 @@ import { guntradSays } from './guntrad.js';
 const QUIPS = new Map();
 const offerQuip = (k) => { if (!QUIPS.has(k)) QUIPS.set(k, guntradSays('offer')); return QUIPS.get(k); };
 import { api, useSession, refreshSession } from './api.js';
+import { PokerStatusBar } from './PokerStatusBar.jsx';
+import { PokerPlinkoModal } from './PokerPlinkoModal.jsx';
 import { navigate, goToMines, rememberTable } from './App.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { GrandCicada } from './avatar/GrandCicada.jsx';
@@ -538,8 +540,14 @@ export function TableFelt({ code, highFive, view, now, onSit, onSay, onCalhoun, 
   const geo = tall ? (N > 6 ? { cx: 50, cy: 58, rx: 42, ry: 38, frx: 38, fry: 31 } : { cx: 50, cy: 55, rx: 41, ry: 34, frx: 40, fry: 32 }) : { cx: 50, cy: 57, rx: 43, ry: 31, frx: 39, fry: 29 };
   // the all-in-loser bit: once per losing all-in, for everyone at the table, unless switched off in Profile
   const [bit, setBit] = useState(null);
+  const [plinkoOpen, setPlinkoOpen] = useState(false);
   const nowRef = useRef(now); nowRef.current = now;
   const lhKey = view.lastHand ? `${view.lastHand.number}:${view.lastHand.endedAt}` : '';
+  useEffect(() => {
+    if (!lhKey || !me?.id || view.bots || !view.economy) return;
+    const won = (view.lastHand?.winners || []).some((w) => w.playerId === me.id && w.amount > 0);
+    if (won) refreshSession();
+  }, [lhKey, me?.id, view.bots, view.economy]);
   useEffect(() => {
     if (bit || hold || !lhKey || !bitEnabled()) return;
     // several busted on one hand: one combined send-off (starring the first), so it stays ~5 seconds
@@ -639,6 +647,12 @@ export function TableFelt({ code, highFive, view, now, onSit, onSay, onCalhoun, 
   const lastLine = !hand && view.lastHand ? view.lastHand.winners.map((x) => `${x.name} won ${chips(x.amount)}${x.hand ? ` with ${x.hand}` : ''}`).join(' · ') : '';
   return (
     <div className={`felt-box ${tall ? 'tall' : ''} ${crowd ? 'crowd' : ''} ${roomy ? 'roomy' : ''}`} ref={box} style={{ '--bust': `${bust}px`, '--cw': `${cw}px`, '--tscale': k.toFixed(3), '--band': `${((0.14 * geo.fry * h) / 100 / k).toFixed(1)}px`, '--band-w': `${((0.14 * geo.frx * w) / 100 / k).toFixed(1)}px` }}>
+      {me?.pokerStatus && !view.bots && (
+        <PokerStatusBar ps={me.pokerStatus} variant="table-surge" self onOpen={() => setPlinkoOpen(true)} />
+      )}
+      {plinkoOpen && me?.pokerStatus && (
+        <PokerPlinkoModal initialStatus={me.pokerStatus} onClose={() => setPlinkoOpen(false)} />
+      )}
       {w > 0 && <>
         {theme === 'arcade' && <FeltConsoles size={Math.max(30, Math.round(bust * 0.95))} />}
         <div className="dealer-spot" style={{ height: `${tall ? (crowd ? 28 : 25) : 34}%` }}><Dealer /></div>

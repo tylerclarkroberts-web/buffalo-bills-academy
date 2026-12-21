@@ -10,6 +10,7 @@ export const MINE_ITEMS = [
   { id: 'mine-headlamp', name: 'Headlamp Helmet', price: 3500, emoji: '⛑️', lamp: true, desc: 'A helmet with a real flashlight taped to it. You can see down the tunnel. The tunnel can see you.' },
   { id: 'mine-nephew', name: 'The Foreman\'s Nephew', price: 2500, emoji: '🧒', pix: 'nephew', nephew: true, desc: 'Works one shift a day for you, on his own. He is twelve. He is not good at it. The Foreman keeps the hiring fee.' },
   { id: 'mine-permit13', name: 'Shaft 13 Permit', retired: true, price: 3000, emoji: '🎟️', desc: 'Retired. The lift is free. The pyramid has its own policy. Payroll refunds the permit. You keep the laminate.' },
+  { id: 'mine-poker-pickaxe', name: "High-Roller's Diamond Pickaxe", price: 6500, emoji: '⛏️', rate: 12, pickaxeBonus: 0.15, award: true, desc: 'Won from Poker Status Plinko. Fills the bucket 12× as fast (beats the Shop-Vac) and chips +15% richer acid out of every pool. The Foreman refuses to make eye contact with it.' },
 ].map(item);
 
 // Mech parts. Sold by the specialist at the Bug Center, not on the store's shelves, and fitted to a bug he has already

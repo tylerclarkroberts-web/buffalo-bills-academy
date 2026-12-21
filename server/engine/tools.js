@@ -52,6 +52,7 @@ export const SPECIES_TOOL = {
   archaea: 'orehook', megamonodontium: 'shovel', douglassarachne: 'scaling', sirenobethylus: 'dolly',
   deinocroton: 'moil', meganeuropsis: 'pollpick', pambdelurion: 'riffle',
   chrysomallon: 'sledge', polymita: 'goldpan', conus: 'moil', janthina: 'spoon',
+  cypraea: 'goldpan', papustyla: 'rocker',
 };
 /** The tool a species carries, or null (a photo bug, or one added without one yet). */
 export const toolFor = (species) => (TOOLS[SPECIES_TOOL[species]] ? { id: SPECIES_TOOL[species], ...TOOLS[SPECIES_TOOL[species]] } : null);

@@ -106,6 +106,7 @@ const SPECIES = {
   archaea: ['amber', 3], megamonodontium: ['stone', 3], douglassarachne: ['stone', 3], sirenobethylus: ['amber', 3],
   deinocroton: ['amber', 3], meganeuropsis: ['stone', 3], pambdelurion: ['abyss', 3],
   chrysomallon: ['shell', 3], polymita: ['dazzle', 3], conus: ['toxic', 3], janthina: ['water', 3],
+  cypraea: ['shell', 3], papustyla: ['dazzle', 3],
 };
 // 4 legendary: thought extinct and found again. Two more stat points than a common, never in an egg or the day's
 // ordinary wild bugs, and only one of each alive in the whole Academy at a time (server/mines.js LEGEND_DAYS).
@@ -134,7 +135,9 @@ const EXTINCT = new Set([...EXTINCT_IDS, 'hallucinochrysa', 'darwinylus', 'cerat
 export const isExtinct = (species) => EXTINCT.has(species);
 export const isValleySpecies = (species) => isExtinct(species) || species === 'secondhand' || species === 'uniontick';
 export const WHEEL_SNAIL_IDS = Object.freeze(['chrysomallon', 'polymita', 'conus', 'janthina']);
-const WHEEL_EXCLUSIVE = new Set(WHEEL_SNAIL_IDS);
+export const PLINKO_SNAIL_IDS = Object.freeze(['cypraea', 'papustyla']);
+export const ALL_COOL_SNAIL_IDS = Object.freeze([...PLINKO_SNAIL_IDS, ...WHEEL_SNAIL_IDS]);
+const WHEEL_EXCLUSIVE = new Set([...WHEEL_SNAIL_IDS, ...PLINKO_SNAIL_IDS]);
 export const isWheelExclusive = (species) => WHEEL_EXCLUSIVE.has(species);
 export const fossilKindOf = (species) => EXTINCT_FOSSIL[species] || null;
 export const typeOf = (species) => SPECIES[species]?.[0] || null;

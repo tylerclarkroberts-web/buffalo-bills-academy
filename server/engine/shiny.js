@@ -84,6 +84,8 @@ export const SHINY_PALS = {
   polymita: ['#0c1816', '#166a58', '#2ad09c', '#d0fff0', '#ff4a98'],
   conus: ['#160c1c', '#582078', '#a848d8', '#f0c8ff', '#58f0ff'],
   janthina: ['#1a1406', '#6e4e10', '#d4a024', '#fff4b4', '#ff5888'],
+  cypraea: ['#140822', '#4c1c82', '#9e44f0', '#f0c8ff', '#58ffea'],
+  papustyla: ['#1c0614', '#7a124a', '#e02888', '#ffb0dc', '#72ffea'],
 };
 
 const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];

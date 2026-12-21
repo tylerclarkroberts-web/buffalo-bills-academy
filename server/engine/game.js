@@ -706,7 +706,9 @@ function wrapUp(t, ctx, result) {
     for (const k of Object.keys(t.ownHoles)) if (!keep.has(Number(k))) delete t.ownHoles[k];
   }
   t.muck = null; // a new result: last hand's hidden cards can no longer be shown
-  t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, ...result };
+  const contributed = {};
+  for (const p of h.players) if (p) contributed[p.playerId] = p.total || 0;
+  t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, contributed, ...result };
   t.hand = null;
   // Last one standing with everyone else's chips: record the sweep while busted seats are still here.
   maybeRecordSweep(t, ctx);

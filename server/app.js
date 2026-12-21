@@ -70,6 +70,7 @@ import { UsageLog } from './admin/usage.js';
 import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { PromptnessBonus } from './promptness-bonus.js';
+import { PokerStatus } from './pokerStatus.js';
 import { applyHtmlMeta } from './pageMeta.js';
 import { robotsTxt, sitemapXml } from './crawlers.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
@@ -258,6 +259,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   promptnessBonus.service = service;
   alerts.promptnessNote = (pid) => promptnessBonus.turnNote(pid);
   service.promptnessBonus = promptnessBonus;
+  const pokerStatus = new PokerStatus({ store: service.store, accounts, shop, barn, now: service.now });
+  service.pokerStatus = pokerStatus;
   watchBlackjack(bj, telemetry);
   bj.prune(); // after watchBlackjack, so telemetry forgets each pruned code too
   telemetry.backfill(service.store.players);
@@ -311,7 +314,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const dying = barn.dyingOf(p.id); // drank the purple acid, not treated yet
     return { id: p.id, name: p.name, kind: p.kind || 'guest', email: p.login?.email || p.google?.email || null, picture: p.google?.picture || null,
       username: p.login?.username || null, hasPassword: !!p.login?.hash, googleLinked: !!p.google && p.kind !== 'dev',
-      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
+      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
@@ -368,6 +371,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/promptness', needPlayer, wrap((req) => promptnessBonus.status(req.player)));
   api.post('/promptness/spin', needPlayer, wrap((req) => promptnessBonus.spin(req.player)));
   api.post('/promptness/notice/dismiss', needPlayer, wrap((req) => promptnessBonus.dismissNotice(req.player, req.body?.id)));
+  api.get('/poker-status', needPlayer, wrap((req) => pokerStatus.status(req.player)));
+  api.post('/poker-status/claim', needPlayer, wrap((req) => pokerStatus.claim(req.player, { mode: req.body?.mode, rewardId: req.body?.rewardId })));
   api.patch('/me', needPlayer, wrap((req) => {
     const b = req.body || {};
     if (b.username != null) service.changeUsername(req.player, b.username);
@@ -473,6 +478,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       ...(self ? { email: p.login?.email || p.google?.email || null, username: p.login?.username || null, txns: (p.txns || []).slice(-40).reverse() } : {}),
       worth,
       promptness: promptnessBonus.status(p),
+    pokerStatus: pokerStatus.status(p),
       tourney: tourney.champs.forPlayer(p.id),
       poker: { lifetimeNet: games.reduce((a, g) => a + g.net, 0), gamesPlayed: games.length, games: self ? games : gamesFor(p.id, true), handsPlayed: st.handsPlayed, handsWon: st.handsWon,
         winRate: st.handsPlayed ? st.handsWon / st.handsPlayed : 0, biggestPot: st.biggestPot },

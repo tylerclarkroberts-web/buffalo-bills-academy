@@ -1,0 +1,416 @@
+/* Poker Status Bar — Editorial × Las Vegas High-Limit Progress & Burning-Up Surge */
+
+.ps-card {
+  position: relative;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background:
+    radial-gradient(140% 100% at 100% 0%, rgba(232, 168, 56, 0.16), transparent 55%),
+    linear-gradient(180deg, #1b1210 0%, #120b0a 100%);
+  border: 1px solid rgba(218, 168, 72, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 150, 0.14),
+    0 6px 20px rgba(0, 0, 0, 0.32);
+  color: #f6ebd4;
+  overflow: visible;
+  max-width: 520px;
+}
+
+.ps-card.ready {
+  border-color: rgba(255, 206, 92, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 168, 0.24),
+    0 0 22px rgba(242, 158, 36, 0.25),
+    0 6px 20px rgba(0, 0, 0, 0.36);
+}
+
+.ps-card.burning {
+  border-color: #ff9c2a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 140, 0.34),
+    0 0 28px rgba(255, 112, 24, 0.45),
+    0 6px 22px rgba(0, 0, 0, 0.4);
+  animation: psCardPulse 0.9s ease-in-out 3;
+}
+
+.ps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.ps-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ps-lvl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f7d47c 0%, #c88d24 55%, #8f5c10 100%);
+  color: #1a0f05;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+.ps-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8ecd2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-kicker {
+  font-size: 11px;
+  color: #c9b592;
+  white-space: nowrap;
+}
+
+.ps-nums {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #e9d7b6;
+  white-space: nowrap;
+}
+
+.ps-nums b {
+  color: #ffd97a;
+}
+
+/* Progress track & burning-up fill */
+.ps-track-wrap {
+  position: relative;
+  margin: 4px 0 8px;
+}
+
+.ps-track {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 214, 130, 0.18);
+  overflow: hidden;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.ps-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b86a12 0%, #e5a432 60%, #ffe285 100%);
+  transition: width 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 0 12px rgba(245, 178, 52, 0.45);
+}
+
+.ps-card.burning .ps-fill,
+.ps-ml.burning .ps-ml-fill,
+.ps-surge .ps-fill {
+  background: linear-gradient(
+    90deg,
+    #8f140a 0%,
+    #e03e0c 25%,
+    #ff8814 55%,
+    #ffd740 82%,
+    #fff7c2 100%
+  );
+  background-size: 200% 100%;
+  animation: psFlameFlow 0.75s linear infinite;
+  box-shadow: 0 0 18px rgba(255, 118, 22, 0.85), 0 0 6px rgba(255, 232, 128, 0.9);
+}
+
+.ps-flame-tip {
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-55%, -55%);
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(255, 140, 24, 0.95));
+  animation: psFlameFlicker 0.35s ease-in-out infinite alternate;
+  z-index: 3;
+}
+
+.ps-embers {
+  position: absolute;
+  inset: -16px 0 -4px 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 4;
+}
+
+.ps-ember {
+  position: absolute;
+  bottom: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff8c4 0%, #ff9d1c 55%, rgba(255, 68, 12, 0) 100%);
+  box-shadow: 0 0 6px #ff9d1c;
+  animation: psEmberRise 1.15s ease-out infinite;
+}
+
+.ps-burn-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b8220c, #f07b16);
+  color: #fff8dc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  box-shadow: 0 2px 10px rgba(255, 96, 20, 0.55);
+  animation: psTagPop 0.45s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.ps-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ps-next {
+  font-size: 11.5px;
+  color: #c9b592;
+}
+
+.ps-next b {
+  color: #f7d98b;
+}
+
+.ps-cta {
+  appearance: none;
+  border: 1px solid rgba(255, 224, 140, 0.65);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  color: #1c1005;
+  background: linear-gradient(135deg, #ffe394 0%, #e4a532 55%, #b87314 100%);
+  box-shadow: 0 2px 10px rgba(235, 165, 42, 0.35);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.ps-cta:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+}
+
+.ps-cta.claim {
+  background: linear-gradient(135deg, #fff0a8 0%, #ff9d1c 45%, #d93814 100%);
+  color: #1a0903;
+  border-color: #ffe89e;
+  box-shadow: 0 0 16px rgba(255, 128, 24, 0.55);
+  animation: psClaimGlow 1.6s ease-in-out infinite;
+}
+
+.ps-cta.ghost {
+  background: rgba(255, 222, 148, 0.08);
+  color: #f0d7a2;
+  border-color: rgba(218, 168, 72, 0.38);
+  box-shadow: none;
+  font-weight: 700;
+}
+
+/* Mobile Main Page (MobileLobby) — Razor-sleek Las Vegas Poker Status Strip */
+.ps-ml {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 7px 14px;
+  border: 0;
+  border-bottom: 1px solid rgba(218, 168, 72, 0.24);
+  background:
+    linear-gradient(90deg, rgba(168, 34, 18, 0.22) 0%, rgba(28, 18, 14, 0.92) 38%, rgba(22, 15, 12, 0.96) 100%);
+  color: #f6ebd4;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ps-ml.ready {
+  background:
+    linear-gradient(90deg, rgba(218, 56, 18, 0.34) 0%, rgba(92, 46, 10, 0.85) 55%, rgba(34, 18, 10, 0.96) 100%);
+  border-bottom-color: rgba(255, 206, 92, 0.55);
+}
+
+.ps-ml.burning {
+  background:
+    linear-gradient(90deg, rgba(228, 62, 14, 0.42) 0%, rgba(120, 48, 10, 0.85) 55%, rgba(32, 14, 8, 0.96) 100%);
+}
+
+.ps-ml-lv {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f8d984 0%, #c68820 100%);
+  color: #190e04;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.ps-ml-k {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f3dfb5;
+  flex-shrink: 0;
+}
+
+.ps-ml-bar {
+  position: relative;
+  flex: 1;
+  min-width: 56px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.ps-ml-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c97a16 0%, #f0b63e 65%, #ffe694 100%);
+  transition: width 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ps-ml-v {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e9d2a2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ps-ml-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fff0a4, #ff981a);
+  color: #1a0b03;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 0 10px rgba(255, 152, 26, 0.55);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ps-ml-c {
+  font-size: 14px;
+  color: #d6b676;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* Table Big-Hand Burning-Up Surge Toast (non-blocking HUD) */
+.ps-surge {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  width: min(380px, calc(100vw - 24px));
+  padding: 11px 14px;
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 100% at 50% 0%, rgba(255, 122, 24, 0.28), transparent 65%),
+    linear-gradient(180deg, #21100b 0%, #130907 100%);
+  border: 1px solid rgba(255, 174, 58, 0.85);
+  box-shadow:
+    0 0 30px rgba(255, 108, 22, 0.45),
+    0 10px 28px rgba(0, 0, 0, 0.55);
+  color: #fff3da;
+  animation: psSurgeIn 0.35s cubic-bezier(0.22, 1.25, 0.36, 1);
+  pointer-events: auto;
+}
+
+.ps-surge-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ps-surge-x {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #cbb08a;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+}
+
+@keyframes psFlameFlow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes psFlameFlicker {
+  0% { transform: translate(-55%, -55%) scale(0.92) rotate(-5deg); }
+  100% { transform: translate(-55%, -60%) scale(1.14) rotate(5deg); }
+}
+
+@keyframes psEmberRise {
+  0% { transform: translateY(0) scale(1); opacity: 0.95; }
+  70% { opacity: 0.75; }
+  100% { transform: translateY(-24px) translateX(6px) scale(0.3); opacity: 0; }
+}
+
+@keyframes psCardPulse {
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 228, 140, 0.34), 0 0 22px rgba(255, 112, 24, 0.35), 0 6px 20px rgba(0, 0, 0, 0.4); }
+  50% { box-shadow: inset 0 1px 0 rgba(255, 238, 168, 0.45), 0 0 36px rgba(255, 128, 24, 0.7), 0 6px 24px rgba(0, 0, 0, 0.42); }
+}
+
+@keyframes psClaimGlow {
+  0%, 100% { box-shadow: 0 0 12px rgba(255, 138, 28, 0.45); }
+  50% { box-shadow: 0 0 22px rgba(255, 192, 64, 0.85); }
+}
+
+@keyframes psTagPop {
+  0% { transform: scale(0.7); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes psSurgeIn {
+  0% { transform: translate(-50%, -14px) scale(0.95); opacity: 0; }
+  100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-card.burning, .ps-fill, .ps-flame-tip, .ps-ember, .ps-cta.claim, .ps-burn-tag, .ps-surge {
+    animation: none !important;
+    transition: none !important;
+  }
+}

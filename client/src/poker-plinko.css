@@ -1,0 +1,360 @@
+/* Las Vegas High-Limit Poker Status Plinko Modal */
+
+.pp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: rgba(8, 5, 4, 0.82);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.pp-modal {
+  position: relative;
+  width: min(640px, 100%);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(235, 168, 52, 0.2), transparent 55%),
+    linear-gradient(180deg, #1d110e 0%, #100908 100%);
+  border: 1.5px solid rgba(226, 178, 78, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 168, 0.22),
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    0 0 36px rgba(214, 134, 28, 0.22);
+  color: #f8ecd4;
+  padding: 16px 18px 18px;
+}
+
+.pp-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.pp-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #e6b450;
+  margin: 0 0 2px;
+}
+
+.pp-h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.15;
+  font-weight: 800;
+  color: #fff3d6;
+}
+
+.pp-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #cbb590;
+}
+
+.pp-close {
+  appearance: none;
+  border: 1px solid rgba(226, 178, 78, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e9d2a4;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pp-close:hover {
+  background: rgba(255, 214, 128, 0.14);
+}
+
+/* Choice cards: Lump Sum vs Plinko */
+.pp-choices {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.pp-choice {
+  appearance: none;
+  text-align: left;
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pp-choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.pp-choice.lump {
+  background: linear-gradient(180deg, rgba(32, 74, 48, 0.55) 0%, rgba(16, 40, 26, 0.85) 100%);
+  border: 1px solid rgba(114, 214, 148, 0.55);
+  color: #e6ffef;
+}
+
+.pp-choice.lump:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.pp-choice.plinko {
+  background: linear-gradient(135deg, #ffd875 0%, #e58e1c 48%, #b82914 100%);
+  border: 1px solid #ffebb0;
+  color: #1c0b04;
+  box-shadow: 0 4px 20px rgba(235, 118, 24, 0.42);
+}
+
+.pp-choice.plinko:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 26px rgba(255, 148, 32, 0.58);
+}
+
+.pp-choice-k {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.88;
+}
+
+.pp-choice-v {
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.pp-choice-d {
+  font-size: 11px;
+  line-height: 1.25;
+  opacity: 0.9;
+}
+
+/* Plinko Board Frame */
+.pp-board-frame {
+  position: relative;
+  border-radius: 14px;
+  padding: 10px 10px 8px;
+  background:
+    radial-gradient(85% 75% at 50% 28%, rgba(164, 32, 24, 0.34), rgba(18, 10, 9, 0.96) 72%),
+    #120a09;
+  border: 1.5px solid rgba(224, 174, 72, 0.55);
+  box-shadow:
+    inset 0 0 28px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 224, 144, 0.25);
+}
+
+.pp-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 580 / 310;
+}
+
+/* 9 Vegas Prize Bins along the bottom of the board */
+.pp-bins {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.pp-bin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 2px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 214, 128, 0.24);
+  text-align: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  min-width: 0;
+}
+
+.pp-bin.k-jackpot {
+  background: linear-gradient(180deg, #b81d13 0%, #6b0c08 100%);
+  border-color: rgba(255, 218, 112, 0.75);
+  color: #fff2b2;
+}
+
+.pp-bin.k-pickaxe {
+  background: linear-gradient(180deg, #165e78 0%, #0b3344 100%);
+  border-color: rgba(116, 228, 255, 0.55);
+  color: #dff9ff;
+}
+
+.pp-bin.k-snail {
+  background: linear-gradient(180deg, #56287e 0%, #30134a 100%);
+  border-color: rgba(206, 148, 255, 0.52);
+  color: #f3e2ff;
+}
+
+.pp-bin.k-gear {
+  background: linear-gradient(180deg, #1f5c3a 0%, #103320 100%);
+  border-color: rgba(124, 226, 162, 0.45);
+  color: #e0ffec;
+}
+
+.pp-bin.k-tobacco {
+  background: linear-gradient(180deg, #694418 0%, #3b240b 100%);
+  border-color: rgba(240, 190, 108, 0.45);
+  color: #ffefd0;
+}
+
+.pp-bin.hit {
+  transform: translateY(-3px) scale(1.06);
+  border-color: #fff2a8;
+  box-shadow: 0 0 18px rgba(255, 206, 78, 0.9), inset 0 0 10px rgba(255, 240, 160, 0.45);
+  z-index: 2;
+}
+
+.pp-bin-ico {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.pp-bin-cash {
+  font-size: 10.5px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  margin-top: 2px;
+}
+
+.pp-bin-tag {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  opacity: 0.88;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Result Reveal Banner */
+.pp-reveal {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 100% at 50% 0%, rgba(255, 196, 68, 0.25), transparent 65%),
+    rgba(28, 17, 12, 0.95);
+  border: 1.5px solid #ffd56b;
+  box-shadow: 0 0 24px rgba(255, 184, 52, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pp-reveal-k {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #ffd56b;
+}
+
+.pp-reveal-v {
+  font-size: 18px;
+  font-weight: 900;
+  color: #fff6dc;
+  margin: 2px 0;
+}
+
+.pp-reveal-d {
+  font-size: 12px;
+  color: #d6c09a;
+}
+
+/* Prize Legend / Odds Strip */
+.pp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pp-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 224, 150, 0.07);
+  border: 1px solid rgba(218, 168, 72, 0.24);
+  font-size: 11px;
+  color: #e4cfa6;
+}
+
+.pp-leg-item b {
+  color: #ffd97a;
+}
+
+.pp-err {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(186, 36, 24, 0.25);
+  border: 1px solid rgba(255, 102, 82, 0.55);
+  color: #ffd0c8;
+  font-size: 12px;
+}
+
+@media (max-width: 520px) {
+  .pp-modal {
+    padding: 12px 11px 14px;
+    border-radius: 14px;
+  }
+  .pp-h2 {
+    font-size: 17px;
+  }
+  .pp-choices {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .pp-board-frame {
+    padding: 6px 5px 6px;
+  }
+  .pp-bins {
+    gap: 2px;
+  }
+  .pp-bin {
+    padding: 4px 1px;
+    border-radius: 5px;
+  }
+  .pp-bin-ico {
+    font-size: 11px;
+  }
+  .pp-bin-cash {
+    font-size: 9px;
+  }
+  .pp-bin-tag {
+    font-size: 7px;
+  }
+}
