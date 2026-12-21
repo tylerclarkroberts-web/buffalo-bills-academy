@@ -134,11 +134,6 @@ def wrestler(eagle=False):
     m.finish()
 
 
-wrestler()
-wrestler(True)
-
-
-
 def face(m, skin, hair, h=1.8, scale=1, moustache=False, smile=False):
     m.oval(0,h,0,.207*scale,.227*scale,.196*scale,skin,10)
     for s in (-1,1):
@@ -291,11 +286,6 @@ def dona():
         m.oval(s*.929,.996,-.082,.142,.15,.134,1)
         m.oval(s*.843,1.044,-.156,.068,.078,.062,1,5,True)
     m.finish()
-
-
-for character in ('mariachi','granjero','padre'):
-    townsman(character)
-dona()
 
 
 def gleam(m, x, y, z, size, color):
@@ -464,13 +454,6 @@ def monsters():
             boots(m,coat,jet,leather)
             arms(m,coat,ink,leather)
         m.finish()
-
-
-for creature in ('dog','chupacabra','wolf'):
-    beast(creature)
-apparition()
-owl()
-monsters()
 
 
 def player():
@@ -698,13 +681,28 @@ def sun_crest():
         face.reverse()
     m.finish(flat=True)
 
-
-player()
-sun_crest()
-trim(True)
-trim(False)
-prickly_pear()
-elote()
+# Pass -- --winter to build the December library without touching canyon.glb.
+if '--winter' in sys.argv:
+    from elhalo_winter import build
+    OUT = OUT.with_name('winter.glb')
+    build(boots, arms, face, gleam)
+else:
+    wrestler()
+    wrestler(True)
+    for character in ('mariachi','granjero','padre'):
+        townsman(character)
+    dona()
+    for creature in ('dog','chupacabra','wolf'):
+        beast(creature)
+    apparition()
+    owl()
+    monsters()
+    player()
+    sun_crest()
+    trim(True)
+    trim(False)
+    prickly_pear()
+    elote()
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=str(OUT), export_format='GLB', export_vertex_color='ACTIVE',

@@ -18,7 +18,7 @@ const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // Scan all source files, including future subfolders. Inspect the binary
 // library and packed surface maps separately instead of decoding them as text.
 function gameSources() {
-  const binaries = new Set(['canyon.glb','sierra.glb'].map(name=>path.join(DIR, 'assets', name)));
+  const binaries = new Set(['canyon.glb','sierra.glb','winter.glb'].map(name=>path.join(DIR, 'assets', name)));
   for (const name of ['dry_riverbed_rock','rock_face_03','rough_plaster_03','rusty_metal_02','sandstone_cracks','weathered_brown_planks']) {
     const file = path.join(DIR, 'assets', name + '.webp');
     const bytes = fs.readFileSync(file);
@@ -331,13 +331,15 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
     const s = fs.readFileSync(path.join(dir, f), 'utf8');
     for (const u of s.match(/\/api\/[a-z/]*/g) || []) assert.match(u, /^\/api\/elhalo/, `${f} only talks to /api/elhalo (${u})`);
     assert.doesNotMatch(s, /bankroll|canBet|wager|\bbet\b|ledger|balance/i, `${f} has no money in it`);
-    // the recordings are Tyler's own background track, CC0 and CC BY gunshots in /elhalo/sfx/, ElevenLabs clips in
+    // the recordings are Tyler's track, the local Christmas song, CC0 and CC BY gunshots in /elhalo/sfx/, ElevenLabs clips in
     // /elhalo/foley/, and Google Lyria cues in /elhalo/lyria/, all served from client/public
-    // Only this locally generated Blender library may accompany the recordings.
+    // Only these locally generated Blender libraries may accompany the recordings.
     const mediaStripped = s
       .replaceAll("'./assets/canyon.glb'", "''")
       .replaceAll("'./assets/sierra.glb'", "''")
+      .replaceAll("'./assets/winter.glb'", "''")
       .replaceAll('/elhalo/musica.mp3', '')
+      .replaceAll('/elhalo/feliz-navidad.mp3', '')
       .replaceAll('`${SFX_URL}${name}.mp3`', '')
       .replaceAll('`${FOLEY_URL}${name}.mp3`', '')
       .replaceAll('`${ELHALO_LYRIA_URL}${name}.mp3`', '');

@@ -262,8 +262,46 @@ function fitPoncho(hero, outfit, material) {
   hero.body.add(mesh);
 }
 
+// A soft, folded Santa cap over the helmet. Use the outfit mesh so the
+// trim, pompom and holly inherit cloak, damage flash and the player's pose.
+function santaHat(g, sculpted) {
+  const fur=[1,.957,.86], felt=[.79,.009,.025], berry=[1,.025,.012];
+  const y=sculpted ? 2.27 : 2.30;
+  const ball=(x,h,z,r,c)=>g.push(painted(new THREE.SphereGeometry(r,9,6).translate(x,y+h,z),c));
+  // Sweep the shrinking crown around the fold. Each ring tilts farther
+  // towards the shoulder until the tip hangs down past the bend.
+  const rings=[
+    [0,0,.261,0], [0,.082,.26,.04], [.013,.168,.224,.15],
+    [.041,.25,.181,.36], [.095,.313,.14,.71], [.164,.346,.107,1.19],
+    [.237,.339,.08,1.92], [.297,.293,.056,2.46], [.327,.214,.027,2.94],
+  ];
+  const cap=new THREE.CylinderGeometry(1,1,1,24,rings.length-1,true);
+  const p=cap.attributes.position;
+  for(let i=0;i<p.count;i++) {
+    const row=rings.length-1-Math.floor(i/25);
+    const [x,h,r,a]=rings[row];
+    const fold=1+.041*Math.cos(i%25*Math.PI/3+row*.21);
+    const u=p.getX(i)*r*fold;
+    p.setXYZ(i,x+u*Math.cos(a),y+h-u*Math.sin(a),p.getZ(i)*r*fold*1.035);
+  }
+  cap.computeVertexNormals();
+  g.push(painted(cap,felt));
+  g.push(painted(new THREE.TorusGeometry(.242,.066,10,32).rotateX(Math.PI/2).scale(1,1.13,1.03).translate(0,y,0),fur));
+  for(let i=0;i<20;i++) {
+    const a=i*Math.PI/10;
+    ball(.251*Math.cos(a),.006*Math.sin(a*3),.256*Math.sin(a),.067,fur);
+  }
+  ball(.329,.182,0,.089,fur);
+  for(let i=0;i<7;i++) ball(.329+.059*Math.cos(i*.898),.182+.059*Math.sin(i*.898),-.019,.039,fur);
+  for(const side of [-1,1]) {
+    const leaf=new THREE.SphereGeometry(1,8,5).scale(.032,.079,.018).rotateZ(.79*side);
+    g.push(painted(leaf.translate(-.144-.046*side,y+.047,-.278+.022*side),[.014,.25,.063]));
+  }
+  for(const k of [-1,0,1]) ball(-.145+.029*k,k?.002:.031,-.29-.012*k,.022,berry);
+}
+
 // the outfit as merged geometry: poncho over the armour, a sombrero, a mustache on the visor, a bandana or serape
-export function outfitGeoms(look, c, drape = false, sculpted = false) {
+export function outfitGeoms(look, c, drape = false, sculpted = false, winter = false) {
   const [poncho, hat, hatC, stache, neck, neckC] = look; const g = [];
   const hc = HAT[hatC] || HAT[0], trim = hatC === 1 ? [0.85, 0.85, 0.9] : [0.85, 0.15, 0.2];
   // poncho: a wide drape over the shoulders with bands and fringe
@@ -295,7 +333,8 @@ export function outfitGeoms(look, c, drape = false, sculpted = false) {
     g.push(painted(new THREE.TorusGeometry(radius, thickness, 8, 36).rotateX(Math.PI/2).translate(0,y,0),color));
   }
   // sombrero (plus Wave 5 / 10 / 15 milestone crowns & masks)
-  if (hat === 0) { // charro: wide brim with a rolled edge, tall crown, trim
+  if (winter) santaHat(g,sculpted);
+  else if (hat === 0) { // charro: wide brim with a rolled edge, tall crown, trim
     const brimStart=g.length;
     // Turned straw brim, bound rim and a low rounded crown.
     const lathe = (points,col) => g.push(painted(new THREE.LatheGeometry(
@@ -440,7 +479,7 @@ export function outfitGeoms(look, c, drape = false, sculpted = false) {
   }
   return g;
 }
-export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], cast, detailed = true) {
+export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], cast, detailed = true, winter = false) {
   const c = PLAYER_COLORS[colorIdx % PLAYER_COLORS.length];
   const armor = [.65,.68,.62].map((v, i) => v * .92 + c[i] * .08), armor2 = armor.map((v) => v * 0.75), under = [0.2, 0.18, 0.2], gold = [1, 0.78, 0.25];
   const boot = BOOT[look[6]] || BOOT[0];
@@ -449,7 +488,7 @@ export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], ca
     const hero = rig(cast.player, [armor, c, boot, straps], 'player');
     grounded(hero.root, 0.52);
     const cloth = mat();
-    const outfit = outfitGeoms(look,c,true,cast.player.sculpted);
+    const outfit = outfitGeoms(look,c,true,cast.player.sculpted,winter);
     if (!detailed) hero.lod(true);
     fitPoncho(hero, outfit, cloth);
     hero.mesh.material.addEventListener('dispose', () => cloth.dispose());
@@ -459,7 +498,7 @@ export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], ca
   const g = [
     B(0.6, 0.34, 0.34, 0, 1.2, 0, under), B(0.72, 0.55, 0.42, 0, 1.6, 0, armor), B(0.5, 0.18, 0.06, 0, 1.68, -0.23, c),
     B(0.42, 0.4, 0.44, 0, 2.08, 0, armor), B(0.36, 0.14, 0.05, 0, 2.08, -0.22, gold),
-    ...outfitGeoms(look, c),
+    ...outfitGeoms(look,c,false,false,winter),
   ];
   const m = mat();
   const root = grounded(new THREE.Group(), 0.52); const body = new THREE.Group(); root.add(body);

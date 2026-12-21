@@ -28,3 +28,6 @@ client/public/billboards/
 
 # Joe Herkimer's painted poses show a real person: a private overlay, never committed (docs/throwdown-private-art.md).
 client/public/throwdown/joe/
+
+# Supplied Christmas recording for the local El Halo build.
+client/public/elhalo/feliz-navidad.mp3

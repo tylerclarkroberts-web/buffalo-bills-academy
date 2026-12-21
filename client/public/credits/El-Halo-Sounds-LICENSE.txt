@@ -136,4 +136,10 @@ Original filenames identify the contributors and the source recordings.
    sniperCrack.mp3   freesound_community-sniper-rifle-firing-shot-1-39789.mp3
    pumpRack.mp3      freesound_community-realistic-shotgun-cocking-sound-38640.mp3
 
+   trainWhistle.mp3  caboose_canine-steam-locomotive-fouled-5-chime-375193.mp3
+   trainRelease.mp3  youssefmizani-steam-powered-engine-release-451357.mp3
+   trainPuff.mp3     freesound_community-steam-engine-speeding-up-28760.mp3
+   trainPuffAlt.mp3  freesound_community-steam-engine-speeding-up-28760.mp3
+   trainRail.mp3     scottishperson-sound-effect-steam-train-248534.mp3
+
 Remaining short UI ticks, hitmarkers and shield alarm pulses are synthesised live in audio.js.

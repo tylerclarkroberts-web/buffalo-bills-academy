@@ -29,7 +29,7 @@ function batch() {
 }
 
 export function eastBluffs(ultra=false) {
-  const mesh = batch(), random = rng(58127);
+  const mesh = batch(), random = rng(58127), caps = [];
   // Wall, centre along wall, half-width, setback, summit. Offset the
   // second row to break the skyline without affecting the tunnel mouth.
   const stacks = [
@@ -65,6 +65,7 @@ export function eastBluffs(ultra=false) {
           + t ** 4 * (a * Math.sin(phase) * 2.1 + b * 1.3) * (cap ? 0 : 1);
         const k = shade * light * (.84 + .76 * crack) * (.72 + .28 * Math.min(1, Math.max(h, 0) * .28));
         const q = mesh.vertex(x, y, z, k, k * .51, k * .3, start + i / N * Math.round(radius * .7), h / 7 + .085 * crack);
+        caps[q]=h-height*.82;
         if (i && prev !== undefined) {
           const p = prev + i;
           mesh.indices.push(p - 1, p, q);
@@ -106,7 +107,12 @@ export function eastBluffs(ultra=false) {
       }
     }
   }
-  return mesh.finish(true);
+  const geo=mesh.finish(true);
+  // The remaining vertices belong to the loose rubble at the foot of the wall.
+  const line=new Float32Array(geo.attributes.position.count).fill(-10);
+  line.set(caps);
+  geo.setAttribute('snowCap',new T.BufferAttribute(line,1));
+  return geo;
 }
 
 // Low tufts and broken stone along the two verges. All blades share a

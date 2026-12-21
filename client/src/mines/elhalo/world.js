@@ -6,6 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { frost } from './winter.js';
 import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, TUNNELS, TRUCK_PATH, DAM, GUN_DECK, GUN_SLAB, SPILL_SLAB, DAM_WALLS, damBack, damPoint, wallAt, VOIDS, SECRET_HOLES, CASES, START_BELL, TOWER, CAVE, CAVE_SPURS, RIDGE_RAMP, RIDGE_PASS, RIDGE_FACE, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonSpanX, canyonOutDist, pointInPoly, segHitsRect, rng } from '../../../../server/elhalo/map.js';
 import { mission } from './mision.js';
 import { buildBufadora } from './bufadora.js';
@@ -184,7 +185,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       b.k==='floor' ? finish.tile : b.k==='deck' ? finish.beam : finish.stucco);
   }
   // window and door frames in a trim colour, so the openings read from far away
-  const canopy=landscape({parts,paint,box,cyl,lowEnd});
+  const treeParts=[];
+  const canopy=landscape({parts,paint,box,cyl,lowEnd,treeParts});
   scene.add(canopy);
   const TRIM = { michoacana: [0.85, 0.12, 0.45], mansion: [1, 1, 1] };
   enamel.add(TRIM.michoacana);
@@ -472,7 +474,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   const nopales = new THREE.InstancedMesh(pricklyPear(lowEnd), new THREE.MeshLambertMaterial({ vertexColors: true }),
     MAP.plants.filter(p => p.k === 'nopal').length);
   for (const tree of MAP.circles) {
-    if (tree.k === 'yucca') joshuaTree(tree,parts,paint,lowEnd,!!surfaces);
+    if (tree.k === 'yucca') joshuaTree(tree,treeParts,paint,lowEnd,!!surfaces);
   }
   // Batch the tall cacti separately so only their vertices need uploading
   // as El Toro pushes them flat. Both species spring back behind the jeep.
@@ -658,6 +660,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     return plaque;
   });
   portales(parts,paint);
+  const trunks = new THREE.Mesh(townGeometry(treeParts,detailedTown), walls); scene.add(trunks);
   const town = new THREE.Mesh(townGeometry(parts,detailedTown), walls); scene.add(town);
   const tall = new THREE.Mesh(mergeGeometries(stalks),new THREE.MeshLambertMaterial({vertexColors:true}));
   const pos = tall.geometry.attributes.position, heights = pos.array.slice();
@@ -686,7 +689,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   }
   scene.add(nopales,tall);
   const stoneTargets = [];
-  const solid = [town, nopales, tall, canopy]; // what throws and takes the sun's shadow
+  const solid = [town, trunks, nopales, tall, canopy]; // what throws and takes the sun's shadow
   if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true, shadowSide: THREE.FrontSide })); scene.add(roofs); solid.push(roofs); }
 
   // ---- ground: baked desert earth, sand along the creek, a little dry scrub where the water reaches. One smooth
@@ -741,12 +744,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     guv[i * 2] = gp.getX(i) / GW + 0.5; guv[i * 2 + 1] = 0.5 - gp.getZ(i) / GH;
   }
   gg.setAttribute('color', new THREE.BufferAttribute(gcol, 3)); gg.setAttribute('splat', new THREE.BufferAttribute(gsplat, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(guv, 2));
-  // La Troca's dirt road, wherever it drives (its run doubles back on itself, so each stretch once)
-  const road = [];
-  for (let i = 1; i < TRUCK_PATH.length; i++) {
-    const [ax, az] = TRUCK_PATH[i - 1], [bx, bz] = TRUCK_PATH[i];
-    if (!road.some(([cx, cz, dx, dz]) => (cx === bx && cz === bz && dx === ax && dz === az) || (cx === ax && cz === az && dx === bx && dz === bz))) road.push([ax, az, bx, bz]);
-  }
+  // The same through road serves La Troca and the December locomotive.
+  const road = TRUCK_PATH.slice(1).map(([x,z],i)=>[...TRUCK_PATH[i],x,z]);
   const current = { value: 0 };
   const brush=shadows==='live' && !reduceMotion ? brushField() : null;
   if (surfaces) riverGardens(scene,current,brush);
@@ -934,6 +933,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     const SCRUB = [0.62, 0.56, 0.3];
     const NF = surfaces ? 86 : lowEnd ? 11 : showcase ? 30 : 17, NT = lowEnd ? 6 : 10, RN = NF + NT, M = cols.length;
     const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [];
+    // Signed distance below each local crest, independent of cliff height and detail level.
+    const snowCap = new Float32Array(M * RN);
     const lintel = 3;
     cols.forEach((c, i) => {
       const yTop = c.yb + c.H, dTop = back(c, yTop);
@@ -981,6 +982,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
           y += Math.max(0,cover-y)*smooth((-x-20)/2)*smooth((-z-10)/7);
         }
         pos.set([x,y,z], q * 3);
+        snowCap[q] = j < NF ? y-yTop+Math.min(2.8,c.H*.18) : 2.8;
         uv.set([c.s / run * Math.round(run / 7), (j < NF ? y : yTop + (o - dTop)) / 7], q * 2);
         const band = (y - c.yb) * 0.21 + 1.6 * fbm2(c.qx * 0.02 + 3, c.qz * 0.02) + 0.4 * fbm2(c.qx * 0.15, c.qz * 0.15 + y * 0.6), b0 = Math.floor(band);
         const a = PAL[((b0 % PAL.length) + PAL.length) % PAL.length], b = PAL[(((b0 + 1) % PAL.length) + PAL.length) % PAL.length], f = smooth((band - b0 - 0.35) / 0.3);
@@ -1028,6 +1030,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
       if(pos[k]<-27 && pos[k+2]<-61) pos[k+1]=Math.max(pos[k+1],27.2);
     }
     const rg = new THREE.BufferGeometry();
+    rg.setAttribute('snowCap', new THREE.BufferAttribute(snowCap,1));
     rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     // The opening is permanent. A separate stack of crates seals the mine.
     carveEastWorks(pos,idx);
@@ -1325,7 +1328,8 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     };
     const face = new THREE.Mesh(g, m); scene.add(face); solid.push(face); laserTargets.push(face);
   }
-  const creek = buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents: tex.currents, groundGeometry: gg });
+  const christmas = { value: 0, day: { value: 1 } };
+  const creek = buildCreek(scene, { christmas, lowEnd, showcase, current, reduceMotion, currents: tex.currents, groundGeometry: gg });
   const water = creek.mesh;
 
   // ---- the spillway: a sheet of water down the dam's face, white where it breaks, into a churning pool at its foot
@@ -1434,7 +1438,7 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
   scene.add(picado); picado.castShadow = shadows !== 'baked';
 
   // ---- the sky, the sun, clouds, far mountains, and the country beyond the rim (so the canyon sits in a landscape)
-  const sky = buildSky(scene, R, { lowEnd, ultra:!!surfaces });
+  const sky = buildSky(scene, R, { lowEnd, ultra:!!surfaces, christmas });
   if (showcase) daylight(sky);
   const beyond = buildBeyond(tex, lowEnd,!!surfaces); scene.add(beyond);
 
@@ -1485,7 +1489,11 @@ export function buildWorld(scene, { surfaces = null, lowEnd = false, tier = lowE
     sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t, sky.skyMesh.material.map); blobs.tick(night.k);
     secrets.tickLake(t, night.k);
   };
-  return { cacti, tall, stoneTargets, laserTargets, brush, coverMesh, gardenMesh, patch, water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
+  frost(groundMat,christmas,'ground');
+  for (const m of new Set([mat,walls])) frost(m,christmas);
+  frost(rockMat,christmas,'rim');
+  frost(beyond.material,christmas,'hills');
+  return { christmas, canopy, trunks, cacti, tall, stoneTargets, laserTargets, brush, coverMesh, gardenMesh, patch, water, lighting, traces, disturb: creek.disturb, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, flattenCacti, sunLight, secrets };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
@@ -1651,7 +1659,7 @@ function ringedPlanet() {
 
 // ---- the sky: a dome that warms toward the sun, a paper-cut sun with rays, flat-bottomed clouds drifting, and two
 // rings of mountains and mesas shaded by hand, sharing the canyon fog.
-function buildSky(scene, R, { lowEnd, ultra }) {
+function buildSky(scene, R, { lowEnd, ultra, christmas }) {
   const RAD = 280, flat = Math.hypot(SUN_DIR.x, SUN_DIR.z);
   // the disc hangs lower than the light it stands for: it sits in the rose band and peeks over the west rim
   const at = (deg) => new THREE.Vector3(SUN_DIR.x / flat * Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), SUN_DIR.z / flat * Math.cos(deg * Math.PI / 180));
@@ -1721,6 +1729,9 @@ function buildSky(scene, R, { lowEnd, ultra }) {
       const l = Math.max(0, Math.min(1, nn.dot(SUN_DIR) * 1.25 + 0.1)), dim = 0.72 + 0.28 * nn.y;
       [va, vb, vc].forEach((vv, j) => { const h = hazeK * (0.45 + 0.55 * (1 - smooth(vv.y / hazeTop))); for (let m = 0; m < 3; m++) { const cc = base[m] * dim + (lit[m] - base[m] * dim) * l; col[(i + j) * 3 + m] = cc + (HAZE[m] - cc) * h; } });
     }
+    const line = new Float32Array(q.count);
+    for (let i=0;i<q.count;i++) line[i]=q.getY(i)+3-hazeTop*.56;
+    geo.setAttribute('snowCap', new THREE.BufferAttribute(line,1));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); return geo;
   };
   const far = [];
@@ -1746,6 +1757,12 @@ function buildSky(scene, R, { lowEnd, ultra }) {
   // Use radial distance for the encircling range. Otherwise a mountain gets
   // progressively clearer as it moves to the edge of a wide field of view.
   farMesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.uChristmas=christmas;
+    shader.vertexShader='uniform float uChristmas; attribute float snowCap;\n'+shader.vertexShader.replace('#include <color_vertex>',`
+      #include <color_vertex>
+      float cap = smoothstep(-1.8,1.2,snowCap+1.2*sin(position.x*.6+position.z*.45));
+      vColor.rgb = mix(vColor.rgb,vec3(.72,.84,1.)*(.67+.47*vColor.r),uChristmas*cap);
+    `);
     shader.vertexShader=shader.vertexShader.replace('#include <fog_vertex>', `
       #ifdef USE_FOG
         // Let a trace of relief survive even at the farthest skyline.
@@ -1846,22 +1863,22 @@ function buildBeyond(tex, lowEnd, ultra) {
 // ---- the creek. The surface ripples beneath the reflected sky, the current runs
 // south in pale streaks, foam hugs the banks, and seen at a low angle it mirrors the sky. The game still sets
 // material.emissive every frame; here that glow is turned well down so the creek can sit in shade like everything else.
-function buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents, groundGeometry }) {
+function buildCreek(scene, { christmas, lowEnd, showcase, current, reduceMotion, currents, groundGeometry }) {
   const flood = buildFlood(lowEnd,reduceMotion,groundGeometry), g = flood.geometry;
   const wake = new THREE.Vector4(0, 0, 0, 0);
   const impacts = Array.from({length:4}, () => new THREE.Vector4(0,0,-20,0));
   let splashIndex = 0;
-  const U = { uDome:{value:null}, uImpact:{value:impacts}, uSwell: flood.swell, uCurrents: {value:currents}, uFloodAge: flood.age, uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
+  const U = { uChristmas:christmas, uSnowDay:christmas.day, uDome:{value:null}, uImpact:{value:impacts}, uSwell: flood.swell, uCurrents: {value:currents}, uFloodAge: flood.age, uTime: current, uWake: { value: wake }, uGlow: { value: 0.28 }, uSky: { value: new THREE.Color() }, uShade: { value: null } };
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.88, emissive: 0x0a3a44, side: THREE.DoubleSide, forceSinglePass: true });
   m.addEventListener('dispose', () => currents.dispose());
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uSwell;\nattribute float aEdge;\nattribute vec3 flow;\nvarying vec3 vFlow;\nvarying float vEdge;\nvarying vec3 vWater;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uSwell, uChristmas;\nattribute float aEdge;\nattribute vec3 flow;\nvarying vec3 vFlow;\nvarying float vEdge;\nvarying vec3 vWater;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        transformed.y += clamp(aEdge * 2.5,0.,1.) * (1.-smoothstep(.0,.32,flow.z)) * .58 * (sin(position.z * 1.9 - uTime * 2.3) * 0.07 + sin(position.x * 2.6 + position.z * 1.1 + uTime * 1.7) * 0.06);
+        transformed.y += (1.-uChristmas)*clamp(aEdge * 2.5,0.,1.) * (1.-smoothstep(.0,.32,flow.z)) * .58 * (sin(position.z * 1.9 - uTime * 2.3) * 0.07 + sin(position.x * 2.6 + position.z * 1.1 + uTime * 1.7) * 0.06);
         transformed.y += uSwell * max(0.,aEdge) * (.19+.12*sin(position.z*1.6-uTime*7.));
         vEdge = aEdge; vWater = transformed; vFlow = flow;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow, uFloodAge, uSwell;\nuniform sampler2D uCurrents;\nvarying vec3 vFlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow, uFloodAge, uSwell, uChristmas, uSnowDay;\nuniform sampler2D uCurrents;\nvarying vec3 vFlow;\nuniform vec4 uWake;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
       .replace('#include <color_fragment>', `#include <color_fragment>
         if (vEdge < 0. && vFlow.z < .002) discard;
         // Break up the grid with fine cross-currents. Fade the fine detail
@@ -1934,7 +1951,7 @@ function buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents, 
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           vec2 slope = ripple * (.19-.12*rise) + swell.xy*2.6 + chop.xy*3.4 + fizz.xy*2.1;
           vec3 wave = mat3(viewMatrix) * vec3(slope.x, 0., slope.y);
-          normal = normalize(normal + wave * (.092 + foam*.09) * (.32+.68*detail));
+          normal = normalize(normal + wave * (1.-uChristmas*(1.-rise)) * (.092 + foam*.09) * (.32+.68*detail));
           float tip = dot(normal, directionalLights[0].direction) - dot(upV, directionalLights[0].direction);
           outgoingLight *= 1.0 + clamp(tip * 2.9, -0.3, 0.35);
         #endif
@@ -1950,6 +1967,33 @@ function buildCreek(scene, { lowEnd, showcase, current, reduceMotion, currents, 
           outgoingLight += directionalLights[0].color * pow(shine, 84.) * .19;
         #endif
         diffuseColor.a = mix(diffuseColor.a, 1.0, fres * 0.5);
+        if (uChristmas>.5) {
+          // Fractures are fixed in world space. Only the avalanche carries moving powder.
+          vec3 frost = texture2D(uCurrents,vWater.xz*.125).rgb-.5;
+          vec3 grain = texture2D(uCurrents,vWater.xz*.64+frost.xy*.12).rgb-.5;
+          vec2 crystal = vWater.xz * mat2(.63,-.21,.16,.41) + frost.xy*.14 + grain.xy*.033;
+          vec2 cell = floor(crystal);
+          float first = 4., second = 4.;
+          for (int i=-1; i<=1; i++) for (int j=-1; j<=1; j++) {
+            vec2 tile = cell + vec2(float(i),float(j));
+            vec2 shift = fract(sin(vec2(dot(tile,vec2(5.1,7.8)),dot(tile,vec2(3.9,6.5))))*4173.);
+            vec2 d = tile + .16 + .68*shift - crystal;
+            float ds = dot(d,d);
+            second = min(second,max(first,ds));
+            first = min(first,ds);
+          }
+          float seam = 1.-smoothstep(.002,.018,second-first);
+          float rim = 1.-smoothstep(.01,.53,vEdge+frost.b*.38+grain.r*.17);
+          float vein = seam*smoothstep(-.33,.24,frost.r+grain.b*.44);
+          vec3 ice = mix(vec3(.068,.24,.45),vec3(.45,.76,.93),.21+.49*frost.b+.18*grain.g);
+          ice = mix(ice,vec3(.78,.94,1.),clamp(.67*rim+.57*vein,0.,1.));
+          float sun = uSnowDay;
+          ice = mix(ice*(.21+.79*sun),reflection,.14+.52*fres);
+          vec3 powder = mix(vec3(.39,.57,.79),vec3(.96,.99,1.),.58+.33*frothMask+.38*chop.b+.22*fizz.r);
+          vec3 moon = vec3(.13,.21,.39);
+          outgoingLight = mix(ice,powder*mix(moon,vec3(1.),sun),rise);
+          diffuseColor.a = .98;
+        }
         #include <opaque_fragment>`);
     if (showcase) {
       s.fragmentShader = 'uniform sampler2D uDome; uniform vec4 uImpact[4];\n' + s.fragmentShader

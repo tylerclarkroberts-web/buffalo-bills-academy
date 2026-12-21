@@ -11,6 +11,11 @@ export const ELHALO_FOLEY = {
   spillway: { source: 'supplied' },
   sniperCrack: { source: 'supplied' },
   pumpRack: { source: 'supplied' },
+  trainWhistle: { source: 'supplied', winter: true },
+  trainRelease: { source: 'supplied', winter: true },
+  trainPuff: { source: 'supplied', winter: true },
+  trainPuffAlt: { source: 'supplied', winter: true },
+  trainRail: { source: 'supplied', winter: true },
   // Weapons, explosions & melee
   rocketLaunch: { source: 'cc0' },
   boom: { source: 'cc0' },

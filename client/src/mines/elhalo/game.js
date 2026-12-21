@@ -12,14 +12,20 @@ import { hardImpact, finishSurface, vehicleFinish, tracerBody } from './combatAr
 import { impactScars } from './impactScars.js';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadSierra, fitArms, fitScenery } from './sierra.js';
-import { loadCast, disposeCast } from './cast.js';
+import { winterScene } from './winter.js';
+import { holidayTrain } from './winterTrain.js';
+import { outfit, ornament } from './winterGear.js';
+import { holidayNamesEs, holidayNames } from './winterCast.js';
+import { iceAt, winterFloor, dogFloor } from '../../../../server/elhalo/winter.js';
+import { picadoSpans } from './world.js';
+import { loadCast, loadWinterCast, disposeCast } from './cast.js';
 import { holdLongGun, releaseGrip, workWeapon } from './grip.js';
 import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle, makePlasmaOrb, makeGrenadeRound, makeBoltProj,
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, viewMuzzle, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeBarrel, makeSalsaPuddle, makeEquipField, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { LOCKER, bunkerCell } from '../../../../server/elhalo/bunker.js';
-import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
+import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, JEEP_SPAWN, BUFADORA, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, BLAST_DOORS, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
@@ -41,8 +47,8 @@ import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTT
 const { EYE, CROUCH_EYE } = L;
 const CROUCH_SPEED = 0.55, RADIUS = 0.38, GRAV = 15.2, JUMP = 7.8, SPEED = 5.4;
 const TYPES = L.ENEMY_TYPES, WIDS = L.WEAPON_IDS;
-const NAME = { luchador: 'LUCHADOR', mariachi: 'MARIACHI', granjero: 'GRANJERO', padre: 'PADRE', chupacabra: 'CHUPACABRAS', llorona: 'LA LLORONA', cucuy: 'EL CUCUY', nahual: 'NAHUAL', lechuza: 'LECHUZA', volador: 'VOLADOR', gordo: 'LA DOÑA' };
-const NAME_EN = { luchador: 'LUCHADOR', mariachi: 'MARIACHI', granjero: 'FARMER', padre: 'PRIEST', chupacabra: 'CHUPACABRAS', llorona: 'THE WAILING WOMAN', cucuy: 'THE UNDER-THE-BED THING', nahual: 'NAHUAL', lechuza: 'OWL-WITCH', volador: 'FLYER', gordo: 'LA DOÑA' };
+const CLASSIC = { luchador: 'LUCHADOR', mariachi: 'MARIACHI', granjero: 'GRANJERO', padre: 'PADRE', chupacabra: 'CHUPACABRAS', llorona: 'LA LLORONA', cucuy: 'EL CUCUY', nahual: 'NAHUAL', lechuza: 'LECHUZA', volador: 'VOLADOR', gordo: 'LA DOÑA' };
+const CLASSIC_EN = { luchador: 'LUCHADOR', mariachi: 'MARIACHI', granjero: 'FARMER', padre: 'PRIEST', chupacabra: 'CHUPACABRAS', llorona: 'THE WAILING WOMAN', cucuy: 'THE UNDER-THE-BED THING', nahual: 'NAHUAL', lechuza: 'OWL-WITCH', volador: 'FLYER', gordo: 'LA DOÑA' };
 const ST = ['walk', 'hit', 'grab', 'tackle', 'shoot', 'bless', 'idle', 'climb', 'swoop', 'wail', 'windup', 'leap', 'slam'];
 const MARIGOLD = [[1, 0.6, 0.05], [1, 0.75, 0.1], [0.95, 0.45, 0.05]];
 const GOLD = [[1, 0.9, 0.4], [1, 1, 0.8], [1, 0.8, 0.2]];
@@ -96,6 +102,23 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const underwaterFog = new THREE.Fog(0x145668,.4,13);
   const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, surfaces, touch: PAD, reduceMotion });
   const rich = world.lighting.live && !reduceMotion;
+  let winter = false, festival, winterLoad, winterCast, NAME=CLASSIC, NAME_EN=CLASSIC_EN;
+
+  // Keep the match running on the normal rigs until the seasonal library is ready.
+  function replaceCast(library) {
+    for (const e of ents.en.values()) {
+      const previous = e.m.root;
+      e.m = dress(makeEnemy(e.type, R, library));
+      e.m.root.position.copy(previous.position);
+      e.m.root.quaternion.copy(previous.quaternion);
+      for (const shout of shouts) if (shout.en === e) e.m.root.add(shout.b);
+      scene.remove(previous);
+      disposeTree(previous);
+      scene.add(e.m.root);
+    }
+  }
+  const slide = { x:0, z:0 };
+  const groundAt = (...args) => winterFloor(winter, floorAtHeight, ...args);
   function dress(model) {
     if (rich) for (const m of new Set(model.mats || [])) {
       if (!m?.isMeshLambertMaterial || !m.vertexColors) continue;
@@ -110,7 +133,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     return model;
   }
   const river = world.secrets.flood;
-  const waterAt = (x,z) => surfaceAt(x,z,river.age.value);
+  const waterAt = (x,z) => winter && river.age.value < 0 ? null : surfaceAt(x,z,river.age.value);
   const waterHit = (o,d,len) => surfaceHit(o,d,len,river.age.value);
   world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
@@ -140,10 +163,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   pvCam.position.set(0, 1.55, 6.2); pvCam.lookAt(0, 1.3, 0);
   let pvModel = null, pvLook = null, pvColor = 0, previewOutfit = L.DEFAULT_LOOK;
   function setPreview(look, color = pvColor) {
-    const key = `${lookArr(look).join('')}:${color}`; if (pvModel && key === pvLook) return; pvLook = key; pvColor = color;
+    const key = `${lookArr(look).join('')}:${color}:${winter}`; if (pvModel && key === pvLook) return; pvLook = key; pvColor = color;
     if (pvModel) { pvSpin.remove(pvModel.root); disposeTree(pvModel.root); }
     previewOutfit = lookArr(look);
-    pvModel = dress(makePlayerModel(color, null, previewOutfit, cast, rich));
+    pvModel = dress(makePlayerModel(color, null, previewOutfit, cast, rich, winter));
     pvModel.arms[1].rotation.x = -.72;
     holdLongGun(pvModel,'rifle',-.27,0);
     pvModel.legs[0].rotation.z=.095;
@@ -368,6 +391,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // round; every shotgun pellet throws its own, so a blast of buckshot spreads a patch of them
   function splash(w, size = 1) {
     if (!near(w.x, w.z, 70)) return;
+    if(winter) {
+      emit(w.x,w.y+.06,w.z,reduceMotion?3:12,[[.75,.88,1],[1,1,1]],{speed:2,up:3,life:.65,g:10});
+      return;
+    }
     world.disturb(w.x,w.z,size);
     const few = (touch ? 0.6 : 1) * (reduceMotion ? 0.5 : 1);
     emit(w.x, w.y + 0.05, w.z, Math.max(4, Math.round(20 * size * few)), WATER, { speed: 1.2 * size, up: 4.5 + 2.6 * size, life: 0.85, g: 12, drag: 0.6, look: 'spark' }); // the spout
@@ -400,7 +427,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
 
   const audio = (() => { try { return createAudio(); } catch { return null; } })();
-  if (audio) { audio.setMuted(muted); audio.setMusicLevel(musicLevel); }
+  if (audio) { audio.season(false,true); audio.setMuted(muted); audio.setMusicLevel(musicLevel); }
   const sfx = (name, ...a) => { if (audio && !muted) try { audio[name](...a); } catch { /* sound is optional */ } };
   const near = (x, z, r = 28) => Math.hypot(x - pos.x, z - pos.z) < r;
   const panTo = (x, z) => L.hitRelative(pos.x, pos.z, yaw, x, z).pan;
@@ -411,6 +438,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (!audio || muted) return;
     const distance = Math.hypot(x - pos.x, z - pos.z);
     if (distance < range) sfx(name, ...args, panTo(x, z), Math.max(0.15, 1 - distance / range));
+  };
+
+  const enemyCue = (type, x, z, range, classic, ...args) => {
+    if (winter) sfxAt('winterAttack',x,z,range,type);
+    else sfxAt(classic,x,z,range,...args);
   };
 
   // ---- local state
@@ -495,7 +527,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const dying = [];
   const sender = inputSender();
   const truck = makeTruck(rich,ultra); truck.root.visible = false; scene.add(truck.root);
-  let truckObj = null, truckGun = null, truckGunIdx = -1, truckStart = null, truckWas = null, onTruck = false; // truckStart: the match time its clock read 0
+  let train;
+  let truckObj = null, truckGun = null, truckGunIdx = -1, truckStart = null, truckWas = null, onTruck = false, boarding = false; // truckStart: the match time its clock read 0
   const pots = pottery(scene,world.lighting,(x,y,z)=>{
     sfxAt('potBreak', x, z, 36);
     if (!reduceMotion) emit(x,y,z,9,[[.7,.18,.04],[.06,.55,.48],[.98,.53,.14]],{speed:2,up:2.6,life:.52,g:8});
@@ -507,7 +540,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const wheelContact = (p,yaw,wet,y) => {
     if (wet) emit(p.x,y+.05,p.z,2,BLUE,{speed:1.7,up:2.4,life:.48,g:6});
     else {
-      tracks?.add(p,yaw);
+      if(!winter) tracks?.add(p,yaw);
       if (rich && near(p.x,p.z,34)) emit(p.x,p.y+.13,p.z,2,DUST,{look:'puff',speed:1.3,up:1.2,life:1.15,g:.3,size:1.6});
       emit(p.x,p.y+.09,p.z,1,DUST,{speed:1,up:1,life:.7,g:1});
     }
@@ -541,6 +574,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const d of dogs) {
       const old = d.m;
       d.m = makeDog(d.pair ? (d.pair === 'a' ? 4 : 5) : d.i, cast);
+      outfit(d.m.root,'dog',winter);
       d.m.phase = old.phase;
       scene.remove(old.root);
       disposeTree(old.root);
@@ -564,11 +598,44 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     return dir && Number.isFinite(drawOff) ? cartDistance(dir, now/1000-drawOff-at) : d;
   };
   // the truck right now (not a tick and a half ago like the rest): solid, so you bump into what you see
-  const truckNow = (now) => (truckObj && truckStart !== null && Number.isFinite(drawOff) ? truckBody(truckAt(now / 1000 - drawOff - truckStart)) : null);
+  const truckTime = now => truckStart !== null && Number.isFinite(drawOff) ? now / 1000 - drawOff - truckStart : null;
+  const truckNow = now => {
+    const time=truckTime(now);
+    return truckObj && time!==null ? truckBody(truckAt(time,winter)) : null;
+  };
 
   const padTags = new Map(); // PvP: a countdown over an empty pad near you
   function onSnap(msg) {
     const s = msg.s, now = performance.now();
+    if (!snap || !!s.winter !== winter || (s.ph==='idle') !== (snap.ph==='idle')) {
+      audio?.season(!!s.winter,s.ph==='idle');
+    }
+    if (!!s.winter !== winter) {
+      winter = !!s.winter;
+      setPreview(previewOutfit);
+      if (localDriver) {
+        jeep.root.remove(localDriver.root);
+        disposeTree(localDriver.root);
+        localDriver = null;
+      }
+      NAME=winter?holidayNamesEs:CLASSIC;
+      if (winter && !winterLoad) {
+        winterLoad = loadWinterCast().then(library => {
+          if (disposed) return disposeCast(library);
+          winterCast = library;
+          if (winter) replaceCast(library);
+        }).catch(error => console.warn('Winter cast unavailable', error));
+      } else if (winterCast) replaceCast(winter ? winterCast : cast);
+      NAME_EN=winter?holidayNames:CLASSIC_EN;
+      underwaterFog.color.setHex(winter?0xb1cee7:0x145668);
+      if (winter) festival ??= winterScene(scene,world,picadoSpans(),gfx0.phoneDogs,reduceMotion);
+      for (const m of [jeep,...extraJeeps.values(),...jeepPool]) outfit(m.root,'jeep',winter);
+      if (winter) train ??= holidayTrain(truck,scene);
+      train?.setActive(winter);
+      for (const d of dogs) outfit(d.m.root,'dog',winter);
+      slide.x=slide.z=0;
+    }
+    if (winter || festival?.active) festival.sync(s,s.trackReset,camera.position);
     if ((s.ph === 'lobby') !== (snap?.ph === 'lobby')) {
       if (snap?.ph==='lobby') {
         closeKeypad();
@@ -608,7 +675,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       let e = ents.en.get(id);
       const type = TYPES[ti], lift = L.ENEMIES[type]?.float || 0;
       if (!e) {
-        const m = dress(makeEnemy(type, R, cast)); m.root.position.set(x, y + lift, z); m.root.rotation.y = yw; scene.add(m.root);
+        const m = dress(makeEnemy(type, R, winter && winterCast ? winterCast : cast)); m.root.position.set(x, y + lift, z); m.root.rotation.y = yw; scene.add(m.root);
         e = { id, type, m, phase: R() * 6, seed: R() * 10, jt: 0, atkT: 0, shotT: 0, prevSt: 'walk' }; ents.en.set(id, e);
         if (mode !== 'loading') emit(x, y + 0.8, z, 20, L.FOLKLORE.includes(type) || type === 'chupacabra' ? SMOKE : MARIGOLD, { speed: 3, up: 3, life: 1.2, g: 4 });
       }
@@ -642,8 +709,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look, , team = -1, , , , jid = 0] = r;
       if (id === myId || (flags & 8)) continue; seenP.add(id);
       let p = ents.pl.get(id);
-      if (p && (p.look !== look || p.color !== color || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
-      if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, color, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
+      if (p && (p.winter !== winter || p.look !== look || p.color !== color || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
+      if (!p) { const m = dress(makePlayerModel(color, name, lookArr(look), cast, rich, winter)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, color, look, winter, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
       if (p.wIdx !== wIdx && p.m.gunMount) {
         p.draw=p.wIdx<0 ? 0 : 1;
         p.reload=0;
@@ -655,8 +722,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
     // notes, grenades, rockets and needles, pickups
-    syncSimple(ents.pj, s.pj, (kind) => shapeOf(`pj${kind}`, () => makeEnemyShot(kind)), s.t);
-    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => { if (kind === 1) return shapeOf('sticky', makeSticky); const c = Math.floor(R() * PICADO.length); return shapeOf(`pinata${c}`, () => makePinata(PICADO[c])); }, s.t);
+    syncSimple(ents.pj, s.pj, (kind) => shapeOf(`pj${winter}_${kind}`, () => winter ? ornament(kind) : makeEnemyShot(kind)), s.t);
+    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => { if(winter) return shapeOf('bauble'+kind,()=>ornament(kind+4)); if (kind === 1) return shapeOf('sticky', makeSticky); const c = Math.floor(R() * PICADO.length); return shapeOf(`pinata${c}`, () => makePinata(PICADO[c])); }, s.t);
     const seenPr = new Set();
     for (const [id, kind, x, y, z, vx = 0, vy = 0, vz = 0] of s.pr || []) {
       seenPr.add(id); let o = ents.pr.get(id);
@@ -789,7 +856,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const st = s.t - s.tk[5]; if (truckStart === null || Math.abs(st - truckStart) > 0.05) truckStart = Number.isFinite(st) ? st : null;
       if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi],cast.player?.weaponKit); truck.show.add(truckGun); truckGunIdx = wi; }
       truckObj.stopped = !!s.tk[4];
-    } else if (truckObj) { truckObj = null; truckStart = null; onTruck = false; truckWas = null; truck.root.visible = false; }
+    } else if (truckObj) { truckObj = null; truckStart = null; onTruck = boarding = false; truckWas = null; truck.root.visible = false; }
     // El Toro: every one of them (s.js); the one you're in is the one your client predicts and rides
     const toroRows = s.js || (s.jp ? [[-1, ...s.jp]] : []), seenJ = new Set();
     for (const [id, x, y, z, yw, driver, gunner, ty, tp, passenger = null, hp = 100, team = -1, dead = 0] of toroRows) {
@@ -804,7 +871,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const [id, m] of extraJeeps) if (!toroObjs.has(id) || toroObjs.get(id) === jeepObj) { m.root.visible = false; jeepPool.push(m); extraJeeps.delete(id); }
     for (const [id, o] of toroObjs) if (o !== jeepObj && !extraJeeps.has(id)) {
       let m = jeepPool.pop();
-      if (!m) { m = makeJeep(); if (cast.toro) fitTrim(m, cast.toro); scene.add(m.root); }
+      if (!m) { m = makeJeep(); outfit(m.root,'jeep',winter); if (cast.toro) fitTrim(m, cast.toro); scene.add(m.root); }
       m.root.visible = true; extraJeeps.set(id, m);
     }
     // you
@@ -838,7 +905,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         lastAg = me.ag;
         if (gained > 0) ammoToast = { n: gained, until: t + 1.8 };
       }
-      if (me.corr) { stepLift = 0; onTruck = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
+      if (me.corr) { slide.x=slide.z=0; stepLift = 0; onTruck = boarding = false; pos.x = me.corr[0]; pos.y = me.corr[1]; pos.z = me.corr[2]; vy = 0; lunge = null; if (me.corr.length > 3) { yaw = me.corr[3]; pitch = 0; } }
       // the jeep: get in, drive, get out
       if (me.seat === 'd' && !veh && jeepObj) { const j = cur(jeepObj, now); veh = { x: j.x, y: j.y, z: j.z, yaw: j.yaw }; resetDrive(veh); yaw = j.yaw; pitch = -0.12; }
       if (me.seat !== 'd') veh = null;
@@ -862,7 +929,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // Attach to the predicted cart so the driver never lags behind it.
     if (veh && me.in && cast.player && !localDriver) {
       const color = s.pl.find(r => r[0] === myId)?.[14] ?? pvColor;
-      localDriver = dress(makePlayerModel(color, null, lookArr(me.look), cast, rich));
+      localDriver = dress(makePlayerModel(color, null, lookArr(me.look), cast, rich, winter));
       localDriver.gunMount.visible = false;
       localDriver.root.position.set(-.42, .36, -.07);
       localDriver.root.scale.setScalar(.79);
@@ -987,17 +1054,20 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else if (k === 'hm') { if (e[1] === myId) { if (e[2]) { headMark = 0.35; hitMark = 0.2; sfx('headshot'); } else { hitMark = 0.15; sfx('hitmark'); } if (e[3]) { say('¡POR LA ESPALDA!', t + 1.8); sfx('kill'); hitMark = Math.max(hitMark, 0.3); } } }
     else if (k === 'k') {
       const type = TYPES[e[2]];
-      emit(e[3], e[4] + 1, e[5], 55, DEATH[type] || (type === 'padre' ? [...GOLD, ...MARIGOLD] : [...PICADO, ...MARIGOLD]), { speed: 5, up: 4, life: 1.6, g: DEATH[type] ? 2 : 7 });
-      if (e[7] !== 'pilar' && near(e[3], e[5], 40) && gibs.length < 90) spawnGibs(type, e[3], e[4] + 0.7, e[5]); // it comes apart in pieces
+      if (winter) {
+        const crumbs=type==='luchador'?[[.52,.18,.04],[1,.73,.35]]:type==='granjero'?[[1,1,1],[.72,.87,1]]:[[1,1,1],[1,.06,.11],[.1,.7,.23]];
+        emit(e[3],e[4]+.85,e[5],reduceMotion?6:32,crumbs,{speed:3,up:3,life:.8,g:8});
+      } else emit(e[3], e[4] + 1, e[5], 55, DEATH[type] || (type === 'padre' ? [...GOLD, ...MARIGOLD] : [...PICADO, ...MARIGOLD]), { speed: 5, up: 4, life: 1.6, g: DEATH[type] ? 2 : 7 });
+      if (!winter && e[7] !== 'pilar' && near(e[3], e[5], 40) && gibs.length < 90) spawnGibs(type, e[3], e[4] + 0.7, e[5]); // it comes apart in pieces
       if (near(e[3], e[5], 40)) {
         const dieKind = L.FOLKLORE.includes(type) ? 'folklore' : type === 'chupacabra' ? 'beast' : type === 'gordo' ? 'heavy' : 'party';
         const dPan = panTo(e[3], e[5]), dVol = volTo(e[3], e[5], 40);
-        sfx('die', dieKind, dPan, dVol);
+        if(winter) sfx('chime',dPan,dVol,type); else sfx('die', dieKind, dPan, dVol);
         if (e[7] === 'jeep') sfx('roadkill', dPan, dVol);
       }
       if (e[6] === myId) { sfx('kill'); hitMark = Math.max(hitMark, 0.28); medalFor(); } // yours: the reticle holds its flash a beat longer
-      const how = e[7] === 'melee' ? ' (¡ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (¡TEPACHE!)' : e[7] === 'salsa' ? ' (¡ENCHILADO!)' : e[7] === 'head' ? ' (¡CABEZA!)' : e[7] === 'jeep' ? ' (¡ATROPELLADO!)' : e[7] === 'agua' ? ' (¡AGUAS!)' : e[7] === 'pilar' ? ' (¡PILAR DE OTOÑO!)' : '';
-      const howEn = e[7] === 'melee' ? ' (ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (TEPACHE!)' : e[7] === 'salsa' ? ' (ENCHILADO!)' : e[7] === 'head' ? ' (HEAD!)' : e[7] === 'jeep' ? ' (RUN OVER!)' : e[7] === 'agua' ? ' (WASHED AWAY!)' : e[7] === 'pilar' ? ' (PILLAR OF AUTUMN!)' : '';
+      const how = e[7] === 'melee' ? ' (¡ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (¡TEPACHE!)' : e[7] === 'salsa' ? ' (¡ENCHILADO!)' : e[7] === 'head' ? ' (¡CABEZA!)' : e[7] === 'jeep' ? ' (¡ATROPELLADO!)' : e[7] === 'agua' ? (winter?' (¡AVALANCHA!)':' (¡AGUAS!)') : e[7] === 'pilar' ? ' (¡PILAR DE OTOÑO!)' : '';
+      const howEn = e[7] === 'melee' ? ' (ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (TEPACHE!)' : e[7] === 'salsa' ? ' (ENCHILADO!)' : e[7] === 'head' ? ' (HEAD!)' : e[7] === 'jeep' ? ' (RUN OVER!)' : e[7] === 'agua' ? (winter?' (BURIED!)':' (WASHED AWAY!)') : e[7] === 'pilar' ? ' (PILLAR OF AUTUMN!)' : '';
       if (e[6]) feed(`${e[6] === myId ? 'TÚ' : nameOf(e[6])} ✶ ${NAME[type]}${how}`, e[6] === myId, '', `${whoEn(e[6])} ✶ ${NAME_EN[type] || L.ENEMIES[type]?.en || NAME[type]}${howEn}`);
     }
     else if (k === 'x') explode(e[1], e[2], e[3], e[4] || 0);
@@ -1017,8 +1087,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (PAD) tick(broke ? 28 : hit.flesh ? 18 : 10);
     }
     else if (k === 'pvp') {
-      const how = e[3] === 'head' ? ' (¡CABEZA!)' : e[3] === 'melee' ? ' (¡ZAS!)' : e[3] === 'jeep' ? ' (¡ATROPELLADO!)' : e[3] === 'grenade' ? ' (PIÑATA)' : e[3] === 'barrel' ? ' (¡TEPACHE!)' : e[3] === 'cart' ? ' (¡CARRITO!)' : e[3] === 'agua' ? ' (¡AGUAS!)' : e[3] === 'pilar' ? ' (¡PILAR DE OTOÑO!)' : e[3] === 'traicion' ? ' (¡TRAICIÓN!)' : '';
-      const howEn = e[3] === 'head' ? ' (HEAD!)' : e[3] === 'melee' ? ' (ZAS!)' : e[3] === 'jeep' ? ' (RUN OVER!)' : e[3] === 'grenade' ? ' (PIÑATA)' : e[3] === 'barrel' ? ' (TEPACHE!)' : e[3] === 'cart' ? ' (MINECART!)' : e[3] === 'agua' ? ' (WASHED AWAY!)' : e[3] === 'pilar' ? ' (PILLAR OF AUTUMN!)' : e[3] === 'traicion' ? ' (BETRAYAL!)' : '';
+      const how = e[3] === 'head' ? ' (¡CABEZA!)' : e[3] === 'melee' ? ' (¡ZAS!)' : e[3] === 'jeep' ? ' (¡ATROPELLADO!)' : e[3] === 'grenade' ? ' (PIÑATA)' : e[3] === 'barrel' ? ' (¡TEPACHE!)' : e[3] === 'cart' ? ' (¡CARRITO!)' : e[3] === 'agua' ? (winter?' (¡AVALANCHA!)':' (¡AGUAS!)') : e[3] === 'pilar' ? ' (¡PILAR DE OTOÑO!)' : e[3] === 'traicion' ? ' (¡TRAICIÓN!)' : '';
+      const howEn = e[3] === 'head' ? ' (HEAD!)' : e[3] === 'melee' ? ' (ZAS!)' : e[3] === 'jeep' ? ' (RUN OVER!)' : e[3] === 'grenade' ? ' (PIÑATA)' : e[3] === 'barrel' ? ' (TEPACHE!)' : e[3] === 'cart' ? ' (MINECART!)' : e[3] === 'agua' ? (winter?' (BURIED!)':' (WASHED AWAY!)') : e[3] === 'pilar' ? ' (PILLAR OF AUTUMN!)' : e[3] === 'traicion' ? ' (BETRAYAL!)' : '';
       feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ➜ ${e[2] === myId ? 'TÚ' : nameOf(e[2])}${how}`, e[1] === myId || e[2] === myId, 'pvp', `${whoEn(e[1])} ➜ ${whoEn(e[2])}${howEn}`);
       if (e[1] === myId && e[2] !== myId && snap?.ph === 'pvp') { sfx('kill'); hitMark = Math.max(hitMark, 0.28); if (e[3] === 'jeep') sfx('roadkill'); }
     }
@@ -1055,13 +1125,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'j') feed(`${e[2]} ENTRÓ`, false, '', `${e[2]} JOINED`);
     else if (k === 'l') feed(`${nameOf(e[1])} SALIÓ`, false, '', `${nameOf(e[1])} LEFT`);
     else if (k === 'ag') { // the tell: a volador crouches and shouts, La Doña winds up a belly flop
-      const en = ents.en.get(e[1]); if (en) { const gordo = en.type === 'gordo', b = makeBubble(gordo ? (englishOn ? 'HERE I COME!' : '¡AHÍ VOY!') : (englishOn ? 'EAGLE!' : '¡ÁGUILA!'), { color: gordo ? '#5a1010' : '#8a0c47', bg: gordo ? '#ffe36a' : '#fff8f0', w: gordo ? 2.4 : 2.2 }); b.position.set(0, gordo ? 3.2 : 2.7, 0); en.m.root.add(b); shouts.push({ b, en, life: 1.5 });
-        if (near(en.to.x, en.to.z, 45)) { const pan = panTo(en.to.x, en.to.z), vol = volTo(en.to.x, en.to.z, 45); if (gordo) sfx('huff', true, pan, vol); else sfx('aguila', pan, vol); } if (!gordo && near(en.to.x, en.to.z, 22)) feed('¡UN VOLADOR! ¡MUÉVETE!'); }
+      const en = ents.en.get(e[1]); if (en) { const gordo = en.type === 'gordo', b = makeBubble(winter ? (gordo?'HO HO HO!':'¡NAVIDAD!') : gordo ? (englishOn ? 'HERE I COME!' : '¡AHÍ VOY!') : (englishOn ? 'EAGLE!' : '¡ÁGUILA!'), { color: gordo ? '#5a1010' : '#8a0c47', bg: gordo ? '#ffe36a' : '#fff8f0', w: gordo ? 2.4 : 2.2 }); b.position.set(0, gordo ? 3.2 : 2.7, 0); en.m.root.add(b); shouts.push({ b, en, life: 1.5 });
+        if (near(en.to.x, en.to.z, 45)) { const pan = panTo(en.to.x, en.to.z), vol = volTo(en.to.x, en.to.z, 45); if(winter) sfx('winterAttack',en.type,pan,vol); else if (gordo) sfx('huff', true, pan, vol); else sfx('aguila', pan, vol); } if (!gordo && near(en.to.x, en.to.z, 22)) feed(winter?'¡UN ELFO! ¡MUÉVETE!':'¡UN VOLADOR! ¡MUÉVETE!'); }
     }
     else if (k === 'lp') { const en = ents.en.get(e[1]);
       if (en) en.arc = { from: { x: e[8], y: e[9] + (L.ENEMIES[en.type]?.float || 0), z: e[10] }, to: { x: e[2], y: e[3], z: e[4] }, t0: performance.now(), dur: e[5] * 1000, apex: e[7] || 0 };
       if (tabHidden()) return;
-      if (en?.type === 'volador') sfxAt('grunt',e[8],e[10],26,true);
+      if (en?.type === 'volador') enemyCue('volador',e[8],e[10],26,'grunt',true);
       const m = makeLandRing(ents.en.get(e[1])?.type === 'gordo' ? 0xffa020 : 0xff3040); m.position.set(e[2], e[3] + 0.06, e[4]); m.scale.setScalar(e[6] || 2.5); scene.add(m); rings.push({ m, life: e[5] + 0.25, dur: e[5] + 0.25 }); }
     else if (k === 'lx') { // the landing: dust ring, a thud and the ground shakes (harder for La Doña, who also shouts ¡TORTA!)
       const big = !!e[5], dd = Math.hypot(e[1] - pos.x, e[3] - pos.z);
@@ -1071,15 +1141,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       shake = Math.max(shake, Math.max(0, (big ? 1.0 : 0.6) - dd / (big ? 18 : 14)));
       sfxAt('thud', e[1], e[3], 50, big);
       if (big) { // La Doña's slam: a huge floating ¡TORTA! and a shout
-        const b = makeBubble(englishOn ? 'CAKE!' : '¡TORTA!', { color: '#4a1208', bg: '#ffe36a', w: 4.2 });
+        const b = makeBubble(winter?'HO HO HO!':englishOn ? 'CAKE!' : '¡TORTA!', { color: '#4a1208', bg: '#ffe36a', w: 4.2 });
         b.position.set(e[1], e[2] + 3.15, e[3]); scene.add(b);
         shouts.push({ b, en: null, life: 2.0, world: true });
-        sfxAt('torta', e[1], e[3], 50);
-        if (dd < 22) say('¡TORTA!', t + 1.5);
+        if(!winter) sfxAt('torta', e[1], e[3], 50);
+        if (dd < 22) say(winter?'HO HO HO!':'¡TORTA!', t + 1.5);
       }
     }
     else if (k === 'kb') { if (e[1] === myId) { if (banner?.text !== '¡TORTA!') say('¡TE APLASTARON!', t + 1.4); shake = Math.max(shake, 0.6); } }
-    else if (k === 'gb') { const en = ents.en.get(e[1]); if (en) sfxAt('huff', en.to.x, en.to.z, 25, false); }
+    else if (k === 'gb') { const en = ents.en.get(e[1]); if (en) enemyCue(en.type,en.to.x,en.to.z,25,'huff',false); }
     else if (k === 'gs') { const en = ents.en.get(e[1]); if (en && e[2]) { en.atkT = 0.45; sfxAt('smack', en.to.x, en.to.z, 25); } }
     else if (k === 'el') {
       if (e[1] === myId) {
@@ -1141,9 +1211,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (k === 'cx') { if (e[1] === myId) { sfx('buzz'); if (keypad) { keypad.code = ''; keypad.el.classList.remove('wrong'); void keypad.el.offsetWidth; keypad.el.classList.add('wrong'); paintKeypad(); } } }
     else if (k === 'fl' && e.length === 2) {
-      if (e[1]) feed(`${nameOf(e[1])} ABRIÓ LAS COMPUERTAS`,e[1]===myId,'',`${whoEn(e[1])} OPENED THE FLOODGATES`);
+      if (e[1]) feed(winter?`${nameOf(e[1])} PROVOCÓ UNA AVALANCHA`:`${nameOf(e[1])} ABRIÓ LAS COMPUERTAS`,e[1]===myId,'',winter?`${whoEn(e[1])} TRIGGERED THE AVALANCHE`:`${whoEn(e[1])} OPENED THE FLOODGATES`);
       // The warning must beat the water, even if a pickup is queued.
-      showBanner({text:'¡AGUAS!', en:'FLOODGATES OPEN!', dur:3.5, big:true,
+      showBanner({text:winter?'¡AVALANCHA!':'¡AGUAS!', en:winter?'AVALANCHE!':'FLOODGATES OPEN!', dur:3.5, big:true,
         sub:'¡SAL DEL TÚNEL Y SUBE!', subEn:'CLEAR THE TUNNEL · GET TO HIGH GROUND!'});
     }
     else if (k === 'ob') {
@@ -1169,12 +1239,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'sw8') {
       if (e[1] === myId && !reduceMotion) floodSplash(pos.x - Math.sin(yaw), waterAt(pos.x,pos.z) ?? pos.y, pos.z - Math.cos(yaw));
     }
-    else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfxAt('honk', ...TRUCK_PATH[0], 200); }
+    else if (k === 'tr') { big(winter?'¡LLEGÓ EL EXPRESO NAVIDEÑO!':'¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfxAt(winter?'trainWhistle':'honk', ...TRUCK_PATH[0], 200); }
     else if (k === 'tg') {
       if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
       else feed(`${nameOf(e[1])} AGARRÓ ${wname(e[2])}`, false, '', `${nameOf(e[1])} TOOK ${L.WEAPONS[e[2]]?.en || wname(e[2])}`);
     }
-    else if (k === 'tg0') { big('SE VA LA TROCA', 1.6); sfxAt('honk', ...TRUCK_PATH.at(-1), 200); }
+    else if (k === 'tg0') { big(winter?'SE VA EL EXPRESO NAVIDEÑO':'SE VA LA TROCA', 1.6); sfxAt(winter?'trainWhistle':'honk', ...TRUCK_PATH.at(-1), 200); }
     else if (k === 'jp') {
       const tm = L.TEAMS[e[2]];
       if (tm) feed(`EL TORO DEL ${tm.name} ESTÁ LISTO`, false, '', `THE ${tm.en} TORO IS READY`);
@@ -1202,9 +1272,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const { x, z } = en.to;
         const { front, side } = L.hitRelative(pos.x, pos.z, yaw, x, z);
         if (Math.hypot(x-pos.x,z-pos.z) < 32) sfx('screech', side * 1.35, volTo(x, z, 32), Math.max(0, -front));
-      } else if (en) sfxAt(en.type === 'chupacabra' ? 'shriek' : 'wail', en.to.x, en.to.z, 60);
+      } else if (en) enemyCue(en.type,en.to.x,en.to.z,60,en.type === 'chupacabra' ? 'shriek' : 'wail');
     }
-    else if (k === 'wl') { const en = ents.en.get(e[1]); if (en) { const c = en.to; if (near(c.x, c.z, 40)) { sfx('wail', panTo(c.x, c.z), volTo(c.x, c.z, 40)); if (near(c.x, c.z, 10)) shake = Math.max(shake, 0.25); } emit(c.x, c.y + 1.6, c.z, 24, WISP, { speed: 3, up: 1, life: 1.4, g: -1, drag: 2 }); } }
+    else if (k === 'wl') { const en = ents.en.get(e[1]); if (en) { const c = en.to; if (near(c.x, c.z, 40)) { enemyCue('llorona',c.x,c.z,40,'wail'); if (near(c.x, c.z, 10)) shake = Math.max(shake, 0.25); } emit(c.x, c.y + 1.6, c.z, 24, WISP, { speed: 3, up: 1, life: 1.4, g: -1, drag: 2 }); } }
     else if (k === 'bk') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 1, c.z, 30, WISP, { speed: 2, up: 2, life: 1, g: -2 }); sfxAt('wail', c.x, c.z, 20); } }
     else if (k === 'nh') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 0.8, c.z, 40, SMOKE, { speed: 3, up: 2, life: 1.2, g: -1 }); sfxAt(e[2] ? 'howl' : 'growl', c.x, c.z, 35); } }
     else if (k === 'cl') {
@@ -1232,15 +1302,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'cb') { if (e[1] === myId) { say('¡SUPERCOMBINADO!', t + 1.2); sfx('combine'); } }
     else if (k === 'st') { const g = ents.gr.get(e[1]); if (g) sfxAt('stick', g.to.x, g.to.z, 30); }
     else if (k === 'sw') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.42; p.swingKind = e[2] === 'martillo' ? 'slam' : 'slashR'; if (near(p.to.x, p.to.z, 15)) sfx(p.swingKind === 'slam' || WIDS[p.wIdx] === 'martillo' ? 'slam' : 'slash', volTo(p.to.x, p.to.z, 15), Math.max(0, (Math.hypot(p.to.x - pos.x, p.to.z - pos.z) - 4) / 14), panTo(p.to.x, p.to.z)); } } }
-    else if (k === 'bl') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.38; const c = cur(en, performance.now()); emit(c.x, c.y + 2.2, c.z, 30, GOLD, { speed: 3, up: 1, life: 1.2, g: -1, drag: 2 }); sfxAt('bless', c.x, c.z, 25); } }
-    else if (k === 'nt') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.35; sfxAt(en.type === 'mariachi' ? 'mariachiNote' : en.type === 'granjero' ? 'throw' : en.type === 'padre' ? 'bless' : 'bolt', en.to.x, en.to.z, 30); } }
+    else if (k === 'bl') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.38; const c = cur(en, performance.now()); emit(c.x, c.y + 2.2, c.z, 30, GOLD, { speed: 3, up: 1, life: 1.2, g: -1, drag: 2 }); enemyCue('padre',c.x,c.z,25,'bless'); } }
+    else if (k === 'nt') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.35; enemyCue(en.type,en.to.x,en.to.z,30,en.type === 'mariachi' ? 'mariachiNote' : en.type === 'granjero' ? 'throw' : en.type === 'padre' ? 'bless' : 'bolt'); } }
     else if (k === 'blk' || k === 'ffb') { if (e[1] === myId) sfx('blockHit'); else { const p = ents.pl.get(e[1]); if (p) sfxAt('blockHit', p.to.x, p.to.z, 18); } }
     else if (k === 'tk') {
       const en = ents.en.get(e[1]);
       if (en) {
         en.atkT = .4;
         sfxAt('whoosh',en.to.x,en.to.z,20);
-        if (en.type === 'luchador') sfxAt('grunt',en.to.x,en.to.z,26,true);
+        if (en.type === 'luchador') enemyCue(en.type,en.to.x,en.to.z,26,'grunt',true);
       }
     }
     else if (k === 'ml') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.36; p.swingKind = 'bash'; sfxAt('whoosh', p.to.x, p.to.z, 15); } } }
@@ -1392,7 +1462,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function info() {
     if (!snap) return;
     const ro = roster();
-    const i = { players: ro.length, names: ro.map((r) => r.name), roster: ro, wave: snap.wv, phase: snap.ph, cd: snap.cd, joined, st: me?.st, last: snap.last || null, myId, status,
+    const i = { winter, players: ro.length, names: ro.map((r) => r.name), roster: ro, wave: snap.wv, phase: snap.ph, cd: snap.cd, joined, st: me?.st, last: snap.last || null, myId, status,
       ready: !!me?.ready, host: !!me?.host, hostName: ro.find((r) => r.host)?.name || null, look: me?.look || null, myColor: ro.find((r) => r.me)?.color ?? null, seat: me?.seat || null, night: !!snap.nt, bestWave: me?.bw || 0, streak: me?.sk || 0,
       df: snap.df || 'normal', ff: snap.ff ? 1 : 0, md: snap.md || 'horda', lk: snap.lk || 0, lm: snap.lm || 0, team: me?.team ?? -1 };
     const key = JSON.stringify(i);
@@ -2246,7 +2316,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function floodSplash(x,y,z) {
     if (!near(x,z,85)) return;
     const spray = z > 70 ? 3 : 6 + R()*3;
-    emit(x,y+.1,z, touch ? 3 : 6, WATER, { speed: 4, up: spray, life: 1.2, g: 10, drag: .8, look: 'spark' });
+    emit(x,y+.1,z, touch ? 3 : 6, winter ? [[1,1,1],[.72,.87,1],[.33,.21,.12]] : WATER, { speed: 4, up: spray, life: 1.2, g: 10, drag: .8, look: 'spark' });
     emit(x,y+.2,z, 2, MIST, { speed: 2, up: 2.4, life: .9, g: .5, drag: 1.4, look: 'puff' });
   }
   const pipeImpact = (x,z) => sfxAt('pipeDrop', x, z, 8);
@@ -2276,7 +2346,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const rail = SECRET.crack && age>0 ? railDistance(pos) : null;
         const rush = rail === null ? 0 : Math.max(.14*tunnelDepth(rail,age),
           .32*Math.max(0,1-Math.abs(age-tunnelArrival(rail))/2.5));
-        audio.setCreek(creekV + wash + rush, rush > wash ? 0 : wash > creekV ? panTo(0,76) : pan);
+        audio.setCreek(winter ? 0 : creekV + wash + rush, rush > wash ? 0 : wash > creekV ? panTo(0,76) : pan);
       } else audio.setCreek(0, 0);
     }
     if (audio && audio.setAmbience) {
@@ -2488,7 +2558,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     } else {
     set('score', 'text', (me?.pts ?? 0).toLocaleString()); set('wave', 'text', String(Math.max(1, snap?.wv || 1)));
     const stTag = (me?.sk || 0) >= L.STREAK.paradoAt ? ` · ★${L.streakTier(me.sk).name}` : '';
-    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
+    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · APUNTA A LA CAMPANA DE LA TORRE' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `${winter?'EXPRESO NAVIDEÑO':'LA TROCA'} · ${snap.cd}s` : '') + stTag;
     set('left', 'text', leftEs, TR(leftEs));
     }
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
@@ -2508,7 +2578,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('chile', '.drowning', me?.air != null);
     if (me?.air != null) {
       set('chile', '.on', true);
-      set('chilename', 'text', '¡SUBE A RESPIRAR!', 'GET TO HIGH GROUND!');
+      set('chilename', 'text', winter?'¡ENTERRADO!':'¡SUBE A RESPIRAR!', winter?'BURIED · CLIMB!':'GET TO HIGH GROUND!');
       set('chiletime', 'text', Math.max(1,Math.ceil(me.air)) + 's');
       set('chilebar', 'w', (me.air / FLOOD.drownSecs).toFixed(3));
     } else {
@@ -2571,7 +2641,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       pr.k === 'exit' ? `${E} · BAJAR` :
       pr.k === 'buy' ? `${E} · ${pr.label} ${pr.cost} PTS` :
       pr.ready === false ? pr.label : `${E} · ${pr.label}`;
-    set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && !keypad && !(sk && (pr.k==='swap' || pr.k==='pickup')) && !(watching && pr.k==='orbital') && st === 'alive');
+    const board = !pr && !sk && onGround && !onTruck && !me?.seat && cabooseLanding(truckWas,pos);
+    const jumpKey = padOn ? 'A · ' : PAD ? '' : 'ESPACIO · ';
+    set('prompt','text',board ? jumpKey+'SALTA AL FURGÓN' : ptxt,
+      board ? (padOn?'A · ':PAD?'':'SPACE · ')+'HOP ON THE CABOOSE' : TR(ptxt));
+    set('prompt', '.on', (!!pr || !!board) && !keypad && !(sk && (pr.k==='swap' || pr.k==='pickup')) && !(watching && pr.k==='orbital') && st === 'alive');
     set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
     set('actbtn', '.ready', !!pr && !((pr.k === 'cartCall' || pr.k === 'orbital' || pr.k === 'lever' || pr.k === 'blastDoor') && pr.ready === false) && st === 'alive');
@@ -2660,10 +2734,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (seat === 'm') { pos.x = MINIGUN.sx; pos.y = MINIGUN.y; pos.z = MINIGUN.sz; vy = 0; onGround = true; }
     else if (seat) { const j = jeepNow(performance.now()); if (j) { const s = seatAt(j, seat); pos.x = s.x; pos.y = s.y; pos.z = s.z; } vy = 0; onGround = true; }
     const tb = seat ? null : truckNow(performance.now());
+    if (!alive || !tb?.cars || !truckWas?.cars || lunge) boarding = false;
     if (!seat) {
-      if (onTruck && truckWas && tb) { // riding: keep your spot on it as it drives and turns
-        const q = truckCarry(truckWas, tb, { x: pos.x, z: pos.z, y: pos.y }), turn = Math.atan2(Math.sin(tb.yaw - truckWas.yaw), Math.cos(tb.yaw - truckWas.yaw));
-        pos.y = q.y; stepBody(pos, q.x - pos.x, q.z - pos.z, RADIUS, pos.y, 1.8); yaw += turn; gf.lastY += turn;
+      if ((onTruck || boarding) && truckWas && tb) {
+        // Turn with the car under your feet. The locomotive may already be
+        // around the bend while the caboose is still on the straight.
+        const from = boarding ? truckWas.cars.at(-1) : truckWas;
+        const to = boarding ? tb.cars.at(-1) : tb;
+        const q = truckCarry(from,to,{x:pos.x,z:pos.z,y:pos.y,yaw});
+        pos.y = q.y; stepBody(pos, q.x - pos.x, q.z - pos.z, RADIUS, pos.y, 1.8);
+        gf.lastY += q.yaw-yaw; yaw = q.yaw;
       }
       const x0 = pos.x, z0 = pos.z, y0 = pos.y;
       const bulky = myPower() === 'gigante';
@@ -2671,7 +2751,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const tall = bulky ? L.CHILE.giganteHeight : 1.8;
       if (alive) {
         const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
-        if (lunge) { // close the gap, then strike
+        const landing = boarding && cabooseLanding(tb);
+        if (landing) {
+          // Keep the ordinary jump arc and approach the deck at walking
+          // speed relative to it. Resume free movement as soon as we land.
+          const dx=landing.x-pos.x, dz=landing.z-pos.z;
+          const k=Math.min(1,SPEED*dt/Math.max(.001,Math.hypot(dx,dz)));
+          stepBody(pos,dx*k,dz*k,rad,pos.y,tall);
+        } else if (lunge) { // close the gap, then strike
           const ldx = lunge.x - pos.x, ldz = lunge.z - pos.z, d = Math.hypot(ldx, ldz), step = Math.min(Math.max(0, d - lunge.stop), 20 * dt);
           const dx = d > 0.01 ? ldx / d * step : 0, dz = d > 0.01 ? ldz / d * step : 0;
           stepBody(pos, dx, dz, rad, pos.y, tall);
@@ -2679,7 +2766,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           if (d - moved <= lunge.stop + 0.05 || t >= lunge.until || (step > 0.05 && moved < step * 0.3)) land();
         } else {
           const spd = SPEED * (crouched ? CROUCH_SPEED : 1) * (myPower() === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1);
-          stepBody(pos, (fx * mz + rx * mx) * spd * dt, (fz * mz + rz * mx) * spd * dt, rad, pos.y, tall);
+          const grip = winter && me?.air == null && onGround && iceAt(pos.x,pos.z,pos.y) ? 1-Math.exp(-dt*3.2) : 1;
+          slide.x += ((fx*mz+rx*mx)*spd-slide.x)*grip;
+          slide.z += ((fz*mz+rz*mx)*spd-slide.z)*grip;
+          stepBody(pos,slide.x*dt,slide.z*dt,rad,pos.y,tall);
         }
         let px = 0, pz = 0;
         const now = performance.now();
@@ -2689,7 +2779,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (px || pz) stepBody(pos, px, pz, rad, pos.y, tall);
         if (bulky) sealIndoors(pos, rad, pos.y, tall);
         if (input.edges.has('KeyC') || input.edges.has('crouch')) crouched = !crouched;
-        if ((input.edges.has('Space') || input.edges.has('jump')) && onGround) { vy = JUMP * (myPower() === 'schnuttin' ? L.CHILE.schnuttinJump : 1); onGround = false; crouched = false; }
+        if ((input.edges.has('Space') || input.edges.has('jump')) && onGround) {
+          boarding = !onTruck && !lunge && !!cabooseLanding(tb,pos);
+          vy = JUMP * (myPower() === 'schnuttin' ? L.CHILE.schnuttinJump : 1);
+          onGround = false; crouched = false;
+        }
       }
       // gravity. Stepping or jumping off a roof is just a drop: no fall damage, and the server lets you come down.
       vy -= GRAV * (myPower() === 'schnuttin' ? L.CHILE.schnuttinGravity : 1) * dt; pos.y += vy * dt;
@@ -2714,6 +2808,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!wasAir && onGround && rise>.06 && rise<=.46) stepLift=Math.min(.44,stepLift+rise);
       stepLift *= Math.exp(-17*dt);
       if (stepLift<.001) stepLift=0;
+      if (onGround) boarding = false;
       onTruck = onGround ? gTruck >= gy : onTruck && Number.isFinite(gTruck); // carry a jump only while still over the truck
       const inCreek = pos.y <= (waterAt(pos.x,pos.z) ?? -Infinity) + .22;
       if (alive && wasAir && onGround && impactSpeed > 2.2) sfx('land', Math.min(1, (impactSpeed - 2) / 9), inCreek);
@@ -2723,7 +2818,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (stepDist >= 1) {
           stepDist %= 1;
           if (inCreek) world.disturb(pos.x,pos.z,.32);
-          else world.traces?.step(pos.x,pos.y,pos.z,yaw);
+          else if(!winter) world.traces?.step(pos.x,pos.y,pos.z,yaw);
           world.brush?.push(pos.x,pos.y,pos.z,.95);
           sfx('footstep', inCreek, crouched ? 0.45 : Math.min(1, ml));
         }
@@ -2817,7 +2912,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // EL TORO, from the driver's seat: arcade handling, checked by the server like your feet are
   function drive(dt, throttle, steer) {
     const v = veh;
-    driveJeep(v, dt, throttle, steer, waterAt, truckNow(performance.now()));
+    driveJeep(v, dt, throttle, steer, waterAt, truckNow(performance.now()),winter);
     const s = seatAt(v, 'd'); pos.x = s.x; pos.y = s.y; pos.z = s.z;
     if (Math.abs(v.spd) > 2 && t > engineT) { sfx('engine'); engineT = t + 0.45; }
   }
@@ -3094,10 +3189,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // the truck rolls through, the gun on offer spins over the bed
     if (truckObj) {
       const c = truckNow(now) || cur(truckObj, now);
-      truck.ride(c, truck.root.position, dt, reduceMotion, wheelContact, wheelSplash, waterAt);
+      const stopped = c.stopped ?? truckObj.stopped;
+      if (winter) {
+        const puff=train.tick(c,truckTime(now) ?? snap.tk[5],dt,reduceMotion,stopped,
+          (name,source,...args)=>sfxAt(name,source.x,source.z,name==='trainWhistle'?80:38,...args));
+        if (puff && near(c.x,c.z,46)) emit(puff.x,puff.y,puff.z,touch?3:6,STEAM,
+          {speed:.59,up:2.25,life:1.14,g:-.37,drag:.62,look:'puff',size:1.45});
+      } else truck.ride(c, truck.root.position, dt, reduceMotion, wheelContact, wheelSplash, waterAt);
       truck.root.position.set(c.x, c.y, c.z); truck.root.rotation.y = c.yaw;
       truck.show.rotation.y += dt * 1.8; truck.show.position.y = 3.6 + Math.sin(tt * 2) * 0.12;
-      if (!(c.stopped ?? truckObj.stopped) && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
+      if (!winter && !stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
     }
     const j = jeepNow(now);
     world.wake.w = 0;
@@ -3213,7 +3314,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const all = dogsAt(st);
     for (const d of dogs) {
       const s = all[d.i], m = d.m; if (!s) continue;
-      m.root.position.set(s.x, terrain(s.x, s.z), s.z); m.root.rotation.y = s.yaw;
+      m.root.position.set(s.x, dogFloor(winter, s.x, s.z), s.z); m.root.rotation.y = s.yaw;
       m.lod?.(!near(s.x, s.z, zoom ? 26 : 13));
       if (d.happyT > 0) d.happyT = Math.max(0, d.happyT - dt);
       const sp = d.happyT > 0 ? 18 : s.gait === 3 ? 22 : s.gait === 2 ? 14 : s.gait === 1 ? 8 : s.gait === 4 ? 11 : 0;
@@ -3540,7 +3641,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // measured in real time: the scale governor has to be able to see a slow machine (a clamped step can never read under 20)
     fpsT += raw; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (!ultra && gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
     pollPad(dt);
-    if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = Math.max(groundAt(pos.x, pos.z, pos.y), truckTop(truckNow(now), pos.x, pos.z, pos.y)); if (pos.y <= gy) { pos.y = gy; vy = 0; } onTruck = false; } sendInput(now); }
+    if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = Math.max(groundAt(pos.x, pos.z, pos.y), truckTop(truckNow(now), pos.x, pos.z, pos.y)); if (pos.y <= gy) { pos.y = gy; vy = 0; } onTruck = boarding = false; } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);
     animate(dt, now);
     effects(dt, now);
@@ -3561,6 +3662,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const p of ents.pl.values()) if (p.flags & 256) camo.apply(p.m.root, p.flags & 512, t);
     const cloaked = myPower() === 'invis';
     if (cloaked && localDriver) camo.apply(localDriver.root, me.cmr, t);
+    if (winter) festival.tick(camera,t,nightK);
     const atmosphere = scene.fog, cameraPos = camera.position;
     submerged = cameraPos.y < (waterAt(cameraPos.x,cameraPos.z) ?? -Infinity);
     mirrors?.update(camera,nightK,submerged,world.lighting.indoors);
@@ -3640,7 +3742,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       joining = false;
       if (!r.ok) { if (document.pointerLockElement) document.exitPointerLock?.(); setMode('title', { note: r.data?.error || 'Could not get in.' }); return; }
       const m = r.data.me; myId = m.id; me = m; joined = true; lastAg = m.ag; P = L.createPlayer(m.ws || L.START_WEAPONS); wvSeen = -1; prevSt = m.st; syncWeapons();
-      if (m.corr) { pos = { x: m.corr[0], y: m.corr[1], z: m.corr[2] }; if (m.corr.length > 3) yaw = m.corr[3]; }
+      if (m.corr) { slide.x=slide.z=0; pos = { x: m.corr[0], y: m.corr[1], z: m.corr[2] }; if (m.corr.length > 3) yaw = m.corr[3]; }
       pitch = 0; vy = 0;
       if (!snap || snap.ph === 'lobby' || snap.ph === 'idle') { setMode('lobby'); info(); return; }
       if (!PAD) lock();
@@ -3705,10 +3807,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       enemies: ents.en.size, enemyTypes: [...ents.en.values()].map((e) => e.type), others: [...ents.pl.values()].map((p) => p.name), othersAt: [...ents.pl.values()].map((p) => ({ name: p.name, ...cur(p, performance.now()), flags: p.flags, look: p.look, team: p.team, jid: p.jid, color: p.color })),
       prompt: me?.pr || null, refillWave: snap?.sc?.[5] || 0, fps: Math.round(fps), frames, status, audio: audio ? audio.ctx.state : 'none', music: !!audio?.musicPlaying,
       truck: truckObj ? (({ x, y, z, yaw }) => ({ x, y, z, yaw, weapon: WIDS[truckGunIdx], riding: onTruck }))(truckNow(performance.now()) || cur(truckObj, performance.now())) : null, jeep: jeepObj ? { ...jeepNow(performance.now()), driver: jeepObj.driver, gunner: jeepObj.gunner, passenger: jeepObj.passenger } : null, seat: me?.seat || null, equip: me?.eq || null,
-      night: nightK, nightOn: !!snap?.nt, ready: !!me?.ready, host: !!me?.host, look: me?.look || null, roster: roster(), zoom, headMark: headMark > 0, hitMark: hitMark > 0, lunging: !!lunge,
+      winter, night: nightK, nightOn: !!snap?.nt, ready: !!me?.ready, host: !!me?.host, look: me?.look || null, roster: roster(), zoom, headMark: headMark > 0, hitMark: hitMark > 0, lunging: !!lunge,
       pickups: [...ents.pk.values()].length, projectiles: ents.pr.size, nadesLive: ents.gr.size, salsa: me?.sl || 0, salsas: ents.sa.size, equips: ents.eq.size, barrelsReady: snap?.br?.[0] ?? 3, barrelsRolling: ents.br.size, bestWave: me?.bw || 0, streak: me?.sk || 0,
       foes: [...ents.en.values()].map((e) => { const c = cur(e, performance.now()); return { id: e.id, type: e.type, st: e.st, hp: e.hp, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; }), rings: rings.length,
-      dogs: dogs.map((d) => ({ i: d.i, x: +d.m.root.position.x.toFixed(2), z: +d.m.root.position.z.toFixed(2), yaw: +d.m.root.rotation.y.toFixed(2), pair: d.pair || null })), dogT: +dogT.toFixed(3), shop: world.shop?.children.length || 0,
+      dogs: dogs.map((d) => ({ i: d.i, x: +d.m.root.position.x.toFixed(2), y: +d.m.root.position.y.toFixed(3), z: +d.m.root.position.z.toFixed(2), yaw: +d.m.root.rotation.y.toFixed(2), pair: d.pair || null })), dogT: +dogT.toFixed(3), shop: world.shop?.children.length || 0,
       elote: { x: ELOTE.x, z: ELOTE.z, say: eloteSay, line: eloteSay >= 0 ? ELOTE_LINES[eloteSay] : null },
       bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, camo: myPower() === 'invis' ? me.pwl : 0, camoUp: !!snap?.cm, intocableUp: !!snap?.os, overshieldUp: !!snap?.os, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: riverT > 0,
       dmgEdges: (() => { const d = L.damageHudState(pos.x, pos.z, yaw, dmgHits); return { top: +d.top.toFixed(2), right: +d.right.toFixed(2), bottom: +d.bottom.toFixed(2), left: +d.left.toFixed(2), arcs: d.arcs.length }; })(),
@@ -3789,6 +3891,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       flames.dispose();
       camo.dispose();
       disposeCast(cast);
+      if (winterCast) disposeCast(winterCast);
       world.lighting.dispose();
       mirrors?.dispose();
       surfaces?.dispose();

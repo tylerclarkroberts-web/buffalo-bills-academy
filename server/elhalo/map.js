@@ -61,7 +61,7 @@ export const CANYON_WALLS = CANYON_POLY.map(([ax, az], i) => {
 });
 
 // ---- the four tunnels, one bored square into each corner's rock face (the diagonal walls). The horde comes out of
-// all four; the supply truck drives in and out of the north-west one. x, z: the middle of the mouth, on the cliff line.
+// all four; deliveries enter at the northwest and leave at the southwest. x, z: the middle of the mouth, on the cliff line.
 // the wall that starts at the polygon corner (x, z)
 export const wallAt = (x, z) => CANYON_WALLS.findIndex((w) => w.ax === x && w.az === z);
 export const DAM_WALLS = Array.from({ length: DAM.arcs }, (_, i) => i);
@@ -786,15 +786,15 @@ export const BUFADORA = ((z = 45.5) => {
   return { x, z, r: 2.2, rockR: 3.15 };
 })();
 
-// ---- the supply truck's run: out of the north-west tunnel (a spawn tunnel too), a stop on the west bank, a stop at
-// the south fort, a turn in front of it and back the way it came
-const truckIn = (d) => [+(TRUCK_TUNNEL.x + TRUCK_TUNNEL.nx * d).toFixed(2), +(TRUCK_TUNNEL.z + TRUCK_TUNNEL.nz * d).toFixed(2)]; // d metres along its bore
-// The truck follows Calle Real past all three storefronts, then loops
-// around the south plaza. Keep the return track on the same wheel ruts.
-const mainStreet = [truckIn(9.5), truckIn(-6), [-13,-52], [-5.6,-36],
-  [-6.6,-17], [-4.5,3], [-3.35,17], [-3.15,31], [-5.5,38]];
-export const TRUCK_PATH = [...mainStreet, [-10,43], [-15,46], [-19,44], [-19,40],
-  [-15,38], [-10,37], ...mainStreet.slice().reverse()];
+// Calle Real runs one way between the two western portals. Approach along
+// each bore's centreline so the cab and tail clear both jambs on the grade.
+export const TRUCK_EXIT = TUNNELS[2];
+const alongBore = (t,d) => [t.x+t.nx*d, t.z+t.nz*d];
+export const TRUCK_PATH = [
+  alongBore(TRUCK_TUNNEL,9.5), alongBore(TRUCK_TUNNEL,-6), [-13,-52], [-5.6,-36],
+  [-6.6,-17], [-4.5,3], [-3.35,17], [-3.15,31], [-5.9,37], [-10.25,43],
+  [-13.3,55], alongBore(TRUCK_EXIT,-12), alongBore(TRUCK_EXIT,9.5),
+];
 
 // the horde comes out of the four corner tunnels, a little way in front of each mouth
 export const ENEMY_TUNNELS = TUNNELS.map((t) => ({ x: t.x, z: t.z, nx: t.nx, nz: t.nz, half: 2.4 }));
@@ -1009,7 +1009,11 @@ function buildStatic() {
     CAVE.northMouth, CAVE.southMouth, CAMO_SPOT, OVERSHIELD_SPOT,
   ];
   const nearPad = (x, z, m) => PADS.some((p) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m);
-  const road = TRUCK_PATH.slice(1).map(([x, z], i) => [{ x: TRUCK_PATH[i][0], z: TRUCK_PATH[i][1] }, { x, z }]);
+  // Seed cover around Calle Real and the original plaza. Carve the new
+  // approach afterwards so one lost cactus doesn't reshuffle the whole map.
+  const plaza = [...TRUCK_PATH.slice(0,8), [-5.5,38], [-10,43], [-15,46], [-19,44], [-19,40], [-15,38], [-10,37]];
+  const segments = path => path.slice(1).map(([x, z], i) => [{ x: path[i][0], z: path[i][1] }, { x, z }]);
+  const road = segments(plaza), approach = segments(TRUCK_PATH.slice(-4));
   const R = rng(4242);
   for (let i = 0, tries = 0; i < 10 && tries < 800; tries++) {
     const x = BOUNDS.x0 + 3 + R() * (BOUNDS.x1 - BOUNDS.x0 - 6), z = BOUNDS.z0 + 8 + R() * (BOUNDS.z1 - BOUNDS.z0 - 16);
@@ -1049,6 +1053,7 @@ function buildStatic() {
     if (Math.abs(x - creekX(z)) < 3.6 || nearPad(x, z, 4.8) || !free(x, z, 0.9)) continue;
     if (ENTRY_SPOTS.some((e) => Math.hypot(e.x - x, e.z - z) < 4.8)) continue;
     const y = terrain(x, z), k = P(); i++; taken.push({ x, z, r: 0.9 });
+    if (approach.some(([a,b]) => segHitsRect(a,b,{x0:x,x1:x,z0:z,z1:z},2.5))) continue;
     const noStand = x < RIDGE_FACE.x1 + 8 && Math.abs(z) < RIDGE_FACE.z1 + 3; // no hopping off a cactus up El Paso Alto's face
     if (k < .38 && saguaros < 9) {
       saguaros++; // keep the articulated columns within the mobile mesh budget
@@ -1246,7 +1251,19 @@ export const CHOKE_SPOTS = [
 
 export const TRUCK_STOPS = [{ at: 5, secs: 7 }, { at: 9, secs: 7 }];
 export const TRUCK_SPEED = 19;
-function truckPlan() {
+export const HALF_GAUGE = .854;
+// Measured from the caboose axle midpoint, positive toward the rear.
+export const CABOOSE_DECK = { front:1.07, back:3.06, half:.93, top:.8 };
+export const TRAIN_CARS = [
+  // Axle offsets from the engine, deck length and ride height.
+  { name:'Pinos', centre:5.25, axle:1.02, length:3.04, top:2.26 },
+  { name:'Correo', centre:8.77, axle:1.08, length:3.12, top:2.65 },
+  { name:'Furgón de cola', centre:12.43, axle:1.16, length:3.34, top:2.55, deck:CABOOSE_DECK }
+];
+export const TRAIN_TAIL = TRAIN_CARS.at(-1).centre + CABOOSE_DECK.back;
+function truckPlan(steam=false) {
+  const cruise = steam ? 11 : TRUCK_SPEED;
+  const lateral = steam ? 3.4 : 19;
   // Round each waypoint with a quadratic bend. Sample once, so riders,
   // collisions and rendering all follow the same distance and heading.
   const points = [];
@@ -1255,9 +1272,9 @@ function truckPlan() {
     const d = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
     const n = Math.max(1, Math.ceil(d));
     for (let i = 1; i < n; i++) {
-      points.push({ x: prev.x + (x - prev.x) * i / n, z: prev.z + (z - prev.z) * i / n, d: d / n, speed: TRUCK_SPEED });
+      points.push({ x: prev.x + (x - prev.x) * i / n, z: prev.z + (z - prev.z) * i / n, d: d / n, speed: cruise });
     }
-    points.push({ x, z, d: d / n, pause, speed: pause ? 0 : TRUCK_SPEED });
+    points.push({ x, z, d: d / n, pause, speed: pause ? 0 : cruise });
   }
   add(...TRUCK_PATH[0]);
   for (let i = 1; i < TRUCK_PATH.length - 1; i++) {
@@ -1272,6 +1289,11 @@ function truckPlan() {
     }
   }
   add(...TRUCK_PATH.at(-1));
+  if (steam) {
+    // Keep rolling behind the dark portal until the caboose has cleared it.
+    add(...alongBore(TRUCK_EXIT,9.5 + TRAIN_TAIL));
+    points[0].speed = 5;
+  }
 
   // Limit cornering speed, then work backwards for braking and forwards
   // for acceleration using v² = u² + 2as.
@@ -1280,17 +1302,21 @@ function truckPlan() {
     const incoming = Math.atan2(a.x - p.x, a.z - p.z), outgoing = Math.atan2(p.x - b.x, p.z - b.z);
     const turn = Math.atan2(Math.sin(outgoing - incoming), Math.cos(outgoing - incoming));
     p.yaw = i === 0 ? outgoing : p === b ? incoming : incoming + turn / 2;
-    if (a !== p && b !== p && turn) p.speed = Math.min(p.speed, Math.sqrt(19 * (p.d + b.d) / (2 * Math.abs(turn))));
+    if (a !== p && b !== p && turn) p.speed = Math.min(p.speed, Math.sqrt(lateral * (p.d + b.d) / (2 * Math.abs(turn))));
   }
   for (let i = points.length - 1; i > 0; i--) {
     const a = points[i - 1], b = points[i];
-    a.speed = Math.min(a.speed, Math.sqrt(b.speed ** 2 + 2 * 16 * b.d));
+    // Feather the brakes over the final metres and ease into the first
+    // wheel turns. Tractive effort rolls off as the boiler picks up speed.
+    const brake = steam ? Math.min(2.55, 1.15 + b.speed * .48) : 16;
+    a.speed = Math.min(a.speed, Math.sqrt(b.speed ** 2 + 2 * brake * b.d));
   }
   const legs = [];
   let t = 0;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1], b = points[i];
-    b.speed = Math.min(b.speed, Math.sqrt(a.speed ** 2 + 2 * 12 * b.d));
+    const pull = steam ? Math.min(2.12 - .08*a.speed, .92 + .5*a.speed) : 12;
+    b.speed = Math.min(b.speed, Math.sqrt(a.speed ** 2 + 2 * pull * b.d));
     const dt = 2 * b.d / (a.speed + b.speed);
     legs.push({ a, b, t0: t, t1: t + dt, accel: (b.speed - a.speed) / dt });
     t += dt;
@@ -1299,11 +1325,38 @@ function truckPlan() {
       t += b.pause;
     }
   }
-  return { legs, secs: t };
+  return { legs, secs: t, points };
 }
 export const TRUCK = truckPlan();
-export function truckAt(t) {
-  const legs = TRUCK.legs;
+export const TRAIN = truckPlan(true);
+let railLength = 0;
+for (const p of TRAIN.points) {
+  const ground = u => truckGround(p.x + u*Math.cos(p.yaw), p.z - u*Math.sin(p.yaw));
+  p.y = Math.max(ground(-HALF_GAUGE), ground(0), ground(HALF_GAUGE)) + .105;
+  p.distance = railLength += p.d;
+}
+TRAIN.length = railLength;
+TRAIN.stops = TRAIN.points.filter(p=>p.pause).map(p=>p.distance);
+
+// The cars follow by distance, including while the engine brakes and waits.
+// Extend the first tangent backwards into the tunnel for the initial rollout.
+export function trainRailAt(distance) {
+  const points = TRAIN.points;
+  let lo=1, hi=points.length-1;
+  while(lo<hi) {
+    const i=(lo+hi)>>1;
+    if(points[i].distance<distance) lo=i+1;
+    else hi=i;
+  }
+  const a=points[lo-1], b=points[lo], k=(distance-a.distance)/b.d;
+  const turn=b.yaw-a.yaw;
+  return { x:a.x+(b.x-a.x)*k, z:a.z+(b.z-a.z)*k, y:a.y+(b.y-a.y)*k,
+    yaw:a.yaw + Math.atan2(Math.sin(turn),Math.cos(turn))*k };
+}
+
+export function truckAt(t, winter=false) {
+  const plan = winter ? TRAIN : TRUCK;
+  const legs = plan.legs;
   let lo = 0, hi = legs.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
@@ -1315,7 +1368,8 @@ export function truckAt(t) {
   const k = stop ? 0 : (a.speed + .5 * accel * dt) * dt / b.d;
   const turn = b.yaw - a.yaw;
   const yaw = a.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
-  return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw, accel, stopped: !!stop, done: t >= TRUCK.secs };
+  return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw, accel, stopped: !!stop, done: t >= plan.secs,
+    distance: winter ? a.distance + k*b.d : undefined, speed: a.speed + accel*dt };
 }
 
 // ---- the truck is solid. Its frame: u across, v along (the nose is at -v, as in makeTruck); tops over its ground.
@@ -1338,21 +1392,69 @@ export function truckBody(tk) {
       b.y = Math.max(b.y, truckGround(p.x, p.z) - (Math.abs(v) > 2 ? 0.4 : 0.08));
     }
   }
+  if (tk.distance !== undefined) {
+    b.distance = tk.distance;
+    b.speed = tk.speed;
+    b.cars = TRAIN_CARS.map(car => {
+      const front = trainRailAt(tk.distance-car.centre+car.axle);
+      const rear = trainRailAt(tk.distance-car.centre-car.axle);
+      const yaw = Math.atan2(rear.x-front.x,rear.z-front.z);
+      return { x:(front.x+rear.x)/2, z:(front.z+rear.z)/2, y:(front.y+rear.y)/2,
+        c:Math.cos(yaw), s:Math.sin(yaw), car };
+    });
+  }
   return b;
 }
 const toTruck = (b, x, z) => { const dx = x - b.x, dz = z - b.z; return { u: dx * b.c - dz * b.s, v: dx * b.s + dz * b.c }; };
 const fromTruck = (b, u, v) => ({ x: b.x + u * b.c + v * b.s, z: b.z - u * b.s + v * b.c });
+// A short hop from the open end or either side lands between the handrails.
+// Keep the target on the moving car so a slow frame can't pull it away.
+export function cabooseLanding(b, pos) {
+  const car=b?.cars?.at(-1);
+  if (!car) return null;
+  const deck=car.car.deck;
+  const target=fromTruck(car,0,deck.back-.72);
+  if (!inCanyon(target.x,target.z,1)) return null;
+  if (pos) {
+    const {u,v}=toTruck(car,pos.x,pos.z);
+    if (v<deck.front+.2 || Math.hypot(Math.max(0,Math.abs(u)-deck.half),Math.max(0,v-deck.back))>1.45) return null;
+    if (pos.y>car.y+deck.top-.3 || pos.y<car.y-1) return null;
+  }
+  return target;
+}
+
 // the highest part under (x, z) you could stand on from these feet, or -Infinity
 export function truckTop(b, x, z, feet, pad = 0) {
   let h = -Infinity; if (!b) return h;
+  for (const car of b.cars || []) h = Math.max(h,truckTop(car,x,z,feet,pad));
   const { u, v } = toTruck(b, x, z); if (Math.abs(u) > TRUCK_HALF + pad) return h;
+  if (b.car) {
+    const {deck,top,length}=b.car;
+    const end=deck ? deck.front : length/2;
+    if (v>=-length/2-pad && v<=end+pad && b.y+top<=feet+STEP) return b.y+top;
+    if (deck && v>=deck.front-pad && v<=deck.back+pad && Math.abs(u)<=deck.half+pad && b.y+deck.top<=feet+STEP) return b.y+deck.top;
+    return h;
+  }
   for (const q of TRUCK_PARTS) { const y = b.y + q.top; if (v >= q.v0 - pad && v <= q.v1 + pad && y <= feet + STEP && y > h) h = y; }
   return h;
 }
 // shove a body out of the sides and ends of the parts too tall to step onto; true if it moved
 export function truckPush(b, o, r, feet, height) {
-  if (!b || feet + height <= b.y) return false;
-  const { u, v } = toTruck(b, o.x, o.z); let moved = false, q = { u, v };
+  if (!b) return false;
+  let moved = false;
+  for (const car of b.cars || []) if (truckPush(car,o,r,feet,height)) moved = true;
+  if (feet + height <= b.y) return moved;
+  const { u, v } = toTruck(b, o.x, o.z);
+  if (b.car) {
+    if (feet + STEP >= b.y + b.car.top) return false;
+    const half = b.car.length/2, deck = b.car.deck;
+    // Once boots clear the platform, only the cabin blocks forward motion.
+    const end = !deck ? half : feet + STEP < b.y + deck.top ? deck.back : deck.front;
+    const p = pushOut(u,v,r,{ x0:-TRUCK_HALF, x1:TRUCK_HALF, z0:-half, z1:end });
+    if (p) Object.assign(o,fromTruck(b,p.x,p.z));
+    return !!p;
+  }
+  let q = { u, v };
   for (let i = 0; i < TRUCK_PARTS.length;) {
     if (b.y + TRUCK_PARTS[i].top <= feet + STEP) { i++; continue; }
     const v0 = TRUCK_PARTS[i].v0; while (i < TRUCK_PARTS.length && b.y + TRUCK_PARTS[i].top > feet + STEP) i++; // a run of tall parts
@@ -1364,8 +1466,13 @@ export function truckPush(b, o, r, feet, height) {
 }
 // a rider keeps their spot on the truck as it moves and turns
 export function truckCarry(from, to, o) {
+  if (from.cars && to.cars) {
+    const i=from.cars.findIndex(car=>Number.isFinite(truckTop(car,o.x,o.z,o.y)));
+    if (i>=0) return truckCarry(from.cars[i],to.cars[i],o);
+  }
   const { u, v } = toTruck(from, o.x, o.z), w = fromTruck(to, u, v);
   o.x = w.x; o.z = w.z; if (o.y !== undefined) o.y += to.y - from.y;
+  if (o.yaw !== undefined) o.yaw += Math.atan2(to.s*from.c-to.c*from.s, to.c*from.c+to.s*from.s);
   return o;
 }
 

@@ -18,7 +18,7 @@ import { setElHaloActive } from '../../modes/store.js';
 // an elote man, and friendly fire very much on. The server
 // runs the match (server/elhalo); this folder is its own chunk, loaded when the door opens. Free play: no money.
 const coarseNow = () => isCoarse();
-const ph = (i, en = false) => (!i ? '' : i.phase === 'pvp' ? (en ? (MODES[i.md]?.en || 'PVP') : (MODES[i.md]?.name || 'PVP')) : i.phase === 'wave' ? (en ? `WAVE ${i.wave}` : `OLEADA ${i.wave}`) : i.phase === 'truck' ? (en ? `THE TRUCK · WAVE ${i.wave}` : `LA TROCA · OLEADA ${i.wave}`) : i.phase === 'break' ? (i.wave ? (en ? `WAVE ${i.wave + 1} IN ${i.cd}` : `OLEADA ${i.wave + 1} EN ${i.cd}`) : (en ? `STARTS IN ${i.cd}` : `EMPIEZA EN ${i.cd}`)) : i.phase === 'over' ? (en ? "IT'S OVER" : 'SE ACABÓ') : i.phase === 'lobby' ? (en ? 'IN THE LOBBY' : 'EN EL LOBBY') : (en ? 'EMPTY' : 'VACÍO'));
+const ph = (i, en = false) => (!i ? '' : i.phase === 'pvp' ? (en ? (MODES[i.md]?.en || 'PVP') : (MODES[i.md]?.name || 'PVP')) : i.phase === 'wave' ? (en ? `WAVE ${i.wave}` : `OLEADA ${i.wave}`) : i.phase === 'truck' ? (en ? `${i.winter?"CHRISTMAS EXPRESS":"THE TRUCK"} · WAVE ${i.wave}` : `${i.winter?"EXPRESO NAVIDEÑO":"LA TROCA"} · OLEADA ${i.wave}`) : i.phase === 'break' ? (i.wave ? (en ? `WAVE ${i.wave + 1} IN ${i.cd}` : `OLEADA ${i.wave + 1} EN ${i.cd}`) : (en ? `STARTS IN ${i.cd}` : `EMPIEZA EN ${i.cd}`)) : i.phase === 'over' ? (en ? "IT'S OVER" : 'SE ACABÓ') : i.phase === 'lobby' ? (en ? 'IN THE LOBBY' : 'EN EL LOBBY') : (en ? 'EMPTY' : 'VACÍO'));
 const MUSIC_LABEL_EN = { ALTA: 'HIGH', BAJA: 'LOW', OFF: 'OFF' };
 const LOOK_LABEL = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'BIGOTE', cuello: 'CUELLO', cuelloColor: 'COLOR', botas: 'BOTAS' };
 const LOOK_LABEL_EN = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'MUSTACHE', cuello: 'COLLAR', cuelloColor: 'COLOR', botas: 'BOOTS' };
@@ -103,6 +103,7 @@ function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game
         )}
         <div className="elh-lb-looks" id="elh-looks" data-test="elhalo-looks">
           {LOOK_KEYS.map((k, i) => {
+            if (info?.winter && (k === 'sombrero' || k === 'hatColor')) return null;
             const opts = LOOK[k], v = look[i] ?? 0, o = opts[v];
             const rawName = typeof o === 'string' ? o : o?.name ?? String(v);
             const enName = LOOK_EN[k]?.[v];
