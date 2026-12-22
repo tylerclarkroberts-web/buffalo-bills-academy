@@ -8,6 +8,7 @@ import { buildPots, splitPot } from './pots.js';
 import * as F from './fight.js';
 import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
+import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -202,6 +203,7 @@ export function joinTable(t, player, wantSeat, ctx) {
   l.name = player.name;
   l.buyIn += t.settings.buyIn;
   log(t, ctx, `${player.name} joined with ${t.settings.buyIn} chips${t.hand ? ' (plays from the next hand)' : ''}`);
+  syncHeadsUp(t); // a third player sitting down ends heads-up: back to the base blinds
   maybeScheduleHand(t, ctx);
   return seat;
 }
@@ -279,6 +281,8 @@ export function startHand(t, ctx) {
     if (s.timeouts >= AFK_BOOT_AFTER) { s.afkBoot = true; removeSeat(t, i, ctx); }
   });
   const isEl = (i) => eligible.includes(i);
+  // Tourney heads-up: blinds climb every few hands while exactly two players still have chips (headsupBlinds.js).
+  const blinds = blindsForNewHand(t);
   t.buttonSeat = t.buttonSeat === null ? eligible[(ctx.rng ? ctx.rng(eligible.length) : 0)] : nextSeat(t, t.buttonSeat, isEl);
   let sbSeat, bbSeat;
   if (eligible.length === 2) { // heads-up: the button posts the small blind and acts first preflop
@@ -290,8 +294,11 @@ export function startHand(t, ctx) {
   const deck = ctx.deck ? ctx.deck.slice() : shuffle(newDeck(), ctx.rng);
   const h = {
     number: t.handNumber, deck, board: [], street: 'preflop', buttonSeat: t.buttonSeat, sbSeat, bbSeat,
-    currentBet: 0, minRaise: t.settings.bigBlind, toAct: null, deadline: null, startedAt: ctx.now,
+    currentBet: 0, minRaise: blinds.bigBlind, toAct: null, deadline: null, startedAt: ctx.now,
     players: Array(n(t)).fill(null),
+    // the blinds this hand is played with (escalated on a heads-up tourney table), kept with the hand
+    smallBlind: blinds.smallBlind, bigBlind: blinds.bigBlind,
+    ...(blinds.level ? { huLevel: blinds.level, huHand: blinds.huHand } : {}),
   };
   t.hand = h;
   for (const i of eligible) {
@@ -305,10 +312,12 @@ export function startHand(t, ctx) {
     for (let k = 0; k < eligible.length; k++) { i = nextSeat(t, i, isEl); h.players[i].hole.push(h.deck.pop()); }
   }
   log(t, ctx, `--- Hand #${h.number} --- ${t.seats[t.buttonSeat].name} has the button`, { k: 'hand', button: t.buttonSeat });
-  post(t, sbSeat, t.settings.smallBlind, 'small blind', ctx);
-  post(t, bbSeat, t.settings.bigBlind, 'big blind', ctx);
-  h.currentBet = t.settings.bigBlind;
-  h.minRaise = t.settings.bigBlind;
+  if (blinds.level && blinds.huHand > 1 && (blinds.huHand - 1) % HU_HANDS_PER_LEVEL === 0) log(t, ctx, `Heads-up: blinds up to level ${blinds.level}, ${blinds.smallBlind}/${blinds.bigBlind}`);
+  else if (blinds.level === 1 && blinds.huHand === 1) log(t, ctx, `Heads-up: blinds ${blinds.smallBlind}/${blinds.bigBlind}, going up every 4 hands`);
+  post(t, sbSeat, blinds.smallBlind, 'small blind', ctx);
+  post(t, bbSeat, blinds.bigBlind, 'big blind', ctx);
+  h.currentBet = blinds.bigBlind;
+  h.minRaise = blinds.bigBlind;
   offerFight(t, bbSeat, ctx);
   if (t.settings.skipPreflop) {
     // v42: no preflop betting. The blinds become dead money anyone still in can win; the flop comes right away
@@ -427,7 +436,7 @@ export function setCheckFold(t, playerId, on, ctx, opts = {}) {
 function endStreet(t, ctx) {
   const h = t.hand;
   for (const p of h.players) if (p) { p.bet = 0; p.acted = false; p.lastLevel = null; p.checkFold = false; }
-  h.currentBet = 0; h.minRaise = t.settings.bigBlind; h.toAct = null; h.deadline = null;
+  h.currentBet = 0; h.minRaise = handBlinds(t).bigBlind; h.toAct = null; h.deadline = null;
   const order = ['preflop', 'flop', 'turn', 'river'];
   const runOut = canBetSeats(h).length <= 1;
   while (true) {
@@ -718,6 +727,7 @@ function wrapUp(t, ctx, result) {
     if (s && s.leaving) removeSeat(t, i, ctx);
     else if (s && s.stack === 0) log(t, ctx, `${s.name} is out of chips${canRebuy(t, s) ? ' (can rebuy)' : ''}`);
   });
+  syncHeadsUp(t); // heads-up over (cup won, someone left, a third player in): back to the base blinds
   maybeScheduleHand(t, ctx);
   if (!t.nextHandAt && t.status === 'playing') log(t, ctx, 'Waiting for at least 2 players with chips (rebuy, sit back in, or invite friends)');
 }
@@ -728,6 +738,7 @@ function removeSeat(t, i, ctx) {
   // Busted out of a tourney (left, or moved out after missed turns, with nothing): that entry is over.
   if (isTourney(t) && s.stack === 0 && !s.bot) (t.tourneyBusted ||= {})[s.playerId] = ctx?.now || Date.now();
   t.seats[i] = null;
+  syncHeadsUp(t);
   if (s.afkBoot && t.status !== 'closed') {
     log(t, ctx, `${s.name} was away for ${AFK_BOOT_AFTER} turns and left the table with ${s.stack} chips (the seat is open; they can rejoin any time)`);
     (t.afkMoved ||= {})[s.playerId] = { at: ctx.now, turns: AFK_BOOT_AFTER, chips: s.stack };
@@ -768,6 +779,7 @@ export function rebuy(t, playerId, ctx) {
   s.stack += t.settings.buyIn; s.rebuys += 1; s.timeouts = 0;
   ledger(t, s).buyIn += t.settings.buyIn;
   log(t, ctx, `${s.name} rebought for ${t.settings.buyIn} (now ${s.stack})`);
+  syncHeadsUp(t);
   maybeScheduleHand(t, ctx);
 }
 
@@ -845,6 +857,13 @@ export function totalBoughtIn(t) { return Object.values(t.ledger).reduce((a, l) 
 export function totalCashedOut(t) { return Object.values(t.ledger).reduce((a, l) => a + l.cashOut, 0); }
 
 // ---------- what a given player is allowed to see ----------
+// The settings as players see them: on a heads-up tourney table the blinds shown are the ones in force (the live hand's,
+// or the next hand's between hands), so the header, the SB/BB tags and bet sizing agree with what the engine posts.
+function viewSettings(t) {
+  const hu = headsUpView(t);
+  if (!hu || (hu.smallBlind === t.settings.smallBlind && hu.bigBlind === t.settings.bigBlind)) return t.settings;
+  return { ...t.settings, smallBlind: hu.smallBlind, bigBlind: hu.bigBlind };
+}
 export function viewFor(t, playerId, now) {
   const h = t.hand;
   const mySeat = seatOf(t, playerId);
@@ -884,7 +903,7 @@ export function viewFor(t, playerId, now) {
     }
   }
   return {
-    code: t.code, name: t.name, status: t.status, hostId: t.hostId, settings: t.settings,
+    code: t.code, name: t.name, status: t.status, hostId: t.hostId, settings: viewSettings(t), headsUp: headsUpView(t),
     handNumber: t.handNumber, buttonSeat: t.buttonSeat, nextHandAt: t.nextHandAt, version: t.version,
     me: { playerId, seat: mySeat >= 0 ? mySeat : null, autoCheck: mySeat < 0 ? false : h && h.players[mySeat] ? !!h.players[mySeat].autoCheck : (t.seats[mySeat].nextAutoCheck ?? !!t.settings.autoCheck), checkFold: mySeat >= 0 && h?.players[mySeat] ? !!h.players[mySeat].checkFold : false, isHost: playerId === t.hostId,
       afkMoved: mySeat < 0 && t.status !== 'closed' ? t.afkMoved?.[playerId] || null : null,

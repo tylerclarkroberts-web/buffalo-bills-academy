@@ -286,6 +286,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     ? view.me?.pastCards?.[sdPlay.number] || null
     : null;
   const stage = (
+    <>
+      {view.tourney && view.headsUp?.active && <HeadsUpBlinds hu={view.headsUp} />}
     <div className="tp-stage">
       {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} myFoldedCards={myFoldedCards} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
@@ -304,6 +306,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
         onFight={() => setFightMode('play')}
         onDecline={() => { setPassed(new Set([...passed, offerKey])); post('fight/decline'); }} />}
     </div>
+    </>
   );
   const liveDealt = liveHandDealt(view, rp.view);
   const bar = <Bottom blocked={offerUp || !!sdPlay} replaying={rp.pending} liveDealt={liveDealt} view={view} me={me} seated={seated} myTurn={myTurn} now={now} code={code} inviteUrl={inviteUrl} copyInvite={copyInvite} join={join} post={post} players={players} />;
@@ -513,6 +516,25 @@ function seatDeg(pos, N) {
   const span = 360 - 2 * gap;
   const k = (pos + Math.floor(N / 2)) % N;
   return 270 + gap + (span * (k + 0.5)) / N;
+}
+
+/** Tourney heads-up: the blinds climb every few hands while two players are left (server/engine/headsupBlinds.js). */
+function HeadsUpBlinds({ hu }) {
+  const left = hu.handsLeft;
+  const next = left <= 1
+    ? `Up next hand: ${money(hu.next.smallBlind)}/${money(hu.next.bigBlind)}`
+    : `Up in ${left} hands: ${money(hu.next.smallBlind)}/${money(hu.next.bigBlind)}`;
+  return (
+    <p className="hu-blinds" data-test="hu-blinds" role="status">
+      <span className="hu-blinds-k">Heads-up</span>
+      <span className="hu-blinds-sep" aria-hidden="true">·</span>
+      <span>Lvl {hu.level}</span>
+      <span className="hu-blinds-sep" aria-hidden="true">·</span>
+      <b className="hu-blinds-amt">{money(hu.smallBlind)}/{money(hu.bigBlind)}</b>
+      <span className="hu-blinds-sep" aria-hidden="true">·</span>
+      <span className="hu-blinds-next">{next}</span>
+    </p>
+  );
 }
 
 export function TableFelt({ code, highFive, view, now, onSit, onSay, onCalhoun, hold, rp, bugPose, onSweep, sweepLate }) {
