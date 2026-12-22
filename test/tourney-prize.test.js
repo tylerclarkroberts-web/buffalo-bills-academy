@@ -146,3 +146,28 @@ test('the winner card goes away after a day and only the winner ever gets one', 
   assert.equal(champs.winCard(table, a.id), null, 'a day later the card is gone, the cup stays');
   assert.equal(champs.total(a.id), 1);
 });
+
+test('the Hall of Champions names co-leaders for each cup, newest latest win first, with avatars and a roll of honour', async (t) => {
+  const s = await boot(t); const a = await s.player('Ann'); const b = await s.player('Bob');
+  const champs = s.service.tourneyChamps;
+  const empty = champs.hall().levels.find((l) => l.id === 'saloon');
+  assert.deepEqual(empty.leaders, [], 'an unclaimed cup has no leaders');
+  assert.deepEqual(empty.roll, []);
+  assert.equal(empty.most, null);
+  const win = (level, who, n) => ({
+    code: 'T' + level, tourney: level, seats: [{ playerId: who.id, stack: 900 }, null],
+    sweep: { id: 'T' + level + ':' + who.id + ':' + n, at: s.clock.now, winner: { seat: 0, playerId: who.id, name: who.p.name }, victims: [{ seat: 1, playerId: 'x', name: 'Zed' }] },
+  });
+  champs.record(win('saloon', a, 1)); s.advance(60_000);
+  champs.record(win('saloon', b, 1)); s.advance(60_000);
+  champs.record(win('saloon', a, 2)); s.advance(60_000);
+  champs.record(win('saloon', b, 2)); // Bob and Ann both have 2; Bob's latest win is newest
+  const saloon = (await s.anon.get('/tourney')).body.hall.levels.find((l) => l.id === 'saloon');
+  assert.equal(saloon.most.playerId, b.id, 'a tie goes to whoever won most recently');
+  assert.deepEqual(saloon.leaders.map((p) => p.playerId), [b.id, a.id]);
+  assert.ok(saloon.leaders.every((p) => p.wins === 2));
+  assert.ok(saloon.most.avatar && typeof saloon.most.avatar.kind === 'string', 'the top winner carries the avatar payload the Bust draws');
+  assert.equal(saloon.roll.length, 4);
+  assert.equal(saloon.roll[0].playerId, b.id, 'roll of honour is newest first');
+  assert.equal(typeof saloon.blurb, 'string');
+});

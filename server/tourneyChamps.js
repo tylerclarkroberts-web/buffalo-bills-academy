@@ -14,8 +14,8 @@ const KEEP_WINS = 300;       // newest wins kept for the Hall of Champions
 const FRESH_MS = 24 * 3600e3; // the winner's "you took the table" card is offered for a day
 
 export class TourneyChamps {
-  constructor({ store, now }) {
-    this.store = store; this.now = now;
+  constructor({ store, now, service = null }) {
+    this.store = store; this.now = now; this.service = service;
     this.doc = store.loadDoc('tourney-champs', { wins: [], tally: {}, last: {} });
     this.doc.wins ||= []; this.doc.tally ||= {}; this.doc.last ||= {};
   }
@@ -52,22 +52,43 @@ export class TourneyChamps {
     return { total: this.total(pid), levels, grandSlam: held === levels.length, last: lastWin ? { level: lastWin.level, at: lastWin.at } : null };
   }
 
-  /** The Hall of Champions: for each level, who holds the cup now and who has taken it most. */
+  /** How the Hall draws a champion: name plus the avatar payload the client's Bust renders (null once a player is gone). */
+  who(pid, fallback) {
+    const p = this.store.players[pid];
+    return { playerId: pid, name: this.nameOf(pid, fallback), avatar: p && !p.hidden ? (this.service?.avatars?.info?.(p) ?? null) : null };
+  }
+
+  /** The Hall of Champions: for each level, who holds the cup now, who has taken it most, and the recent roll of honour. */
   hall() {
     const levels = TOURNEY_LEVELS.map((l) => {
       const wins = this.doc.wins.filter((w) => w.level === l.id);
       const reign = wins.at(-1) || null;
       const counts = {};
       for (const [pid, by] of Object.entries(this.doc.tally)) if (by[l.id]) counts[pid] = by[l.id];
-      const top = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] || null;
+      // Most recent win per player at this level, for tie-breaks (wins older than the kept history sort last).
+      const lastAt = {};
+      for (const w of wins) lastAt[w.playerId] = Math.max(lastAt[w.playerId] || 0, w.at || 0);
+      const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1] || (lastAt[b[0]] || 0) - (lastAt[a[0]] || 0) || a[0].localeCompare(b[0]));
+      const top = ranked[0] || null;
+      // Co-leaders: everyone level with the top count. The first is the one whose latest win is newest.
+      const leaders = top ? ranked.filter(([, n]) => n === top[1]).map(([pid, n]) => ({ ...this.who(pid), wins: n, lastAt: lastAt[pid] || null })) : [];
+      const roll = [];
+      for (const w of [...wins].reverse()) {
+        if (roll.length >= 8) break;
+        roll.push({ ...this.who(w.playerId, w.name), at: w.at, victims: w.victims });
+      }
       return {
-        id: l.id, tier: l.tier, name: l.name,
+        id: l.id, tier: l.tier, name: l.name, blurb: l.blurb,
         wins: Object.values(counts).reduce((a, n) => a + n, 0),
-        reigning: reign ? { playerId: reign.playerId, name: this.nameOf(reign.playerId, reign.name), at: reign.at, victims: reign.victims } : null,
-        most: top ? { playerId: top[0], name: this.nameOf(top[0]), wins: top[1] } : null,
+        reigning: reign ? { ...this.who(reign.playerId, reign.name), at: reign.at, victims: reign.victims } : null,
+        most: top ? { ...this.who(top[0]), wins: top[1] } : null,
+        leaders,
+        roll,
       };
     });
-    return { levels, grandSlams: Object.keys(this.doc.tally).filter((pid) => TOURNEY_LEVELS.every((l) => this.doc.tally[pid][l.id] > 0)).map((pid) => ({ playerId: pid, name: this.nameOf(pid) })) };
+    const grandSlams = Object.keys(this.doc.tally).filter((pid) => TOURNEY_LEVELS.every((l) => this.doc.tally[pid][l.id] > 0))
+      .map((pid) => ({ ...this.who(pid), wins: this.total(pid) }));
+    return { levels, grandSlams };
   }
 
   /** What a table view shows the winner: the "you took the table" card. Null for anyone else or an old sweep. */

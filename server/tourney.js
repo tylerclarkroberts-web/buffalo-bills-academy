@@ -42,7 +42,7 @@ export class Tourney {
     this.service = service;
     this.syncExisting();
     // The grand prize for a clean sweep at a table (server/tourneyChamps.js): a cup per level, cosmetic only, no money.
-    this.champs = new TourneyChamps({ store: service.store, now: service.now });
+    this.champs = new TourneyChamps({ store: service.store, now: service.now, service });
     service.tourneyChamps = this.champs;
     service.onTourneySweep = (t) => this.champs.record(t);
   }

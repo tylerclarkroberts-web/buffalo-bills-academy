@@ -1,4 +1,5 @@
 import React from 'react';
+import { HallGallery } from './HallGallery.jsx';
 import './tourney.css';
 
 /** The grand prize for a tourney table win: the Champion's Cup. One cup shape, dressed in each room's own metal and trim
@@ -62,27 +63,11 @@ export function ChampionCard({ win, onClose }) {
 
 const when = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
-/** /tourney's Hall of Champions: one row per room, the reigning champion and the most titles. */
+/** /tourney's Hall of Champions: a trophy gallery, one lit case per room with its own bespoke cup. */
 export function Hall({ hall, mine }) {
   return (
-    <div className="tq-hall" data-test="tourney-hall">
-      {mine && mine.total > 0 && <TrophyCase data={mine} size={26} />}
-      <ul className="tq-list">
-        {hall.levels.map((l) => (
-          <li key={l.id} className={'tq-hrow tq-t' + l.tier} data-level={l.id}>
-            <Cup tier={l.tier} lit={!!l.reigning} size={34} title={l.name + ' cup'} />
-            <span className="tq-hinfo">
-              <b>{l.name}</b>
-              {l.reigning
-                ? <span className="tq-hline">Holder <em>{l.reigning.name}</em> · {when(l.reigning.at)}</span>
-                : <span className="tq-hline muted">No one has taken this table yet</span>}
-              {l.most && l.most.wins > 1 ? <span className="tq-hline">Most cups <em>{l.most.name}</em> ×{l.most.wins}</span> : null}
-            </span>
-            <span className="tq-hn" aria-label={l.wins + ' wins'}>{l.wins || ''}</span>
-          </li>
-        ))}
-      </ul>
-      {hall.grandSlams.length > 0 && <p className="tq-case-sub"><b className="tq-slam">Grand Slam</b> · {hall.grandSlams.map((g) => g.name).join(', ')}</p>}
+    <div className="tq-hall hc-hall" data-test="tourney-hall">
+      <HallGallery hall={hall} mine={mine} />
     </div>
   );
 }
