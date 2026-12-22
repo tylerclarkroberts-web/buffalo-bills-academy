@@ -7,7 +7,7 @@ import { reducedMotion } from '../themes/store.js';
 import { arrivalFrame, duration, impact, vista, createCartRide, stepCartRide, CART_PORTAL } from './arrival.js';
 import { Rescue } from './Rescue.jsx';
 import { createScene } from './scene.js';
-import { regions, region, distance, waterDepth } from '../../../server/valley/land.js';
+import { regions, region, distance, waterDepth, clearLine } from '../../../server/valley/land.js';
 import { atFossil, diveSite, diveThreshold } from '../../../server/valley/diving.js';
 import { nearestPass } from '../../../server/valley/traces.js';
 import { lavaDistance } from '../../../server/valley/lava.js';
@@ -20,6 +20,8 @@ import {
   firstSurveys,
   learning,
   requirement,
+  PULSE_PERIOD,
+  PULSE_CENTER,
   sealWidth,
   sealsNeeded,
   clues,
@@ -188,7 +190,7 @@ function fieldHint(s, guide, jar, outOfJars) {
       return jar ? species[guide.species].name + ' · Catch on green' : outOfJars;
   }
   if (s.safe && !s.home.pin && learning(s.home))
-    return s.home.reports.length + '/' + firstSurveys + ' surveys · Open Log';
+    return s.home.reports.length + '/' + firstSurveys + (firstSurveys === 1 ? ' survey' : ' surveys') + ' · Open Log';
   return null;
 }
 
@@ -231,10 +233,11 @@ function Joystick({ input }) {
     </div>
   );
 }
-function Meter({ value, total = 100, kind }) {
+function Meter({ value, total = 100, kind, guard = false, exposed = false }) {
   return (
-    <div className={'ev-meter ' + kind}>
+    <div className={'ev-meter ' + kind + (exposed ? ' exposed' : '')}>
       <i style={{ width: (100 * Math.max(0, value)) / total + '%' }} />
+      {guard && <span className="ev-guard" aria-hidden="true" />}
     </div>
   );
 }
@@ -301,6 +304,16 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const [sneak, setSneak] = useState(false);
   const [card, setCard] = useState(null);
   const [locker, setLocker] = useState(null);
+  const [localNote, setLocalNote] = useState('');
+  const localNoteTimer = useRef(null);
+  const snapAtRef = useRef(0);
+  const [pulseLag, setPulseLag] = useState(0);
+  const flashNote = (msg) => {
+    setLocalNote(msg);
+    clearTimeout(localNoteTimer.current);
+    localNoteTimer.current = setTimeout(() => setLocalNote(''), 2200);
+  };
+  useEffect(() => () => clearTimeout(localNoteTimer.current), []);
   const state = useRef();
   const current = s && info(s, selection);
   const { me, pet, target, hunt, near, main, label } = current || {};
@@ -659,12 +672,18 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     if (action === 'main' && !target && !me.duel) return;
     if (action === 'main') action = me.duel ? 'attack' : main;
     if (action === 'capture' || action === 'tag') {
-      if (!caught || (contest && contest.start <= s.time) || remaining > 7 || hunt.altitude > 0.15) return;
-      if (action === 'capture' && needs) return;
-      if (action === 'capture' ? !jar : hunt.county || hunt.seals) return;
+      if (!caught || (contest && contest.start <= s.time)) return;
+      if (hunt.altitude > 0.15) return flashNote('Wait for it to land.');
+      if (remaining > 7 || !hasLine) return flashNote('Get within 7 m with a clear path.');
+      if (action === 'capture' && needs) return flashNote('Catch locked · ' + needs);
+      if (action === 'capture' && !jar) return flashNote(outOfJars);
+      if (action === 'tag' && (hunt.county || hunt.seals)) return;
+      send({ act: action, id: target?.id, phase: pulsePhase, ...(action === 'capture' && !hunt?.county && { jar }) });
+      audio.cue(action === 'tag' ? 'tap' : action);
+      return;
     }
-    send({ act: action, id: target?.id, ...(action === 'capture' && !hunt?.county && { jar }) });
-    audio.cue(action === 'tag' ? 'tap' : action);
+    send({ act: action, id: target?.id });
+    audio.cue(action);
   };
   useEffect(() => {
     let live = true,
@@ -890,6 +909,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           if (i.film?.shot !== 'tunnel')
             audio.update(next, { ...p, yaw: i.yaw }, waterDepth, i.inspectorVisit, hideVisitors);
           previous = true;
+          snapAtRef.current = performance.now();
           state.current = next;
           set(next);
         };
@@ -1049,7 +1069,24 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           target.kind);
   const remaining = seep ? Math.ceil(distance(me, target) * 10) / 10 : target ? Math.ceil(distance(me, target)) : 0;
   const caught = hunt?.ready > 0 && hunt.owner === s.me;
-  const pulse = caught ? ((hunt.window - hunt.ready) % 1.6) / 1.6 : 0;
+  const pulseActive = !!(caught && (!contest || contest.start > s.time) && !(hunt.altitude > 0.15));
+  useEffect(() => {
+    if (!pulseActive) {
+      setPulseLag(0);
+      return undefined;
+    }
+    let id;
+    const step = () => {
+      setPulseLag(Math.min(0.22, Math.max(0, (performance.now() - snapAtRef.current) / 1000)));
+      id = requestAnimationFrame(step);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [pulseActive]);
+  const liveReady = caught ? Math.max(0, hunt.ready - (pulseActive ? pulseLag : 0)) : 0;
+  const pulsePhase = caught ? (((hunt.window - liveReady) % PULSE_PERIOD) + PULSE_PERIOD) % PULSE_PERIOD : 0;
+  const pulse = caught ? pulsePhase / PULSE_PERIOD : 0;
+  const hasLine = !wild || !me || !target || clearLine(me, target, s.sea);
   const rival = contest && s.players.find((p) => p.id === (hunt.owner === s.me ? contest.id : hunt.owner));
   const placeName = me && hauntAt(me);
   const here = s && (s.safe ? 'Base camp' : placeName?.name || regions[region(me.x, me.z)]);
@@ -1082,20 +1119,26 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const tagOnly = !target?.county && (needs || !jar);
   const velvet = !tagOnly && JAR_TIERS[jar].master;
   const green = caught && sealWidth(hunt.species, s.home.tier, s.home, tagOnly || velvet ? null : jar);
-  const onBeat = caught && Math.abs(pulse * 1.6 - 0.84) <= green;
-  const tagBeat = caught && Math.abs(pulse * 1.6 - 0.84) <= sealWidth(hunt.species, s.home.tier, s.home);
+  const onBeat = caught && Math.abs(pulsePhase - PULSE_CENTER) <= green;
+  const tagBeat = caught && Math.abs(pulsePhase - PULSE_CENTER) <= sealWidth(hunt.species, s.home.tier, s.home);
   const firstTag = needs && !s.home.tagged.length && learning(s.home);
-  const sealHint = target?.county ? needs || (remaining > 7 ? 'Move within 7 m' : 'Free county jar · Catch on green') : needs
-    ? firstTag
-      ? 'Tag on green · No jar needed'
-      : 'Tag on green · ' + needs
-    : !jar
-      ? outOfJars
-      : velvet
-        ? 'Velvet Bag · Seal any time'
-        : s.home.clearance?.jar && jar === 'jar' && !hunt?.jar
-          ? 'Free survey jar · Catch on green'
-          : JAR_TIERS[jar].short + ' · Seal on green';
+  const sealHint = target?.county
+    ? needs || (remaining > 7 ? 'Move within 7 m' : !hasLine ? 'Clear path needed' : 'Free county jar · Catch on green')
+    : remaining > 7
+      ? 'Move within 7 m'
+      : !hasLine
+        ? 'Clear path needed'
+        : needs
+          ? firstTag
+            ? 'Tag on green · No jar needed'
+            : 'Tag on green · Catch locked: ' + needs
+          : !jar
+            ? outOfJars
+            : velvet
+              ? 'Velvet Bag · Seal any time'
+              : s.home.clearance?.jar && jar === 'jar' && !hunt?.jar
+                ? 'Free survey jar · Catch on green'
+                : JAR_TIERS[jar].short + ' · Seal on green';
   const seals = wild && sealsNeeded(wild.id);
   const guide = pursued
     ? !shelter && !me.swimming && escapePoint(me)
@@ -1490,7 +1533,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 )}
                 {wild && (
                   <>
-                    <Meter value={target.hp} total={target.maxHp} kind="wild" />
+                    <Meter
+                      value={target.hp}
+                      total={target.maxHp}
+                      kind="wild"
+                      guard={!!target.owner && !target.ready}
+                      exposed={target.exposed > s.time}
+                    />
                     <small>
                       {contest
                         ? contest.start > s.time
@@ -1505,20 +1554,22 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                             : target.owner
                               ? hunt
                                 ? target.exposed > s.time
-                                  ? (s.target ? 'Exposed · Use ' + pet.power : 'Exposed · Attack now')
-                                  : needs
-                                    ? firstTag
-                                      ? 'Guard a strike, then attack'
-                                      : 'Tag & release · ' + needs
-                                    : !jar
-                                      ? outOfJars
-                                      : seals > 1
-                                        ? target.seals + '/' + seals + ' seals'
-                                        : target.county ? 'Your partner is attacking' : 'Your claim'
+                                  ? (s.target ? 'EXPOSED · Use ' + pet.power + ' to break!' : 'EXPOSED · Attack now to break!')
+                                  : target.hp <= Math.ceil(target.maxHp * 0.22)
+                                    ? 'Braced at 22% · Dodge or guard its strike'
+                                    : needs
+                                      ? firstTag
+                                        ? 'Guard a strike, then attack'
+                                        : 'Catch locked · ' + needs
+                                      : !jar
+                                        ? outOfJars
+                                        : seals > 1
+                                          ? target.seals + '/' + seals + ' seals'
+                                          : target.county ? 'Your partner is attacking' : 'Your claim'
                                 : 'Claimed'
                               : target.county
                                 ? needs || 'Engage to send your partner'
-                                : study || (needs ? 'Tag & release · ' + needs : !jar ? outOfJars : wild.tell)}
+                                : study || (needs ? 'Catch locked · ' + needs : !jar ? outOfJars : wild.tell)}
                     </small>
                     {canInspect && (
                       <button className="ev-inspect" data-act="inspect" onClick={() => inspect(target)}>
@@ -1574,6 +1625,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (s.clearing && !s.safe && !hunt && target?.kind === 'inspector' && remaining > 5 && 'Approach the county lamp') ||
                   (s.clearing && !s.safe ? (s.haul.length ? 'Cross the gold ring to keep your catch' :
                     s.notice?.startsWith('Missed') ? 'Missed · Try again for free' : null) :
+                  localNote ||
                   s.notice ||
                   (s.safe && s.acid && 'Take First Acid to the Mine Cart by the lift to get paid ($' + s.acid.value.toLocaleString('en-US') + ')') ||
                   (s.safe && s.home.acid && 'Mine Cart ready · Press E to load & send ($' + s.home.acid.value.toLocaleString('en-US') + ' to your bank)') ||

@@ -245,6 +245,7 @@
   overflow: hidden;
 }
 .ev-meter {
+  position: relative;
   border-radius: 4px;
   overflow: hidden;
   background: #0009;
@@ -255,6 +256,18 @@
   height: 100%;
   display: block;
   background: #7ceab7;
+}
+.ev-meter .ev-guard {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 22%;
+  width: 2px;
+  background: #fff9;
+  pointer-events: none;
+}
+.ev-meter.exposed i {
+  background: #ffe066;
 }
 .ev-meter.miner i {
   background: #ffca66;

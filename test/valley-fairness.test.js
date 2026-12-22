@@ -106,7 +106,7 @@ test('a real partner win awards a claim but never bypasses the new hunter’s su
   assert.equal(bug.owner, rival.id);
   Object.assign(bug, { ready: 4, window: 4.8 });
   act(rival, 'capture');
-  assert.match(rival.notice, /0\/3 surveys/);
+  assert.match(rival.notice, /0\/1 survey/);
   assert.deepEqual(rival.haul, []);
   act(rival, 'tag');
   assert.equal(bug.owner, null);

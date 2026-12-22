@@ -70,20 +70,18 @@ test('the original 33 alone still finish the Inspector story, and only seven new
   assert.equal(world.snapshot(p).plots[0].originalComplete, false);
 });
 
-test('all seven require a quiet observation and a defensive read, then one real jar across every seal', () => {
+test('all seven record quiet observation notes and take one real jar across every seal', () => {
   for (const id of undergrowth) {
     const { world, p, h, w, deposits } = field(id);
     assert.ok(isValleySpecies(id), id);
     const area = species[id].area;
     Object.assign(h, {
-      tier: 4, reports: [area, 0, 3], trails: { [id]: signsNeeded(id) }, tagged: [id], notes: { [id]: ['feed', 'sleep'] },
+      tier: 4, reports: [area, 0, 3], trails: { [id]: signsNeeded(id) },
     });
-    assert.match(requirement(h, p, id), /Dodge/);
-    h.notes[id] = ['strike'];
-    assert.match(requirement(h, p, id), /Watch/);
     p.sneaking = true;
     w.behavior = id === 'deinocroton' ? 'drinking' : 'feed';
     for (let i = 0; i < 40; i++) observe(p, h, [w], 0);
+    assert.ok(h.notes[id]?.includes('feed'), id + ' records feed note');
     assert.equal(requirement(h, p, id), '', id);
     p.hunt = w.id;
     w.owner = p.id;
