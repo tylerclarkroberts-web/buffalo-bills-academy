@@ -1152,10 +1152,12 @@ export function createAudio() {
     },
     trainWhistle(pan=0,vol=1) {
       const t=ctx.currentTime, d=canyonSend(.32,pan,vol);
-      if (fclip(d,'trainWhistle',t,.66)) return;
-      for(const [delay,duration] of [[0,.46],[.62,.23]]) {
-        nz(d,t+delay,duration,{f:2700,f2:1300,q:.8,v:.12});
-        for(const hz of [514,647,778]) tone(d,t+delay,duration,hz,{f2:hz*.92,v:.126,a:.065});
+      const rate=.88+Math.random()*.24, short=Math.random()<.45;
+      if (fclip(d,'trainWhistle',t,.46+Math.random()*.14,rate,short?.44+Math.random()*.22:0)) return;
+      const pattern=short ? [[0,.34+Math.random()*.14]] : [[0,.42+Math.random()*.1],[.58,.2+Math.random()*.08]];
+      for(const [delay,duration] of pattern) {
+        nz(d,t+delay,duration,{f:2700*rate,f2:1300*rate,q:.8,v:.1});
+        for(const hz of [514,647,778]) tone(d,t+delay,duration,hz*rate,{f2:hz*rate*.92,v:.105,a:.065});
       }
     },
     trainChuff(speed,alternate,pan=0,vol=1) {

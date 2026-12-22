@@ -8,7 +8,7 @@ import * as L from './rules.js';
 import { arrival, floodHeight, surfaceAt, surfaceHit, tunnelFlow } from './flood.js';
 import { CART, CALL_BOXES, stationState, cartDistance, parkedCart, railAt } from './minecart.js';
 import { waterAt, creekX, creekWaterY, OPENINGS, BUILDINGS, ELOTE, START_BELL, aimingAtBell, collideJeep, jeepGround, BUFADORA, ENEMY_SPAWNS, ENEMY_TUNNELS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_STAIR, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP, PLANT_ROOMS,
-  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, TRAIN_STATIONS, RAILWAY, trainRun, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, trainPushJeep, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
+  buildingAt, onBuildingRoof, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, trainRun, TRAIN_TAIL, TRUCK_SPEED, truckBody, truckTop, truckPush, trainPushJeep, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER, CAMO_SPOT, OVERSHIELD_SPOT,
   SECRET, BLAST_DOORS, crossesArmor, VOIDS, PLANT, GATEHOUSE, CRACK, MINE_CRATES, mineRoomAt, ORBITAL_CONSOLE, ORBITAL, RADIO, RADIO_DOOR, inRadio, inOrbitalShelter, LEVER, MINIGUN, CREST, DAM, SPILL_SLAB, onMineRamp, crestPolar, onGunDeck, FLOOD, inVoid, voidFloor, pointInPoly, canyonSpanX, slideDam,
   inCanyon, clampInCanyon, canyonCollide, boundsCollide, RIDGE_FACE, overRidgeFace, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE, MANSION_BRIDGE } from './map.js';
 import { KEY_HOOKS, POWER_GUNS, bunkerGoal } from './bunker.js';
@@ -16,19 +16,10 @@ import { canyonGoal, mineRoomGoal, westApproach } from './hordeRoutes.js';
 import { dogsAt, eloteShout } from './critters.js';
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
-// Time the complete trip once at startup, including both pickup windows.
-// A distant exit can otherwise send the train around again after stop two.
-const deliveryCodes = [];
-for (const code of RAILWAY.codes) {
-  const { secs, departures, calls } = trainRun(code);
-  // The single southeast approach leaves one short cave run. Give it
-  // the two slots previously served by the removed spur.
-  const cave = calls.includes(TRAIN_STATIONS.find(s=>s.sheltered).name);
-  if (secs > (cave ? 58 : 55) || secs - departures[1] > 20) continue;
-  const weight = secs <= 50 ? 5 : cave ? 2 : 1;
-  for (let i=0; i<weight; i++) deliveryCodes.push(code);
-}
-if (!deliveryCodes.length) throw new Error('No winter train fits the delivery schedule');
+// Weapon deliveries always take the same Main Street route: La Misión then La Mansión.
+const DELIVERY_ROUTE = 138;
+const deliveryPlan = trainRun(DELIVERY_ROUTE);
+if (deliveryPlan.calls.join() !== 'La Misión,La Mansión') throw new Error('Invalid winter train delivery route');
 export const EYE = L.EYE;
 const behindShutter = p => !SECRET.radioOpen && inRadio(p.x,p.y,p.z);
 const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
@@ -1415,13 +1406,18 @@ export class Match {
   tickFreight() {
     const pvp=this.phase==='pvp';
     if(!pvp && this.phase!=='wave') return;
-    if(!this.truck && !this.pendingFreight && (pvp ? this.t>=this.freightAt && this.endsAt-this.t>10 : this.wave>=this.freightWave)){
-      const code=FREIGHT_ROUTES[Math.floor(this.rnd()*FREIGHT_ROUTES.length)];
-      const plan=trainRun(code,Math.floor(this.rnd()*FREIGHT_LOADS.length));
-      this.pendingFreight={plan,at:this.t+5};
-      if(pvp) this.freightAt=this.t+75+this.rnd()*45;
-      else this.freightWave=this.wave+2+Math.floor(this.rnd()*2);
-      this.ev('freight',plan.entrance);
+    if(!this.truck && !this.pendingFreight){
+      if(!pvp && this.wave>=this.freightWave && !Number.isFinite(this.freightAt)){
+        this.freightAt=this.t+10+this.rnd()*20;
+      }
+      if(this.t>=this.freightAt && (!pvp || this.endsAt-this.t>10)){
+        const code=FREIGHT_ROUTES[Math.floor(this.rnd()*FREIGHT_ROUTES.length)];
+        const plan=trainRun(code,Math.floor(this.rnd()*FREIGHT_LOADS.length));
+        this.pendingFreight={plan,at:this.t+5};
+        if(pvp) this.freightAt=this.t+75+this.rnd()*45;
+        else { this.freightWave=this.wave+2+Math.floor(this.rnd()*2); this.freightAt=Infinity; }
+        this.ev('freight',plan.entrance);
+      }
     }
     if(this.pendingFreight && this.t>=this.pendingFreight.at){
       const {plan,at}=this.pendingFreight;
@@ -1455,13 +1451,17 @@ export class Match {
     }
   }
   trainStrike(b,target,radius) {
-    // Only the leading bumper does damage. Let people jump onto the sides.
+    // Only the moving front of the locomotive does damage. Let people jump onto the sides.
+    if(b.speed!=null && b.speed<=1.5) return false;
     const dx=target.x-b.x,dz=target.z-b.z;
     const front=-dx*b.s-dz*b.c;
-    if(front<1.45 || front>2.9+radius || Math.abs(dx*b.c-dz*b.s)>.86+radius ||
-        target.y>=b.y+1.22 || target.y+1.6<b.y || target.lastTrain===this.truck.started) return false;
+    if(front<.5 || front>3.4+radius || Math.abs(dx*b.c-dz*b.s)>1.05+radius ||
+        target.y>=b.y+2.15 || target.y+1.6<b.y || target.lastTrain===this.truck.started) return false;
     target.lastTrain=this.truck.started;
     return true;
+  }
+  weaponAnchor(tb, tk) {
+    return tb?.cars?.find((c) => c.car.weaponCar) || tb || tk;
   }
   advanceTrain() {
     const ride=this.truck;
@@ -1491,8 +1491,8 @@ export class Match {
     if (this.phase === 'pvp') { this.pvpTick(); return; }
     if (this.phase === 'break' && this.isPvp()) { if (t >= this.phaseUntil) this.startPvp(); return; }
     if (this.phase === 'truck') {
-      const tk=this.advanceTrain(), j=this.jeep;
-      if (this.truckBody && inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - this.truckBody.y) < 3.4) this.gift(p);
+      const tk=this.advanceTrain(), j=this.jeep, anchor=this.weaponAnchor(this.truckBody, tk);
+      if (this.truckBody && anchor && inCanyon(anchor.x, anchor.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - anchor.x, p.z - anchor.z) < MATCH.truck.grab && Math.abs(p.y - anchor.y) < 3.4) this.gift(p);
       if (j && this.truckBody && !this.truckBody.cars && !j.driver && j.blowVy == null) { // a parked jeep gets shoved out of the way
         const q = { x: j.x, z: j.z };
         if (truckPush(this.truckBody, q, 1.0, j.y, 1.6)) { collideJeep(q, j.y); j.x = q.x; j.z = q.z; j.y = this.jeepFloor(q.x, q.z, j.y + 0.6); }
@@ -1575,8 +1575,9 @@ export class Match {
     for (const e of this.enemies) e.dead = true; // anything left (test waves) is held off: the canyon goes quiet
     this.queue = []; this.notes = [];
     this.pendingFreight=null;
+    this.freightAt=Infinity;
     const passing=this.truck?.plan?.freight!=null ? this.truck : null;
-    const plan=passing?.plan ?? (this.winter ? trainRun(deliveryCodes[Math.floor(this.rnd()*deliveryCodes.length)]) : TRUCK);
+    const plan=passing?.plan ?? (this.winter ? deliveryPlan : TRUCK);
     this.phase = 'truck'; this.phaseUntil = t + plan.secs - (passing?.t || 0);
     const wId = L.truckWeapon(this.wave, this.rnd, this.truckUsed);
     this.truckUsed ||= new Set();
@@ -3256,7 +3257,8 @@ export class Match {
     }
     if (this.truck?.weapon && p.truckGot !== this.truck.n) {
       const tk = truckAt(this.truck.t, this.truck.plan!==TRUCK, this.truck.plan);
-      if (Math.hypot(tk.x - p.x, tk.z - p.z) < MATCH.truck.reach) { if (edge) this.gift(p); else p.prompt = { k: 'truck', label: WEAPONS[this.truck.weapon].name }; p.actWas = p.act; return; }
+      const anchor = this.weaponAnchor(this.truckBody, tk);
+      if (Math.hypot(anchor.x - p.x, anchor.z - p.z) < MATCH.truck.reach) { if (edge) this.gift(p); else p.prompt = { k: 'truck', label: WEAPONS[this.truck.weapon].name }; p.actWas = p.act; return; }
     }
     const downed = [...this.players.values()].find((q) => q !== p && q.joined && q.online && q.state === 'downed' && Math.hypot(q.x - p.x, q.z - p.z) < MATCH.reviveRange);
     if (downed) {

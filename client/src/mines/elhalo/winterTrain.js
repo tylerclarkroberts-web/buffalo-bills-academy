@@ -190,6 +190,29 @@ function chassis(body,{length:len,deck}) {
   }
 }
 
+function gunCar(body,lights) {
+  // Open armory flatcar: raised brass display turntable, low side rails and ammo crates.
+  body.box(iron,0,.85,0,1.62,.14,2.86);
+  body.box(plate,0,1.02,0,1.12,.22,1.12);
+  body.box(brass,0,1.15,0,1.18,.06,1.18);
+  body.add(new T.CylinderGeometry(.56,.62,.14,16),iron,0,1.25,0);
+  body.add(new T.CylinderGeometry(.5,.5,.05,16),gold,0,1.34,0);
+  for(const z of [-1.06,1.06]) {
+    body.box(fir,0,1.07,z,1.18,.34,.52);
+    body.box(brass,0,1.25,z,1.22,.05,.55);
+  }
+  for(const s of sides) {
+    for(const z of [-1.36,-.68,.68,1.36]) body.box(iron,s*.82,1.14,z,.07,.54,.07);
+    body.box(brass,s*.82,1.41,0,.08,.06,2.8);
+    body.box(red,s*.82,1.14,0,.05,.06,2.76);
+    for(const z of [-1.36,1.36]) lights.ball(butter,s*.82,1.49,z,.06);
+  }
+  for(const z of [-1.36,1.36]) {
+    body.box(brass,0,1.41,z,1.68,.06,.08);
+    strand(body,lights,[-.8,1.38,z],[.8,1.38,z],8);
+  }
+}
+
 function pines(body,lights) {
   // Tied-down nursery trees with rings of coloured lights and snowy tips.
   for(const z of [-.96,0,.96]) {
@@ -532,7 +555,7 @@ export function holidayTrain(truck, holiday=true) {
     lights.holiday=holiday;
     group.name=car.name;
     chassis(body,car);
-    const paint=car.deck?caboose:[pines,mailCoach][i];
+    const paint=car.deck?caboose:[gunCar,pines,mailCoach][i];
     paint(body,lights);
     group.scale.x=TRAIN_WIDTH_SCALE;
     body.finish(group);
@@ -550,7 +573,7 @@ export function holidayTrain(truck, holiday=true) {
   const original=cars.slice(), variants=new Map(), art=new Map();
   const spin=drivers(root);
   truck.root.add(root);
-  let lastTime, lastDistance, parked, lastCreak;
+  let lastTime, lastDistance, parked, lastCreak, departures=0;
   let stackAt, drainAt, drainUntil, whistleUntil;
   return {
     fitCaboose(model) {
@@ -591,6 +614,10 @@ export function holidayTrain(truck, holiday=true) {
     setActive(active) {
       truck.root.children[0].visible=!active;
       root.visible=active;
+      if(!active){
+        truck.show.position.set(0,3.6,0.7);
+        truck.show.userData.baseY=3.6;
+      }
       lastTime=undefined;
     },
     tick(c,time,dt,calm,stopped,sound,steam) {
@@ -604,6 +631,11 @@ export function holidayTrain(truck, holiday=true) {
       align(loco,wheels[0],wheels[3],-.75);
       align(wagon,wheels[4],wheels[5],2.29);
       cars.forEach((car,i)=>align(car,wheels[6+2*i],wheels[7+2*i],0));
+      if(active===TRAIN_CARS && cars[0]){
+        const baseY=cars[0].position.y+2.35;
+        truck.show.position.set(cars[0].position.x,baseY,cars[0].position.z);
+        truck.show.userData.baseY=baseY;
+      }
 
       // Distance drives wheel beats and steam. Never replay missed sounds
       // on joining, after a tab was hidden, or when the next delivery begins.
@@ -617,6 +649,7 @@ export function holidayTrain(truck, holiday=true) {
         lastCreak=distance;
         stackAt=drainAt=time;
         drainUntil=whistleUntil=0;
+        departures=0;
       }
       if (beat) sound('trainChuff',c,speed,alternate);
       if (continuous && !stopped) {
@@ -637,12 +670,14 @@ export function holidayTrain(truck, holiday=true) {
         }
       }
       if(continuous && stopped!==parked) {
-        sound(stopped?'trainBrake':'trainWhistle',c);
+        if(stopped) sound('trainBrake',c);
+        else if(departures===0) sound('trainWhistle',c);
         drainAt=time;
         drainUntil=time+(stopped?1.55:1.12);
         if(leaving) {
           sound('trainDrain',c);
-          whistleUntil=time+.87;
+          if(departures===0) whistleUntil=time+.87;
+          departures++;
         }
       }
       if(continuous && (c.plan||TRAIN).stops.some(s=>lastDistance<s-10 && distance>=s-10)) sound('trainBell',c);
