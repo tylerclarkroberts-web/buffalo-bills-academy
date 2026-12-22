@@ -105,6 +105,16 @@ for (const [id, name, price, slot, bonus] of GEAR) {
     desc: `${slot === 'gear' ? `Reusable attack gear: +${pct}% attack damage in bug fights.` : `Reusable defense gear: your bug takes ${pct}% less damage from each hit in bug fights.`} ${BOUT_COPY}` });
 }
 
+// Mythril Coat: a secret Great Hall find in deep Moria (server/mines.js moriaMythrilClaim). Never sold: award keeps it
+// off the shelf unless you already own it. Dwarven true-silver, light as a feather and hard as dragon scales: -16%
+// damage taken (past the 6% store cap) plus the True-silver passive, a further 10% off every hit.
+export const MYTHRIL_ITEM_ID = 'gear-mythril';
+export const MYTHRIL_DEFENSE = 0.16;
+export const MYTHRIL_PASSIVE = 0.10;
+add({ id: MYTHRIL_ITEM_ID, name: 'Mythril Coat', price: 0, award: true, emoji: '🛡️', pix: 'mythril', cat: 'gear', slot: 'defense',
+  defense: MYTHRIL_DEFENSE, mythril: true, passive: MYTHRIL_PASSIVE,
+  desc: 'Found tucked behind a broken pillar in a shadowed corner of the great vaulted hall of Moria. Dwarven true-silver mail, light as a feather and hard as dragon scales: your bug takes 16% less damage from each hit in bug fights, and its True-silver weave turns aside another 10% of every hit. The finest bug defense there is. ' + BOUT_COPY });
+
 // gym gear (v145): for the Bug Gym behind the Barn (server/engine/gym.js GEAR has the numbers). Each goes on one bug
 // for a few weeks and cannot be doubled up; creatine is one scoop. Bought here, it lives on the bug, not in your bag.
 const GYM = [

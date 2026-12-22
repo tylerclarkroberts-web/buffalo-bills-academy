@@ -455,7 +455,7 @@ const feederDaysFor = (days, species) => (isRarePlus(species) ? +(days / 2).toFi
 function itemEffect(x, species) {
   if (!x) return '';
   if (x.slot === 'gear') return `+${+(x.gear * 100).toFixed(1)}% damage`;
-  if (x.slot === 'defense') return `−${+(x.defense * 100).toFixed(1)}% damage taken`;
+  if (x.slot === 'defense') return '−' + (+(x.defense * 100).toFixed(1)) + '% damage taken' + (x.mythril ? ' · True-silver −' + (+(x.passive * 100).toFixed(0)) + '% more' : '');
   if (x.slot === 'toy') return `+${x.xp} XP/d · +${x.mood} Play mood`;
   if (x.slot === 'part') return PART_NOTE[x.part] || 'Mine mech fitting';
   if (x.use === 'food') return `+${x.food} Fed · +${x.heal}% HP lunch${x.days ? ` · +${feederDaysFor(x.days, species)}d feeder` : ''}`;
@@ -759,7 +759,7 @@ function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, eq
           {pen.lunch && <span className="barn-feeder" data-test="barn-lunch">{lunchLabel(pen.lunch)}</span>}
           {pen.gym?.power > 0 && <button type="button" className="barn-feeder barn-feeder-btn" onClick={onGym} data-test="barn-gym-summary">💪 Gym +{+(pen.gym.power * 100).toFixed(1)}% damage</button>}
           {atkItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-atk">{atkItem.emoji} {atkItem.name} (+{+(atkItem.gear * 100).toFixed(1)}% damage)</button>}
-          {defItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-def">{defItem.emoji} {defItem.name} (−{+(defItem.defense * 100).toFixed(1)}% damage taken)</button>}
+          {defItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-def">{defItem.emoji} {defItem.name} ({itemEffect(defItem)})</button>}
           {toyItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-toy">{toyItem.emoji} {toyItem.name} (+{pen.toyXp} XP/d · +{pen.toyMood} Play)</button>}
           {partItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-part">{partItem.emoji} {partItem.name} ({itemEffect(partItem)})</button>}
           {jarCount > 0 && <span className="barn-feeder" data-test="barn-jars">🫙 {jarCount} {jarCount === 1 ? 'jar' : 'jars'}</span>}

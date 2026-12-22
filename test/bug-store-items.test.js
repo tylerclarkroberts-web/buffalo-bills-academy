@@ -217,9 +217,9 @@ test('toys are reusable Play bonuses; equipment slots replace rather than stack'
   assert.deepEqual([barn.fighter(player.id, pen).gear, barn.fighter(player.id, pen).defense], [0.05, 0.01], 'both reach the fight');
   shop.equip(player, { id: null, slot: 'defense' }); assert.equal(shop.bugStyle(player.id).defenseBonus, 0);
   const sold = BUG_ITEMS.filter((x) => x.cat === 'gear');
-  assert.ok(sold.every((x) => (x.slot === 'gear') !== (x.slot === 'defense') && x[x.slot] > 0 && x[x.slot] <= 0.06), 'every battle item is attack or defense, within the cap');
+  assert.ok(sold.every((x) => (x.slot === 'gear') !== (x.slot === 'defense') && x[x.slot] > 0 && (x.mythril ? x.defense <= 0.16 : x[x.slot] <= 0.06)), 'every battle item is attack or defense, within the cap (the secret Mythril Coat goes to 16%)');
   for (const slot of ['gear', 'defense']) { // within a kind, paying more never buys less
-    const line = sold.filter((x) => x.slot === slot).sort((a, b) => a.price - b.price);
+    const line = sold.filter((x) => x.slot === slot && !x.award).sort((a, b) => a.price - b.price); // the secret Mythril Coat is not sold
     assert.ok(line.length > 1 && line.every((x, i) => !i || x[slot] > line[i - 1][slot]), `${slot} items get stronger with price`);
   }
   assert.ok(item('gear-shield').desc.includes('takes 4% less damage from each hit'));

@@ -778,6 +778,40 @@ export class Mines {
     this.commit(player.id, next);
     return { ...this.publicShift(next, true, player.id, this.guideBug(player.id)), moriaBug: { taken: true, name: next.moriaBugTaken.name } };
   }
+  /** Deep Moria: the player reached their lost bug in the great vaulted hall. Stamps moriaHallFoundAt on the barn's
+   *  goblin-taken record so the hidden Mythril Coat in the hall corner can be claimed. Idempotent, touches no money. */
+  moriaBugFound(player) {
+    const barn = this.barn;
+    const list = barn?.doc?.goblinTaken?.[player.id] || [];
+    if (list.length && !list[list.length - 1].moriaHallFoundAt) {
+      const next = list.map((rec, i) => (i === list.length - 1 ? { ...rec, moriaHallFoundAt: this.now() } : rec));
+      barn.commitDoc({ goblinTaken: { ...(barn.doc.goblinTaken || {}), [player.id]: next } });
+    }
+    return this.moriaMythrilState(player);
+  }
+  moriaMythrilState(player) {
+    const claimed = !!this.shop?.doc?.inv?.[player.id]?.own?.['gear-mythril'];
+    const list = this.barn?.doc?.goblinTaken?.[player.id] || [];
+    const found = list.some((rec) => rec?.moriaHallFoundAt);
+    return { claimed, found, eligible: !claimed && found && list.length > 0 };
+  }
+  /**
+   * Claim the Mythril Coat hidden in the corner of the great vaulted hall of Moria. Only once the player has found
+   * their lost bug in the hall (and it is still down there, i.e. before they escaped across the bridge with it).
+   * Granted once: a second claim returns alreadyClaimed and changes nothing. Touches no money.
+   */
+  moriaMythrilClaim(player) {
+    const shop = this.shop;
+    if (!shop) throw new GameError('The tack room is closed.', 503);
+    const state = this.moriaMythrilState(player);
+    if (state.claimed) return { ...state, granted: false, alreadyClaimed: true, item: { id: 'gear-mythril', name: 'Mythril Coat' } };
+    const list = this.barn?.doc?.goblinTaken?.[player.id] || [];
+    if (!list.length) throw new GameError('The Mythril Coat is only found in the great hall while your lost bug is still down there.', 409);
+    if (!state.found) throw new GameError('Find your lost bug in the great hall first.', 409);
+    const res = shop.grantWheelItem(player.id, 'gear-mythril');
+    const own = shop.doc.inv[player.id]?.own || {};
+    return { ...this.moriaMythrilState(player), granted: !!res.granted, alreadyClaimed: !res.granted, item: { id: 'gear-mythril', name: 'Mythril Coat' }, gear: { own: own['gear-mythril'] || 0 } };
+  }
   /** The player's most recently goblin-taken bug, so the deep Moria hall can render their actual lost bug. */
   moriaLostBug(player) {
     return { bug: this.barn?.latestGoblinTaken?.(player.id) || null };

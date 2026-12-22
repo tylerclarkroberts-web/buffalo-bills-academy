@@ -1222,7 +1222,7 @@ const legTip = (grid, y0, y1) => { let best = null; for (let y = Math.max(0, y0)
 function stamp(ctx, p, k, x, y, mirror = false) {
   p.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '.') return; ctx.fillStyle = k[ch]; ctx.fillRect(x + c, y + r, 1, 1); if (mirror) ctx.fillRect(SPRITE - 1 - x - c, y + r, 1, 1); }));
 }
-export const GEAR_SHAPES = ['shell', 'claws', 'boots', 'helmet', 'shield', 'mandibles', 'armor', 'bandage'];
+export const GEAR_SHAPES = ['shell', 'claws', 'boots', 'helmet', 'shield', 'mandibles', 'armor', 'bandage', 'mythril'];
 function gearOverlay(ctx, grid, shape, evolved) {
   const b = bounds(grid), h = b.bot - b.top, at = (f) => b.top + Math.round(h * f);
   let head = b.top; while (head < b.bot && (bodyRun(grid, head)?.reduce((l, r) => r - l) ?? 0) < 5) head++;
@@ -1244,6 +1244,22 @@ function gearOverlay(ctx, grid, shape, evolved) {
     case 'helmet': stamp(ctx, ['.....ss.....', '...kkkkkk...', '.kkKkKkKkkk.', 'kKkKkKkKkKkk', 'kkkkkkkkkkkk', '.hhhhhhhhhh.'], { k: '#9a6e40', K: '#5c4028', s: '#4a3018', h: '#c89a5a' }, 26, head - 3); break;
     case 'shield': { const t = legTip(grid, at(0.38), at(0.52)) || [b.l, at(0.42)];
       stamp(ctx, ['...gg...', '..gggg..', '.ggVggg.', 'gggVgggG', 'ggggVggG', 'gggVgggG', '.ggVggG.', '..gVgG..', '...gG...', '...s....', '...s....'], { g: '#7cc050', G: '#3e7a2a', V: '#d8f0b0', s: '#5c4028' }, Math.max(0, t[0] - 5), t[1] - 4); break; }
+    case 'mythril': { // Mythril Coat: fine silvery-blue true-silver mail over the body, with a faint rune band
+      const widths = []; for (let y = at(0.35); y <= at(0.88); y++) { const run = bodyRun(grid, y); if (run) widths.push(run[1] - run[0]); }
+      const half = Math.ceil((widths.sort((p, q) => p - q)[widths.length >> 1] || 8) / 2);
+      for (let y = at(0.36); y <= at(0.88); y++) {
+        const run = bodyRun(grid, y); if (!run || run[1] - run[0] < 4) continue;
+        const l = Math.max(run[0], 32 - half), r = Math.min(run[1], 31 + half);
+        for (let x = l; x <= r; x++) {
+          const ring = (x + y) % 2 === 0;
+          ctx.fillStyle = x <= l + 1 ? '#e6f2fb' : x >= r - 1 ? '#5d7186' : ring ? '#b9ccdd' : '#8fa6bd';
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      const by = at(0.6), run = bodyRun(grid, by);
+      if (run) { const l = Math.max(run[0], 32 - half), r = Math.min(run[1], 31 + half); ctx.fillStyle = '#6d8298'; ctx.fillRect(l, by, r - l + 1, 1); ctx.fillStyle = '#6fb4e8'; for (let x = l + 2; x < r - 1; x += 3) ctx.fillRect(x, by, 1, 1); }
+      break;
+    }
     case 'bandage': stamp(ctx, ['......ww', '.....wpw', '....wppw', '...wrrw.', '..wrrw..', '.wppw...', 'wpw.....', 'ww......'], { w: '#f4ecdc', p: '#e0b098', r: '#c8433e' }, 33, at(0.48)); break;
     default: break;
   }

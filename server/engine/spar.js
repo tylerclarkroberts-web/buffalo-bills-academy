@@ -14,6 +14,8 @@ import {
 import {
   GRIT_MAX,
   GEAR_CAP,
+  DEFENSE_GEAR_CAP,
+  MYTHRIL_PASSIVE,
   LUNCH_CAP,
   startBout,
   stepBout,
@@ -87,7 +89,8 @@ export function fighterFromPen(pen, overrides = {}) {
       : pen?.needs?.mood ?? 85);
   const mood = Math.max(0, Math.min(100, Math.round(Number(moodRaw) || 0)));
   const gear = Math.max(0, Math.min(GEAR_CAP, Number(overrides.gear ?? pen?.gearBonus ?? pen?.gear ?? 0) || 0));
-  const defense = Math.max(0, Math.min(GEAR_CAP, Number(overrides.defense ?? pen?.defenseBonus ?? pen?.defense ?? 0) || 0));
+  const mythril = !!(overrides.mythril ?? pen?.mythril);
+  const defense = Math.max(0, Math.min(mythril ? DEFENSE_GEAR_CAP : GEAR_CAP, Number(overrides.defense ?? pen?.defenseBonus ?? pen?.defense ?? 0) || 0));
   const rawLunch = overrides.lunch !== undefined ? overrides.lunch : pen?.lunch;
   const lunch = rawLunch && Number(rawLunch.heal) > 0
     ? { name: String(rawLunch.name || 'Packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(rawLunch.heal))) }
@@ -106,6 +109,7 @@ export function fighterFromPen(pen, overrides = {}) {
     mood,
     gear,
     defense,
+    ...(mythril ? { mythril: true } : {}),
     lunch,
     style: pen?.style || null,
     ...(pen?.lifetimePartner ? { lifetimePartner: true } : {}),
@@ -157,7 +161,7 @@ export function explainSparMath(S, sideIdx = 0, moveId = 'basic', { surge = fals
   const defRating = (12 + effDef * 2.2) * target.stats.statScale;
 
   const atkGearPct = Math.round(Math.max(0, Math.min(GEAR_CAP, Number(s.c.gear) || 0)) * 1000) / 10;
-  const defGearPct = Math.round(Math.max(0, Math.min(GEAR_CAP, Number(s.c.defense) || 0)) * 1000) / 10;
+  const defGearPct = Math.round((1 - (1 - Math.max(0, Math.min(s.c.mythril ? DEFENSE_GEAR_CAP : GEAR_CAP, Number(s.c.defense) || 0))) * (s.c.mythril ? 1 - MYTHRIL_PASSIVE : 1)) * 1000) / 10;
   const gymDmgPct = Math.round((Number(s.c.gym) || 0) * 1000) / 10;
   const gymBulkPct = Math.round((Number(s.c.bulk) || 0) * 1000) / 10;
   const moodPct = Math.round(Math.max(0, Math.min(100, s.c.mood ?? 60))) / 10;

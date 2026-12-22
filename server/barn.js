@@ -1604,7 +1604,7 @@ export class Barn {
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
       ...this.guideHistory(playerId, pen),
       ...(pen.specimen ? { specimen: pen.specimen } : {}),
-      fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
+      fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, ...(kitInfo.mythril ? { mythril: true } : {}), toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,
       ...(pen.caughtXp != null ? { caughtXp: pen.caughtXp } : {}), ...(pen.caughtAt ? { caughtAt: pen.caughtAt } : {}), ...(pen.valley ? { valley: true } : {}),
       ...(this.onExpedition?.(playerId) && pen === this.doc.pens[playerId] ? { inValley: true } : {}),
@@ -1879,7 +1879,7 @@ export class Barn {
     return { species: pen.species, name: givenName(pen.species, pen.name), level, health: healthOf(pen),
       ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
       mood: Math.round(Math.min(...Object.values(this.needs(pen, this.now())))),
-      gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
+      gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, ...(this.styleOf?.(playerId, idOf(pen)).mythril ? { mythril: true } : {}), lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
       legacyAbilities: pen.legacyAbilities || 0, ...(evo ? { evo } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle, evo), ...(pen.botched ? { botched: pen.botched } : {}),
       ...gymFighter(pen.gym, this.now()) };
   }

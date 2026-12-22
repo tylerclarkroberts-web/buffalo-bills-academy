@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import {
   DEEP, DEEP_RADIUS, HALL_Y, HALL_HEIGHT, deepFloorY, deepBlocked, hallRevealBlend,
-  createDeepState, stepDeep, swingDeepGoblins,
+  createDeepState, stepDeep, swingDeepGoblins, MYTHRIL, mythrilAvailable, mythrilNear,
 } from './moriaDeep.js';
 import { goblinLift } from './moria.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
@@ -675,6 +675,7 @@ export class MoriaDeepScene {
     this.buildVaultedHall();
     this.buildChasmAndBridge();
     this.buildLostBug();
+    this.buildMythrilCorner();
     this.balrogMesh = buildBalrog();
     this.balrogMesh.group.visible = false;
     this.scene.add(this.balrogMesh.group);
@@ -973,6 +974,86 @@ export class MoriaDeepScene {
     s.add(chasmMist);
   }
 
+  /** The north-west corner of the vaulted hall: a toppled, broken dwarven pillar and rubble, and behind it, half
+   *  buried, the Mythril Coat. No marker, no glow: the mail is dark tarnished silver that only gives a faint
+   *  silvery-blue sheen when your lamp is close. Hidden until you have found your bug; gone once claimed. */
+  buildMythrilCorner() {
+    const s = this.scene, M = MYTHRIL, y = HALL_Y;
+    const g = new THREE.Group();
+    const stone = new THREE.MeshLambertMaterial({ map: darkStoneTex(seeded(311), [2, 2]), color: '#5a5e68' });
+    const rubble = new THREE.MeshLambertMaterial({ map: darkStoneTex(seeded(313), [1, 1]), color: '#474b55', flatShading: true });
+    // fallen pillar lying on its side, snapped in two, angled across the corner
+    const shaft = addMesh(g, new THREE.CylinderGeometry(M.pillar.r * 0.92, M.pillar.r, 3.4, 9), stone, M.pillar.x, y + M.pillar.r * 0.9, M.pillar.z);
+    shaft.rotation.z = Math.PI / 2; shaft.rotation.y = 0.62;
+    const stub = addMesh(g, new THREE.CylinderGeometry(M.pillar.r * 0.8, M.pillar.r * 1.05, 1.5, 9), stone, M.pillar.x + 1.9, y + 0.75, M.pillar.z + 1.25);
+    stub.rotation.z = 0.18;
+    addMesh(g, new THREE.BoxGeometry(M.pillar.r * 2.5, 0.5, M.pillar.r * 2.5), rubble, M.pillar.x + 1.9, y + 0.25, M.pillar.z + 1.25);
+    const rnd = seeded(317);
+    for (let i = 0; i < 9; i++) {
+      const rx = M.x + (rnd() - 0.5) * 2.6, rz = M.z + (rnd() - 0.5) * 2.4, sc = 0.22 + rnd() * 0.38;
+      const rock = addMesh(g, new THREE.DodecahedronGeometry(sc, 0), rubble, rx, y + sc * 0.55, rz);
+      rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+    }
+    // the coat: folded rings of mail draped over a broken stone, mostly the colour of the rubble
+    const coat = new THREE.Group();
+    this.mythrilMat = new THREE.MeshLambertMaterial({ color: '#4d5560', emissive: '#6f93b8', emissiveIntensity: 0.0 });
+    const mail = addMesh(coat, new THREE.SphereGeometry(0.42, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), this.mythrilMat, 0, 0.12, 0);
+    mail.scale.set(1.25, 0.62, 0.95); mail.rotation.y = 0.5;
+    const fold = addMesh(coat, new THREE.TorusGeometry(0.3, 0.07, 5, 12), this.mythrilMat, 0.05, 0.2, 0.02);
+    fold.rotation.x = Math.PI / 2 - 0.25;
+    const hem = addMesh(coat, new THREE.BoxGeometry(0.62, 0.05, 0.18), this.mythrilMat, -0.22, 0.15, 0.3);
+    hem.rotation.y = -0.4;
+    // a couple of dull ring links catching the light
+    this.mythrilGlint = new THREE.MeshBasicMaterial({ color: '#bcd6ee', transparent: true, opacity: 0.0, fog: true });
+    for (const [gx, gz] of [[-0.12, 0.1], [0.14, -0.06], [0.02, 0.22]]) {
+      const link = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.012, 4, 8), this.mythrilGlint);
+      link.position.set(gx, 0.33, gz); link.rotation.x = Math.PI / 2 + 0.3;
+      coat.add(link);
+    }
+    coat.position.set(M.x, y, M.z);
+    g.add(coat);
+    g.visible = false;
+    s.add(g);
+    this.mythril = { group: g, coat, claimed: false, near: false, claiming: false, found: false };
+  }
+
+  /** Called by the React layer with the server's view: already claimed coats never appear. */
+  setMythrilClaimed(claimed) {
+    if (this.mythril) this.mythril.claimed = !!claimed;
+  }
+
+  syncMythril(now) {
+    const m = this.mythril;
+    if (!m) return;
+    const show = mythrilAvailable(this.state, m.claimed) && !m.found;
+    m.group.visible = show;
+    const d = Math.hypot(this.pos.x - MYTHRIL.x, this.pos.y - MYTHRIL.z);
+    // faint sheen only within a few metres: nothing carries across the hall
+    const close = Math.max(0, Math.min(1, (6.5 - d) / 4.0));
+    const shimmer = this.reduce ? 1 : 0.82 + Math.sin(now / 700) * 0.18;
+    this.mythrilMat.emissiveIntensity = show ? 0.22 * close * shimmer : 0;
+    this.mythrilGlint.opacity = show ? 0.55 * close * shimmer : 0;
+    const near = show && mythrilNear(this.pos.x, this.pos.y);
+    if (near !== m.near) { m.near = near; this.onEvent?.('mythril-near', { near }, this.state); }
+  }
+
+  /** Swing / tap while standing over the coat picks it up instead of swinging at air. */
+  tryMythrilPickup() {
+    const m = this.mythril;
+    if (!m || m.claiming || m.found || !m.near) return false;
+    if (!mythrilAvailable(this.state, m.claimed)) return false;
+    m.claiming = true;
+    this.onEvent?.('mythril-pickup', {}, this.state);
+    return true;
+  }
+
+  mythrilResult(ok) {
+    const m = this.mythril;
+    if (!m) return;
+    m.claiming = false;
+    if (ok) { m.found = true; m.claimed = true; m.group.visible = false; if (m.near) { m.near = false; this.onEvent?.('mythril-near', { near: false }, this.state); } }
+  }
+
   /** Your actual lost bug waiting in the dark vaulted hall (warm familiar emerald-gold glow). */
   buildLostBug() {
     const info = this.state.bug.info;
@@ -1070,6 +1151,7 @@ export class MoriaDeepScene {
     if (now - (this.swungAt || 0) < 280) return 'none';
     this.swungAt = now;
     whackMineHands(this.hands);
+    if (this.tryMythrilPickup()) return 'mythril';
     const n = swingDeepGoblins(this.state, this.pos.x, this.pos.y, this.yaw);
     if (n) {
       if (!this.reduce) { this.shake = Math.max(this.shake, 0.7); this.hitStop = 0.05; }
@@ -1364,6 +1446,7 @@ export class MoriaDeepScene {
     this.syncGoblins(now);
     this.syncRocks(now, dt);
     this.syncBalrog(now, dt);
+    this.syncMythril(now);
 
     const hideHands = this.state.phase === 'escaped' || this.state.phase === 'fell' || this.state.phase === 'crushed';
     if (this.hands) stepMineHands(this.hands, dt, { distance: moved, mining: false, hidden: hideHands, reduce: this.reduce });

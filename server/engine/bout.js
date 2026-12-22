@@ -12,6 +12,8 @@ export const GRIT_MAX = 3;
 export const MAX_ROUNDS = 30; // move actions across up to 15 simultaneous rounds
 export const POWER_SCALE = 0.5;
 export const GEAR_CAP = 0.06;
+export const DEFENSE_GEAR_CAP = 0.16; // Mythril Coat (secret Great Hall find) goes past the 6% store cap
+export const MYTHRIL_PASSIVE = 0.10; // True-silver: a further 10% off every hit while the Mythril Coat is worn
 
 export const QUIRKS = ['lazy', 'berserk', 'haywire'];
 export const MAN_QUIRKS = ['polite', 'salaried', 'squeamish'];
@@ -95,7 +97,7 @@ function initCombatant(c) {
     damageScale,
     boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * damageScale * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000)
       * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0))) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
-    ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)),
+    ward: (1 - Math.max(0, Math.min(c.mythril ? DEFENSE_GEAR_CAP : GEAR_CAP, Number(c.defense) || 0))) * (c.mythril ? 1 - MYTHRIL_PASSIVE : 1),
     lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null,
     ate: false, turn: 0, readyAt: {}, usedAt: {}, used: {}, rep: 0, guard: 0, guardLeft: 0, weaken: 1, venom: null, lastSpecial: null,
     bounce: 0, parry: 0, parryBack: 0, dead: null, heckled: 0, spines: 0, egg: null, jam: null, grit: 0, halfGrit: false,

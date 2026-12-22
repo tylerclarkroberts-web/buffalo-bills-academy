@@ -59,6 +59,30 @@ export const DEEP = {
   spawn: { x: 0, z: -0.6, yaw: 0 },
 };
 
+// The Mythril Coat: tucked behind a toppled, broken pillar in the shadowed north-west corner of the vaulted hall,
+// far off the aisle from the lost bug to the east bridge. Only shows once you have found your bug, and only until
+// you have claimed it. Pure placement + visibility rules so Node tests can check them.
+export const MYTHRIL = {
+  x: -17.1, z: -124.1,     // the coat, lying in the rubble behind the broken pillar
+  pillar: { x: -16.1, z: -122.6, r: 0.95 }, // the fallen pillar hiding it from the aisle
+  nearDist: 2.5,           // close enough to notice and pick it up
+  itemId: 'gear-mythril',
+  name: 'Mythril Coat',
+};
+export const MYTHRIL_FOUND_LINE = 'YOU FOUND THE MYTHRIL COAT!';
+
+/** After finding your bug and before leaving the hall across the bridge (still west of the bridge span). */
+export function mythrilAvailable(s, claimed = false) {
+  if (!s || claimed || !s.bug?.found) return false;
+  if (!['surrounded', 'flee', 'balrog'].includes(s.phase)) return false;
+  return s.px < DEEP.bridge.spanStart;
+}
+
+/** Right up close to the hidden coat. */
+export function mythrilNear(px, pz, M = MYTHRIL) {
+  return Math.hypot(px - M.x, pz - M.z) <= M.nearDist;
+}
+
 export const DEEP_TIMING = {
   surroundDuration: 1.7,
   fleeDuration: 2.2,
@@ -159,6 +183,8 @@ export function deepBlocked(x, z, r = DEEP_RADIUS, D = DEEP) {
   if (z < H.zEnd + r) return true;
   // South wall of hall (z = -56) except the Leg 3 tunnel opening at x = T.exitX
   if (z > H.zStart - r && Math.abs(x - T.exitX) > T.halfW - r * 0.5) return true;
+  // The toppled broken pillar in the north-west corner (hides the Mythril Coat behind it)
+  if (Math.hypot(x - MYTHRIL.pillar.x, z - MYTHRIL.pillar.z) < MYTHRIL.pillar.r + r) return true;
   // Pillars
   for (const p of D.pillars) {
     if (Math.hypot(x - p.x, z - p.z) < p.r + r) return true;
