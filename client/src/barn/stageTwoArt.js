@@ -111,6 +111,8 @@ export const STAGE_TWO_PAL = {
   polymita: ['#180c14', '#a4243e', '#ecaf26', '#fff2be', '#20d8cc'],
   conus: ['#10121c', '#5e382a', '#be724a', '#f6e4ce', '#76f254'],
   janthina: ['#120a24', '#4e2c86', '#8a5ed2', '#e8d8ff', '#60eaff'],
+  cypraea: ['#241204', '#9a4a08', '#f0a020', '#ffe38a', '#fff8e0'],
+  papustyla: ['#03180c', '#0c6a34', '#22c864', '#8dffb4', '#ffe56a'],
 };
 
 // ---- the drawing kit ----
@@ -304,6 +306,7 @@ export const STAGE_TWO_TOOL = {
   archaea: 'grabber', megamonodontium: 'shovel', douglassarachne: 'saw', sirenobethylus: 'grabber',
   deinocroton: 'drill', meganeuropsis: 'pick', pambdelurion: 'core',
   chrysomallon: 'sledge', polymita: 'lamp-pick', conus: 'spike', janthina: 'shovel',
+  cypraea: 'core', papustyla: 'pick',
 };
 
 export const STAGE_TWO_MOUNT = {
@@ -331,6 +334,7 @@ export const STAGE_TWO_MOUNT = {
   archaea: 'arm', megamonodontium: 'arm', douglassarachne: 'arm', sirenobethylus: 'arm',
   deinocroton: 'arm', meganeuropsis: 'arm', pambdelurion: 'arm',
   chrysomallon: 'arm', polymita: 'arm', conus: 'arm', janthina: 'arm',
+  cypraea: 'arm', papustyla: 'arm',
 };
 
 const MECH_MOUNT = {
@@ -1677,6 +1681,62 @@ D.janthina = { hand: { x: 49, y: 40 }, draw(c, K) { // Drift Crown: violet bubbl
   for (const x of [18, 25, 32, 39, 46]) c.ell(x, 51, 4.5, 4, 'L', false);
   centred(c, 33, 16, 14, 'B'); centred(c, 33, 11, 10, 'D'); centred(c, 33, 7, 6, 'L'); centred(c, 33, 3.5, 3.5, 'A');
   centred(c, 18, 8, 6, 'B'); bugEyes(c, 25, 16);
+} };
+D.cypraea = { hand: { x: 50, y: 40 }, draw(c, K) { // Royal Porcelain: polished golden cowrie mech, egg dome with a toothed slit and mantle cloak
+  foundryArm(c, K, 50, 40, 12, 34);
+  // gliding foot
+  centred(c, 51, 18, 5.5, 'D'); centred(c, 50, 16, 4, 'L');
+  // egg-shaped porcelain dome, wider than tall
+  c.ell(32, 31, 19, 15, 'D', false);
+  c.ell(32, 30.5, 17.5, 13.5, 'B', false);
+  c.ell(32, 29, 13.5, 10, 'L', false);
+  // mirror sheen: a long highlight and two sparkle pixels
+  c.line(23, 23, 31, 20.5, 'A', 2, false);
+  c.put(35, 21, 'A'); c.put(36, 20, 'A');
+  // pale dorsal seam of the cowrie across the crown
+  c.line(24, 28.5, 41, 28, 'A', 1.2, false);
+  // dark velvety mantle lobes folded up over both flanks, with pale papillae
+  c.ell(15, 32, 3.6, 10, 'D', false);
+  c.ell(49, 32, 3.6, 10, 'D', false);
+  for (const y of [27, 32, 37]) { c.put(15, y, 'L'); c.put(49, y, 'L'); }
+  // the narrow toothed aperture slit across the lower shell
+  c.line(24, 40.5, 40, 40.5, 'D', 2, false);
+  for (const x of [26, 29, 32, 35, 38]) c.put(x, 39, 'A');
+  // head peeking out at the lower left with eyestalks
+  c.ell(18, 45, 8, 6, 'D', false);
+  c.ell(18, 44.5, 7, 5, 'L', false);
+  c.line(15, 41, 11, 35, 'D', 1.5, false); c.line(19, 40, 19, 34, 'D', 1.5, false);
+  c.ell(11, 34.5, 2, 2, 'L', false); c.ell(19, 33.5, 2, 2, 'L', false);
+  bugEyes(c, 15, 45, 2.2);
+} };
+D.papustyla = { hand: { x: 50, y: 42 }, draw(c, K) { // Emerald Spire: jewel-green conical tree snail mech with a golden lip
+  foundryArm(c, K, 50, 42, 12, 36);
+  // foot
+  centred(c, 54, 18, 5.5, 'D'); centred(c, 53, 15.5, 4, 'L');
+  // tall conical spire
+  c.poly([[32, 6], [16, 40], [48, 40]], 'D', false);
+  c.poly([[32, 9.5], [19, 38.5], [45, 38.5]], 'B', false);
+  // suture lines between the whorls, lighter green
+  c.line(28, 17, 36, 16, 'L', 1.6, false);
+  c.line(25.5, 23.5, 39, 22.5, 'L', 1.6, false);
+  c.line(22.5, 30, 42, 29, 'L', 1.6, false);
+  // golden spiral band following the last whorl
+  c.line(20, 36, 44.5, 35, 'A', 1.6, false);
+  // glossy streak down the left of the spire
+  c.line(28.5, 14, 25, 33, 'L', 1.4, false);
+  c.put(32, 8, 'A');
+  // rounded body whorl at the base
+  centred(c, 41, 17, 9, 'D'); centred(c, 40.5, 15.5, 7.8, 'B');
+  c.ell(29, 39, 7, 3.5, 'L', false);
+  // golden-white lip around the aperture on the right
+  c.ell(43, 42, 4.2, 7, 'A', false);
+  c.ell(42.5, 42, 2.4, 5, 'D', false);
+  // head at the lower left with long eyestalks
+  c.ell(17, 47, 8, 5.5, 'D', false);
+  c.ell(17, 46.5, 7, 4.6, 'L', false);
+  c.line(14, 43, 10, 36, 'D', 1.5, false); c.line(19, 42.5, 19, 35.5, 'D', 1.5, false);
+  c.ell(10, 35.5, 2.1, 2.1, 'L', false); c.ell(19, 35, 2.1, 2.1, 'L', false);
+  bugEyes(c, 14, 47, 2.2);
 } };
 
 export const STAGE_TWO = D;

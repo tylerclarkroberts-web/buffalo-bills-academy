@@ -254,6 +254,7 @@ export const NORMALS = {
   brevisana: ['swift', 5], micronecta: ['tackle', 1], bertholdia: ['swift', 5], gromphadorhina: ['takedown', 6], gryllotalpa: ['slash', 6],
   // Water
   lethocerus: ['visegrip', 3], dytiscus: ['tackle', 1], notonecta: ['quick', 2], gyrinus: ['swift', 5], halobates: ['quick', 1], janthina: ['quick', 2],
+  cypraea: ['headbutt', 6], papustyla: ['swift', 5],
   // Stone
   arthropleura: ['takedown', 6], isotelus: ['headbutt', 1], hallucigenia: ['tackle', 2],
   // Amber
@@ -404,7 +405,7 @@ export const TRAIT = {
   scales: 0.55, lights: 0.06, front: 0.1, kick: 0.4, maneater: 0.3, heavy: 0.07, calm: 0.25, lure: 1, prey: 0.02, fan: 0.05, streak: 0.02, turtles: 0.05, smell: 0.15,
   vomit: 0.43, heat: 0.12, raft: 0.06, moult: 10, din: 0.04, tiny: 0.05, jam: 0.12, hiss: 0.22, horn: 0.5, grip: 0.1, upside: 0.4, eyes: 0.06, skate: 0.08,
   iron: 0.2, encore: 0.6, thread: 0.012, pit: 0.08, jump: 0.3, pain: 0.14, spray: 3, sting: 0.05, goo: 14, minor: 0.12,
-  cling: 0.1,
+  cling: 0.1, first: 0.12,
   exuvium: 0.25, calcite: 0.04, queen: 0.06, stylet: 0.12, chelicera: 0.1, daylight: 0.08,
   coneSpines: 0.08, flagellum: 0.06, radiodont: 0.1,
   debris: 0.14, pollen: 0.05, hornTrap: 0.14, eyespots: 0.1, fiveEyes: 0.06, paddle: 0.1, rewind: 0.15, dues: 0.08,

@@ -132,6 +132,7 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
     'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
     'archaea', 'megamonodontium', 'douglassarachne', 'sirenobethylus', 'deinocroton', 'meganeuropsis', 'pambdelurion',
     'chrysomallon', 'polymita', 'conus', 'janthina',
+    'cypraea', 'papustyla',
   ]);
   assert.equal(EXTINCT_IDS.length, 9);
   for (const id of EXTINCT_IDS) {
