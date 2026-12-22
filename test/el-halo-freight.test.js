@@ -1,3 +1,5 @@
+import { Raycaster, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,8 +26,8 @@ function dispatch(m,code=138,layout=0,t=8) {
 const point=(b,u,y,v)=>({x:b.x+u*b.c+v*b.s,y:b.y+y,z:b.z-u*b.s+v*b.c});
 
 test('all freight paths run non-stop and clear the exit in 20–35 seconds',()=>{
-  for(const code of FREIGHT_ROUTES){
-    const p=trainRun(code,0);
+  for(const code of FREIGHT_ROUTES) for(const layout of [0,1,2,3]){
+    const p=trainRun(code,layout);
     assert.equal(p.code,code);
     assert.deepEqual(p.stops,[]);
     assert.ok(p.secs>=20 && p.secs<=35);
@@ -148,7 +150,7 @@ test('both seasonal models swap every manifest without leaving ghost cars or loo
     for(const [layout,cars] of FREIGHT_LOADS.entries()){
       model.load(layout,true);
       const visible=root.children.filter(g=>g.visible && cars.some(c=>c.kind===g.name));
-      assert.equal(visible.length,5);
+      assert.equal(visible.length,cars.length-1);
       assert.equal(visible.filter(g=>g.stash?.visible).length,1);
       const box=visible.find(g=>g.stash?.visible);
       assert.ok(box.stash.visible);
@@ -160,6 +162,58 @@ test('both seasonal models swap every manifest without leaving ghost cars or loo
   }
 });
 
+
+test('every freight layout has one supply door and room to hide in the hopper',()=>{
+  assert.deepEqual(new Set(FREIGHT_LOADS.map(c=>c.length-1)),new Set([5,6,7,8]));
+  const orders=new Set();
+  for(const [id,cars] of FREIGHT_LOADS.entries()){
+    orders.add(cars.map(c=>c.kind).join());
+    assert.equal(cars.filter(c=>c.supplySlot).length,1);
+    assert.equal(cars.find(c=>c.supplySlot).kind,'boxcar');
+    const plan=trainRun(138,id);
+    const b=truckBody(truckAt(10,true,plan));
+    const tail=b.cars.at(-1).car;
+    assert.equal(plan.tail,tail.centre+tail.deck.back);
+    const hopper=b.cars.find(c=>c.car.kind==='hopper');
+    const p=point(hopper,0,1.14,0);
+    assert.equal(truckTop(b,p.x,p.z,p.y),p.y);
+    assert.equal(truckPush(b,p,.38,p.y,1.8),false);
+    assert.ok(trainCover(b,point(hopper,0,2,0),{x:hopper.c,y:0,z:-hopper.s})<1);
+    assert.equal(trainCover(b,point(hopper,0,1.25,0),{x:0,y:1,z:0}),Infinity);
+  }
+  assert.equal(orders.size,FREIGHT_LOADS.length);
+});
+
+test('Grab3D freight meshes are self-contained with open doors, log deck and hopper',async()=>{
+  for(const name of ['boxcar','flatcar','hopper','tank','freight']){
+    const data=readFileSync(new URL('../client/src/mines/elhalo/assets/rail-'+name+'.glb',import.meta.url));
+    const end=20+data.readUInt32LE(12);
+    const asset=JSON.parse(data.subarray(20,end));
+    assert.equal(asset.nodes.at(-1).extras.license,'CC0-1.0');
+    assert.ok(asset.images.every(i=>!i.uri && asset.bufferViews[i.bufferView]));
+    assert.equal(asset.buffers.length,1);
+    assert.equal(asset.buffers[0].uri,undefined);
+    // Read the geometry without requiring a browser image decoder.
+    asset.materials=[{doubleSided:true}];
+    data.fill(32,20,end);
+    data.write(JSON.stringify(asset),20);
+    const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+    const ray=(x,y,z,dx,dy,dz)=>new Raycaster(new Vector3(x,y,z),new Vector3(dx,dy,dz)).intersectObject(scene);
+    if(name==='boxcar'){
+      for(const y of [1,1.8,2.6]) for(const z of [-.7,0,.7]) assert.equal(ray(-2,y,z,1,0,0).length,0);
+      const truck=makeTruck(), train=holidayTrain(truck,false);
+      train.load(0,false);
+      train.fitFreight('boxcar',scene);
+      const box=truck.root.children.at(-1).children.find(c=>c.visible && c.name==='boxcar');
+      box.updateWorldMatrix(true,true);
+      const across=z=>new Raycaster(new Vector3(-2,1.7,z),new Vector3(1,0,0)).intersectObject(box).filter(hit=>hit.object.visible);
+      assert.ok(across(1.5).length);
+      assert.equal(across(0).length,0);
+    }
+    if(name==='hopper') assert.ok(ray(0,4,0,0,-1,0)[0].point.y<1.2);
+    if(name==='flatcar') assert.ok(ray(0,3,1,0,-1,0)[0].point.y<.83);
+  }
+});
 
 test('the supplied caboose contains its own meshes and textures',()=>{
   const data=readFileSync(new URL('../client/src/mines/elhalo/assets/caboose.glb',import.meta.url));

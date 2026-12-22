@@ -1564,7 +1564,7 @@ TRAIN.length = railLength;
 TRAIN.stops = TRAIN.points.filter(p=>p.pause).map(p=>p.distance);
 
 // One set of local bounds for the meshes, standing surfaces and gunfire.
-// The first two slots keep their own wheelbases as their loads change.
+// The shorter holiday delivery keeps its original wheelbases and stops.
 function freightCar({centre,axle,length},kind,supplySlot=false) {
   const end=length/2;
   const boxes=[];
@@ -1582,15 +1582,40 @@ function freightCar({centre,axle,length},kind,supplySlot=false) {
         part('siding',x-.06,x+.06,.8,2.9,Math.min(edge,z),Math.max(edge,z));
       }
     }
+  } else if(kind==='hopper'){
+    part('floor',-.78,.78,.8,1.14,-end,end);
+    for(const s of [-1,1]){
+      part('rim',s*.74-.07,s*.74+.07,1.14,2.77,-end,end);
+      part('rim',-.74,.74,1.14,2.77,s*2.39-.08,s*2.39+.08);
+    }
+  } else if(kind==='tank'){
+    part('barrel',-.72,.72,.8,2.18,-2.22,2.22);
+    part('crown',-.54,.54,2.18,2.5,-2.1,2.1);
+    part('dome',-.29,.29,2.5,3.04,-.32,.32);
+  } else if(kind==='containers'){
+    part('containers',-.68,.68,.8,2.51,-2.1,2.1);
   } else {
-    part(kind,-.69,.69,.8,kind==='timber'?1.82:2.12,-end+.06,-.55);
+    part(kind,-.72,.72,.8,kind==='timber'?1.88:2.12,-end+.06,kind==='timber'?-.08:-.55);
   }
   return {kind,centre,axle,length,boxes,supplySlot};
 }
 
-export const FREIGHT_LOADS = [
-  ['boxcar','crates'], ['timber','boxcar'], ['crates','boxcar'], ['boxcar','timber']
-].map(pair=>[...pair.map((kind,i)=>freightCar(TRAIN_CARS[i],kind,kind==='boxcar')),...TRAIN_CARS.slice(pair.length)]);
+// Layout IDs travel in the snapshot. Keep the first two stable for the
+// ride preview, then shuffle the rest identically on client and server.
+export const FREIGHT_KINDS=['boxcar','timber','hopper','tank','containers'];
+export const FREIGHT_LOADS=Array.from({length:32},(_,id)=>{
+  const random=rng(7323+id*4739);
+  const kinds=FREIGHT_KINDS.slice();
+  for(let i=0;i<id%4;i++) kinds.push(FREIGHT_KINDS[Math.floor(random()*FREIGHT_KINDS.length)]);
+  if(id===1) [kinds[0],kinds[1]]=[kinds[1],kinds[0]];
+  if(id>1) for(let i=kinds.length-1;i>0;i--){
+    const j=Math.floor(random()*(i+1));
+    [kinds[i],kinds[j]]=[kinds[j],kinds[i]];
+  }
+  const cars=kinds.map((kind,i)=>freightCar({centre:6.25+5.31*i,axle:1.68,length:5},kind,i===kinds.indexOf('boxcar')));
+  cars.push({...TRAIN_CARS.at(-1),centre:cars.at(-1).centre+6.04});
+  return cars;
+});
 
 // Express trips use the first exit in the chosen direction. These are the
 // through routes along Main Street and the cave, without a lap or a stop.
@@ -1623,7 +1648,8 @@ export function freightLanding(train,pos,index) {
   if(!train?.cars) return null;
   for(const [i,b] of train.cars.entries()){
     if(!b.car.boxes || (index!=null && i!==index)) continue;
-    const z=b.car.kind==='boxcar'?0:.46;
+    if(!['boxcar','timber','crates'].includes(b.car.kind)) continue;
+    const z=b.car.kind==='boxcar'?0:b.car.kind==='timber'?b.car.length/5:.46;
     if(pos){
       const {u,v}=toTruck(b,pos.x,pos.z);
       if(Math.abs(u)>2.2 || v-z < -3.6 || v-z > 1.2 || pos.y>b.y+.5 || pos.y<b.y-1) continue;
@@ -1646,11 +1672,13 @@ export function freightCeiling(train,pos) {
 export const RAILWAY=surveyRailway(TRAIN.points,RAIL_BRIDGES,TUNNELS,terrain,railBridge,HALF_GAUGE);
 export function trainRun(code, freight=null) {
   if(!RAILWAY.codes.has(code)) return TRAIN;
-  const trip=itinerary(RAILWAY,TUNNELS,TRAIN_STATIONS,code,TRAIN_TAIL,freight!==null);
+  const cars=FREIGHT_LOADS[freight] ?? TRAIN_CARS;
+  const tail=cars.at(-1).centre+CABOOSE_DECK.back;
+  const trip=itinerary(RAILWAY,TUNNELS,TRAIN_STATIONS,code,tail,freight!==null);
   const {points}=trip;
   const timing=timeRoute(points,true);
   const halts=timing.legs.filter(l=>l.stop);
-  return {...trip,...timing,freight,length:points.at(-1).distance,
+  return {...trip,...timing,freight,tail,length:points.at(-1).distance,
     stops:halts.map(l=>l.a.distance),departures:halts.map(l=>l.t1)};
 }
 

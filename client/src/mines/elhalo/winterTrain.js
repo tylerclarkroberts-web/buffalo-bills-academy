@@ -9,7 +9,7 @@ const coal=0x232437, brass=0xffb736, butter=0xffe598, snow=0xfffaf0, steel=0x99a
 const sides=[-1,1], radius=.425;
 const stackZ=-2.12, stackTop=2.59;
 
-const axles=[-2.1,-1.2,-.3,.6,1.65,2.93,...TRAIN_CARS.flatMap(({centre,axle})=>[centre-axle,centre+axle])];
+const wheelOffsets=cars=>[-2.1,-1.2,-.3,.6,1.65,2.93,...cars.flatMap(({centre,axle})=>[centre-axle,centre+axle])];
 
 // The logging engine shares the same rolling axles and brake timing.
 const iron=0x1e2530, black=0x10141b, plate=0x333e4b, rim=0x596369, gold=0xc7984f;
@@ -40,18 +40,22 @@ function drivers(root) {
     }
   }
   const prototype=wheel.finish(root);
-  const pairs=axles.map((z,i)=>{
+  const makePair=i=>{
     const mesh=i===0?prototype:prototype.clone();
     if(i) root.add(mesh);
     mesh.scale.x=TRAIN_WIDTH_SCALE;
     mesh.name='Axle '+i;
-    return {mesh,z};
-  });
+    return mesh;
+  };
+  const pairs=wheelOffsets(TRAIN_CARS).map((_,i)=>makePair(i));
   const rods=motion.finish(root);
   rods.scale.x=TRAIN_WIDTH_SCALE;
-  return (sample,angle)=>{
+  return (sample,angle,axles,cars)=>{
+    for(let i=axles.length;i<pairs.length;i++) pairs[i].visible=false;
     // Each axle follows the rail under it as the cab and wagon take a bend.
-    const wheels=pairs.map(({mesh,z})=>{
+    const wheels=axles.map((z,i)=>{
+      const mesh=pairs[i]??=makePair(i);
+      mesh.visible=i<6 || !cars[Math.floor((i-6)/2)].userData.wheelsets;
       const point=sample(z);
       mesh.position.copy(point.position);
       mesh.position.y+=radius;
@@ -358,11 +362,67 @@ function caboose(body,lights) {
   }
 }
 
+// Grab3D Cozy Trains (CC0). The adapted meshes share a five-metre
+// chassis. The two boxcar doors and rear half of the logging deck are open.
+const cargoFiles={
+  boxcar:new URL('./assets/rail-boxcar.glb',import.meta.url).href,
+  timber:new URL('./assets/rail-flatcar.glb',import.meta.url).href,
+  tank:new URL('./assets/rail-tank.glb',import.meta.url).href,
+  hopper:new URL('./assets/rail-hopper.glb',import.meta.url).href,
+  containers:new URL('./assets/rail-freight.glb',import.meta.url).href
+};
+
+export async function loadFreight(kind) {
+  const {scene}=await new GLTFLoader().loadAsync(cargoFiles[kind]);
+  scene.traverse(node=>{
+    if(!node.isMesh) return;
+    const m=node.material;
+    m.color.setHex({boxcar:0xe6b08b,timber:0xe8c397,tank:0xb7b5aa,hopper:0xc99269,containers:0xb7a092}[kind]);
+    m.roughness=1;
+    // Match the caboose wheels and keep bright paint out of the shadows.
+    m.onBeforeCompile=shader=>{
+      const height='varying float cargoHeight;\n';
+      shader.vertexShader=height+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\ncargoHeight=position.y;');
+      shader.fragmentShader=height+shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        vec3 steel=vec3(.12,.16,.22)*(.07+dot(diffuseColor.rgb,vec3(.4,.4,.2)));
+        diffuseColor.rgb=mix(steel,diffuseColor.rgb,smoothstep(.54,.78,cargoHeight));
+      `);
+    };
+  });
+  return scene;
+}
+
+function fitCargo(group,model) {
+  group.fallback.visible=false;
+  const mesh=model.clone();
+  mesh.scale.x=1/TRAIN_WIDTH_SCALE;
+  if(group.userData.length<5){
+    // Compress only the outer ends on the short Christmas cars so that
+    // the two doorposts still match the server's full-width opening.
+    const end=group.userData.length/2;
+    mesh.traverse(node=>{
+      if(!node.isMesh) return;
+      node.geometry=node.geometry.clone();
+      const p=node.geometry.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const z=p.getZ(i);
+        if(Math.abs(z)>.82) p.setZ(i,Math.sign(z)*(.82+(Math.abs(z)-.82)*(end-.82)/1.68));
+      }
+      node.geometry.computeBoundingSphere();
+    });
+  }
+  group.add(mesh);
+  group.userData.wheelsets=true;
+}
+
 // Paint over the same solids that stop bullets and carry riders. The open
 // door on either side stays clear all the way down to the brass sill.
 function freightBody(car,holiday) {
   const group=new T.Group(), body=parts(), lights=parts();
   group.name=car.kind;
+  group.userData.length=car.length;
   chassis(body,car);
   const paint=holiday?cherry:0x93462d, edge=0x462d25;
   const end=car.length/2;
@@ -403,7 +463,22 @@ function freightBody(car,holiday) {
       if(holiday) strand(body,lights,[s,2.81,-end],[s,2.81,end],16);
     }
   }
-  body.finish(group);
+  group.fallback=body.finish(group);
+  // Finish the cut faces of the boxcar and the empty hopper. Leave
+  // the aisle unobstructed all the way through both sliding doors.
+  if(car.kind==='boxcar'||car.kind==='hopper'){
+    const lining=parts();
+    if(car.kind==='boxcar'){
+      for(let i=0;i<22;i++) lining.box(i%2?0x825138:0x936246,0,.774,(i-10.5)*car.length/22,1.86,.052,car.length/22-.006);
+      for(const side of sides) for(const k of sides){
+        lining.box(iron,side*.89,1.85,k*.86,.22,2.1,.08);
+        lining.box(0x713623,side*.82,1.85,k*(end+.82)/2,.055,2.1,end-.82);
+      }
+    } else {
+      lining.box(iron,0,1.125,0,1.84,.03,4.78);
+    }
+    lining.finish(group);
+  }
   group.scale.x=TRAIN_WIDTH_SCALE;
   if(car.kind==='boxcar'){
     lights.box(butter,0,2.866,0,.35,.04,.56);
@@ -446,7 +521,8 @@ export function holidayTrain(truck, holiday=true) {
     body.finish(group);
     lights.finish(group,new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}));
   }
-  const cars=TRAIN_CARS.map((car,i)=>{
+  let active=TRAIN_CARS, axles=wheelOffsets(active);
+  let cars=TRAIN_CARS.map((car,i)=>{
     if(car.boxes){
       const freight=freightBody(car,holiday);
       root.add(freight);
@@ -471,7 +547,7 @@ export function holidayTrain(truck, holiday=true) {
     trim.finish(tail);
     lights.finish(tail,new T.MeshBasicMaterial({vertexColors:true}));
   }
-  const original=cars.slice(), variants=new Map();
+  const original=cars.slice(), variants=new Map(), art=new Map();
   const spin=drivers(root);
   truck.root.add(root);
   let lastTime, lastDistance, parked, lastCreak;
@@ -479,23 +555,38 @@ export function holidayTrain(truck, holiday=true) {
   return {
     fitCaboose(model) {
       for(const mesh of fallback) mesh.visible=false;
-      for(const i of [axles.length-2,axles.length-1]) root.getObjectByName('Axle '+i).visible=false;
+      tail.userData.wheelsets=true;
       tail.add(model.clone());
     },
+    fitFreight(kind,model) {
+      art.set(kind,model);
+      for(const group of [...original,...variants.values()]) if(group.name===kind) fitCargo(group,model);
+    },
     load(layout,supply) {
-      const manifest=FREIGHT_LOADS[layout];
-      for(let i=0;i<2;i++){
-        cars[i].visible=false;
-        const spec=manifest?.[i];
-        if(spec && !variants.has(spec)){
-          const group=freightBody(spec,holiday);
-          root.add(group);
-          variants.set(spec,group);
-        }
-        cars[i]=spec?variants.get(spec):original[i];
-        cars[i].visible=true;
-        if(cars[i].stash) cars[i].stash.visible=!!supply;
+      const manifest=FREIGHT_LOADS[layout] ?? TRAIN_CARS;
+      if(manifest!==active){
+        for(const group of cars) group.visible=false;
+        active=manifest;
+        axles=wheelOffsets(active);
+        const counts={};
+        cars=active.map((spec,i)=>{
+          if(spec.deck) return tail;
+          if(active===TRAIN_CARS) return original[i];
+          // Only keep as many copies as can be visible together.
+          const key=spec.kind+(counts[spec.kind]=(counts[spec.kind]||0)+1);
+          if(!variants.has(key)){
+            const group=freightBody(spec,holiday);
+            if(art.has(spec.kind)) fitCargo(group,art.get(spec.kind));
+            root.add(group);
+            variants.set(key,group);
+          }
+          return variants.get(key);
+        });
       }
+      cars.forEach((group,i)=>{
+        group.visible=true;
+        if(group.stash) group.stash.visible=!!supply && active[i].supplySlot;
+      });
     },
     setActive(active) {
       truck.root.children[0].visible=!active;
@@ -509,7 +600,7 @@ export function holidayTrain(truck, holiday=true) {
         const p=trainRailAt(distance-offset,c.plan), dx=p.x-c.x, dz=p.z-c.z;
         return {position:new T.Vector3(dx*cos-dz*sin,p.y-c.y,dx*sin+dz*cos),yaw:p.yaw-c.yaw};
       };
-      const wheels=spin(sample,calm?0:-distance/radius);
+      const wheels=spin(sample,calm?0:-distance/radius,axles,cars);
       align(loco,wheels[0],wheels[3],-.75);
       align(wagon,wheels[4],wheels[5],2.29);
       cars.forEach((car,i)=>align(car,wheels[6+2*i],wheels[7+2*i],0));
@@ -541,7 +632,7 @@ export function holidayTrain(truck, holiday=true) {
         // The caboose frame flexes when the coupler swings into a bend.
         const bend=Math.abs(Math.sin(cars.at(-1).rotation.y-cars.at(-2).rotation.y));
         if (bend>.19 && distance-lastCreak>17) {
-          sound('trainCreak',trainRailAt(distance-TRAIN_CARS.at(-1).centre,c.plan),Math.min(1,bend*1.7));
+          sound('trainCreak',trainRailAt(distance-active.at(-1).centre,c.plan),Math.min(1,bend*1.7));
           lastCreak=distance;
         }
       }
