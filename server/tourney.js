@@ -100,6 +100,7 @@ export class Tourney {
           seated: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
           handLive: !!t.hand, me: mine ? { stack: mine.stack, leaving: !!mine.leaving } : null,
           canAfford: bankroll === null ? null : bankroll + 1e-9 >= l.buyIn,
+          bustedOut: !!player && !mine && G.tourneyBustedOut(t, player.id), // busted here and left: no buying back in
         };
       }),
     };
@@ -109,6 +110,7 @@ export class Tourney {
   sit(player, levelId) {
     const t = this.table(levelId);
     if (t.seats.some((s) => s && s.playerId === player.id && !s.leaving)) return { code: t.code, already: true };
+    if (G.tourneyBustedOut(t, player.id)) throw new G.GameError(G.TOURNEY_NO_REBUY, 400);
     this.service.join(t.code, player);
     return { code: t.code };
   }

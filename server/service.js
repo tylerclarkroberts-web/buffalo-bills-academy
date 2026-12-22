@@ -361,6 +361,7 @@ export class PokerService {
   join(code, player, seat) {
     const t = this.getTable(code);
     if (t.bots && !t.bots.friends && player.id !== t.hostId) throw new G.GameError("This is a bot practice table; the host didn't open it to friends.", 403);
+    if (G.tourneyBustedOut(t, player.id) && !t.seats.some((s) => s && s.playerId === player.id)) throw new G.GameError(G.TOURNEY_NO_REBUY, 400);
     if (!t.ledger[player.id] || !t.seats.some((s) => s && s.playerId === player.id)) this.requireBuyIn(code, player, 'the buy-in');
     return this.mutate(code, (tb, ctx) => G.joinTable(tb, { id: player.id, name: player.name }, seat, ctx), player.id);
   }
@@ -387,7 +388,9 @@ export class PokerService {
   }
   updateSettings(code, player, input) { return this.mutate(code, (t, ctx) => G.updateSettings(t, player.id, input, ctx), player.id); }
   act(code, player, action) { return this.mutate(code, (t, ctx) => G.act(t, player.id, action, ctx), player.id); }
-  rebuy(code, player) { this.requireBuyIn(code, player, 'a rebuy'); return this.mutate(code, (t, ctx) => G.rebuy(t, player.id, ctx), player.id); }
+  rebuy(code, player) {
+    if (this.getTable(code).tourney) throw new G.GameError(G.TOURNEY_NO_REBUY, 400);
+    this.requireBuyIn(code, player, 'a rebuy'); return this.mutate(code, (t, ctx) => G.rebuy(t, player.id, ctx), player.id); }
   autoCheck(code, player, on) { return this.mutate(code, (t, ctx) => G.setAutoCheck(t, player.id, on, ctx), player.id); }
   checkFold(code, player, on, opts) { return this.mutate(code, (t, ctx) => G.setCheckFold(t, player.id, on, ctx, opts), player.id); }
   sitOut(code, player, sitOut) { return this.mutate(code, (t, ctx) => G.setSittingOut(t, player.id, sitOut, ctx), player.id); }
