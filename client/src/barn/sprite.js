@@ -502,6 +502,50 @@ function draw(target, L, only) {
     head.ell(20, 26, 2.2, 2.2, 'L', false);
     head.ell(14, 27, 1.1, 1.1, 'D', false);
     head.ell(20, 26, 1.1, 1.1, 'D', false);
+    if (L.id === 'cypraea') {
+      // Golden Cowrie: a smooth egg-shaped porcelain dome (no visible spire) with a pale dorsal seam,
+      // a glossy highlight streak, and a dark velvety mantle curling up over both sides of the shell.
+      c.ell(32, 47, 15, 6, 'D', false);
+      c.ell(32, 46, 13, 4.5, 'L', false);
+      c.ell(35, 34, 16, 12, 'D', false);
+      c.ell(35, 33.5, 14.5, 10.5, 'B', false);
+      c.ell(35, 33, 11, 8, 'L', false);
+      c.line(24, 33, 46, 33, 'A', 1.2, false);
+      c.line(28, 27, 36, 25.5, 'A', 1.8, false);
+      c.put(39, 25, 'A'); c.put(40, 25, 'A');
+      c.ell(21.5, 36, 3.2, 8, 'D', false);
+      c.ell(49, 35, 3, 8, 'D', false);
+      for (const y of [31, 35, 39]) c.put(21.5, y, 'L');
+      head.ell(17, 43, 6, 4.5, 'L', false);
+      head.line(15, 40, 10, 33, 'D', 1.4, false);
+      head.line(18, 39.5, 17, 32, 'D', 1.4, false);
+      head.ell(10, 32, 2, 2, 'L', false);
+      head.ell(17, 31, 2, 2, 'L', false);
+      head.ell(10, 32, 1, 1, 'D', false);
+      head.ell(17, 31, 1, 1, 'D', false);
+    } else if (L.id === 'papustyla') {
+      // Emerald Green Snail: a tall conical jewel-green spire of stacked whorls with a pale golden lip and band.
+      c.ell(32, 48, 14, 5.5, 'D', false);
+      c.ell(31, 46.5, 12, 4, 'L', false);
+      c.poly([[36, 11], [25, 40], [47, 40]], 'D', false);
+      c.poly([[36, 14], [27.5, 38.5], [44.5, 38.5]], 'B', false);
+      c.ell(36, 41, 12, 8, 'D', false);
+      c.ell(36, 40.5, 10.5, 6.8, 'B', false);
+      c.line(31, 22, 41, 21, 'L', 1.6, false);
+      c.line(29, 28, 43, 27, 'L', 1.6, false);
+      c.line(27.5, 34, 44.5, 33, 'A', 1.4, false);
+      c.ell(36, 13, 2.2, 2.2, 'A', false);
+      c.line(27, 45, 46, 45, 'A', 1.8, false);
+      c.ell(45.5, 41, 2, 5, 'A', false);
+      c.line(32, 18, 33, 30, 'L', 1.2, false);
+      head.ell(18, 43, 5.5, 4.5, 'L', false);
+      head.line(17, 39, 12, 29, 'D', 1.4, false);
+      head.line(20, 39, 19, 28, 'D', 1.4, false);
+      head.ell(12, 28, 2.1, 2.1, 'L', false);
+      head.ell(19, 27, 2.1, 2.1, 'L', false);
+      head.ell(12, 28, 1, 1, 'D', false);
+      head.ell(19, 27, 1, 1, 'D', false);
+    }
   } else if (k === 'louse') {
     // A cute, flattened little louse: short legs, straw body, a tiny pilgrim hat and a turkey wattle.
     legs(c, { y: 40, spread: 0.7, long: 0.5 });

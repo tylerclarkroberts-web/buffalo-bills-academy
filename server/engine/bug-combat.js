@@ -254,6 +254,7 @@ export const NORMALS = {
   brevisana: ['swift', 5], micronecta: ['tackle', 1], bertholdia: ['swift', 5], gromphadorhina: ['takedown', 6], gryllotalpa: ['slash', 6],
   // Water
   lethocerus: ['visegrip', 3], dytiscus: ['tackle', 1], notonecta: ['quick', 2], gyrinus: ['swift', 5], halobates: ['quick', 1], janthina: ['quick', 2],
+  cypraea: ['headbutt', 6], papustyla: ['swift', 5],
   // Stone
   arthropleura: ['takedown', 6], isotelus: ['headbutt', 1], hallucigenia: ['tackle', 2],
   // Amber

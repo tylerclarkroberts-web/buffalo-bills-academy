@@ -52,7 +52,8 @@ test('all species use their appropriate young form and switch cached art at leve
     'arthropleura', 'isotelus', 'pseudopulex', 'jaekelopterus', 'pulmonoscorpius', 'hallucigenia', 'chimerarachne', 'anomalocaris',
     'opabinia', 'callichimaera', 'secondhand', 'uniontick',
     'euphoberia', 'mazothairos', 'eophyllium', 'archaboilus', 'aethiocarenus', 'marrella', 'wiwaxia', 'aegirocassis', 'tokummia', 'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
-    'archaea', 'megamonodontium', 'douglassarachne', 'deinocroton', 'meganeuropsis', 'pambdelurion'];
+    'archaea', 'megamonodontium', 'douglassarachne', 'deinocroton', 'meganeuropsis', 'pambdelurion',
+    'chrysomallon', 'polymita', 'conus', 'janthina', 'cypraea', 'papustyla'];
   const larvaeForLife = ['phrixothrix', 'arachnocampa', 'myrmeleon', 'hallucinochrysa']; // drawn as the larva at every level
   const cameos = ['steeze']; // not an insect: no larval form, same picture at every level
   assert.equal(Object.keys(expected).length, 37);

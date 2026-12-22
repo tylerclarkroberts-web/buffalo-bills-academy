@@ -93,6 +93,12 @@ export const BUG_NICKNAMES = {
   deinocroton: ['Little Vlad', 'Red Cross', 'Type O'],
   meganeuropsis: ['Ace', 'Crankshaft', 'Fly By Night'],
   pambdelurion: ['Sandwich', 'Floss', 'Gumdrop'],
+  chrysomallon: ['Ironside', 'Scaleboot', 'Ventplate'],
+  polymita: ['Candycoil', 'Rainbowshell', 'Paintpot'],
+  conus: ['Harpoon', 'Mapdart', 'Dartcone'],
+  janthina: ['Bubblefloat', 'Violetraft', 'Driftbubble'],
+  cypraea: ['Goldmantle', 'Porcelain', 'Chiefshell'],
+  papustyla: ['Emeraldspire', 'Leafjewel', 'Manusgreen'],
 };
 
 export function evolutionName(name, bug) {

@@ -386,5 +386,66 @@ export function modernCrest(
     case 'meganeura':
       belt(0, id === 'ampulex' ? light : accent, 0.023);
       break;
+    case 'cypraea': {
+      // Royal Porcelain: a glossy egg-shaped golden cowrie dome carried on the back, wrapped by
+      // two dark velvety mantle lobes, with the pale dorsal seam and the narrow toothed slit underneath.
+      const cy = y + h * 0.42, cz = -d * 0.62;
+      const rx = w * 1.08, ry = h * 0.78, rz = d * 0.92;
+      // muscular foot spreading out beneath
+      f.oval(0, y - h * 0.92, d * 0.1, w * 1.25, h * 0.16, d * 1.35, light, 14, 5);
+      // porcelain dome: dark base coat, golden body, lighter polished crown
+      f.oval(0, cy, cz, rx * 1.04, ry * 1.04, rz * 1.04, dusk, 18, 10);
+      f.oval(0, cy, cz, rx, ry, rz, main, 18, 10);
+      f.oval(0, cy + ry * 0.28, cz + rz * 0.05, rx * 0.72, ry * 0.62, rz * 0.86, light, 16, 8);
+      // mirror highlight streak
+      f.oval(-rx * 0.3, cy + ry * 0.62, cz + rz * 0.38, rx * 0.26, ry * 0.08, rz * 0.2, accent, 8, 4);
+      // pale dorsal seam running front to back over the crown
+      for (let i = 0; i <= 10; i++) {
+        const t = -1 + (2 * i) / 10;
+        const zz = cz + t * rz * 0.86;
+        const yy = cy + ry * Math.sqrt(Math.max(0, 1 - (t * 0.86) ** 2)) * 0.98;
+        f.oval(0, yy, zz, rx * 0.045, ry * 0.05, rz * 0.1, accent, 5, 3);
+      }
+      // mantle lobes folded up over both flanks
+      for (const s of sides) {
+        f.oval(s * rx * 0.9, cy - ry * 0.08, cz, rx * 0.2, ry * 0.78, rz * 0.82, ink, 10, 6);
+        for (const t of [-0.45, 0, 0.45]) f.oval(s * rx * 1.06, cy + ry * 0.12, cz + t * rz * 0.7, rx * 0.05, ry * 0.07, rz * 0.06, light, 5, 3);
+      }
+      // toothed slit on the underside of the shell
+      f.oval(0, cy - ry * 0.9, cz, rx * 0.12, ry * 0.12, rz * 0.8, ink, 8, 4);
+      for (let i = -3; i <= 3; i++) for (const s of sides)
+        f.oval(s * rx * 0.14, cy - ry * 0.86, cz + i * rz * 0.2, rx * 0.04, ry * 0.04, rz * 0.04, accent, 4, 3);
+      break;
+    }
+    case 'papustyla': {
+      // Emerald Spire: a tall jewel-green conical tree-snail shell on the back, whorl sutures in lighter green,
+      // a golden spiral band and a golden-white lip beside the aperture.
+      const bx = 0, by = y + h * 0.1, bz = -d * 0.7;
+      const R = w * 0.98;
+      // foot
+      f.oval(0, y - h * 0.92, d * 0.1, w * 1.2, h * 0.15, d * 1.4, light, 14, 5);
+      // body whorl
+      f.oval(bx, by, bz, R * 1.04, R * 0.86, d * 0.86, dusk, 16, 9);
+      f.oval(bx, by, bz, R, R * 0.82, d * 0.82, main, 16, 9);
+      // stacked, shrinking whorls rising into the spire
+      const tiers = 5;
+      for (let i = 0; i < tiers; i++) {
+        const k = i / tiers;
+        const r = R * (0.86 - 0.68 * k);
+        const yy = by + R * (0.55 + 1.55 * k);
+        f.oval(bx, yy, bz - d * 0.04 * i, r, R * 0.34, r * 0.86, i % 2 ? main : light, 14, 6);
+        // suture ring just under each whorl
+        f.oval(bx, yy - R * 0.2, bz - d * 0.04 * i, r * 1.08, R * 0.045, r * 0.94, dusk, 14, 3);
+      }
+      f.oval(bx, by + R * 2.2, bz - d * 0.2, R * 0.12, R * 0.14, R * 0.11, accent, 8, 4);
+      // golden spiral band around the body whorl
+      f.oval(bx, by - R * 0.18, bz, R * 1.03, R * 0.07, d * 0.85, accent, 16, 3);
+      // glossy streak on the front-left of the spire
+      f.rod([bx - R * 0.3, by + R * 1.8, bz + R * 0.45], [bx - R * 0.55, by + R * 0.5, bz + R * 0.62], R * 0.05, R * 0.035, light, 5);
+      // aperture and golden lip on the right
+      f.oval(bx + R * 0.62, by - R * 0.05, bz + d * 0.5, R * 0.3, R * 0.46, d * 0.3, accent, 10, 6);
+      f.oval(bx + R * 0.6, by - R * 0.05, bz + d * 0.62, R * 0.18, R * 0.32, d * 0.2, ink, 8, 5);
+      break;
+    }
   }
 }

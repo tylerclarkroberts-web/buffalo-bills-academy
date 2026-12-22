@@ -16,7 +16,7 @@ test('Stage I procedural sprites at Lv 1, 3 and 10 keep their poses and eye high
     if (b.id === 'chrysomallon') assert.equal(h.copy().digest('hex'), '3d086b0363bf2f82ee41fc587ab44c7cbbcb9256');
     for (const lv of [1, 3, 10]) for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(b, lv, fine, 0)));
   }
-  assert.equal(h.digest('hex'), 'aca979d57f9e54ee0722e08acf895c084a6ff47d');
+  assert.equal(h.digest('hex'), '09d5be12131c64dabb492047f4a39622f239b3bb');
 });
 
 test('the guide keeps a tiny highlight and lower reflection in each eye, even at the smallest texture level', () => {
