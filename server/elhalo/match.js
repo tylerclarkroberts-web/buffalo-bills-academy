@@ -558,7 +558,7 @@ export class Match {
   // the truck's top under you as your client drew it: anywhere from a tick ahead of ours to 0.3 s behind (the ping),
   // so a rider is never dropped off the mattress for lag
   nearbyTruck(x, z) {
-    if (!this.truck || !this.truckBody || Math.hypot(x - this.truckBody.x, z - this.truckBody.z) > (this.truckBody.cars ? TRAIN_TAIL + 6 : 10)) return [];
+    if (!this.truck || !this.truckBody || Math.hypot(x - this.truckBody.x, z - this.truckBody.z) > (this.truckBody.cars ? (this.truck.plan?.tail ?? TRAIN_TAIL) + 6 : 10)) return [];
     // A doorway has 88 cm of clearance after player radius. At 11 m/s
     // a tenth of a second can skip the entire opening between poses.
     const offsets=this.truckBody.cars ? [-.3,-.25,-.2,-.15,-.1,-.05,0,.05,.1] : [-.3,-.2,-.1,0,.1];

@@ -18,7 +18,7 @@ const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // Scan all source files, including future subfolders. Inspect the binary
 // library and packed surface maps separately instead of decoding them as text.
 function gameSources() {
-  const binaries = new Set(['canyon.glb','sierra.glb','winter.glb','caboose.glb'].map(name=>path.join(DIR, 'assets', name)));
+  const binaries = new Set(['canyon.glb','sierra.glb','winter.glb','caboose.glb','rail-boxcar.glb','rail-flatcar.glb','rail-hopper.glb','rail-tank.glb','rail-freight.glb'].map(name=>path.join(DIR, 'assets', name)));
   for (const name of ['dry_riverbed_rock','rock_face_03','rough_plaster_03','rusty_metal_02','sandstone_cracks','weathered_brown_planks']) {
     const file = path.join(DIR, 'assets', name + '.webp');
     const bytes = fs.readFileSync(file);
@@ -343,6 +343,7 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
       .replaceAll("'./assets/sierra.glb'", "''")
       .replaceAll("'./assets/caboose.glb'", "''")
       .replaceAll("'./assets/winter.glb'", "''")
+      .replace(/'\.\/assets\/rail-(boxcar|flatcar|hopper|tank|freight)\.glb'/g, "''")
       .replaceAll('/elhalo/musica.mp3', '')
       .replaceAll('/elhalo/feliz-navidad.mp3', '')
       .replaceAll('`${SFX_URL}${name}.mp3`', '')

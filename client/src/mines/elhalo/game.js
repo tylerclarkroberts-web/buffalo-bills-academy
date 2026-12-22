@@ -13,7 +13,7 @@ import { impactScars } from './impactScars.js';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadSierra, fitArms, fitScenery } from './sierra.js';
 import { winterScene } from './winter.js';
-import { holidayTrain, loadCaboose } from './winterTrain.js';
+import { holidayTrain, loadCaboose, loadFreight } from './winterTrain.js';
 import { outfit, ornament } from './winterGear.js';
 import { holidayNamesEs, holidayNames } from './winterCast.js';
 import { iceAt, stepBoots, winterFloor, dogFloor } from '../../../../server/elhalo/winter.js';
@@ -25,7 +25,7 @@ import { poseWeapon, makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
 import { LOCKER, bunkerCell } from '../../../../server/elhalo/bunker.js';
-import { BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, trainCover, freightCeiling, freightLanding, trainRun, TUNNELS, JEEP_SPAWN, BUFADORA, hotSpring, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
+import { FREIGHT_KINDS, BOUNDS, ELOTE, START_BELL, aimingAtBell, TRUCK_PATH, trainCover, freightCeiling, freightLanding, trainRun, TUNNELS, JEEP_SPAWN, BUFADORA, hotSpring, FORT_BARRELS, CAMO_SPOT, OVERSHIELD_SPOT, truckGround, truckAt, truckBody, truckTop, truckPush, truckCarry, cabooseLanding, groundAt as floorAtHeight, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, creekWaterY, canyonSpanX, sealIndoors,
   SECRET, BLAST_DOORS, MINIGUN, CRACK, FLOOD, floodFront, ORBITAL, inOrbitalShelter, inRadio, slideDam, passageRoof } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
@@ -539,6 +539,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let train;
   const trains=new Map();
   let cabooseArt;
+  const cargoArt=new Map();
+  function preloadCargo(){
+    for(const kind of FREIGHT_KINDS){
+      if(!cargoArt.has(kind)) cargoArt.set(kind,loadFreight(kind).catch(()=>null));
+    }
+  }
   let truckObj = null, truckGun = null, truckGunIdx = -1, truckStart = null, truckWas = null, onTruck = false, boarding = false; // truckStart: the match time its clock read 0
   const pots = pottery(scene,world.lighting,(x,y,z)=>{
     sfxAt('potBreak', x, z, 36);
@@ -867,6 +873,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if(!train){
           const model=holidayTrain(truck,winter);
           trains.set(winter,model);
+          preloadCargo();
+          for(const [kind,loaded] of cargoArt){
+            loaded.then(art=>{ if(art && !disposed) model.fitFreight(kind,art); });
+          }
           train=model;
           // Keep the playable fallback until the textured car is ready.
           cabooseArt ??= loadCaboose().catch(()=>null);
@@ -1270,6 +1280,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (e[1] === myId && !reduceMotion) floodSplash(pos.x - Math.sin(yaw), waterAt(pos.x,pos.z) ?? pos.y, pos.z - Math.cos(yaw));
     }
     else if (k === 'freight') {
+      preloadCargo();
       const portal=TUNNELS[e[1]];
       sfxAt('trainWhistle',portal.x,portal.z,220);
       say('TREN DE CARGA · 5 s',t+3,'FREIGHT TRAIN · 5s');
