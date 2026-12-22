@@ -108,6 +108,7 @@ export function Profile({ id }) {
       {wheelOpen && self && me && <PromptnessWheelModal initialStatus={p.promptness} onClose={() => setWheelOpen(false)} onStatusChange={(st) => setP((prev) => (prev ? { ...prev, promptness: st } : prev))} />}
       {plinkoOpen && self && me && <PokerPlinkoModal initialStatus={p.pokerStatus} onClose={() => setPlinkoOpen(false)} onStatusChange={(st) => setP((prev) => (prev ? { ...prev, pokerStatus: st } : prev))} />}
       <div className="pf-head">
+        <div className="pf-top">
         {self && me ? <button type="button" className="btn ghost pf-avatar" aria-label="Change avatar" onClick={() => navigate('/profile/face')}>
           <span aria-hidden="true"><Bust id={p.id} avatar={p.avatar} size={wide ? 84 : 58} /></span>
           <span>Change avatar</span>
@@ -128,17 +129,6 @@ export function Profile({ id }) {
           {p.grandCicada && <p className="pf-watch pf-cicada" data-test="pf-cicada">Wears the Grand Cicada{p.grandCicada.since ? ` · since ${new Date(p.grandCicada.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.casiRoach && <p className="pf-watch pf-roach" data-test="pf-roach">Wears the Casi-roach{p.casiRoach.since ? ` · since ${new Date(p.casiRoach.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.tourney?.total > 0 && <TrophyCase data={p.tourney} size={26} />}
-          {p.pokerStatus && (
-            <PokerStatusBar ps={p.pokerStatus} variant="profile" self={self && !!me} onOpen={self && me ? () => setPlinkoOpen(true) : undefined} />
-          )}
-          {self && me && p.promptness && (<>
-            <PromptnessProgress pr={p.promptness} compact onOpen={() => setWheelOpen(true)} />
-            <div style={{ marginTop: 6 }}>
-              <button type="button" className="pw-cta-btn" data-test="profile-spin-wheel" onClick={() => setWheelOpen(true)}>
-                {p.promptness.unclaimedSpins > 0 ? `Spin Promptness Wheel (${p.promptness.unclaimedSpins})` : 'Promptness Wheel & Odds'}
-              </button>
-            </div>
-          </>)}
           <p className="small ok" role="status">{renameStatus}</p>
           {self && p.email && <p className="small muted hide-s">{p.email}</p>}
         </div>
@@ -151,6 +141,22 @@ export function Profile({ id }) {
           </div>
         )}
         {!self && p.roomVisitAvailable && <Link className="btn small" to={`/rooms/${p.id}`}>Visit house</Link>}
+        </div>
+        {(p.pokerStatus || (self && me && p.promptness)) && (
+          <div className="pf-strips">
+            {p.pokerStatus && (
+              <PokerStatusBar ps={p.pokerStatus} variant="profile" self={self && !!me} onOpen={self && me ? () => setPlinkoOpen(true) : undefined} />
+            )}
+            {self && me && p.promptness && (
+              <div className="pf-prompt">
+                <PromptnessProgress pr={p.promptness} compact onOpen={() => setWheelOpen(true)} />
+                <button type="button" className="pw-cta-btn" data-test="profile-spin-wheel" onClick={() => setWheelOpen(true)}>
+                  {p.promptness.unclaimedSpins > 0 ? `Spin Promptness Wheel (${p.promptness.unclaimedSpins})` : 'Promptness Wheel & Odds'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {fitShop && me && <FitDialog me={me} shop={fitShop} onClose={() => setFitShop(null)} onSaved={setFitShop} />}
       <Tabs label="Profile" value={tab} onChange={setTab} tabs={tabs} />

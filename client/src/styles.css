@@ -1989,3 +1989,83 @@ button, .btn, [role=button], label { touch-action: manipulation; }
 .tq-link b { color: var(--gold); }
 .tq-link:hover, .tq-link:focus-visible { background: rgba(242, 198, 90, .16); }
 
+
+/* ---------- profile header: compact (Poker Status + Promptness side by side) ---------- */
+.profile .pf-head {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "avatar id actions" "avatar strips strips";
+  align-items: center; column-gap: 16px; row-gap: 6px; padding-top: 10px;
+}
+.profile .pf-top { display: contents; }
+.profile .pf-top > .pf-avatar, .profile .pf-top > .bust { grid-area: avatar; align-self: center; }
+.profile .pf-top > .pf-id { grid-area: id; }
+.profile .pf-top > .pf-actions, .profile .pf-top > .btn:not(.pf-avatar) { grid-area: actions; align-self: center; }
+.profile .pf-strips { grid-area: strips; }
+.profile .pf-avatar { padding: 2px 6px; gap: 2px; }
+.profile .pf-avatar > span:last-child { font-size: 11px; }
+.profile .pf-id { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; }
+.profile .pf-id > .kicker { flex: 1 1 100%; margin-bottom: 0; }
+.profile .pf-name { font-size: clamp(26px, 3vw, 40px); line-height: 1.05; }
+.profile .pf-id > p.small:empty { display: none; }
+.profile .pf-id > .pf-watch, .profile .pf-id > p { margin-top: 0; margin-bottom: 0; }
+.profile .pf-strips { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 10px; align-items: stretch; min-width: 0; }
+.profile .pf-strips > * { min-width: 0; }
+.profile .pf-strips > :only-child { grid-column: 1 / -1; }
+
+/* Poker Status: head row, slim track, prize + Plinko button on one line */
+.profile .pf-strips .ps-card { max-width: none; margin: 0; padding: 6px 12px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.profile .pf-strips .ps-head { margin-bottom: 0; }
+.profile .pf-strips .ps-track-wrap { margin: 1px 0; }
+.profile .pf-strips .ps-track { height: 8px; }
+.profile .pf-strips .ps-foot { flex-wrap: nowrap; gap: 8px; }
+.profile .pf-strips .ps-next { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile .pf-strips .ps-cta { flex: none; padding: 3px 10px; font-size: 11.5px; }
+
+/* Promptness: milestone strip with the Wheel button inline in its top row */
+.profile .pf-prompt { position: relative; display: flex; min-width: 0; }
+.profile .pf-prompt .pp-bar { flex: 1; min-width: 0; margin: 0; padding: 6px 12px 5px; display: flex; flex-direction: column; justify-content: center; }
+.profile .pf-prompt .pp-top { align-items: center; min-height: 22px; }
+.profile .pf-prompt .pp-top::after { content: ''; flex: none; width: 172px; }
+.profile .pf-prompt .pp-track { margin-top: 7px; height: 5px; }
+.profile .pf-prompt .pp-steps { margin-top: 5px; }
+.profile .pf-prompt .pp-today { margin-top: 3px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile .pf-prompt .pw-cta-btn { position: absolute; top: 5px; right: 10px; padding: 3px 10px; font-size: 11.5px; white-space: nowrap; }
+
+/* Touch devices: avatar + name on one row, action buttons on a slim row, both cards side by side */
+@media (pointer: coarse) {
+  .profile .pf-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "avatar id" "actions actions" "strips strips";
+    column-gap: 10px; row-gap: 6px; padding-top: 8px;
+  }
+  .profile .pf-top > .pf-actions { justify-content: stretch; width: 100%; flex-wrap: nowrap; gap: 6px; }
+  .profile .pf-top > .pf-actions .btn { flex: 1 1 0; min-height: 34px; padding: 4px 6px; font-size: 12.5px; }
+  .profile .pf-name { font-size: 28px; }
+  /* Two narrow columns can't hold these cards on a phone: stack them as slim full-width rows */
+  .profile .pf-strips { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .profile .pf-strips .ps-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head cta" "track track" "next next"; align-items: center; column-gap: 8px; row-gap: 5px; padding: 6px 10px; }
+  .profile .pf-strips .ps-head { grid-area: head; gap: 6px; min-width: 0; }
+  .profile .pf-strips .ps-id { min-width: 0; }
+  .profile .pf-strips .ps-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "lvl title title" "nums nums kick"; align-items: center; justify-content: start; column-gap: 6px; row-gap: 1px; }
+  .profile .pf-strips .ps-id { display: contents; }
+  .profile .pf-strips .ps-lvl-badge { grid-area: lvl; }
+  .profile .pf-strips .ps-title { grid-area: title; }
+  .profile .pf-strips .ps-kicker { grid-area: kick; justify-self: end; font-size: 10.5px; }
+  .profile .pf-strips .ps-head .ps-nums { grid-area: nums; }
+  .profile .pf-strips .ps-title { flex: 0 1 auto; }
+  .profile .pf-strips .ps-track-wrap { grid-area: track; }
+  .profile .pf-strips .ps-foot { grid-area: cta; }
+  .profile .pf-strips .ps-next { grid-area: next; white-space: normal; overflow: visible; font-size: 11px; }
+  .profile .pf-strips .ps-foot { display: contents; }
+  .profile .pf-strips .ps-cta { grid-area: cta; }
+  .profile .pf-prompt .pp-today { white-space: normal; overflow: visible; }
+  .profile .pf-prompt .pp-steps { margin-top: 6px; }
+  .profile .pf-strips .ps-card { padding: 6px 10px; }
+  .profile .pf-prompt .pp-bar { padding: 6px 10px 5px; min-height: 0; }
+  .profile .pf-prompt .pp-top::after { width: 150px; }
+  .profile .pf-prompt .pw-cta-btn { right: 8px; padding: 3px 8px; font-size: 11px; }
+}
+
+/* Short screens: keep the Overview cards readable instead of clipping them to a sliver */
+.profile .pf-body { min-height: 150px; }
+.profile { overflow-y: auto; }
