@@ -173,3 +173,15 @@
 @keyframes tq-glint { 50% { filter: drop-shadow(0 0 14px rgba(255, 224, 138, .9)); } }
 @media (prefers-reduced-motion: reduce) { .tq-win, .tq-win-card, .tq-win-card .tq-cup { animation: none; } }
 
+
+/* Heads-up blind escalation on a tourney table: a slim editorial strip above the felt. */
+.hu-blinds { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 8px; margin: 0 0 8px; padding: 6px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--tq-trim, #c9a24a) 55%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--tq-trim, #c9a24a) 55%, transparent);
+  font: 500 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--paper-2); }
+.hu-blinds-k { color: var(--gold, #f2c65a); font-weight: 600; letter-spacing: .2em; }
+.hu-blinds-amt { color: var(--paper, #f2ede4); font-weight: 600; letter-spacing: .08em; }
+.hu-blinds-sep { opacity: .5; }
+.hu-blinds-next { letter-spacing: .1em; }
+@media (pointer: coarse) {
+  .hu-blinds { margin-bottom: 6px; padding: 5px 8px; font-size: 10px; gap: 3px 6px; letter-spacing: .1em; }
+}
