@@ -231,25 +231,23 @@ test('every connected portal pair and direction serves every pair of distinct na
   assert.equal(RAILWAY.access[se].length,1);
 });
 
-test('weapon trains average under 50 seconds while serving all four stations',()=>{
+test('weapon trains always run the church and mansion route',()=>{
   const m=new Match({december:()=>true});
   m.join('driver');
   m.wave=1;
-  const stations=new Set();
-  let total=0;
-  const samples=280;
+  const samples=20;
   for(let i=0;i<samples;i++){
     m.rnd=()=>(i+.5)/samples;
     m.startTruck();
     const plan=m.truck.plan;
-    total+=plan.secs;
-    assert.ok(plan.secs<=58);
+    assert.equal(plan.code,138);
+    assert.equal(TUNNELS[plan.entrance].id,'noroeste');
+    assert.equal(TUNNELS[plan.exit].id,'suroeste');
+    assert.deepEqual(plan.calls,['La Misión','La Mansión']);
+    assert.ok(plan.secs>=40 && plan.secs<=50);
     assert.ok(plan.secs-plan.departures[1]<=20);
     assert.deepEqual(plan.legs.filter(l=>l.stop).map(l=>Math.round(l.t1-l.t0)),[7,7]);
-    for(const name of plan.calls) stations.add(name);
   }
-  assert.ok(total/samples>=40 && total/samples<=50);
-  assert.deepEqual(stations,new Set(TRAIN_STATIONS.map(s=>s.name)));
 });
 
 test('steam deliveries take time to build speed, brake to both stops and clear the tunnel before the break',()=>{
@@ -541,7 +539,7 @@ test('standing riders clear both cave mouths on the engine and every car in eith
         if(Math.abs(car.z)>54) seen.add([car.car?.name || 'engine',Math.sign(car.z)].join('/'));
       }
     }
-    assert.equal(seen.size,8);
+    assert.equal(seen.size,10);
   }
 });
 
@@ -560,7 +558,7 @@ test('the outer loop follows the cave floor through both portals with clearance 
   }
 });
 
-test('all eighteen axles stay on the rail profile from the northwest to the southwest tunnel',()=>{
+test('all twenty axles stay on the rail profile from the northwest to the southwest tunnel',()=>{
   const scene=new Group(), truck=makeTruck(), original=truck.root.children[0];
   const track=layTracks();
   scene.add(track);
@@ -570,7 +568,9 @@ test('all eighteen axles stay on the rail profile from the northwest to the sout
   assert.ok(body.visible && track.visible && truck.show.visible);
   assert.equal(truck.show.parent,truck.root);
   const axles=body.children.filter(o=>o.name.startsWith('Axle '));
-  assert.equal(axles.length,18);
+  assert.equal(axles.length,20);
+  const gunCarObj=body.getObjectByName('Armería');
+  assert.ok(gunCarObj);
   const sounds=[], offsets=[-2.1,-1.2,-.3,.6,1.65,2.93,...TRAIN_CARS.flatMap(c=>[c.centre-c.axle,c.centre+c.axle])];
   let parkedAngle, puffs=0, frontClacks=0, rearClacks=0, lastCreak=-Infinity;
   const vents=new Set(), joints=new Set();
@@ -622,10 +622,12 @@ test('all eighteen axles stay on the rail profile from the northwest to the sout
       assert.ok(Math.hypot(x-p.x,y-.425-p.y,z-p.z)<1e-5);
     });
   }
+  assert.ok(Math.hypot(truck.show.position.x-gunCarObj.position.x,truck.show.position.z-gunCarObj.position.z)<1e-5);
   assert.deepEqual(vents,new Set(['idle','whistle','left','right']));
   assert.deepEqual(joints,new Set([false,true]));
   assert.ok(lastCreak>0);
-  for(const cue of ['trainBell','trainBrake','trainWhistle','trainDrain']) assert.equal(sounds.filter(n=>n===cue).length,2,cue);
+  for(const cue of ['trainBell','trainBrake','trainDrain']) assert.equal(sounds.filter(n=>n===cue).length,2,cue);
+  assert.equal(sounds.filter(n=>n==='trainWhistle').length,1,'trainWhistle');
   assert.ok(puffs>30);
   assert.equal(sounds.filter(n=>n==='trainChuff').length,puffs);
   assert.ok(frontClacks>25 && rearClacks>25);

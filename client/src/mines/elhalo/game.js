@@ -1283,7 +1283,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       preloadCargo();
       const portal=TUNNELS[e[1]];
       sfxAt('trainWhistle',portal.x,portal.z,220);
-      say('TREN DE CARGA · 5 s',t+3,'FREIGHT TRAIN · 5s');
     }
     else if (k === 'freightLoot' && e[1]===myId) {
       sfx('pickup');
@@ -1307,7 +1306,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const portal=TUNNELS[e[1]];
       if(portal && !winter) say('SE VA EL TREN',t+1.6,'TRAIN DEPARTING');
       else big(winter?'SE VA EL EXPRESO NAVIDEÑO':'SE VA LA TROCA', 1.6);
-      sfxAt(portal?'trainWhistle':'honk', ...(portal ? [portal.x,portal.z] : TRUCK_PATH.at(-1)), 200);
+      if (!portal) sfxAt('honk', ...TRUCK_PATH.at(-1), 200);
     }
     else if (k === 'jp') {
       const tm = L.TEAMS[e[2]];
@@ -3292,7 +3291,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           near(c.x,c.z,55) ? trainSteam : null);
       } else truck.ride(c, truck.root.position, dt, reduceMotion, wheelContact, wheelSplash, waterAt);
       truck.root.position.set(c.x, c.y, c.z); truck.root.rotation.y = c.yaw;
-      truck.show.rotation.y += dt * 1.8; truck.show.position.y = 3.6 + Math.sin(tt * 2) * 0.12;
+      truck.show.rotation.y += dt * 1.8; truck.show.position.y = (truck.show.userData.baseY ?? 3.6) + Math.sin(tt * 2) * 0.12;
       if (!truckObj.plan && !stopped && near(c.x, c.z, 30) && t > engineT) { sfx('engine', panTo(c.x, c.z), volTo(c.x, c.z, 30)); engineT = t + 0.6; }
     }
     const j = jeepNow(now);

@@ -44,8 +44,13 @@ for(const mode of ['horda','ffa','teams']) for(const winter of [false,true]){
     else m.t+=39;
     m.tickFreight();
     assert.ok(!m.pendingFreight);
-    if(mode==='horda') m.wave++;
-    else m.t++;
+    if(mode==='horda') {
+      m.wave++;
+      m.tickFreight();
+      assert.ok(!m.pendingFreight, 'freight waits until mid-wave instead of firing at round start');
+      assert.ok(m.freightAt-m.t>=10 && m.freightAt-m.t<=30);
+      m.t=m.freightAt;
+    } else m.t++;
     m.tickFreight();
     assert.ok(m.snapshot().ev.some(e=>e[0]==='freight'));
     m.t+=4.9; m.tickFreight();
@@ -126,6 +131,14 @@ test('the nose hits a player once, kills ground enemies and shoves an occupied j
   const damage=p.dmg;
   m.tickFreight();
   assert.equal(p.dmg,damage);
+  // A player pushed to the edge of the front bumper by truckPush still gets hit.
+  const b2=dispatch(m,138,0,9);
+  const pushed=point(b2,0,0,-2.65);
+  truckPush(b2,pushed,.38,pushed.y,1.8);
+  Object.assign(driver,{x:pushed.x,y:b2.y,z:pushed.z,seat:null,jid:null});
+  const dShield=driver.P.shield;
+  m.tickFreight();
+  assert.ok(driver.P.shield<dShield,'player shoved by truckPush still takes train damage');
 });
 
 test('early wave clear preserves the rolling train and leaves a weapon on Main Street',()=>{

@@ -1475,12 +1475,13 @@ export const TRAIN_WIDTH_SCALE = HALF_GAUGE / .854;
 export const CABOOSE_DECK = { front:2.29, back:3.58, half:.76, top:.91 };
 export const TRAIN_CARS = [
   // Axle offsets from the engine, deck length and ride height.
-  { name:'Pinos', centre:5.25, axle:1.02, length:3.04, top:2.26 },
-  { name:'Correo', centre:8.77, axle:1.08, length:3.12, top:2.65 },
-  freightCar({centre:12.55, axle:1.32, length:3.52},'timber'),
-  freightCar({centre:16.75, axle:1.51, length:3.98},'boxcar'),
-  freightCar({centre:20.95, axle:1.32, length:3.52},'crates'),
-  { name:'Furgón de cola', centre:26.25, axle:1.96, length:6.12, top:2.55, deck:CABOOSE_DECK }
+  { name:'Armería', centre:5.25, axle:1.02, length:3.04, top:1.55, weaponCar:true },
+  { name:'Pinos', centre:8.77, axle:1.02, length:3.04, top:2.26 },
+  { name:'Correo', centre:12.29, axle:1.08, length:3.12, top:2.65 },
+  freightCar({centre:16.07, axle:1.32, length:3.52},'timber'),
+  freightCar({centre:20.27, axle:1.51, length:3.98},'boxcar'),
+  freightCar({centre:24.47, axle:1.32, length:3.52},'crates'),
+  { name:'Furgón de cola', centre:29.77, axle:1.96, length:6.12, top:2.55, deck:CABOOSE_DECK }
 ];
 export const TRAIN_TAIL = TRAIN_CARS.at(-1).centre + CABOOSE_DECK.back;
 function truckPlan(steam=false) {
