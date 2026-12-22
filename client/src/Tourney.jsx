@@ -53,11 +53,12 @@ export default function Tourney() {
         <ul className="tq-list">
           {data.levels.map((l) => {
             const short = !l.me && l.canAfford === false;
-            const label = l.me ? (l.me.leaving ? 'Leaving' : 'Your seat') : busy === l.id ? 'Sitting…' : short ? 'Can’t cover' : 'Sit';
+            const out = !l.me && !!l.bustedOut; // busted out here: no buying back in
+            const label = l.me ? (l.me.leaving ? 'Leaving' : 'Your seat') : busy === l.id ? 'Sitting…' : out ? 'Busted out' : short ? 'Can’t cover' : 'Sit';
             return (
               <li key={l.id}>
                 <button type="button" className={`tq-row tq-t${l.tier}${l.me ? ' mine' : ''}`} data-test="tourney-level" data-level={l.id}
-                  disabled={short || !!busy} onClick={() => pick(l)}
+                  disabled={short || out || !!busy} onClick={() => pick(l)}
                   aria-label={`${l.name}: ${money(l.buyIn)} buy-in, blinds ${l.smallBlind}/${l.bigBlind}, ${l.seated} of ${l.maxPlayers} seated`}>
                   <span className="tq-swatch" aria-hidden="true"><i /></span>
                   <span className="tq-info">

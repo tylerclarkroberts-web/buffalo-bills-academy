@@ -176,6 +176,7 @@ export function createTable({ id, code, name, host, settings }, ctx) {
 
 export function joinTable(t, player, wantSeat, ctx) {
   if (t.status === 'closed') throw new GameError('This table is closed');
+  if (tourneyBustedOut(t, player.id) && seatOf(t, player.id) < 0) throw new GameError(TOURNEY_NO_REBUY);
   const existing = seatOf(t, player.id);
   if (existing >= 0) {
     const s = t.seats[existing];
@@ -724,6 +725,8 @@ function wrapUp(t, ctx, result) {
 function removeSeat(t, i, ctx) {
   const s = t.seats[i];
   ledger(t, s).cashOut += s.stack;
+  // Busted out of a tourney (left, or moved out after missed turns, with nothing): that entry is over.
+  if (isTourney(t) && s.stack === 0 && !s.bot) (t.tourneyBusted ||= {})[s.playerId] = ctx?.now || Date.now();
   t.seats[i] = null;
   if (s.afkBoot && t.status !== 'closed') {
     log(t, ctx, `${s.name} was away for ${AFK_BOOT_AFTER} turns and left the table with ${s.stack} chips (the seat is open; they can rejoin any time)`);
@@ -737,7 +740,13 @@ function inLiveHand(t, seat) {
 }
 
 // ---------- chips & seating ----------
+export const TOURNEY_NO_REBUY = 'Rebuys are not allowed in tournaments';
+/** Tourney tables are freezeouts: one buy-in, no rebuys, and no buying back in after busting out. */
+export const isTourney = (t) => !!t?.tourney;
+export const tourneyBustedOut = (t, playerId) => isTourney(t) && !!t.tourneyBusted?.[playerId];
+
 function canRebuy(t, s) {
+  if (isTourney(t)) return false;
   const m = t.settings.maxRebuys;
   return m !== 0 && (m < 0 || s.rebuys < m);
 }
@@ -750,6 +759,7 @@ export function canRebuyNow(t, seat) {
 
 export function rebuy(t, playerId, ctx) {
   if (t.status === 'closed') throw new GameError('This table is closed');
+  if (isTourney(t)) throw new GameError(TOURNEY_NO_REBUY);
   const i = requireSeat(t, playerId); const s = t.seats[i];
   if (t.settings.maxRebuys === 0) throw new GameError('Rebuys are turned off at this table');
   if (!canRebuy(t, s)) throw new GameError(`You've used all ${t.settings.maxRebuys} rebuys`);
@@ -878,6 +888,7 @@ export function viewFor(t, playerId, now) {
     handNumber: t.handNumber, buttonSeat: t.buttonSeat, nextHandAt: t.nextHandAt, version: t.version,
     me: { playerId, seat: mySeat >= 0 ? mySeat : null, autoCheck: mySeat < 0 ? false : h && h.players[mySeat] ? !!h.players[mySeat].autoCheck : (t.seats[mySeat].nextAutoCheck ?? !!t.settings.autoCheck), checkFold: mySeat >= 0 && h?.players[mySeat] ? !!h.players[mySeat].checkFold : false, isHost: playerId === t.hostId,
       afkMoved: mySeat < 0 && t.status !== 'closed' ? t.afkMoved?.[playerId] || null : null,
+      tourneyBustedOut: mySeat < 0 && tourneyBustedOut(t, playerId),
       pastCards,
       canShow: t.muck && t.muck.playerId === playerId && t.lastHand?.number === t.muck.number
         ? { number: t.muck.number, cards: t.muck.cards, shown: t.muck.shown } : null, // the winner's own cards, to them only

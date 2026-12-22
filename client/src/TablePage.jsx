@@ -289,8 +289,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     <div className="tp-stage">
       {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} myFoldedCards={myFoldedCards} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
-        ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
-        : <TableFelt code={code} highFive={highFive} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
+        ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' && !view.me.tourneyBustedOut ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
+        : <TableFelt code={code} highFive={highFive} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' && !view.me.tourneyBustedOut ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
       {calhounOpen && seated && !family && <CalhounPanel code={code} view={view} onBought={load} onAsked={load} onClose={() => { setCalhounOpen(false); load(); }} />}
       <FightPills view={view} myId={myId} watch={watch} now={now} seen={resultSeen} onSeen={(id) => setResultSeen(new Set([...resultSeen, id]))} onWatch={() => setFightMode('watch')} onForfeit={() => post('fight/forfeit', { id: view.fight.id })} />
       {sayOpen && seated && <SayBox current={view.seats[mySeat]?.say?.text || ''} onClose={() => setSayOpen(false)} onSave={(text) => post('say', { text })} onPractice={() => { setSayOpen(false); setFightMode('practice'); }} />}
@@ -391,6 +391,8 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
           <><p>🤖 Bot practice table: a <b>{money(view.settings.buyIn)}</b> practice stack, never your bankroll.</p><button className="btn primary" onClick={() => join()}>Deal me in <span className="arrow">→</span></button></>
         ) : !me ? (
           <><p>Sign in to take a seat. Buy-in {money(view.settings.buyIn)}.</p><SignIn compact next={`/t/${code}`} /></>
+        ) : view.me.tourneyBustedOut ? (
+          <p data-test="tourney-busted-out">You busted out of this tourney. No rebuys, so you can't buy back in.</p>
         ) : (
           <><p>{view.me.afkMoved && <><b>You were moved out after {view.me.afkMoved.turns} missed turns.</b> Your chips went back to your bankroll. Rejoin any time: </>}Buy-in <b>{money(view.settings.buyIn)}</b> of your <b>{money(me.bankroll)}</b>. Tap a seat, or:{hand ? ' (you join next hand)' : ''}</p><button className="btn primary" onClick={() => join()}>Deal me in <span className="arrow">→</span></button></>
         )}
@@ -477,8 +479,10 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
     );
   }
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
-  if (view.me.canRebuy) {
+  if (view.me.canRebuy && !view.tourney) {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-rebuy-bar"><button className="btn primary" onClick={() => post('rebuy')} data-test="table-rebuy">Buy back in {money(view.settings.buyIn)}</button></div>);
+  } else if (seated && view.tourney && view.status !== 'closed' && myP && (myP.busted || (myP.stack < view.settings.buyIn && !myP.inHand))) {
+    out.push(<div key="rb" className="bar rebuybar" data-test="table-tourney-no-rebuy"><p className="small">No rebuys in a tourney. One buy-in is all you get.</p></div>);
   } else if (seated && view.status !== 'closed' && view.settings.maxRebuys === 0 && myP && (myP.busted || (myP.stack < view.settings.buyIn && !myP.inHand))) {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-rebuys-off"><p className="small">Rebuys are off at this table — leave and sit down again.</p></div>);
   }
@@ -884,7 +888,7 @@ function Info({ view, post, seated, code }) {
           <h3>You</h3>
           <p>Stack <b className="num">{chips(s.stack)}</b> · Net <b className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{signed(s.net)}</b></p>
           <div className="row wrap">
-            {view.me.canRebuy && <button className="btn small primary" onClick={() => post('rebuy')}>Rebuy {money(view.settings.buyIn)}</button>}
+            {view.me.canRebuy && !view.tourney && <button className="btn small primary" onClick={() => post('rebuy')}>Rebuy {money(view.settings.buyIn)}</button>}
             {s.sittingOut
               ? <button className="btn small" onClick={() => post('sitout', { sitOut: false })}>I'm back</button>
               : <button className="btn small" onClick={() => post('sitout', { sitOut: true })}>Sit out</button>}
@@ -896,7 +900,7 @@ function Info({ view, post, seated, code }) {
       <div className="block">
         <h3>Table</h3>
         <p className="small">Room <b className="mono">{code}</b> · Blinds {chips(view.settings.smallBlind)}/{chips(view.settings.bigBlind)} · Buy-in {money(view.settings.buyIn)} · {formatDuration(view.settings.turnSeconds)} a turn</p>
-        <p className="small muted info-rules">Rebuys {view.settings.maxRebuys < 0 ? 'unlimited' : view.settings.maxRebuys === 0 ? 'off' : `${view.settings.maxRebuys} each`}. If your time runs out you check when you can, otherwise fold. Miss 3 turns in a row and your seat opens up (rejoin any time).</p>
+        <p className="small muted info-rules">{view.tourney ? 'No rebuys in a tourney: one buy-in each, and busting out means you are done at this table.' : <>Rebuys {view.settings.maxRebuys < 0 ? 'unlimited' : view.settings.maxRebuys === 0 ? 'off' : `${view.settings.maxRebuys} each`}. </>}If your time runs out you check when you can, otherwise fold. Miss 3 turns in a row and your seat opens up (rejoin any time).</p>
         {view.me.isHost && view.status !== 'closed' && <fieldset className="host-settings" disabled={saving}>
           <legend>Host settings</legend>
           <label className="nt-check"><input type="checkbox" checked={!!view.settings.autoCheck} onChange={(e) => changeSetting('autoCheck', e.target.checked)} /> Automatically check when free</label>
