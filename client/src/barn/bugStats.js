@@ -30,7 +30,7 @@ export function statRows(pen, stanceId = pen?.battle?.stance) {
   const care = `The lower of Fed and Mood adds up to +10% damage in a fight. Right now ${plus(cond / 1000)}${n.hunger === n.mood ? '' : `, held back by ${n.hunger < n.mood ? 'Fed' : 'Mood'}`}.`;
   const stance = STANCES[stanceId] || STANCES.balanced;
   const juiceDmg = g.roid * ROID_POWER, juiceHp = g.roid * ROID_BULK;
-  const gear = Number(pen.gearBonus) || 0, ward = Number(pen.defenseBonus) || 0;
+  const gear = Number(pen.gearBonus) || 0, ward = pen.mythril ? 1 - (1 - (Number(pen.defenseBonus) || 0)) * 0.9 : Number(pen.defenseBonus) || 0; // Mythril Coat: True-silver takes a further 10%
   const level = c ? c.damageMultiplier - 1 : 0;
   const damage = (1 + level) * (1 + g.power) * (1 + cond / 1000) * (1 + gear) * stance.damage - 1;
   const taken = (1 - ward) * stance.taken - 1;

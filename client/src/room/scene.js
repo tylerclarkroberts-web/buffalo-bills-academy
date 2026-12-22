@@ -1346,6 +1346,7 @@ export class RoomScene {
         case 'gear-helmet': ball(gear, 0.11, '#8a623c', 0, 0.05, 0).scale.y = 0.8; cylinder(gear, 0.015, 0.015, 0.06, '#5c4028', 0, 0.16, 0, 5); break;
         case 'gear-shield': ball(gear, 0.15, '#5f8a4a', 0, 0.16, 0).scale.set(0.8, 1, 0.2); break;
         case 'gear-mandibles': mesh(gear, new THREE.TorusGeometry(0.1, 0.022, 5, 10, Math.PI), material('#d9b23d'), 0, 0.03, 0).rotation.x = -Math.PI / 2; break;
+        case 'gear-mythril': for (let i = 0; i < 4; i++) box(gear, 0.26 - i * 0.03, 0.04, 0.17, ['#e6f2fb', '#b9ccdd', '#8fa6bd', '#6d8298'][i], 0, 0.02 + i * 0.04); break;
         case 'gear-armor': for (let i = 0; i < 3; i++) box(gear, 0.24 - i * 0.04, 0.05, 0.16, '#70767c', 0, 0.025 + i * 0.05); break;
         case 'gear-bandage': box(gear, 0.2, 0.06, 0.08, '#eee6d6', 0, 0.03).rotation.y = 0.3; box(gear, 0.05, 0.065, 0.085, '#b8433e', 0, 0.03).rotation.y = 0.3; break;
       }

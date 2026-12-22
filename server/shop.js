@@ -8,7 +8,7 @@
 // per-table host switch. Avatar items can be re-fitted per player (nudge + size), stored here and drawn everywhere.
 import { GameError } from './engine/game.js';
 import { CATALOG, ITEM, TABS, AVATAR_SLOTS, BUG_SLOTS, GAG_RENAME, TOBACCO_NOTICE } from './catalog/index.js';
-import { GEAR_CAP } from './engine/bout.js';
+import { GEAR_CAP, DEFENSE_GEAR_CAP } from './engine/bout.js';
 import { BOOST_XP, STALLS, STALL_COSTS, idOf } from './barn.js';
 import { JAR_IDS, JAR_TIERS } from './engine/jars.js';
 
@@ -338,7 +338,8 @@ export class Shop {
     const kit = Object.fromEntries(['gear', 'defense', 'toy', 'part', 'bugskin', 'bughat', 'bugacc'].map((s) => [s, out[s] || null]));
     for (const s of ['bugskin', 'bughat', 'bugacc']) if (out[s]) out[s] = lookOf(out[s]);
     out.gearBonus = Math.min(GEAR_CAP, ITEM[out.gear]?.gear || 0);
-    out.defenseBonus = Math.min(GEAR_CAP, ITEM[out.defense]?.defense || 0);
+    out.defenseBonus = Math.min(ITEM[out.defense]?.mythril ? DEFENSE_GEAR_CAP : GEAR_CAP, ITEM[out.defense]?.defense || 0);
+    if (ITEM[out.defense]?.mythril) out.mythril = true;
     out.toyMood = Math.min(20, ITEM[out.toy]?.mood || 0);
     out.toyXp = Math.min(20, ITEM[out.toy]?.xp || 0); // a day, earned by the bug on its own (server/barn.js accrue)
     out.kit = kit;

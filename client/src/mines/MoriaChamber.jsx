@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom';
 import { ChamberScene } from './moriaChamber.js';
 import { MoriaDeepScene } from './moriaDeepScene.js';
 import { DEATH, ambushLine, PLAYER_HP } from './moria.js';
-import { deepLine, DEEP_END } from './moriaDeep.js';
+import { deepLine, DEEP_END, MYTHRIL_FOUND_LINE } from './moriaDeep.js';
 import './moria.css';
 
 // Behind the Doors of Durin (moria.js): the Chamber of Mazarbul, and beyond the hidden secret door
 // (unlocked after knocking the skeleton down the well): the dark descending tunnel, enormous vaulted hall,
 // lost bug rescue, goblin pillar-climb, Balrog chase, and Bridge of Khazad-dûm escape.
-export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad, bug = null, onBugTaken, onFetchLostBug, onRescueBug }) {
+export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad, bug = null, onBugTaken, onFetchLostBug, onRescueBug, onMythrilState, onMythrilFound, onMythrilClaim }) {
   const canvas = useRef(null), sceneRef = useRef(null), wakeRef = useRef(null);
   const [stage, setStage] = useState('chamber'); // 'chamber' | 'deep'
   const [deepBug, setDeepBug] = useState(null);
@@ -30,6 +30,9 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
   const rescueBugRef = useRef(onRescueBug); rescueBugRef.current = onRescueBug;
   const takenInChamberRef = useRef(null);
   const [bugLost, setBugLost] = useState(false);
+  const [mythrilNear, setMythrilNear] = useState(false);
+  const [mythrilFound, setMythrilFound] = useState(false);
+  const mythrilClaimedRef = useRef(false);
 
   useEffect(() => {
     audio?.setMuted(muted);
@@ -139,12 +142,28 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
       } catch { /* show escape screen even if offline */ }
       setDeepEnd({ kind: 'escaped', bugName: rescuedName });
     };
+    Promise.resolve().then(() => onMythrilState?.()).then((r) => { mythrilClaimedRef.current = !!r?.claimed; sceneRef.current?.setMythrilClaimed?.(!!r?.claimed); }).catch(() => {});
+    const claimMythril = async () => {
+      const sc = sceneRef.current;
+      try {
+        await Promise.resolve().then(() => onMythrilFound?.()).catch(() => {});
+        const res = await onMythrilClaim?.();
+        mythrilClaimedRef.current = true;
+        sc?.mythrilResult?.(true);
+        setMythrilFound(true);
+        setTimeout(() => setMythrilFound(false), 4200);
+        void res;
+      } catch { sc?.mythrilResult?.(false); }
+    };
     const scene = new MoriaDeepScene(canvas.current, {
       reduceMotion, lowFlash, seed: (Date.now() & 0xffff) + 17, lostBug: deepBug,
       onEvent: (type, ev, st) => {
+        if (type === 'bug-found') Promise.resolve().then(() => onMythrilFound?.()).catch(() => {});
         if (type === 'shriek') audio?.shriek?.();
         else if (type === 'goblin-swipe') { audio?.hit?.(); setFlash((f) => f + 1); }
         else if (type === 'bug-found') audio?.bugFound?.();
+        else if (type === 'mythril-near') setMythrilNear(!!ev?.near);
+        else if (type === 'mythril-pickup') claimMythril();
         else if (type === 'goblins-flee') audio?.goblinsPanic?.();
         else if (type === 'balrog-step') audio?.balrogStep?.(ev?.dist ?? 20);
         else if (type === 'balrog-light') audio?.balrogRoar?.();
@@ -172,6 +191,7 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
     });
     sceneRef.current = scene;
     window.__moriaDeep = scene;
+    scene.setMythrilClaimed(mythrilClaimedRef.current);
     const hudT = setInterval(() => {
       setLine(deepLine(scene.state));
       setPhase(scene.state.phase);
@@ -233,6 +253,18 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         )}
         <button type="button" className="m-moria-btn" data-test="moria-mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? '🔇' : '🔊'}</button>
       </div>
+      {stage === 'deep' && mythrilNear && !mythrilFound && !ended && (
+        <button type="button" className="m-moria-mythril-prompt" data-test="mythril-prompt"
+          onPointerDown={(e) => { e.preventDefault(); sceneRef.current?.tryMythrilPickup?.(); }}>
+          Something gleams faintly in the rubble… <span>take it</span>
+        </button>
+      )}
+      {mythrilFound && (
+        <div className="m-moria-mythril-found" role="status" data-test="mythril-found">
+          <b>{MYTHRIL_FOUND_LINE}</b>
+          <small>Dwarven true-silver mail. It is waiting in your Barn gear.</small>
+        </div>
+      )}
       {stage === 'chamber' && card && <div className="m-moria-card" role="status"><span>CHAMBER OF MAZARBUL</span><small>BALIN, SON OF FUNDIN · LORD OF MORIA</small></div>}
       {stage === 'deep' && balrogOut && !deepEnd && (
         <div className="m-moria-run" role="alert" data-test="moria-run-banner">RUN! ACROSS THE BRIDGE!</div>
