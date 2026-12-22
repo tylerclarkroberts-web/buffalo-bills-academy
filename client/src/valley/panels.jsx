@@ -642,9 +642,9 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       {first ? (
         <div className="ev-first-crossing">
           <b>
-            First crossing · {h.reports.length}/{firstSurveys} surveys
+            First crossing · {h.reports.length}/{firstSurveys} {firstSurveys === 1 ? 'survey' : 'surveys'}
           </b>
-          <p>“One millipede on the county. File three surveys at camp before you keep anything else.”</p>
+          <p>“One millipede on the county. File {firstSurveys === 1 ? 'one survey' : 'three surveys'} at camp before you keep anything else.”</p>
         </div>
       ) : (
         (!h.book.length || h.clearance?.guiding) && (

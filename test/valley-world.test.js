@@ -245,8 +245,8 @@ test('survey clearance points past the county catch, pays for one ordinary attem
   const h = w.profile(p);
   const shop = fieldJars(w, p, 1);
   Object.assign(h, {
-    notebook: true, countyCatch: 'first', book: ['arthropleura'], reports: [1, 2],
-    tagged: [bug.species], cards: [0, 1, 2], notes: { [bug.species]: ['feed'] },
+    notebook: true, countyCatch: 'first', book: ['arthropleura'], reports: [],
+    tagged: [bug.species], cards: [0], notes: { [bug.species]: ['feed'] },
   });
   Object.assign(p, { safe: false, samples: [0], hp: 60 });
   step();
@@ -256,10 +256,12 @@ test('survey clearance points past the county catch, pays for one ordinary attem
   step(25);
   const guide = w.snapshot(p).guide;
   assert.equal(guide.label, 'Ready to catch');
-  assert.equal(guide.species, bug.species);
+  assert.notEqual(guide.species, 'arthropleura');
+  assert.equal(species[guide.species].rank, 0);
   assert.ok(guide.id && guide.firstHunt);
-  w.action(p, { act: 'pin', species: 'darwinylus' });
-  assert.equal(w.snapshot(p).guide.species, 'darwinylus');
+  const otherCommon = guide.species === 'darwinylus' ? 'hallucinochrysa' : 'darwinylus';
+  w.action(p, { act: 'pin', species: otherCommon });
+  assert.equal(w.snapshot(p).guide.species, otherCommon);
   w.action(p, { act: 'pin', species: '' });
   opening(bug);
   w.action(p, { act: 'capture', id: bug.id, jar: 'jar-velvet' });
@@ -294,7 +296,7 @@ test('an explicit store jar preserves the survey jar, even after the guided hunt
   const { w, p, bug, opening, act, step, join } = fixture();
   const h = w.profile(p);
   Object.assign(h, {
-    reports: [1, 2], tagged: [bug.species], cards: [0, 1, 2], notes: { [bug.species]: ['feed'] },
+    reports: [], tagged: [bug.species], cards: [0], notes: { [bug.species]: ['feed'] },
   });
   Object.assign(p, { safe: false, samples: [0] });
   step();
@@ -439,7 +441,7 @@ test('tagging releases a living bug, records it once and guides the first survey
   assert.equal(w.snapshot(p).guide.label, 'Inspector');
   opening(bug);
   act('capture');
-  assert.match(p.notice, /0\/3 surveys/);
+  assert.match(p.notice, /0\/1 survey/);
   act('tag');
   act('tag');
   assert.equal(p.hunt, null);
@@ -457,7 +459,7 @@ test('tagging releases a living bug, records it once and guides the first survey
   assert.equal(h.tagged.length, 3);
   opening(bug);
   act('capture');
-  assert.match(p.notice, /0\/3 surveys/);
+  assert.match(p.notice, /0\/1 survey/);
   assert.equal(w.snapshot(p).guide.label, 'Timecard');
   for (const area of [1, 0]) {
     const card = w.doc.nodes.find((n) => n.kind === 'card' && n.area === area);
@@ -482,10 +484,10 @@ test('tagging releases a living bug, records it once and guides the first survey
   step();
   assert.deepEqual(h.reports, [0]);
   assert.deepEqual(deposits, [[]], 'only supplies were deposited');
+  assert.deepEqual(h.clearance, { jar: true, guiding: true }, 'one survey clears the hunter for ordinary catches');
   opening(bug);
   act('capture');
-  assert.match(p.notice, /1\/3 surveys/);
-  assert.deepEqual([h.book, p.haul], [[], []]);
+  assert.equal(p.haul.length, 1, 'cleared hunter can catch a common bug using the survey jar');
 });
 
 test('only valid pins reveal a trail, and anomaly tracking needs a tuned receiver', () => {
@@ -1007,9 +1009,9 @@ test('two miners search the remains and fight their own millipedes, with free re
   step(3);
   assert.equal(deposits.length, 2);
   assert.equal(h.countyCatch, 'first');
-  assert.match(requirement(h, p, 'arthropleura'), /0\/3/);
+  assert.match(requirement(h, p, 'arthropleura'), /0\/1/);
   assert.equal(w.snapshot(p).guide.label, 'Timecard', 'the deposited millipede proves the local species');
-  h.reports = [0, 1, 2];
+  h.reports = [0];
   assert.equal(requirement(h, p, 'arthropleura'), '');
   assert.equal(veteran.countyCatch, 'extra');
   assert.deepEqual(veteran.reports, [1]);
@@ -1125,4 +1127,38 @@ test('a rescue loses the unbanked jar but keeps the notebook and the same person
   assert.equal(back.haul.length, 0);
   assert.equal(w.profile(back).notebook, true);
   assert.deepEqual(back.guardian.specimen, g.specimen);
+});
+
+test('seal timing tolerates bounded client latency without accepting spoofed phases', () => {
+  const { w, p, at, bug } = fixture();
+  const h = w.profile(p);
+  h.reports.push(0);
+  fieldJars(w, p, 2);
+  at(p, bug.x, bug.z + 2);
+  p.hunt = bug.id;
+  // Server has drifted 180 ms past the edge of a rank-0 green window, but client clicked dead-center (0.84)
+  Object.assign(bug, { owner: p.id, window: 6.4, ready: 6.4 - 1.28, altitude: 0 });
+  w.action(p, { act: 'capture', id: bug.id, phase: 0.84 });
+  assert.equal(p.haul.length, 0, '440 ms lag exceeds tolerance and is rejected');
+  // Within 240 ms lag (e.g. server at 1.24, client clicked at 1.02 which is inside green [0.475..1.205])
+  Object.assign(bug, { owner: p.id, window: 6.4, ready: 6.4 - 1.24, altitude: 0, hp: 10 });
+  w.action(p, { act: 'capture', id: bug.id, phase: 1.02 });
+  assert.equal(p.haul.length, 1, 'bounded client lag succeeds when client clicked on green');
+});
+
+test('exposed opening at the 22% HP defense floor resets partner hit cooldown so fights do not stall', () => {
+  const { w, p, at, bug } = fixture();
+  at(p, bug.x, bug.z + 3);
+  p.hunt = bug.id;
+  p.timers.hit = w.t + 5;
+  Object.assign(bug, {
+    owner: p.id,
+    aggro: p.id,
+    hp: Math.ceil(bug.maxHp * 0.22),
+    aim: { x: bug.x, z: bug.z + 3, r: 2, pounce: false },
+    phase: 0,
+  });
+  w.strike(bug, [p], species[bug.species]);
+  assert.ok(bug.exposed > w.t, 'strike opens an exposed window');
+  assert.equal(p.timers.hit, 0, 'partner hit cooldown resets immediately at the 22% floor');
 });

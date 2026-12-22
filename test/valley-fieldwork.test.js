@@ -132,7 +132,7 @@ test('every personal trail stays in its walkable habitat and every weather windo
   }
 });
 
-test('three distinct reports open the lift once. Research survives a lost catch and every return', () => {
+test('one region report opens the lift once. Research survives a lost catch and every return', () => {
   const { w, p, h, join } = fixture();
   const id = 'hallucinochrysa';
   const guide = () => w.snapshot(p).guide;
@@ -140,38 +140,24 @@ test('three distinct reports open the lift once. Research survives a lost catch 
   w.action(p, { act: 'survey', area: 0 });
   assert.equal(guide().label, 'Tag a local');
   w.action(p, { act: 'survey', area: 0 });
-  for (const [area, local] of ['hallucinochrysa', 'chimerarachne', 'isotelus'].entries()) {
-    assert.equal(requirement(h, p, id), area + '/3 surveys · Open Log');
-    h.tagged.push(local);
-    h.cards.push(area);
-    p.samples = [area];
-    if (area) {
-      const id = surveyTrail(h, area);
-      assert.equal(guide().speciesId, id);
-      h.trails[id] = signsNeeded(id);
-    }
-    assert.equal(guide().label, 'Study behavior');
-    assert.ok(record(p, h, local, 'strike'));
-    if (area) {
-      assert.equal(fileReports(h, p), 0);
-      assert.equal(guide().label, 'Watch quietly');
-      assert.ok(record(p, h, area === 1 ? 'pseudopulex' : 'callichimaera', 'strike'));
-      assert.equal(fileReports(h, p), 0, 'two attacks are one kind of behavior');
-      assert.ok(record(p, h, local, 'feed'));
-    }
-    assert.equal(guide().label, 'File at camp');
-    assert.equal(fileReports(h, p), 1);
-    assert.equal(fileReports(h, p), 0);
-  }
+  assert.equal(requirement(h, p, id), '0/1 survey · Open Log');
+  h.tagged.push(id);
+  h.cards.push(0);
+  p.samples = [0];
+  assert.equal(guide().label, 'Study behavior');
+  assert.ok(record(p, h, id, 'strike'));
+  assert.equal(guide().label, 'File at camp');
+  assert.equal(fileReports(h, p), 1);
+  assert.equal(fileReports(h, p), 0);
   assert.equal(requirement(h, p, id), '');
-  assert.match(requirement(h, p, 'darwinylus'), /Tag and release/);
+  assert.equal(requirement(h, p, 'darwinylus'), '', 'common species need no extra tag/study paperwork after clearance');
   p.haul.push({ species: id });
   assert.match(requirement(h, p, id), /first catch/);
   w.leave(p, true);
   const back = join();
   assert.equal(requirement(h, back, id), '');
   assert.equal(back.haul.length, 0);
-  assert.deepEqual(h.reports, [0, 1, 2]);
+  assert.deepEqual(h.reports, [0]);
   assert.deepEqual(h.notes[id], ['strike']);
   assert.equal('charge' in w.snapshot(back), false);
   assert.equal('charge' in h, false);
@@ -200,9 +186,9 @@ test('each guided training trail stays usable through surge and drawdown, even w
 
 test('a partial trail carries over to guidance and a filed or veteran survey never adds new requirements', () => {
   const { w, p, h } = fixture();
+  h.route = 1;
   h.cards.push(1);
   h.samples.push(1);
-  h.reports.push(0);
   h.tagged.push('chimerarachne');
   h.trails.kalligramma = 2;
   h.notes = { chimerarachne: ['strike', 'feed'] };
@@ -216,7 +202,6 @@ test('a partial trail carries over to guidance and a filed or veteran survey nev
   assert.equal(fileReports(h, p), 1);
   assert.ok(reportSteps(h, p, 1).every(([done]) => done));
   assert.equal(surveyTrail(h, 1), undefined);
-  h.reports.push(2);
   assert.equal(surveyTrail(h, 4), undefined);
   assert.equal(requirement(h, p, 'chimerarachne'), '');
 });
@@ -224,7 +209,7 @@ test('a partial trail carries over to guidance and a filed or veteran survey nev
 test('reading a card, a repeated note or full jar inventory cannot replace tougher fieldwork', () => {
   const { w, p, h } = fixture();
   h.tier = 4;
-  h.reports.push(0, 1, 2);
+  h.reports.push(0);
   h.book.push('darwinylus');
   const id = 'archaboilus';
   h.seen.push(id);
@@ -243,13 +228,6 @@ test('reading a card, a repeated note or full jar inventory cannot replace tough
   h.reports.push(4);
   blockedBy(/0\/5 trail signs/);
   h.trails[id] = signsNeeded(id);
-  blockedBy(/Tag and release/);
-  h.tagged.push(id);
-  blockedBy(/0\/2 behaviors/);
-  assert.ok(record(p, h, id, 'strike'));
-  assert.ok(!record(p, h, id, 'strike'));
-  blockedBy(/1\/2 behaviors/);
-  record(p, h, id, 'feed');
   assert.equal(requirement(h, p, id), '');
   w.action(p, { act: 'capture', id: a.id });
   assert.equal(shop.jars(p.id), 0);

@@ -29,7 +29,24 @@ export function sealWidth(id, tier, h, jar) {
   return nominal * multiplier + ((h?.notes?.[id]?.length || 0) * noteBonusMs) / 2000;
 }
 
-export const firstSurveys = 3;
+export const PULSE_PERIOD = 1.6;
+export const PULSE_CENTER = 0.84;
+
+/**
+ * Resolve the seal pulse phase, allowing a bounded client-reported phase so
+ * normal snapshot/network latency doesn't turn a dead-center click into a miss.
+ * Falls back to the exact server phase when omitted or outside tolerance.
+ */
+export function resolveSealPhase(serverPhase, clientPhase) {
+  const s = ((serverPhase % PULSE_PERIOD) + PULSE_PERIOD) % PULSE_PERIOD;
+  if (typeof clientPhase !== 'number' || !Number.isFinite(clientPhase)) return s;
+  const c = ((clientPhase % PULSE_PERIOD) + PULSE_PERIOD) % PULSE_PERIOD;
+  const lag = (s - c + PULSE_PERIOD) % PULSE_PERIOD;
+  if (lag <= 0.24 || PULSE_PERIOD - lag <= 0.05) return c;
+  return s;
+}
+
+export const firstSurveys = 1;
 export const learning = (h) => (!h.book.length || h.countyCatch === 'first') && h.reports.length < firstSurveys;
 
 // Keep the gift and the guide independent. A miss costs the jar, and a
@@ -109,25 +126,13 @@ export function research(h, id) {
       found = trailSize(h, id);
     add(found >= count, found + '/' + count + ' trail signs');
   }
-  add(h.tagged.includes(id), 'Tag and release');
-  const notes = h.notes?.[id] || [];
-  if (undergrowth.includes(id)) {
-    add(notes.includes('feed') || notes.includes('sleep'), 'Watch a meal or rest · sneak and stand still');
-    add(notes.includes('strike'), 'Dodge its strike, guard a hit or recall out of danger');
-    return steps;
-  }
-  const need = s.rank >= 2 ? 2 : 1;
-  add(
-    notes.length >= need,
-    need === 1 ? 'Study one behavior' : Math.min(need, notes.length) + '/' + need + ' behaviors'
-  );
   return steps;
 }
 
 export function requirement(h, run, id) {
   if (run.haul.some((c) => c.county)) return 'Take the county specimen to camp';
   if (!h.book.length && run.haul.length) return 'Take your first catch to camp';
-  if (learning(h)) return h.reports.length + '/' + firstSurveys + ' surveys · Open Log';
+  if (learning(h)) return h.reports.length + '/' + firstSurveys + (firstSurveys === 1 ? ' survey' : ' surveys') + ' · Open Log';
   const missing = research(h, id).find((step) => !step.done);
   return missing?.label || '';
 }

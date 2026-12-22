@@ -50,7 +50,7 @@ import {
 } from './land.js';
 
 import { anchors, surveySite, spots, observe, record, fileReports, nextSign, guideFor } from './fieldwork.js';
-import { issueClearance, requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds } from './research.js';
+import { issueClearance, requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds, PULSE_PERIOD, PULSE_CENTER, resolveSealPhase } from './research.js';
 import { sharkPass } from './swim.js';
 import { diveAction, diveStep } from './diving.js';
 import { NaturalHistory } from './naturalHistory.js';
@@ -1227,9 +1227,10 @@ export class World {
         if (JAR_TIERS[nextJar].master) delete p.jarChoice;
         this.dirty = true;
       }
-      // Seal on the middle of the pulse. Allow for a snapshot in flight.
-      const phase = (w.window - w.ready) % 1.6;
-      if ((tag || !JAR_TIERS[w.jar]?.master) && Math.abs(phase - 0.84) > sealWidth(id, h.tier, h, tag ? null : w.jar)) {
+      // Seal on the middle of the pulse. Allow bounded client phase so latency
+      // doesn't turn an on-screen green hit into a miss.
+      const phase = resolveSealPhase((w.window - w.ready) % PULSE_PERIOD, m.phase);
+      if ((tag || !JAR_TIERS[w.jar]?.master) && Math.abs(phase - PULSE_CENTER) > sealWidth(id, h.tier, h, tag ? null : w.jar)) {
         this.dirty = true;
         w.seals = 0;
         w.jar = null;
@@ -1618,7 +1619,7 @@ export class World {
         target.hp - Math.ceil(dmg * (exposed ? 1.45 : 0.7))
       );
       if (exposed && target.hp <= Math.ceil(target.maxHp * 0.22)) {
-        target.ready = target.window = 4.8 + (h.tier - 1) * 0.55;
+        target.ready = target.window = 6.4 + (h.tier - 1) * 0.55;
         target.aim = null;
         target.wind = 0;
         say(p, target.seals ? 'Within 7 m · Keep sealing with the same jar' : 'Stay within 7 m with a clear path.', t);
@@ -1689,6 +1690,12 @@ export class World {
     const double = s.rank === 2 && w.phase % 2;
     w.cooldown = t + (double ? 0.42 : 2.6 - 0.23 * (s.area % 4));
     w.exposed = t + (double ? 0 : openingSeconds(s));
+    // If the wild bug is already at the 22% defense floor, let the partner strike
+    // into the exposed opening immediately instead of stalling on attack cooldown.
+    if (w.exposed > t && w.owner && w.hp <= Math.ceil(w.maxHp * 0.22)) {
+      const owner = this.players[w.owner];
+      if (owner?.timers) owner.timers.hit = 0;
+    }
   }
   stepWild(w, players) {
     const t = this.t,
