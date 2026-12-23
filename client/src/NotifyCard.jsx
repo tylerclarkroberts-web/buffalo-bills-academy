@@ -78,7 +78,7 @@ export function InviteGate({ me, path }) {
   const { safe } = useModes(); // Calhoun sits out Family and Work modes
   const [st, setSt] = useState(null); const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (!me || safe || path !== '/' || snoozed() || !(isIOS() || pushSupported())) return undefined;
+    if (!me || safe || (me.gold?.state === 'live' && !me.gold.claimed) || path !== '/' || snoozed() || !(isIOS() || pushSupported())) return undefined;
     let dead = false; let timer = 0;
     (async () => {
       const [s, here] = await Promise.all([api('GET', '/me/notify').catch(() => null), pushSupported() ? thisDeviceSubscribed() : false]);

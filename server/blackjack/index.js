@@ -4,7 +4,7 @@ import { reportMissedTurn } from '../missedTurns.js';
 // you leave or the game ends. A human house stakes a bank from their bankroll at the start and gets back whatever is
 // left. Guntrad's bank is unlimited (it never touches anyone's bankroll).
 import crypto from 'node:crypto';
-import { cents } from '../accounts.js';
+import { cents, debtError } from '../accounts.js';
 import { GameError } from '../engine/game.js';
 import { newTable, viewFor, royalInfo, RULE_TEXT, cleanSettings, tableEdge } from './table.js';
 import { edgeReport, ruleOptions, royalMaxPay, guntradProblems, MAIN_FLOOR, ROYAL_FLOOR, ACK, MIX, EDGE_TABLE } from './edge.js';
@@ -311,7 +311,15 @@ export class Blackjack {
     if (C.isContinuous(t)) return this.mutate(t, p.id, () => { const i = this.mySeat(t, p); C.laneOp(t, i, this.now(), this.rng, (lane) => fn(lane, i, true)); return this.viewOf(t, p.id); });
     return this.mutate(t, p.id, () => { G.advance(t, this.now(), this.rng); fn(t, this.mySeat(t, p)); return this.viewOf(t, p.id); });
   }
+  /** Chips this player has sitting at blackjack tables (they pay a Foreman's debt before a worksheet can). */
+  chipsOf(pid) {
+    let total = 0;
+    for (const t of Object.values(this.doc.tables)) for (const s of t.seats || []) if (s && s.id === pid && !s.left) total += s.chips || 0;
+    return total;
+  }
+  requireSolvent(p) { if (this.accounts.store.players[p.id]?.bankroll < 0) throw debtError(); }
   bet(p, code, body) {
+    this.requireSolvent(p);
     const t = this.table(code); const b = { bet: body?.bet, royal: body?.royal || {} };
     if (C.isContinuous(t) && t.status === 'playing') return this.mutate(t, p.id, () => { C.placeBet(t, this.mySeat(t, p), b, this.now(), this.rng); return this.viewOf(t, p.id); });
     return this.play(p, code, (t, i) => G.placeBet(t, i, b, this.now(), this.rng));
@@ -321,9 +329,13 @@ export class Blackjack {
     return this.play(p, code, (t, i) => G.sitOut(t, i, this.now(), this.rng));
   }
   insure(p, code, yes) { return this.play(p, code, (t, i) => G.insure(t, i, !!yes, this.now(), this.rng)); }
-  act(p, code, action) { return this.play(p, code, (t, i) => G.act(t, i, String(action || ''), this.now(), this.rng)); }
+  act(p, code, action) {
+    if (action === 'double' || action === 'split') this.requireSolvent(p);
+    return this.play(p, code, (t, i) => G.act(t, i, String(action || ''), this.now(), this.rng));
+  }
   /** Kash Bet: a late royal bet against a player dealer (see G.sneakBet and ./kash.js). */
   sneak(p, code, body) {
+    this.requireSolvent(p);
     const t = this.table(code);
     return this.mutate(t, p.id, () => {
       const i = this.mySeat(t, p);

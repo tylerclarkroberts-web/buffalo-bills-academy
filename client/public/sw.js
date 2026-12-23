@@ -13,7 +13,7 @@ self.addEventListener('push', (event) => {
   try { d = event.data ? event.data.json() : {}; } catch { d = { title: 'Buffalo Bill\u2019s Academy', body: event.data ? event.data.text() : '' }; }
   event.waitUntil((async () => {
     await self.registration.showNotification(String(d.title || 'Your turn'), {
-      body: String(d.body || ''), tag: d.tag || undefined, renotify: !!d.tag, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
+      body: String(d.body || ''), tag: d.tag || undefined, renotify: !!d.tag, icon: typeof d.icon === 'string' && d.icon.startsWith('/icons/') ? d.icon : '/icons/icon-192.png', badge: '/icons/badge-96.png',
       data: { url: typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/' },
     });
     if (typeof d.ack === 'string') {

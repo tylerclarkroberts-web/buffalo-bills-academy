@@ -15,6 +15,7 @@ import { familyHandle } from './modes/family.js';
 import { showEvoNewsBanner, showDyingBanner } from './shellNews.js';
 import { evoNewsLine, dyingLine } from './barn/evoNotes.js';
 import TourneyBanner from './TourneyBanner.jsx';
+import { LeprechaunHost, useGold, goldBanner } from './leprechaun/Leprechaun.jsx';
 
 export function Link({ to, className = '', children, ...rest }) {
   return <a href={to} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} {...rest}>{children}</a>;
@@ -134,8 +135,11 @@ export function Shell({ path, children }) {
   const compactNav = !useMedia('(min-width: 1100px)');
   const coarse = useCoarsePointer();
   const mobileLobbyActive = path === '/' && !!me && coarse && !arcade;
-  const dying = !arcade && showDyingBanner(me, path, { work });
-  const news = !arcade && !dying && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first
+  const { gold, left } = useGold(me);
+  // Leprechaun Gold and the Foreman's debt share the one banner row: debt first, then a dying bug, then the gold.
+  const goldKind = !arcade && !work ? goldBanner(me, gold, path) : null;
+  const dying = !arcade && goldKind !== 'debt' && showDyingBanner(me, path, { work });
+  const news = !arcade && !dying && !goldKind && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first
   // The Barn button's count: ask once a minute while the tab is showing, and refresh the session only when it changed.
   const waiting = useRef(0); waiting.current = me?.barnChallenges ?? 0;
   const watchSig = useRef('0:0'); watchSig.current = watchSignal(me?.watch);
@@ -183,13 +187,14 @@ export function Shell({ path, children }) {
           </>}
         </div>
       )}
-      {me?.foremanNote && !work && !arcade && (
+      {me?.foremanNote && !work && !arcade && !goldKind && (
         <div className="evo-news-banner foreman-note-banner" role="status" data-test="foreman-note-banner">
           <p>{me.foremanNote.text}</p>
           <button type="button" className="btn small" data-test="foreman-note-ack" onClick={() => api('POST', '/barn/foreman-note/ack', { id: me.foremanNote.id }).then(() => refreshSession()).catch(() => {})}>Got it</button>
         </div>
       )}
-      <main id="main" className="stage">{children}{!arcade && <Fawn />}</main>
+      {!arcade && !work && <LeprechaunHost me={me} path={path} kind={dying ? null : goldKind} gold={gold} left={left} />}
+      <main id="main" className="stage">{children}{!arcade && path !== '/worksheet' && <Fawn />}</main>
       {!arcade && (
         <footer className="legal">
           {/* The course name is a door. It is not supposed to look like one. */}

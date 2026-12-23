@@ -35,6 +35,7 @@ export function BrokeHost({ me }) {
     window.addEventListener(EVT, on);
     return () => window.removeEventListener(EVT, on);
   }, []);
+  useEffect(() => { if (me?.bankroll < 0) setState(null); }, [me?.bankroll]); // don't pop it up after the debt clears
   useEffect(() => {
     if (!state) return undefined;
     btn.current?.focus();
@@ -42,7 +43,7 @@ export function BrokeHost({ me }) {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [state]);
-  if (!state) return null;
+  if (!state || me?.bankroll < 0 || window.location.pathname === '/worksheet') return null; // a debtor gets the Foreman's banner, not the broke speech
   const close = () => setState(null);
   const need = state.need ?? me?.minBuyIn;
   return (
