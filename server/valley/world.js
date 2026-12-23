@@ -16,6 +16,7 @@ import {
   powers,
   materials,
   acidCart,
+  SEEP_COOLDOWN_S,
   acidValueTier,
   firstAcidValue,
   medic,
@@ -1501,7 +1502,7 @@ export class World {
     if (mined) {
       // Relocate and bank the shared cooldown in the same save as the
       // miner's pack. Another cut here can no longer claim this canister.
-      Object.assign(mined, seep(mined.area, this.doc.nodes), { until: t + 4 * 60 });
+      Object.assign(mined, seep(mined.area, this.doc.nodes), { until: t + SEEP_COOLDOWN_S });
       syncSeep(mined);
       this.dirty = true;
       say(p, 'First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Run and predators hear the canister.', t);

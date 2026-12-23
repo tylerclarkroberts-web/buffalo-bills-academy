@@ -1132,7 +1132,7 @@ test('a First Acid cart pays its owner once across the wallet and valley checkpo
   const opening = player().bankroll, mining = structuredClone(player().mining);
   const cart = start.nodes.find(n => n.kind === 'cart');
   const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
-  assert.equal(cart.value, 1500);
+  assert.equal(cart.value, 750);
   a.world.doc.wilds = [];
   const p = a.world.players[id];
   socket.send({ act: 'ship', value: 500000 });
@@ -1234,7 +1234,7 @@ test('a failed cart payment leaves one loaded canister, safe to retry after a re
   const enterCamp = () => a.world.connect(id, 'June', { species: 'lamprima', level: 5, bornAt: 1 });
   const p = enterCamp(), store = a.service.store;
   const h = a.world.profile(p);
-  h.acid = { id: randomUUID(), value: 1300, loaded: true };
+  h.acid = { id: randomUUID(), value: 650, loaded: true };
   const commit = store.commitPlayerDrafts;
   const events = [];
   a.service.accounts.onLog = (_, event) => events.push(event);
@@ -1252,7 +1252,7 @@ test('a failed cart payment leaves one loaded canister, safe to retry after a re
   assert.ok(a.world.doc.profiles[id].acid.loaded);
   const returned = enterCamp();
   a.world.action(returned, { act: 'ship' });
-  assert.equal(player().bankroll, before + 1300);
+  assert.equal(player().bankroll, before + 650);
   assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
 });
 
