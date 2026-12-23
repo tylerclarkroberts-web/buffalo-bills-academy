@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import { ENDS_AT, GOLD } from '../server/leprechaunGold.js';
+import { ENDS_AT, GOLD, GRANT_PUSH, holdemPosition, holdemWinnings, rankByHoldem } from '../server/leprechaunGold.js';
 import { buildWorksheet, parseAnswer, isRight } from '../server/foremanMath.js';
 
 const P256 = 'B' + 'x'.repeat(86), AUTH = 'a'.repeat(22);
@@ -30,6 +30,16 @@ async function boot({ dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-gold-')),
   const subscribe = (c, n) => call(c, 'POST', '/api/me/notify/push', { subscription: sub(n), standalone: true });
   return { dir, clock, pushes, fail, service, leprechaun, call, login, who, money, ledger, close, stop, subscribe };
 }
+
+/** Hand `amount` of chips from one seated player to another, as if a Hold'em hand had gone that way. */
+function moveChips(s, code, from, to, amount) {
+  const t = s.service.store.getTable(code);
+  const seat = (n) => t.seats.find((x) => x && x.name === n);
+  seat(from).stack -= amount; seat(to).stack += amount;
+  s.service.store.saveTable(t);
+}
+const seatStack = (s, code, n) => s.service.store.getTable(code).seats.find((x) => x && x.name === n).stack;
+
 const gold = (pushes) => pushes.filter((x) => x.payload.tag === 'leprechaun-gold');
 
 test('no notifications, no gold; turning them on pays $15,000 once, with Guntrad\u2019s push and a ledger line', async () => {
@@ -100,25 +110,30 @@ test('9:00 AM MT: first keeps it, second keeps half, the rest give it back into 
   const c = {};
   for (const [i, n] of ['Ann', 'Bob', 'Cat', 'Dee', 'Rich'].entries()) { c[n] = await s.login(n); if (n !== 'Rich') await s.subscribe(c[n], i + 1); }
   assert.equal(ENDS_AT, Date.parse('2026-12-23T16:00:00Z'));
-  // Bob's lead is all on a poker table: stacks count
+  // Bob and Ann play Hold'em: Bob takes 5,000 off Ann. Cat's big pile is Mines money, which doesn't count
   s.money('Bob', 40000);
-  assert.equal((await s.call(c.Bob, 'POST', '/api/tables', { name: 'Big', settings: { buyIn: 39000, smallBlind: 1, bigBlind: 2 } })).status, 200);
+  const big = await s.call(c.Bob, 'POST', '/api/tables', { name: 'Big', settings: { buyIn: 10000, smallBlind: 1, bigBlind: 2 } });
+  assert.equal(big.status, 200);
+  assert.equal((await s.call(c.Ann, 'POST', `/api/tables/${big.body.code}/join`)).status, 200);
+  moveChips(s, big.body.code, 'Ann', 'Bob', 5000);
   s.money('Ann', 30000); s.money('Cat', 20000); s.money('Dee', 500); s.money('Rich', 999999);
+  s.service.accounts.change(s.who('Cat'), 50000, 'mine', 'Acid Mines: shift complete');
   s.clock.t = ENDS_AT - 1; await s.call(c.Ann, 'GET', '/api/me');
   assert.equal(s.who('Ann').bankroll, 30000, 'not a millisecond early');
   s.clock.t = ENDS_AT; await s.call(c.Ann, 'GET', '/api/me'); await s.leprechaun.idle();
   const bank = () => Object.fromEntries(['Ann', 'Bob', 'Cat', 'Dee', 'Rich'].map((n) => [n, s.who(n).bankroll]));
-  const want = { Ann: 30000 - 7500, Bob: 1000, Cat: 5000, Dee: -14500, Rich: 999999 };
+  const want = { Ann: 15000, Bob: 30000, Cat: 70000 - 7500, Dee: -14500, Rich: 999999 };
   assert.deepEqual(bank(), want);
-  assert.deepEqual(['Bob', 'Ann', 'Cat', 'Dee'].map((n) => s.who(n).leprechaun.rank), [1, 2, 3, 4]);
+  assert.deepEqual(['Bob', 'Cat', 'Dee', 'Ann'].map((n) => s.who(n).leprechaun.rank), [1, 2, 3, 4]);
+  assert.deepEqual(['Bob', 'Ann', 'Cat', 'Dee'].map((n) => s.who(n).leprechaun.holdem), [5000, -5000, 0, 0]);
   assert.equal(s.who('Rich').leprechaun, undefined);
   assert.equal(s.ledger('leprechaun-vanish').length, 3);
   assert.equal(s.ledger('leprechaun-vanish').find((r) => r.p === s.who('Dee').id).bal, -14500);
   const told = () => s.pushes.filter((x) => x.payload.tag === 'leprechaun-vanish');
   assert.equal(told().length, 4);
   assert.match(told().find((x) => x.endpoint === sub(4).endpoint).payload.body, /in the hole/);
-  assert.match(told().find((x) => x.endpoint === sub(2).endpoint).payload.body, /Chip leader/);
-  assert.match(told().find((x) => x.endpoint === sub(1).endpoint).payload.body, /Second place/);
+  assert.match(told().find((x) => x.endpoint === sub(2).endpoint).payload.body, /Most Texas Hold’em winnings/);
+  assert.match(told().find((x) => x.endpoint === sub(3).endpoint).payload.body, /Second place/);
   s.leprechaun.settle(); assert.deepEqual(bank(), want);
   await s.close();
   s = await boot({ dir, at: ENDS_AT + 3600e3 });
@@ -140,7 +155,13 @@ test('a server that was down at 9:00 settles when it comes back', async () => {
   await s.close();
   s = await boot({ dir, at: ENDS_AT + 5 * 3600e3 });
   await new Promise((r) => setTimeout(r, 30)); await s.leprechaun.idle();
-  assert.equal(s.who('Cat').bankroll, 100 - GOLD);
+  // nobody played Hold'em: all tied on $0, so the earliest claim (then player id) decides; payouts still follow rank
+  const ranked = ['Ann', 'Bob', 'Cat'].map((n) => s.who(n)).sort((a, b) => a.leprechaun.rank - b.leprechaun.rank);
+  assert.deepEqual(ranked.map((p) => p.leprechaun.rank), [1, 2, 3]);
+  assert.deepEqual(ranked.map((p) => p.leprechaun.clawback), [0, 7500, 15000]);
+  const start = { Ann: 3 * GOLD, Bob: 2 * GOLD, Cat: 100 };
+  ranked.forEach((p, i) => assert.equal(p.bankroll, start[p.name] - [0, 7500, 15000][i]));
+  assert.equal(s.ledger('leprechaun-vanish').length, 2);
   await s.stop();
 });
 
@@ -219,4 +240,100 @@ test('worksheet problems and answer forms', () => {
   assert.deepEqual(buildWorksheet(7), buildWorksheet(7));
   for (const [raw, v] of [['-3', -3], ['\u22123', -3], ['x = 4', 4], [' 4.0 ', 4], ['1/2', 0.5], ['.5', 0.5], ['-6/4', -1.5], ['45\u00b0', 45], ['$12', 12], ['b=-7', -7]]) assert.equal(parseAnswer(raw), v, raw);
   for (const raw of ['', 'four', '1/0', '2+2', '4 or 5']) assert.equal(isRight(raw, 4), false, raw);
+});
+
+test('Hold\u2019em only: #1 and #2 are the biggest Texas Hold\u2019em winners; Mines, Blackjack, slots, Barn and pre-event stacks don\u2019t count', async () => {
+  const s = await boot();
+  try {
+    const c = {};
+    for (const [i, n] of ['Ann', 'Bob', 'Cat', 'Dee', 'Eve'].entries()) { c[n] = await s.login(n); await s.subscribe(c[n], i + 1); }
+    for (const n of ['Ann', 'Bob', 'Cat', 'Dee', 'Eve']) s.money(n, 20000);
+    // a table already running before the gold landed: Bob sits on 900 of old winnings
+    const old = await s.call(c.Bob, 'POST', '/api/tables', { name: 'Old', settings: { buyIn: 1000, smallBlind: 1, bigBlind: 2 } });
+    assert.equal((await s.call(c.Cat, 'POST', `/api/tables/${old.body.code}/join`)).status, 200);
+    moveChips(s, old.body.code, 'Cat', 'Bob', 900);
+    const bobId = s.who('Bob').id, catId = s.who('Cat').id;
+    const baseline = { [bobId]: { [old.body.code]: holdemPosition(s.service.store.getTable(old.body.code), bobId) }, [catId]: { [old.body.code]: holdemPosition(s.service.store.getTable(old.body.code), catId) } };
+    assert.equal(baseline[bobId][old.body.code], 900);
+    s.leprechaun.holdemBaseline = baseline;
+    // during the event: Ann wins 300 from Dee, Eve wins 100 from Dee, Bob loses 200 to Cat on the old table
+    const t = await s.call(c.Ann, 'POST', '/api/tables', { name: 'New', settings: { buyIn: 1000, smallBlind: 1, bigBlind: 2 } });
+    for (const n of ['Dee', 'Eve']) assert.equal((await s.call(c[n], 'POST', `/api/tables/${t.body.code}/join`)).status, 200);
+    moveChips(s, t.body.code, 'Dee', 'Ann', 300);
+    moveChips(s, t.body.code, 'Dee', 'Eve', 100);
+    moveChips(s, old.body.code, 'Bob', 'Cat', 200);
+    // non-Hold'em money: Dee wins big in the Mines, Cat at Blackjack, Bob at slots; Eve buys in at another table
+    s.service.accounts.change(s.who('Dee'), 40000, 'mine', 'Acid Mines');
+    s.service.accounts.change(s.who('Cat'), 30000, 'blackjack', 'Blackjack win');
+    s.service.accounts.change(s.who('Bob'), 25000, 'slots', 'Slots win');
+    assert.equal((await s.call(c.Eve, 'POST', '/api/tables', { name: 'Other', settings: { buyIn: 5000, smallBlind: 1, bigBlind: 2 } })).status, 200);
+    const view = (await s.call(c.Ann, 'GET', '/api/leprechaun')).body;
+    assert.equal(view.rankedBy, 'holdem');
+    assert.deepEqual(view.standings.map((x) => [x.rank, x.name, x.holdem]), [[1, 'Ann', 300], [2, 'Cat', 200], [3, 'Eve', 100], [4, 'Bob', -200], [5, 'Dee', -400]]);
+    assert.equal((await s.call(null, 'GET', '/api/leprechaun')).body.standings, undefined, 'standings only for claimants');
+    s.clock.t = ENDS_AT; await s.call(c.Ann, 'GET', '/api/me'); await s.leprechaun.idle();
+    assert.deepEqual(['Ann', 'Cat', 'Eve', 'Bob', 'Dee'].map((n) => s.who(n).leprechaun.rank), [1, 2, 3, 4, 5]);
+    const kept = (n) => GOLD - s.who(n).leprechaun.clawback;
+    assert.deepEqual(['Ann', 'Cat', 'Eve', 'Bob', 'Dee'].map(kept), [15000, 7500, 0, 0, 0]);
+    assert.equal(s.ledger('leprechaun-vanish').length, 4); // 2nd place's half plus three full clawbacks
+    assert.equal((await s.call(c.Ann, 'GET', '/api/leprechaun')).body.standings, undefined, 'no live standings once settled');
+  } finally { await s.stop(); }
+});
+
+test('Hold\u2019em position: buy-ins, rebuys, cash-outs and blinds in a live hand are neutral; a finished hand moves exactly the pot', async () => {
+  const s = await boot();
+  try {
+    const ann = await s.login('Ann'), bob = await s.login('Bob');
+    await s.subscribe(ann, 1); await s.subscribe(bob, 2);
+    const pos = (code, n) => holdemPosition(s.service.store.getTable(code), s.who(n).id);
+    const t = await s.call(ann, 'POST', '/api/tables', { name: 'Live', settings: { buyIn: 200, smallBlind: 5, bigBlind: 10, skipPreflop: true } });
+    const code = t.body.code;
+    assert.equal((await s.call(bob, 'POST', `/api/tables/${code}/join`)).status, 200);
+    assert.equal(pos(code, 'Ann'), 0); assert.equal(pos(code, 'Bob'), 0);
+    assert.equal((await s.call(ann, 'POST', `/api/tables/${code}/start`)).status, 200);
+    const live = s.service.store.getTable(code);
+    assert.ok(live.hand, 'a hand is live');
+    assert.ok(live.hand.blinds && Object.keys(live.hand.blinds).length, 'skipped-preflop blinds are posted as dead money');
+    assert.equal(pos(code, 'Ann'), 0, 'blinds posted are still the poster\u2019s chips'); assert.equal(pos(code, 'Bob'), 0);
+    for (let i = 0; i < 30; i++) {
+      const tb = s.service.store.getTable(code);
+      if (tb.lastHand?.number >= 1 || !tb.hand || tb.hand.toAct === null || tb.hand.toAct === undefined) break;
+      const actor = tb.hand.players[tb.hand.toAct];
+      const who = actor.playerId === s.who('Ann').id ? ann : bob;
+      const v = (await s.call(who, 'GET', `/api/tables/${code}`)).body;
+      const type = v.legal?.canCheck ? 'check' : 'call';
+      await s.call(who, 'POST', `/api/tables/${code}/action`, { type, handNumber: tb.hand.number });
+    }
+    const won = holdemWinnings(s.service.store.allTables(), {});
+    const a = won.get(s.who('Ann').id) || 0, b = won.get(s.who('Bob').id) || 0;
+    assert.equal(a + b, 0);
+    assert.notEqual(a, 0, 'the finished hand moved chips');
+    // rebuy (if someone busted) and cash out: neither changes anyone's Hold'em position
+    const before = { Ann: pos(code, 'Ann'), Bob: pos(code, 'Bob') };
+    for (const [n, c] of [['Ann', ann], ['Bob', bob]]) if (seatStack(s, code, n) === 0) await s.call(c, 'POST', `/api/tables/${code}/rebuy`);
+    assert.equal((await s.call(bob, 'POST', `/api/tables/${code}/leave`)).status, 200);
+    assert.ok(s.service.store.getTable(code).ledger[s.who('Bob').id].cashOut > 0, 'Bob cashed out');
+    assert.deepEqual({ Ann: pos(code, 'Ann'), Bob: pos(code, 'Bob') }, before);
+    const again = await s.call(bob, 'POST', `/api/tables/${code}/join`); // buying back in is neutral too
+    if (again.status === 200) assert.deepEqual({ Ann: pos(code, 'Ann'), Bob: pos(code, 'Bob') }, before);
+  } finally { await s.stop(); }
+});
+
+test('ties on Hold\u2019em winnings go to whoever claimed first, then player id', () => {
+  const mk = (id, claimedAt) => ({ id, leprechaun: { claimedAt } });
+  const won = new Map([['a', 10], ['b', 10], ['c', 10], ['d', 50]]);
+  const order = rankByHoldem([mk('c', 5), mk('b', 3), mk('a', 3), mk('d', 9)], won).map((x) => x.p.id);
+  assert.deepEqual(order, ['d', 'a', 'b', 'c']);
+  assert.match(GRANT_PUSH.body, /Most Texas Hold\u2019em winnings keeps it/);
+});
+
+test('bot practice tables and tables with no economy never count as Hold\u2019em winnings', () => {
+  const tables = [
+    { code: 'BOT', econ: { debited: {}, credited: {} }, bots: { count: 1 }, seats: [{ playerId: 'a', stack: 5000 }], ledger: { a: { buyIn: 0, cashOut: 0 } } },
+    { code: 'FREE', seats: [{ playerId: 'a', stack: 5000 }], ledger: { a: { buyIn: 0, cashOut: 0 } } },
+    { code: 'REAL', econ: { debited: {}, credited: {} }, seats: [{ playerId: 'a', stack: 1200 }], ledger: { a: { buyIn: 1000, cashOut: 50 } } },
+  ];
+  assert.equal(holdemWinnings(tables, {}).get('a'), 250);
+  // a's old position on REAL was 250, so nothing won since; a baseline table that vanished is skipped
+  assert.equal(holdemWinnings(tables, { a: { REAL: 250, GONE: -700 } }).get('a'), 0);
 });

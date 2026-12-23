@@ -156,7 +156,7 @@ function GuntradCard({ me, gold, left, onClose }) {
   const two = needs && !coarse;
   const r = gold.result;
   const quote = over
-    ? (r?.rank === 1 ? 'Chip leader. Keep it. Don\u2019t make it weird.' : r?.rank === 2 ? 'Second place keeps half. I kept the other half.' : 'Poof. Gold does that. So does a good smoke.')
+    ? (r?.rank === 1 ? 'Most Texas Hold\u2019em winnings. Keep it. Don\u2019t make it weird.' : r?.rank === 2 ? 'Second place keeps half. I kept the other half.' : 'Poof. Gold does that. So does a good smoke.')
     : gold.claimed ? 'It\u2019s on your bankroll. Tomorrow at nine it goes up in smoke.' : 'Turn on notifications and it\u2019s yours. No notifications, no gold.';
   const deal = (
     <section className="lg-deal">
@@ -170,7 +170,7 @@ function GuntradCard({ me, gold, left, onClose }) {
       {gold.claimed && !over && <p className="lg-status" data-test="gold-got">Yours until 9:00 AM MT &middot; <b>{timeLeft(left)}</b> left</p>}
       <dl className="lg-rules">
         <div><dt>Disappears</dt><dd>Wed 9:00 AM MT</dd></div>
-        <div><dt>Chip leader</dt><dd>keeps $15,000</dd></div>
+        <div><dt>Most Texas Hold&rsquo;em winnings</dt><dd>keeps $15,000</dd></div>
         <div><dt>Second place</dt><dd>keeps $7,500</dd></div>
         <div><dt>Everyone else</dt><dd>loses the $15,000</dd></div>
         <div><dt>Go negative</dt><dd>5 min of 9th grade math for the Foreman</dd></div>
