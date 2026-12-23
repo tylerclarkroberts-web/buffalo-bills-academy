@@ -29,6 +29,7 @@ const Bichos = lazy(() => import('./bichos/BichosPage.jsx'));
 const Colonia = lazy(() => import('./colonia/ColoniaPage.jsx'));
 const Party = lazy(() => import('./party/PartyPage.jsx'));
 const Tourney = lazy(() => import('./Tourney.jsx'));
+const Worksheet = lazy(() => import('./leprechaun/Worksheet.jsx'));
 const PartyInvite = lazy(() => import('./party/PartyInvite.jsx')); // signed-out visitors on an invite link
 const Throwdown = lazy(() => import('./throwdown/ThrowdownPage.jsx'));
 
@@ -95,6 +96,7 @@ export default function App() {
   else if (path === '/room' || room) page = <Suspense fallback={<div className="screen muted">Opening the bunkhouse…</div>}><Room key={`${room?.[1] || 'mine'}.${me?.id || 'visitor'}`} id={room?.[1]} /></Suspense>;
   else if (path.startsWith('/profile')) page = <Profile key={`${me?.id || 'signed-out'}.self`} />;
   else if (p) page = <Profile key={`${me?.id || 'signed-out'}.${p[1]}`} id={p[1]} />;
+  else if (path === '/worksheet') page = <Suspense fallback={<div className="screen" />}><Worksheet /></Suspense>;
   else if (path.startsWith('/leaderboard')) page = <Leaderboard path={path} />;
   else if (path.startsWith('/invest')) page = <Invest />;
   else if (path.startsWith('/briefcase')) page = <Suspense fallback={<div className="screen" />}><Briefcase /></Suspense>;

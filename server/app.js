@@ -47,6 +47,7 @@ import { createMailer } from './mailer.js';
 import { createPusher } from './push.js';
 import { TurnAlerts } from './turnAlerts.js';
 import { InstallBonus } from './installBonus.js';
+import { LeprechaunGold } from './leprechaunGold.js';
 import { notePage } from './emailTemplate.js';
 import { TurnNudges } from './whoseTurn.js';
 import { tableOpenGames, rememberOpenGameInvite } from './openGames.js';
@@ -75,7 +76,7 @@ import { applyHtmlMeta } from './pageMeta.js';
 import { robotsTxt, sitemapXml } from './crawlers.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
 
-export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
+export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt, leprechaun } = {}) {
   const service = new PokerService({ dataDir, now });
   const tourney = new Tourney(service);
   const config = authConfig(env);
@@ -215,6 +216,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     allowGame: (p, game) => game !== 'party' || partyOk.can(p),
     tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}), colonia: () => Object.values(colonia.doc?.tables || {}), party: () => Object.values(party.doc?.tables || {}) } });
   service.alerts = alerts;
+  // Leprechaun Gold (Dec 22-23, 2026). A test that fakes pushes leaves the event off unless it asks for it.
+  const goldOpts = leprechaun === undefined ? (pushSend ? null : {}) : leprechaun;
+  const gold = new LeprechaunGold({ service, accounts, pusher, ...(goldOpts || {}), enabled: !!goldOpts });
+  service.leprechaun = gold;
   const challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id) || barn.doc.playerChallenges.some((c) => c.id === id);
   alerts.challengeOpen = challengeOpen;
   alerts.fightHeld = (id) => { const fight = barn.fights.get(id); return !!fight && barn.fights.held(fight); };
@@ -314,7 +319,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const dying = barn.dyingOf(p.id); // drank the purple acid, not treated yet
     return { id: p.id, name: p.name, kind: p.kind || 'guest', email: p.login?.email || p.google?.email || null, picture: p.google?.picture || null,
       username: p.login?.username || null, hasPassword: !!p.login?.hash, googleLinked: !!p.google && p.kind !== 'dev',
-      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
+      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), gold: service.leprechaun?.summary(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
@@ -737,6 +742,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Refused while seated at an open table (chips there are real bankroll money). Removes the player record,
   // their sessions, avatar file and any mine shift. Table ledgers keep the name for past results.
   function deletePlayer(p) {
+    if (p.bankroll < 0) throw new GameError('Clear your Foreman\u2019s debt before deleting your account.', 409);
     barn.expireBouts();
     if (p.barnBouts?.open) throw new GameError('Cancel your open barn bout before deleting your account.', 409);
     if (conquest.hasPending(p)) throw new GameError('Wait for your Risk bets to settle before deleting your account.', 409);
@@ -787,11 +793,20 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/me/slack/test', needPlayer, wrap((req) => slack.test(req.player)));
   // Email + web push turn alerts: one set of switches (email, push, per game). See server/turnAlerts.js.
   api.get('/me/notify', needPlayer, wrap((req) => alerts.status(req.player)));
-  api.post('/me/notify/prefs', needPlayer, wrap((req) => alerts.setPrefs(req.player, req.body)));
+  api.post('/me/notify/prefs', needPlayer, wrap(async (req) => { const out = await alerts.setPrefs(req.player, req.body); if (req.body?.push === true) await gold.claim(req.player); return out; }));
   api.post('/me/notify/email', needPlayer, wrap((req) => alerts.setEmail(req.player, req.body?.email)));
   api.delete('/me/notify/email', needPlayer, wrap((req) => alerts.clearEmail(req.player)));
   api.post('/me/notify/test', needPlayer, wrap((req) => alerts.test(req.player, req.body?.channel === 'push' ? 'push' : 'email')));
-  api.post('/me/notify/push', needPlayer, wrap((req) => alerts.subscribe(req.player, { subscription: req.body?.subscription, standalone: req.body?.standalone === true })));
+  api.post('/me/notify/push', needPlayer, wrap(async (req) => {
+    const out = await alerts.subscribe(req.player, { subscription: req.body?.subscription, standalone: req.body?.standalone === true });
+    await gold.claim(req.player); // notifications on is the whole price of Leprechaun Gold
+    return out;
+  }));
+  // Leprechaun Gold and the Foreman's math worksheet (server/leprechaunGold.js).
+  api.get('/leprechaun', wrap((req) => gold.view(req.player)));
+  api.post('/leprechaun/claim', needPlayer, wrap(async (req) => ({ ...(await gold.claim(req.player)), ...gold.view(req.player) })));
+  api.get('/foreman-math', needPlayer, wrap((req) => gold.worksheet(req.player)));
+  api.post('/foreman-math', needPlayer, wrap((req) => gold.submit(req.player, req.body?.answers)));
   api.delete('/me/notify/push', needPlayer, wrap((req) => alerts.unsubscribePush(req.player, req.body?.endpoint)));
   // The service worker's ack of a delivered push. No session: the one-use nonce that only a real push can carry is the proof.
   api.post('/push/ack', wrap((req) => alerts.ack(req.body?.nonce, req.body?.standalone === true)));
@@ -1109,6 +1124,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
-  return { app, service, shutdown, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs };
+  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); gold.close(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
+  return { app, service, shutdown, leprechaun: gold, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs };
 }

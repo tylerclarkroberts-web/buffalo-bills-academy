@@ -3,7 +3,7 @@ import { reportMissedTurn } from './missedTurns.js';
 import crypto from 'node:crypto';
 import * as G from './engine/game.js';
 import { Store } from './store.js';
-import { Accounts } from './accounts.js';
+import { Accounts, debtError } from './accounts.js';
 import * as F from './engine/fight.js';
 import { BotDriver } from './bots/driver.js';
 import { lookOf } from './shop.js';
@@ -387,7 +387,11 @@ export class PokerService {
     return this.mutate(code, (t, ctx) => G.makePublic(t, player.id, ctx), player.id);
   }
   updateSettings(code, player, input) { return this.mutate(code, (t, ctx) => G.updateSettings(t, player.id, input, ctx), player.id); }
-  act(code, player, action) { return this.mutate(code, (t, ctx) => G.act(t, player.id, action, ctx), player.id); }
+  act(code, player, action) {
+    // in debt, chips already on the table can be checked or folded, never wagered (or cashed out by leaving)
+    if (this.getTable(code).econ && ['bet', 'raise', 'call', 'allin'].includes(action?.type) && this.store.players[player.id]?.bankroll < 0) throw debtError();
+    return this.mutate(code, (t, ctx) => G.act(t, player.id, action, ctx), player.id);
+  }
   rebuy(code, player) {
     if (this.getTable(code).tourney) throw new G.GameError(G.TOURNEY_NO_REBUY, 400);
     this.requireBuyIn(code, player, 'a rebuy'); return this.mutate(code, (t, ctx) => G.rebuy(t, player.id, ctx), player.id); }

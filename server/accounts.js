@@ -7,6 +7,12 @@ export const STARTING_BANKROLL = 1000;
 const MAX_TXNS = 200;
 const MAX_SHIFT_HISTORY = 50;
 export const cents = (x) => Math.round(x * 100) / 100;
+/** A negative bankroll is Foreman's debt: nothing may be bought, bet or bought into until it is cleared. */
+export function debtError() {
+  const e = new GameError('Foreman\u2019s debt: you\u2019re in the negative. Finish his math worksheet (or win it back) before you spend or bet.', 402);
+  e.code = 'foreman_debt';
+  return e;
+}
 
 export class Accounts {
   constructor({ store, now }) { this.store = store; this.now = now; }
@@ -42,6 +48,7 @@ export class Accounts {
   }
   requireFunds(p, amount, what = 'that') {
     this.ensure(p);
+    if (p.bankroll < 0) throw debtError();
     if (p.bankroll + 1e-9 < amount) {
       throw new GameError(`You need $${fmt(amount)} for ${what} but have $${fmt(p.bankroll)}. Sell some investments or work a shift in the Acid Mines.`, 402);
     }
@@ -49,8 +56,10 @@ export class Accounts {
   /** Move money. `force` lets the poker hook record a buy-in that was already checked. */
   change(p, amount, type, note, { force = false, save = true, notify = true } = {}) {
     this.ensure(p);
+    if (amount < 0 && p.bankroll < 0 && !force) throw debtError();
     const next = cents(p.bankroll + amount);
-    if (next < -1e-9 && !force) throw new GameError(`Not enough money: you have $${fmt(p.bankroll)}.`, 402);
+    // only spending can be refused: a player in debt still gets paid
+    if (amount < 0 && next < -1e-9 && !force) throw new GameError(`Not enough money: you have $${fmt(p.bankroll)}.`, 402);
     p.bankroll = next;
     this.log(p, type, amount, note, notify);
     if (save) this.save();
