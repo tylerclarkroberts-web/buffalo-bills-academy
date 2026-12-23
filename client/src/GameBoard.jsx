@@ -172,6 +172,7 @@ export function GameBoard({ game }) {
       <BoardTabs value="games" />
       <div className="game-tabs" role="tablist" aria-label="Game">
         {games.map((g) => <button key={g.id} role="tab" aria-selected={g.id === spec.id} className={g.id === spec.id ? 'on' : ''} data-test={`game-tab-${g.id}`} onClick={() => navigate(`/leaderboard/games/${g.id}`)}>{g.label}</button>)}
+        {spec.id === 'poker' && <button type="button" className="rh-link rh-board-link" onClick={() => navigate('/leaderboard/rare-hands')} data-test="rare-hands-link">Rare hands <span aria-hidden="true">→</span></button>}
       </div>
       {err ? <div className="row wrap"><p className="error" role="alert">{err}</p><button className="btn small" onClick={() => setRetry((n) => n + 1)}>Retry</button></div>
         : !d ? <p className="muted" role="status">Loading…</p> : (

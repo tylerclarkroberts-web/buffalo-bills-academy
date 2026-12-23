@@ -37,6 +37,7 @@ import { Blackjack } from './blackjack/index.js';
 import { Scum, LIMITS as LIMITS_SCUM } from './scum/index.js';
 import { Avatars } from './avatars.js';
 import { PokerBoard } from './pokerBoard.js';
+import { RareHands } from './rareHands.js';
 import { PRIVACY_HTML, TERMS_HTML } from './legal.js';
 import { Market } from './market.js';
 import { cents } from './accounts.js';
@@ -157,6 +158,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.pokerBoard = pokerBoard;
   service.onHandsRecorded = () => pokerBoard.update();
   pokerBoard.update();
+  // The Rare Hand leaderboard (server/rareHands.js): backfills from every table's saved history at boot, then keeps up
+  // after each table change, and writes what it finds to rare-hands.json so rolled-over logs never lose a rare hand.
+  const rareHands = new RareHands({ store: service.store, now: service.now, eligible: (p) => typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true) });
+  rareHands.avatarOf = (p) => avatars.info(p);
+  service.rareHands = rareHands;
   barn.styleOf = (id, bug) => shop.bugStyle(id, bug);
   service.shop = shop;
   const briefcase = new Briefcase({ shop, npcs, barn, now: service.now }); // read-only inventory for /briefcase
@@ -224,6 +230,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   alerts.challengeOpen = challengeOpen;
   alerts.fightHeld = (id) => { const fight = barn.fights.get(id); return !!fight && barn.fights.held(fight); };
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
+  service.onTableChanged = ((prev) => (t, actorId) => { prev?.(t, actorId); rareHands.onTable(t); })(service.onTableChanged);
   barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   barn.onAccepted = (facts) => { slack.accepted(facts); alerts.accepted(facts); };
   barn.onWaiting = (facts) => { slack.waiting(facts); alerts.waiting(facts); };
@@ -497,6 +504,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   }));
   // v179: the poker leaderboard (hands won, money won) and the Roly Polyex moments. Reading is open like /leaderboard.
   api.get('/poker/board', wrap((req) => pokerBoard.board(req.player?.id || null)));
+  // Rare hands: full houses and better that won a showdown, with the pot and who they beat. Reading is open like /poker/board.
+  api.get('/poker/rare-hands', wrap((req) => rareHands.board(req.player?.id || null)));
   api.post('/poker/watch/ack', needPlayer, wrap((req) => { pokerBoard.ack(req.player.id, Number(req.body?.id) || 0); return { watch: pokerBoard.viewFor(req.player.id) }; }));
   let elhalo = null;
   // Every board reads the same players: signed in (when Google sign-in is on), with a bankroll, and not hidden.

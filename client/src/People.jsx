@@ -21,6 +21,7 @@ import { useModes } from './modes/Modes.jsx';
 import { displayTableName, familyHandle, FAMILY_GAME } from './modes/family.js';
 import { BugsBoard, BattleDetail } from './BattleBoard.jsx';
 import { GameBoard } from './GameBoard.jsx';
+import { RareHandsBoard } from './RareHands.jsx';
 import { BoardTabs, BoardTable, cash, wallet } from './BoardTable.jsx';
 import { boardOrder, nextSort } from './boardOrder.js';
 
@@ -219,6 +220,7 @@ export function Leaderboard({ path = window.location.pathname }) {
   const fight = path.match(/^\/leaderboard\/(?:bugs|battles)\/([\w-]+)/);
   if (fight) return <BattleDetail key={fight[1]} id={fight[1]} />;
   if (path.startsWith('/leaderboard/bugs') || path.startsWith('/leaderboard/battles')) return <BugsBoard />;
+  if (path.startsWith('/leaderboard/rare-hands')) return <RareHandsBoard />;
   const game = path.match(/^\/leaderboard\/games\/([\w-]+)/);
   if (game) return <GameBoard key={game[1]} game={game[1]} />;
   if (path.startsWith('/leaderboard/games') || path.startsWith('/leaderboard/poker')) return <GameBoard key="poker" game="poker" />;
