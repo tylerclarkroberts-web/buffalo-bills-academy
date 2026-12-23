@@ -85,7 +85,8 @@ export const undergrowth = Object.keys(species).slice(originalBook.length);
 export const completed = (book, list) => list.every((id) => book.includes(id));
 
 export const medic = { place: 'medic', x: -7, z: -3, fee: 10 };
-export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1500 };
+export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 750 };
+export const SEEP_COOLDOWN_S = 5 * 60;
 // Haul premium for each complete 25 m beyond the inner ring. Measure the
 // source, never the route walked. Saved canisters without an origin keep
 // the original flat rate. Neither gear changes nor a relocated seep reprice it.
@@ -93,14 +94,14 @@ export function firstAcidValue(source, origin) {
   const metres = origin ? Math.hypot(origin.x - acidCart.x, origin.z - acidCart.z) : 0;
   const bands = Math.max(0, Math.min(30, Math.floor((metres - 165) / 25)));
   const danger = origin?.dangerMult > 1 ? origin.dangerMult : 1;
-  return Math.round((acidCart.value + bands * 120) * danger * lifetimeRate(source));
+  return Math.round((acidCart.value + bands * 60) * danger * lifetimeRate(source));
 }
 
-export const acidValueTier = (value) => (value >= 4200 ? 'high' : value >= 2600 ? 'medium' : 'low');
+export const acidValueTier = (value) => (value >= 2100 ? 'high' : value >= 1300 ? 'medium' : 'low');
 
 export const shipmentValue = cargo => cargo.origin
   ? firstAcidValue(cargo, { ...cargo.origin, ...(cargo.dangerMult > 1 ? { dangerMult: cargo.dangerMult } : {}) })
-  : Math.round(1300 * lifetimeRate(cargo));
+  : Math.round(650 * lifetimeRate(cargo));
 
 // Even a Chimera and Shop-Vac must spend time cutting through the rock.
 export const firstAcidSeconds = (rate = 1) => Math.ceil(9 + 15 / Math.sqrt(Math.max(1, rate)));

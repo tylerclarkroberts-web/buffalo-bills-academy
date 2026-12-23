@@ -33,7 +33,7 @@ function encounter(species, p) {
 }
 
 test('each seep has a shared stable roll and two patches, even after a reconnect', () => {
-  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.45, 0.45, 0.7, 0.85, 0.9]);
+  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.6, 0.6, 0.8, 0.9, 0.95]);
   const nodes = crossings.map((pt, area) => ({ ...pt, area, kind: 'acid' }));
   const visitors = new DinosaurVisits();
   const p = player(c);

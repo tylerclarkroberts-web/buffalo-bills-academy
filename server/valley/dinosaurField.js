@@ -87,18 +87,18 @@ export const isPredator = (species) => !!dinosaurs[species]?.predator;
 
 export function guardChance(d) {
   const curve = [
-    [165, 0.45],
-    [300, 0.45],
-    [500, 0.7],
-    [700, 0.85],
-    [810, 0.9],
+    [165, 0.6],
+    [300, 0.6],
+    [500, 0.8],
+    [700, 0.9],
+    [810, 0.95],
   ];
   for (let i = 1; i < curve.length; i++) {
     const [x, y] = curve[i],
       [a, b] = curve[i - 1];
     if (d <= x) return b + (y - b) * Math.max(0, (d - a) / (x - a));
   }
-  return 0.9;
+  return 0.95;
 }
 
 const GUARD_MULT = {
@@ -124,12 +124,12 @@ export function seepGuard(n) {
     'velociraptor',
     'allosaurus',
     'dilophosaurus',
-    dist > 450 ? predator : 'allosaurus',
+    dist > 350 ? predator : 'allosaurus',
+    'allosaurus',
     'triceratops',
     'stegosaurus',
     'ankylosaurus',
     'pachycephalosaurus',
-    'stegosaurus',
   ];
   const species = choices[Math.floor(roll * 10)];
   return { seed, roll, species, mult: GUARD_MULT[species] || 1 };

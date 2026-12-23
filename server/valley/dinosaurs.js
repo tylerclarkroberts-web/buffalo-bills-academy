@@ -158,7 +158,7 @@ function notice(a, animals, players, sea, night, busy) {
   for (const p of players) {
     if (!outdoors(p) || p.dive > 0.85 || (hidden(p) && animals.every((h) => bodyGap(h, p.x, p.z) > 1.1))) continue;
     const loud = noise(p);
-    const range = loud ? (p.haul?.length || p.acid ? 68 : 52) : night ? 52 : 42;
+    const range = loud ? (p.acid ? 80 : p.haul?.length ? 68 : 52) : night ? 52 : 42;
     const gap = distance(a, p);
     if (gap < heard && (loud || p.partner?.swing || p.attack > 0 || p.partner?.attack > 0)) {
       sound = p;
@@ -536,10 +536,10 @@ function defend(a, animals, players, t, dt, sea, rescue, busy) {
     // A pick ringing against a seep makes its grazing guards come look.
     // Stop outside contact range. Quiet miners can leave before the herd arrives.
     if (a.guard && !a.inspect && !(t < a.listenAgain)) {
-      const miner = players.find((p) => free(p) && cutting(p) && distance(a, p) < 36 && clearLine(a, p, sea));
+      const miner = players.find((p) => free(p) && cutting(p) && distance(a, p) < 45 && clearLine(a, p, sea));
       if (miner) {
         a.inspect = { x: miner.x, z: miner.z, until: t + 12 };
-        a.listenAgain = t + 25;
+        a.listenAgain = t + 18;
       }
     }
     for (const [i, m] of animals.entries()) {
@@ -945,7 +945,7 @@ export class DinosaurVisits {
       return;
     }
     state.loud += dt;
-    if (state.loud < 2 || t < state.retry || Math.hypot(p.x, p.z) < 136) return;
+    if (state.loud < (p.acid ? 1.5 : 2) || t < state.retry || Math.hypot(p.x, p.z) < 136) return;
     const key = 'trail-' + region(p.x, p.z);
     if (this.visits.has(key)) return;
     const pass = intercept(p, players, sea, Math.random() < 0.5 ? 1 : -1);
@@ -954,7 +954,7 @@ export class DinosaurVisits {
       return;
     }
     state.done = true;
-    const chance = (p.acid ? 0.76 : p.haul.length > 1 ? 0.64 : 0.48) + (night ? 0.16 : 0);
+    const chance = (p.acid ? 0.88 : p.haul.length > 1 ? 0.64 : 0.48) + (night ? 0.16 : 0);
     if (Math.random() < chance * (0.2 + 0.8 * remoteness(p))) {
       const visitor = createVisit('dino-' + ++this.serial, pass.species, t, pass.route);
       visitor.intercept = true;
