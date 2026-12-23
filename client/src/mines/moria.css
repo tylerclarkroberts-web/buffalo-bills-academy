@@ -130,6 +130,9 @@
   color: #c9d8e8; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: .06em;
 }
 .m-moria-mythril-prompt span { color: #e6f1fb; text-decoration: underline; margin-left: 4px; }
+.m-moria-mythril-prompt { z-index: 30; touch-action: manipulation; }
+.m-moria-pickup-key { font: inherit; opacity: .8; }
+@media (pointer: coarse) { .m-moria-pickup-key { display: none; } }
 .m-moria-mythril-found {
   position: fixed; left: 50%; top: 22%; transform: translateX(-50%); z-index: 12; pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 22px; border-radius: 8px;

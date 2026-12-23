@@ -784,6 +784,15 @@ export class Mines {
   moriaBugFound(player) {
     const barn = this.barn;
     const list = barn?.doc?.goblinTaken?.[player.id] || [];
+    if (!list.length && barn) {
+      // No lost bug down there (never taken, or already rescued on an earlier visit): reaching the hall's bug spot
+      // still counts as "found", so the Mythril Coat in the corner can be picked up. Players who reached their lost
+      // bug and then escaped with it keep the old rule (their stamped record left with them).
+      if (!barn.doc.moriaHallFoundNoBug?.[player.id]) {
+        barn.commitDoc({ moriaHallFoundNoBug: { ...(barn.doc.moriaHallFoundNoBug || {}), [player.id]: this.now() } });
+      }
+      return this.moriaMythrilState(player);
+    }
     if (list.length && !list[list.length - 1].moriaHallFoundAt) {
       const next = list.map((rec, i) => (i === list.length - 1 ? { ...rec, moriaHallFoundAt: this.now() } : rec));
       barn.commitDoc({ goblinTaken: { ...(barn.doc.goblinTaken || {}), [player.id]: next } });
@@ -793,8 +802,8 @@ export class Mines {
   moriaMythrilState(player) {
     const claimed = !!this.shop?.doc?.inv?.[player.id]?.own?.['gear-mythril'];
     const list = this.barn?.doc?.goblinTaken?.[player.id] || [];
-    const found = list.some((rec) => rec?.moriaHallFoundAt);
-    return { claimed, found, eligible: !claimed && found && list.length > 0 };
+    const found = list.some((rec) => rec?.moriaHallFoundAt) || (list.length === 0 && !!this.barn?.doc?.moriaHallFoundNoBug?.[player.id]);
+    return { claimed, found, eligible: !claimed && found };
   }
   /**
    * Claim the Mythril Coat hidden in the corner of the great vaulted hall of Moria. Only once the player has found
@@ -807,8 +816,7 @@ export class Mines {
     const state = this.moriaMythrilState(player);
     if (state.claimed) return { ...state, granted: false, alreadyClaimed: true, item: { id: 'gear-mythril', name: 'Mythril Coat' } };
     const list = this.barn?.doc?.goblinTaken?.[player.id] || [];
-    if (!list.length) throw new GameError('The Mythril Coat is only found in the great hall while your lost bug is still down there.', 409);
-    if (!state.found) throw new GameError('Find your lost bug in the great hall first.', 409);
+    if (!state.found) throw new GameError(list.length ? 'Find your lost bug in the great hall first.' : 'The Mythril Coat is only found in the great hall of Moria.', 409);
     const res = shop.grantWheelItem(player.id, 'gear-mythril');
     const own = shop.doc.inv[player.id]?.own || {};
     return { ...this.moriaMythrilState(player), granted: !!res.granted, alreadyClaimed: !res.granted, item: { id: 'gear-mythril', name: 'Mythril Coat' }, gear: { own: own['gear-mythril'] || 0 } };
