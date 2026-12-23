@@ -1001,7 +1001,7 @@ function BarnHome({ me }) {
     }
     setBout(null);
   };
-  useEffect(() => { if (b && !ringOpened.current) { ringOpened.current = true; if (b.challenges.incoming.length || b.playerChallenges?.incoming.length) setRing(true); } }, [b]);
+  useEffect(() => { if (b && !ringOpened.current) { ringOpened.current = true; if (view === 'stalls' && (b.challenges.incoming.length || b.playerChallenges?.incoming.length)) setRing(true); } }, [b]);
   const battle = battleDraft || pen?.battle;
   // hatch moment: the egg's countdown ran out on this screen, so ask the server (it decides)
   useEffect(() => { if (pen?.stage === 'egg' && Date.now() + skew.current >= pen.hatchAt) load(); });

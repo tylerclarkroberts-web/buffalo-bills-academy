@@ -68,9 +68,28 @@ export class Trades {
   get doc() { return this.barn.doc; }
   list() { return this.doc.trades || []; }
   find(id) { return this.list().find((t) => t.id === id) || null; }
-  /** Postings whose bug is still in its owner's barn, hatched, and whose owner is still around. */
+  /** Find one owned bug across the partner slot, stalls, and GFR Farms. */
+  findPen(ownerId, id) {
+    const active = this.barn.penOf(ownerId, id);
+    if (active) return { pen: active, farm: false };
+    const farmed = this.barn.farmBugs(ownerId).find((pen) => idOf(pen) === Number(id)) || null;
+    return farmed ? { pen: farmed, farm: true } : { pen: null, farm: false };
+  }
+  /** Every hatched bug this player owns, active stalls first then GFR Farms. */
+  ownedBugs(ownerId) {
+    return [
+      ...this.barn.bugs(ownerId).filter((pen) => pen.stage === 'creature').map((pen) => ({ pen, farm: false })),
+      ...this.barn.farmBugs(ownerId).filter((pen) => pen.stage === 'creature').map((pen) => ({ pen, farm: true })),
+    ];
+  }
+  /** Postings whose bug is still in its owner's barn or GFR Farms, hatched, and whose owner is still around. */
   listings() {
-    return (this.doc.listings || []).filter((l) => { const p = this.store.players?.[l.owner], pen = p && !p.hidden && this.barn.penOf(l.owner, l.bug); return pen?.stage === 'creature'; });
+    return (this.doc.listings || []).filter((l) => {
+      const p = this.store.players?.[l.owner];
+      if (!p || p.hidden) return false;
+      const { pen } = this.findPen(l.owner, l.bug);
+      return pen?.stage === 'creature';
+    });
   }
   listing(id) { return this.listings().find((l) => l.id === id) || null; }
   player(id) { const p = this.store.players?.[id]; return p ? this.accounts.ensure(p) : null; }
@@ -78,12 +97,12 @@ export class Trades {
   escrow(p) { return cents(Object.values(heldOf(p)).reduce((sum, n) => sum + (Number(n) || 0), 0)); }
 
   /** Why this bug can't be traded right now, or null when it can. */
-  why(ownerId, pen) {
+  why(ownerId, pen, { farm = false } = {}) {
     const barn = this.barn, now = this.now();
     if (!pen) return 'That bug is not in the barn any more.';
-    if (barn.onExpedition?.(ownerId) && pen === barn.doc.pens[ownerId]) return 'That partner is in Shaft 13.';
+    if (!farm && barn.onExpedition?.(ownerId) && pen === barn.doc.pens[ownerId]) return 'That partner is in Shaft 13.';
     if (pen.stage === 'egg') return 'Eggs stay put until they hatch.';
-    if (pen.stage === 'dead' || now >= barn.deathAt(pen)) return 'It is resting. For good.';
+    if (pen.stage === 'dead' || (!farm && now >= barn.deathAt(pen))) return 'It is resting. For good.';
     if (isSteeze(pen.species)) return STEEZE_STUCK;
     if (isHeesheeHeld(pen)) return 'The Heeshee Mazode has it.';
     if (pen.sick) return `${pen.name} is sick. The Bug Center first.`;
@@ -91,18 +110,20 @@ export class Trades {
     if (pen.faintedAt) return `${pen.name} fainted. The Bug Center first.`;
     if (barn.fights.fightOf(ownerId)) return 'Not while a bug from that barn is in a fight.';
     const open = this.store.players?.[ownerId]?.barnBouts?.open;
-    if (open && open.petBornAt === pen.bornAt) return `${pen.name} is posted on the bout board.`;
+    if (!farm && open && open.petBornAt === pen.bornAt) return `${pen.name} is posted on the bout board.`;
     const shift = barn.mines?.doc?.active?.[ownerId];
-    if (pen === barn.doc.pens[ownerId] && shift && !shift.settlement && now - shift.startedAt < MAX_SHIFT_MS) return `${pen.name} is down the mine right now.`;
+    if (!farm && pen === barn.doc.pens[ownerId] && shift && !shift.settlement && now - shift.startedAt < MAX_SHIFT_MS) return `${pen.name} is down the mine right now.`;
     return null;
   }
   /** One bug as both sides see it in a trade: what it is (and botch/permanent gym fit), never its needs, roids or care history.
    *  `mine`: the viewer's own bug, which also says whether it has trained today. */
-  card(ownerId, pen, mine = false) {
+  card(ownerId, pen, mine = false, { farm = false } = {}) {
     const level = levelFor(pen.xp, pen.cap);
-    const fit = Math.round(gymAt(pen.gym, this.now()).fit * 100);
+    const fitAt = farm ? (pen.farmedAt || this.now()) : this.now();
+    const fit = Math.round(gymAt(pen.gym, fitAt).fit * 100);
     return { id: idOf(pen), species: pen.species, name: pen.name, level, evo: pen.evo || 0,
       ...this.barn.hpOf(pen, level),
+      ...(farm ? { farm: true } : {}),
       ...(pen.botched ? { botched: pen.botched } : {}), ...(fit > 0 ? { fit } : {}),
       ...(mine ? { gym: this.barn.gymStatus(pen) } : {}),
       style: this.barn.looksOf(ownerId, pen) || null };
@@ -110,11 +131,11 @@ export class Trades {
   /** Look up and check every bug one side puts in. */
   pick(ownerId, ids, whose) {
     return ids.map((id) => {
-      const pen = this.barn.penOf(ownerId, id);
+      const { pen, farm } = this.findPen(ownerId, id);
       if (!pen) throw new GameError(`${whose === 'yours' ? 'One of your bugs' : 'One of their bugs'} has left the barn. Look again.`, 409);
-      const why = this.why(ownerId, pen);
+      const why = this.why(ownerId, pen, { farm });
       if (why) throw new GameError(why, 409);
-      return pen;
+      return { pen, farm };
     });
   }
   /**
@@ -202,12 +223,12 @@ export class Trades {
     if (give.length > MAX_SIDE || want.length > MAX_SIDE) throw new GameError(`At most ${MAX_SIDE} bugs on each side.`, 400);
     if (!bought && this.list().filter((t) => t.status === OPEN && t.from === playerId).length >= MAX_OPEN) throw new GameError(`You have ${MAX_OPEN} offers out already. Cancel one first.`, 409);
     const mine = this.pick(playerId, give, 'yours'), theirs = this.pick(to, want, 'theirs');
-    if (!this.roomFor(to, mine.length, theirs.length)) throw new GameError(`${them.name} has no free stall for that many bugs.`, 409);
-    if (!this.roomFor(playerId, theirs.length, mine.length)) throw new GameError('You have no free stall for that many bugs. Build one, or put one of yours in.', 409);
+    if (!this.roomFor(to, mine.length, theirs.filter((x) => !x.farm).length)) throw new GameError(`${them.name} has no free stall for that many bugs.`, 409);
+    if (!this.roomFor(playerId, theirs.length, mine.filter((x) => !x.farm).length)) throw new GameError('You have no free stall for that many bugs. Build one, or put one of yours in.', 409);
     if (money > 0) this.accounts.requireFunds(me, money, 'that offer');
     const now = this.now(), id = crypto.randomUUID();
     const trade = { id, from: playerId, to, at: now, expiresAt: now + TRADE_OPEN_MS, status: OPEN, money,
-      give: mine.map((pen) => this.card(playerId, pen)), want: theirs.map((pen) => this.card(to, pen)),
+      give: mine.map(({ pen, farm }) => this.card(playerId, pen, false, { farm })), want: theirs.map(({ pen, farm }) => this.card(to, pen, false, { farm })),
       ...(body.listing ? { listing: body.listing } : {}), ...(bought ? { bought: true } : {}) };
     // Money first, in one write with its escrow entry. If the barn write after it fails, settle() sees a held amount
     // with no trade and returns it.
@@ -226,7 +247,7 @@ export class Trades {
     if (!this.player(playerId)) throw new GameError('Sign in first.', 401);
     const [bug] = asIds([body.bug]), ask = asCash(body.ask);
     if (!(ask > 0)) throw new GameError('Name a price.', 400);
-    const [pen] = this.pick(playerId, [bug], 'yours'), live = this.listings();
+    const [{ pen }] = this.pick(playerId, [bug], 'yours'), live = this.listings();
     const same = live.find((l) => l.owner === playerId && l.bug === idOf(pen));
     if (!same && live.filter((l) => l.owner === playerId).length >= MAX_POSTED) throw new GameError(`You have ${MAX_POSTED} bugs up already. Take one down first.`, 409);
     const listing = same ? { ...same, ask } : { id: crypto.randomUUID(), owner: playerId, bug: idOf(pen), ask, at: this.now() };
@@ -293,22 +314,27 @@ export class Trades {
       this.close([id], 'void', { reason: 'The money was not held.' });
       throw new GameError('That offer fell through. Nothing moved.', 409);
     }
-    if (!this.roomFor(playerId, theirs.length, mine.length)) throw new GameError('No free stall for that. Build one, or let a bug go first.', 409);
-    if (!this.roomFor(t.from, mine.length, theirs.length)) throw new GameError(`${from.name} has no free stall for that right now.`, 409);
+    if (!this.roomFor(playerId, theirs.length, mine.filter((x) => !x.farm).length)) throw new GameError('No free stall for that. Build one, or let a bug go first.', 409);
+    if (!this.roomFor(t.from, mine.length, theirs.filter((x) => !x.farm).length)) throw new GameError(`${from.name} has no free stall for that right now.`, 409);
 
     // One barn.json write: both sides' bugs out, both sides' bugs in, names, Bugdex, stale challenges, the trade's status.
     const now = this.now(), barn = this.barn, doc = barn.doc;
     const changes = { pens: { ...doc.pens }, bench: { ...doc.bench }, names: { ...doc.names }, farm: { ...(doc.farm || {}) } };
-    const out = { [t.from]: new Set(theirs.map(idOf)), [playerId]: new Set(mine.map(idOf)) };
+    const out = { [t.from]: new Set(theirs.map(({ pen }) => idOf(pen))), [playerId]: new Set(mine.map(({ pen }) => idOf(pen))) };
     const partnerMoved = {};
     for (const [owner, ids] of Object.entries(out)) {
       if (changes.pens[owner] && ids.has(idOf(changes.pens[owner]))) { delete changes.pens[owner]; partnerMoved[owner] = true; }
       changes.bench[owner] = (changes.bench[owner] || []).filter((pen) => !ids.has(idOf(pen)));
+      if (changes.farm[owner]?.length) changes.farm[owner] = changes.farm[owner].filter((pen) => !ids.has(idOf(pen)));
     }
-    const arrive = (pens, toId, fromId) => {
-      const used = new Set([...(changes.pens[toId] ? [changes.pens[toId]] : []), ...(changes.bench[toId] || [])].flatMap((pen) => [idOf(pen), pen.bornAt]));
-      for (const pen of pens) {
-        let next = barn.unstall(pen); // its stall marks come off; its needs carry on as they are
+    const arrive = (entries, toId, fromId) => {
+      const used = new Set([
+        ...(changes.pens[toId] ? [changes.pens[toId]] : []),
+        ...(changes.bench[toId] || []),
+        ...(changes.farm[toId] || []),
+      ].flatMap((pen) => [idOf(pen), pen.bornAt]));
+      for (const { pen, farm } of entries) {
+        let next = farm ? barn.thaw(pen, false, now) : barn.unstall(pen); // farm bugs thaw to now; stall marks come off
         next = structuredClone(next);
         delete next.lastBout; // fight receipts belong to the old owner's ledger
         while (used.has(idOf(next)) || used.has(next.bornAt)) { next.bornAt += 1; if (next.eggAt) next.eggAt += 1; } // ids are per owner
@@ -342,7 +368,7 @@ export class Trades {
     // One players.json write: the held cash to the recipient (and any voided offers' cash back). If this write fails,
     // the next settle() does it: the held entries are still there.
     this.reconcile();
-    return { ...this.view(playerId), accepted: { id, got: theirs.map((pen) => pen.name), gave: mine.map((pen) => pen.name), money: t.money } };
+    return { ...this.view(playerId), accepted: { id, got: theirs.map(({ pen }) => pen.name), gave: mine.map(({ pen }) => pen.name), money: t.money } };
   }
 
   /** Account deleted: every open offer to or from them is called off, and their held cash is settled first. */
@@ -376,16 +402,19 @@ export class Trades {
       ...(t.listing ? { listing: t.listing, ...(askOf.has(t.listing) ? { ask: askOf.get(t.listing) } : {}) } : {}), ...(t.bought ? { bought: true } : {}),
       ...(t.status === OPEN ? { expiresIn: Math.max(0, t.expiresAt - now) } : {}) });
     const mineAll = this.list().filter((t) => t.from === playerId || t.to === playerId);
-    const yours = (ownerId, mine = false) => this.barn.bugs(ownerId).filter((pen) => pen.stage === 'creature').map((pen) => ({ ...this.card(ownerId, pen, mine), ...(this.why(ownerId, pen) ? { why: this.why(ownerId, pen) } : {}) }));
-    const others = Object.values(players).filter((p) => p.id !== playerId && !p.hidden && this.barn.bugs(p.id).some((pen) => pen.stage === 'creature'))
+    const yours = (ownerId, mine = false) => this.ownedBugs(ownerId).map(({ pen, farm }) => {
+      const why = this.why(ownerId, pen, { farm });
+      return { ...this.card(ownerId, pen, mine, { farm }), ...(why ? { why } : {}) };
+    });
+    const others = Object.values(players).filter((p) => p.id !== playerId && !p.hidden && this.ownedBugs(p.id).length > 0)
       .map((p) => ({ id: p.id, name: p.name, bugs: yours(p.id), room: this.barn.stalls(p.id) - this.barn.bugs(p.id).length }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     const me = players[playerId], openOn = (l, who) => this.list().filter((t) => t.status === OPEN && t.listing === l.id && (who ? t.from === who : true));
     // The board: newest first. Your own postings carry how many offers they have; others' carry your offer, if any.
     const listings = [...board].sort((a, b) => b.at - a.at).map((l) => {
-      const pen = this.barn.penOf(l.owner, l.bug), why = this.why(l.owner, pen), mine = l.owner === playerId;
+      const { pen, farm } = this.findPen(l.owner, l.bug), why = this.why(l.owner, pen, { farm }), mine = l.owner === playerId;
       const sent = mine ? null : openOn(l, playerId)[0];
-      return { id: l.id, owner: l.owner, ownerName: name(l.owner), ask: l.ask, at: l.at, mine, bug: this.card(l.owner, pen, mine), ...(why ? { why } : {}),
+      return { id: l.id, owner: l.owner, ownerName: name(l.owner), ask: l.ask, at: l.at, mine, bug: this.card(l.owner, pen, mine, { farm }), ...(why ? { why } : {}),
         ...(mine ? { offers: openOn(l).length } : sent ? { sent: { id: sent.id, money: sent.money, bugs: sent.give.length } } : {}) };
     });
     return { serverNow: now, bankroll: me?.bankroll ?? null, held: this.escrow(me), maxSide: MAX_SIDE, maxOpen: MAX_OPEN, maxPosted: MAX_POSTED, openMs: TRADE_OPEN_MS,

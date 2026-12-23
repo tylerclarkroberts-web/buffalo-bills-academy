@@ -13,8 +13,8 @@ import './trades.css';
 
 const left = (ms) => { const h = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h ? `${h}h` : `${Math.max(1, m)}m`; };
 const names = (bugs) => bugs.map((b) => b.name).join(', ');
-const cardTags = (b, { hp = true } = {}) => [hp && b.hurt && b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.botched || null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
-const cardTitle = (b) => [b.name, `Lv ${b.level}`, b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.evo === 2 ? 'Stage III' : b.evo === 1 ? 'Stage II' : null, b.botched ? `botched (${b.botched})` : null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
+const cardTags = (b, { hp = true } = {}) => [b.farm ? 'GFR Farms' : null, hp && b.hurt && b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.botched || null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
+const cardTitle = (b) => [b.name, `Lv ${b.level}`, b.farm ? 'GFR Farms' : null, b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.evo === 2 ? 'Stage III' : b.evo === 1 ? 'Stage II' : null, b.botched ? `botched (${b.botched})` : null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
 const toggler = (list, set, max) => (id) => set(list.includes(id) ? list.filter((x) => x !== id) : list.length < max ? [...list, id] : list);
 
 /** One side of an offer: a row of little bugs, then the cash if any. */
@@ -38,7 +38,7 @@ function Offer({ t, meId, Thumb, busy, act, now }) {
     <div className="tr-swap"><Side bugs={t.give} cash={t.money} Thumb={Thumb} /><span className="tr-for small">{tail}</span><Side bugs={t.want} cash={0} Thumb={Thumb} />{t.status === 'open' && t.ask > 0 && <small className="muted num" data-test="trade-ask">asking {money(t.ask)}</small>}</div>
     {t.status === 'open' && <div className="barn-row">
       {incoming ? <>
-        <button className="btn primary small" disabled={busy} onClick={() => act('POST', `/barn/trades/${t.id}/accept`, `Done. ${t.give.length ? `${names(t.give)} ${t.give.length === 1 ? 'is' : 'are'} yours` : ''}${t.give.length && t.money ? ', and ' : ''}${t.money ? `${money(t.money)} is in your bankroll` : ''}.`)} data-test="trade-accept">Accept</button>
+        <button className="btn primary small" disabled={busy} onClick={() => act('POST', `/barn/trades/${t.id}/accept`, t.give.length || t.money ? `Done. ${t.give.length ? `${names(t.give)} ${t.give.length === 1 ? 'is' : 'are'} yours` : ''}${t.give.length && t.money ? ', and ' : ''}${t.money ? `${money(t.money)} is in your bankroll` : ''}.` : 'Done.')} data-test="trade-accept">Accept</button>
         <button className="btn ghost small" disabled={busy} onClick={() => act('POST', `/barn/trades/${t.id}/decline`, 'Declined.')} data-test="trade-decline">Decline</button>
       </> : <button className="btn ghost small" disabled={busy} onClick={() => act('DELETE', `/barn/trades/${t.id}`, t.money ? `Offer cancelled. ${money(t.money)} is back.` : 'Offer cancelled.')} data-test="trade-cancel">Cancel{t.money ? ` · ${money(t.money)} back` : ''}</button>}
     </div>}
@@ -59,7 +59,8 @@ function Picker({ bugs, picked, toggle, Thumb, label }) {
 function Compose({ d, Thumb, busy, send, done }) {
   const [who, setWho] = useState(d.players[0]?.id || ''), [give, setGive] = useState([]), [want, setWant] = useState([]), [cash, setCash] = useState('');
   const them = d.players.find((p) => p.id === who);
-  const amount = Number(cash) || 0, ok = (give.length || want.length) && (!amount || want.length) && amount <= (d.bankroll || 0);
+  const maxCash = Math.max(0, d.bankroll || 0);
+  const amount = Number(cash) || 0, ok = (give.length || want.length) && (!amount || (want.length && amount <= maxCash));
   if (!d.players.length) return <p className="small muted">Nobody else has a bug to trade yet. <button type="button" className="linklike" onClick={done}>Close</button></p>;
   return <form className="tr-new" onSubmit={(e) => { e.preventDefault(); send({ to: who, give, want, money: amount }).then((sent) => { if (sent) done(); }); }} data-test="trade-new">
     <label className="tr-with">Ask <select value={who} onChange={(e) => { setWho(e.target.value); setWant([]); }} data-test="trade-with">{d.players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -68,7 +69,7 @@ function Compose({ d, Thumb, busy, send, done }) {
     <p className="tr-h small">You give</p>
     <Picker bugs={d.mine} picked={give} toggle={toggler(give, setGive, d.maxSide)} Thumb={Thumb} label="Your bugs you offer" />
     <div className="tr-send">
-      <label className="tr-money">+ cash $<input type="number" inputMode="decimal" min="0" step="0.01" max={d.bankroll || 0} value={cash} placeholder="0" onChange={(e) => setCash(e.target.value)} data-test="trade-money" /></label>
+      <label className="tr-money">+ cash $<input type="number" inputMode="decimal" min="0" step="0.01" max={maxCash} value={cash} placeholder="0" onChange={(e) => setCash(e.target.value)} data-test="trade-money" /></label>
       <span className="barn-row">
         <button className="btn ghost small" type="button" onClick={done}>Cancel</button>
         <button className="btn primary" type="submit" disabled={busy || !ok} data-test="trade-send">Send offer</button>
@@ -131,16 +132,17 @@ function PostForm({ d, Thumb, busy, act, done }) {
 /** An offer on somebody's posted bug: cash, a bug of yours, or both. */
 function OfferForm({ l, d, Thumb, busy, act, done }) {
   const [cash, setCash] = useState(''), [give, setGive] = useState([]), [adding, setAdding] = useState(false);
-  const amount = Number(cash) || 0, ok = (amount > 0 || give.length) && amount <= (d.bankroll || 0);
+  const maxCash = Math.max(0, d.bankroll || 0);
+  const amount = Number(cash) || 0, ok = (amount > 0 || give.length) && (!amount || amount <= maxCash);
   const send = (e) => { e.preventDefault(); act('POST', '/barn/trades', `Offer sent to ${l.ownerName}.`, { listing: l.id, money: amount, give }).then((sent) => { if (sent) done(); }); };
   return <form className="tr-new tr-bid" onSubmit={send} data-test="offer-form">
     <div className="tr-send">
-      <label className="tr-money">Offer $<input type="number" inputMode="decimal" min="0" step="0.01" max={d.bankroll || 0} value={cash} placeholder={String(l.ask)} onChange={(e) => setCash(e.target.value)} autoFocus data-test="offer-money" /></label>
+      <label className="tr-money">Offer $<input type="number" inputMode="decimal" min="0" step="0.01" max={maxCash} value={cash} placeholder={String(l.ask)} onChange={(e) => setCash(e.target.value)} autoFocus data-test="offer-money" /></label>
       {!adding && <button type="button" className="linklike small" onClick={() => setAdding(true)} data-test="offer-add-bug">Add a bug of yours</button>}
     </div>
     {adding && <Picker bugs={d.mine} picked={give} toggle={toggler(give, setGive, d.maxSide)} Thumb={Thumb} label="Your bugs to add" />}
     <div className="tr-send">
-      <p className="small muted tr-note">{amount > (d.bankroll || 0) ? 'More than your bankroll.' : amount >= l.ask && !give.length ? 'That meets the asking price. Buy gets it now.' : amount > 0 ? `${money(amount)} is held until ${l.ownerName} answers. Back if declined or after 48h.` : `${l.ownerName} has 48 hours to answer.`}</p>
+      <p className="small muted tr-note">{amount > 0 && amount > maxCash ? 'More than your bankroll.' : amount >= l.ask && !give.length ? 'That meets the asking price. Buy gets it now.' : amount > 0 ? `${money(amount)} is held until ${l.ownerName} answers. Back if declined or after 48h.` : `${l.ownerName} has 48 hours to answer.`}</p>
       <span className="barn-row">
         <button className="btn ghost small" type="button" onClick={done}>Cancel</button>
         <button className="btn primary small" type="submit" disabled={busy || !ok} data-test="offer-send">Send offer</button>
