@@ -80,20 +80,25 @@ function Compose({ d, Thumb, busy, send, done }) {
 }
 
 /** The Foreman buys any spare at a set price by rarity; one bug of today's type a day earns a bonus. */
-function Foreman({ b, Thumb, busy, act }) {
+export function Foreman({ b, Thumb, busy, act }) {
   const [pick, setPick] = useState(null);
-  const spares = [...(b.sold ? [] : b.bugs.map((x) => ({ ...x, bonus: true }))), ...(b.standingBugs || [])];
+  // Standing buyouts switched off on the server: it leaves standingPays out (and sends no standingBugs).
+  const standingOpen = !!b?.standingPays;
+  const spares = [...(b?.sold ? [] : (b?.bugs || []).map((x) => ({ ...x, bonus: true }))), ...(standingOpen ? (b.standingBugs || []) : [])];
   const bug = spares.find((x) => x.id === pick);
-  const prices = [1, 2, 3].map((r) => `${RARITY[r].name} ${money(b.standingPays[r])}`).join(' · ');
-  const extra = (r) => (b.pays?.[r] || 0) - (b.standingPays?.[r] || 0);
-  const bonus = extra(1) === extra(2) ? `+${money(extra(1))}` : `${money(b.pays[1])} / ${money(b.pays[2])}`;
+  const prices = standingOpen ? [1, 2, 3].map((r) => `${RARITY[r].name} ${money(b.standingPays[r])}`).join(' · ') : '';
+  const extra = (r) => (b?.pays?.[r] || 0) - (b?.standingPays?.[r] || 0);
+  // With no standing price under it, today's daily price is the whole pay, so show that instead of a "+" bonus.
+  const bonus = !standingOpen ? (b?.pays?.[1] === b?.pays?.[2] ? money(b?.pays?.[1] || 0) : `${money(b?.pays?.[1] || 0)} / ${money(b?.pays?.[2] || 0)}`)
+    : extra(1) === extra(2) ? `+${money(extra(1))}` : `${money(b.pays[1])} / ${money(b.pays[2])}`;
+  if (!b) return null;
   const sell = async (x) => { if (await act('POST', '/barn/bounty', `Sold. ${money(x.pay)} is in your bankroll.`, { bug: x.id })) setPick(null); };
   return <section className="tr-sec" data-test="bounty">
     <header className="tr-head">
       <h3 className="western">The Foreman buys spares</h3>
       <span className="small muted">{b.sold ? `“${b.sold.name} is settling in fine. Do not call.”` : '“Cash on the barrel. Do not ask what for.”'}</span>
     </header>
-    <p className="small num tr-prices">{prices}</p>
+    {standingOpen && <p className="small num tr-prices" data-test="bounty-standing">{prices}</p>}
     <p className="small tr-today" data-test="bounty-today">{b.sold
       ? <>Today’s bonus is spent. Tomorrow: <TypeChip type={b.next} small /></>
       : <>Today’s bonus: <TypeChip type={b.type} small /> <b className="num">{bonus}</b> on one Common or Uncommon</>}</p>
@@ -106,7 +111,7 @@ function Foreman({ b, Thumb, busy, act }) {
       </span>
     </div> : spares.length ? <div className="tr-pick" role="group" aria-label="Your spare bugs">
       {spares.map((x) => <button key={x.id} type="button" className={`tr-chip${x.bonus ? ' bonus' : ''}`} onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="bounty-bug"><Thumb bug={x} /><BugName bug={x} /><RealName bug={x} /><BugFacts bug={x} /><b className="num tr-price">{money(x.pay)}{x.bonus ? ' bonus' : ''}</b></button>)}
-    </div> : <p className="small muted">No spares to sell. He won’t take your partner, relics or anything rebuilt.</p>}
+    </div> : <p className="small muted">{standingOpen ? 'No spares to sell. He won’t take your partner, relics or anything rebuilt.' : 'Nothing he wants today. He won’t take your partner, relics or anything rebuilt.'}</p>}
   </section>;
 }
 
