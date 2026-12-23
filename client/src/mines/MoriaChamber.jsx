@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChamberScene } from './moriaChamber.js';
+import { applyPadInput } from './controls.js';
 import { MoriaDeepScene } from './moriaDeepScene.js';
 import { DEATH, ambushLine, PLAYER_HP } from './moria.js';
 import { deepLine, DEEP_END, MYTHRIL_FOUND_LINE, LEMBAS_FOUND_LINE } from './moriaDeep.js';
@@ -274,7 +275,8 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
 
   useEffect(() => { if (dead || deepEnd) wakeRef.current?.focus(); }, [dead, deepEnd]);
 
-  const apply = (i) => { const s = sceneRef.current; if (s) Object.assign(s.input, i); };
+  // MovePad calls apply(forward, turn): two numbers, not an input object.
+  const apply = (forward, turn) => applyPadInput(sceneRef.current?.input, forward, turn);
   const s = Math.floor((elapsedMs || 0) / 1000);
   const clock = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   const swingBtn = () => { const hit = sceneRef.current?.swing(); if (hit && hit !== 'none') audio?.swing?.(hit); };
