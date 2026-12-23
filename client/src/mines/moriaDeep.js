@@ -65,7 +65,7 @@ export const DEEP = {
 export const MYTHRIL = {
   x: -17.1, z: -124.1,     // the coat, lying in the rubble behind the broken pillar
   pillar: { x: -16.1, z: -122.6, r: 0.95 }, // the fallen pillar hiding it from the aisle
-  nearDist: 2.5,           // close enough to notice and pick it up
+  nearDist: 3.6,           // close enough to notice and pick it up (comfortable even when stopped by the pillar)
   itemId: 'gear-mythril',
   name: 'Mythril Coat',
 };
@@ -84,7 +84,7 @@ export function mythrilAvailable(s, claimed = false) {
 export const LEMBAS = {
   x: 17.55, z: -124.45,     // the leaf-wrapped bread, tucked into the corner behind the fallen drum
   drum: { x: 16.35, z: -122.95, r: 0.9 }, // the fallen column drum hiding it from the hall
-  nearDist: 2.4,           // close enough to notice and pick it up
+  nearDist: 3.6,           // close enough to notice and pick it up (comfortable even when stopped by the drum)
   name: 'Lembas bread',
   level: 10,
 };

@@ -32,10 +32,12 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
   const [bugLost, setBugLost] = useState(false);
   const [mythrilNear, setMythrilNear] = useState(false);
   const [mythrilFound, setMythrilFound] = useState(false);
+  const [mythrilNote, setMythrilNote] = useState(null); // pickup failure message (never silent)
   const mythrilClaimedRef = useRef(false);
   const [lembasNear, setLembasNear] = useState(false);
   const [lembasNote, setLembasNote] = useState(null); // null | { eaten, message, levelBefore, levelAfter }
   const lembasUsedRef = useRef(false);
+  const promptPointer = useRef(0);
 
   useEffect(() => {
     audio?.setMuted(muted);
@@ -153,10 +155,16 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         const res = await onMythrilClaim?.();
         mythrilClaimedRef.current = true;
         sc?.mythrilResult?.(true);
+        setMythrilNote(null);
         setMythrilFound(true);
         setTimeout(() => setMythrilFound(false), 4200);
         void res;
-      } catch { sc?.mythrilResult?.(false); }
+      } catch (err) {
+        // never fail silently: say why, and free the coat so Space / the prompt can try again
+        sc?.mythrilResult?.(false);
+        setMythrilNote(err?.message && err?.status ? err.message : 'Could not pick up the Mythril Coat. Press SPACE to try again.');
+        setTimeout(() => setMythrilNote(null), 4200);
+      }
     };
     Promise.resolve().then(() => onLembasState?.()).then((r) => { lembasUsedRef.current = !!r?.used; sceneRef.current?.setLembasUsed?.(!!r?.used); }).catch(() => {});
     const eatLembas = async () => {
@@ -175,7 +183,11 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
           setLembasNote({ eaten: false, message: res?.message || 'The Lembas bread keeps for later.' });
           setTimeout(() => setLembasNote(null), 4200);
         }
-      } catch { sc?.lembasResult?.(false); }
+      } catch (err) {
+        sc?.lembasResult?.(false);
+        setLembasNote({ eaten: false, message: (err?.message && err?.status ? err.message + ' ' : 'Could not pick up the Lembas bread. ') + 'Press SPACE to try again.' });
+        setTimeout(() => setLembasNote(null), 4200);
+      }
     };
     const scene = new MoriaDeepScene(canvas.current, {
       reduceMotion, lowFlash, seed: (Date.now() & 0xffff) + 17, lostBug: deepBug,
@@ -232,11 +244,14 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
       scene.input.run = has('ShiftLeft', 'ShiftRight');
     };
     const swing = () => { const hit = scene.swing(); if (hit !== 'none') audio?.swing?.(hit); };
+    const promptUp = () => !!(scene.mythril?.near || scene.lembas?.near);
     const down = (e) => {
       if (e.target.closest?.('input, textarea, select')) return;
-      const k = e.key.toLowerCase();
-      if (ended) { if ((k === 'enter' || k === ' ') && wakeRef.current) { e.preventDefault(); wakeRef.current.click(); } return; }
-      if (k === ' ') { e.preventDefault(); if (!e.repeat) swing(); return; }
+      const k = (e.key || '').toLowerCase();
+      const isSpace = k === ' ' || k === 'spacebar' || e.code === 'Space';
+      if (ended) { if ((k === 'enter' || isSpace) && wakeRef.current) { e.preventDefault(); wakeRef.current.click(); } return; }
+      if (isSpace) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) swing(); return; }
+      if ((k === 'enter' || k === 'e') && promptUp()) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) swing(); return; }
       keys.add(k); keys.add(e.code); sync();
     };
     const up = (e) => { keys.delete(e.key.toLowerCase()); keys.delete(e.code); sync(); };
@@ -246,11 +261,11 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
     const pd = (e) => { if (e.pointerType === 'mouse' && e.button !== 0) return; drag = { id: e.pointerId, x: e.clientX, moved: false }; c.setPointerCapture?.(e.pointerId); };
     const pm = (e) => { if (!drag || drag.id !== e.pointerId) return; const dx = e.clientX - drag.x; if (Math.abs(dx) > 4) drag.moved = true; drag.x = e.clientX; if (!ended) scene.yaw -= dx * 0.005; };
     const pu = (e) => { if (!drag || drag.id !== e.pointerId) return; const tap = !drag.moved; drag = null; if (tap && !ended) swing(); };
-    window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
+    window.addEventListener('keydown', down, true); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
     c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
     return () => {
       clearInterval(hudT);
-      window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur);
+      window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur);
       c.removeEventListener('pointerdown', pd); c.removeEventListener('pointermove', pm); c.removeEventListener('pointerup', pu); c.removeEventListener('pointercancel', pu);
       scene.dispose();
       if (window.__moriaDeep === scene) delete window.__moriaDeep;
@@ -280,9 +295,16 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
       </div>
       {stage === 'deep' && mythrilNear && !mythrilFound && !ended && (
         <button type="button" className="m-moria-mythril-prompt" data-test="mythril-prompt"
-          onPointerDown={(e) => { e.preventDefault(); sceneRef.current?.tryMythrilPickup?.(); }}>
-          Something gleams faintly in the rubble… <span>take it</span>
+          onPointerDown={(e) => { e.preventDefault(); promptPointer.current = performance.now(); sceneRef.current?.tryMythrilPickup?.(); }}
+          onClick={() => { if (performance.now() - promptPointer.current < 700) return; sceneRef.current?.tryMythrilPickup?.(); }}>
+          Something gleams faintly in the rubble… <span>take it</span><kbd className="m-moria-pickup-key"> [SPACE]</kbd>
         </button>
+      )}
+      {mythrilNote && !mythrilFound && (
+        <div className="m-moria-mythril-found" role="status" data-test="mythril-error">
+          <b>THE MYTHRIL COAT STAYS PUT.</b>
+          <small>{mythrilNote}</small>
+        </div>
       )}
       {mythrilFound && (
         <div className="m-moria-mythril-found" role="status" data-test="mythril-found">
@@ -292,8 +314,9 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
       )}
       {stage === 'deep' && lembasNear && !lembasNote?.eaten && !ended && (
         <button type="button" className="m-moria-mythril-prompt m-moria-lembas-prompt" data-test="lembas-prompt"
-          onPointerDown={(e) => { e.preventDefault(); sceneRef.current?.tryLembasPickup?.(); }}>
-          A leaf-wrapped bundle in the shadow… <span>take it</span>
+          onPointerDown={(e) => { e.preventDefault(); promptPointer.current = performance.now(); sceneRef.current?.tryLembasPickup?.(); }}
+          onClick={() => { if (performance.now() - promptPointer.current < 700) return; sceneRef.current?.tryLembasPickup?.(); }}>
+          A leaf-wrapped bundle in the shadow… <span>take it</span><kbd className="m-moria-pickup-key"> [SPACE]</kbd>
         </button>
       )}
       {lembasNote && (
