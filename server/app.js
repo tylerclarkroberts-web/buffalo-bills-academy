@@ -51,6 +51,7 @@ import { LeprechaunGold } from './leprechaunGold.js';
 import { notePage } from './emailTemplate.js';
 import { TurnNudges } from './whoseTurn.js';
 import { tableOpenGames, rememberOpenGameInvite } from './openGames.js';
+import { joinAllPlan, joinAllOpen } from './joinAllOpen.js';
 import { openGameChallenges } from './openGameChallenges.js';
 import { cheapestBuyIn, isBroke as brokeCheck, bustedAndBroke } from './broke.js';
 import { Conquest, mountConquest } from './conquest.js';
@@ -392,8 +393,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       ...openGameChallenges({ player, barn, elhalo, now: service.now() }),
     ].filter((game) => !game.seated);
     tables.sort((a, b) => Number(!!b.invite) - Number(!!a.invite) || b.createdAt - a.createdAt);
-    return { tables };
+    const joinAll = joinAllPlan(player, { service, bj, scum, bichos, colonia, party, partyOk });
+    return { tables, joinAll: { count: joinAll.count, cost: joinAll.cost, needsAck: joinAll.needsAck } };
   }));
+  // Join all open games: one tap sits you at every joinable table under Open games (Barn bouts and El Halo stay manual).
+  api.post('/open-games/join-all', needPlayer, wrap((req) => joinAllOpen(accounts.ensure(req.player), { service, accounts, bj, scum, bichos, colonia, party, partyOk })));
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
   api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
   // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.

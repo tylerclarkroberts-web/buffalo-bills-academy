@@ -99,7 +99,8 @@ function useTables(me, path) {
       try {
         const result = await api('GET', path);
         const tables = Array.isArray(result) ? result : result.tables;
-        if (!stop) setState({ owner, path, tables, loading: false, loaded: true, pending: false, error: '' });
+        const joinAll = Array.isArray(result) ? null : result.joinAll || null;
+        if (!stop) setState({ owner, path, tables, joinAll, loading: false, loaded: true, pending: false, error: '' });
       } catch {
         if (!stop) setState((s) => ({ ...s, loading: false, pending: false, error: 'Could not load tables. Retrying shortly.' }));
       } finally { inFlight = false; }
@@ -109,10 +110,12 @@ function useTables(me, path) {
     load();
     const id = setInterval(resume, 15000);
     window.addEventListener('focus', resume);
+    window.addEventListener('lobby:refresh', resume);
     document.addEventListener('visibilitychange', resume);
     return () => {
       stop = true; reload.current = null; clearInterval(id);
       window.removeEventListener('focus', resume);
+      window.removeEventListener('lobby:refresh', resume);
       document.removeEventListener('visibilitychange', resume);
     };
   }, [owner, path]);
@@ -459,13 +462,44 @@ function TurnAndOpenGames() {
   return <><WhoseTurn /><OpenGames /><StartTableButton /></>;
 }
 
+const moneyShort = (n) => `$${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+
+function joinAllSummary(r) {
+  const n = r.joined.length;
+  const parts = [n ? `Joined ${n} open ${n === 1 ? 'game' : 'games'}${r.spent > 0 ? ` (${moneyShort(r.spent)})` : ''}.` : 'No new games joined.'];
+  const count = (reason) => r.skipped.filter((x) => x.reason === reason).length;
+  const funds = count('funds') + count('debt'), edge = count('edge'), gone = count('unavailable');
+  if (funds) parts.push(`Not enough chips for ${funds}.`);
+  if (edge) parts.push(`${edge} high-edge Blackjack ${edge === 1 ? 'table needs' : 'tables need'} your “I understand” first.`);
+  if (gone) parts.push(`${gone} filled up or closed.`);
+  return parts.join(' ');
+}
+
 function OpenGames() {
   const { me } = useSession();
   const { safe: family } = useModes();
-  const { tables, loaded, loading, error, pending, retry } = useTables(me, '/open-games');
+  const { tables, joinAll, loaded, loading, error, pending, retry } = useTables(me, '/open-games');
+  const [joining, setJoining] = useState(false);
+  const [note, setNote] = useState('');
+  const canJoinAll = !!joinAll && joinAll.count >= 1;
+  async function joinEvery() {
+    setJoining(true); setNote('');
+    try {
+      const r = await api('POST', '/open-games/join-all');
+      setNote(joinAllSummary(r));
+    } catch (e) { setNote(e.message); }
+    finally { setJoining(false); window.dispatchEvent(new Event('lobby:refresh')); refreshSession?.(); }
+  }
   return (
     <section className="lobby-open-games" aria-labelledby="lobby-open-games-title" data-test="open-games">
-      <h2 className="western" id="lobby-open-games-title">Open games</h2>
+      <div className="open-games-head">
+        <h2 className="western" id="lobby-open-games-title">Open games</h2>
+        {canJoinAll && <button type="button" className="btn small join-all-open" onClick={joinEvery} disabled={joining} data-test="join-all-open"
+          title="Sit down at every open table game listed here">
+          {joining ? 'Joining…' : <>Join all <span className="mono">({joinAll.count}{joinAll.cost > 0 ? ` · ${moneyShort(joinAll.cost)}` : ''})</span></>}
+        </button>}
+      </div>
+      {note && <p className="small join-all-note" role="status" data-test="join-all-note">{note}</p>}
       {loading && <p className="small muted" role="status">Checking for open seats…</p>}
       {error && <div className="table-load-error">
         <p role="alert">{loaded ? 'Couldn’t refresh open games.' : 'Couldn’t load open games.'}</p>
