@@ -265,3 +265,13 @@ body:has(.bj-arena):not(:has(.tp)) .turns-next {
 .open-game-info { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .open-game-action { flex: none; color: var(--amber); font-size: 13px; }
 .lb-grid.st-grid { grid-template-columns: minmax(0, 560px); justify-content: center; }
+
+/* Join all open games: sits in the Open games heading row, same size as the other small lobby buttons. */
+.open-games-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.open-games-head h2 { min-width: 0; }
+.join-all-open { flex: none; border-color: var(--amber); color: var(--amber); }
+.join-all-open .mono { font-weight: 500; opacity: .85; }
+.lobby-open-games > .join-all-note { margin: 0; color: var(--gold); }
+@media (pointer: coarse) {
+  .join-all-open { min-height: 36px; padding: 4px 12px; }
+}
