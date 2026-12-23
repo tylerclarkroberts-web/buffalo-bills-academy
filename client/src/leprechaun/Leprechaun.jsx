@@ -10,9 +10,12 @@ import { navigate } from '../App.jsx';
 import { money } from '../util.js';
 import './leprechaun.css';
 
+const GOLD_AMOUNT = 15000;
 const FACE = '/api/dealer.png?v=guntrad';
 const seen = (k) => { try { return !!localStorage.getItem(k); } catch { return false; } };
 const mark = (k) => { try { localStorage.setItem(k, '1'); } catch { /* private mode */ } };
+/** The "it's over" banner/card is remembered per ending: the 9:00 result, then the pardon news. */
+const overKey = (gold, id) => (gold?.result?.pardonedAt ? `bba.lg.pardon.${id}` : `bba.lg.over.${id}`);
 // never over a live hand, the worksheet, or a newcomer picking a face
 const busyOn = (path) => /^\/(t|bj|scum)\/.+/.test(path) || /^\/(worksheet|welcome|profile\/face)/.test(path);
 
@@ -42,7 +45,7 @@ export function useGold(me) {
 export function goldBanner(me, gold, path) {
   if (me && me.bankroll < 0) return path === '/worksheet' ? null : 'debt';
   if (gold?.state === 'live') return gold.claimed ? 'claimed' : 'offer';
-  if (gold?.state === 'over' && gold.result && !seen(`bba.lg.over.${me?.id}`)) return 'over';
+  if (gold?.state === 'over' && gold.result && !seen(overKey(gold, me?.id))) return 'over';
   return null;
 }
 
@@ -53,12 +56,12 @@ export function LeprechaunHost({ me, path, kind, gold, left }) {
     const asked = new URLSearchParams(window.location.search).has('gold');
     const stage = gold.state === 'live' ? (gold.claimed ? 'got' : 'offer') : gold.state === 'over' && gold.result ? 'over' : null;
     if (!stage) return;
-    const key = `bba.lg.${stage}.${me.id}`;
+    const key = stage === 'over' ? overKey(gold, me.id) : `bba.lg.${stage}.${me.id}`;
     if (asked || !seen(key)) { mark(key); setOpen(true); }
-  }, [me?.id, gold?.state, gold?.claimed, path]);
+  }, [me?.id, gold?.state, gold?.claimed, gold?.result?.pardonedAt, path]);
   const close = () => {
     setOpen(false);
-    if (gold?.state === 'over') mark(`bba.lg.over.${me?.id}`);
+    if (gold?.state === 'over') mark(overKey(gold, me?.id));
     if (new URLSearchParams(window.location.search).has('gold')) navigate(window.location.pathname);
   };
   return (
@@ -72,7 +75,7 @@ export function LeprechaunHost({ me, path, kind, gold, left }) {
       {(kind === 'offer' || kind === 'claimed' || kind === 'over') && (
         <div className="evo-news-banner lg-banner" role="status" data-test="gold-banner">
           <img src={FACE} alt="" className="lg-chip" />
-          <p>{kind === 'offer' ? <><b>Guntrad:</b> $15,000 in Leprechaun Gold.</> : kind === 'claimed' ? <><b>$15,000 Leprechaun Gold.</b> Gone in {timeLeft(left)}.</> : <><b>The gold is gone.</b> You kept {money(gold.result.kept)}.</>}</p>
+          <p>{kind === 'offer' ? <><b>Guntrad:</b> $15,000 in Leprechaun Gold.</> : kind === 'claimed' ? <><b>$15,000 Leprechaun Gold.</b> Gone in {timeLeft(left)}.</> : gold.result.pardonedAt ? <><b>The leprechaun got busted.</b> Everyone keeps $15,000.</> : <><b>The gold is gone.</b> You kept {money(gold.result.kept)}.</>}</p>
           <button type="button" className="btn small" data-test="gold-open" onClick={() => setOpen(true)}>{kind === 'offer' ? 'Get it' : 'Rules'}</button>
         </div>
       )}
@@ -155,7 +158,10 @@ function GuntradCard({ me, gold, left, onClose }) {
   const needs = !over && !gold.claimed;
   const two = needs && !coarse;
   const r = gold.result;
-  const quote = over
+  const pardoned = over && !!r?.pardonedAt;
+  const quote = pardoned
+    ? 'The leprechaun was apprehended by the Heeshee Mazode. Everybody keeps their $15,000. The Foreman\u2019s math is cancelled. Stay at the tables.'
+    : over
     ? (r?.rank === 1 ? 'Most Texas Hold\u2019em winnings. Keep it. Don\u2019t make it weird.' : r?.rank === 2 ? 'Second place keeps half. I kept the other half.' : 'Poof. Gold does that. So does a good smoke.')
     : gold.claimed ? 'It\u2019s on your bankroll. Tomorrow at nine it goes up in smoke.' : 'Turn on notifications and it\u2019s yours. No notifications, no gold.';
   const deal = (
@@ -164,20 +170,20 @@ function GuntradCard({ me, gold, left, onClose }) {
         <img src={FACE} alt="Guntrad" className="lg-face" />
         <p className="lg-who">Guntrad &middot; Pit Boss</p>
       </header>
-      <h2 className="lg-title">{over ? 'The gold is gone' : <><span>$15,000</span> Leprechaun Gold</>}</h2>
+      <h2 className="lg-title">{pardoned ? 'The leprechaun got busted' : over ? 'The gold is gone' : <><span>$15,000</span> Leprechaun Gold</>}</h2>
       <p className="lg-quote">&ldquo;{quote}&rdquo;</p>
-      {over && r && <p className="lg-status">You finished <b>#{r.rank}</b> and kept <b>{money(r.kept)}</b>.</p>}
+      {pardoned && r ? <p className="lg-status" data-test="gold-pardoned">Your <b>{money(GOLD_AMOUNT)}</b> stays with you{r.refunded > 0 ? <> &middot; <b>{money(r.refunded)}</b> returned</> : null}.</p> : over && r && <p className="lg-status">You finished <b>#{r.rank}</b> and kept <b>{money(r.kept)}</b>.</p>}
       {gold.claimed && !over && <p className="lg-status" data-test="gold-got">Yours until 9:00 AM MT &middot; <b>{timeLeft(left)}</b> left</p>}
       <dl className="lg-rules">
         <div><dt>Disappears</dt><dd>Wed 9:00 AM MT</dd></div>
         <div><dt>Most Texas Hold&rsquo;em winnings</dt><dd>keeps $15,000</dd></div>
         <div><dt>Second place</dt><dd>keeps $7,500</dd></div>
         <div><dt>Everyone else</dt><dd>loses the $15,000</dd></div>
-        <div><dt>Go negative</dt><dd>5 min of 9th grade math for the Foreman</dd></div>
+        {pardoned ? <div><dt>The Foreman&rsquo;s math</dt><dd>cancelled</dd></div> : <div><dt>Go negative</dt><dd>5 min of 9th grade math for the Foreman</dd></div>}
       </dl>
       {needs && coarse && <button type="button" className="lg-go" data-test="gold-next" onClick={() => setPage('setup')}>Get my $15,000</button>}
-      {over && me && me.bankroll < 0 && <button type="button" className="lg-go" onClick={() => { onClose(); navigate('/worksheet'); }}>Open the Foreman&rsquo;s worksheet</button>}
-      {!needs && !(over && me && me.bankroll < 0) && <button type="button" className="lg-go" onClick={onClose}>{over ? 'Fine' : 'Deal me in'}</button>}
+      {over && !pardoned && me && me.bankroll < 0 && <button type="button" className="lg-go" onClick={() => { onClose(); navigate('/worksheet'); }}>Open the Foreman&rsquo;s worksheet</button>}
+      {!needs && !(over && !pardoned && me && me.bankroll < 0) && <button type="button" className="lg-go" onClick={onClose}>{pardoned ? 'Back to the tables' : over ? 'Fine' : 'Deal me in'}</button>}
     </section>
   );
   return createPortal(

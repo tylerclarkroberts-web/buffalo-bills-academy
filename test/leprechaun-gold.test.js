@@ -108,7 +108,7 @@ test('9:00 AM MT: first keeps it, second keeps half, the rest give it back into 
   let s = await boot();
   const { dir } = s;
   const c = {};
-  for (const [i, n] of ['Ann', 'Bob', 'Cat', 'Dee', 'Rich'].entries()) { c[n] = await s.login(n); if (n !== 'Rich') await s.subscribe(c[n], i + 1); }
+  for (const [i, n] of ['Ann', 'Bob', 'Cat', 'Dee', 'Rich'].entries()) { c[n] = await s.login(n); if (n !== 'Rich') { s.clock.t += 1; await s.subscribe(c[n], i + 1); } } // a millisecond apart: ties go to the earlier claim
   assert.equal(ENDS_AT, Date.parse('2026-12-23T16:00:00Z'));
   // Bob and Ann play Hold'em: Bob takes 5,000 off Ann. Cat's big pile is Mines money, which doesn't count
   s.money('Bob', 40000);
@@ -138,12 +138,17 @@ test('9:00 AM MT: first keeps it, second keeps half, the rest give it back into 
   await s.close();
   s = await boot({ dir, at: ENDS_AT + 3600e3 });
   await new Promise((r) => setTimeout(r, 30)); await s.leprechaun.idle();
-  s.leprechaun.settle(); assert.deepEqual(bank(), want); assert.equal(s.pushes.length, 0); assert.equal(s.ledger('leprechaun-vanish').length, 3);
-  // even with the settlement file lost, the player markers stop a second clawback
+  s.leprechaun.settle(); assert.equal(s.ledger('leprechaun-vanish').length, 3);
+  // the next boot finds 9:00 already settled, so the one-time pardon gives every clawback back, once
+  const pardoned = { Ann: 30000, Bob: 30000, Cat: 70000, Dee: 500, Rich: 999999 };
+  assert.deepEqual(bank(), pardoned); assert.equal(s.ledger('leprechaun-pardon').length, 3);
+  assert.equal(s.pushes.filter((x) => x.payload.tag === 'leprechaun-pardon').length, 4);
+  assert.equal(s.pushes.filter((x) => x.payload.tag === 'leprechaun-vanish').length, 0);
+  // even with the settlement file lost, the player markers stop a second clawback and a second refund
   await s.close(); fs.rmSync(path.join(dir, 'leprechaun-gold.json'));
   s = await boot({ dir, at: ENDS_AT + 7200e3 });
   await new Promise((r) => setTimeout(r, 30)); await s.leprechaun.idle();
-  assert.deepEqual(bank(), want);
+  assert.deepEqual(bank(), pardoned); assert.equal(s.ledger('leprechaun-pardon').length, 3); assert.equal(s.pushes.length, 0);
   await s.stop();
 });
 
@@ -336,4 +341,110 @@ test('bot practice tables and tables with no economy never count as Hold\u2019em
   assert.equal(holdemWinnings(tables, {}).get('a'), 250);
   // a's old position on REAL was 250, so nothing won since; a baseline table that vanished is skipped
   assert.equal(holdemWinnings(tables, { a: { REAL: 250, GONE: -700 } }).get('a'), 0);
+});
+
+// ------------------------------------------------------------------ the Heeshee Mazode pardon
+import { PARDON_PUSH } from '../server/leprechaunGold.js';
+
+const NAMES = ['Ann', 'Bob', 'Cat', 'Dee', 'Eve', 'Rich'];
+/** Five claimants a millisecond apart (Ann, Bob, Cat, Dee, Eve tie on $0 Hold'em, so claim order is the rank) and Rich, who never claimed. */
+async function claimedFive(s) {
+  const c = {};
+  for (const [i, n] of NAMES.entries()) { c[n] = await s.login(n); if (n !== 'Rich') { s.clock.t += 1; await s.subscribe(c[n], i + 1); } }
+  return c;
+}
+const banks = (s) => Object.fromEntries(NAMES.map((n) => [n, s.who(n).bankroll]));
+const pardons = (s) => s.pushes.filter((x) => x.payload.tag === 'leprechaun-pardon');
+const settleInProcess = async (s, c) => { s.clock.t = ENDS_AT; await s.call(c.Ann, 'GET', '/api/me'); await s.leprechaun.idle(); };
+const reboot = async (dir, at) => { const s = await boot({ dir, at }); await new Promise((r) => setTimeout(r, 30)); await s.leprechaun.idle(); return s; };
+
+test('pardon: the next boot after 9:00 gives back every clawback ($7,500 to #2, $15,000 to #3+, $0 to #1), non-claimants untouched', async () => {
+  let s = await boot();
+  const { dir } = s;
+  const c = await claimedFive(s);
+  for (const n of NAMES) s.money(n, n === 'Rich' ? 777 : 20000);
+  await settleInProcess(s, c);
+  assert.deepEqual(['Ann', 'Bob', 'Cat', 'Dee', 'Eve'].map((n) => s.who(n).leprechaun.rank), [1, 2, 3, 4, 5]);
+  assert.deepEqual(banks(s), { Ann: 20000, Bob: 12500, Cat: 5000, Dee: 5000, Eve: 5000, Rich: 777 }, 'settled in this run: no pardon yet');
+  assert.equal(pardons(s).length, 0);
+  await s.close();
+  s = await reboot(dir, ENDS_AT + 600e3);
+  assert.deepEqual(banks(s), { Ann: 20000, Bob: 20000, Cat: 20000, Dee: 20000, Eve: 20000, Rich: 777 });
+  assert.deepEqual(['Ann', 'Bob', 'Cat', 'Dee', 'Eve'].map((n) => s.who(n).leprechaun.refunded), [0, 7500, 15000, 15000, 15000]);
+  for (const n of ['Ann', 'Bob', 'Cat', 'Dee', 'Eve']) assert.ok(s.who(n).leprechaun.pardonedAt >= ENDS_AT, n);
+  assert.equal(s.who('Rich').leprechaun, undefined);
+  const lines = s.ledger('leprechaun-pardon');
+  assert.equal(lines.length, 4);
+  assert.equal(lines.reduce((a, r) => a + r.amt, 0), 52500);
+  assert.match(lines[0].note, /Heeshee Mazode apprehended the leprechaun/);
+  const view = (await s.call(c.Cat, 'GET', '/api/leprechaun')).body;
+  assert.equal(view.result.kept, GOLD); assert.ok(view.result.pardonedAt); assert.equal(view.result.refunded, 15000);
+  assert.equal((await s.call(c.Ann, 'GET', '/api/me')).body.gold.result.refunded, 0, '#1 is pardoned too, with nothing extra');
+  await s.stop();
+});
+
+test('pardon: debt and the worksheet lockout are gone, and players can buy into tables again', async () => {
+  let s = await boot();
+  const { dir } = s;
+  const c = await claimedFive(s);
+  s.money('Cat', 2000); s.money('Dee', 1000); // both go deep in the red at 9:00
+  await settleInProcess(s, c);
+  assert.ok(s.who('Cat').bankroll < 0 && s.who('Dee').bankroll < 0);
+  let r = await s.call(c.Cat, 'POST', '/api/tables', { name: 'Nope', settings: { buyIn: 100 } });
+  assert.notEqual(r.status, 200, 'in debt: buy-in locked');
+  assert.equal((await s.call(c.Dee, 'GET', '/api/me')).body.gold.debt > 0, true);
+  await s.close();
+  s = await reboot(dir, ENDS_AT + 600e3);
+  assert.equal(s.who('Cat').bankroll, 2000); assert.equal(s.who('Dee').bankroll, 1000);
+  const me = (await s.call(c.Cat, 'GET', '/api/me')).body;
+  assert.equal(me.gold.debt, 0);
+  r = await s.call(c.Cat, 'POST', '/api/tables', { name: 'Back', settings: { buyIn: 100, smallBlind: 1, bigBlind: 2 } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.doesNotThrow(() => s.service.accounts.requireFunds(s.who('Dee'), 1));
+  const sheet = (await s.call(c.Dee, 'GET', '/api/foreman-math')).body;
+  assert.equal(sheet.debt, 0); assert.equal(sheet.questions.length, 0);
+  await s.stop();
+});
+
+test('pardon: restarts never refund twice or push twice, even with the event file lost', async () => {
+  let s = await boot();
+  const { dir } = s;
+  const c = await claimedFive(s);
+  for (const n of NAMES) s.money(n, 20000);
+  await settleInProcess(s, c);
+  await s.close();
+  s = await reboot(dir, ENDS_AT + 600e3);
+  const after = banks(s);
+  assert.equal(s.ledger('leprechaun-pardon').length, 4);
+  assert.equal(pardons(s).length, 5, 'one pardon push per claimant');
+  for (const x of pardons(s)) { assert.match(x.payload.body, /apprehended by the Heeshee Mazode/); assert.match(x.payload.body, /keeps their \$15,000/); assert.equal(x.payload.title, PARDON_PUSH.title); }
+  s.leprechaun.pardon(); await s.leprechaun.idle();
+  assert.deepEqual(banks(s), after); assert.equal(pardons(s).length, 5);
+  await s.close();
+  s = await reboot(dir, ENDS_AT + 1200e3);
+  s.leprechaun.pardon(); await s.leprechaun.idle();
+  assert.deepEqual(banks(s), after); assert.equal(s.ledger('leprechaun-pardon').length, 4); assert.equal(s.pushes.length, 0);
+  await s.close(); fs.rmSync(path.join(dir, 'leprechaun-gold.json'));
+  s = await reboot(dir, ENDS_AT + 1800e3);
+  assert.deepEqual(banks(s), after); assert.equal(s.ledger('leprechaun-pardon').length, 4); assert.equal(s.pushes.length, 0);
+  await s.stop();
+});
+
+test('pardon: someone who already cleared the debt with the Foreman\u2019s worksheet is not paid twice', async () => {
+  let s = await boot();
+  const { dir } = s;
+  const c = await claimedFive(s);
+  s.money('Dee', 1000); // #4: 9:00 takes 15,000, leaving -14,000
+  await settleInProcess(s, c);
+  assert.equal(s.who('Dee').bankroll, -14000);
+  await s.call(c.Dee, 'GET', '/api/foreman-math');
+  const key = s.leprechaun.doc.worksheets[s.who('Dee').id].problems.map((q) => String(q.answer));
+  const r = await s.call(c.Dee, 'POST', '/api/foreman-math', { answers: key });
+  assert.equal(r.body.passed, true); assert.equal(s.who('Dee').bankroll, 0);
+  await s.close();
+  s = await reboot(dir, ENDS_AT + 600e3);
+  assert.equal(s.who('Dee').bankroll, 1000, 'back to where they were before 9:00, not 1,000 + 14,000');
+  assert.equal(s.who('Dee').leprechaun.refunded, 1000);
+  assert.equal(s.ledger('leprechaun-pardon').find((x) => x.p === s.who('Dee').id).amt, 1000);
+  await s.stop();
 });
