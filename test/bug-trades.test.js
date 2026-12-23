@@ -404,3 +404,68 @@ test('an offer on a posted bug goes to its owner with the asking price beside it
   assert.equal(trades.view('b').listings.length, 0);
   ledgerOk(store);
 });
+
+test('GFR Farms bugs can be posted, offered, and traded, thawing cleanly after weeks in cold storage', (t) => {
+  const { store, barn, trades, clock, catchBug } = setup(t);
+  const bSpare = barn.bugs('b')[1];
+  barn.commitPen('b', { ...bSpare, gym: { fit: 0.2, fitAt: clock.now, energy: 80, roid: 0, at: clock.now } });
+  barn.toFarm('b', idOf(bSpare));
+  // also put an egg in b's farm cold storage: eggs must stay untradeable and hidden from pickers
+  barn.commitDoc({ farm: { ...barn.doc.farm, b: [...barn.farmBugs('b'), { stage: 'egg', species: 'pyrops', eggAt: clock.now + 5, hatchAt: clock.now + 1000, farmedAt: clock.now }] } });
+  // advance 60 days: a frozen farm bug must not starve or lose its gym fit while waiting
+  clock.now += 60 * 24 * 3600e3;
+  // keep active bugs fed so only the farm bug tests frozen clocks
+  for (const pid of ['a', 'b']) for (const pen of barn.bugs(pid)) barn.commitPen(pid, { ...pen, fedAt: clock.now });
+
+  const viewB = trades.view('b');
+  const myFarm = viewB.mine.find((x) => x.id === idOf(bSpare));
+  assert.ok(myFarm, 'farm bug shows in your own trade picker');
+  assert.equal(myFarm.farm, true);
+  assert.equal(myFarm.why, undefined, 'a 60-day frozen farm bug is still tradeable');
+  assert.equal(myFarm.fit, 20, 'frozen gym fit did not decay at the farm');
+  assert.ok(!viewB.mine.some((x) => x.species === 'pyrops' && x.id === clock.now - 60 * 24 * 3600e3 + 5), 'farm egg is excluded');
+
+  const viewA = trades.view('a');
+  const theirFarm = viewA.players.find((p) => p.id === 'b').bugs.find((x) => x.id === idOf(bSpare));
+  assert.ok(theirFarm && theirFarm.farm === true && !theirFarm.why, 'other players can see and ask for farm bugs');
+
+  // post the farm bug directly and buy it outright
+  trades.post('b', { bug: idOf(bSpare), ask: 200 });
+  const [listing] = trades.view('a').listings;
+  assert.equal(listing.bug.id, idOf(bSpare));
+  assert.equal(listing.bug.farm, true);
+  // make an existing farm bug on a share the incoming id to verify farm ID-collision renumbering
+  const aSpare = barn.bugs('a')[1];
+  barn.toFarm('a', idOf(aSpare));
+  barn.commitDoc({ farm: { ...barn.doc.farm, a: [{ ...barn.farmBugs('a')[0], eggAt: idOf(bSpare), bornAt: bSpare.bornAt }] } });
+  const res = trades.buy('a', listing.id, 200);
+  assert.equal(res.bought.name, bSpare.name);
+  assert.equal(barn.farmBugs('b').filter((p) => p.stage === 'creature').length, 0, 'removed from seller farm');
+  const arrived = barn.bugs('a').find((p) => p.name === bSpare.name);
+  assert.ok(arrived, 'landed in buyer free stall');
+  assert.ok(!arrived.farmedAt, 'thawed on arrival');
+  assert.ok(barn.deathAt(arrived) > clock.now, 'clocks advanced on thaw so it does not starve on arrival');
+  assert.notEqual(idOf(arrived), idOf(barn.farmBugs('a')[0]), 'renumbered against buyer farm IDs');
+  assert.equal(store.players.b.bankroll, START + 200);
+  ledgerOk(store);
+
+  // STEEZE on the farm is still untradeable
+  const steeze = catchBug('c', 'steeze');
+  barn.toFarm('c', idOf(steeze));
+  assert.throws(() => trades.propose('a', { to: 'c', want: [idOf(steeze)], money: 10 }), /STEEZE/);
+});
+
+test('a posted stall bug stays listed and buyable after being moved to GFR Farms', (t) => {
+  const { store, barn, trades } = setup(t);
+  const bug = barn.bugs('b')[1];
+  trades.post('b', { bug: idOf(bug), ask: 180 });
+  barn.toFarm('b', idOf(bug));
+  const [listing] = trades.view('a').listings;
+  assert.ok(listing, 'listing survives moving the bug to GFR Farms');
+  assert.equal(listing.bug.farm, true);
+  trades.buy('a', listing.id, 180);
+  assert.equal(barn.farmBugs('b').length, 0);
+  assert.ok(barn.bugs('a').some((p) => p.name === bug.name));
+  assert.equal(store.players.b.bankroll, START + 180);
+  ledgerOk(store);
+});

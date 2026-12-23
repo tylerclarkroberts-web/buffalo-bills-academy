@@ -11,10 +11,11 @@ The barn's stalls are the active ones: three to start, up to six with the paid s
 - **Frozen in time:** a bug at the farm has `farmedAt`. It is never refreshed: no XP, no needs lost, no starving or
   death, no sickness. When it comes back (`thaw`), every clock it has (needs, `fedAt`, `dayXpAt`, feeder dates) moves
   on by the time it was away, so it is exactly as it left.
-- **Out of play & Tonic:** farm bugs aren't in `bugs()`, so the ring, the circuit, the gym, mine shifts, bouts and
+- **Out of play, Trading & Tonic:** farm bugs aren't in `bugs()`, so the ring, the circuit, the gym, mine shifts, bouts and
   challenges can't reach them. They still count for `holds` (one living legendary), `ownerHolds` (STEEZE), the Bugdex,
-  and a deleted account. Spares at GFR Farms or in stalls can be handed over to the Bug Center specialist
-  (`POST /api/barn/tonic`) to reduce into XP for an active Barn bug.
+  and a deleted account. Hatched farm bugs can be posted and traded at the Trading Post (thawing on arrival), and spares
+  at GFR Farms or in stalls can be handed over to the Bug Center specialist (`POST /api/barn/tonic`) to reduce into XP
+  for an active Barn bug.
 - **No free eggs:** a player with bugs at the farm is not an empty barn (`rollEgg` / `layEgg`).
 - **Swaps** (`POST /api/barn/farm` with `{ bug }`; `POST /api/barn/farm/back` with `{ bug, swap? }`): send a stall bug
   out, bring a farm bug back to a free stall, or swap it for a stall bug (or same-species partner) so active stalls keep

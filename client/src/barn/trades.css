@@ -39,6 +39,7 @@
 .tr-side { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .tr-bug { display: grid; justify-items: center; width: 60px; }
 .tr-bug small, .tr-chip small { font-size: 10px; max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-chip > small { max-width: 100%; }
 .tr-bug .barn-thumb, .tr-chip .barn-thumb { width: 44px; height: 36px; image-rendering: pixelated; }
 .tr-cash { font: 700 14px var(--mono); color: var(--gold); }
 .tr-for { color: var(--paper-2); font-style: italic; }
