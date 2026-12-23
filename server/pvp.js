@@ -76,7 +76,7 @@ export class Pvp {
     this.rageInt = rageInt || ((n) => crypto.randomInt(n)); // roid rage rolls (the Bug Gym), off both
     this.doc = store.loadDoc('pvp', { raids: {}, pairs: {}, losses: {} });
     this.doc.raids ||= {}; this.doc.pairs ||= {}; this.doc.losses ||= {};
-    this.presence = new Map(); // playerId -> { shiftId, key, x, y, yaw, at, startedAt, seen: Map(otherId -> at), notice }
+    this.presence = new Map(); // playerId -> { shiftId, key, x, y, yaw, at, startedAt, seen: Map(otherId -> at), notice, moria }
     this.battles = new Map();  // battleId -> battle (memory only: a restart mid-battle ends it with no spoils)
     this.inBattle = new Map(); // playerId -> battleId
     this.challenges = new Map(); // playerId -> the pending challenge shared by both miners
@@ -127,6 +127,7 @@ export class Pvp {
     if (!pr) return 'gone';
     if (this.greenhorn(p)) return 'greenhorn';
     if (this.inBattle.has(id)) return 'battle';
+    if (this.inMoria(id)) return 'moria'; // through the Doors of Durin: not in the tunnels as far as anyone else is concerned
     if (this.now() - pr.startedAt < PVP.graceMs) return 'elevator';
     const { start } = this.mazeAt(pr.key);
     if (Math.hypot(pr.x - start.x, pr.y - start.y) <= PVP.safeTiles) return 'elevator';
@@ -134,12 +135,14 @@ export class Pvp {
   }
   cooling(a, b) { return this.now() - (this.doc.pairs[pairKey(a, b)] || -Infinity) < PVP.pairCooldownMs; }
   aware(a, b) { const t = this.presence.get(a)?.seen.get(b); return t != null && this.now() - t <= PVP.awareMs; }
+  /** The page says `moria: true` on every heartbeat while its miner is inside the Mines of Moria (client/src/mines/Mines.jsx). */
+  inMoria(id) { return this.presence.get(id)?.moria === true; }
   fresh(id) { const pr = this.presence.get(id); return pr && this.now() - pr.at <= PVP.staleMs && this.shiftOf(id)?.id === pr.shiftId ? pr : null; }
   /** Everyone else in the same tunnels right now. */
   neighbours(id) {
     const me = this.presence.get(id); if (!me) return [];
     const out = [];
-    for (const [oid, pr] of this.presence) if (oid !== id && pr.key === me.key && this.fresh(oid)) out.push([oid, pr]);
+    for (const [oid, pr] of this.presence) if (oid !== id && pr.key === me.key && pr.moria !== true && this.fresh(oid)) out.push([oid, pr]);
     return out;
   }
   /** Could `a` ambush `b` this instant? Geometry from the server's own copy of both positions. */
@@ -202,6 +205,7 @@ export class Pvp {
       if (Math.hypot(x - pr.x, y - pr.y) > 0.02) moved = true;
       if (onTunnel(grid, p) && (!far || restart)) { pr.x = x; pr.y = y; } else snap = true;
     }
+    pr.moria = body.moria === true; // set by every report, so leaving Moria (or a reload, which lands back in the tunnels) shows them again
     if (Number.isFinite(yaw)) pr.yaw = ((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     this.setDance(pr, body.dance, { now, still: !moved && !snap && !this.inBattle.has(player.id) });
     pr.at = now;

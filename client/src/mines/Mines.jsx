@@ -1064,6 +1064,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const moriaAudio = useRef(null);
   const [moriaBugGone, setMoriaBugGone] = useState(false); // the goblins took it down the well; it stays gone
   const moriaBugGoneRef = useRef(false);
+  const inMoriaRef = useRef(false); // inside the Mines of Moria (any of its rooms): the heartbeat tells the server, which hides this miner from everyone else in the tunnels
   const [eggNear, setEggNear] = useState(false);
   const [carryingFossil, setCarryingFossil] = useState(shift.fossil?.carried ? shift.fossil.kind : null);
   // The old-timers (server/npcMiners.js): the one you're facing, what they last said, and the smokes you've pocketed.
@@ -1450,6 +1451,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (doomRef.current || mapRef.current || battleRef.current) { if (m.state === 'entered') m.state = 'open'; return; }
     freeze(); m.state = 'entered';
     doomRef.current = true; setDoom('moria');
+    inMoriaRef.current = true;
+    pvp.current?.beat(); // tell the server straight away that you are in Moria: your avatar leaves the tunnels
     sceneRef.current?.setPaused(true);
     soundWas.current = !!audio?.on; if (audio?.on) audio.stop();
   };
@@ -1488,7 +1491,10 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const leaveMoria = ({ dead, escaped, rescuedName } = {}) => {
     if (moriaBugGoneRef.current && sceneRef.current?.bugMesh) sceneRef.current.bugMesh.group.visible = false;
     doomRef.current = false; setDoom(false);
-    sceneRef.current?.moriaReturn(); sceneRef.current?.setPaused(false);
+    sceneRef.current?.moriaReturn();
+    inMoriaRef.current = false;
+    pvp.current?.beat(); // back in the tunnels: the next heartbeat would do it, but say so now so your avatar is back straight away
+    sceneRef.current?.setPaused(false);
     if (soundWas.current && sound) audio?.start();
     if (escaped) {
       setLine(rescuedName
@@ -1874,6 +1880,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         fast: () => (!!battleRef.current && !battleRef.current.over) || mazodeRef.current?.phase === 'chase', // a bug battle and the Heeshee chase play off the heartbeat: keep it quick, even in a background tab
         pose: () => (done.current ? null : { x: scene.pos.x / TILE, y: scene.pos.y / TILE, yaw: scene.yaw, have: battleRef.current?.rounds.length || 0, dance: danceRef.current,
           ...(doomRef.current || document.hidden ? { away: true } : {}),
+          ...(inMoriaRef.current ? { moria: true } : {}), // inside the Mines of Moria: hidden from the other miners
           ...(pendingSlash.current.length ? { slash: pendingSlash.current.slice() } : {}) }),
         onError: (e) => { if (e.code === 'mine_reload') fail(e); },
       });
