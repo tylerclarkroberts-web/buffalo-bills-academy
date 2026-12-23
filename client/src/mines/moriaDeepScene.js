@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {
   DEEP, DEEP_RADIUS, HALL_Y, HALL_HEIGHT, deepFloorY, deepBlocked, hallRevealBlend,
   createDeepState, stepDeep, swingDeepGoblins, MYTHRIL, mythrilAvailable, mythrilNear,
+  LEMBAS, lembasAvailable, lembasNear,
 } from './moriaDeep.js';
 import { goblinLift } from './moria.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
@@ -676,6 +677,7 @@ export class MoriaDeepScene {
     this.buildChasmAndBridge();
     this.buildLostBug();
     this.buildMythrilCorner();
+    this.buildLembasCorner();
     this.balrogMesh = buildBalrog();
     this.balrogMesh.group.visible = false;
     this.scene.add(this.balrogMesh.group);
@@ -1054,6 +1056,81 @@ export class MoriaDeepScene {
     if (ok) { m.found = true; m.claimed = true; m.group.visible = false; if (m.near) { m.near = false; this.onEvent?.('mythril-near', { near: false }, this.state); } }
   }
 
+  /** The north-east corner of the vaulted hall: a fallen column drum and rubble, and behind it, in the shadow of the
+   *  corner, one piece of Lembas bread wrapped in a mallorn leaf. No marker, no glow: the leaf is a dull olive that only
+   *  gives a faint gold-green sheen when your lamp is close. Gone once you have eaten it. */
+  buildLembasCorner() {
+    const s = this.scene, L = LEMBAS, y = HALL_Y;
+    const g = new THREE.Group();
+    const stone = new THREE.MeshLambertMaterial({ map: darkStoneTex(seeded(321), [2, 2]), color: '#565a64' });
+    const rubble = new THREE.MeshLambertMaterial({ map: darkStoneTex(seeded(323), [1, 1]), color: '#444851', flatShading: true });
+    // a broken column drum lying on its side across the corner, with its snapped neighbour beside it
+    const drum = addMesh(g, new THREE.CylinderGeometry(L.drum.r * 0.95, L.drum.r, 1.7, 10), stone, L.drum.x, y + L.drum.r * 0.92, L.drum.z);
+    drum.rotation.z = Math.PI / 2; drum.rotation.y = -0.78;
+    const chunk = addMesh(g, new THREE.CylinderGeometry(L.drum.r * 0.7, L.drum.r * 0.82, 0.9, 9), stone, L.drum.x - 1.55, y + 0.42, L.drum.z + 0.55);
+    chunk.rotation.z = 0.22; chunk.rotation.y = 0.4;
+    const rnd = seeded(327);
+    for (let i = 0; i < 8; i++) {
+      const rx = L.x + (rnd() - 0.5) * 2.4, rz = L.z + (rnd() - 0.5) * 2.2, sc = 0.2 + rnd() * 0.34;
+      const rock = addMesh(g, new THREE.DodecahedronGeometry(sc, 0), rubble, rx, y + sc * 0.5, rz);
+      rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+    }
+    // the lembas: a small pale wafer in a folded mallorn leaf, tied with a thin cord
+    const bread = new THREE.Group();
+    this.lembasLeafMat = new THREE.MeshLambertMaterial({ color: '#3f4a2c', emissive: '#9fb35a', emissiveIntensity: 0.0, flatShading: true });
+    const leaf = addMesh(bread, new THREE.SphereGeometry(0.34, 7, 5), this.lembasLeafMat, 0, 0.1, 0);
+    leaf.scale.set(1.35, 0.42, 0.8); leaf.rotation.y = -0.45;
+    const fold = addMesh(bread, new THREE.ConeGeometry(0.2, 0.5, 4), this.lembasLeafMat, 0.3, 0.13, 0.08);
+    fold.rotation.z = -Math.PI / 2 + 0.2; fold.rotation.y = 0.3;
+    this.lembasCrumbMat = new THREE.MeshLambertMaterial({ color: '#b9a77a', emissive: '#e8d59a', emissiveIntensity: 0.0 });
+    const wafer = addMesh(bread, new THREE.CylinderGeometry(0.15, 0.16, 0.07, 8), this.lembasCrumbMat, -0.2, 0.17, -0.04);
+    wafer.rotation.z = 0.12;
+    const cord = addMesh(bread, new THREE.TorusGeometry(0.2, 0.014, 4, 10), new THREE.MeshLambertMaterial({ color: '#6b5a3a' }), 0.02, 0.12, 0);
+    cord.rotation.x = Math.PI / 2; cord.scale.set(1.3, 0.85, 1);
+    bread.position.set(L.x, y, L.z);
+    g.add(bread);
+    g.visible = false;
+    s.add(g);
+    this.lembas = { group: g, bread, used: false, near: false, claiming: false, done: false };
+  }
+
+  /** Called by the React layer with the server's view: a player who already ate it never sees it again. */
+  setLembasUsed(used) {
+    if (this.lembas) this.lembas.used = !!used;
+  }
+
+  syncLembas(now) {
+    const m = this.lembas;
+    if (!m) return;
+    const show = lembasAvailable(this.state, m.used) && !m.done;
+    m.group.visible = show;
+    const d = Math.hypot(this.pos.x - LEMBAS.x, this.pos.y - LEMBAS.z);
+    const close = Math.max(0, Math.min(1, (6.0 - d) / 3.8));
+    const shimmer = this.reduce ? 1 : 0.84 + Math.sin(now / 820) * 0.16;
+    this.lembasLeafMat.emissiveIntensity = show ? 0.2 * close * shimmer : 0;
+    this.lembasCrumbMat.emissiveIntensity = show ? 0.16 * close * shimmer : 0;
+    const near = show && lembasNear(this.pos.x, this.pos.y);
+    if (near !== m.near) { m.near = near; this.onEvent?.('lembas-near', { near }, this.state); }
+  }
+
+  /** Swing / tap while standing over the lembas picks it up instead of swinging at air. */
+  tryLembasPickup() {
+    const m = this.lembas;
+    if (!m || m.claiming || m.done || !m.near) return false;
+    if (!lembasAvailable(this.state, m.used)) return false;
+    m.claiming = true;
+    this.onEvent?.('lembas-pickup', {}, this.state);
+    return true;
+  }
+
+  /** Server answered: eaten removes it for good; not eaten (no bug / already level 10 / error) leaves it in place. */
+  lembasResult(eaten) {
+    const m = this.lembas;
+    if (!m) return;
+    m.claiming = false;
+    if (eaten) { m.done = true; m.used = true; m.group.visible = false; if (m.near) { m.near = false; this.onEvent?.('lembas-near', { near: false }, this.state); } }
+  }
+
   /** Your actual lost bug waiting in the dark vaulted hall (warm familiar emerald-gold glow). */
   buildLostBug() {
     const info = this.state.bug.info;
@@ -1152,6 +1229,7 @@ export class MoriaDeepScene {
     this.swungAt = now;
     whackMineHands(this.hands);
     if (this.tryMythrilPickup()) return 'mythril';
+    if (this.tryLembasPickup()) return 'lembas';
     const n = swingDeepGoblins(this.state, this.pos.x, this.pos.y, this.yaw);
     if (n) {
       if (!this.reduce) { this.shake = Math.max(this.shake, 0.7); this.hitStop = 0.05; }
@@ -1447,6 +1525,7 @@ export class MoriaDeepScene {
     this.syncRocks(now, dt);
     this.syncBalrog(now, dt);
     this.syncMythril(now);
+    this.syncLembas(now);
 
     const hideHands = this.state.phase === 'escaped' || this.state.phase === 'fell' || this.state.phase === 'crushed';
     if (this.hands) stepMineHands(this.hands, dt, { distance: moved, mining: false, hidden: hideHands, reduce: this.reduce });

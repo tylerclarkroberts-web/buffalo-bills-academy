@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom';
 import { ChamberScene } from './moriaChamber.js';
 import { MoriaDeepScene } from './moriaDeepScene.js';
 import { DEATH, ambushLine, PLAYER_HP } from './moria.js';
-import { deepLine, DEEP_END, MYTHRIL_FOUND_LINE } from './moriaDeep.js';
+import { deepLine, DEEP_END, MYTHRIL_FOUND_LINE, LEMBAS_FOUND_LINE } from './moriaDeep.js';
 import './moria.css';
 
 // Behind the Doors of Durin (moria.js): the Chamber of Mazarbul, and beyond the hidden secret door
 // (unlocked after knocking the skeleton down the well): the dark descending tunnel, enormous vaulted hall,
 // lost bug rescue, goblin pillar-climb, Balrog chase, and Bridge of Khazad-dûm escape.
-export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad, bug = null, onBugTaken, onFetchLostBug, onRescueBug, onMythrilState, onMythrilFound, onMythrilClaim }) {
+export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = false, lowFlash = false, Pad, bug = null, onBugTaken, onFetchLostBug, onRescueBug, onMythrilState, onMythrilFound, onMythrilClaim, onLembasState, onLembasEat }) {
   const canvas = useRef(null), sceneRef = useRef(null), wakeRef = useRef(null);
   const [stage, setStage] = useState('chamber'); // 'chamber' | 'deep'
   const [deepBug, setDeepBug] = useState(null);
@@ -33,6 +33,9 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
   const [mythrilNear, setMythrilNear] = useState(false);
   const [mythrilFound, setMythrilFound] = useState(false);
   const mythrilClaimedRef = useRef(false);
+  const [lembasNear, setLembasNear] = useState(false);
+  const [lembasNote, setLembasNote] = useState(null); // null | { eaten, message, levelBefore, levelAfter }
+  const lembasUsedRef = useRef(false);
 
   useEffect(() => {
     audio?.setMuted(muted);
@@ -155,6 +158,25 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         void res;
       } catch { sc?.mythrilResult?.(false); }
     };
+    Promise.resolve().then(() => onLembasState?.()).then((r) => { lembasUsedRef.current = !!r?.used; sceneRef.current?.setLembasUsed?.(!!r?.used); }).catch(() => {});
+    const eatLembas = async () => {
+      const sc = sceneRef.current;
+      try {
+        const res = await onLembasEat?.();
+        if (res?.eaten) {
+          lembasUsedRef.current = true;
+          sc?.lembasResult?.(true);
+          setLembasNote({ eaten: true, message: res.message, levelBefore: res.levelBefore, levelAfter: res.levelAfter });
+          setTimeout(() => setLembasNote(null), 4800);
+        } else {
+          // not eaten (no bug, or already level 10+): the bread stays put and your one piece is not used
+          sc?.lembasResult?.(false);
+          if (res?.used) { lembasUsedRef.current = true; sc?.setLembasUsed?.(true); }
+          setLembasNote({ eaten: false, message: res?.message || 'The Lembas bread keeps for later.' });
+          setTimeout(() => setLembasNote(null), 4200);
+        }
+      } catch { sc?.lembasResult?.(false); }
+    };
     const scene = new MoriaDeepScene(canvas.current, {
       reduceMotion, lowFlash, seed: (Date.now() & 0xffff) + 17, lostBug: deepBug,
       onEvent: (type, ev, st) => {
@@ -164,6 +186,8 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         else if (type === 'bug-found') audio?.bugFound?.();
         else if (type === 'mythril-near') setMythrilNear(!!ev?.near);
         else if (type === 'mythril-pickup') claimMythril();
+        else if (type === 'lembas-near') setLembasNear(!!ev?.near);
+        else if (type === 'lembas-pickup') eatLembas();
         else if (type === 'goblins-flee') audio?.goblinsPanic?.();
         else if (type === 'balrog-step') audio?.balrogStep?.(ev?.dist ?? 20);
         else if (type === 'balrog-light') audio?.balrogRoar?.();
@@ -192,6 +216,7 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
     sceneRef.current = scene;
     window.__moriaDeep = scene;
     scene.setMythrilClaimed(mythrilClaimedRef.current);
+    scene.setLembasUsed(lembasUsedRef.current);
     const hudT = setInterval(() => {
       setLine(deepLine(scene.state));
       setPhase(scene.state.phase);
@@ -263,6 +288,18 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
         <div className="m-moria-mythril-found" role="status" data-test="mythril-found">
           <b>{MYTHRIL_FOUND_LINE}</b>
           <small>Dwarven true-silver mail. It is waiting in your Barn gear.</small>
+        </div>
+      )}
+      {stage === 'deep' && lembasNear && !lembasNote?.eaten && !ended && (
+        <button type="button" className="m-moria-mythril-prompt m-moria-lembas-prompt" data-test="lembas-prompt"
+          onPointerDown={(e) => { e.preventDefault(); sceneRef.current?.tryLembasPickup?.(); }}>
+          A leaf-wrapped bundle in the shadow… <span>take it</span>
+        </button>
+      )}
+      {lembasNote && (
+        <div className={`m-moria-mythril-found m-moria-lembas-found${lembasNote.eaten ? '' : ' kept'}`} role="status" data-test="lembas-found" data-eaten={lembasNote.eaten ? 'yes' : 'no'}>
+          <b>{lembasNote.eaten ? LEMBAS_FOUND_LINE : 'THE LEMBAS BREAD KEEPS.'}</b>
+          <small>{lembasNote.message}{lembasNote.eaten && lembasNote.levelBefore != null ? ` Level ${lembasNote.levelBefore} → ${lembasNote.levelAfter}.` : ''}</small>
         </div>
       )}
       {stage === 'chamber' && card && <div className="m-moria-card" role="status"><span>CHAMBER OF MAZARBUL</span><small>BALIN, SON OF FUNDIN · LORD OF MORIA</small></div>}

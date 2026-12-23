@@ -4,7 +4,7 @@ import { GameError } from './engine/game.js';
 import { bucketChain, rng, farthest, RUBBLE, eggSpot, fossilSpot } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { TRAINING_TRIPS, TRAINING_CELLS, TRAINING_POOL_ROLL, trainingMaze, trainingTripOf } from './engine/training-shaft.js';
-import { ROSTER, LEVEL_CAP, levelFor, givenName, lifetimeRate } from './engine/creatures.js';
+import { ROSTER, LEVEL_CAP, levelFor, xpFor, givenName, lifetimeRate } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM, SHAFT_13_SEALED_TAG } from './catalog/mine.js';
 import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
@@ -23,6 +23,7 @@ import { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, isTurkeyLouse, 
 export { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration };
 import { CHIMERA_MINE_MULT, chimeraPublic } from './engine/chimera.js';
 import { WormSwarm, suckUnits, wormPublic, WORM_SUCK_MAX_GAP_MS, WORM_SUCK_PER_SEC, WORM_TILE, WORM_MINE_REACH } from './engine/worms.js';
+export const LEMBAS_LEVEL = 10; // Lembas bread (deep Moria great hall) lifts your bug straight to level 10, once per player
 
 // INTERNAL: never shown to players (the odds are a secret; there is no API that exposes them).
 // Probabilities are out of 100,000 so 0.01% is exact. The three rare finds are each worth the same on average:
@@ -811,6 +812,72 @@ export class Mines {
     const res = shop.grantWheelItem(player.id, 'gear-mythril');
     const own = shop.doc.inv[player.id]?.own || {};
     return { ...this.moriaMythrilState(player), granted: !!res.granted, alreadyClaimed: !res.granted, item: { id: 'gear-mythril', name: 'Mythril Coat' }, gear: { own: own['gear-mythril'] || 0 } };
+  }
+  /** Lembas bread (deep Moria, north-east corner of the great hall): once per player, ever. Kept in the barn doc
+   *  (`lembasEaten[playerId]`) so it survives reloads, leaving Moria, rescues and bug trades. */
+  moriaLembasState(player) {
+    const barn = this.barn;
+    const eaten = barn?.doc?.lembasEaten?.[player.id] || null;
+    const list = barn?.doc?.goblinTaken?.[player.id] || [];
+    const lost = list.length > 0;
+    const partner = barn?.doc?.pens?.[player.id] || null;
+    const target = lost ? list[list.length - 1]?.pen : partner && partner.stage === 'creature' ? partner : null;
+    const level = target ? levelFor(target.xp || 0, target.cap) : null;
+    return {
+      used: !!eaten,
+      eatenAt: eaten?.at || null,
+      bug: target ? { id: idOf(target), name: givenName(target.species, target.name), level, lost } : null,
+      eligible: !eaten && !!target && level < LEMBAS_LEVEL,
+    };
+  }
+  /**
+   * Eat the Lembas bread hidden in the north-east corner of the great vaulted hall: the bug you are down there with
+   * (your goblin-taken lost bug while it is still in the hall, otherwise your partner) jumps straight to level 10, with
+   * exactly the XP level 10 starts at. Once per player. Not consumed when there is no bug, or when the bug is already
+   * level 10 or higher. Touches no money.
+   */
+  moriaLembasEat(player) {
+    const barn = this.barn;
+    if (!barn) throw new GameError('The barn is closed.', 503);
+    const state = this.moriaLembasState(player);
+    if (state.used) return { ...state, eaten: false, reason: 'used', message: 'You already ate the Lembas bread. One piece per miner.' };
+    const list = barn.doc.goblinTaken?.[player.id] || [];
+    const lost = list.length > 0;
+    let pen = null;
+    if (lost) pen = list[list.length - 1]?.pen || null;
+    else {
+      const partner = barn.doc.pens[player.id];
+      if (partner && partner.stage === 'creature') { barn.refresh(player.id); pen = barn.doc.pens[player.id]; if (pen?.stage !== 'creature') pen = null; }
+    }
+    if (!pen) {
+      return { ...this.moriaLembasState(player), eaten: false, reason: 'no-bug', message: 'Lembas bread is for bugs. Bring one down and it will keep.' };
+    }
+    const levelBefore = levelFor(pen.xp || 0, pen.cap);
+    const name = givenName(pen.species, pen.name);
+    if (levelBefore >= LEMBAS_LEVEL) {
+      return { ...this.moriaLembasState(player), eaten: false, reason: 'already-strong', message: name + ' is already level ' + levelBefore + '. The Lembas bread keeps for a bug that needs it.' };
+    }
+    const next = { ...structuredClone(pen), xp: Math.max(Number(pen.xp) || 0, xpFor(LEMBAS_LEVEL)) };
+    const changes = {};
+    if (lost) {
+      const recs = list.map((rec, i) => (i === list.length - 1 ? { ...rec, pen: next } : rec));
+      changes.goblinTaken = { ...(barn.doc.goblinTaken || {}), [player.id]: recs };
+    } else {
+      Object.assign(changes, barn.slot(player.id, next));
+    }
+    changes.lembasEaten = { ...(barn.doc.lembasEaten || {}), [player.id]: { at: this.now(), bugId: idOf(next), levelBefore } };
+    barn.commitDoc(changes);
+    const levelAfter = levelFor(next.xp, next.cap);
+    return {
+      ...this.moriaLembasState(player),
+      eaten: true,
+      reason: null,
+      bug: { id: idOf(next), name, level: levelAfter, lost },
+      levelBefore,
+      levelAfter,
+      xp: next.xp,
+      message: name + ' ate the Lembas bread and grew to level ' + levelAfter + '!',
+    };
   }
   /** The player's most recently goblin-taken bug, so the deep Moria hall can render their actual lost bug. */
   moriaLostBug(player) {
