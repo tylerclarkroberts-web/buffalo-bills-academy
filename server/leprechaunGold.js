@@ -33,6 +33,13 @@ export function vanishPush({ rank, clawback, bankroll }) {
   return { ...base, body: `Poof. $${fmt(clawback)} of Leprechaun Gold went back where it came from. You\u2019re still in the black. Barely noir.` };
 }
 
+// The pardon: Tyler called off the clawback after 9:00. Everyone keeps their $15,000.
+export const PARDON_PUSH = {
+  title: 'Guntrad: the leprechaun got busted',
+  body: 'The leprechaun was apprehended by the Heeshee Mazode. Everybody keeps their $15,000. Foreman’s math is cancelled. Stay at the tables.',
+  url: '/?gold=1', tag: 'leprechaun-pardon', icon: ICON,
+};
+
 
 // ------------------------------------------------------------------ Texas Hold'em winnings (the only thing that ranks)
 const num = (x) => (Number.isFinite(x) ? x : 0);
@@ -94,9 +101,11 @@ export class LeprechaunGold {
     this.doc = this.store.loadDoc('leprechaun-gold', {});
     this.doc.devices ||= {}; this.doc.worksheets ||= {};
     this.claiming = new Map(); this.inflight = new Set(); this.timers = []; this.quiet = false; this.closed = false;
+    // The pardon only runs on a boot that finds 9:00 already settled, never in the same run that settles it.
+    this.settledAtBoot = !!this.doc.settledAt || Object.values(this.store.players).some((p) => p.leprechaun?.settledAt);
     this.schedule();
     // On boot: settle if 9:00 passed while we were down, otherwise pay everyone who already has notifications on.
-    if (this.now() >= this.endsAt) this.later(() => this.tick(), 0);
+    if (this.now() >= this.endsAt) this.later(() => { this.tick(); if (this.settledAtBoot) this.pardon(); }, 0);
     else if (this.enabled) this.later(() => this.sweep(), sweepDelayMs);
   }
   now() { return this.service.now(); }
@@ -218,14 +227,69 @@ export class LeprechaunGold {
     }
   }
 
+  // ------------------------------------------------------------------ the pardon
+  /** Settled already, and this process did not do the settling. */
+  pardonDue() {
+    return this.settledAtBoot && (!!this.doc.settledAt || Object.values(this.store.players).some((p) => p.leprechaun?.settledAt));
+  }
+  /**
+   * What the Foreman's worksheet already forgave this player since 9:00 (it brings a negative bankroll to exactly $0).
+   * Read from the worksheet record and from the player's own ledger lines, so a regenerated sheet can't hide it.
+   */
+  forgiven(p) {
+    const at = p.leprechaun.settledAt;
+    const w = this.doc.worksheets[p.id];
+    const sheet = w?.paidAt && w.paidAt >= at ? num(w.paid) : 0;
+    const lines = (p.txns || []).filter((x) => x.type === 'foreman-math' && x.t >= at && x.amount > 0).reduce((a, x) => a + x.amount, 0);
+    return cents(Math.max(sheet, lines));
+  }
+  /**
+   * One-time pardon: give back every clawback, so nobody is in the Foreman's debt. Each player's pardonedAt is saved in
+   * the same players.json write as their refund, so a restart can never refund twice. Safe to call any number of times.
+   */
+  pardon() {
+    if (this.quiet || !this.pardonDue()) return;
+    const at = this.now(); const posted = []; let changed = false;
+    for (const p of Object.values(this.store.players)) {
+      const g = p.leprechaun;
+      if (!g?.settledAt || g.pardonedAt) continue;
+      this.accounts.ensure(p);
+      const clawback = num(g.clawback);
+      const refund = clawback > 0 ? cents(Math.max(0, clawback - this.forgiven(p))) : 0;
+      p.leprechaun = { ...g, pardonedAt: at, refunded: refund };
+      changed = true;
+      if (refund > 0) {
+        this.accounts.change(p, refund, 'leprechaun-pardon', 'Leprechaun Gold returned — the Heeshee Mazode apprehended the leprechaun', { save: false, notify: false });
+        posted.push([p, p.txns.at(-1)]);
+      }
+    }
+    if (changed) {
+      this.store.savePlayers(); // every refund and every marker in one atomic write
+      for (const [p, entry] of posted) this.accounts.publish(p, entry);
+    }
+    if (!this.doc.pardonedAt) { this.doc.pardonedAt = at; this.save(); }
+    this.track(this.tellPardon());
+  }
+  /** One pardon push per claimant, marked before it is sent so a restart never repeats it. */
+  async tellPardon() {
+    if (!this.pusher?.enabled) return;
+    for (const p of Object.values(this.store.players)) {
+      const g = p.leprechaun;
+      if (!g?.pardonedAt || g.pardonToldAt) continue;
+      g.pardonToldAt = this.now(); this.store.savePlayers();
+      for (const sub of this.subs(p)) await this.pusher.send(sub, PARDON_PUSH);
+    }
+  }
+
   // ------------------------------------------------------------------ what the page shows
   summary(p) {
     this.tick();
+    if (this.pardonDue()) this.pardon(); // a no-op once everyone is marked
     const g = p?.leprechaun;
     const state = g?.settledAt || (this.now() >= this.endsAt && g) ? 'over' : this.live() ? 'live' : 'off';
     return {
       state, endsAt: this.endsAt, amount: GOLD, claimed: !!g?.claimedAt,
-      result: g?.settledAt ? { rank: g.rank, clawback: g.clawback, kept: GOLD - g.clawback } : null,
+      result: g?.settledAt ? { rank: g.rank, clawback: g.clawback, kept: g.pardonedAt ? GOLD : GOLD - g.clawback, ...(g.pardonedAt ? { pardonedAt: g.pardonedAt, refunded: num(g.refunded) } : {}) } : null,
       debt: p && p.bankroll < 0 ? cents(-p.bankroll) : 0,
     };
   }
