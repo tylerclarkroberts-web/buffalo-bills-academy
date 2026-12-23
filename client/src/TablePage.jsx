@@ -51,6 +51,7 @@ import { useActiveTheme, TEA_NOW, reducedMotion } from './themes/store.js';
 import { emotesFor, teaDue, THEMES } from './themes/theme-core.js';
 import { Emotes, GeishaTea, FeltConsoles } from './themes/decor.jsx';
 import { ChampionCard } from './TourneyPrize.jsx';
+import { rebuyBar } from './rebuyBar.js';
 import './tourney.css';
 
 // The cinematic showdown starts once per hand in a browser session; the server remembers it for the player.
@@ -482,11 +483,12 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
     );
   }
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
-  if (view.me.canRebuy && !view.tourney) {
+  const bar = rebuyBar(view);
+  if (bar === 'buy') {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-rebuy-bar"><button className="btn primary" onClick={() => post('rebuy')} data-test="table-rebuy">Buy back in {money(view.settings.buyIn)}</button></div>);
-  } else if (seated && view.tourney && view.status !== 'closed' && myP && (myP.busted || (myP.stack < view.settings.buyIn && !myP.inHand))) {
+  } else if (seated && bar === 'tourney') {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-tourney-no-rebuy"><p className="small">No rebuys in a tourney. One buy-in is all you get.</p></div>);
-  } else if (seated && view.status !== 'closed' && view.settings.maxRebuys === 0 && myP && (myP.busted || (myP.stack < view.settings.buyIn && !myP.inHand))) {
+  } else if (seated && bar === 'off') {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-rebuys-off"><p className="small">Rebuys are off at this table — leave and sit down again.</p></div>);
   }
   // while the fight prompt is up, the bottom stays readable (the clock keeps ticking) but can't be tapped

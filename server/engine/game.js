@@ -346,6 +346,9 @@ function needsAction(t, i) {
   const h = t.hand; const p = h.players[i];
   if (!p || p.folded || p.allIn) return false;
   const others = canBetSeats(h).filter((j) => j !== i);
+  // Everyone else is all-in and this seat has already put in at least as much as any of them (a blind posted short,
+  // all-in for less than the small blind, say): nothing is left to call, so there is no chance to fold those chips away.
+  if (others.length === 0 && liveSeats(h).every((j) => h.players[j].bet <= p.bet)) return false;
   if (p.bet < h.currentBet) return true;
   if (others.length === 0) return false; // everyone else is all-in and the bet is matched
   return !p.acted;
