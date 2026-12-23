@@ -32,7 +32,7 @@ export class ElHalo {
       looks: (id) => cleanLook(this.lookDoc[id] || DEFAULT_LOOK, this.bestWaveOf(id)),
       bestWave: (id) => this.bestWaveOf(id),
       onWaveClear: (wave, survivors, diff) => this.awardWave(wave, survivors, diff),
-      onPvpEnd: (results, mode) => results.map((r) => this.claimPvp(r.id, r.won, mode)),
+      onPvpEnd: (results, mode) => this.awardPvp(results, mode),
     });
     this.streams = new Map(); // connection id -> { res, pid }
     this.current = new Map(); // player id -> connection id
@@ -158,7 +158,129 @@ export class ElHalo {
     return { pid, wave: w, diff: d, already: false, cash: paidCash, xp: paidXp, bugName, leveledUp, bestWave: nextBest, unlocked };
   }
   awardWave(wave, survivors, diff = 'normal') {
-    return (survivors || []).map((p) => this.claimWave(p.id, wave, diff));
+    const list = survivors || [];
+    if (!list.length) return [];
+    if (list.length === 1) return [this.claimWave(list[0].id, wave, diff)];
+    // Batch multi-player wave clears into O(1) disk writes instead of O(N) atomic renames:
+    // 1x saveProg (pending claims) -> credit cash + 1x accounts.save -> grant XP + 1x barn.save -> 1x saveProg (cleared pending).
+    const w = Math.max(1, Math.floor(Number(wave) || 1));
+    const d = diffOf(diff).id;
+    const day = denverDay(this.now());
+    const now = this.now();
+    const staged = [];
+    let progDirty = false;
+    for (const surv of list) {
+      const pid = surv.id;
+      const prevBest = this.progDoc.best[pid] || 0;
+      const nextBest = Math.max(prevBest, w);
+      this.progDoc.best[pid] = nextBest;
+      const diffRec = (this.progDoc.bestByDiff[pid] ||= {});
+      const prevDiffBest = diffRec[d] || 0;
+      diffRec[d] = Math.max(prevDiffBest, w);
+      const unlocked = [5, 10, 15].filter((m) => prevBest < m && nextBest >= m).map((m) => MILESTONE_NAMES[m]).join(' · ');
+      const row = this.progDoc.days[pid] = this.progDoc.days[pid]?.day === day ? this.progDoc.days[pid] : { day, waves: {} };
+      const prev = row.waves[w];
+      const had = prev ? (prev.diffs || [prev.diff || 'normal']) : [], diffs = had.includes(d) ? had : [...had, d];
+      const worth = (fn) => { const all = diffs.map((q) => fn(w, q)), top = Math.max(...all); return top + Math.round((all.reduce((a, b) => a + b, 0) - top) / 2); };
+      const wantCash = worth(waveCash), wantXp = worth(waveBugXp);
+      const prevClaimedCash = prev ? (prev.targetCash ?? prev.cash ?? 0) : 0;
+      const prevClaimedXp = prev ? (prev.targetXp ?? prev.xp ?? 0) : 0;
+      const cash = Math.max(0, wantCash - prevClaimedCash);
+      const xp = Math.max(0, wantXp - prevClaimedXp);
+      if (prev && cash === 0 && xp === 0) {
+        if (nextBest > prevBest || diffRec[d] > prevDiffBest) progDirty = true;
+        staged.push({ done: true, result: { pid, wave: w, diff: d, already: true, cash: 0, xp: 0, bugName: '', leveledUp: 0, bestWave: nextBest, unlocked } });
+        continue;
+      }
+      const noteTag = prev ? `${day}:w${w}:${d}` : `${day}:w${w}`, pendKey = `${pid}:${noteTag}`;
+      const player = this.store?.players?.[pid];
+      row.waves[w] = {
+        at: now,
+        cash: prev?.cash || 0,
+        xp: prev?.xp || 0,
+        targetCash: Math.max(prevClaimedCash, wantCash),
+        targetXp: prevClaimedXp,
+        diff: d, diffs,
+      };
+      if (cash && this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: w, diff: d, cash, tag: noteTag, at: now };
+      progDirty = true;
+      staged.push({ done: false, pid, row, prev, diffs, wantCash, prevClaimedCash, prevClaimedXp, cash, xp, noteTag, pendKey, player, nextBest, unlocked });
+    }
+    if (!staged.some((s) => !s.done)) {
+      if (progDirty) this.saveProg();
+      return staged.map((s) => s.result);
+    }
+    this.saveProg();
+    let cashDirty = false, xpDirty = false;
+    for (const s of staged) {
+      if (s.done) continue;
+      let paidCash = 0;
+      if (s.cash && this.accounts && s.player) {
+        try {
+          this.accounts.change(s.player, s.cash, 'elhalo', `El Halo: wave ${w}${d === 'normal' ? '' : ` (${d})`} [${s.noteTag}]`, { save: false });
+          delete this.progDoc.pending[s.pendKey];
+          paidCash = s.cash;
+          cashDirty = true;
+        } catch (e) { console.error('[elhalo] wave cash', s.pid, w, e.message); }
+      }
+      let paidXp = 0, bugName = '', leveledUp = 0;
+      const bug = this.leadBug(s.pid);
+      if (s.xp && bug && typeof this.barn?.grantXp === 'function') {
+        try {
+          const got = this.barn.grantXp(s.pid, bug.bornAt, s.xp, `elhalo:${day}:w${w}:${d}:${bug.bornAt}`, { save: false });
+          if (got) { paidXp = s.xp; bugName = bug.name; if (got.levelAfter > got.levelBefore) leveledUp = got.levelAfter; if (!got.repeat) xpDirty = true; }
+        } catch (e) { console.error('[elhalo] wave xp', s.pid, w, e.message); }
+      }
+      s.row.waves[w] = {
+        at: now,
+        cash: (s.prev?.cash || 0) + paidCash,
+        xp: (s.prev?.xp || 0) + paidXp,
+        targetCash: Math.max(s.prevClaimedCash, s.wantCash),
+        targetXp: Math.max(s.prevClaimedXp, (s.prev?.xp || 0) + paidXp),
+        diff: d, diffs: s.diffs,
+      };
+      s.result = { pid: s.pid, wave: w, diff: d, already: false, cash: paidCash, xp: paidXp, bugName, leveledUp, bestWave: s.nextBest, unlocked: s.unlocked };
+    }
+    if (cashDirty) this.accounts.save?.();
+    if (xpDirty) this.barn.save?.();
+    this.saveProg();
+    return staged.map((s) => s.result);
+  }
+  awardPvp(results, mode = 'ffa') {
+    const list = results || [];
+    if (!list.length) return [];
+    if (list.length === 1) return [this.claimPvp(list[0].id, list[0].won, mode)];
+    const day = denverDay(this.now()), now = this.now();
+    const staged = [];
+    for (const r of list) {
+      const pid = r.id, won = !!r.won;
+      const row = this.progDoc.pvpDays[pid] = this.progDoc.pvpDays[pid]?.day === day ? this.progDoc.pvpDays[pid] : { day, n: 0 };
+      if (row.n >= PVP.pay.daily) { staged.push({ done: true, result: { pid, cash: 0, already: true } }); continue; }
+      row.n += 1;
+      const cash = PVP.pay.finish + (won ? PVP.pay.win : 0), tag = `${day}:pvp${row.n}`, pendKey = `${pid}:${tag}`;
+      const player = this.store?.players?.[pid];
+      if (this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: 0, diff: mode, cash, tag, at: now, pvp: true };
+      staged.push({ done: false, pid, won, cash, tag, pendKey, player, match: row.n });
+    }
+    if (!staged.some((s) => !s.done)) return staged.map((s) => s.result);
+    this.saveProg();
+    let cashDirty = false;
+    for (const s of staged) {
+      if (s.done) continue;
+      let paid = 0;
+      if (this.accounts && s.player) {
+        try {
+          this.accounts.change(s.player, s.cash, 'elhalo', `El Halo PvP: ${s.won ? 'won' : 'finished'} ${mode === 'teams' ? 'Norte vs Sur' : 'free-for-all'} [${s.tag}]`, { save: false });
+          delete this.progDoc.pending[s.pendKey];
+          paid = s.cash;
+          cashDirty = true;
+        } catch (e) { console.error('[elhalo] pvp cash', s.pid, e.message); }
+      }
+      s.result = { pid: s.pid, cash: paid, won: s.won, already: false, match: s.match };
+    }
+    if (cashDirty) this.accounts.save?.();
+    this.saveProg();
+    return staged.map((s) => s.result);
   }
   // PvP pays a little money for finishing a match and a little more for winning it, for the first few matches of a
   // Denver day. No bug XP and no wave progress. The claim is written before the payout, like the waves.
@@ -213,8 +335,16 @@ export class ElHalo {
   broadcast() {
     const s = JSON.stringify(this.match.snapshot());
     for (const [cid, c] of this.streams) {
-      if (c.res.writableLength > 512 * 1024) { c.res.end(); this.drop(cid); continue; } // a stuck client: let it reconnect
-      c.res.write(`data: {"s":${s},"me":${JSON.stringify(this.match.personal(c.pid))}}\n\n`);
+      if (c.res.destroyed || c.res.writableEnded || c.res.writableLength > 512 * 1024) {
+        try { c.res.end(); } catch { /* closing */ }
+        this.drop(cid);
+        continue;
+      }
+      try {
+        c.res.write(`data: {"s":${s},"me":${JSON.stringify(this.match.personal(c.pid))}}\n\n`);
+      } catch {
+        this.drop(cid);
+      }
     }
   }
   drop(cid) {
@@ -238,13 +368,17 @@ export class ElHalo {
       this.match.setOnline(id, true);
       this.start();
       res.write(`retry: 1500\ndata: {"s":${JSON.stringify(this.match.snapshot({ events: false }))},"me":${JSON.stringify(this.match.personal(id))}}\n\n`);
-      const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+      const ping = setInterval(() => {
+        if (res.destroyed || res.writableEnded) { clearInterval(ping); this.drop(cid); return; }
+        try { res.write(': ping\n\n'); } catch { clearInterval(ping); this.drop(cid); }
+      }, 20000);
+      ping.unref?.();
       req.on('close', () => { clearInterval(ping); this.drop(cid); });
     });
     api.post('/elhalo/join', needPlayer, (req, res) => {
       const { id, name } = who(req);
       const r = this.match.join(id, { name, nowMs: this.now() });
-      if (r.error) return res.status(409).json({ error: r.error === 'full' ? 'The canyon is full (8 players). Watch for a bit.' : r.error });
+      if (r.error) return res.status(409).json({ error: r.error === 'full' ? `The canyon is full (${MATCH.maxPlayers} players). Watch for a bit.` : r.error });
       if (!this.current.has(id)) this.match.setOnline(id, false); // joined without a stream: shows up once it connects
       res.json({ ok: true, me: this.match.personal(id) });
     });

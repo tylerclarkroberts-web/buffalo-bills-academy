@@ -2750,7 +2750,7 @@ export class Barn {
     return { xp, bonus, fainted, levelBefore, levelAfter: levelFor(next.xp, next.cap) };
   }
   /** XP for one living bug (`bornAt`), outside a fight: a circuit ribbon or Colonia match (`receiptId` prevents double-grants). */
-  grantXp(playerId, bornAt, xp, receiptId = null) {
+  grantXp(playerId, bornAt, xp, receiptId = null, { save = true } = {}) {
     const pen = this.bugs(playerId).find((kept) => kept.stage === 'creature' && kept.bornAt === bornAt);
     if (!pen) return null;
     const receipts = Array.isArray(pen.xpReceipts) ? pen.xpReceipts : [];
@@ -2758,7 +2758,9 @@ export class Barn {
     if (receiptId && receipts.includes(receiptId)) return { levelBefore, levelAfter: levelBefore, repeat: true };
     const nextXp = (pen.xp || 0) + xp;
     const nextReceipts = receiptId ? [...receipts, receiptId].slice(-50) : pen.xpReceipts;
-    this.commitPen(playerId, { ...structuredClone(pen), xp: nextXp, ...(nextReceipts ? { xpReceipts: nextReceipts } : {}) });
+    const nextPen = { ...structuredClone(pen), xp: nextXp, ...(nextReceipts ? { xpReceipts: nextReceipts } : {}) };
+    if (save) this.commitPen(playerId, nextPen);
+    else this.doc = { ...this.doc, ...this.slot(playerId, nextPen) };
     return { levelBefore, levelAfter: levelFor(nextXp, pen.cap) };
   }
   /**

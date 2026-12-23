@@ -305,7 +305,7 @@
 .elh-sel span i { width: 10px; height: 10px; border-radius: 2px; flex: none; box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
 .elh-sel button { height: 28px; font: inherit; font-size: 22px; line-height: 1; color: var(--sun); background: rgba(255,194,58,.1); border: 1px solid rgba(255,194,58,.4); border-radius: 6px; cursor: pointer; padding: 0; touch-action: manipulation; }
 .elh-sel button:hover, .elh-sel button:focus-visible { background: var(--sun); color: #2a1420; }
-.elh-roster { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 17px; }
+.elh-roster { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 17px; flex: 0 0 auto; max-height: 156px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
 .elh-roster li { display: flex; align-items: center; gap: 5px; min-width: 0; background: rgba(20,8,24,.45); padding: 1px 6px; border-radius: 6px; }
 .elh-roster li i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .elh-roster li b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
@@ -337,7 +337,7 @@
   .elh-lb-logo { font-size: 40px !important; } .elh-lb-head .elh-sub { font-size: 14px !important; }
   .elh-lb-panel { gap: 5px; }
   .elh-sel { grid-template-rows: auto 26px; } .elh-sel button { height: 26px; } .elh-sel span { font-size: 15px; }
-  .elh-roster { font-size: 15px; }
+  .elh-roster { font-size: 15px; max-height: 108px; }
   .elh-lb-panel .elh-set { font-size: 13px; } .elh-ff { font-size: 13px; padding: 1px 6px; }
   .elh-lb-diffs .m-btn { font-size: 13px; padding: 3px 6px; letter-spacing: .04em; }
 }
@@ -345,10 +345,11 @@
 @media (max-height: 460px) {
   .elh-lobby { padding: 4px 10px; gap: 2px 10px; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); }
   .elh-lb-logo { font-size: 30px !important; } .elh-lb-head .elh-sub { display: none; }
-  .elh-lb-panel { gap: 4px; }
-  .elh-lb-looks { gap: 2px 6px; } .elh-sel { grid-template-rows: auto 22px; padding: 1px 3px 2px; } .elh-sel button { height: 22px; font-size: 18px; } .elh-sel span { font-size: 14px; } .elh-sel small { font-size: 10px; }
-  .elh-roster { font-size: 14px; } .elh-lb-panel .elh-live { font-size: 14px; } .elh-lb-panel .elh-keys { display: none; }
-  .elh-lb-btns .m-btn { padding-top: 4px; padding-bottom: 4px; }
+  .elh-lb-panel { gap: 3px; }
+  .elh-lb-looks { gap: 2px 6px; } .elh-sel { grid-template-rows: auto 20px; padding: 1px 3px 2px; } .elh-sel button { height: 20px; font-size: 16px; } .elh-sel span { font-size: 13px; } .elh-sel small { font-size: 10px; }
+  .elh-roster { font-size: 14px; max-height: 64px; } .elh-lb-panel .elh-live { font-size: 14px; } .elh-lb-panel .elh-keys { display: none; }
+  .elh-lb-btns { position: sticky; bottom: 0; padding: 3px 0 2px; background: linear-gradient(180deg, rgba(29,15,36,0), rgba(29,15,36,.92) 32%); }
+  .elh-lb-btns .m-btn { padding-top: 3px; padding-bottom: 3px; }
   .elh-lb-panel .elh-set { font-size: 13px; } .elh-ff { font-size: 13px; padding: 1px 5px; }
   .elh-lb-diffs .m-btn { font-size: 13px; padding: 2px 6px; letter-spacing: .04em; }
 }
@@ -394,8 +395,9 @@
 .elh-over .elh-final b { font-size: clamp(18px, 4.4vw, 28px); }
 .elh-over-gains { font-size: clamp(14px, 3.2vw, 19px) !important; letter-spacing: .08em; color: var(--tq); background: rgba(16,8,24,.55); border: 1px solid rgba(31,199,192,.35); padding: 2px 10px; border-radius: 6px; }
 .elh-over-gains b { color: var(--sun); font-weight: 400; }
-.elh-overboard { width: min(600px, 96vw); border-collapse: collapse; font-family: 'VT323', monospace; font-size: clamp(13px, 3vw, 19px); color: #fff; }
-.elh-overboard th { color: var(--sun); font-weight: 400; letter-spacing: .1em; text-align: right; padding: 0 6px 2px; }
+.elh-over-scroll { width: min(600px, 96vw); max-height: min(46vh, 380px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.elh-overboard { width: 100%; border-collapse: collapse; font-family: 'VT323', monospace; font-size: clamp(13px, 3vw, 19px); color: #fff; }
+.elh-overboard th { position: sticky; top: 0; z-index: 1; background: rgba(29,15,36,.96); color: var(--sun); font-weight: 400; letter-spacing: .1em; text-align: right; padding: 2px 6px; }
 .elh-overboard th:nth-child(n+2):nth-child(-n+5), .elh-overboard td:nth-child(n+2):nth-child(-n+5) { width: 2.2em; }
 .elh-overboard th:first-child, .elh-overboard td:first-child { text-align: left; }
 .elh-overboard td { text-align: right; padding: 3px 6px; vertical-align: top; white-space: nowrap; }

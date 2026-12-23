@@ -35,7 +35,8 @@ const NADE_IDX = { frag: 0, sticky: 1 };
 const r2 = (v) => Math.round(v * 100) / 100;
 const r1 = (v) => Math.round(v * 10) / 10;
 const finite = (...a) => a.every((v) => typeof v === 'number' && Number.isFinite(v));
-const COLORS = 8;
+const COLORS = 12;
+const AROUND_OBS = [...OBSTACLES, ...MAP.circles.filter((c) => c.k !== 'cave_rock').map((c) => ({ x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r, rock: true }))];
 const fwdOf = (yaw) => ({ x: -Math.sin(yaw), z: -Math.cos(yaw) });
 const rightOf = (yaw) => ({ x: Math.cos(yaw), z: -Math.sin(yaw) });
 
@@ -167,8 +168,10 @@ export class Match {
     let p = this.players.get(id);
     if (!p) {
       if (this.online().length >= MATCH.maxPlayers) return { error: 'full' };
-      const used = new Set([...this.players.values()].map((q) => q.ownColor ?? q.color));
-      let color = 0; while (used.has(color) && color < COLORS - 1) color++;
+      const counts = new Int32Array(COLORS);
+      for (const q of this.online()) counts[(q.ownColor ?? q.color) % COLORS]++;
+      let color = 0;
+      for (let i = 1; i < COLORS; i++) if (counts[i] < counts[color]) color = i;
       p = { id, name: String(name).slice(0, 18), color, joined: false, online: true, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, state: 'dead', P: L.createPlayer(),
         w: 'rifle', slots: [...L.START_WEAPONS], wv: 0, moving: 0, firing: 0, lastIn: nowMs, tokens: 3, act: false, actWas: false, rev: 0, revOf: null, prompt: null,
         hist: [], kills: 0, assists: 0, pvp: 0, deaths: 0, heads: 0, score: 0, pts: 500, ammo: 0, salsa: L.SALSA.start, eloteAt: -Infinity, eloteWave: 0, inputs: 0, inWin: 0, until: 0, offT: 0, corr: null, seq: 0,
@@ -317,8 +320,16 @@ export class Match {
 
   respawn(p) {
     if (this.pvpLive()) return this.pvpRespawn(p);
-    const far = PLAYER_SPAWNS.map(([x, z]) => ({ x, z, d: Math.min(99, ...this.enemies.map((e) => Math.hypot(e.x - x, e.z - z))) })).sort((a, b) => b.d - a.d);
-    const s = far[Math.floor(this.rnd() * Math.min(3, far.length))];
+    const others = this.alive().filter((q) => q !== p);
+    const far = PLAYER_SPAWNS.map(([x, z]) => {
+      let ed = 99;
+      for (const e of this.enemies) { const d = Math.hypot(e.x - x, e.z - z); if (d < ed) ed = d; }
+      let pd = 99;
+      for (const q of others) { const d = Math.hypot(q.x - x, q.z - z); if (d < pd) pd = d; }
+      return { x, z, score: ed + Math.min(8, pd) * 0.6 };
+    }).sort((a, b) => b.score - a.score);
+    const pool = Math.min(far.length, Math.max(3, Math.min(6, others.length + 1)));
+    const s = far[Math.floor(this.rnd() * pool)];
     this.exitJeep(p, true);
     p.x = s.x + (this.rnd() - 0.5) * 1.5; p.z = s.z + (this.rnd() - 0.5) * 1.5; p.y = this.ground(p.x, p.z, 50); p.groundY = p.y; p.airT = 0;
     p.yaw = Math.atan2(p.x, p.z); p.pitch = 0; // face down the canyon toward the middle
@@ -868,24 +879,29 @@ export class Match {
     for (const e of this.enemies) {
       if (e.dead) continue;
       let best = Infinity, head = false;
-      for (const h of [[e.x, e.y, e.z, e.yaw], ...e.hist]) {
-        const lift = this.lift(e, h[1]);
-        const tb = L.raySphere(o, d, { x: h[0], y: lift + e.st.height * 0.5, z: h[2] }, e.st.radius * 1.4);
-        const hd = L.headOf(e.type, h[0], lift, h[2], h[3]); const th = L.raySphere(o, d, hd, hd.r);
+      const eH = e.st.height * 0.5, eR = e.st.radius * 1.4, hPad = 0.45 + e.st.head.f * 1.4;
+      const testEnemyPose = (hx, hy, hz, hyaw) => {
+        const lift = this.lift(e, hy);
+        const tb = L.raySphere(o, d, { x: hx, y: lift + eH, z: hz }, eR);
+        const hd = L.headOf(e.type, hx, lift, hz, hyaw); const th = L.raySphere(o, d, hd, hd.r);
         // a head that sticks out in front (chupacabras, nahual wolves) can still be tagged from behind, over the back
-        const isHead = th < Infinity && th <= tb + 0.45 + e.st.head.f * 1.4, t = isHead ? th : Math.min(tb, th);
+        const isHead = th < Infinity && th <= tb + hPad, t = isHead ? th : Math.min(tb, th);
         if (t < best) { best = t; head = isHead; }
-      }
+      };
+      testEnemyPose(e.x, e.y, e.z, e.yaw);
+      for (let i = 0; i < e.hist.length; i++) { const h = e.hist[i]; testEnemyPose(h[0], h[1], h[2], h[3]); }
       if (best < wd) hits.push({ t: best, e, head });
     }
     for (const q of this.players.values()) {
       if (q === p || !q.joined || !q.online || q.state !== 'alive') continue;
       let best = Infinity, head = false;
-      for (const h of [[q.x, q.y, q.z], ...q.hist]) {
-        const tb = L.raySphere(o, d, { x: h[0], y: h[1] + 1.0, z: h[2] }, 0.52), th = L.raySphere(o, d, { x: h[0], y: h[1] + 1.62, z: h[2] }, 0.27);
+      const testPlayerPose = (hx, hy, hz) => {
+        const tb = L.raySphere(o, d, { x: hx, y: hy + 1.0, z: hz }, 0.52), th = L.raySphere(o, d, { x: hx, y: hy + 1.62, z: hz }, 0.27);
         const isHead = th < Infinity && th <= tb + 0.45, t = Math.min(tb, th);
         if (t < best) { best = t; head = isHead; }
-      }
+      };
+      testPlayerPose(q.x, q.y, q.z);
+      for (let i = 0; i < q.hist.length; i++) { const h = q.hist[i]; testPlayerPose(h[0], h[1], h[2]); }
       if (best < wd) hits.push({ t: best, q, head });
     }
     for (const j of this.jeeps) {
@@ -2587,14 +2603,21 @@ export class Match {
     const rad = e.st?.radius || 0.5, pad = rad + 0.15;
     const hitObs = (pt, self) => OBSTACLES.some((o) => o !== self && o.id !== skip && pt.x > o.x0 - rad && pt.x < o.x1 + rad && pt.z > o.z0 - rad && pt.z < o.z1 + rad);
     const segHitObs = (a, b) => OBSTACLES.some((o) => o.id !== skip && segHitsRect(a, b, o, rad * 0.9));
-    const rocks = MAP.circles.filter(c=>c.k!=='cave_rock').map((c) => ({ x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r, rock: true }));
-    const nearDist = (r) => Math.hypot(Math.max(r.x0 - e.x, 0, e.x - r.x1), Math.max(r.z0 - e.z, 0, e.z - r.z1));
-    for (const r of [...OBSTACLES, ...rocks].sort((a, b) => nearDist(a) - nearDist(b))) {
+    // Find the nearest intersecting obstacle without allocating or sorting every tick.
+    const hits = [];
+    for (let i = 0; i < AROUND_OBS.length; i++) {
+      const r = AROUND_OBS[i];
       if (r.id && r.id === skip) continue;
       if (r.id === 'paso_alto' && overRidgeFace(e.x, e.z, e.y)) continue; // up top: just drop off the face
       if (p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1) continue;
       if (e.x > r.x0 && e.x < r.x1 && e.z > r.z0 && e.z < r.z1) continue; // standing in it (a stair, a deck): no detour
       if (!segHitsRect(e, p, r, r.rock ? rad : 0.5)) continue;
+      const dx = Math.max(r.x0 - e.x, 0, e.x - r.x1), dz = Math.max(r.z0 - e.z, 0, e.z - r.z1);
+      hits.push({ r, d2: dx * dx + dz * dz });
+    }
+    if (hits.length > 1) hits.sort((a, b) => a.d2 - b.d2);
+    for (let hi = 0; hi < hits.length; hi++) {
+      const r = hits[hi].r;
       const m = r.rock ? pad + 0.35 : 1.5, cs = [
         { x: r.x0 - m, z: r.z0 - m }, { x: r.x1 + m, z: r.z0 - m },
         { x: r.x0 - m, z: r.z1 + m }, { x: r.x1 + m, z: r.z1 + m },
@@ -2733,18 +2756,19 @@ export class Match {
         }
         if (g.kind === 'sticky') {
           const e = this.enemies.find((q) => !q.dead && Math.hypot(g.x - q.x, (g.y - this.lift(q) - q.st.height * 0.55) * 0.7, g.z - q.z) < q.st.radius + L.STICKY.grab);
-          const pl = !e && [...this.players.values()].find((q) => q.joined && q.online && q.state === 'alive' && (q.id !== g.by || g.age > 0.5) && Math.hypot(g.x - q.x, (g.y - q.y - 1) * 0.7, g.z - q.z) < 0.7);
+          const pl = !e && ps.find((q) => (q.id !== g.by || g.age > 0.5) && Math.hypot(g.x - q.x, (g.y - q.y - 1) * 0.7, g.z - q.z) < 0.7);
           if (e || pl) { const o = e || pl, oy = e ? this.lift(e) : pl.y; g.on = { e, q: pl, dx: (g.x - o.x) * 0.5, dy: Math.max(0.4, g.y - oy), dz: (g.z - o.z) * 0.5 }; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, e ? 1 : pl ? 2 : 0); break; }
         }
         const floor = this.ground(g.x, g.z, was.y) + 0.12;
         const solid = blocked(was, g);
         if (g.kind === 'sticky' && (g.y < floor || solid)) { if (solid) { g.x = was.x; g.y = was.y; g.z = was.z; } else g.y = floor; g.on = { wall: true }; g.vx = g.vy = g.vz = 0; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, 0); break; }
-        if (g.y < floor) { // the ground, a roof, a crate: a real drop bounces (and says so), a slow one just rolls to a stop
+        const hitFloor = g.y < floor;
+        if (hitFloor) { // the ground, a roof, a crate: a real drop bounces (and says so), a slow one just rolls to a stop
           const drop = -g.vy; g.y = floor;
           if (drop > B.min) { g.vy = drop * B.up; g.vx *= B.keep; g.vz *= B.keep; if (drop > 3) this.ev('bn', g.id, r1(Math.min(1, drop / 12))); }
           else { g.vy = 0; const k = Math.exp(-B.roll * h); g.vx *= k; g.vz *= k; }
         }
-        if (blocked(was, g)) { // a wall or a rock: step back and come off whichever face it met, keeping most of what ran along it
+        if (hitFloor ? blocked(was, g) : solid) { // a wall or a rock: step back and come off whichever face it met, keeping most of what ran along it
           const sx = blocked(was, { x: g.x, y: was.y, z: was.z }), sz = blocked(was, { x: was.x, y: was.y, z: g.z }), sy = !sx && !sz && blocked(was, { x: was.x, y: g.y, z: was.z });
           const pace = Math.hypot(g.vx, g.vz);
           g.x = was.x; g.y = was.y; g.z = was.z;
