@@ -1,5 +1,6 @@
 // Leprechaun Gold: a one-night event run by Guntrad. $15,000 of play money for anyone with push notifications on,
-// gone at 9:00 AM MT on December 23, 2026: the chip leader keeps it, second keeps half, everyone else gives it back,
+// gone at 9:00 AM MT on December 23, 2026: whoever won the most at Texas Hold'em since the gold landed keeps it, second
+// keeps half, everyone else gives it back,
 // even into a negative bankroll. A negative bankroll is Foreman's debt, cleared by his math worksheet.
 //
 // MONEY: each player's event state is p.leprechaun, saved in the SAME players.json write as the bankroll change, so a
@@ -9,6 +10,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { cents, fmt } from './accounts.js';
 import { buildWorksheet, isRight, QUESTION_COUNT } from './foremanMath.js';
+import { HOLDEM_BASELINE } from './leprechaunHoldemBaseline.js';
 
 export const GOLD = 15000;
 export const KEEP = [GOLD, GOLD / 2];                                // first place, second place; everyone after keeps nothing
@@ -19,22 +21,76 @@ const MAX_TIMER = 2 ** 31 - 1;
 
 export const GRANT_PUSH = {
   title: 'Guntrad: $15,000 in Leprechaun Gold',
-  body: 'It\u2019s on your bankroll. Gone 9:00 AM MT tomorrow. Chip leader keeps it, 2nd keeps $7,500, the rest is smoke. Go negative and the Foreman gives you 5 minutes of 9th grade math.',
+  body: 'It\u2019s on your bankroll. Gone 9:00 AM MT tomorrow. Most Texas Hold\u2019em winnings keeps it, 2nd keeps $7,500, the rest is smoke. Go negative and the Foreman gives you 5 minutes of 9th grade math.',
   url: '/?gold=1', tag: 'leprechaun-gold', icon: ICON,
 };
 
 export function vanishPush({ rank, clawback, bankroll }) {
   const base = { title: 'Guntrad: the gold is gone', url: '/?gold=1', tag: 'leprechaun-vanish', icon: ICON };
   if (bankroll < 0) return { ...base, url: '/worksheet', body: `9:00 sharp. I took back $${fmt(clawback)} and you\u2019re $${fmt(-bankroll)} in the hole. The Foreman has a math worksheet with your name on it.` };
-  if (rank === 1) return { ...base, body: 'Chip leader. The whole $15,000 stays with you. Don\u2019t make it weird.' };
+  if (rank === 1) return { ...base, body: 'Most Texas Hold\u2019em winnings. The whole $15,000 stays with you. Don\u2019t make it weird.' };
   if (rank === 2) return { ...base, body: 'Second place. You keep $7,500. I kept the other half. House rules.' };
   return { ...base, body: `Poof. $${fmt(clawback)} of Leprechaun Gold went back where it came from. You\u2019re still in the black. Barely noir.` };
 }
 
+
+// ------------------------------------------------------------------ Texas Hold'em winnings (the only thing that ranks)
+const num = (x) => (Number.isFinite(x) ? x : 0);
+/** Real-money Texas Hold'em: paid from bankrolls (t.econ). Bot practice tables play for practice chips and never count. */
+export const isHoldemMoneyTable = (t) => !!t && !!t.econ && !t.bots;
+
+/**
+ * A player's Hold'em position on one table: chips in front of them (stack, plus what they have bet and posted as blinds
+ * in the live hand), plus everything they cashed out, minus everything they bought in, plus Guntrad fight refunds paid to
+ * their bankroll, minus fight stakes the house kept. Buy-ins, rebuys and cash-outs move chips between the bankroll and
+ * the table without changing this, so its change over time is exactly what the player won or lost at that table.
+ */
+export function holdemPosition(t, pid) {
+  if (!isHoldemMoneyTable(t)) return 0;
+  let chips = 0;
+  const h = t.hand;
+  (t.seats || []).forEach((s, i) => {
+    if (!s || s.playerId !== pid) return;
+    chips += num(s.stack);
+    const hp = h?.players?.[i];
+    if (hp && hp.playerId === pid) chips += num(hp.total) + num(h.blinds?.[i]);
+  });
+  const l = t.ledger?.[pid] || {};
+  const e = t.econ;
+  return chips + num(l.cashOut) - num(l.buyIn) + num(e.fightPaid?.[pid]) - num(e.fightTaken?.[pid]);
+}
+
+/**
+ * Texas Hold'em winnings since the gold landed: for each real-money Hold'em table, the player's position now minus
+ * their position at the baseline. Tables opened after the baseline start at 0. Counted per table, and only over tables
+ * still in the store, so a baseline table that vanished is skipped rather than read as a loss of its old position.
+ */
+export function holdemWinnings(tables, baseline = HOLDEM_BASELINE) {
+  const won = new Map();
+  const add = (pid, x) => won.set(pid, (won.get(pid) || 0) + x);
+  for (const t of tables || []) {
+    if (!t?.code) continue;
+    if (!isHoldemMoneyTable(t)) continue;
+    const ids = new Set(Object.keys(t.ledger || {}));
+    for (const s of t.seats || []) if (s?.playerId) ids.add(s.playerId);
+    for (const [pid, byTable] of Object.entries(baseline)) if (byTable[t.code] !== undefined) ids.add(pid);
+    for (const pid of ids) add(pid, holdemPosition(t, pid) - num(baseline[pid]?.[t.code]));
+  }
+  for (const [pid, x] of won) won.set(pid, cents(x));
+  return won;
+}
+
+/** Claimants ranked by Hold'em winnings, highest first. Ties: whoever claimed first, then player id. */
+export function rankByHoldem(claimants, won) {
+  return claimants
+    .map((p) => ({ p, total: won.get(p.id) || 0 }))
+    .sort((a, b) => b.total - a.total || a.p.leprechaun.claimedAt - b.p.leprechaun.claimedAt || a.p.id.localeCompare(b.p.id));
+}
+
 export class LeprechaunGold {
-  constructor({ service, accounts, pusher, enabled = true, endsAt = ENDS_AT, sweepDelayMs = 3000, log = console }) {
+  constructor({ service, accounts, pusher, enabled = true, endsAt = ENDS_AT, sweepDelayMs = 3000, log = console, holdemBaseline = HOLDEM_BASELINE }) {
     this.service = service; this.store = service.store; this.accounts = accounts; this.pusher = pusher; this.log = log;
-    this.enabled = !!enabled && !!pusher?.enabled; this.endsAt = endsAt;
+    this.enabled = !!enabled && !!pusher?.enabled; this.endsAt = endsAt; this.holdemBaseline = holdemBaseline;
     this.doc = this.store.loadDoc('leprechaun-gold', {});
     this.doc.devices ||= {}; this.doc.worksheets ||= {};
     this.claiming = new Map(); this.inflight = new Set(); this.timers = []; this.quiet = false; this.closed = false;
@@ -118,7 +174,12 @@ export class LeprechaunGold {
   }
 
   // ------------------------------------------------------------------ 9:00 AM
-  chips(p) { return cents(p.bankroll + this.service.chipsInPlay(p.id)); } // bankroll plus poker stacks and chips in the pot
+  /** Hold'em winnings per player since the gold landed. Bankroll, Mines, Blackjack, slots and everything else don't count. */
+  holdem() { return holdemWinnings(this.store.allTables(), this.holdemBaseline); }
+  standings() {
+    const won = this.holdem();
+    return rankByHoldem(Object.values(this.store.players).filter((p) => this.claimed(p)), won);
+  }
   tick() {
     if (this.quiet || this.doc.settledAt || this.now() < this.endsAt) return;
     this.settle();
@@ -127,13 +188,13 @@ export class LeprechaunGold {
     if (this.doc.settledAt || this.now() < this.endsAt) return;
     const claimants = Object.values(this.store.players).filter((p) => this.claimed(p));
     if (!claimants.length) { this.quiet = true; return; } // nobody ever had gold: nothing to take, nothing to write
-    const due = claimants.filter((p) => !p.leprechaun.settledAt)
-      .map((p) => ({ p, total: this.chips(this.accounts.ensure(p)) }))
-      .sort((a, b) => b.total - a.total || a.p.leprechaun.claimedAt - b.p.leprechaun.claimedAt || a.p.id.localeCompare(b.p.id));
+    const won = this.holdem();
+    const due = rankByHoldem(claimants.filter((p) => !p.leprechaun.settledAt), won);
+    for (const p of claimants) this.accounts.ensure(p);
     const at = this.now(); const posted = [];
     due.forEach(({ p, total }, i) => {
       const clawback = GOLD - (KEEP[i] || 0);
-      p.leprechaun = { ...p.leprechaun, settledAt: at, rank: i + 1, total, clawback };
+      p.leprechaun = { ...p.leprechaun, settledAt: at, rank: i + 1, total, holdem: total, clawback };
       if (!clawback) return;
       // force: this is the one debit allowed to take a bankroll below zero
       this.accounts.change(p, -clawback, 'leprechaun-vanish', `Leprechaun Gold vanished (${i === 1 ? '2nd place keeps half' : 'not in the top two'})`, { force: true, save: false, notify: false });
@@ -169,7 +230,12 @@ export class LeprechaunGold {
     };
   }
   view(p) {
-    return { ...this.summary(p), now: this.now(), pushKey: this.live() ? this.pusher.publicKey : null, signedIn: this.eligible(p), hasPush: !!p && this.subs(p).length > 0 };
+    const base = this.summary(p);
+    let standings;
+    if (base.state === 'live' && this.claimed(p)) {
+      standings = this.standings().map(({ p: q, total }, i) => ({ rank: i + 1, id: q.id, name: q.name, holdem: total }));
+    }
+    return { ...base, rankedBy: 'holdem', ...(standings ? { standings } : {}), now: this.now(), pushKey: this.live() ? this.pusher.publicKey : null, signedIn: this.eligible(p), hasPush: !!p && this.subs(p).length > 0 };
   }
 
   // ------------------------------------------------------------------ the Foreman's worksheet
