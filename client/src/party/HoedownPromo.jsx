@@ -20,12 +20,12 @@ function Badge() {
   );
 }
 
-export function HoedownPromo() {
+export function HoedownPromo({ bare = false }) {
   return (
-    <div className="slots-promo hd-promo" data-test="hoedown-card">
+    <div className={`slots-promo hd-promo ${bare ? 'bare' : ''}`} data-test={bare ? undefined : 'hoedown-card'}>
       <Badge />
       <div className="sp-txt">
-        <b className="western">THE GFR Party</b>
+        {!bare && <b className="western">THE GFR Party</b>}
         <span className="small sp-desc">The Good Fun Rendezvous Party. Roll for buckles, bet play money and take on 15 mini games with up to four players.</span>
         <button className="btn small sp-go" onClick={() => navigate('/party')} data-test="hoedown-go">Play GFR Party <span className="arrow">→</span></button>
       </div>

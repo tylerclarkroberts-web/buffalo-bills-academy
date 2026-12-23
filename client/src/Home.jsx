@@ -273,7 +273,7 @@ export default function Home({ tab: tabProp }) {
         {me ? <Card title="Whose turn" className="turn-card"><TurnAndOpenGames /></Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
         {me ? (
           <div className="lb-col lb-games-col">
-            <div className="lb-games"><BlackjackCard /><SlotsCard /><FoffCard /><ScumCard /><ElHaloCard /><BichosCard /><ColoniaCard /><ThrowdownCard /></div>
+            <div className="lb-games">{me.party && <HoedownCard />}<BlackjackCard /><SlotsCard /><FoffCard /><ScumCard /><ElHaloCard /><BichosCard /><ColoniaCard /><ThrowdownCard /></div>
           </div>
         ) : <Card title="How to join" sub="Invite link"><p className="small muted">Got an invite link? Just open it. Buy-ins come out of your bankroll; when you leave, your chips go back in.</p></Card>}
       </div>
@@ -309,6 +309,15 @@ function BlackjackPromo({ bare = false }) {
         <button className="btn small sp-go" onClick={() => navigate('/bj')} data-test="bj-go">Play blackjack <span className="arrow">→</span></button>
       </div>
     </div>
+  );
+}
+/** THE GFR Party on the desktop Games strip, in the same card as the other games. Only for players the party gate lets in (me.party). */
+function HoedownCard() {
+  return (
+    <section className="panel lb-card lb-slots lb-hd" data-test="hoedown-card">
+      <div className="panel-head"><span className="western">THE GFR Party</span><span className="ph-sub">Board game · 15 mini games</span></div>
+      <div className="panel-body"><Suspense fallback={null}><HoedownPromo bare /></Suspense></div>
+    </section>
   );
 }
 /** v39/v51: slots card under blackjack on the lobby Games strip. */
