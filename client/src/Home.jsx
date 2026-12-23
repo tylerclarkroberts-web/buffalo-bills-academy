@@ -148,7 +148,7 @@ function Facts({ me, open, myTurn, onOpenWheel }) {
       ]
     : [['24h', 'Per turn', null, null], ['$1,000', 'To start', null, null], ['2–9', 'Players', null, null]];
   return (
-    <div className="mq-facts">
+    <div className={`mq-facts${items.length >= 4 ? ' mq-facts-4' : ''}`}>
       {items.map(([b, l, tip, onClick]) => (
         <div key={l} title={tip || undefined} onClick={onClick || undefined} style={onClick ? { cursor: 'pointer' } : undefined} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}>
           <b className="num">{b}</b><span>{l}</span>
@@ -254,7 +254,9 @@ export default function Home({ tab: tabProp }) {
   }
   return (
     <div className={`screen lobby5 wide ${out ? 'out' : ''} ${hb}`}>
-      {sign}{spinCta && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>{spinCta}</div>}{progressBar}{errBox}{me && <InviteGate me={me} path="/" />}{wheelModal}{ppBanners}
+      {sign}
+      {(progressBar || spinCta) && <div className="lb-prompt-row">{progressBar}{spinCta}</div>}
+      {errBox}{me && <InviteGate me={me} path="/" />}{wheelModal}{ppBanners}
       {me && <AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}{me && <HostBanner tables={tables} setErr={setErr} />}
       <div className="lb-grid">
         <div className="lobby-with-ad">

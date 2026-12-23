@@ -187,7 +187,7 @@ export function Shell({ path, children }) {
           </>}
         </div>
       )}
-      {me?.foremanNote && !work && !arcade && !goldKind && (
+      {me?.foremanNote && !work && !arcade && !goldKind && !dying && !news && (
         <div className="evo-news-banner foreman-note-banner" role="status" data-test="foreman-note-banner">
           <p>{me.foremanNote.text}</p>
           <button type="button" className="btn small" data-test="foreman-note-ack" onClick={() => api('POST', '/barn/foreman-note/ack', { id: me.foremanNote.id }).then(() => refreshSession()).catch(() => {})}>Got it</button>
