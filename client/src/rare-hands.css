@@ -1,0 +1,140 @@
+/* Rare Hand leaderboard: dark card-room table, gold for the rarest hands, one screen with pages instead of scrolling. */
+.rare-hands { gap: 10px; }
+.rh-tiers { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.rh-tiercard { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; min-width: 0; border-left: 1px solid var(--line); }
+.rh-tiercard:first-child { border-left: 0; padding-left: 2px; }
+.rh-tiercard-n { font-family: 'Anton', var(--display); font-size: 34px; line-height: 1; color: var(--paper); }
+.rh-tiercard-l { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rh-tiercard.rh-royal .rh-tiercard-n, .rh-tiercard.rh-straightFlush .rh-tiercard-n { color: var(--gold); }
+.rh-tiercard.rh-quads .rh-tiercard-n { color: #f6d98a; }
+.rh-tiercard.none .rh-tiercard-n { color: var(--ink-4); }
+.rh-tiercard.none .rh-tiercard-l { opacity: .6; }
+
+.rh-switch { flex: none; display: flex; align-items: center; gap: 4px; }
+.rh-switch [role=tab] { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; color: var(--mute); font-weight: 600; font-size: 14px; }
+.rh-switch [role=tab].on { color: var(--paper); border-bottom-color: var(--gold); }
+.rh-back { margin-left: auto; font-size: 13px; }
+
+.rh-list { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.rh-empty { padding: 24px 0; }
+.rh-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rh-table th, .rh-table td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rh-table thead th { font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); padding-top: 4px; padding-bottom: 6px; }
+.rh-table thead .rh-royal, .rh-table thead .rh-straightFlush { color: var(--gold); }
+.rh-table .rh-rank { width: 40px; text-align: left; color: var(--mute); padding-left: 2px; }
+.rh-table .rh-who { text-align: left; }
+.rh-who-in { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.rh-who-in .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.rh-table tbody tr { cursor: pointer; }
+.rh-table tbody tr:hover { background: rgba(251, 244, 234, .035); }
+.rh-table tbody tr.me { background: rgba(242, 198, 90, .07); }
+.rh-table tbody tr.top1 .rh-rank { color: var(--gold); }
+.rh-table td.rh-total { font-family: 'Anton', var(--display); font-size: 20px; color: var(--paper); }
+.rh-table td.zero { color: var(--ink-4); }
+.rh-short { display: none; }
+
+.rh-pager { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 32px; }
+.rh-pager-count { margin-right: auto; font-size: 12px; color: var(--mute); letter-spacing: .04em; }
+.rh-pg { width: 32px; height: 30px; border-radius: 6px; border: 1px solid var(--line-2); background: transparent; cursor: pointer; font-size: 18px; line-height: 1; }
+.rh-pg:disabled { opacity: .35; cursor: default; }
+.rh-pg-num { font-size: 12px; color: var(--mute); min-width: 44px; text-align: center; }
+
+.rh-hall { display: flex; flex-direction: column; }
+.rh-hand { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 10px 4px 10px 12px; border-bottom: 1px solid var(--line); border-left: 2px solid var(--line-2); }
+.rh-hand.rh-royal, .rh-hand.rh-straightFlush { border-left-color: var(--gold); }
+.rh-hand.rh-quads { border-left-color: #f6d98a; }
+.rh-hand.rh-fullHouse { border-left-color: rgba(242, 198, 90, .45); }
+.rh-cards { display: inline-flex; gap: 3px; }
+.rh-cards .card.sm { --w: 32px; }
+.rh-hand-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rh-hand-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rh-tier { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--paper); }
+.rh-tier.rh-royal, .rh-tier.rh-straightFlush, .rh-tier.rh-quads { color: var(--gold); }
+.rh-hand-name { color: var(--mute); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rh-hand-who { display: flex; align-items: center; gap: 8px; }
+.rh-hand-who strong { font-size: 16px; }
+.rh-hole { color: var(--mute); font-size: 12px; }
+.rh-beat { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--paper-2); }
+.rh-beat span::first-letter { text-transform: uppercase; }
+.rh-hand-pot { text-align: right; display: flex; flex-direction: column; gap: 1px; padding-right: 6px; }
+.rh-pot { font-family: 'Anton', var(--display); font-size: 24px; color: var(--gold); line-height: 1; }
+.rh-pot-sub { font-size: 11px; color: var(--mute); letter-spacing: .06em; text-transform: uppercase; }
+.rh-where { font-size: 12px; color: var(--mute); margin-top: 3px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rh-filter { flex: none; display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--mute); }
+
+.rh-link { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Touch screens: short tier labels, tighter rows, and the hand stacked so the cards stay readable. */
+@media (pointer: coarse) {
+  .rh-tiers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rh-tiercard { flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 8px; }
+  .rh-tiercard:first-child { padding-left: 0; }
+  .rh-tiercard-n { font-size: 26px; }
+  .rh-tiercard-l { font-size: 10px; letter-spacing: .06em; white-space: normal; line-height: 1.2; }
+  .rh-switch [role=tab] { min-height: 40px; }
+  .rh-pg { width: 44px; height: 40px; }
+  .rh-long { display: none; }
+  .rh-short { display: inline; }
+  .rh-table { font-size: 13px; }
+  .rh-table th, .rh-table td { padding: 6px 5px; }
+  .rh-table .rh-rank { width: 26px; padding-left: 0; }
+  .rh-who-in { gap: 6px; }
+  .rh-who-in .bust, .rh-who-in canvas, .rh-who-in svg { width: 24px !important; height: 24px !important; }
+  .rh-table .rh-hide-touch { display: none; }
+  .rh-hand { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 9px 2px 9px 10px; }
+  .rh-hand-cards { grid-column: 1 / -1; }
+  .rh-cards .card.sm { --w: 28px; }
+  .rh-hand-pot { grid-column: 2; grid-row: 2; }
+  .rh-hand-main { grid-column: 1; grid-row: 2; }
+  .rh-where { max-width: 130px; }
+}
+
+/* The way in from the Poker leaderboard: a quiet link at the end of the game tabs. */
+.rh-board-link { margin-left: auto; align-self: center; background: none; border: 0; cursor: pointer; color: var(--gold); font-size: 13px; font-weight: 600; padding: 6px 2px; white-space: nowrap; }
+.rh-board-link:hover { text-decoration: underline; }
+.rh-sub { display: none; }
+/* Touch screens: the table keeps Player, Rare hands, Biggest pot and Total pots; the tier counts move under the name. */
+@media (pointer: coarse) {
+  .rh-table .rh-tiercol, .rh-table td.rh-n:not(.rh-total):not(.rh-money) { }
+  .rh-table .rh-tiercol { display: none; }
+  .rh-sub { display: block; font-size: 11px; color: var(--mute); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rh-table .rh-who { white-space: normal; }
+  .rh-table td.rh-who { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .rh-table .rh-total { font-size: 22px; }
+}
+
+/* Touch screens: four columns only, sized to the screen, with full names. */
+@media (pointer: coarse) {
+  .rh-table { table-layout: fixed; }
+  .rh-table .rh-rank { width: 30px; }
+  .rh-table thead .rh-n { width: 62px; white-space: normal; line-height: 1.2; }
+  .rh-table thead .rh-total { width: 52px; }
+  .rh-table td.rh-who { display: table-cell; }
+  .rh-who-in .nm { font-size: 14px; }
+  .rh-sub { white-space: normal; }
+}
+
+/* Touch screens: the Players view is a list, one line per player plus a line of tier counts and pots. */
+@media (pointer: coarse) {
+  .rh-table, .rh-table tbody { display: block; width: 100%; }
+  .rh-table thead { display: none; }
+  .rh-table tbody tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "rank who count" "rank sub sub"; align-items: center; column-gap: 8px; padding: 7px 2px; border-bottom: 1px solid var(--line); }
+  .rh-table tbody td { display: block; border: 0; padding: 0; text-align: left; }
+  .rh-table tbody td.rh-rank { grid-area: rank; width: auto; }
+  .rh-table tbody td.rh-who { grid-area: who; }
+  .rh-table tbody td.rh-total { grid-area: count; text-align: right; font-size: 24px; }
+  .rh-table tbody td.rh-tiercol, .rh-table tbody td.rh-n:not(.rh-total) { display: none; }
+  .rh-table tbody .rh-sub { grid-area: sub; }
+  .rh-who-in .bust, .rh-who-in canvas, .rh-who-in svg { width: 28px !important; height: 28px !important; }
+}
+.rh-where-touch { display: none; }
+@media (pointer: coarse) {
+  .rh-hand { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "cards pot" "main main" "where where"; align-items: center; row-gap: 6px; }
+  .rh-hand-cards { grid-area: cards; }
+  .rh-hand-pot { grid-area: pot; }
+  .rh-hand-pot .rh-where { display: none; }
+  .rh-hand-main { grid-area: main; }
+  .rh-where-touch { grid-area: where; display: block; max-width: none; }
+  .rh-hand-name { white-space: normal; }
+  .rh-cards .card.sm { --w: 30px; }
+}
