@@ -78,6 +78,30 @@ export function mythrilAvailable(s, claimed = false) {
   return s.px < DEEP.bridge.spanStart;
 }
 
+// Lembas bread: one mallorn-leaf-wrapped wafer left in the shadowed north-east corner of the same vaulted hall,
+// behind a fallen column drum and a heap of rubble, diagonally opposite the Mythril Coat's north-west corner.
+// Shows once you step into the hall until you have eaten it (once per player). Pure placement + visibility rules.
+export const LEMBAS = {
+  x: 17.55, z: -124.45,     // the leaf-wrapped bread, tucked into the corner behind the fallen drum
+  drum: { x: 16.35, z: -122.95, r: 0.9 }, // the fallen column drum hiding it from the hall
+  nearDist: 2.4,           // close enough to notice and pick it up
+  name: 'Lembas bread',
+  level: 10,
+};
+export const LEMBAS_FOUND_LINE = 'YOU FOUND LEMBAS BREAD!';
+
+/** Anywhere in the vaulted hall (or the chase after it), still west of the bridge span, and not yet eaten. */
+export function lembasAvailable(s, used = false) {
+  if (!s || used) return false;
+  if (!['hall', 'surrounded', 'flee', 'balrog'].includes(s.phase)) return false;
+  return s.px < DEEP.bridge.spanStart;
+}
+
+/** Right up close to the hidden lembas. */
+export function lembasNear(px, pz, L = LEMBAS) {
+  return Math.hypot(px - L.x, pz - L.z) <= L.nearDist;
+}
+
 /** Right up close to the hidden coat. */
 export function mythrilNear(px, pz, M = MYTHRIL) {
   return Math.hypot(px - M.x, pz - M.z) <= M.nearDist;
@@ -185,6 +209,8 @@ export function deepBlocked(x, z, r = DEEP_RADIUS, D = DEEP) {
   if (z > H.zStart - r && Math.abs(x - T.exitX) > T.halfW - r * 0.5) return true;
   // The toppled broken pillar in the north-west corner (hides the Mythril Coat behind it)
   if (Math.hypot(x - MYTHRIL.pillar.x, z - MYTHRIL.pillar.z) < MYTHRIL.pillar.r + r) return true;
+  // The fallen column drum in the north-east corner (hides the Lembas bread behind it)
+  if (Math.hypot(x - LEMBAS.drum.x, z - LEMBAS.drum.z) < LEMBAS.drum.r + r) return true;
   // Pillars
   for (const p of D.pillars) {
     if (Math.hypot(x - p.x, z - p.z) < p.r + r) return true;
