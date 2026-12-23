@@ -234,9 +234,9 @@ export function collectTurns({ player, now, sources }) {
 /** Built-in Hold'em sources, plus anything registered (Scum via registerTurnSource). */
 export function listTurns({ player, service, now, sources } = {}) {
   const src = sources || [holdemSource(service), sweepSource(service), ...extra];
-  // Blackjack stays out of the Your turns / Up Next queue: it is almost always your turn there, so its rows are not
-  // even built here (every tab polls this). blackjackSource() stays for callers that pass it in; the filter catches those.
-  return collectTurns({ player, now, sources: src }).filter((row) => row.game !== 'blackjack');
+  // Blackjack and Colonia stay out of the Your turns / Up Next queue. blackjackSource() stays for callers that pass
+  // it in; the filter catches both even if passed explicitly.
+  return collectTurns({ player, now, sources: src }).filter((row) => row.game !== 'blackjack' && row.game !== 'colonia');
 }
 
 /** Same "your turn" as Up Next, for the wanted-poster shame count: no blackjack, no bot tables, no sweep fakes. */

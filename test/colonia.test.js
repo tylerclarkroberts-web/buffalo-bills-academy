@@ -157,7 +157,7 @@ test('Colonia over HTTP', { timeout: 60000 }, async (t) => {
   assert.equal(v.game.turn, 2); assert.equal(v.myTurn, true, 'the CPU already went');
   assert.equal((await joe.api.get(`/colonia/tables/${v.code}`)).body.game, undefined, 'a stranger gets no map');
 
-  // mixed friends + CPU: 2+ humans with an optional CPU still notify human friends in Up Next, TurnAlerts, and WhoseTurn
+  // mixed friends + CPU: 2+ humans with an optional CPU notify human friends in TurnAlerts and WhoseTurn, but stay out of Your turns
   const mix = (await ty.api.post('/colonia/tables', { mode: 'friends', tribe: 'diving' })).body;
   await joe.api.post(`/colonia/tables/${mix.code}/join`, { tribe: 'diving' });
   await ty.api.post(`/colonia/tables/${mix.code}/start`, { cpu: 1 });
@@ -165,7 +165,7 @@ test('Colonia over HTTP', { timeout: 60000 }, async (t) => {
   assert.equal(coloniaHasFriends(mixRow), true);
   assert.equal(coloniaTurns(mixRow, clock).length, 1, 'mixed friends+CPU emits active human turn');
   assert.equal(factsOf('colonia', mixRow, clock).length, 1, 'TurnAlerts observes mixed friends+CPU Colonia');
-  assert.ok(JSON.stringify((await ty.api.get('/turns')).body).includes(`/colonia/${mix.code}`), 'mixed friends+CPU shows in Up Next');
+  assert.ok(!JSON.stringify((await ty.api.get('/turns')).body).includes(`/colonia/${mix.code}`), 'mixed friends+CPU Colonia stays out of Your turns');
   const wtJoe = (await joe.api.get('/whose-turn')).body.people.find((p) => p.tables.some((x) => x.code === mix.code));
   assert.ok(wtJoe && wtJoe.nudge, 'human co-player is listed in Whose Turn for mixed table');
 
@@ -180,7 +180,7 @@ test('Colonia over HTTP', { timeout: 60000 }, async (t) => {
   await sam.api.post(`/colonia/tables/${f.code}/join`);
   v = (await ty.api.post(`/colonia/tables/${f.code}/start`)).body;
   assert.equal(v.myTurn, true); assert.equal(v.deadline, clock + 86400e3);
-  assert.ok(JSON.stringify((await ty.api.get('/turns')).body).includes(`/colonia/${f.code}`), 'the go shows in Up Next');
+  assert.ok(!JSON.stringify((await ty.api.get('/turns')).body).includes(`/colonia/${f.code}`), 'Colonia turns stay out of the Your turns banner');
   assert.equal((await joe.api.post(`/colonia/tables/${f.code}/act`, { k: 'end' })).status, 409, 'not your go');
   await ty.api.post(`/colonia/tables/${f.code}/act`, { k: 'end' });
   assert.equal((await joe.api.get(`/colonia/tables/${f.code}`)).body.myTurn, true);

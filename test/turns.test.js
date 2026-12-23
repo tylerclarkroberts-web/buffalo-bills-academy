@@ -120,14 +120,18 @@ test('mixed games sort oldest first, and a Scum adapter can plug in', () => {
   ]);
 });
 
-test('listTurns omits blackjack; collectTurns still returns it when a source is passed', () => {
+test('listTurns omits blackjack and colonia; collectTurns still returns them when a source is passed', () => {
   const p = { id: 'p1' };
   const tables = [holdem({ code: 'H1', name: 'Hold', hand: { toAct: 0, deadline: 30_000, startedAt: 20_000 } })];
   const service = fakeService(tables);
   const bj = { doc: { tables: { a: bjTable({ code: 'B1', name: 'BJ', round: { phase: 'play', turn: 0, deadline: 25_000, hands: [{ seat: 0, done: false }] } }) } } };
-  const collected = collectTurns({ player: p, now: 22_000, sources: [holdemSource(service), blackjackSource(bj)] });
-  assert.deepEqual(collected.map((r) => r.game), ['blackjack', 'holdem']);
-  const queued = listTurns({ player: p, service, bj, now: 22_000 });
+  const colonia = {
+    game: 'colonia',
+    list() { return [{ code: 'C1', name: 'Dirt Nap', path: '/colonia/C1', action: 'play', waitingSince: 10_000, deadline: 20_000 }]; },
+  };
+  const collected = collectTurns({ player: p, now: 22_000, sources: [holdemSource(service), blackjackSource(bj), colonia] });
+  assert.deepEqual(collected.map((r) => r.game), ['colonia', 'blackjack', 'holdem']);
+  const queued = listTurns({ player: p, service, bj, now: 22_000, sources: [holdemSource(service), blackjackSource(bj), colonia] });
   assert.deepEqual(queued.map((r) => [r.game, r.code]), [['holdem', 'H1']]);
 });
 

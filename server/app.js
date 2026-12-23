@@ -58,7 +58,7 @@ import { Rooms } from './rooms.js';
 import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
-import { Colonia, coloniaTurns } from './colonia/index.js';
+import { Colonia } from './colonia/index.js';
 import { Throwdown } from './throwdown/index.js';
 import { Party, partyTurns, partyMinigameFor } from './party/index.js';
 import { loadCast } from './party/cast.js';
@@ -236,8 +236,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Colonia (free grid conquest; 24-hour goes). COLONIA_TICK_MS=0 lets tests drive the clock.
   const throwdown = new Throwdown({ store: service.store, barn, now: service.now });
   const colonia = new Colonia({ store: service.store, barn, accounts: service.accounts, now: service.now, tickMs: env.COLONIA_TICK_MS !== undefined ? Number(env.COLONIA_TICK_MS) : 30000 });
-  const unregisterColoniaTurns = registerTurnSource({ game: 'colonia', list: (player) => Object.values(colonia.doc.tables).flatMap((t) => coloniaTurns(t, service.now()).filter((f) => f.playerId === player.id)
-    .map((f) => ({ code: t.code, name: t.name, path: `/colonia/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
   slack.coloniaSource = { all: () => Object.values(colonia.doc?.tables || {}) };
   colonia.onChange = (t, actorId) => { slack.coloniaChanged(t, actorId); alerts.observe('colonia', t, actorId); };
   slack.bichosSource = { all: () => Object.values(bichos.doc?.tables || {}) };
@@ -1124,6 +1122,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); gold.close(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
+  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); gold.close(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
   return { app, service, shutdown, leprechaun: gold, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs };
 }

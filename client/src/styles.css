@@ -1648,7 +1648,9 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
   .lobby5.narrow:is(.tab-tables, .tab-public) .marquee5 .mq-welcome { display: none; }
 }
 @media (max-width: 899px) and (max-height: 720px) {
-  .lobby5.narrow:is(.tab-tables, .tab-public) .marquee5 { max-height: 72px; }
+  .lobby5.narrow:is(.tab-tables, .tab-public) .marquee5 { max-height: none; }
+  .lobby5.narrow:is(.tab-tables, .tab-public) .marquee5 .mq-title { display: block; white-space: nowrap; font-size: clamp(18px, 4.4vw, 28px); }
+  .lobby5.narrow:is(.tab-tables, .tab-public) .marquee5 .mq-sub { display: none; }
 }
 @media (max-width: 899px) and (max-height: 520px) {
   .lobby5.narrow.tab-public .marquee5 { display: none; }
@@ -2069,3 +2071,39 @@ button, .btn, [role=button], label { touch-action: manipulation; }
 /* Short screens: keep the Overview cards readable instead of clipping them to a sliver */
 .profile .pf-body { min-height: 150px; }
 .profile { overflow-y: auto; }
+
+/* ---------- lobby: keep banners compact and never squash tables / turns / games ---------- */
+.mq-facts.mq-facts-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, 1fr);
+  width: clamp(248px, 23vw, 316px);
+  gap: 5px;
+}
+.mq-facts.mq-facts-4 div { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 4px 10px; }
+.mq-facts.mq-facts-4 b { font-size: 17px; }
+.mq-facts.mq-facts-4 span { font-size: 8.5px; letter-spacing: .08em; }
+
+.lobby5 { gap: 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lobby5.wide { padding-top: 10px; padding-bottom: 10px; }
+.lobby5.wide .mq-bill { width: clamp(64px, 6.2vw, 90px); }
+.lobby5.wide .lb-grid { flex: 1 0 460px; min-height: 460px; }
+.lobby5.wide .host-banner { padding: 4px 6px 4px 12px; gap: 8px; }
+.lobby5.wide .hb-text b { font-size: 15px; }
+.lobby5.wide .hb-text span { font-size: 12px; }
+.lobby5.wide .hb-start { min-height: 34px; font-size: 13.5px; }
+.lobby5.narrow .lobby-panel { min-height: 360px; }
+
+@media (min-width: 900px) and (max-height: 860px) {
+  .lobby5.wide { padding-top: 6px; padding-bottom: 8px; gap: 6px; }
+  .lobby5.wide .marquee5 { gap: 10px; }
+  .lobby5.wide .mq-bill { width: clamp(50px, 4.8vw, 68px); margin: -2px -2px -4px 0; }
+  .lobby5.wide .mq-sign { padding: 4px 10px; border-width: 2px; border-radius: 12px; }
+  .lobby5.wide .mq-bulbs i { width: 5px; height: 5px; }
+  .lobby5.wide .mq-welcome { display: none; }
+  .lobby5.wide .mq-title { font-size: clamp(22px, 3vw, 38px); line-height: 1.1; }
+  .lobby5.wide .mq-sub { font-size: clamp(9.5px, .85vw, 11.5px); margin-top: 1px; }
+  .lobby5.wide .mq-facts { gap: 4px; }
+  .lobby5.wide .mq-facts div { padding: 3px 9px; }
+  .lobby5.wide .mq-facts b { font-size: 16px; }
+  .lobby5.wide .satire-bill { height: clamp(82px, 12vh, 112px); margin-top: 8px; }
+}

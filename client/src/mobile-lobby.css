@@ -1,12 +1,17 @@
 /* Mobile-only Up Now Lobby (Option 2B redesign) — strictly gated on (pointer: coarse) so desktop stays 100% untouched. */
 @media (pointer: coarse) {
   .app.mobile-lobby-active {
+    display: flex;
+    flex-direction: column;
     background:
       radial-gradient(120% 60% at 85% -10%, rgba(255, 61, 139, 0.14), transparent 60%),
       radial-gradient(90% 60% at -10% 110%, rgba(46, 230, 214, 0.10), transparent 60%),
       var(--bg, #170812);
     height: 100dvh;
     overflow: hidden;
+  }
+  .app.mobile-lobby-active > .evo-news-banner {
+    flex: none;
   }
   .app.mobile-lobby-active > .topbar,
   .app.mobile-lobby-active > .legal {
@@ -15,7 +20,7 @@
   .app.mobile-lobby-active > .stage {
     padding: 0;
     margin: 0;
-    flex: 1;
+    flex: 1 1 0;
     min-height: 0;
     overflow: hidden;
     display: flex;
