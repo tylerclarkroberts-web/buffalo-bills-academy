@@ -598,7 +598,31 @@ function closestEdge(x, z) {
   }
   return { w: best, d: bd, cx: bcx, cz: bcz };
 }
+// Exact interior safe-distance table (2m cells): if a cell center is inside CANYON_POLY at distance d
+// from every wall, then by the triangle inequality every point in that cell is strictly inside and at
+// least (d - sqrt(2)) from every wall. Lets hills(), inCanyon(), canyonCollide() and pointInPoly()
+// skip the polygon/wall scans for interior canyon points with zero approximation.
+const SAFE_CELL = 2, SAFE_X0 = Math.floor(BOUNDS.x0) - 2, SAFE_Z0 = Math.floor(BOUNDS.z0) - 2;
+const SAFE_NX = Math.ceil((BOUNDS.x1 + 2 - SAFE_X0) / SAFE_CELL);
+const SAFE_NZ = Math.ceil((BOUNDS.z1 + 2 - SAFE_Z0) / SAFE_CELL);
+const SAFE_DIST = new Float32Array(SAFE_NX * SAFE_NZ);
+for (let iz = 0; iz < SAFE_NZ; iz++) {
+  const cz = SAFE_Z0 + (iz + 0.5) * SAFE_CELL;
+  for (let ix = 0; ix < SAFE_NX; ix++) {
+    const cx = SAFE_X0 + (ix + 0.5) * SAFE_CELL;
+    if (pointInPoly(cx, cz)) {
+      const d = closestEdge(cx, cz).d - 1.42;
+      if (d > 0) SAFE_DIST[iz * SAFE_NX + ix] = d;
+    }
+  }
+}
+function safeInsideDist(x, z) {
+  const ix = Math.floor((x - SAFE_X0) / SAFE_CELL), iz = Math.floor((z - SAFE_Z0) / SAFE_CELL);
+  if (ix < 0 || ix >= SAFE_NX || iz < 0 || iz >= SAFE_NZ) return 0;
+  return SAFE_DIST[iz * SAFE_NX + ix];
+}
 export function canyonOutDist(x, z) {
+  if (safeInsideDist(x, z) > 0) return 0;
   return pointInPoly(x, z) ? 0 : closestEdge(x, z).d;
 }
 export function canyonSpanX(z) {
@@ -612,7 +636,9 @@ export function canyonSpanX(z) {
   return [xs[0], xs[xs.length - 1]];
 }
 export function inCanyon(x, z, r = 0) {
-  const inside = pointInPoly(x, z);
+  const sd = safeInsideDist(x, z);
+  if (sd > 0 && sd >= r) return true;
+  const inside = sd > 0 || pointInPoly(x, z);
   if (r >= 0) return inside && closestEdge(x, z).d >= r - 1e-9;
   return inside || closestEdge(x, z).d <= -r + 1e-9;
 }
@@ -621,7 +647,9 @@ export function clampInCanyon(o, r = 0) {
 }
 // Push a circle of radius r inside the rock face polygon. Used by collide, leap landings, launches, the jeep.
 export function canyonCollide(o, r = 0) {
-  if (!pointInPoly(o.x, o.z)) {
+  const sd = safeInsideDist(o.x, o.z);
+  if (sd > 0 && sd >= r) return o;
+  if (!sd && !pointInPoly(o.x, o.z)) {
     const { w, cx, cz } = closestEdge(o.x, o.z);
     if (w) { const push = Math.max(r, 0.02); o.x = cx - w.nx * push; o.z = cz - w.nz * push; }
   }
@@ -729,12 +757,32 @@ function hills(x, z) {
     + 0.22 * Math.cos(x * 0.29 - z * 0.13);
   // gentle cliff-foot scree rise near walls, damped inside the cave gallery, along the ridge pass, and at the creek/tunnel mouths
   const caveW = x > 24.5 ? smooth((x - 24.5) / 2.5) * smooth((59 - Math.abs(z)) / 4) : 0;
-  const wallD = closestEdge(x, z).d;
-  const tunnelFade = Math.min(...TUNNELS.map((t) => smooth((Math.hypot(x - t.x, z - t.z) - t.width / 2 - 0.4) / 3.8))); // level at each tunnel's mouth
-  const rim = Math.max(0, 3.2 - wallD) ** 2 * 0.08 * (1 - caveW) * tunnelFade;
-  const creekFade = smooth((Math.abs(x - creekX(z)) - 2.6) / 4.2);
+  const sd = safeInsideDist(x, z);
+  let rim = 0;
+  if (sd < 3.2) {
+    const wallD = closestEdge(x, z).d;
+    if (wallD < 3.2) {
+      let tunnelFade = 1;
+      for (let i = 0; i < TUNNELS.length; i++) {
+        const t = TUNNELS[i];
+        const f = smooth((Math.hypot(x - t.x, z - t.z) - t.width / 2 - 0.4) / 3.8);
+        if (f < tunnelFade) tunnelFade = f;
+      }
+      rim = (3.2 - wallD) ** 2 * 0.08 * (1 - caveW) * tunnelFade;
+    }
+  }
   const endD = Math.max(0, Math.abs(z) - 67);
-  const endBank = endD * endD * 0.025 * creekFade * tunnelFade;
+  let endBank = 0;
+  if (endD > 0) {
+    const creekFade = smooth((Math.abs(x - creekX(z)) - 2.6) / 4.2);
+    let tunnelFade = 1;
+    for (let i = 0; i < TUNNELS.length; i++) {
+      const t = TUNNELS[i];
+      const f = smooth((Math.hypot(x - t.x, z - t.z) - t.width / 2 - 0.4) / 3.8);
+      if (f < tunnelFade) tunnelFade = f;
+    }
+    endBank = endD * endD * 0.025 * creekFade * tunnelFade;
+  }
   let h = grade + wave * (1 - 0.75 * caveW) + rim + endBank + ridgeLift(x, z);
   h = Math.max(creekWaterY(z) + 0.22, h);
   if (caveW > 0) h = h + (grade + 0.05 - h) * caveW;
@@ -975,7 +1023,10 @@ export const TRUCK_PATH = [
 // the horde comes out of the four corner tunnels, a little way in front of each mouth
 export const ENEMY_TUNNELS = TUNNELS.map((t) => ({ x: t.x, z: t.z, nx: t.nx, nz: t.nz, half: 2.4 }));
 export const ENEMY_SPAWNS = ENEMY_TUNNELS.map((t) => [t.x - t.nx * 2.5, t.z - t.nz * 2.5]);
-export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [1, 12], [6, 18], [-2, -20]];
+export const PLAYER_SPAWNS = [
+  [0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [1, 12], [6, 18], [-2, -20],
+  [3.5, 44], [-6, 18], [6, -34], [-4, -34],
+];
 export const AMMO_SPOTS = [[0, -30], [-6, -6], [20, -14], [6, 14], [-4, 32], [15, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0], ...MINE_PICKUPS.ammo];
 export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0], ...MINE_PICKUPS.nade];
 export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
@@ -1370,6 +1421,64 @@ const shotSolids = SOLIDS.filter(b => b !== pedestal).flatMap(b => b.guard ? [
   { ...b, y0: gh.y + LOOKOUT.lintel },
   ...LOOKOUT.posts.map(x => ({ ...b, x0: x - LOOKOUT.half, x1: x + LOOKOUT.half })),
 ] : [b]);
+const mineBlocks = [...MINE_SOLIDS, ...MINE_PILLARS];
+const jeepSolids = SOLIDS.filter(c => c.k !== 'cactus');
+
+// 2D uniform spatial grids (4m cells) so groundAt, collide, ceilingAt, insideSolid and wallDist
+// inspect only local geometry instead of scanning all 500+ canyon solids on every query.
+function buildGrid(items, cell = 4) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const c = items[i];
+    const ax0 = c.r ? c.x - c.r : c.x0, ax1 = c.r ? c.x + c.r : c.x1;
+    const az0 = c.r ? c.z - c.r : c.z0, az1 = c.r ? c.z + c.r : c.z1;
+    if (ax0 < x0) x0 = ax0; if (ax1 > x1) x1 = ax1;
+    if (az0 < z0) z0 = az0; if (az1 > z1) z1 = az1;
+  }
+  x0 = Math.floor(x0) - 1; z0 = Math.floor(z0) - 1;
+  x1 = Math.ceil(x1) + 1; z1 = Math.ceil(z1) + 1;
+  const nx = Math.max(1, Math.ceil((x1 - x0) / cell));
+  const nz = Math.max(1, Math.ceil((z1 - z0) / cell));
+  const cells = Array.from({ length: nx * nz }, () => null);
+  for (let i = 0; i < items.length; i++) {
+    const c = items[i];
+    const ax0 = c.r ? c.x - c.r : c.x0, ax1 = c.r ? c.x + c.r : c.x1;
+    const az0 = c.r ? c.z - c.r : c.z0, az1 = c.r ? c.z + c.r : c.z1;
+    const ix0 = Math.max(0, Math.min(nx - 1, Math.floor((ax0 - x0) / cell)));
+    const ix1 = Math.max(0, Math.min(nx - 1, Math.floor((ax1 - x0) / cell)));
+    const iz0 = Math.max(0, Math.min(nz - 1, Math.floor((az0 - z0) / cell)));
+    const iz1 = Math.max(0, Math.min(nz - 1, Math.floor((az1 - z0) / cell)));
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const row = iz * nx;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const idx = row + ix;
+        if (!cells[idx]) cells[idx] = [c];
+        else cells[idx].push(c);
+      }
+    }
+  }
+  return { x0, z0, x1: x0 + nx * cell, z1: z0 + nz * cell, nx, nz, cell, cells };
+}
+function cellAt(g, x, z) {
+  const ix = Math.floor((x - g.x0) / g.cell), iz = Math.floor((z - g.z0) / g.cell);
+  if (ix < 0 || ix >= g.nx || iz < 0 || iz >= g.nz) return null;
+  return g.cells[iz * g.nx + ix];
+}
+for (let i = 0; i < shotSolids.length; i++) {
+  const c = shotSolids[i];
+  if (c.r) c._rbox = { x0: c.x - c.r * 0.8, x1: c.x + c.r * 0.8, z0: c.z - c.r * 0.8, z1: c.z + c.r * 0.8, y0: c.y0, y1: c.y1 };
+}
+const SOLID_GRID = buildGrid(SOLIDS, 4);
+const STAND_GRID = buildGrid(SOLIDS.filter((c) => !c.noStand), 4);
+const CEIL_GRID = buildGrid(SOLIDS.filter((c) => !c.r && !c.over), 4);
+const SHOT_GRID = buildGrid(shotSolids, 4);
+let mineX0 = Infinity, mineX1 = -Infinity, mineZ0 = Infinity, mineZ1 = -Infinity;
+for (const c of MINE_SOLIDS) {
+  if (c.x0 < mineX0) mineX0 = c.x0; if (c.x1 > mineX1) mineX1 = c.x1;
+  if (c.z0 < mineZ0) mineZ0 = c.z0; if (c.z1 > mineZ1) mineZ1 = c.z1;
+}
+let queryStamp = 0;
+
 export const fortRects = FORTS.map((f) => ({ id: f.id, ...fortRect(f), y: padOf(fortRect(f)).y, h: FORT.h, doors: MAP.doors.filter((d) => d.f === f.id), grates: MAP.boxes.filter(b => b.k === 'grate' && b.b === f.id) }));
 const misionPadY = padOf(BUILDINGS[0]).y;
 export const towerRect = { id: 'tower', ...TOWER, y: misionPadY };
@@ -1839,23 +1948,26 @@ export function truckCarry(from, to, o) {
 }
 
 // ---- queries
-const mineBlocks = [...MINE_SOLIDS, ...MINE_PILLARS];
-const jeepSolids = SOLIDS.filter(c => c.k !== 'cactus');
 export const jeepGround = (x,z,feet) => groundAt(x,z,feet,jeepSolids);
 export const collideJeep = (o,y) => collide(o,1,y,1.6,false,jeepSolids);
-
 export function groundAt(x, z, feet, solids = SOLIDS) {
   let h = terrain(x, z);
   if (bunkerCell(x,z)) h = bunkerFloor(x,z);
-  else if (feet>=CREST.y-.5 || !pointInPoly(x, z)) { const v = voidFloor(x, z, feet); if (v !== null) h = v; }
+  else if (feet>=CREST.y-.5 || (!safeInsideDist(x, z) && !pointInPoly(x, z))) { const v = voidFloor(x, z, feet); if (v !== null) h = v; }
   const crossing=railBridge(x,z);
   if (crossing!==null && crossing-SLEEPER_DROP<=feet+STEP) h=Math.max(h,crossing-SLEEPER_DROP);
   const cart = SECRET.parked;
   if (cart && x >= cart.x0 && x <= cart.x1 && z >= cart.z0 && z <= cart.z1 && cart.y1 <= feet + STEP) h = Math.max(h, cart.y1);
-  for (const c of solids) {
-    if (c.noStand) continue;
-    if (c.r) { if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r && c.y1 <= feet + STEP && c.y1 > h) h = c.y1; }
-    else if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y1 <= feet + STEP && c.y1 > h) h = c.y1;
+  const useGrid = solids === SOLIDS || solids === jeepSolids;
+  const skipCactus = solids === jeepSolids;
+  const list = useGrid ? cellAt(STAND_GRID, x, z) : solids;
+  if (list) {
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if ((!useGrid && c.noStand) || (skipCactus && c.k === 'cactus') || c.y1 > feet + STEP || c.y1 <= h) continue;
+      if (c.r) { if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r) h = c.y1; }
+      else if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1) h = c.y1;
+    }
   }
   // Catch a jump back from the header on the parapet before stepping down
   // onto the road. The spillway slab itself ends halfway under this wall.
@@ -1869,10 +1981,12 @@ export function groundAt(x, z, feet, solids = SOLIDS) {
     const {u,v}=segLocal(c.s,x,z);
     if (u>=c.u0 && u<=c.u1 && v>=c.v0 && v<=c.v1) h=c.y1;
   }
-  for (const c of MINE_SOLIDS) {
-    if (c.noStand || c.y1 > feet + STEP || c.y1 <= h) continue;
-    const { u, v } = segLocal(c.s, x, z);
-    if (u >= c.u0 && u <= c.u1 && v >= c.v0 && v <= c.v1) h = c.y1;
+  if (x >= mineX0 && x <= mineX1 && z >= mineZ0 && z <= mineZ1) {
+    for (const c of MINE_SOLIDS) {
+      if (c.noStand || c.y1 > feet + STEP || c.y1 <= h) continue;
+      const { u, v } = segLocal(c.s, x, z);
+      if (u >= c.u0 && u <= c.u1 && v >= c.v0 && v <= c.v1) h = c.y1;
+    }
   }
   return h;
 }
@@ -1889,12 +2003,39 @@ export function pushOut(x, z, r, b) {
 
 export function collide(o, r, feet, height, enemy = false, solids = SOLIDS) {
   const h = enemy ? Math.min(height, 2.35) : height;
+  const useGrid = solids === SOLIDS || solids === jeepSolids;
+  const skipCactus = solids === jeepSolids;
   for (let pass = 0; pass < 2; pass++) {
-    for (const c of solids) {
-      const y1 = enemy && c.windowTop ? c.windowTop : c.y1;
-      if (c.over || y1 <= feet + STEP || c.y0 >= feet + h) continue;
-      if (c.r) { const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-6) { o.x = c.x + dx / d * m; o.z = c.z + dz / d * m; } }
-      else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
+    if (useGrid) {
+      const stamp = ++queryStamp;
+      const ix0 = Math.max(0, Math.min(SOLID_GRID.nx - 1, Math.floor((o.x - r - SOLID_GRID.x0) / SOLID_GRID.cell)));
+      const ix1 = Math.max(0, Math.min(SOLID_GRID.nx - 1, Math.floor((o.x + r - SOLID_GRID.x0) / SOLID_GRID.cell)));
+      const iz0 = Math.max(0, Math.min(SOLID_GRID.nz - 1, Math.floor((o.z - r - SOLID_GRID.z0) / SOLID_GRID.cell)));
+      const iz1 = Math.max(0, Math.min(SOLID_GRID.nz - 1, Math.floor((o.z + r - SOLID_GRID.z0) / SOLID_GRID.cell)));
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const row = iz * SOLID_GRID.nx;
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const list = SOLID_GRID.cells[row + ix];
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const c = list[i];
+            if (c._cs === stamp) continue;
+            c._cs = stamp;
+            if (skipCactus && c.k === 'cactus') continue;
+            const y1 = enemy && c.windowTop ? c.windowTop : c.y1;
+            if (c.over || y1 <= feet + STEP || c.y0 >= feet + h) continue;
+            if (c.r) { const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-6) { o.x = c.x + dx / d * m; o.z = c.z + dz / d * m; } }
+            else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
+          }
+        }
+      }
+    } else {
+      for (const c of solids) {
+        const y1 = enemy && c.windowTop ? c.windowTop : c.y1;
+        if (c.over || y1 <= feet + STEP || c.y0 >= feet + h) continue;
+        if (c.r) { const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-6) { o.x = c.x + dx / d * m; o.z = c.z + dz / d * m; } }
+        else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
+      }
     }
     for (const c of GATED) { if (!gateShut(c) || c.y1 <= feet + STEP || c.y0 >= feet + h) continue; const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
     const oriented = o.x < -34 && o.z < -12 ? mineBlocks
@@ -1957,9 +2098,13 @@ export function passageRoof(x,z,feet) {
 }
 export function ceilingAt(x, z, feet, height) {
   let ceil = Infinity;
-  for (const c of SOLIDS) {
-    if (c.r || c.over) continue;
-    if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y0 >= feet + height - 0.15 && c.y0 < ceil) ceil = c.y0;
+  const list = cellAt(CEIL_GRID, x, z);
+  if (list) {
+    const minY = feet + height - 0.15;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (c.y0 >= minY && c.y0 < ceil && x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1) ceil = c.y0;
+    }
   }
   return Math.min(ceil,passageRoof(x,z,feet));
 }
@@ -1996,11 +2141,29 @@ export function fortStairOnly(o, prevX, prevZ, prevY, r, y) {
 
 export function rayBox(o, d, b) {
   let tmin = 0, tmax = Infinity;
-  const ax = [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z0, b.z1]];
-  for (let i = 0; i < 3; i++) {
-    const [oa, da, lo, hi] = ax[i];
-    if (Math.abs(da) < 1e-9) { if (oa < lo || oa > hi) return Infinity; continue; }
-    let t1 = (lo - oa) / da, t2 = (hi - oa) / da;
+  const dx = d.x;
+  if (Math.abs(dx) < 1e-9) { if (o.x < b.x0 || o.x > b.x1) return Infinity; }
+  else {
+    const inv = 1 / dx;
+    let t1 = (b.x0 - o.x) * inv, t2 = (b.x1 - o.x) * inv;
+    if (t1 > t2) { const k = t1; t1 = t2; t2 = k; }
+    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return Infinity;
+  }
+  const dy = d.y;
+  if (Math.abs(dy) < 1e-9) { if (o.y < b.y0 || o.y > b.y1) return Infinity; }
+  else {
+    const inv = 1 / dy;
+    let t1 = (b.y0 - o.y) * inv, t2 = (b.y1 - o.y) * inv;
+    if (t1 > t2) { const k = t1; t1 = t2; t2 = k; }
+    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return Infinity;
+  }
+  const dz = d.z;
+  if (Math.abs(dz) < 1e-9) { if (o.z < b.z0 || o.z > b.z1) return Infinity; }
+  else {
+    const inv = 1 / dz;
+    let t1 = (b.z0 - o.z) * inv, t2 = (b.z1 - o.z) * inv;
     if (t1 > t2) { const k = t1; t1 = t2; t2 = k; }
     if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
     if (tmin > tmax) return Infinity;
@@ -2010,20 +2173,43 @@ export function rayBox(o, d, b) {
 function rayPrism(o, d, w) {
   if (rayBox(o, d, w) === Infinity) return Infinity;
   const ox = o.x - w.ax, oz = o.z - w.az;
-  const ax = [
-    [ox * w.tx + oz * w.tz, d.x * w.tx + d.z * w.tz, 0, w.len],
-    [o.y, d.y, w.y0, w.y1],
-    [ox * w.nx + oz * w.nz, d.x * w.nx + d.z * w.nz, 0, w.thick],
-  ];
   let tmin = 0, tmax = Infinity;
-  if(w.eastBank) ax.push([o.y-eastBankTop(o.x), d.y-bankSlope*d.x, -Infinity, 0]);
-  for (let i = 0; i < ax.length; i++) {
-    const [oa, da, lo, hi] = ax[i];
-    if (Math.abs(da) < 1e-9) { if (oa < lo || oa > hi) return Infinity; continue; }
-    let t1 = (lo - oa) / da, t2 = (hi - oa) / da;
+  const ou = ox * w.tx + oz * w.tz, du = d.x * w.tx + d.z * w.tz;
+  if (Math.abs(du) < 1e-9) { if (ou < 0 || ou > w.len) return Infinity; }
+  else {
+    const inv = 1 / du;
+    let t1 = -ou * inv, t2 = (w.len - ou) * inv;
     if (t1 > t2) { const k = t1; t1 = t2; t2 = k; }
     if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
     if (tmin > tmax) return Infinity;
+  }
+  const dy = d.y;
+  if (Math.abs(dy) < 1e-9) { if (o.y < w.y0 || o.y > w.y1) return Infinity; }
+  else {
+    const inv = 1 / dy;
+    let t1 = (w.y0 - o.y) * inv, t2 = (w.y1 - o.y) * inv;
+    if (t1 > t2) { const k = t1; t1 = t2; t2 = k; }
+    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return Infinity;
+  }
+  const on = ox * w.nx + oz * w.nz, dn = d.x * w.nx + d.z * w.nz;
+  if (Math.abs(dn) < 1e-9) { if (on < 0 || on > w.thick) return Infinity; }
+  else {
+    const inv = 1 / dn;
+    let t1 = -on * inv, t2 = (w.thick - on) * inv;
+    if (t1 > t2) { const k = t1; t1 = t2; t2 = k; }
+    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return Infinity;
+  }
+  if (w.eastBank) {
+    const ob = o.y - eastBankTop(o.x), db = d.y - bankSlope * d.x;
+    if (Math.abs(db) < 1e-9) { if (ob > 0) return Infinity; }
+    else {
+      const t0 = -ob / db;
+      if (db > 0) { if (t0 < tmax) tmax = t0; }
+      else { if (t0 > tmin) tmin = t0; }
+      if (tmin > tmax) return Infinity;
+    }
   }
   return tmin;
 }
@@ -2053,6 +2239,59 @@ export const RAY_WALLS = CANYON_WALLS.flatMap((w, k) => (!DAM_WALLS.includes(k) 
   const cx = ax + w.nx * w.thick, cz = az + w.nz * w.thick, ex = bx + w.nx * w.thick, ez = bz + w.nz * w.thick;
   return { ...w, ax, az, bx, bz, y0, y1, x0: Math.min(ax, bx, cx, ex), x1: Math.max(ax, bx, cx, ex), z0: Math.min(az, bz, cz, ez), z1: Math.max(az, bz, cz, ez) };
 })));
+const WALL_GRID = buildGrid(RAY_WALLS, 4);
+
+function traverseRayGrid(grid, o, d, best, testItem) {
+  let t0 = 0, t1 = best;
+  if (Math.abs(d.x) < 1e-9) { if (o.x < grid.x0 || o.x > grid.x1) return best; }
+  else {
+    const inv = 1 / d.x;
+    let a = (grid.x0 - o.x) * inv, b = (grid.x1 - o.x) * inv;
+    if (a > b) { const k = a; a = b; b = k; }
+    if (a > t0) t0 = a; if (b < t1) t1 = b;
+    if (t0 > t1) return best;
+  }
+  if (Math.abs(d.z) < 1e-9) { if (o.z < grid.z0 || o.z > grid.z1) return best; }
+  else {
+    const inv = 1 / d.z;
+    let a = (grid.z0 - o.z) * inv, b = (grid.z1 - o.z) * inv;
+    if (a > b) { const k = a; a = b; b = k; }
+    if (a > t0) t0 = a; if (b < t1) t1 = b;
+    if (t0 > t1) return best;
+  }
+  const cell = grid.cell;
+  const sx = o.x + d.x * t0, sz = o.z + d.z * t0;
+  let ix = Math.max(0, Math.min(grid.nx - 1, Math.floor((sx - grid.x0) / cell)));
+  let iz = Math.max(0, Math.min(grid.nz - 1, Math.floor((sz - grid.z0) / cell)));
+  const stepX = d.x > 1e-9 ? 1 : d.x < -1e-9 ? -1 : 0;
+  const stepZ = d.z > 1e-9 ? 1 : d.z < -1e-9 ? -1 : 0;
+  const tDeltaX = stepX ? Math.abs(cell / d.x) : Infinity;
+  const tDeltaZ = stepZ ? Math.abs(cell / d.z) : Infinity;
+  let tMaxX = stepX > 0 ? t0 + (grid.x0 + (ix + 1) * cell - sx) / d.x : stepX < 0 ? t0 + (grid.x0 + ix * cell - sx) / d.x : Infinity;
+  let tMaxZ = stepZ > 0 ? t0 + (grid.z0 + (iz + 1) * cell - sz) / d.z : stepZ < 0 ? t0 + (grid.z0 + iz * cell - sz) / d.z : Infinity;
+  const stamp = ++queryStamp;
+  let tCur = t0;
+  while (tCur <= best && tCur <= t1) {
+    const list = grid.cells[iz * grid.nx + ix];
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c._rs === stamp) continue;
+        c._rs = stamp;
+        best = testItem(c, best);
+      }
+    }
+    if (tMaxX < tMaxZ) {
+      tCur = tMaxX; tMaxX += tDeltaX; ix += stepX;
+      if (ix < 0 || ix >= grid.nx) break;
+    } else {
+      tCur = tMaxZ; tMaxZ += tDeltaZ; iz += stepZ;
+      if (iz < 0 || iz >= grid.nz) break;
+    }
+  }
+  return best;
+}
+
 export function wallDist(o, d, max, noGround = false) {
   // Intersect doors before tracing the hollow tunnel from either direction.
   for (const c of GATED) if (gateShut(c)) max=Math.min(max,rayBox(o,d,c));
@@ -2077,11 +2316,10 @@ export function wallDist(o, d, max, noGround = false) {
     }
     return max;
   }
-  let best = max;
-  for (const c of shotSolids) {
-    const b = c.r ? { x0: c.x - c.r * 0.8, x1: c.x + c.r * 0.8, z0: c.z - c.r * 0.8, z1: c.z + c.r * 0.8, y0: c.y0, y1: c.y1 } : c;
-    const h = rayBox(o, d, b); if (h < best) best = h;
-  }
+  let best = traverseRayGrid(SHOT_GRID, o, d, max, (c, cur) => {
+    const h = rayBox(o, d, c._rbox || c);
+    return h < cur ? h : cur;
+  });
   if (o.y>=CREST.y && d.y<0) {
     const t=(CREST.y-o.y)/d.y;
     if(t<best) {
@@ -2099,25 +2337,35 @@ export function wallDist(o, d, max, noGround = false) {
     for (const w of crestBlocks) best=Math.min(best,rayPrism(o,d,w));
   if (Math.max(o.y, o.y+d.y*best) >= SPILL_SLAB.y-SPILL_SLAB.depth && Math.min(o.y, o.y+d.y*best) <= CREST_WALL.y)
     for (const w of deckPrisms) best = Math.min(best, rayPrism(o,d,w));
-  for (const w of RAY_WALLS) {
-    const h = rayPrism(o,d,w);
-    if (h >= best) continue;
+  best = traverseRayGrid(WALL_GRID, o, d, best, (w, cur) => {
+    const h = rayPrism(o, d, w);
+    if (h >= cur) return cur;
     // Trace across a mouth in either direction, including down the entry stairs.
-    const x=o.x+d.x*(h+.01), z=o.z+d.z*(h+.01), y=o.y+d.y*(h+.01);
-    const carved=enclosedAt({x,y,z})?.v;
-    if (h+.01<best && (carved===BUNKER || carved===PLANT)) {
-      best=h+.01+wallDist({x,y,z},d,best-h-.01,noGround);
-    } else best=h;
-  }
+    const x = o.x + d.x * (h + 0.01), z = o.z + d.z * (h + 0.01), y = o.y + d.y * (h + 0.01);
+    const carved = enclosedAt({ x, y, z })?.v;
+    if (h + 0.01 < cur && (carved === BUNKER || carved === PLANT)) {
+      return h + 0.01 + wallDist({ x, y, z }, d, cur - h - 0.01, noGround);
+    }
+    return h;
+  });
   if (!noGround && d.y < 0.5) for (let s = 0.5; s < best; s += 0.5) { if (!bunkerCell(o.x+d.x*s,o.z+d.z*s) && o.y + d.y * s < terrain(o.x + d.x * s, o.z + d.z * s)) { best = s; break; } }
   return best;
 }
 const inBox = (p, c) => p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y > c.y0 && p.y < c.y1;
-export const insideSolid = (p) => GATED.some(c => gateShut(c) && inBox(p,c)) || shotSolids.some((c) => (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c)))
+function inShotSolid(p) {
+  const list = cellAt(SHOT_GRID, p.x, p.z);
+  if (!list) return false;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c)) return true;
+  }
+  return false;
+}
+export const insideSolid = (p) => GATED.some(c => gateShut(c) && inBox(p,c)) || inShotSolid(p)
   || (p.x < -34 && p.z < -12 && mineBlocks.some((c) => { if (p.y <= c.y0 || p.y >= c.y1) return false; const lv = segLocal(c.s, p.x, p.z); return lv.u > c.u0 && lv.u < c.u1 && lv.v > c.v0 && lv.v < c.v1; }))
   || (p.z < -68 && p.y > CREST.y-7.5 && crestBlocks.some(w => rayPrism(p,{x:0,y:1,z:0},w) === 0))
   || (p.y < CREST_WALL.y && p.y > SPILL_SLAB.y-SPILL_SLAB.depth && deckPrisms.some(w => rayPrism(p,{x:0,y:1,z:0},w) === 0))
-  || (!pointInPoly(p.x, p.z) && !(p.y>=CREST.y && p.x>=20 && p.x<=32.6 && p.z<-66) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && (canyonOutDist(p.x, p.z) < CANYON_THICK || (p.x>36 && p.x<76 && p.z>-4 && p.z<90) || (p.z>75 && p.z<96 && p.x>-18 && p.x<57)) && !inVoid(p.x, p.z, p.y - 1));
+  || (!safeInsideDist(p.x, p.z) && !pointInPoly(p.x, p.z) && !(p.y>=CREST.y && p.x>=20 && p.x<=32.6 && p.z<-66) && p.y > CANYON_Y0 && p.y < CANYON_Y1 && (canyonOutDist(p.x, p.z) < CANYON_THICK || (p.x>36 && p.x<76 && p.z>-4 && p.z<90) || (p.z>75 && p.z<96 && p.x>-18 && p.x<57)) && !inVoid(p.x, p.z, p.y - 1));
 
 export function indoorAt(x, z, y) {
   const b = buildingAt(x, z);

@@ -141,7 +141,11 @@ export function makePadre(R) { // the padre: festive robe, censer on a chain, an
 export const ENEMY_MAKERS = { luchador: makeLuchador, mariachi: makeMariachi, granjero: makeGranjero, padre: makePadre };
 
 // ---- other players (and your lobby preview): the armoured hero in your colours, dressed in the look you picked
-export const PLAYER_COLORS = [[0.1, 0.65, 0.65], [0.95, 0.35, 0.55], [1, 0.75, 0.15], [0.55, 0.4, 0.95], [0.4, 0.8, 0.3], [1, 0.5, 0.15], [0.3, 0.55, 1], [0.95, 0.95, 0.95]];
+export const PLAYER_COLORS = [
+  [0.1, 0.65, 0.65], [0.95, 0.35, 0.55], [1, 0.75, 0.15], [0.55, 0.4, 0.95],
+  [0.4, 0.8, 0.3], [1, 0.5, 0.15], [0.3, 0.55, 1], [0.95, 0.95, 0.95],
+  [0.92, 0.24, 0.28], [0.24, 0.86, 0.68], [0.85, 0.4, 0.92], [0.76, 0.86, 0.22],
+];
 const PONCHO = [[[.415,.077,.086], [.78,.37,.13]], [[0.1, 0.68, 0.66], [0.95, 0.95, 0.9]], [[1, 0.65, 0.1], [0.85, 0.15, 0.2]], [[0.12, 0.1, 0.12], [0.9, 0.2, 0.3]], null, [[0.95, 0.9, 0.8], [0.3, 0.2, 0.6]]];
 const HAT = [[0.93, 0.8, 0.5], [0.12, 0.1, 0.12], [0.96, 0.95, 0.9], [0.8, 0.15, 0.2], [0.2, 0.55, 0.3], [0.2, 0.35, 0.8]];
 const NECK = [[0.85, 0.12, 0.2], [0.2, 0.4, 0.85], [0.12, 0.1, 0.12], [0.55, 0.25, 0.75], [0.25, 0.65, 0.3], [1, 0.55, 0.1]];

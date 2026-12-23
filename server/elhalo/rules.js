@@ -187,7 +187,7 @@ export const EQUIP = {
 export const EQUIP_IDS = Object.keys(EQUIP);
 
 export const MATCH = {
-  tickHz: 10, maxAlive: 30, maxPlayers: 8, breakSecs: 4, firstBreakSecs: 5, overSecs: 40,
+  tickHz: 10, maxAlive: 30, maxPlayers: 12, breakSecs: 4, firstBreakSecs: 5, overSecs: 40,
   downedSecs: 0, reviveSecs: 3, reviveRange: 1.9, buyRange: 1.8, elote: { heal: 30, grenades: 2, cool: 60 },
   offlineDropSecs: 20, emptyResetSecs: 20, pickupLife: 25,
   lobbyCountdown: 5, truck: { grab: 3.4, reach: 5 }, chupaWave: 5, nightWave: 10, jeepWave: 15, gordoWave: 3, voladorEvery: 5,

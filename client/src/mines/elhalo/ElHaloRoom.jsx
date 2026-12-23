@@ -23,7 +23,7 @@ const MUSIC_LABEL_EN = { ALTA: 'HIGH', BAJA: 'LOW', OFF: 'OFF' };
 const LOOK_LABEL = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'BIGOTE', cuello: 'CUELLO', cuelloColor: 'COLOR', botas: 'BOTAS' };
 const LOOK_LABEL_EN = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'MUSTACHE', cuello: 'COLLAR', cuelloColor: 'COLOR', botas: 'BOOTS' };
 const rgb = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
-const DOTS = ['#1aa6a6', '#f2598c', '#ffbf26', '#8c66f2', '#66cc4d', '#ff8026', '#4d8cff', '#f2f2f2'];
+const DOTS = ['#1aa6a6', '#f2598c', '#ffbf26', '#8c66f2', '#66cc4d', '#ff8026', '#4d8cff', '#f2f2f2', '#eb3d47', '#3ddbad', '#d966eb', '#c2db38'];
 // Only Normal and Heroic difficulties. Only the host picks.
 const DIFFS = [{ id: 'normal', label: 'NORMAL' }, { id: 'heroico', label: 'HEROICO' }];
 const FF_LABEL = (on) => (on ? 'AMIGOS: SÍ LASTIMAR' : 'AMIGOS: NO LASTIMAR');
@@ -516,30 +516,32 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
                   ? <p className="elh-final" data-test="elhalo-over-teams"><span style={{ color: TEAM_DOT[0] }}>{english ? 'NORTH' : 'NORTE'}</span> <b>{lst.teams?.[0] ?? 0}</b> · <b>{lst.teams?.[1] ?? 0}</b> <span style={{ color: TEAM_DOT[1] }}>{english ? 'SOUTH' : 'SUR'}</span></p>
                   : <p className="elh-final" data-en={`FREE-FOR-ALL · FIRST TO ${lst.kills}`}>{english ? 'FREE-FOR-ALL' : 'TODOS CONTRA TODOS'} · {english ? 'FIRST TO' : 'A'} <b>{lst.kills}</b></p>}
                 {myRow && <p className="elh-over-gains" data-test="elhalo-over-gains" data-en={`GAINS: ${gainEs}`}><span>{english ? 'GAINS:' : 'GANADO:'}</span> <b>{gainEs}</b></p>}
-                <table className="elh-overboard" data-test="elhalo-leaderboard">
-                  <thead><tr>
-                    <th data-en="PLAYER">{english ? 'PLAYER' : 'JUGADOR'}</th><th title="Kills" data-en="KILLS">✶</th><th title="Assists" data-en="ASSISTS">+</th><th title="Deaths" data-en="DEATHS">✝</th><th title="Score" data-en="SCORE">PTS</th>
-                    <th title="Gained" data-en="GAINS">{english ? 'GAINS' : 'GANADO'}</th>
-                  </tr></thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.id} className={[row.id === info.myId || row.me ? 'me' : '', row.won ? 'top-killer' : ''].filter(Boolean).join(' ')} data-test={`elhalo-row-${row.id}`}>
-                        <td>
-                          {teams && (row.team === 0 || row.team === 1) && <i className="elh-teamdot" style={{ background: TEAM_DOT[row.team] }} />}
-                          <span className="elh-overname">{row.name}</span>
-                          {row.won && <span className="elh-crown" title="Winner" data-test="elhalo-top-killer">✶</span>}
-                          {!!row.badges?.length && (
-                            <span className="elh-badges">
-                              {row.badges.map((b) => <i key={b.id} data-test={`elhalo-badge-${b.id}`} title={b.name} data-en={badgeEn(b.id)}>{english ? (badgeEn(b.id) || b.name) : b.name}</i>)}
-                            </span>
-                          )}
-                        </td>
-                        <td>{row.kills}</td><td>{row.assists || 0}</td><td>{row.deaths || 0}</td><td>{row.frags}</td>
-                        <td className="elh-gain-cell">{row.gains?.cash > 0 ? `+$${row.gains.cash}` : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="elh-over-scroll" data-test="elhalo-leaderboard-wrap">
+                  <table className="elh-overboard" data-test="elhalo-leaderboard">
+                    <thead><tr>
+                      <th data-en="PLAYER">{english ? 'PLAYER' : 'JUGADOR'}</th><th title="Kills" data-en="KILLS">✶</th><th title="Assists" data-en="ASSISTS">+</th><th title="Deaths" data-en="DEATHS">✝</th><th title="Score" data-en="SCORE">PTS</th>
+                      <th title="Gained" data-en="GAINS">{english ? 'GAINS' : 'GANADO'}</th>
+                    </tr></thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.id} className={[row.id === info.myId || row.me ? 'me' : '', row.won ? 'top-killer' : ''].filter(Boolean).join(' ')} data-test={`elhalo-row-${row.id}`}>
+                          <td>
+                            {teams && (row.team === 0 || row.team === 1) && <i className="elh-teamdot" style={{ background: TEAM_DOT[row.team] }} />}
+                            <span className="elh-overname">{row.name}</span>
+                            {row.won && <span className="elh-crown" title="Winner" data-test="elhalo-top-killer">✶</span>}
+                            {!!row.badges?.length && (
+                              <span className="elh-badges">
+                                {row.badges.map((b) => <i key={b.id} data-test={`elhalo-badge-${b.id}`} title={b.name} data-en={badgeEn(b.id)}>{english ? (badgeEn(b.id) || b.name) : b.name}</i>)}
+                              </span>
+                            )}
+                          </td>
+                          <td>{row.kills}</td><td>{row.assists || 0}</td><td>{row.deaths || 0}</td><td>{row.frags}</td>
+                          <td className="elh-gain-cell">{row.gains?.cash > 0 ? `+$${row.gains.cash}` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <div className="elh-overacts">
                   <button type="button" className="m-btn" onClick={() => game.current?.again()} data-test="elhalo-again" data-en="ANOTHER ROUND">▸ {english ? 'ANOTHER ROUND' : 'OTRA RONDA'}</button>
                   <button type="button" className="m-btn alt" onClick={() => game.current?.leaveLobby()} data-test="elhalo-over-back" data-en="LEAVE">{english ? 'LEAVE' : 'SALIR'}</button>
@@ -574,39 +576,41 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
                 <span>{english ? 'GAINS:' : 'GANADO:'}</span> <b>{gainBits.join(' · ')}</b>
               </p>
             )}
-            <table className="elh-overboard" data-test="elhalo-leaderboard">
-              <thead>
-                <tr>
-                  <th data-en="PLAYER">{english ? 'PLAYER' : 'JUGADOR'}</th>
-                  <th title="Kills" data-en="KILLS">✶</th>
-                  <th title="Assists" data-en="ASSISTS">+</th>
-                  <th title="Revives" data-en="REVIVES">↑</th>
-                  <th title="Downs" data-en="DOWNS">↓</th>
-                  <th title="Gained" data-en="GAINS">{english ? 'GAINS' : 'GANADO'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className={[row.id === info.myId || row.me ? 'me' : '', row.topKiller ? 'top-killer' : '', row.topReviver ? 'top-reviver' : ''].filter(Boolean).join(' ')} data-test={`elhalo-row-${row.id}`}>
-                    <td>
-                      <span className="elh-overname">{row.name}</span>
-                      {row.topKiller && <span className="elh-crown" title="Most kills" data-test="elhalo-top-killer">✶</span>}
-                      {row.topReviver && <span className="elh-crown up" title="Most revives" data-test="elhalo-top-reviver">↑</span>}
-                      {!!row.badges?.length && (
-                        <span className="elh-badges">
-                          {row.badges.map((b) => <i key={b.id} data-test={`elhalo-badge-${b.id}`} title={b.name} data-en={badgeEn(b.id)}>{english ? (badgeEn(b.id) || b.name) : b.name}</i>)}
-                        </span>
-                      )}
-                    </td>
-                    <td>{row.kills}</td>
-                    <td>{row.assists || 0}</td>
-                    <td>{row.revives || 0}</td>
-                    <td>{row.deaths || 0}</td>
-                    <td className="elh-gain-cell">{fmtGain(row)}</td>
+            <div className="elh-over-scroll" data-test="elhalo-leaderboard-wrap">
+              <table className="elh-overboard" data-test="elhalo-leaderboard">
+                <thead>
+                  <tr>
+                    <th data-en="PLAYER">{english ? 'PLAYER' : 'JUGADOR'}</th>
+                    <th title="Kills" data-en="KILLS">✶</th>
+                    <th title="Assists" data-en="ASSISTS">+</th>
+                    <th title="Revives" data-en="REVIVES">↑</th>
+                    <th title="Downs" data-en="DOWNS">↓</th>
+                    <th title="Gained" data-en="GAINS">{english ? 'GAINS' : 'GANADO'}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.id} className={[row.id === info.myId || row.me ? 'me' : '', row.topKiller ? 'top-killer' : '', row.topReviver ? 'top-reviver' : ''].filter(Boolean).join(' ')} data-test={`elhalo-row-${row.id}`}>
+                      <td>
+                        <span className="elh-overname">{row.name}</span>
+                        {row.topKiller && <span className="elh-crown" title="Most kills" data-test="elhalo-top-killer">✶</span>}
+                        {row.topReviver && <span className="elh-crown up" title="Most revives" data-test="elhalo-top-reviver">↑</span>}
+                        {!!row.badges?.length && (
+                          <span className="elh-badges">
+                            {row.badges.map((b) => <i key={b.id} data-test={`elhalo-badge-${b.id}`} title={b.name} data-en={badgeEn(b.id)}>{english ? (badgeEn(b.id) || b.name) : b.name}</i>)}
+                          </span>
+                        )}
+                      </td>
+                      <td>{row.kills}</td>
+                      <td>{row.assists || 0}</td>
+                      <td>{row.revives || 0}</td>
+                      <td>{row.deaths || 0}</td>
+                      <td className="elh-gain-cell">{fmtGain(row)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <div className="elh-overacts">
               <button type="button" className="m-btn" onClick={() => game.current?.again()} data-test="elhalo-again" data-en="ANOTHER ROUND">▸ {english ? 'ANOTHER ROUND' : 'OTRA RONDA'}</button>
               <button type="button" className="m-btn alt" onClick={() => game.current?.leaveLobby()} data-test="elhalo-over-back" data-en="LEAVE">{english ? 'LEAVE' : 'SALIR'}</button>

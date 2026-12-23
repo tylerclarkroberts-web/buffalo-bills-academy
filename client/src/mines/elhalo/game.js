@@ -245,7 +245,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
   };
   const trainSteam = (x,y,z,count,options) => emit(x,y,z,touch ? Math.ceil(count/2) : count,STEAM,options);
-  const tracers = Array.from({ length: 24 }, () => { const m = rich ? tracerBody() : new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
+  const tracers = Array.from({ length: 48 }, () => { const m = rich ? tracerBody() : new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let trNext = 0;
   const beams = Array.from({length:4},()=>{
     const beam=new THREE.Group();
@@ -436,7 +436,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   const audio = (() => { try { return createAudio(); } catch { return null; } })();
   if (audio) { audio.season(false,true); audio.setMuted(muted); audio.setMusicLevel(musicLevel); }
-  const sfx = (name, ...a) => { if (audio && !muted) try { audio[name](...a); } catch { /* sound is optional */ } };
+  const SFX_COOL = { boom: 45, die: 40, chime: 40, bounce: 40, mariachiNote: 45, bolt: 40, throw: 40, whoosh: 40, smack: 40, slam: 45, slash: 40, mazoHit: 40, crystalHit: 45 };
+  const sfxAtMs = Object.create(null);
+  const sfx = (name, ...a) => {
+    if (!audio || muted) return;
+    const cool = SFX_COOL[name];
+    if (cool) { const now = performance.now(); if (now - (sfxAtMs[name] || 0) < cool) return; sfxAtMs[name] = now; }
+    try { audio[name](...a); } catch { /* sound is optional */ }
+  };
+  let remoteScuffAt = 0;
+  const allowRemoteScuff = () => { const now = performance.now(); if (now - remoteScuffAt < 35 || blasts.length >= 36) return false; remoteScuffAt = now; return true; };
   const near = (x, z, r = 28) => Math.hypot(x - pos.x, z - pos.z) < r;
   const panTo = (x, z) => L.hitRelative(pos.x, pos.z, yaw, x, z).pan;
   const volTo = (x, z, r = 45) => Math.max(0.15, 1 - Math.hypot(x - pos.x, z - pos.z) / r);
@@ -1074,7 +1083,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       } else if (seen && len < Math.min(220, (L.WEAPONS[id].range || 140) * 1.5) - 0.2) {
         const w = waterHit(o, d, len);
         if (w) splash(w, id === 'francotirador' ? 1.5 : id === 'laser' ? 1.3 : 1);
-        else { if(id!=='laser') scuff(o, d, len, id === 'francotirador' ? 0.16 : 0.1); plasmaBurst(b.x, b.y, b.z, 0xffc978, d, 0.7); }
+        else { if(id!=='laser' && allowRemoteScuff()) scuff(o, d, len, id === 'francotirador' ? 0.16 : 0.1); plasmaBurst(b.x, b.y, b.z, 0xffc978, d, 0.7); }
       }
       heard(id, o.x, o.z);
     } else if (k === 'sg') { // somebody else's shotgun: the server rolled the real pellets, these are for show
@@ -1087,7 +1096,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const reach = seen ? wallDist(o, d, w.range) : w.range;
         targets.push({ x: o.x + d.x * reach, y: o.y + d.y * reach, z: o.z + d.z * reach });
         const wet = seen && reach < w.range - 0.05 ? waterHit(o, d, reach) : null;
-        if (wet) splash(wet, 0.85); else if (seen && i < 3 && reach < w.range - 0.05) scuff(o, d, reach, 0.07, 2);
+        if (wet) splash(wet, 0.85); else if (seen && i < 3 && reach < w.range - 0.05 && allowRemoteScuff()) scuff(o, d, reach, 0.07, 2);
         if (i === 0 && seen && !wet) plasmaBurst(o.x + d.x * reach, o.y + d.y * reach, o.z + d.z * reach, 0xffc978, d, 0.6);
       }
       heard(id, o.x, o.z);
@@ -1580,7 +1589,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   if (ultra) for (const c of casings) c.m.material = vm.rifle.children[0].material;
   // pops: quick bright flashes out in the world (someone else's muzzle, a round landing)
   const popGeo = new THREE.OctahedronGeometry(1, 0);
-  const pops = Array.from({ length: 10 }, () => { const m = new THREE.Mesh(popGeo, new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.9, depthWrite: false })); m.visible = false; m.life = 0; m.dur = 0.06; m.size = 0.1; scene.add(m); return m; });
+  const pops = Array.from({ length: 20 }, () => { const m = new THREE.Mesh(popGeo, new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.9, depthWrite: false })); m.visible = false; m.life = 0; m.dur = 0.06; m.size = 0.1; scene.add(m); return m; });
   let popNext = 0;
   function pop(x, y, z, color = 0xffe9a0, size = 0.12, dur = 0.06) {
     const m = pops[popNext]; popNext = (popNext + 1) % pops.length;
@@ -1979,7 +1988,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           {speed:17*scaleK,up:6,life:.65,g:15,drag:1.45,look:'spark'});
         // Ground bursts throw a low skirt of dust out ahead of the hot gas.
         const floor = groundAt(x,z,y);
-        if (Math.abs(y-floor)<2.2 && wy===null) {
+        if (Math.abs(y-floor)<2.2 && wy===null && blasts.length < 44) {
           const count = touch ? 5 : 8;
           for (let i=0; i<count; i++) {
             const angle=i*2*Math.PI/count+R()*.32, speed=(3.8+R()*2)*scaleK;

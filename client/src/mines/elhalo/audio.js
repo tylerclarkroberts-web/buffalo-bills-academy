@@ -82,7 +82,15 @@ export function createAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   const ctx = new AC();
-  const master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
+  const master = ctx.createGain(); master.gain.value = 0.8;
+  // Gentle master limiter so 12 players firing and throwing grenades at once never clips.
+  if (typeof ctx.createDynamicsCompressor === 'function') {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 8; comp.attack.value = 0.004; comp.release.value = 0.14;
+    master.connect(comp); comp.connect(ctx.destination);
+  } else {
+    master.connect(ctx.destination);
+  }
   const duck = ctx.createGain(); duck.connect(master); // dips the music under your own shots; applyMusic owns music.gain
   const music = ctx.createGain(); music.gain.value = 0.22; music.connect(duck);
   const sfx = ctx.createGain(); sfx.gain.value = 0.55; sfx.connect(master);

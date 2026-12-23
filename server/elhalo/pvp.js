@@ -168,7 +168,7 @@ export function buildPvpBoard(players, mode, winners) {
       badges: [],
     }))
     .sort((a, b) => b.frags - a.frags || a.deaths - b.deaths || b.assists - a.assists || String(a.name).localeCompare(String(b.name)))
-    .slice(0, 8);
+    .slice(0, 12);
   for (const def of PVP_BADGES) {
     const vals = rows.map((r) => r[def.stat] || 0);
     if (!rows.length) break;

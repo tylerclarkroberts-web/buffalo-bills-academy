@@ -61,7 +61,7 @@ export function buildEndBoard(players) {
       badges: [],
     }))
     .sort((a, b) => b.kills - a.kills || b.revives - a.revives || b.score - a.score || String(a.name).localeCompare(String(b.name)))
-    .slice(0, 8);
+    .slice(0, 12);
 
   for (const def of BADGES) {
     const ids = pickIds(rows, def);

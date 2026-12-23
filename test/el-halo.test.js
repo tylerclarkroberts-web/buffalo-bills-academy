@@ -277,9 +277,9 @@ test('match: a late joiner gets the live wave, enemies, dogs, the elote man and 
   assert.ok(me.in && me.corr, 'the newcomer is told where they spawned');
   assert.ok(s.ev.some((e) => e[0] === 'j' && e[1] === 'k'));
   assert.ok(JSON.stringify(s).length < 7000, 'snapshot stays small');
-  // nine is a crowd
-  const full = setup(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
-  assert.equal(full.join('i', { name: 'I' }).error, 'full');
+  // thirteen is a crowd
+  const full = setup(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l']);
+  assert.equal(full.join('m', { name: 'M' }).error, 'full');
   // leaving, dropping offline and an empty match resetting
   m.leave('k'); assert.equal(m.players.get('k').joined, false);
   m.setOnline('t', false); run(m, L.MATCH.offlineDropSecs + 0.2);

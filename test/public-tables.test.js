@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
+import { MATCH } from '../server/elhalo/rules.js';
 
 async function boot(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-public-'));
@@ -179,7 +180,7 @@ test('open games respects the Party gate and shows targeted Barn and live canyon
   assert.equal(seen[0].code, 'bench-challenge', 'directed invite is listed first');
   assert.equal(seen[0].path, '/barn?room=ring');
   assert.ok(seen.some((r) => r.game === 'party' && r.code === made.body.code && r.seats === 3));
-  assert.ok(seen.some((r) => r.game === 'elhalo' && r.path === '/elhalo' && r.seats === 7));
+  assert.ok(seen.some((r) => r.game === 'elhalo' && r.path === '/elhalo' && r.seats === MATCH.maxPlayers - 1));
   assert.deepEqual((await rows(stranger)).map((r) => r.game), ['elhalo']);
   assert.deepEqual(await rows(host), [], 'the host is already in the Party and canyon and sent the challenge');
   s.service.barn.doc.playerChallenges[0].expiresAt = now;
