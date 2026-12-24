@@ -8,6 +8,8 @@ import { lavaDistance } from './lava.js';
 const sessions = new WeakMap();
 const HOLD = 0.7, GRACE = 2;
 export const acidWork = p => sessions.get(p);
+// The fastest owned mine gear (× Chimera), for the HUD to show what is speeding up the cut.
+export const pickRate = p => sessions.get(p)?.rate ?? 1;
 export const dropPick = p => sessions.delete(p);
 export const cutting = p => !!acidWork(p)?.cut?.active;
 export const atCart = p => distance(p, acidCart) <= 5 && clearLine(p, acidCart);
@@ -15,8 +17,10 @@ export const validOrigin = n => !!n && Number.isFinite(n.x) && Number.isFinite(n
   Math.abs(n.x) <= LIMIT && Math.abs(n.z) <= LIMIT && rimDistance(n.x, n.z) >= 0 && !inCamp(n);
 
 export function equipPick(p, { rate = 1, chimera } = {}) {
+  const total = rate * (chimera ? CHIMERA_MINE_MULT : 1);
   sessions.set(p, {
-    seconds: firstAcidSeconds(rate * (chimera ? CHIMERA_MINE_MULT : 1)),
+    seconds: firstAcidSeconds(total),
+    rate: total,
     chimera,
     progress: new Map(),
     skipped: new Set(),

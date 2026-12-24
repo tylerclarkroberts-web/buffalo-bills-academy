@@ -1140,6 +1140,23 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 ? 'Free survey jar · Catch on green'
                 : JAR_TIERS[jar].short + ' · Seal on green';
   const seals = wild && sealsNeeded(wild.id);
+  // Three plain steps so a new miner can see where the catch stands and what comes next.
+  const floorHp = hunt ? Math.ceil(hunt.maxHp * 0.22) : 0;
+  const broken = !!hunt && (caught || (hunt.seals || 0) > 0);
+  const weakened = broken || (!!hunt && hunt.hp <= floorHp);
+  const catchSteps = hunt && wild ? [
+    [weakened ? 'Weakened' : 'Weaken it', weakened ? 'done' : 'now'],
+    [broken ? 'Guard broken' : hunt.exposed > s.time ? 'Exposed: attack!' : 'Dodge its strike, then attack',
+      broken ? 'done' : weakened ? 'now' : 'next'],
+    [tagOnly ? 'Tag on green' : (hunt.seals || 0) > 0 && seals > 1 ? 'Seal ' + (hunt.seals + 1) + '/' + seals + ' on green' : 'Catch on green',
+      caught ? 'now' : 'next'],
+  ] : [];
+  const gearRate = s?.miningRate || 1;
+  const gearNote = gearRate > 1
+    ? 'Mining gear ×' + +gearRate.toFixed(1) + ' · ' + s?.miningSeconds + 's cut'
+    : 'No mining gear · ' + s?.miningSeconds + 's cut';
+  const dinoStrike = !!pursued?.aim && pursued.mode === 'bite' &&
+    Math.hypot(pursued.aim.x - me.x, pursued.aim.z - me.z) <= pursued.aim.r + 1.5;
   const guide = pursued
     ? !shelter && !me.swimming && escapePoint(me)
     : s?.findingAcid || s?.acid ? s.guide
@@ -1523,6 +1540,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                       )}
                     </small>
                     {me.mining && <progress aria-label="First Acid mined" value={me.mining.progress} max="1" />}
+                    {gearNote && <small className="ev-gear-note">{gearNote}</small>}
                   </>
                 )}
                 {cart && (
@@ -1560,7 +1578,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                                     : needs
                                       ? firstTag
                                         ? 'Guard a strike, then attack'
-                                        : 'Catch locked · ' + needs
+                                        : needs === '0/1 survey · Open Log' || /surveys? · Open Log$/.test(needs)
+                                          ? 'Catch opens after your survey · Tag on green for now'
+                                          : 'Catch locked · ' + needs
                                       : !jar
                                         ? outOfJars
                                         : seals > 1
@@ -1569,7 +1589,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                                 : 'Claimed'
                               : target.county
                                 ? needs || 'Engage to send your partner'
-                                : study || (needs ? 'Catch locked · ' + needs : !jar ? outOfJars : wild.tell)}
+                                : study || (needs ? (learning(s.home) ? 'Catch opens after your first survey · Engage, then tag it on green' : 'Catch locked · ' + needs) : !jar ? outOfJars : 'Engage · your partner fights')}
                     </small>
                     {canInspect && (
                       <button className="ev-inspect" data-act="inspect" onClick={() => inspect(target)}>
@@ -1598,6 +1618,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     <i style={{ width: green * 125 + '%' }} />
                     <b style={{ left: pulse * 100 + '%' }} />
                   </div>
+                )}
+                {wild && hunt && !contest && (
+                  <ol className="ev-catch-steps" aria-label="How to catch">
+                    {catchSteps.map(([text, state], i) => (
+                      <li key={i} data-state={state}>{text}</li>
+                    ))}
+                  </ol>
                 )}
               </section>
             )}
@@ -1747,7 +1774,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                       remaining > 7 || hunt.altitude > 0.15
                     )}
                   {(!s.safe || me.duel) && (!caught || danger) && (!s.clearing || fighting) &&
-                    button('dodge', 'Dodge', 'Space', !!incoming && insideStrike(incoming.aim, me))}
+                    button('dodge', 'Dodge', 'Space', (!!incoming && insideStrike(incoming.aim, me)) || dinoStrike)}
                   {(!!pet.hp || target?.place === 'medic' || target?.place === 'locker') &&
                     !watchingDino &&
                     target &&
@@ -1759,7 +1786,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     (caught && (!contest || contest.start > s.time)
                       ? button(
                           tagOnly ? 'tag' : 'capture',
-                          tagOnly ? 'Tag & release' : seals > 1 ? 'Seal ' + (hunt.seals + 1) + '/' + seals : 'Catch',
+                          tagOnly ? 'Tag & release' : onBeat && !velvet ? (seals > 1 ? 'Seal now!' : 'Catch now!') : seals > 1 ? 'Seal ' + (hunt.seals + 1) + '/' + seals : 'Catch',
                           tagOnly ? 'G' : 'C',
                           true,
                           (hunt.county && !!needs) || remaining > 7 || hunt.altitude > 0.15

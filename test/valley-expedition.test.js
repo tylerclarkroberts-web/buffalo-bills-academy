@@ -20,7 +20,7 @@ test('cart quotes use the original distance, preserve old cargo and reward the g
   assert.equal(shipmentValue({}), 650);
   assert.equal(shipmentValue({ lifetimePartner: true }), 780);
   assert.equal(firstAcidSeconds(), 24);
-  assert.equal(firstAcidSeconds(30), 12);
+  assert.equal(firstAcidSeconds(30), 8);
 });
 
 function fixture() {

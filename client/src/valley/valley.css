@@ -1360,3 +1360,12 @@
 .ev .ev-tier-high { background: #4a2d0b; color: #ffd479; border: 1px solid #d99b26; }
 .ev .ev-tier-medium { background: #1e3b24; color: #b8f593; border: 1px solid #6cb54b; }
 .ev .ev-tier-low { background: #223038; color: #b8ccd6; border: 1px solid #597280; }
+
+/* Shaft 13 catch steps: one short line under the timing bar. */
+.ev-catch-steps { display: flex; flex-wrap: wrap; gap: 2px 8px; list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; line-height: 1.35; counter-reset: step; justify-content: center; }
+.ev-catch-steps li { opacity: .55; counter-increment: step; }
+.ev-catch-steps li::before { content: counter(step) ' '; font-weight: 700; }
+.ev-catch-steps li[data-state=done] { opacity: .7; text-decoration: line-through; }
+.ev-catch-steps li[data-state=now] { opacity: 1; color: #ffe08a; font-weight: 700; }
+.ev-gear-note { color: #a0efc7; }
+.ev:has(.ev-pulse[data-open=true]) [data-act=tag]:enabled { background: #88f6ae; color: #14261c; }
