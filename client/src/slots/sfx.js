@@ -44,4 +44,9 @@ export const sfx = {
   crash() { noise(0.6, { vol: 0.22, lp: 2600 }); for (let i = 0; i < 5; i++) tone(300 + Math.random() * 400, 80, 0.12, { wave: 'square', vol: 0.03, at: i * 0.08 }); },
   acorn() { tone(1200, 1800, 0.08, { wave: 'sine', vol: 0.08 }); tone(1800, 2400, 0.08, { wave: 'sine', vol: 0.05, at: 0.07 }); },
   level() { [0, 5, 9, 12].forEach((n, i) => tone(523 * 2 ** (n / 12), 523 * 2 ** (n / 12), 0.16, { wave: 'triangle', vol: 0.08, at: i * 0.1 })); },
+  // anticipation riser while the last reels slow down into a feature (step 1..3 climbs in pitch)
+  tease(step = 1) { const f = 300 * 2 ** ((step - 1) * 3 / 12); tone(f, f * 1.5, 0.5, { wave: 'sawtooth', vol: 0.035 }); for (let i = 0; i < 5; i++) tone(f * 2 + i * 40, f * 2 + i * 40, 0.05, { wave: 'square', vol: 0.02, at: i * 0.09 }); },
+  // feature trigger sting
+  trigger() { [0, 4, 7, 12].forEach((n, i) => tone(659 * 2 ** (n / 12), 659 * 2 ** (n / 12), 0.22, { wave: 'triangle', vol: 0.08, at: i * 0.07 })); noise(0.25, { vol: 0.05, lp: 5000 }); },
+  tick(i = 0) { const f = 900 + (i % 8) * 60; tone(f, f, 0.035, { wave: 'sine', vol: 0.045 }); },
 };

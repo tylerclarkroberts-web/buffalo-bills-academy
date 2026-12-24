@@ -757,3 +757,98 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* Trigger symbols pulse during the reveal beat (Cheap Rent ties, bunk beds) */
+.hh-cell.trig {
+  border-color: #fff3a1;
+  box-shadow: 0 0 0 3px #fff3a1, 0 0 22px rgba(255, 226, 122, 0.95);
+  animation: hh-trig 0.42s ease-in-out infinite alternate;
+  z-index: 2;
+}
+@keyframes hh-trig { from { transform: scale(1); } to { transform: scale(1.06); } }
+
+/* Retrigger: "+N MORE FREE SPINS!" sits as a slim ribbon at the top of the reels, and the LEFT counter pops as it ticks up */
+/* Cheap Rent announcement + retrigger: slim ribbon floating just above the reel frame, so every reel stays visible */
+.hh-banner.b-rent,
+.hh-banner.retrig {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform: translate(-50%, 0);
+  min-width: 0;
+  padding: 6px 18px;
+  border-radius: 999px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+  animation: hh-retrig-in 0.34s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+.hh-banner.b-rent { padding: 6px 18px; border-radius: 999px; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; min-width: 0; }
+.hh-banner.b-rent b { font-size: clamp(18px, 2.8vw, 28px); color: #7bed9f; }
+.hh-banner.b-rent span { margin-top: 0; }
+.hh-banner.retrig b { font-size: clamp(18px, 2.8vw, 28px); color: #7bed9f; }
+.hh-banner.retrig span { margin-top: 0; }
+@keyframes hh-retrig-in {
+  0% { opacity: 0; transform: translate(-50%, -60%) scale(0.7); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.hh-rent-pill b {
+  display: inline-block;
+  min-width: 1ch;
+}
+.hh-rent-pill b.bump {
+  color: #fff7b2;
+  animation: hh-count-pop 0.22s ease-out;
+  text-shadow: 0 0 14px rgba(255, 226, 122, 0.95);
+}
+.hh-rent-pill.bump { color: #fff7b2; }
+.hh-rent-added {
+  font-style: normal;
+  margin-left: 4px;
+  color: #fff7b2;
+  animation: hh-count-pop 0.3s ease-out;
+}
+@keyframes hh-count-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.55); }
+  100% { transform: scale(1); }
+}
+.hh-screen.rm .hh-cell.trig, .hh-screen.rm .hh-rent-pill b.bump { animation: none; }
+
+/* Session won/loss readout: same wording as Tootin' Weenies, and visible on phones too (it used to be hidden there) */
+@media (pointer: coarse) {
+  .hh-controls {
+    grid-template-columns: auto 1fr;
+    grid-template-areas: 'bet spin' 'win sess';
+  }
+  .hh-bet { grid-area: bet; }
+  .hh-spin { grid-area: spin; }
+  .hh-win {
+    grid-area: win;
+    grid-column: auto;
+    text-align: left;
+  }
+  .hh-sess {
+    grid-area: sess;
+    display: block;
+    text-align: right;
+    font-size: 12px;
+  }
+}
+/* Phones: keep the Cheap Rent / retrigger ribbon inside the screen; allow it to wrap onto two tight lines */
+@media (pointer: coarse) {
+  .hh-banner.b-rent,
+  .hh-banner.retrig {
+    max-width: calc(100vw - 16px);
+    white-space: normal;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 0;
+    column-gap: 8px;
+    padding: 4px 12px;
+    border-radius: 18px;
+    text-align: center;
+  }
+  .hh-banner.b-rent b, .hh-banner.retrig b { font-size: 17px; white-space: nowrap; }
+  .hh-banner.b-rent span, .hh-banner.retrig span { font-size: 11px; }
+}

@@ -23,6 +23,7 @@ function winCells(grid, wins) {
   for (const w of wins || []) for (let r = 0; r < w.n; r++) for (let k = 0; k < 3; k++) { const s = grid[r * 3 + k]; if (s === w.sym || s === 'W') on.add(r * 3 + k); }
   return on;
 }
+const RIBBON = new Set(['rat', 'toot', 'stash', 'free']);
 function bigLabel(x) { return x >= 100 ? 'EPIC WIN' : x >= 50 ? 'MEGA WIN' : x >= 25 ? 'HUGE WIN' : x >= 10 ? 'BIG WIN' : null; }
 
 export default function SlotsPage() {
@@ -40,6 +41,8 @@ export default function SlotsPage() {
   const [cloud, setCloud] = useState(false);
   const [banner, setBanner] = useState(null);
   const [hud, setHud] = useState(null); // feature counters
+  const [trig, setTrig] = useState(new Set()); // cells that triggered a feature (pulsing highlight)
+  const [shownWin, setShownWin] = useState(null); // count-up display of the win
   const [win, setWin] = useState(null); // { amount, label }
   const [cash, setCash] = useState(null);
   const [muted, setMute] = useState(isMuted());
@@ -73,23 +76,32 @@ export default function SlotsPage() {
   const W = (ms) => wait(ms * pace);
   const play = (f, ...a) => { if (!skip.current) f(...a); };
 
-  async function spinReels(final, finalVals, { fast = false, keep = null } = {}) {
+  // Feature spins play at a relaxed pace (never the old "fast" cadence) so the feature can be enjoyed.
+  async function spinReels(final, finalVals, { fast = false, keep = null, tease = null, feature = false } = {}) {
     setGlow(new Set()); setFx(keep ? Object.fromEntries([...keep].map((i) => [i, 'held'])) : {});
     play(sfx.spin);
     setSpinning([0, 1, 2, 3, 4]);
-    await W(fast ? 260 : 520);
+    await W(feature ? 620 : fast ? 260 : 520);
+    let teased = 0;
     for (let r = 0; r < 5; r++) {
+      // spinning into a feature: once the trigger is nearly there, the last reels slow down with rising anticipation
+      if (tease && r >= 2 && tease(r) && !skip.current) {
+        teased++;
+        play(sfx.tease, teased);
+        await W(520 + teased * 160);
+      } else if (feature) await W(r === 0 ? 160 : 190);
       setGrid((g) => g.map((s, i) => (Math.floor(i / 3) === r ? final[i] : s)));
       setVals((vv) => vv.map((s, i) => (Math.floor(i / 3) === r ? finalVals[i] : s)));
       setSpinning((sp) => sp.filter((x) => x !== r)); play(sfx.stop, r);
-      await W(fast ? 70 : 150);
+      if (feature) await W(140);
+      else if (!(tease && r >= 2 && tease(r))) await W(fast ? 70 : 150);
     }
     setSpinning([]); setGrid(final); setVals(finalVals);
   }
 
   async function doSpin() {
     if (busy || !v || modal) return;
-    setErr(''); setWin(null); setBanner(null); setHud(null);
+    setErr(''); setWin(null); setShownWin(null); setBanner(null); setHud(null); setTrig(new Set());
     let r;
     try { r = await api('POST', '/slots/spin', { bet }); } catch (e) {
       setErr(e.message);
@@ -99,53 +111,67 @@ export default function SlotsPage() {
     skip.current = false; setBusy(true); setCash((c) => (c == null ? c : Math.round((c - bet) * 100) / 100));
     const res = r.result; const amt = (x) => Math.round(x * bet * 100) / 100;
     try {
-      await spinReels(res.grid, res.vals);
+      const featureHit = !!(res.toot || res.stash || res.free);
+      const goldsOn = (reel) => res.grid.slice(0, reel * 3).filter((x) => x === 'G').length;
+      const deedsOn = (reel) => res.grid.slice(0, reel * 3).filter((x) => x === 'S').length;
+      await spinReels(res.grid, res.vals, {
+        tease: res.stash ? (r) => goldsOn(r) >= 4 : res.free ? (r) => deedsOn(r) >= 2 : res.toot ? (r) => r >= 3 : null,
+      });
+      if (featureHit) {
+        // punchy reveal beat: light up what triggered, hold so the player sees it before the feature starts
+        const trigSym = res.stash ? 'G' : res.free ? 'S' : null;
+        if (trigSym) setTrig(new Set(res.grid.map((x, i) => (x === trigSym ? i : -1)).filter((i) => i >= 0)));
+        play(sfx.trigger);
+        await W(trigSym ? 1100 : 650);
+      }
       let running = 0;
       if (res.toot) {
         const t = res.toot;
         setBanner({ title: 'Rat King Rampage!', sub: 'The King Rat waddles in…', kind: 'rat' }); setRat('in'); play(sfx.waddle); await W(1100);
-        setBanner({ title: 'Rat King Rampage!', sub: 'He drops houses everywhere', kind: 'rat' });
+        setBanner({ title: 'Rat King Rampage!', sub: 'Houses everywhere!', kind: 'rat' });
         setGrid(t.withHouses); setVals(t.withHouses.map(() => null)); setFx(Object.fromEntries(t.dropped.map((i) => [i, 'drop']))); play(sfx.drop); await W(900);
         setRat('toot'); setBanner({ title: 'The Great Toot!', sub: 'PFFFRRRRT!', kind: 'toot' }); setCloud(true); play(sfx.toot); await W(900);
         setFx(Object.fromEntries(t.blown.map((i) => [i, 'broken']))); play(sfx.crash); await W(800);
-        setGrid(t.grid); setFx(Object.fromEntries(t.blown.map((i) => [i, 'reveal']))); await W(700);
-        setCloud(false); setRat('out'); setBanner({ title: 'The Great Toot!', sub: 'The houses are gone. The squatches are left standing.', kind: 'toot' });
+        setGrid(t.grid); setFx(Object.fromEntries(t.blown.map((i) => [i, 'reveal']))); setTrig(new Set(t.blown)); await W(1000); setTrig(new Set());
+        setCloud(false); setRat('out'); setBanner({ title: 'The Great Toot!', sub: 'Squatches left standing!', kind: 'toot' });
         setGlow(winCells(t.grid, t.wins)); running = t.x; if (t.x > 0) play(sfx.win, t.x); await W(1100); setRat(null);
       } else {
         setGlow(winCells(res.grid, res.wins)); running = res.baseX; if (res.baseX > 0) { play(sfx.win, res.baseX); setWin({ amount: amt(running) }); await W(600); }
       }
       if (res.stash) {
         const s = res.stash; const held = s.start.slice();
-        setBanner({ title: 'Acorn Stash!', sub: 'Golden acorns stick. 3 respins.', kind: 'stash' }); setHud({ kind: 'stash', left: 3, total: held.reduce((a, x) => a + (x == null ? 0 : typeof x === 'number' ? x : v.jackpots[x]), 0) });
+        setBanner({ title: 'Acorn Stash!', sub: 'Golden acorns stick · 3 respins', kind: 'stash', short: 'Acorns stick · 3 respins' }); setHud({ kind: 'stash', left: 3, total: held.reduce((a, x) => a + (x == null ? 0 : typeof x === 'number' ? x : v.jackpots[x]), 0) });
         let vv = held.slice();
         setGrid(vv.map((x) => (x != null ? 'G' : '·'))); setVals(vv);
         setFx(Object.fromEntries(held.map((x, i) => [i, x != null ? 'held' : '']).filter(([, c]) => c))); await W(1000);
         for (const st of s.steps) {
           const keep = new Set(vv.map((x, i) => (x != null ? i : -1)).filter((i) => i >= 0));
           const nextV = vv.slice(); for (const a of st.add) nextV[a.cell] = a.v;
-          await spinReels(nextV.map((x) => (x != null ? 'G' : '·')), nextV, { fast: true, keep });
+          await spinReels(nextV.map((x) => (x != null ? 'G' : '·')), nextV, { feature: true, keep });
           vv = nextV;
-          if (st.add.length) { play(sfx.acorn); setFx(Object.fromEntries([...keep].map((i) => [i, 'held']).concat(st.add.map((a) => [a.cell, 'new'])))); }
+          if (st.add.length) { play(sfx.acorn); setTrig(new Set(st.add.map((a) => a.cell))); setFx(Object.fromEntries([...keep].map((i) => [i, 'held']).concat(st.add.map((a) => [a.cell, 'new'])))); }
           else setFx(Object.fromEntries([...keep].map((i) => [i, 'held'])));
           setHud({ kind: 'stash', left: st.left, total: vv.reduce((a, x) => a + (x == null ? 0 : typeof x === 'number' ? x : v.jackpots[x]), 0) });
-          await W(st.add.length ? 700 : 400);
+          await W(st.add.length ? 950 : 600);
+          setTrig(new Set());
         }
+        setBanner(null);
         if (s.full) { setBanner({ title: 'GRAND!', sub: 'Every cell is a golden acorn!', kind: 'stash' }); play(sfx.big); await W(1400); }
         running += s.x; setHud({ kind: 'stash', left: 0, total: s.x }); setWin({ amount: amt(running) }); await W(700);
       }
       if (res.free) {
         const f = res.free;
-        setBanner({ title: 'Mansion Upgrade!', sub: `${8 + (f.deeds - 3) * 2} free spins · fill the meter with houses`, kind: 'free' }); play(sfx.level);
-        let tot = 0; setHud({ kind: 'free', left: 8 + (f.deeds - 3) * 2, level: 1, meter: 0, total: 0 }); await W(1400); setBanner(null);
+        setBanner({ title: 'Mansion Upgrade!', sub: `${8 + (f.deeds - 3) * 2} free spins · fill the meter with houses`, short: `${8 + (f.deeds - 3) * 2} free spins!`, kind: 'free' }); play(sfx.level);
+        let tot = 0; setHud({ kind: 'free', left: 8 + (f.deeds - 3) * 2, level: 1, meter: 0, total: 0 }); await W(1700); setBanner(null); setTrig(new Set());
         let level = 1;
         for (const s of f.spins) {
-          await spinReels(s.shown, Array(15).fill(null), { fast: true });
+          await spinReels(s.shown, Array(15).fill(null), { feature: true });
           tot += s.x; setGlow(winCells(s.shown, s.wins)); if (s.x > 0) play(sfx.win, s.x);
           setHud({ kind: 'free', left: s.left, level, meter: s.meter, total: tot });
-          await W(s.x > 0 ? 650 : 330);
+          await W(s.x > 0 ? 800 : 480);
           if (s.up) {
             level = s.level; setRat('in'); play(sfx.smallToot); setCloud(true);
-            setBanner({ title: `Level ${level}: ${LEVEL_NAME[level]}!`, sub: level === 4 ? 'Mansions pay as Boulder and go wild on the middle reel' : `The King Rat toots every house up a level · +${2 * s.up} spins`, kind: 'free' });
+            setBanner({ title: `Level ${level}: ${LEVEL_NAME[level]}!`, sub: level === 4 ? 'Mansions pay as Boulder and go wild on the middle reel' : `The King Rat toots every house up a level · +${2 * s.up} spins`, kind: 'free', short: `+${2 * s.up} spins!` });
             setHud({ kind: 'free', left: s.left, level, meter: s.meter, total: tot }); play(sfx.level); await W(1300); setCloud(false); setRat(null); setBanner(null);
           }
         }
@@ -153,9 +179,10 @@ export default function SlotsPage() {
       }
       const total = r.win; const label = bigLabel(r.x);
       setWin({ amount: total, label });
+      if (total > 0) await countUp(total);
       if (label) { play(sfx.big); setBanner({ title: label, sub: `${money(total)} · ${Math.round(r.x * 10) / 10}x your bet`, kind: 'big' }); skip.current = false; await W(2200); setBanner(null); }
     } finally {
-      skip.current = false; setBusy(false); setCloud(false); setRat(null); setHud(null);
+      skip.current = false; setBusy(false); setCloud(false); setRat(null); setHud(null); setTrig(new Set()); setShownWin(null);
       setCash(r.bankroll); setV((x) => ({ ...x, bankroll: r.bankroll, maxBet: r.maxBet, session: r.session, breakUntil: r.breakUntil }));
       setWin({ amount: r.win, label: bigLabel(r.x) });
       refreshSession();
@@ -163,6 +190,19 @@ export default function SlotsPage() {
       else if (r.reality) setModal({ kind: 'reality', data: r.reality });
     }
   }
+  // juicy win count-up in the Win readout (display only; the bankroll comes from the server)
+  async function countUp(total) {
+    if (skip.current || reduced) { setShownWin(total); return; }
+    const steps = 14;
+    for (let i = 1; i <= steps; i++) {
+      if (skip.current) break;
+      setShownWin(Math.round((total * i) / steps * 100) / 100);
+      if (i % 2 === 0) play(sfx.tick, i);
+      await wait(i < steps ? 45 : 0);
+    }
+    setShownWin(total);
+  }
+
   async function endSession() {
     if (busy) return;
     try { const r = await api('POST', '/slots/end'); setModal({ kind: 'summary', data: r.summary }); setV((x) => ({ ...x, session: null })); } catch (e) { setErr(e.message); }
@@ -170,9 +210,11 @@ export default function SlotsPage() {
 
   // fit the 5x3 machine into the stage
   const cell = useMemo(() => {
-    const w = size.w - 20, h = size.h - 22; if (w <= 0 || h <= 0) return 0;
+    const ribbon = !!(banner && RIBBON.has(banner.kind));
+    // leave a strip above the machine for the feature ribbon so it never covers a reel
+    const w = size.w - 20, h = size.h - 22 - (ribbon ? 60 : 0); if (w <= 0 || h <= 0) return 0;
     return Math.max(30, Math.min(170, Math.floor(Math.min((w - 4 * 6) / 5, (h - 2 * 6) / 3))));
-  }, [size.w, size.h]);
+  }, [size.w, size.h, banner?.kind]);
 
   if (!me) return <div className="screen slots"><div className="sl-empty panel"><h1 className="western">Three Lil' Squatches</h1><p>Sign in to play the slots (play money only).</p><SignIn /></div></div>;
   if (!v) return <div className="screen slots"><div className="sl-empty muted">{err || 'Warming up the reels…'}</div></div>;
@@ -193,20 +235,23 @@ export default function SlotsPage() {
           </div>
         </header>
         <div className="sl-stage" ref={stageRef}>
+          <div className="sl-stack">
+          {banner && RIBBON.has(banner.kind) && <div className={`sl-ribbon b-${banner.kind}`} role="status" data-test="slots-banner"><b className="western">{banner.title}</b>{banner.sub && <span className={banner.short ? 'sl-ribbon-long' : ''}>{banner.sub}</span>}{banner.short && <span className="sl-ribbon-short">{banner.short}</span>}</div>}
           <div className={`sl-machine ${hud?.kind === 'free' ? 'free' : ''}`} style={{ '--cell': `${cell}px`, visibility: cell ? 'visible' : 'hidden' }} data-test="slots-machine">
             {[0, 1, 2, 3, 4].map((r) => (
               <div key={r} className={`sl-reel ${spinning.includes(r) ? 'spin' : ''}`}>
                 {[0, 1, 2].map((k) => {
                   const i = r * 3 + k; const spinNow = spinning.includes(r) && fx[i] !== 'held';
                   const sym = spinNow ? (reduced ? grid[i] : rand()) : grid[i];
-                  return <div key={k} className={`sl-cell ${glow.has(i) ? 'glow' : ''} ${fx[i] || ''} s-${sym}`} data-sym={sym} data-cell={i}><Sym s={sym} v={spinNow ? null : vals[i]} broken={fx[i] === 'broken'} /></div>;
+                  return <div key={k} className={`sl-cell ${glow.has(i) ? 'glow' : ''} ${trig.has(i) && !spinNow ? 'trig' : ''} ${fx[i] || ''} s-${sym}`} data-sym={sym} data-cell={i}><Sym s={sym} v={spinNow ? null : vals[i]} broken={fx[i] === 'broken'} /></div>;
                 })}
               </div>
             ))}
             {cloud && <div className="toot-cloud" data-test="toot-cloud"><Cloud /></div>}
             {rat && <div className={`big-rat ${rat}`} data-test="king-rat"><svg viewBox="0 0 100 100"><KingRat pose={rat} /></svg></div>}
-            {banner && <div className={`sl-banner b-${banner.kind}`} role="status" data-test="slots-banner"><b className="western">{banner.title}</b>{banner.sub && <span>{banner.sub}</span>}</div>}
+            {banner && !RIBBON.has(banner.kind) && <div className={`sl-banner b-${banner.kind}`} role="status" data-test="slots-banner"><b className="western">{banner.title}</b>{banner.sub && <span className={banner.short ? 'sl-ribbon-long' : ''}>{banner.sub}</span>}{banner.short && <span className="sl-ribbon-short">{banner.short}</span>}</div>}
             {hud && <div className="sl-hud" data-test="slots-hud">{hud.kind === 'stash' ? <>Respins <b className="num">{hud.left}</b> · Stash <b className="num">{money(Math.round(hud.total * bet * 100) / 100)}</b></> : <>Free spins <b className="num">{hud.left}</b> · {LEVEL_NAME[hud.level]} <span className="meter"><i style={{ width: `${Math.min(100, (hud.meter / 24) * 100)}%` }} /></span> · <b className="num">{money(Math.round(hud.total * bet * 100) / 100)}</b></>}</div>}
+          </div>
           </div>
         </div>
         <div className="sl-controls">
@@ -217,7 +262,7 @@ export default function SlotsPage() {
           </div>
           {busy ? <button className="btn sl-spin skip" onClick={() => { skip.current = true; }} data-test="slots-skip">Skip ›</button>
             : <button className="btn sl-spin" onClick={doSpin} disabled={!v.maxBet || bet > v.maxBet || !!modal} data-test="slots-spin">Spin</button>}
-          <div className="sl-win" role="status" data-test="slots-win">{err ? <span className="err">{err}</span> : win ? (win.amount > 0 ? <><span className="muted">Win</span> <b className="num">{money(win.amount)}</b></> : <span className="muted">No win</span>) : <span className="muted">Max bet {money(v.maxBet)}</span>}</div>
+          <div className="sl-win" role="status" data-test="slots-win">{err ? <span className="err">{err}</span> : win ? (win.amount > 0 ? <><span className="muted">Win</span> <b className="num" data-test="slots-win-amount">{money(shownWin ?? win.amount)}</b></> : <span className="muted">No win</span>) : <span className="muted">Max bet {money(v.maxBet)}</span>}</div>
           <div className="sl-sess small muted" data-test="slots-session">{s ? <>Session: <span className="num">{s.spins}</span> spins · net <span className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{s.net >= 0 ? '+' : '−'}{money(Math.abs(s.net))}</span></> : 'New session'}</div>
         </div>
         <p className="sl-note" data-test="slots-note"><b>Play money only.</b> No real money in or out. Bets $1–$100, never more than a tenth of your balance. Breaks every 300 spins / 45 min.</p>
