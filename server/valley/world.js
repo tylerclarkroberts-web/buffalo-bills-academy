@@ -5,7 +5,7 @@ import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
 import { lifetimeRate } from '../engine/creatures.js';
-import { acidWork, equipPick, dropPick, findAcid, nextAcid, acidMarker, leadToAcid, swingPick, lowerPick, stepCut, miningView, atCart } from './acid.js';
+import { acidWork, pickRate, equipPick, dropPick, findAcid, nextAcid, acidMarker, leadToAcid, swingPick, lowerPick, stepCut, miningView, atCart } from './acid.js';
 import { JAR_IDS, JAR_TIERS } from '../engine/jars.js';
 import { isShinySeed } from '../engine/shiny.js';
 import {
@@ -1239,7 +1239,9 @@ export class World {
         w.exposed = 0;
         w.hp = Math.ceil(w.maxHp * 0.45);
         w.cooldown = t + 0.5;
-        return note('Missed the seal. It’s getting up!');
+        const off = phase - PULSE_CENTER;
+        const why = off < 0 ? ' Too early.' : ' Too late.';
+        return note('Missed the seal.' + why + ' It’s getting up!');
       }
       if (tag) {
         const fresh = !h.tagged.includes(id);
@@ -2229,6 +2231,7 @@ export class World {
       ...this.jarStock(p),
       meal: p.meal > this.t ? p.meal : undefined,
       miningSeconds: work?.seconds,
+      miningRate: pickRate(p),
       findingAcid: !!work?.target,
       guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,

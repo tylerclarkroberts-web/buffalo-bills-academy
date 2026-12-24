@@ -104,7 +104,10 @@ export const shipmentValue = cargo => cargo.origin
   : Math.round(650 * lifetimeRate(cargo));
 
 // Even a Chimera and Shop-Vac must spend time cutting through the rock.
-export const firstAcidSeconds = (rate = 1) => Math.ceil(9 + 15 / Math.sqrt(Math.max(1, rate)));
+// Mine gear keeps its advertised fill multiplier on a 24 s bare-handed cut: the Bendy Straw (2×) halves it to 12 s.
+// Faster tools (Shop-Vac 10×, Diamond Pickaxe 12×, Chimera) bottom out at an 8 s hold, so a guarded seep stays a risk.
+export const FIRST_ACID_FLOOR_S = 8;
+export const firstAcidSeconds = (rate = 1) => Math.max(FIRST_ACID_FLOOR_S, Math.ceil(24 / Math.max(1, rate)));
 export const SEEP_REACH = 2.5;
 
 export const materials = ['wood', 'stone', 'resin', 'fiber'];

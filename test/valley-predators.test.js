@@ -122,12 +122,12 @@ test('a running interception leads the miner once. Turning across the mark saves
     assert.equal(a.mode, 'bite');
     const mark = { ...a.aim };
     assert.ok(distance(mark, p) > 9);
-    for (let i = 1; i <= 19; i++) {
+    for (let i = 1; i <= 24; i++) {
       if (turn && i === 8) p.heading += Math.PI / 2;
       p.x += (p.speed * Math.sin(p.heading)) / 20;
       p.z -= (p.speed * Math.cos(p.heading)) / 20;
       tick(i);
-      if (i < 19) assert.deepEqual(a.aim, mark);
+      if (i < 24) assert.deepEqual(a.aim, mark);
     }
     assert.equal(p.hp, turn ? 100 : 60);
   }

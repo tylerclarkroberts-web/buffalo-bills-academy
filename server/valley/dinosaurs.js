@@ -36,7 +36,7 @@ const tactics = {
   allosaurus: { alert: 2.15, speed: 13, reach: 5, stop: 3.8, wind: 1, radius: 2.85, rest: 1.3 },
   dilophosaurus: { alert: 2, speed: 10, reach: 24, stop: 14, wind: 1, radius: 1.4, rest: 4 },
   tyrannosaurus: { alert: 2.8, speed: 11.9, reach: 5.7, stop: 4.7, wind: 1.15, radius: 3.4, rest: 1.8 },
-  velociraptor: { alert: 2.3, speed: 13.4, reach: 6.1, stop: 3.7, wind: 0.92, radius: 2.6, rest: 0.96 },
+  velociraptor: { alert: 2.3, speed: 13.4, reach: 6.1, stop: 3.7, wind: 1.2, radius: 2.6, rest: 0.96 },
   spinosaurus: { alert: 2.65, speed: 9.6, reach: 6.7, stop: 5.25, wind: 1.25, radius: 3.1, rest: 1.65 },
 };
 export function rollDinosaur(roll, river, chance) {
