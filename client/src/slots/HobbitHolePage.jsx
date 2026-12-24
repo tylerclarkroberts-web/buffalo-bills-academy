@@ -8,6 +8,7 @@ import { SignIn } from '../Home.jsx';
 import { useMedia } from '../ui.jsx';
 import { HobbitSym, HOBBIT_SYM_META } from './hobbitArt.jsx';
 import { hobbitSfx, isMuted, setMuted } from './hobbitSfx.js';
+import { startCheapRent, leftToPlay, beginFreeSpin, revealRetrigger } from './cheapRentCounter.js';
 import './hobbitHole.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -74,6 +75,10 @@ export default function HobbitHolePage() {
   const [shaking, setShaking] = useState(false);
   const [coins, setCoins] = useState(0); // increments to trigger coin burst
   const [cheapHud, setCheapHud] = useState(null); // { left, total, mult, totalSpins }
+  const [bump, setBump] = useState(0); // increments when a retrigger adds spins (counter pop)
+  const [trig, setTrig] = useState(new Set()); // trigger symbols pulsing during the reveal beat
+  const [shownWin, setShownWin] = useState(null); // count-up display of the win
+  const featurePace = useRef(false); // true during features: turbo / reduced motion never rush a feature
   const [banner, setBanner] = useState(null); // { title, sub, kind }
   const [win, setWin] = useState(null); // { amount, x }
   const [cash, setCash] = useState(null);
@@ -137,8 +142,9 @@ export default function HobbitHolePage() {
   }, [modal?.kind]);
 
   const wait = (ms) => new Promise((resolve) => {
-    if (skip.current || reduced) return resolve();
-    const scaled = turbo ? Math.max(40, Math.round(ms * 0.45)) : ms;
+    // Only an explicit Skip shortens a feature; turbo and reduced motion keep feature pacing so it can be enjoyed.
+    if (skip.current || (reduced && !featurePace.current)) return resolve();
+    const scaled = turbo && !featurePace.current ? Math.max(40, Math.round(ms * 0.45)) : ms;
     const id = setTimeout(resolve, scaled);
     const check = setInterval(() => {
       if (skip.current) { clearTimeout(id); clearInterval(check); resolve(); }
@@ -153,22 +159,24 @@ export default function HobbitHolePage() {
     return Math.max(44, Math.min(118, maxW, maxH));
   }, [size.w, size.h]);
 
-  const spinReels = async (targetGrid) => {
+  const spinReels = async (targetGrid, { feature = false } = {}) => {
     setGlow(new Set());
     setExpandedReels([]);
     setAnticipateReel(-1);
     setSpinning([0, 1, 2, 3, 4]);
     hobbitSfx.spinStart();
-    await wait(240);
+    await wait(feature ? 420 : 240);
 
     let scattersSeen = 0;
+    const totalScat = targetGrid.filter((x) => x === 'door_tie').length;
     for (let r = 0; r < 5; r++) {
       if (scattersSeen >= 2 && r >= 2 && !skip.current && !reduced) {
         setAnticipateReel(r);
         hobbitSfx.anticipation();
-        await wait(360);
+        // spinning into CHEAP RENT: stretch the anticipation so the trigger lands with a punch
+        await wait(!feature && totalScat >= 3 ? 560 + (r - 2) * 160 : 360);
       } else {
-        await wait(r === 0 ? 110 : 120);
+        await wait(feature ? (r === 0 ? 170 : 190) : r === 0 ? 110 : 120);
       }
       setGrid((prev) => {
         const next = [...prev];
@@ -233,7 +241,10 @@ export default function HobbitHolePage() {
     setBusy(true);
     skip.current = false;
     setWin(null);
+    setShownWin(null);
     setBanner(null);
+    setTrig(new Set());
+    featurePace.current = false;
     setBunkLevel(0);
     setCash((c) => (c != null ? Math.max(0, Math.round((c - bet) * 100) / 100) : c));
 
@@ -250,6 +261,13 @@ export default function HobbitHolePage() {
 
     const res = resp.result;
     await spinReels(res.grid);
+    if (res.cheapRent || res.fiveInOneBed) {
+      // punchy reveal beat: light up what triggered and hold so the player sees it before the feature starts
+      featurePace.current = true;
+      const sym = res.cheapRent ? 'door_tie' : 'bunk_bed';
+      setTrig(new Set(res.grid.map((x, i) => (x === sym ? i : -1)).filter((i) => i >= 0)));
+      await wait(res.cheapRent ? 1000 : 600);
+    }
 
     // Show base bunk count if 1 bunk_bed landed without triggering pile-on
     if (!res.fiveInOneBed && res.bunkCount > 0) {
@@ -276,16 +294,22 @@ export default function HobbitHolePage() {
         title: "CHEAP RENT! $225/MO!",
         sub: `${cr.spinsAwarded} Free Spins · Escalating 2× → 12× Rent Multiplier!`,
       });
-      await wait(1100);
+      await wait(1500);
       setBanner(null);
+      setTrig(new Set());
 
       let running = cr.scatterPay;
+      // Counter of ANNOUNCED spins only: starts at the spins awarded, grows when a retrigger is revealed.
+      let counter = startCheapRent(cr.spinsAwarded);
+      setCheapHud({ left: leftToPlay(counter), total: running, mult: 2, totalSpins: counter.awarded });
+      await wait(500);
       for (let idx = 0; idx < cr.spins.length; idx++) {
         const fs = cr.spins[idx];
-        const left = cr.spins.length - idx - 1;
-        setCheapHud({ left, total: running, mult: fs.rentMult, totalSpins: cr.spins.length });
+        // show the spins left INCLUDING this one, then count it as played
+        setCheapHud({ left: leftToPlay(counter), total: running, mult: fs.rentMult, totalSpins: counter.awarded });
+        counter = beginFreeSpin(counter);
         setBunkLevel(0);
-        await spinReels(fs.grid);
+        await spinReels(fs.grid, { feature: true });
 
         if (fs.bunk) {
           await playFiveInOneBed(fs.bunk, bet);
@@ -296,13 +320,28 @@ export default function HobbitHolePage() {
         }
 
         running = Math.round((running + fs.pay) * 1000) / 1000;
-        setCheapHud({ left, total: running, mult: fs.nextRentMult, totalSpins: cr.spins.length });
+        setCheapHud({ left: leftToPlay(counter), total: running, mult: fs.nextRentMult, totalSpins: counter.awarded });
 
         if (fs.retrigger > 0) {
+          const before = leftToPlay(counter);
+          const rt = revealRetrigger(counter, fs.retrigger);
+          counter = rt.state;
           hobbitSfx.cheapRentTrigger();
-          setBanner({ kind: 'rent', title: `+${fs.retrigger} MORE FREE SPINS!`, sub: 'Lease renewed at $225/mo!' });
-          await wait(550);
+          setTrig(new Set(fs.grid.map((x, i) => (x === 'door_tie' ? i : -1)).filter((i) => i >= 0)));
+          setBanner({ kind: 'rent retrig', title: `+${rt.added} MORE FREE SPINS!`, sub: 'Lease renewed at $225/mo!' });
+          await wait(450);
+          // tick the remaining-spins counter up, one spin at a time
+          for (let k = 1; k <= rt.added; k++) {
+            setCheapHud({ left: before + k, total: running, mult: fs.nextRentMult, totalSpins: counter.awarded, bump: true });
+            setBump((b) => b + 1);
+            hobbitSfx.winTick(k);
+            await wait(170);
+          }
+          setCoins((c) => c + 1);
+          await wait(900);
           setBanner(null);
+          setTrig(new Set());
+          setCheapHud({ left: leftToPlay(counter), total: running, mult: fs.nextRentMult, totalSpins: counter.awarded });
         } else {
           await wait(fs.pay > 0 ? 420 : 220);
         }
@@ -323,6 +362,7 @@ export default function HobbitHolePage() {
     // Final win display & tier banner
     const tier = winTier(resp.x);
     setWin({ amount: resp.win, x: resp.x });
+    if (resp.win > 0) await countUp(resp.win);
     if (tier) {
       setCoins((c) => c + 1);
       if (resp.x >= 8) hobbitSfx.winBig();
@@ -343,6 +383,19 @@ export default function HobbitHolePage() {
     } else if (resp.reality) {
       setModal({ kind: 'reality', data: resp.reality });
     }
+  };
+
+  // juicy win count-up in the WIN readout (display only; the bankroll comes from the server)
+  const countUp = async (total) => {
+    if (skip.current || (reduced && !featurePace.current)) { setShownWin(total); return; }
+    const steps = 14;
+    for (let i = 1; i <= steps; i++) {
+      if (skip.current) break;
+      setShownWin(Math.round(((total * i) / steps) * 100) / 100);
+      if (i % 2 === 0) hobbitSfx.winTick(i);
+      await wait(i < steps ? 45 : 0);
+    }
+    setShownWin(total);
   };
 
   // Spacebar spin shortcut
@@ -429,7 +482,7 @@ export default function HobbitHolePage() {
         <div className="hh-feature-bar" data-test="hh-feature-bar">
           {cheapHud ? (
             <div className="hh-rent-hud" data-test="hh-rent-hud">
-              <span className="hh-rent-pill">CHEAP RENT · <b>{cheapHud.left}</b> LEFT</span>
+              <span className={`hh-rent-pill ${cheapHud.bump ? 'bump' : ''}`}>CHEAP RENT · <b key={bump} className={cheapHud.bump ? 'bump' : ''} data-test="hh-rent-left">{cheapHud.left}</b> LEFT{cheapHud.bump ? <em className="hh-rent-added">+</em> : null}</span>
               <div className="hh-ladder">
                 {RENT_LADDER.map((m) => (
                   <span key={m} className={`hh-step ${cheapHud.mult === m ? 'active' : cheapHud.mult > m ? 'done' : ''}`}>{m}×</span>
@@ -477,7 +530,7 @@ export default function HobbitHolePage() {
                     return (
                       <div
                         key={k}
-                        className={`hh-cell ${glow.has(i) ? 'glow' : ''} ${sym === 'bunk_bed' ? 'is-wild' : ''} ${sym === 'door_tie' ? 'is-scat' : ''}`}
+                        className={`hh-cell ${glow.has(i) ? 'glow' : ''} ${trig.has(i) && !isSpinning ? 'trig' : ''} ${sym === 'bunk_bed' ? 'is-wild' : ''} ${sym === 'door_tie' ? 'is-scat' : ''}`}
                         data-sym={sym}
                         data-cell={i}
                       >
@@ -537,12 +590,12 @@ export default function HobbitHolePage() {
 
           <div className="hh-win" role="status" data-test="hh-win">
             {err ? <span className="err">{err}</span>
-              : win ? (win.amount > 0 ? <><span className="muted">WIN</span> <b className="num hh-win-num">{money(win.amount)}</b></> : <span className="muted">No win</span>)
+              : win ? (win.amount > 0 ? <><span className="muted">WIN</span> <b className="num hh-win-num" data-test="hh-win-amount">{money(shownWin ?? win.amount)}</b></> : <span className="muted">No win</span>)
               : <span className="muted">243 Ways · Max {money(v.maxBet)}</span>}
           </div>
 
           <div className="hh-sess small muted" data-test="hh-session">
-            {s ? <><span className="num">{s.spins}</span> spins · <span className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{s.net >= 0 ? '+' : '−'}{money(Math.abs(s.net))}</span></> : '243 Ways · ~95.5% RTP'}
+            {s ? <>Session: <span className="num">{s.spins}</span> spins · net <span className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{s.net >= 0 ? '+' : '−'}{money(Math.abs(s.net))}</span></> : 'New session'}
           </div>
         </div>
       </div>

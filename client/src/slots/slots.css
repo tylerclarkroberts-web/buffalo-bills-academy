@@ -124,3 +124,35 @@
   .sl-head .btn.small { min-height: 28px; padding: 3px 8px; }
   .sl-cash { font-size: 15px; }
 }
+
+/* Feature ribbon: feature announcements (Rat King Rampage, The Great Toot, Acorn Stash, Mansion Upgrade) sit in a slim
+   strip ABOVE the machine, so every reel stays fully visible while the feature plays. */
+.sl-stack { position: relative; display: flex; flex-direction: column; align-items: center; }
+.sl-stage:has(.sl-ribbon) { align-items: flex-end; padding-bottom: 2px; }
+.sl-ribbon { position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); z-index: 7; pointer-events: none;
+  display: flex; align-items: baseline; justify-content: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); white-space: nowrap;
+  padding: 3px 18px; border-radius: 999px; background: linear-gradient(180deg, rgba(42, 26, 8, .96), rgba(20, 12, 4, .96));
+  border: 2px solid #f2c65a; box-shadow: 0 4px 16px rgba(0,0,0,.55), 0 0 18px rgba(242, 198, 90, .45);
+  animation: sl-ribbon-in .32s cubic-bezier(.2, 1.5, .4, 1) both; }
+.sl-ribbon b { font-size: clamp(17px, 2.6vw, 28px); line-height: 1.1; color: #ffe9a0; letter-spacing: .02em; }
+.sl-ribbon span { font: 600 clamp(11px, 1.3vw, 14px) var(--mono); color: #f1e2c8; overflow: hidden; text-overflow: ellipsis; }
+.sl-ribbon.b-toot, .sl-ribbon.b-rat { border-color: #8ce04a; box-shadow: 0 4px 16px rgba(0,0,0,.55), 0 0 20px rgba(140, 224, 74, .55); }
+.sl-ribbon.b-toot b, .sl-ribbon.b-rat b { color: #b6ff7a; text-shadow: 0 0 14px rgba(150, 255, 80, .7); }
+.sl-ribbon.b-stash { border-color: #ffd75a; }
+.sl-ribbon.b-stash b { color: #ffe27a; text-shadow: 0 0 14px rgba(255, 215, 90, .7); }
+@keyframes sl-ribbon-in { 0% { transform: translate(-50%, -120%) scale(.8); opacity: 0; } 100% { transform: translate(-50%, 0) scale(1); opacity: 1; } }
+/* triggering / revealed symbols pulse so the eye goes to the action */
+.sl-cell.trig { box-shadow: 0 0 0 3px #fff3b0, 0 0 20px rgba(255, 226, 122, .95); animation: sl-trig .42s ease-in-out infinite alternate; z-index: 1; }
+@keyframes sl-trig { from { transform: scale(1); } to { transform: scale(1.06); } }
+.sl-cell.trig.held, .sl-cell.trig.new { box-shadow: 0 0 0 3px #fff, 0 0 22px #ffd75a; }
+@media (pointer: coarse) {
+  .sl-ribbon { padding: 2px 12px; gap: 7px; }
+  .sl-ribbon b { font-size: 17px; }
+  .sl-ribbon span { font-size: 10.5px; }
+}
+/* Phones: long feature subtitles swap to a short version so the ribbon never truncates the +spins news */
+.sl-ribbon-short { display: none; }
+@media (pointer: coarse) {
+  .sl-ribbon .sl-ribbon-long { display: none; }
+  .sl-ribbon .sl-ribbon-short { display: inline; color: #fff3b0; font-weight: 800; }
+}
