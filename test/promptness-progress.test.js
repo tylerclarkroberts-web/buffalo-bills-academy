@@ -47,7 +47,7 @@ test('progressOf: 5-day milestone track, labels and plain-language today status'
   assert.deepEqual(p2.milestones.map((m) => m.done), [true, true, false, false, false]);
   assert.equal(p2.milestones[2].next, true);
   assert.equal(p2.today.tone, 'track');
-  assert.match(p2.today.text, /On track for tonight's midnight \$40 payout \(8\/6 games · No missed turns\)/);
+  assert.match(p2.today.text, /On track for tonight's midnight \$40 payout \(8\/6 games · No missed poker turns\)/);
   const p4 = progressOf({ streak: 4, activePokerGames: 6 });
   assert.match(p4.today.text, /midnight Wheel spin/);
   const p6 = progressOf({ streak: 6, activePokerGames: 1 });
@@ -55,7 +55,7 @@ test('progressOf: 5-day milestone track, labels and plain-language today status'
   assert.equal(p6.pct, 100);
   assert.equal(p6.today.text, 'Play in 5 more active poker games to qualify tonight (1/6)');
   const pw = progressOf({ streak: 3, activePokerGames: 7, missedToday: true });
-  assert.equal(pw.today.text, 'Missed a turn today — streak resets at midnight; fresh Day 1 starts tomorrow');
+  assert.equal(pw.today.text, 'Missed a poker turn today — streak resets at midnight; fresh Day 1 starts tomorrow');
   assert.ok(pw.milestones.every((m) => !m.next));
   assert.equal(progressOf({ streak: 0, activePokerGames: 5 }).today.text, 'Play in 1 more active poker game to qualify tonight (5/6)');
 });
@@ -80,10 +80,10 @@ test('no pre-wanted-poster warnings or pushes; a missed turn today shows the mis
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(pushes.length, 0, 'no wanted-poster warning pushes');
 
-    b.promptnessBonus.recordMissedTurn(alice.id, { now: clock.t, game: 'scum', tableId: 'SCUM01' });
+    b.promptnessBonus.recordMissedTurn(alice.id, { now: clock.t, game: 'holdem', tableId: 'W1' });
     const w = b.promptnessBonus.status(alice).warning;
     assert.equal(w.kind, 'missed');
-    assert.match(w.headline, /missed a turn today/);
+    assert.match(w.headline, /missed a poker turn today/);
     assert.doesNotMatch(w.headline + ' ' + w.detail, /wanted/i);
     b.promptnessBonus.scanWarnings();
     await new Promise((r) => setTimeout(r, 20));
@@ -93,7 +93,7 @@ test('no pre-wanted-poster warnings or pushes; a missed turn today shows the mis
     assert.equal(res.progress.of, 5);
     assert.equal(res.missedToday, true);
     assert.equal(res.warning.kind, 'missed');
-    assert.match(res.rule, /6\+ active poker games and no missed turns/);
+    assert.match(res.rule, /6\+ active poker games and no missed poker turns/);
   } finally {
     b.server.close(); b.shutdown();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -133,7 +133,7 @@ test('settlement records a dismissible celebration notice for cash and wheel spi
     assert.equal(st.progress.label, 'Wheel Spins Unlocked · 5d streak');
 
     const note = b.promptnessBonus.turnNote(alice.id);
-    assert.match(note, /missed turn and resets your streak/);
+    assert.match(note, /missed poker turn and resets your streak/);
     assert.doesNotMatch(note, /wanted/i);
     assert.match(note, /Wheel spins unlocked \(5d streak\)/);
   } finally {

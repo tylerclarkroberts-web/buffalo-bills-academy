@@ -2,7 +2,8 @@
 // For every consecutive America/Denver calendar day a human player is actively seated in
 // strictly more than 5 human Texas Hold'em poker games (>= 6) and did not miss a turn that
 // America/Denver day (a missed turn = their turn clock ran out on a human, no-bot table in
-// Hold'em, Scum, Blackjack, GFR Party, Bichos or Colonia; voluntary folds/passes never count):
+// Hold'em poker only — missed turns in Scum, Blackjack, GFR Party, Bichos or Colonia never count;
+// voluntary folds/passes never count):
 //   Day 1: $10
 //   Day 2: $20
 //   Day 3: $40
@@ -171,8 +172,24 @@ function defaultDoc() {
   return { currentDay: null, lastSettledDay: null, dailyWanted: {}, dailyMissed: {}, players: {}, payouts: {}, spins: {}, notices: {}, warnSent: {} };
 }
 
-export const RULE_LINE = '6+ active poker games and no missed turns keeps your streak alive.';
-export const MISSED_TURN_GAMES = Object.freeze(['holdem', 'scum', 'blackjack', 'party', 'bichos', 'colonia']);
+export const RULE_LINE = '6+ active poker games and no missed poker turns keeps your streak alive.';
+// Only poker (Texas Hold'em, including tourney tables, which run on the Hold'em engine) missed turns
+// break the Promptness streak. Scum, Blackjack, GFR Party, Bichos and Colonia timeouts are ignored.
+export const MISSED_TURN_GAMES = Object.freeze(['holdem']);
+
+/** True when a saved dailyMissed entry is a poker missed turn. Entries with no game recorded are legacy poker rows. */
+export function isPokerMissedTurn(entry) {
+  if (!entry || typeof entry !== 'object') return !!entry;
+  if (entry.game == null || entry.game === '') return true;
+  return MISSED_TURN_GAMES.includes(String(entry.game).toLowerCase());
+}
+
+/** The poker-only missed-turn entries for one player on one day (filters out non-poker rows already saved). */
+function pokerMisses(row) {
+  if (Array.isArray(row)) return row.filter(isPokerMissedTurn);
+  if (!row) return [];
+  return isPokerMissedTurn(row) ? [row] : [];
+}
 
 const money = (n) => '$' + (Math.round(Number(n) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
@@ -207,13 +224,13 @@ export function progressOf({ streak = 0, activePokerGames = 0, wantedToday = fal
   let tone = 'short', text;
   if (wantedToday) {
     tone = 'wanted';
-    text = 'Missed a turn today — streak resets at midnight; fresh Day 1 starts tomorrow';
+    text = 'Missed a poker turn today — streak resets at midnight; fresh Day 1 starts tomorrow';
   } else if (need > 0) {
     text = 'Play in ' + need + ' more active poker game' + (need === 1 ? '' : 's') + ' to qualify tonight (' + activePokerGames + '/' + MIN_POKER_GAMES + ')';
   } else {
     tone = 'track';
     const nextR = rewardForStreak(done + 1);
-    text = "On track for tonight's midnight " + (nextR.kind === 'wheel' ? 'Wheel spin' : money(nextR.amount) + ' payout') + ' (' + activePokerGames + '/' + MIN_POKER_GAMES + ' games · No missed turns)';
+    text = "On track for tonight's midnight " + (nextR.kind === 'wheel' ? 'Wheel spin' : money(nextR.amount) + ' payout') + ' (' + activePokerGames + '/' + MIN_POKER_GAMES + ' games · No missed poker turns)';
   }
   return {
     days: Math.min(done, WHEEL_START_DAY),
@@ -300,6 +317,8 @@ export class PromptnessBonus {
    */
   recordMissedTurn(playerId, { now = this.now(), game = null, tableId = null } = {}) {
     if (!playerId || isBotPlayerId(playerId)) return false;
+    // Poker only: timeouts in Scum, Blackjack, GFR Party, Bichos or Colonia are never recorded.
+    if (game != null && game !== '' && !MISSED_TURN_GAMES.includes(String(game).toLowerCase())) return false;
     const p = this.store.players?.[playerId];
     if (p && !this.eligible(p)) return false;
     const at = Number.isFinite(now) ? now : this.now();
@@ -319,12 +338,12 @@ export class PromptnessBonus {
   missedTurnOn(playerId, day = denverDay(this.now())) {
     if (!playerId) return false;
     const row = this.doc.dailyMissed?.[day]?.[playerId];
-    return Array.isArray(row) ? row.length > 0 : !!row;
+    return pokerMisses(row).length > 0;
   }
 
   missedTurnsOn(playerId, day = denverDay(this.now())) {
     const row = this.doc.dailyMissed?.[day]?.[playerId];
-    return Array.isArray(row) ? row.length : row ? 1 : 0;
+    return pokerMisses(row).length;
   }
 
   /** Legacy: record that a wanted poster was put up for playerId on this calendar day. */
@@ -753,15 +772,15 @@ export class PromptnessBonus {
     const day = denverDay(now);
     const n = this.missedTurnsOn(player.id, day);
     if (!n) return null;
-    const rows = this.doc.dailyMissed?.[day]?.[player.id];
-    const last = Array.isArray(rows) ? rows[rows.length - 1] : null;
+    const rows = pokerMisses(this.doc.dailyMissed?.[day]?.[player.id]);
+    const last = rows.length ? rows[rows.length - 1] : null;
     const streak = st?.streak ?? 0;
     return {
       kind: 'missed',
       count: n,
       table: null,
-      headline: 'You missed a turn today — your promptness streak resets at midnight MT',
-      detail: (n > 1 ? n + ' missed turns today. ' : '') + (streak > 0 ? 'Your ' + streak + 'd streak ends tonight; ' : '') + 'a fresh Day 1 can start tomorrow. Take your turns before the clock runs out.',
+      headline: 'You missed a poker turn today — your promptness streak resets at midnight MT',
+      detail: (n > 1 ? n + ' missed poker turns today. ' : '') + (streak > 0 ? 'Your ' + streak + 'd streak ends tonight; ' : '') + 'a fresh Day 1 can start tomorrow. Take your poker turns before the clock runs out.',
       lastGame: last?.game || null,
       key: player.id + '|' + day + '|missed',
     };
@@ -807,7 +826,7 @@ export class PromptnessBonus {
     const st = this.status(p);
     const streak = st.streak || 0;
     const prog = streak >= WHEEL_START_DAY ? 'Wheel spins unlocked (' + streak + 'd streak)' : streak + ' of ' + WHEEL_START_DAY + ' days to Wheel spins';
-    return 'Promptness: letting your turn clock run out counts as a missed turn and resets your streak. ' + prog + '.';
+    return 'Promptness: letting your poker turn clock run out counts as a missed poker turn and resets your streak. Missed turns in other games do not count. ' + prog + '.';
   }
 
   dismissNotice(player, id) {

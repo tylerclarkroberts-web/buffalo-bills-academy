@@ -91,7 +91,7 @@ export function Profile({ id }) {
         ? `${p.promptness.streak}d · ${p.promptness.unclaimedSpins} spin${p.promptness.unclaimedSpins === 1 ? '' : 's'}`
         : `${p.promptness.streak} day${p.promptness.streak === 1 ? '' : 's'}`,
       ((p.promptness.missedToday ?? p.promptness.wantedToday)
-        ? 'Missed a turn today · streak resets at midnight MT'
+        ? 'Missed a poker turn today · streak resets at midnight MT'
         : p.promptness.qualifyingToday
           ? `On track for ${p.promptness.nextReward?.kind === 'wheel' ? 'a Wheel spin' : money(p.promptness.nextReward?.amount || 10)} tonight · ${p.promptness.activePokerGames} poker games`
           : `${p.promptness.activePokerGames}/${p.promptness.minPokerGames} poker games for ${p.promptness.nextReward?.kind === 'wheel' ? 'a Wheel spin' : money(p.promptness.nextReward?.amount || 10)} tonight`)
