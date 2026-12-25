@@ -18,6 +18,7 @@ import { isPhoneRequest } from './foremanTyping.js';
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
 import { migrateFirstChimera } from './chimeraMigration.js';
 import { migrateKrampusPardon } from './krampusPardon.js';
+import { migrateDec24PromptnessRestore } from './promptnessDec24Restore.js';
 import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
@@ -273,6 +274,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   colonia.onMissedTurn = noteMissedTurn;
   promptnessBonus.alerts = alerts;
   promptnessBonus.service = service;
+  try {
+    const restore = migrateDec24PromptnessRestore({ store: service.store, accounts, promptness: promptnessBonus, now: service.now });
+    if (!restore.skipped) console.log('[promptness] dec 24 party restore', JSON.stringify(restore.results));
+  } catch (e) { console.error('[promptness] dec 24 restore', e?.message || e); }
   alerts.promptnessNote = (pid) => promptnessBonus.turnNote(pid);
   service.promptnessBonus = promptnessBonus;
   const pokerStatus = new PokerStatus({ store: service.store, accounts, shop, barn, now: service.now });
