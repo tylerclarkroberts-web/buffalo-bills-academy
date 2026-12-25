@@ -16,6 +16,7 @@ import { showEvoNewsBanner, showDyingBanner } from './shellNews.js';
 import { evoNewsLine, dyingLine } from './barn/evoNotes.js';
 import TourneyBanner from './TourneyBanner.jsx';
 import { LeprechaunHost, useGold, goldBanner } from './leprechaun/Leprechaun.jsx';
+import { KrampusVisit } from './KrampusVisit.jsx';
 
 export function Link({ to, className = '', children, ...rest }) {
   return <a href={to} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} {...rest}>{children}</a>;
@@ -206,6 +207,7 @@ export function Shell({ path, children }) {
       {me && <PartyMiniBanner path={path} />}
       <BrokeHost me={me} />
       {!arcade && <WatchMoments me={me} work={work} />}
+      {me?.visit?.kind === 'krampus' && <KrampusVisit key={me.visit.id} visit={me.visit} />}
     </div>
   );
 }

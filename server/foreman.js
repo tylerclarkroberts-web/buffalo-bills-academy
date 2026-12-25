@@ -449,5 +449,27 @@ export class Foreman {
     this.save();
     return { note: null };
   }
-}
 
+  /** A one-time character visit (Krampus), shown as a card when the player next opens the app. Same key is not queued twice. */
+  leaveVisit(playerId, { key, kind }) {
+    this.doc.visits ||= {};
+    const cur = this.doc.visits[playerId];
+    if (cur?.key === key) return cur;
+    const visit = { id: crypto.randomBytes(9).toString('base64url'), key, kind, at: this.now() };
+    this.doc.visits[playerId] = visit;
+    this.save();
+    return visit;
+  }
+  visitOf(playerId) {
+    const v = this.doc.visits?.[playerId];
+    return v ? { id: v.id, kind: v.kind, key: v.key } : null;
+  }
+  ackVisit(playerId, id) {
+    const v = this.doc.visits?.[playerId];
+    if (!v) return { visit: null };
+    if (id && v.id !== id) throw new GameError('That visit is not waiting.', 409);
+    delete this.doc.visits[playerId];
+    this.save();
+    return { visit: null };
+  }
+}
