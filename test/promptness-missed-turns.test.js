@@ -134,7 +134,7 @@ test("Hold'em: a human whose turn clock runs out on a human table is marked miss
   assert.equal(pb.missedTurnOn(cal.id), false, 'bot table timeouts never count');
 });
 
-test('Scum: a human play-clock timeout on a human table counts; bot tables do not', async (t) => {
+test('Scum: a human play-clock timeout on a human table does not count for the poker-only Promptness streak', async (t) => {
   const clock = { t: mstNoon(2026, 12, 20) };
   const b = await boot(t, { clock });
   const ann = await b.player('Ann'), bob = await b.player('Bob'), cal = await b.player('Cal'), dee = await b.player('Dee');
@@ -155,8 +155,10 @@ test('Scum: a human play-clock timeout on a human table counts; bot tables do no
   const before = Object.values(b.service.store.players).filter((p) => b.promptnessBonus.missedTurnOn(p.id)).length;
   clock.t = tb.round.deadline + 1000;
   scum.tick();
-  assert.equal(b.promptnessBonus.missedTurnOn(pid), true, 'scum timeout counts for ' + pid);
-  assert.equal(Object.values(b.service.store.players).filter((p) => b.promptnessBonus.missedTurnOn(p.id)).length, before + 1);
+  assert.ok(pid, 'a scum seat timed out');
+  assert.equal(b.promptnessBonus.missedTurnOn(pid), false, 'scum timeout does not count for ' + pid);
+  assert.equal(Object.values(b.service.store.players).filter((p) => b.promptnessBonus.missedTurnOn(p.id)).length, before);
+  assert.equal(b.promptnessBonus.status(b.service.getPlayer(pid)).missedToday, false);
 
   const withBot = scum.create(human(dee), { name: 'Scum bots', settings: { turnSec: 600, maxSeats: 4, bots: 1 } });
   const bc = withBot.code || withBot.table?.code;

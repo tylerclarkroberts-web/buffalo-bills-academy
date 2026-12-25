@@ -283,7 +283,7 @@ test('a missed turn during the day disqualifies and resets the streak at midnigh
     assert.equal(st.wantedToday, true, 'legacy field mirrors missedToday');
     assert.equal(st.missedTurnsToday, 1);
     assert.equal(st.qualifyingToday, false);
-    assert.match(st.warning.headline, /missed a turn today/);
+    assert.match(st.warning.headline, /missed a poker turn today/);
     assert.doesNotMatch(JSON.stringify(st), /wanted poster/i);
 
     clock = mstAfterMidnight(2026, 12, 13);

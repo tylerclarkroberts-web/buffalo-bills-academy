@@ -134,10 +134,10 @@ function promptnessTip(pr) {
   if (!pr) return '';
   const ladder = 'Day 1 $10 · Day 2 $20 · Day 3 $40 · Day 4 $69 · Day 5+ Wheel Spin';
   if (pr.unclaimedSpins > 0) return `You have ${pr.unclaimedSpins} unclaimed Promptness Wheel spin${pr.unclaimedSpins === 1 ? '' : 's'}! Click to spin.`;
-  if (pr.missedToday ?? pr.wantedToday) return `Missed a turn today — streak resets at midnight MT. (${ladder})`;
+  if (pr.missedToday ?? pr.wantedToday) return `Missed a poker turn today — streak resets at midnight MT. (${ladder})`;
   const nextLabel = pr.nextReward?.kind === 'wheel' ? 'a Wheel spin' : money(pr.nextReward?.amount || 10);
-  if (pr.qualifyingToday) return `On track for ${nextLabel} tonight (${pr.activePokerGames} poker games, no missed turns). ${ladder}`;
-  return `Play in >5 poker games with no missed turns for ${nextLabel} tonight (${pr.activePokerGames}/${pr.minPokerGames} now). ${ladder}`;
+  if (pr.qualifyingToday) return `On track for ${nextLabel} tonight (${pr.activePokerGames} poker games, no missed poker turns). ${ladder}`;
+  return `Play in >5 poker games with no missed poker turns for ${nextLabel} tonight (${pr.activePokerGames}/${pr.minPokerGames} now). ${ladder}`;
 }
 
 function Facts({ me, open, myTurn, onOpenWheel }) {
