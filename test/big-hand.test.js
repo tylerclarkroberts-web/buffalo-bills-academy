@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { BIG_POT_BB, MEGA_POT_BB, BIG_HAND_TTL_MS, SCENES, contestedPot, tierFor, pickScene, bigHandRecord } from '../server/bigHand.js';
 import { watched, markWatched, countdown } from '../client/src/table/bighand/watched.js';
@@ -49,16 +50,16 @@ test('showdown losers are roasted first; with no contributors the other seats ar
   assert.deepEqual(dead.losers.map((l) => l.playerId), ['b', 'c', 'd']);
 });
 
-test('every screen picks the same scene, and all eleven come up', () => {
-  assert.equal(SCENES.top30.length, 7);
+test('every screen picks the same scene, and all ten come up', () => {
+  assert.equal(SCENES.top30.length, 6);
   assert.equal(SCENES.top5.length, 4);
   assert.deepEqual(pickScene('top30', 'abc123', 4), pickScene('top30', 'ABC123', 4));
   for (const tier of ['top30', 'top5']) {
     const seen = new Set(Array.from({ length: 200 }, (_, i) => pickScene(tier, 'ABC123', i).id));
     assert.equal(seen.size, SCENES[tier].length);
   }
-  assert.ok(SCENES.top30.every((s) => s.ms === 7000));
-  assert.ok(SCENES.top5.every((s) => s.ms >= 13000 && s.ms <= 14000));
+  assert.ok(SCENES.top30.every((s) => s.ms === 7500));
+  assert.ok(SCENES.top5.every((s) => s.ms >= 13500 && s.ms <= 14500));
   assert.equal(pickScene(null, 'ABC123', 1), null);
 });
 
@@ -117,4 +118,16 @@ test('on a quick clock the next hand waits for the show to end', () => {
   while (t.hand) G.act(t, t.seats[t.hand.toAct].playerId, { type: 'allin' }, { now: 2000 });
   assert.ok(t.bigHand);
   if (t.nextHandAt !== null) assert.ok(t.nextHandAt >= 2000 + pickScene(t.bigHand.tier, t.code, 1).ms);
+});
+
+test('every scene the server can pick has a 3D show, and every sound it asks for exists', () => {
+  const read = (f) => readFileSync(new URL('../client/src/table/bighand/' + f, import.meta.url), 'utf8');
+  const shows = read('scenes3d.js').split('export const SHOWS = {')[1], cues = read('cues.js');
+  const ids = [...SCENES.top30, ...SCENES.top5].map((s) => s.id);
+  assert.deepEqual([...shows.matchAll(/^  '([a-z0-9-]+)':/gm)].map((m) => m[1]).sort(), [...ids].sort());
+  const sounds = new Set([...read('sfx.js').matchAll(/case '(\w+)':/g)].map((m) => m[1]));
+  assert.deepEqual([...cues.matchAll(/^  '([a-z0-9-]+)':/gm)].map((m) => m[1]).sort(), [...ids].sort());
+  const asked = [...cues.matchAll(/\[[\d.]+, '([a-z]+)'\]/g), ...cues.matchAll(/ramp\([^)]*'(\w+)'\)/g)].map((m) => m[1]);
+  assert.ok(asked.length > 40);
+  assert.deepEqual(asked.filter((n) => !sounds.has(n)), []);
 });

@@ -1,17 +1,22 @@
-/* Big-pot show: scoreboard, lane, footer. Fills the screen on every device and never scrolls. */
-.bighand { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; overflow: hidden; background: #07020f; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; font-family: VT323, 'Courier New', monospace; }
-.bh-board { padding: calc(8px + env(safe-area-inset-top)) 14px 0; background: linear-gradient(#1b0b38, #0d041f); text-align: center; }
-.bh-tier { font-size: clamp(17px, 3vmin, 26px); letter-spacing: .14em; color: #4ff5ff; text-shadow: 0 0 10px #2fe6ff; }
+/* Big-pot show: title bar, 3D stage, footer. Fills the screen on every device and never scrolls. */
+.bighand { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; overflow: hidden; background: #07040f; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; font-family: VT323, 'Courier New', monospace; }
+.bh-board { padding: calc(8px + env(safe-area-inset-top)) 14px 0; background: linear-gradient(#3a3f52, #171a27 55%, #0b0d16); border-bottom: 2px solid #7f89a8; text-align: center; }
+.bh-tier { font-size: clamp(17px, 3vmin, 26px); letter-spacing: .14em; color: #7ff3ff; text-shadow: 0 0 10px #2fe6ff; }
 .mega .bh-tier { color: #ffe36b; text-shadow: 0 0 12px #ff9b1f; animation: bh-glow 1s steps(2, jump-none) infinite; }
-.bh-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0 8px; }
-.bh-frames { display: flex; gap: 3px; min-width: 62px; }
-.bh-frames i { display: grid; place-items: center; width: 19px; height: 24px; font-style: normal; font: 400 17px/1 Anton, Impact, sans-serif; color: #ff4f6d; border: 1px solid #ffd34d; background: #14072b; }
-.bh-title { margin: 0; flex: 1; font: 400 clamp(20px, 4.4vmin, 38px)/1.05 Anton, Impact, sans-serif; letter-spacing: .04em; color: #fff; text-shadow: 0 0 12px #ff2fb9, 2px 2px 0 #5a0f4a; }
+.bh-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0 7px; }
+.bh-title { margin: 0; flex: 1; min-width: 0; text-align: left; font: italic 400 clamp(20px, 4.4vmin, 38px)/1.05 Anton, Impact, sans-serif; letter-spacing: .03em; background: linear-gradient(#fff 0 40%, #7f9fd8 52%, #fff 60%, #b8c6ee); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(2px 2px 0 #000); }
 .bh-clock { min-width: 62px; padding: 2px 6px; border: 2px solid #ffd34d; border-radius: 6px; background: #000; color: #ff5b5b; font-size: 26px; font-variant-numeric: tabular-nums; }
-.bh-bar { height: 4px; margin: 0 -14px; background: #2a1650; }
-.bh-bar span { display: block; height: 100%; background: linear-gradient(90deg, #2fe6ff, #ff2fb9, #ffd34d); }
-.bh-stage { flex: 1; min-height: 0; width: 100%; display: block; }
-.bh-foot { padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: linear-gradient(#0d041f, #1b0b38); border-top: 2px solid #ffd34d; text-align: center; font-size: clamp(17px, 2.8vmin, 24px); line-height: 1.15; }
+.bh-bar { height: 4px; margin: 0 -14px; background: #1a1c2c; }
+.bh-bar span { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #2fe6ff, #ff2fb9, #ffd34d); }
+.bh-stage { position: relative; flex: 1; min-height: 0; width: 100%; overflow: hidden; }
+.bh-view { position: absolute; inset: 0; }
+.bh-gl { display: block; width: 100%; height: 100%; }
+.bh-flash { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.bh-stamp { position: absolute; left: 10px; bottom: 10px; font: italic 400 clamp(18px, 3.6vmin, 30px)/1 Anton, Impact, sans-serif; letter-spacing: .08em; color: #fff; text-shadow: 2px 2px 0 #000, 0 0 10px #ff2fb9; pointer-events: none; }
+.bh-card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; background: radial-gradient(circle, #4a1a7a, #07040f 70%); }
+.bh-card b { font: italic 400 clamp(48px, 14vmin, 120px)/1 Anton, Impact, sans-serif; color: #ffe36b; text-shadow: 3px 3px 0 #a0400a, 6px 6px 0 #4a1a00; }
+.bh-card i { font: 400 clamp(22px, 5vmin, 40px)/1.1 Anton, Impact, sans-serif; }
+.bh-foot { padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: linear-gradient(#0b0d16, #20243a); border-top: 2px solid #ffd34d; text-align: center; font-size: clamp(17px, 2.8vmin, 24px); line-height: 1.15; }
 .bh-winner b { color: #ffe36b; font-weight: 400; }
 .bh-winner em { color: #7dff6b; font-style: normal; }
 .bh-winner span { color: #b9a9e0; }

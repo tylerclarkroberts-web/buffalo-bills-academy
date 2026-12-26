@@ -1,4 +1,4 @@
-// The big-pot show: a full-screen bowling monitor that everyone at the table sits through. No skip, no close,
+// The big-pot show: a full-screen 3D cutscene that everyone at the table sits through. No skip, no close,
 // no Escape, no backdrop dismiss. It only counts time while the page is actually on screen.
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,8 +9,7 @@ import { reducedMotion } from '../../themes/store.js';
 import { familyHandle } from '../../modes/family.js';
 import { chips } from '../../util.js';
 import { pickScene } from '../../../../server/bigHand.js';
-import { crt, sky } from './kit.js';
-import { SHOWS } from './scenes.js';
+import { CUES } from './cues.js';
 import { play, unlock } from './sfx.js';
 import { countdown, markWatched } from './watched.js';
 import './bighand.css';
@@ -37,12 +36,13 @@ function portrait(id, avatar) {
 
 export function BigHandShow({ code, big, avatars, family, onDone }) {
   const scene = pickScene(big.tier, code, big.number);
-  const show = SHOWS[scene.id];
   const total = scene.ms / 1000;
-  const canvas = useRef(null), box = useRef(null);
+  const host = useRef(null), box = useRef(null), bar = useRef(null), flash = useRef(null), stamp = useRef(null);
   const [left, setLeft] = useState(total);
+  const [card, setCard] = useState(false); // no WebGL: a still title card holds the same time
   const finished = useRef(onDone); finished.current = onDone;
   const name = (n) => (family ? familyHandle(n) : n);
+  const winnerNames = big.winners.map((w) => name(w.name)).join(' & ');
 
   // Nothing behind the show can be clicked, focused or typed into while it runs.
   useEffect(() => {
@@ -58,59 +58,74 @@ export function BigHandShow({ code, big, avatars, family, onDone }) {
   }, []);
 
   useEffect(() => {
-    let raf = 0, stop = false, elapsed = 0, last = null, cue = 0, shown = '';
+    let raf = 0, stop = false, elapsed = 0, last = null, cue = 0, shown = '', show = null, drawn = '';
     const still = reducedMotion();
-    const actors = (list, offset) => Promise.all(list.slice(0, 7).map(async (p, i) => ({
+    const cues = CUES[scene.id];
+    const actors = (list, offset) => Promise.all(list.slice(0, 5).map(async (p, i) => ({
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
       color: offset === 0 ? SHIRTS[i % SHIRTS.length] : looks(avatars?.[p.playerId]?.seed ?? p.playerId).shirt || SHIRTS[(i + offset) % SHIRTS.length],
     })));
+    const giveUp = (e) => { console.warn('big-pot show: falling back to a title card', e); show?.dispose(); show = null; setCard(true); };
+    const lost = (e) => { e.preventDefault(); giveUp(new Error('WebGL context lost')); };
+    const frame = (now) => {
+      const dt = last === null || document.hidden ? 0 : Math.min(0.2, (now - last) / 1000);
+      last = document.hidden ? null : now;
+      elapsed += dt;
+      const t = Math.min(total, elapsed);
+      if (show) {
+        try {
+          if (still) {
+            const size = `${host.current.clientWidth}x${host.current.clientHeight}`;
+            if (size !== drawn) { drawn = size; show.stillFrame(); }
+          } else {
+            const out = show.frame(t);
+            flash.current.style.background = out.flash?.[0] || 'transparent';
+            flash.current.style.opacity = out.flash?.[1] || 0;
+            stamp.current.textContent = out.label || '';
+          }
+          box.current.dataset.t = t.toFixed(2);
+        } catch (e) { giveUp(e); }
+      }
+      while (cue < cues.length && cues[cue][0] <= elapsed) play(cues[cue++][1]);
+      bar.current.style.width = `${(t / total) * 100}%`;
+      const clock = countdown(total - elapsed);
+      if (clock !== shown) { shown = clock; setLeft(total - elapsed); }
+      if (elapsed >= total + 0.35) { markWatched(code, big); finished.current(); return; }
+      raf = requestAnimationFrame(frame);
+    };
     unlock();
-    Promise.all([actors(big.winners, 0), actors(big.losers, 4)]).then(([win, lose]) => {
+    Promise.all([actors(big.winners, 0), actors(big.losers, 4), document.fonts?.load('400 150px Anton').catch(() => {})]).then(async ([win, lose]) => {
       if (stop) return;
       if (!lose.length) lose = [{ name: 'THE HOUSE', img: null, color: '#64748b' }];
-      const frame = (now) => {
-        const el = canvas.current;
-        if (!el) return;
-        const dt = last === null || document.hidden ? 0 : Math.min(0.1, (now - last) / 1000);
-        last = document.hidden ? null : now;
-        elapsed += dt;
-        const W = el.clientWidth, H = el.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-        if (el.width !== Math.round(W * dpr) || el.height !== Math.round(H * dpr)) { el.width = Math.round(W * dpr); el.height = Math.round(H * dpr); }
-        const g = el.getContext('2d');
-        g.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const S = { W, H, U: Math.max(0.6, Math.min(2, W / 360, H / 480)), win, lose, family, potText: `+${chips(big.pot)}` };
-        const t = still ? show.poster : Math.min(elapsed, total);
-        sky(g, S, t);
-        g.save(); show.draw(g, S, t); g.restore();
-        crt(g, S, still ? 0 : elapsed);
-        while (cue < show.cues.length && show.cues[cue][0] <= elapsed) {
-          if (elapsed - show.cues[cue][0] < 0.5) play(family && show.cues[cue][1] === 'squish' ? 'boing' : show.cues[cue][1]);
-          cue += 1;
-        }
-        const clock = countdown(total - elapsed);
-        if (clock !== shown) { shown = clock; setLeft(total - elapsed); }
-        if (elapsed >= total + 0.35) { markWatched(code, big); finished.current(); return; }
-        raf = requestAnimationFrame(frame);
-      };
+      try {
+        const { createShow } = await import('./show3d.js');
+        if (stop) return;
+        show = createShow(host.current, { sceneId: scene.id, winners: win, losers: lose, pot: `+${chips(big.pot)}`, family, still });
+        show.stage.canvas.addEventListener('webglcontextlost', lost, { once: true });
+        box.current.dataset.gl = 'webgl';
+      } catch (e) { giveUp(e); }
       raf = requestAnimationFrame(frame);
     });
-    return () => { stop = true; cancelAnimationFrame(raf); };
+    return () => { stop = true; cancelAnimationFrame(raf); show?.stage.canvas.removeEventListener('webglcontextlost', lost); show?.dispose(); };
   }, []);
 
   const mega = big.tier === 'top5';
-  const winnerNames = big.winners.map((w) => name(w.name)).join(' & ');
   return createPortal(
     <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-scene={scene.id} data-tier={big.tier}>
       <header className="bh-board">
-        <div className="bh-tier">{mega ? 'TOP 5% MEGA POT — 300 GAME' : 'TOP 30% BIG POT'}</div>
+        <div className="bh-tier">{mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT'}</div>
         <div className="bh-row">
-          <div className="bh-frames" aria-hidden="true">{Array.from({ length: mega ? 3 : 1 }, (_, i) => <i key={i}>X</i>)}</div>
           <h2 className="bh-title">{scene.title}</h2>
           <div className="bh-clock" data-test="bighand-clock">{countdown(left)}</div>
         </div>
-        <div className="bh-bar"><span style={{ width: `${Math.max(0, Math.min(100, 100 - (left / total) * 100))}%` }} /></div>
+        <div className="bh-bar"><span ref={bar} /></div>
       </header>
-      <canvas ref={canvas} className="bh-stage" aria-hidden="true" />
+      <div className="bh-stage" aria-hidden="true">
+        <div className="bh-view" ref={host} />
+        {card && <div className="bh-card" data-test="bighand-card"><b>{mega ? 'MEGA POT!' : 'BIG POT!'}</b><i>{winnerNames}</i></div>}
+        <div className="bh-flash" ref={flash} />
+        <div className="bh-stamp" ref={stamp} />
+      </div>
       <footer className="bh-foot">
         <div className="bh-winner"><b>{winnerNames}</b> {big.winners.length > 1 ? 'split' : 'takes'} <em>{chips(big.pot)}</em><span> · {Math.round(big.pot / big.bb)} BB pot</span></div>
         <div className="bh-losers">Roasted: {big.losers.map((l) => name(l.name)).join(', ') || 'the house'}</div>

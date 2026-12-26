@@ -1,4 +1,4 @@
-// Synthesized alley noises. They follow the table's music switch, volume and theme mute, and stay silent
+// Synthesized cutscene noises. They follow the table's music switch, volume and theme mute, and stay silent
 // (never throw) when the browser won't start audio without a tap.
 import * as music from '../music.js';
 
@@ -39,20 +39,28 @@ export function play(name) {
     };
     const organ = (notes, step, dur, v = 0.045) => notes.forEach((n, i) => [1, 2, 3].forEach((h) => tone(n * h, n * h, i * step, dur, h === 1 ? 'square' : 'sine', v / h)));
     switch (name) {
-      case 'roll': noise(0, 0.9, 260, 0.3, true); tone(55, 75, 0, 0.9, 'triangle', 0.14); break;
-      case 'crash': noise(0, 0.5, 3600, 0.25); for (let i = 0; i < 9; i++) tone(700 + i * 137 % 600, 300, i * 0.035, 0.09, 'triangle', 0.08); break;
+      case 'drop': tone(1900, 120, 0, 1.0, 'sawtooth', 0.045); noise(0, 1.0, 1500, 0.14, true); break;
       case 'boom': tone(130, 28, 0, 0.7, 'sine', 0.28); noise(0, 0.6, 500, 0.3); break;
+      case 'bass': tone(90, 30, 0, 1.3, 'sine', 0.3); tone(180, 45, 0, 0.5, 'square', 0.05); break;
+      case 'rumble': noise(0, 1.8, 180, 0.34); tone(46, 30, 0, 1.6, 'triangle', 0.16); break;
+      case 'clang': for (const f of [412, 1093, 1757, 2690]) tone(f, f * 0.98, 0, 0.55, 'square', 0.035); noise(0, 0.12, 6000, 0.22); break;
+      case 'creak': tone(220, 340, 0, 0.35, 'sawtooth', 0.03); tone(330, 180, 0.3, 0.3, 'sawtooth', 0.025); break;
       case 'organ': organ([392, 523, 659, 784, 659, 784], 0.13, 0.2); break;
       case 'fanfare': organ([523, 523, 523, 698], 0.14, 0.24, 0.05); organ([880, 1046], 0.28, 0.5, 0.03); break;
       case 'choir': for (const f of [147, 220, 294, 349]) for (const d of [0.996, 1.004]) tone(f * d, f * d * 1.003, 0, 2.2, 'sawtooth', 0.016); break;
+      case 'theremin': tone(420, 880, 0, 0.6, 'sine', 0.07); tone(880, 520, 0.6, 0.7, 'sine', 0.07); break;
       case 'boing': tone(180, 620, 0, 0.14, 'sine', 0.14); tone(620, 240, 0.14, 0.22, 'sine', 0.1); break;
       case 'squish': noise(0, 0.1, 700, 0.18); tone(240, 90, 0, 0.14, 'sine', 0.13); break;
       case 'womp': tone(233, 220, 0, 0.22, 'sawtooth', 0.05); tone(196, 110, 0.24, 0.5, 'sawtooth', 0.06); break;
       case 'horn': for (const f of [370, 466, 554]) { tone(f, f, 0, 0.18, 'sawtooth', 0.03); tone(f, f, 0.24, 0.5, 'sawtooth', 0.03); } break;
       case 'whoosh': noise(0, 0.55, 1800, 0.14, true); tone(200, 900, 0, 0.5, 'sine', 0.04); break;
       case 'firework': tone(500, 1600, 0, 0.25, 'sine', 0.04); noise(0.26, 0.45, 5200, 0.13); break;
+      case 'charge': tone(90, 1400, 0, 1.6, 'sawtooth', 0.04); tone(92, 1420, 0, 1.6, 'square', 0.02); break;
+      case 'laser': tone(2400, 180, 0, 0.9, 'sawtooth', 0.07); noise(0, 0.9, 4200, 0.12); break;
+      case 'alarm': for (let i = 0; i < 3; i++) tone(880, 660, i * 0.2, 0.16, 'square', 0.035); break;
+      case 'scratch': noise(0, 0.18, 3000, 0.2, true); tone(900, 140, 0, 0.3, 'sawtooth', 0.05); break;
+      case 'beep': tone(1000, 1000, 0, 0.18, 'square', 0.045); break;
       case 'rev': tone(48, 140, 0, 0.55, 'sawtooth', 0.09); tone(52, 150, 0, 0.55, 'square', 0.04); noise(0, 0.55, 400, 0.12, true); break;
-      case 'splash': noise(0, 0.6, 2600, 0.13, true); break;
       case 'zap': tone(1500, 300, 0, 0.12, 'square', 0.04); break;
       default: break;
     }

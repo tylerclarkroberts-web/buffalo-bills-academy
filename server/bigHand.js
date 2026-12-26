@@ -1,4 +1,4 @@
-// Big Hold'em pots get an unskippable bowling-alley show (client/src/table/bighand). Pure helpers, shared with the client.
+// Big Hold'em pots get an unskippable 3D cutscene (client/src/table/bighand). Pure helpers, shared with the client.
 // Thresholds are contested pot ÷ that hand's big blind, from 840 real hands at human tables (Nov 14 – Dec 26 2026):
 // 70th percentile 35.5 BB, 95th percentile 205 BB.
 export const BIG_POT_BB = 35;
@@ -8,19 +8,18 @@ export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const SCENES = {
   top30: [
-    { id: 'spartan-teabag', title: 'SPARTAN STRIKE', ms: 7000 },
-    { id: 'wrecking-ball', title: '7-10 SPLIT WRECKING BALL', ms: 7000 },
-    { id: 'pinsetter-sweep', title: 'GUTTER SWEEP & TRASH COMPACTOR', ms: 7000 },
-    { id: 'human-pins', title: 'FLAMING SKULL STRIKE', ms: 7000 },
-    { id: 'bumper-babies', title: 'BUMPER-LANE ROAST', ms: 7000 },
-    { id: 'trophy-champagne', title: 'ALLEY TROPHY PEDESTAL', ms: 7000 },
-    { id: 'luchador-drop', title: 'SCOREBOARD BODY SLAM', ms: 7000 },
+    { id: 'spartan-teabag', title: 'SPARTAN TEABAG', ms: 7500 },
+    { id: 'chair-drop', title: 'FROM THE TOP ROPE', ms: 7500 },
+    { id: 'pack-watch', title: 'PACK WATCH', ms: 7500 },
+    { id: 'sun-catapult', title: 'LAUNCHED INTO THE SUN', ms: 7500 },
+    { id: 'gavel-smash', title: 'BANKRUPTCY COURT', ms: 7500 },
+    { id: 'ufo-abduct', title: 'ABDUCTED', ms: 7500 },
   ],
   top5: [
-    { id: 'spartan-teabag-300', title: 'LEGENDARY 300 TEABAG', ms: 14000 },
-    { id: 'cosmic-300', title: 'COSMIC 300 STRIKE', ms: 13500 },
-    { id: 'ball-return-parade', title: 'BALL RETURN & LANE-OILER PARADE', ms: 13000 },
-    { id: 'monster-truck-lane', title: 'LANE 13 MONSTER TRUCK', ms: 14000 },
+    { id: 'legendary-teabag', title: 'LEGENDARY TEABAG', ms: 14500 },
+    { id: 'orbital-laser', title: 'ORBITAL STRIKE', ms: 14000 },
+    { id: 'monster-truck', title: 'MONSTER TRUCK CRUSH', ms: 13500 },
+    { id: 'tpose-ascension', title: 'GOD MODE ASCENSION', ms: 13500 },
   ],
 };
 
