@@ -1,5 +1,5 @@
 // v44 Blackjack: table creation (settings with bounds) and the per-viewer view (no card leaks).
-import { cleanRules, cleanRoyal, royalEv, LIMITS, handValue, GUNTRAD_RULES } from './rules.js';
+import { cleanRules, cleanRoyal, royalEv, LIMITS, handValue, GUNTRAD_RULES, VEGAS_RULES } from './rules.js';
 import { maxBetNow, canDo } from './game.js';
 import { paceShown } from './pace.js';
 import { GameError } from '../engine/game.js';
@@ -18,7 +18,7 @@ export function cleanSettings(s = {}) {
   return {
     house,
     // Guntrad's table always uses the standard Vegas rules unless the creator changes them; any house may change them
-    rules: cleanRules(s.rules || GUNTRAD_RULES),
+    rules: cleanRules(s.rules || {}, house === 'guntrad' ? GUNTRAD_RULES : VEGAS_RULES),
     royal: cleanRoyal(s.royal || {}),
     minBet, max: Math.min(LIMITS.maxBetCap, minBet * maxBetX), maxBetX,
     buyIn: pick(s.buyIn, LIMITS.buyIns, 500),

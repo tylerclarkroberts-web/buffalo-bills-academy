@@ -18,8 +18,8 @@ export const isBlackjack = (cards) => cards.length === 2 && handValue(cards).tot
 export const tenish = (c) => rankVal(c) === 10;
 
 // ---------------- table rules ----------------
-// Guntrad's house = a typical big Las Vegas single-deck pit table.
-export const GUNTRAD_RULES = Object.freeze({
+// A typical big Las Vegas single-deck pit table: the default for player-dealt games and the base the edge tables measure from.
+export const VEGAS_RULES = Object.freeze({
   s17: true,          // dealer stands on all 17s (false = H17: hits soft 17)
   bjPays: 1.5,        // 3:2 (1.2 = 6:5)
   das: true,          // double after split
@@ -29,12 +29,15 @@ export const GUNTRAD_RULES = Object.freeze({
   surrender: false,   // late surrender (after the dealer peeks), first two cards only
   insurance: true,    // offered when the dealer shows an ace; pays 2:1, up to half the bet
 });
+// Guntrad shuffles fresh every round, which alone would hand a flat basic-strategy player about +0.17% at Vegas rules.
+// Hitting soft 17 with no double after split puts the house back at about +0.17% (server/blackjack/edge-table-fresh.json).
+export const GUNTRAD_RULES = Object.freeze({ ...VEGAS_RULES, s17: false, das: false });
 export const RULE_CHOICES = {
   s17: [true, false], bjPays: [1.5, 1.2], das: [true, false], doubleOn: ['any', '9-11', '10-11'],
   maxHands: [1, 2, 3, 4], resplitAces: [false, true], hitSplitAces: [false, true], surrender: [false, true], insurance: [true, false],
 };
-export function cleanRules(input = {}) {
-  const r = { ...GUNTRAD_RULES };
+export function cleanRules(input = {}, base = VEGAS_RULES) {
+  const r = { ...base };
   for (const [k, opts] of Object.entries(RULE_CHOICES)) if (k in input && opts.some((o) => o === input[k])) r[k] = input[k];
   return r;
 }

@@ -61,8 +61,8 @@ test('problems (v48): every generator, integer answers, positive, checked indepe
   for (let i = 0; i < 4000; i++) {
     const p = makeProblem(); seen.add(p.kind);
     assert.ok(Number.isInteger(p.answer) && p.answer > 0 && p.answer < 1000, `${p.text} = ${p.answer}`);
-    assert.equal(p.answer, derive(p.text), p.text);
-    assert.ok(!/^\d+ [+×] \d+$/.test(p.text), 'no plain one-step sums any more');
+    assert.equal(p.answer, derive(p.plain), p.plain);
+    assert.ok(!/^\d+ [+×] \d+$/.test(p.plain), 'no plain one-step sums any more');
   }
   assert.deepEqual([...seen].sort(), Object.keys(GENERATORS).sort());
   for (const [k, g] of Object.entries(GENERATORS)) for (let i = 0; i < 500; i++) { const p = g((n) => Math.floor(Math.random() * n)); assert.ok(Number.isInteger(p.answer), k); }
@@ -100,6 +100,8 @@ test('quit: no pay, the foreman blocks clock-in until a right answer; wrong answ
     assert.equal(w.body.correct, false); assert.ok(JABS.includes(w.body.jab)); assert.equal(w.body.misses, 1);
     assert.equal((await u.get('/api/mines/foreman')).body.pending.problem.text, w.body.problem.text, 'the new problem is the one the server holds');
     assert.equal((await u.post('/api/mines/start')).status, 409, 'still blocked');
+    assert.equal((await u.post('/api/mines/foreman/answer', { id: pend.id, answer: String(held(pend.id)) })).status, 429, 'a miss costs a short breather');
+    s.clock.t += 3000;
     const ok = await u.post('/api/mines/foreman/answer', { id: pend.id, answer: String(held(pend.id)) });
     assert.equal(ok.body.correct, true); assert.equal(ok.body.bonus, 0, 'no bonus after a miss');
     assert.equal((await u.get('/api/mines/foreman')).body.pending, null);

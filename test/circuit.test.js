@@ -566,6 +566,7 @@ test('beaten leaders and bosses offer free rematches with $0 purse and normal ba
   assert.equal(bossFight.extra.xpEarned, xpOf(a) - xpBefore);
   assert.deepEqual(bossFight.extra.spoils, ['Rematch · no purse']);
   // Recover and run beaten leader gauntlet in rematch mode (lose or walk away preserves ribbon)
+  clock.now += 30e3;
   barn.heal(pid, { bug: idOf(a), mode: 'heal' });
   const xpAfterBoss = xpOf(a);
   const view1 = circuit.fight(pid, 'Tester', { stop: 'pugh', bugs: roster, rematch: true });
@@ -591,7 +592,7 @@ test('beaten leaders and bosses offer free rematches with $0 purse and normal ba
 });
 
 test('all redoable circuit stops (trainers, rivals, tolls, leaders, bosses, judges) can be replayed with any bug for battle XP and $0 purse', (t) => {
-  const { barn, circuit, pid, hatch, store } = setup(t);
+  const { clock, barn, circuit, pid, hatch, store } = setup(t);
   barn.battleLog = new BattleLog({ store, now: () => 1_800_000_000_000 });
   const partner = hatch(10), second = hatch(10), third = hatch(10), xpOf = (pen) => barn.bugs(pid).find((p) => p.bornAt === pen.bornAt).xp;
   const me = circuit.me(pid);
@@ -608,6 +609,7 @@ test('all redoable circuit stops (trainers, rivals, tolls, leaders, bosses, judg
   const bankBefore = store.players[pid].bankroll;
   const beatWith = (stopId, bug, rounds) => {
     const roster = [bug, partner, second].slice(0, rounds).map(idOf);
+    clock.now += 30e3;
     for (let k = 0; k < rounds; k++) {
       const f = barn.fights.get(circuit.fight(pid, 'Tester', { stop: stopId, ...(rounds > 1 && k === 0 ? { bugs: roster } : { bug: idOf(bug) }), rematch: true }).live);
       f.S.hp = [80, 0]; barn.fights.finish(f, 0);
@@ -626,6 +628,7 @@ test('all redoable circuit stops (trainers, rivals, tolls, leaders, bosses, judg
   const entries = barn.battleLog.historyOf(pid, { type: 'circuit' });
   assert.equal(entries.length, 0, 'rematches stay off the Bugs leaderboard battle log');
   // Walking away mid-rematch gauntlet preserves done, cards, and ribbons
+  clock.now += 30e3;
   const vRun = circuit.fight(pid, 'Tester', { stop: 'pugh', bugs: [partner, second].map(idOf), rematch: true });
   const r1 = barn.fights.get(vRun.live); r1.S.hp = [80, 0]; barn.fights.finish(r1, 0);
   circuit.giveUp(pid);
@@ -648,6 +651,7 @@ test('rematches require active watching and cap daily sparring XP at REMATCH_XP_
   // Watched rematch wins grant XP up to REMATCH_XP_PER_DAY (15), then 0 until the next Denver day.
   let earnedWins = 0;
   for (let i = 0; i < 17; i++) {
+    clock.now += 30e3;
     barn.heal(pid, { bug: idOf(bug), mode: 'heal' });
     const id = circuit.fight(pid, 'Tester', { stop: 'salad', bug: idOf(bug), rematch: true }).live;
     const f = barn.fights.get(id);

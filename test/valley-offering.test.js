@@ -270,6 +270,7 @@ test('a rescue softens the Foreman and other bugs, betrayal follows the receipt 
   const answer = () => foreman.pending('ann').problem.answer;
   const player = store.players.ann;
   assert.match(foreman.answer(player, quiz.id, answer() + 1).jab, /Take your time/);
+  foreman.pending('ann').retryAt = 0; // skip the wrong-answer cooldown
   assert.match(foreman.answer(player, quiz.id, answer()).line, /kid/);
   offer(quote(), scout);
   const loaded = open();
@@ -279,6 +280,7 @@ test('a rescue softens the Foreman and other bugs, betrayal follows the receipt 
   const cold = foreman.scold('ann', 'mud').pending;
   assert.equal(cold.mood, 'cold');
   assert.equal(foreman.answer(player, cold.id, answer() + 1).jab, 'Wrong. Again.');
+  foreman.pending('ann').retryAt = 0; // skip the wrong-answer cooldown
   assert.equal(foreman.answer(player, cold.id, answer()).line, 'Correct. Go.');
   assert.deepEqual(foreman.scoldTyping('ann', 'cold').pending.lines, ['You left the shift. File the report.']);
   assert.equal(loaded.shaftStory('bob'), null);

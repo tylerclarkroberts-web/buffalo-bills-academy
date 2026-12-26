@@ -1,5 +1,6 @@
 // v46 house edge: the main game (every rule combined) and each royal bet, plus the Guntrad floors and the joiner
-// ratings/warnings. Pure; edge-table.json is made by scripts/bj-edge-table.mjs from the real engine.
+// ratings/warnings. Pure; edge-table.json (player-dealt: reshuffle under 18) and edge-table-fresh.json (Guntrad:
+// fresh deck every round) are made by scripts/bj-edge-table.mjs from the real engine.
 //
 // Main game: edge = base (Guntrad's Vegas rules) + the effect of every rule that differs. Each effect was simulated
 // against the base with common random numbers (same shuffles), and several multi-rule combos were simulated directly
@@ -9,7 +10,8 @@
 // Floors (Guntrad deals): the main game must keep a house edge of at least MAIN_FLOOR, and each royal bet that is on
 // must keep at least ROYAL_FLOOR. Human-house tables may go below (generous), but joiners get the warning.
 import TABLE from './edge-table.json' with { type: 'json' };
-import { GUNTRAD_RULES, RULE_CHOICES, ROYAL, STEP, royalEv } from './rules.js';
+import FRESH from './edge-table-fresh.json' with { type: 'json' };
+import { VEGAS_RULES, RULE_CHOICES, ROYAL, STEP, royalEv } from './rules.js';
 
 export const MAIN_FLOOR = 0.001;   // ≥ +0.10%: Guntrad never deals a game players win over time, with a small margin over sim error
 export const ROYAL_FLOOR = 0.02;   // ≥ 2% on each royal bet
@@ -24,19 +26,20 @@ const LABEL = { s17: (v) => (v ? 'Dealer stands on soft 17' : 'Dealer hits soft 
 const SPLIT_ONLY = ['das', 'resplitAces', 'hitSplitAces'];
 const ruleKey = (r) => Object.keys(RULE_CHOICES).map((k) => `${k}=${r[k]}`).join(',');
 const cache = new Map();
-/** Main-game house edge for a full rule set (cached by rule key). */
-export function mainEdge(rules) {
-  const r = { ...GUNTRAD_RULES, ...rules }; const key = ruleKey(r);
-  if (cache.has(key)) return cache.get(key);
-  let edge = TABLE.base, var_ = TABLE.baseSe ** 2; const parts = [];
+/** Main-game house edge for a full rule set (cached). `fresh`: Guntrad's table, a new deck every round. */
+export function mainEdge(rules, fresh = false) {
+  const table = fresh ? FRESH : TABLE, base = table.baseRules;
+  const r = { ...VEGAS_RULES, ...rules }; const key = ruleKey(r), id = `${fresh ? 'fresh' : 'cut'}:${key}`;
+  if (cache.has(id)) return cache.get(id);
+  let edge = table.base, var_ = table.baseSe ** 2; const parts = [];
   for (const k of Object.keys(RULE_CHOICES)) {
-    if (r[k] === GUNTRAD_RULES[k]) continue;
+    if (r[k] === base[k]) continue;
     if (r.maxHands === 1 && SPLIT_ONLY.includes(k)) continue; // no splitting: these rules never come up
-    const e = TABLE.effects[`${k}=${r[k]}`]; if (!e) continue;
+    const e = table.effects[`${k}=${r[k]}`]; if (!e) continue;
     edge += e.effect; var_ += e.se ** 2; parts.push({ rule: k, label: LABEL[k](r[k]), effect: e.effect });
   }
   const out = { edge: +edge.toFixed(5), se: +Math.sqrt(var_).toFixed(5), parts, key };
-  cache.set(key, out); return out;
+  cache.set(id, out); return out;
 }
 /** Royal bet edge, or null when off. */
 export const sideEdge = (bet, pays) => (pays?.on ? royalEv(bet, pays).edge : null);
@@ -49,16 +52,16 @@ export function royalMaxPay(bet, tierKey, pays, floor = ROYAL_FLOOR) {
 }
 /** For the setup screen: every rule option with its edge, and (at Guntrad tables) whether it crosses the floor. */
 export function ruleOptions(rules, guntrad) {
-  const r = { ...GUNTRAD_RULES, ...rules }; const out = {};
+  const r = { ...VEGAS_RULES, ...rules }; const out = {};
   for (const [k, opts] of Object.entries(RULE_CHOICES)) {
-    out[k] = opts.map((v) => { const e = mainEdge({ ...r, [k]: v }).edge; const blocked = guntrad && e < MAIN_FLOOR;
+    out[k] = opts.map((v) => { const e = mainEdge({ ...r, [k]: v }, guntrad).edge; const blocked = guntrad && e < MAIN_FLOOR;
       return { value: v, edge: e, ...(blocked ? { blocked: `Guntrad won't deal it: the main game would favor players (house edge ${pctTxt(e)}).` } : {}) }; });
   }
   return out;
 }
 /** Problems with a Guntrad table's settings (empty = fine). */
 export function guntradProblems(settings) {
-  const out = []; const m = mainEdge(settings.rules);
+  const out = []; const m = mainEdge(settings.rules, true);
   if (m.edge < MAIN_FLOOR) out.push(`These rules give players the edge in the main game (house edge ${pctTxt(m.edge)}). Guntrad needs at least ${pctTxt(MAIN_FLOOR)}.`);
   for (const [bet, def] of Object.entries(ROYAL)) {
     const e = sideEdge(bet, settings.royal?.[bet]);
@@ -81,7 +84,7 @@ export function rate(kind, edge, name) {
 }
 /** Everything a joiner (or the creator) sees about a table's edge. */
 export function edgeReport(settings, { grandfathered = false } = {}) {
-  const m = mainEdge(settings.rules); const main = { ...rate('main', m.edge, 'the main game'), se: m.se, parts: m.parts };
+  const m = mainEdge(settings.rules, settings.house === 'guntrad'); const main = { ...rate('main', m.edge, 'the main game'), se: m.se, parts: m.parts };
   const side = {}; let wag = MIX.main, take = MIX.main * m.edge;
   for (const [bet, def] of Object.entries(ROYAL)) {
     const e = sideEdge(bet, settings.royal?.[bet]); if (e === null) continue;
@@ -97,4 +100,4 @@ export function edgeReport(settings, { grandfathered = false } = {}) {
   return { main, side, total, needsAck: reasons.length > 0, ackReasons: reasons, generous: m.edge < 0 || Object.values(side).some((s) => s.edge < 0),
     ...(grandfathered && problems.length ? { grandfathered: true, problems } : {}) };
 }
-export const EDGE_TABLE = TABLE;
+export const EDGE_TABLE = FRESH;

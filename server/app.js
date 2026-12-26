@@ -27,6 +27,7 @@ import { backfillMoneyTotals } from './moneyTotals.js';
 import { tableNets, earningsOf, gameBoard, bugStats, hasBugActivity } from './gameBoards.js';
 import { Trades } from './trades.js';
 import { Circuit } from './circuit.js';
+import { pacer } from './apiPace.js';
 import { Shop, SMOKE } from './shop.js';
 import { Briefcase } from './briefcase.js';
 import { Calhoun } from './calhoun.js';
@@ -80,7 +81,7 @@ import { applyHtmlMeta } from './pageMeta.js';
 import { robotsTxt, sitemapXml } from './crawlers.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
 
-export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt, leprechaun } = {}) {
+export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt, leprechaun, apiPacing = now === undefined ? {} : null } = {}) {
   const service = new PokerService({ dataDir, now });
   const tourney = new Tourney(service);
   const config = authConfig(env);
@@ -314,6 +315,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
   };
   api.use(auth);
+  if (apiPacing) api.use(pacer({ now: apiPacing.now }));
   api.use((req, res, next) => { if (req.player) alerts.touch(req.player.id); next(); }); // anyone active in the last 3 minutes is looking: no email or push
   api.use((req, res, next) => { try { telemetry.hit(req); } catch { /* never block a request */ } next(); });
   // Page views and foreground time from the browser (client/src/usageBeacon.js). Admin stats only: never fails, never answers with data.

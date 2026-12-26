@@ -169,7 +169,7 @@ function BjLobby({ me }) {
       <div className="bj-sectabs" role="tablist">{Object.entries(secs).map(([k, l]) => <button key={k} role="tab" aria-selected={sec === k} className={sec === k ? 'on' : ''} onClick={() => setSec(k)} data-test={`bj-sec-${k}`}>{l}</button>)}</div>
       <div className="bj-secbody">
         {sec === 'quick' && <div className="bj-grid2 bj-quicksetup" data-test="bj-quick">
-          <p className="small bj-note">Guntrad deals Vegas single-deck (S17, 3:2). One tap opens the table and starts dealing.</p>
+          <p className="small bj-note">Guntrad deals single-deck, fresh shuffle every round (H17, 3:2). One tap opens the table and starts dealing.</p>
           <Seg test="bj-bots" label="Bots at the table" value={money_.bots} onChange={(v) => M('bots', v)} options={[[0, 'None'], [1, '1'], [2, '2'], [3, '3']]} />
           <Seg label="Buy-in" value={money_.buyIn} onChange={(v) => M('buyIn', v)} options={info.limits.buyIns.map((x) => [x, `$${x}`])} />
           <Seg label="Turn clock" value={money_.turnSec} onChange={(v) => M('turnSec', v)} options={info.limits.turnSecs.map((x) => [x, TURN[x]])} />
@@ -177,8 +177,8 @@ function BjLobby({ me }) {
         </div>}
         {sec === 'house' && <div className="bj-grid2 bj-housegrid">
           <label className="bj-field"><span>Table name</span><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} data-test="bj-name" /></label>
-          <Seg test="bj-house" label="Who is the house?" value={house} onChange={(v) => { setHouse(v); if (v === 'guntrad' && money_.maxBetX > 10) setMoney({ ...money_, maxBetX: 10 }); }} options={[['guntrad', 'Guntrad'], ['me', 'Me'], ['player', 'Another player']]} />
-          <p className="small bj-note">{house === 'guntrad' ? 'Guntrad banks it: unlimited money, a big-Vegas single-deck table (S17, 3:2, double after split).' : house === 'me' ? `You put up a ${money(money_.houseBank)} bank and deal; you don't play a seat. If the bank runs dry the game ends.` : 'Pick the house from the players who join, before you start. Their bank comes from their bankroll.'}</p>
+          <Seg test="bj-house" label="Who is the house?" value={house} onChange={(v) => { setHouse(v); const d = v === 'guntrad' ? info.defaults : info.playerDefaults; setRules({ ...rules, s17: d.s17, das: d.das }); if (v === 'guntrad' && money_.maxBetX > 10) setMoney({ ...money_, maxBetX: 10 }); }} options={[['guntrad', 'Guntrad'], ['me', 'Me'], ['player', 'Another player']]} />
+          <p className="small bj-note">{house === 'guntrad' ? 'Guntrad banks it: unlimited money, a single deck shuffled fresh every round (H17, 3:2, no double after split).' : house === 'me' ? `You put up a ${money(money_.houseBank)} bank and deal; you don't play a seat. If the bank runs dry the game ends.` : 'Pick the house from the players who join, before you start. Their bank comes from their bankroll.'}</p>
           <Seg test="bj-continuous" label="Individual continuous play" value={money_.continuous} onChange={(v) => M('continuous', v)} options={[[false, 'Off'], [true, 'On']]} />
           {house === 'guntrad' && !money_.continuous && <Seg test="bj-bots" label="Basic-strategy bots" value={money_.bots} onChange={(v) => M('bots', v)} options={[[0, 'None'], [1, '1'], [2, '2'], [3, '3']]} />}
           {money_.continuous && <p className="small bj-note" data-test="bj-continuous-note">Everyone plays their own single deck against the house, back to back. Nobody waits.{house !== 'guntrad' ? ' One bank covers every seat at once: a bet waits if the bank cannot cover it.' : ''}</p>}
@@ -304,6 +304,7 @@ function BjTable({ code, me }) {
   const [now, setNow] = useState(Date.now());
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const prev = useRef({});
+  const lastBet = useRef({ at: 0, pending: false });
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
 
   const r = v?.round;
@@ -330,6 +331,17 @@ function BjTable({ code, me }) {
   if (!v) return <div className="screen bj"><div className="panel bj-empty">{err || 'Shuffling…'}{err && <button className="btn small" onClick={() => navigate('/bj')}>Back</button>}</div></div>;
 
   const post = async (path, body) => { setErr(''); try { const res = await api('POST', `/bj/tables/${code}/${path}`, body); setV(res); if (['leave', 'close', 'join', 'start'].includes(path)) refreshSession(); refreshTurns(); return res; } catch (e) { setErr(e.message); return null; } };
+  // Guntrad wants a beat between rounds: hold a quick bet for that beat instead of showing an error.
+  const placeBet = async (body) => {
+    const b = lastBet.current;
+    if (b.pending) return;
+    b.pending = true;
+    try {
+      const gap = v.house?.mode === 'guntrad' ? b.at + 1250 - Date.now() : 0;
+      if (gap > 0) await new Promise((done) => setTimeout(done, gap));
+      if (await post('bet', body)) b.at = Date.now();
+    } finally { b.pending = false; }
+  };
   const act = async (action) => {
     if (busy || !ready) return;
     setBusy(true);
@@ -468,7 +480,7 @@ function BjTable({ code, me }) {
                 </div>
               </div>
             : r.phase === 'betting' && !myBet ? <BetBar min={v.limits.min} max={maxNow} royal={v.royal} bet={clampBet(bet)} setBet={(x) => setBet(clampBet(x))} side={side} setSide={setSide}
-                onBet={(b, rs) => { localStorage.setItem('bba.bj.bet', String(b)); post('bet', { bet: b, royal: rs }); }} onSitout={v.continuous ? null : () => post('sitout')} />
+                onBet={(b, rs) => { localStorage.setItem('bba.bj.bet', String(b)); placeBet({ bet: b, royal: rs }); }} onSitout={v.continuous ? null : () => post('sitout')} />
             : <span className="small dim">{status}…</span>}
           {v.status === 'playing' && mine && ready && <KashButtons v={v} r={r} post={post} />}
           <TipBar canTip={v.canTip} busy={busy} tip={v.tip} onTip={async (amount) => {

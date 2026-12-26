@@ -69,7 +69,7 @@ test('Blackjack vs. Guntrad reshuffles every round, clamps maxBetX to 10x, and e
   assert.throws(() => bj.bet(p, v.code, { bet: 5 }), (e) => e.status === 429 && /smoke break/.test(e.message));
 });
 
-test('Acid Mines enforces 20 shifts/hour and 40 shifts/day caps', (t) => {
+test('Acid Mines enforces 20 shifts/hour and 30 shifts/day caps', (t) => {
   const dir = tmp(t);
   const store = new Store(dir);
   let now = 1_800_000_000_000;
@@ -82,7 +82,7 @@ test('Acid Mines enforces 20 shifts/hour and 40 shifts/day caps', (t) => {
   assert.throws(() => mines.start(p, { rulesVersion: 2 }), (e) => e.status === 429 && /elevator cable/.test(e.message));
 
   p.mining.recentStarts = Array.from({ length: MAX_SHIFTS_PER_DAY }, (_, i) => now - (i + 1) * 20 * 60_000);
-  assert.throws(() => mines.start(p, { rulesVersion: 2 }), (e) => e.status === 429 && /forty shifts/.test(e.message));
+  assert.throws(() => mines.start(p, { rulesVersion: 2 }), (e) => e.status === 429 && /come back tomorrow/.test(e.message));
 });
 
 test('Fight Guntrad caps blind refund, enforces cooldown, daily win cap, and requires live streaming', (t) => {
