@@ -8,6 +8,7 @@ import { SignIn } from '../Home.jsx';
 import { useMedia } from '../ui.jsx';
 import { Sym, KingRat, Cloud } from './art.jsx';
 import { sfx, isMuted, setMuted } from './sfx.js';
+import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
 import './slots.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -49,6 +50,9 @@ export default function SlotsPage() {
   const [modal, setModal] = useState(null); // { kind: 'summary'|'reality'|'break'|'pays', data }
   const [now, setNow] = useState(Date.now());
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const [jp, setJp] = useState(null); // progressive pots
+  const [bonus, setBonus] = useState(null); // the pick-em, while it is open
+  const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
   const stageRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -58,11 +62,12 @@ export default function SlotsPage() {
     ro.observe(el); setSize({ w: el.clientWidth, h: el.clientHeight }); return () => ro.disconnect();
   }, [!!v, !!me]);
 
-  const load = async () => { const r = await api('GET', '/slots'); setV(r); setCash(r.bankroll); if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: null } }); };
+  const load = async () => { const r = await api('GET', '/slots'); setV(r); setCash(r.bankroll); setJp(r.progressive); if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: null } }); };
   useEffect(() => { document.title = "Three Lil' Squatches · Buffalo Bill's Academy"; if (me) load().catch((e) => setErr(e.message)); }, [me?.id]);
   useEffect(() => { if (v && bet > v.maxBet && v.maxBet) setBet(v.bets.filter((b) => b <= v.maxBet).at(-1)); }, [v?.maxBet]);
   useEffect(() => { localStorage.setItem('bba.slots.bet', String(bet)); }, [bet]);
   useEffect(() => { if (modal?.kind !== 'break') return undefined; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, [modal?.kind]);
+  useJackpotPoll((r) => setJp(r['tootin-weenies']), { paused: busy });
   // spinning reels flicker random symbols
   const [, tick] = useState(0);
   useEffect(() => { if (!spinning.length || reduced) return undefined; const i = setInterval(() => tick((x) => x + 1), 70); return () => clearInterval(i); }, [spinning.length, reduced]);
@@ -101,7 +106,7 @@ export default function SlotsPage() {
 
   async function doSpin() {
     if (busy || !v || modal) return;
-    setErr(''); setWin(null); setShownWin(null); setBanner(null); setHud(null); setTrig(new Set());
+    setErr(''); setWin(null); setShownWin(null); setBanner(null); setHud(null); setTrig(new Set()); setHotPot(null);
     let r;
     try { r = await api('POST', '/slots/spin', { bet }); } catch (e) {
       setErr(e.message);
@@ -110,6 +115,10 @@ export default function SlotsPage() {
     }
     skip.current = false; setBusy(true); setCash((c) => (c == null ? c : Math.round((c - bet) * 100) / 100));
     const res = r.result; const amt = (x) => Math.round(x * bet * 100) / 100;
+    // already paid by the server; the meter keeps showing the won amount until the pick-em reveals it
+    const hit = r.progressiveWin;
+    const pots = hit ? { ...r.progressive, [hit.tier]: hit.amount, lastWin: jp?.lastWin ?? null } : r.progressive;
+    setJp(pots);
     try {
       const featureHit = !!(res.toot || res.stash || res.free);
       const goldsOn = (reel) => res.grid.slice(0, reel * 3).filter((x) => x === 'G').length;
@@ -181,10 +190,16 @@ export default function SlotsPage() {
       setWin({ amount: total, label });
       if (total > 0) await countUp(total);
       if (label) { play(sfx.big); setBanner({ title: label, sub: `${money(total)} · ${Math.round(r.x * 10) / 10}x your bet`, kind: 'big' }); skip.current = false; await W(2200); setBanner(null); }
+      if (hit) {
+        skip.current = false; sfx.jackpotTrigger();
+        setBanner({ title: 'PROGRESSIVE BONUS!', sub: 'Match 3 to win a pot', kind: 'big' }); await wait(1500); setBanner(null);
+        await new Promise((done) => setBonus({ ...hit, bankroll: r.bankroll, pots, done }));
+        setBonus(null); setJp(r.progressive); setHotPot(hit.tier);
+      }
     } finally {
       skip.current = false; setBusy(false); setCloud(false); setRat(null); setHud(null); setTrig(new Set()); setShownWin(null);
       setCash(r.bankroll); setV((x) => ({ ...x, bankroll: r.bankroll, maxBet: r.maxBet, session: r.session, breakUntil: r.breakUntil }));
-      setWin({ amount: r.win, label: bigLabel(r.x) });
+      setWin({ amount: Math.round((r.win + (hit?.amount || 0)) * 100) / 100, label: bigLabel(r.x) });
       refreshSession();
       if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: r.reality } });
       else if (r.reality) setModal({ kind: 'reality', data: r.reality });
@@ -234,6 +249,7 @@ export default function SlotsPage() {
             <button className="btn ghost small sl-end" onClick={endSession} disabled={busy || !s} data-test="slots-end">End session</button>
           </div>
         </header>
+        <PotBar theme="squatch" jp={jp} hot={hotPot} />
         <div className="sl-stage" ref={stageRef}>
           <div className="sl-stack">
           {banner && RIBBON.has(banner.kind) && <div className={`sl-ribbon b-${banner.kind}`} role="status" data-test="slots-banner"><b className="western">{banner.title}</b>{banner.sub && <span className={banner.short ? 'sl-ribbon-long' : ''}>{banner.sub}</span>}{banner.short && <span className="sl-ribbon-short">{banner.short}</span>}</div>}
@@ -263,7 +279,7 @@ export default function SlotsPage() {
           {busy ? <button className="btn sl-spin skip" onClick={() => { skip.current = true; }} data-test="slots-skip">Skip ›</button>
             : <button className="btn sl-spin" onClick={doSpin} disabled={!v.maxBet || bet > v.maxBet || !!modal} data-test="slots-spin">Spin</button>}
           <div className="sl-win" role="status" data-test="slots-win">{err ? <span className="err">{err}</span> : win ? (win.amount > 0 ? <><span className="muted">Win</span> <b className="num" data-test="slots-win-amount">{money(shownWin ?? win.amount)}</b></> : <span className="muted">No win</span>) : <span className="muted">Max bet {money(v.maxBet)}</span>}</div>
-          <div className="sl-sess small muted" data-test="slots-session">{s ? <>Session: <span className="num">{s.spins}</span> spins · net <span className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{s.net >= 0 ? '+' : '−'}{money(Math.abs(s.net))}</span></> : 'New session'}</div>
+          <div className="sl-sess small muted" data-test="slots-session">{s ? <>Session: <span className="num">{s.spins}</span> spins · <span style={{ whiteSpace: 'nowrap' }}>net <span className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{s.net >= 0 ? '+' : '−'}{money(Math.abs(s.net))}</span></span></> : 'New session'}</div>
         </div>
         <p className="sl-note" data-test="slots-note"><b>Play money only.</b> No real money in or out. Bets $1–$100, never more than a tenth of your balance. Breaks every 300 spins / 45 min.</p>
       </div>
@@ -286,6 +302,7 @@ export default function SlotsPage() {
         </div>
       )}
       {modal?.kind === 'pays' && <Pays v={v} close={() => setModal(null)} />}
+      {bonus && <PickEm theme="squatch" win={bonus} sfx={sfx} onDone={bonus.done} />}
     </div>
   );
 }
@@ -316,6 +333,7 @@ function Pays({ v, close }) {
           <li><b>Rat King Rampage</b> (any spin, about 1 in 160): the King Rat waddles in, drops houses, then lets rip <i>The Great Toot</i>. Every house is farted apart and the squatch inside is left standing.</li>
           <li><b>Acorn Stash</b>: 6+ golden acorns stick for 3 respins (each new acorn resets them). Mini {v.jackpots.MINI}x, Minor {v.jackpots.MINOR}x, Major {v.jackpots.MAJOR}x; fill all 15 for the Grand ({v.jackpots.GRAND}x).</li>
           <li><b>Mansion Upgrade</b>: 3+ deeds = 8 free spins. Houses fill the meter; each level the rat toots them up: stone lodges, Bramble's place, then Mansions.</li>
+          <li><b>Progressive</b>: 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 75%, Major 20%, Grand 5% of the time. Separate from the Acorn Stash prizes, and about 3% on top of the return above.</li>
         </ul>
         <p className="small muted">{v.note}</p>
       </div>

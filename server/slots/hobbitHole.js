@@ -7,9 +7,10 @@ import { GameError } from '../engine/game.js';
 import { cents } from '../accounts.js';
 import { BETS, SLOTS, PLAY_MONEY_NOTE, maxBetFor, cryptoRng } from './index.js';
 import { M, CFG, OCCUPANTS, RENT_LADDER, SCATTER_PAYS, FREE_SPINS_BY_SCAT, spin as runSpin } from './hobbitHoleMath.js';
+import { Progressive } from './progressive.js';
 
 export class HobbitHoleSlots {
-  constructor({ store, accounts, now, rng = cryptoRng, force = null }) {
+  constructor({ store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null }) {
     this.store = store;
     this.accounts = accounts;
     this.now = now;
@@ -17,6 +18,7 @@ export class HobbitHoleSlots {
     this.force = force; // dev/e2e only: 'cheapRent' | 'fiveInOneBed' | 'fiveFull'
     this.doc = store.loadDoc('slots-hobbit-hole', { players: {} });
     this.doc.players ||= {};
+    this.jackpot = new Progressive({ doc: this.doc, now, rng: jackpotRng, force: jackpotForce });
     this.lastAt = new Map();
   }
 
@@ -27,6 +29,7 @@ export class HobbitHoleSlots {
   forget(pid) {
     delete this.doc.players[pid];
     this.lastAt.delete(pid);
+    this.jackpot.forget(pid);
     this.save();
   }
 
@@ -115,6 +118,7 @@ export class HobbitHoleSlots {
       rentLadder: RENT_LADDER,
       occupants: OCCUPANTS,
       maxWinX: CFG.maxWin,
+      progressive: this.jackpot.view(),
     };
   }
 
@@ -153,14 +157,22 @@ export class HobbitHoleSlots {
     // Atomic bankroll movement; rolling statement line per Hobbit Hole session
     this.accounts.change(p, win - bet, 'slots', 'Hobbit Hole Slots', { save: false });
     this.mergeTxn(p, s);
+    // the progressive is credited in this same settlement (the pick-em only reveals it), on its own statement line
+    const jp = this.jackpot.spin(p, bet);
+    const jpWin = jp?.amount || 0;
+    if (jp) this.accounts.change(p, jpWin, 'slots', `${jp.tier.toUpperCase()} progressive jackpot · The Hobbit Hole`, { save: false });
 
     s.lastAt = t;
     s.spins++;
     s.wagered = cents(s.wagered + bet);
-    s.won = cents(s.won + win);
+    s.won = cents(s.won + win + jpWin);
     if (win > s.biggest) {
       s.biggest = win;
       s.biggestX = Math.round(res.x * 100) / 100;
+    }
+    if (jpWin > s.biggest) {
+      s.biggest = jpWin;
+      s.biggestX = Math.round((jpWin / bet) * 100) / 100;
     }
     if (res.cheapRent) s.features.cheapRent++;
     if (res.fiveInOneBed) {
@@ -170,8 +182,8 @@ export class HobbitHoleSlots {
 
     r.life.spins++;
     r.life.wagered = cents(r.life.wagered + bet);
-    r.life.won = cents(r.life.won + win);
-    r.life.biggest = Math.max(r.life.biggest, win);
+    r.life.won = cents(r.life.won + win + jpWin);
+    r.life.biggest = Math.max(r.life.biggest, win, jpWin);
 
     const feature = res.cheapRent ? 'cheapRent' : res.fiveInOneBed ? 'fiveInOneBed' : null;
     r.recent = [...r.recent, { t, bet, win, x: Math.round(res.x * 100) / 100, feature }].slice(-SLOTS.keep);
@@ -201,6 +213,8 @@ export class HobbitHoleSlots {
       breakUntil,
       feature,
       bigWin: res.x >= 10,
+      progressive: this.jackpot.view(),
+      progressiveWin: jp,
     };
   }
 

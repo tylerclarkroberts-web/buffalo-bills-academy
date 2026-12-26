@@ -431,3 +431,27 @@
     flex: 1;
   }
 }
+
+/* small and sideways phones: smaller cabinets so the live pots stay on the floor and clear of your avatar */
+@media (pointer: coarse) and (max-height: 720px) {
+  .sr-cab-img { width: 112px; }
+  .sr-mobile-teaser { display: none; }
+}
+/* phones: the floating "Slots Parlor" button gets its own corner instead of covering the play-money note */
+@media (pointer: coarse) {
+  .sr-tootin-wrap .sl-note { padding-left: 116px; text-align: left; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .sr-tootin-back { bottom: calc(46px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  .sr-marquee, .sr-mobile-teaser, .sr-cab-plate small { display: none; }
+  .sr-cab { top: 50% !important; }
+  .sr-cab-img { width: 56px; }
+  .sr-cab-plate { margin-top: 0; padding: 1px 8px; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  .pg-cab { grid-template-columns: repeat(3, auto); min-width: 0; margin-top: 2px; }
+  .pg-cab .pg-cab-pot.t-grand { grid-column: auto; }
+  .pg-cab .pg-cab-pot.t-grand b { font-size: 12px; }
+}

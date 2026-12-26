@@ -9,6 +9,7 @@ import { useMedia } from '../ui.jsx';
 import { HobbitSym, HOBBIT_SYM_META } from './hobbitArt.jsx';
 import { hobbitSfx, isMuted, setMuted } from './hobbitSfx.js';
 import { startCheapRent, leftToPlay, beginFreeSpin, revealRetrigger } from './cheapRentCounter.js';
+import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
 import './hobbitHole.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -86,6 +87,9 @@ export default function HobbitHolePage() {
   const [modal, setModal] = useState(null); // { kind: 'pays'|'summary'|'reality'|'break', data }
   const [now, setNow] = useState(Date.now());
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const [jp, setJp] = useState(null); // progressive pots
+  const [bonus, setBonus] = useState(null); // the pick-em, while it is open
+  const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
   const stageRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -104,6 +108,7 @@ export default function HobbitHolePage() {
     const r = await api('GET', '/slots/hobbit-hole');
     setV(r);
     setCash(r.bankroll);
+    setJp(r.progressive);
     if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: null } });
   };
 
@@ -126,6 +131,8 @@ export default function HobbitHolePage() {
   useEffect(() => {
     try { localStorage.setItem('bba.hobbitSlots.turbo', turbo ? '1' : '0'); } catch { /* ignore */ }
   }, [turbo]);
+
+  useJackpotPoll((r) => setJp(r['hobbit-hole']), { paused: busy });
 
   // Reel blur ticker while spinning
   useEffect(() => {
@@ -156,7 +163,8 @@ export default function HobbitHolePage() {
     if (!size.w || !size.h) return 0;
     const maxW = Math.floor((size.w - 44) / 5);
     const maxH = Math.floor((size.h - 32) / 3);
-    return Math.max(44, Math.min(118, maxW, maxH));
+    // a sideways phone has so little height that 44px cells would spill over the meters
+    return Math.max(size.h < 160 ? 24 : 44, Math.min(118, maxW, maxH));
   }, [size.w, size.h]);
 
   const spinReels = async (targetGrid, { feature = false } = {}) => {
@@ -246,6 +254,7 @@ export default function HobbitHolePage() {
     setTrig(new Set());
     featurePace.current = false;
     setBunkLevel(0);
+    setHotPot(null);
     setCash((c) => (c != null ? Math.max(0, Math.round((c - bet) * 100) / 100) : c));
 
     let resp;
@@ -260,6 +269,10 @@ export default function HobbitHolePage() {
     }
 
     const res = resp.result;
+    // already paid by the server; the meter keeps showing the won amount until the pick-em reveals it
+    const hit = resp.progressiveWin;
+    const pots = hit ? { ...resp.progressive, [hit.tier]: hit.amount, lastWin: jp?.lastWin ?? null } : resp.progressive;
+    setJp(pots);
     await spinReels(res.grid);
     if (res.cheapRent || res.fiveInOneBed) {
       // punchy reveal beat: light up what triggered and hold so the player sees it before the feature starts
@@ -373,6 +386,21 @@ export default function HobbitHolePage() {
       hobbitSfx.winSmall();
     }
 
+    if (hit) {
+      skip.current = false;
+      featurePace.current = true;
+      hobbitSfx.jackpotTrigger();
+      setBanner({ kind: 'tier-jackpot', title: 'PROGRESSIVE BONUS!', sub: 'Match 3 to win a pot' });
+      await wait(1500);
+      setBanner(null);
+      await new Promise((done) => setBonus({ ...hit, bankroll: resp.bankroll, pots, done }));
+      setBonus(null);
+      setJp(resp.progressive);
+      setHotPot(hit.tier);
+      setWin({ amount: Math.round((resp.win + hit.amount) * 100) / 100, x: resp.x });
+      setShownWin(null);
+    }
+
     setCash(resp.bankroll);
     setV((prev) => prev ? { ...prev, bankroll: resp.bankroll, maxBet: resp.maxBet, session: resp.session } : prev);
     setBusy(false);
@@ -477,6 +505,8 @@ export default function HobbitHolePage() {
             <button className="btn ghost small hh-end" onClick={endSession} disabled={busy || !s} data-test="hh-end">End</button>
           </div>
         </header>
+
+        <PotBar theme="hobbit" jp={jp} hot={hotPot} />
 
         {/* Feature Strip: Bunk Bed Occupancy Meter OR Cheap Rent Multiplier Ladder */}
         <div className="hh-feature-bar" data-test="hh-feature-bar">
@@ -600,6 +630,8 @@ export default function HobbitHolePage() {
         </div>
       </div>
 
+      {bonus && <PickEm theme="hobbit" win={bonus} sfx={hobbitSfx} onDone={bonus.done} />}
+
       {/* Modals: Paytable / Session Summary / Reality / Break */}
       {modal && (
         <div className="hh-modal-bg" onClick={() => modal.kind !== 'break' && setModal(null)}>
@@ -620,6 +652,9 @@ export default function HobbitHolePage() {
                     <p>2+ Bunk Beds (or a surprise pile-on) expand into FULL WILD REELS as 3 dudes + 2 girlfriends cram in: <b>2× → 3× → 5× → 10×</b>!</p>
                   </div>
                 </div>
+                <p className="small muted">
+                  <b>PROGRESSIVE:</b> 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 75%, Major 20%, Grand 5% of the time. It adds about 3% on top of the machine's `95.5% return.
+                </p>
                 <div className="hh-pay-grid">
                   {Object.keys(HOBBIT_SYM_META).map((sym) => {
                     const meta = HOBBIT_SYM_META[sym];

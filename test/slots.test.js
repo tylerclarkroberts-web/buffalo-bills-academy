@@ -9,7 +9,9 @@ import { createApp } from '../server/app.js';
 import { M, CFG, spin, evaluate, build, HOUSES, SQUATCH, WILD } from '../server/slots/math.js';
 import { Slots, maxBetFor, BETS, SLOTS, cryptoRng, PLAY_MONEY_NOTE } from '../server/slots/index.js';
 
+// exact-bankroll assertions must not be hit by a lucky progressive (test/slots-progressive.test.js covers it)
 async function boot(env = {}) {
+  env = { SLOTS_TEST_JACKPOT: 'off', ...env };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-slots-'));
   const clock = { t: 1_700_000_000_000 };
   const r = createApp({ dataDir, now: () => clock.t, devLogin: true, env });
@@ -69,6 +71,7 @@ test('HTTP: spin debits the bet and credits exactly the result, one statement li
     const a = await login(s.base, 'spin@example.com');
     let v = await a.get('/api/slots'); assert.equal(v.status, 200);
     assert.equal(v.body.note, PLAY_MONEY_NOTE); assert.equal(v.body.maxBet, 100); assert.equal(v.body.bankroll, 1000);
+    assert.deepEqual([v.body.progressive.mini, v.body.progressive.major, v.body.progressive.grand], [50, 250, 1000]);
     assert.equal((await a.post('/api/slots/spin', { bet: 7 })).status, 400);
     assert.equal((await a.post('/api/slots/spin', { bet: 100 })).status, 200);
     assert.equal((await a.post('/api/slots/spin', { bet: 1 })).status, 429); // too fast
@@ -83,6 +86,7 @@ test('HTTP: spin debits the bet and credits exactly the result, one statement li
     assert.equal(me.txns.filter((x) => x.type === 'slots').length, 1);
     assert.equal(me.txns.at(-1).note, 'Slots: 26 spins'); assert.equal(me.txns.at(-1).balance, bal);
     v = (await a.get('/api/slots')).body; assert.equal(v.session.spins, 26); assert.equal(v.session.wagered, 125);
+    assert.deepEqual([v.progressive.mini, v.progressive.major, v.progressive.grand], [51.12, 250.75, 1000.62]); // 0.9 / 0.6 / 0.5% of $125
     // cap against balance
     me.bankroll = 40; s.clock.t += 1000;
     assert.equal((await a.post('/api/slots/spin', { bet: 5 })).status, 402);

@@ -96,6 +96,17 @@ export const hobbitSfx = {
       tone(f * 0.5, 0.18, { type: 'sine', gain: 0.06, delay: i * 0.075 });
     });
   },
+  jackpotTrigger() {
+    [261.63, 392, 523.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.26, { type: 'square', gain: 0.07, delay: i * 0.09 }));
+  },
+  flip(step = 1) {
+    const f = 440 * 2 ** ((step * 2) / 12);
+    tone(f, 0.09, { type: 'triangle', gain: 0.11, slideTo: f * 1.6 });
+  },
+  jackpot() {
+    [392, 523.25, 659.25, 783.99, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => tone(f, 0.26, { type: 'triangle', gain: 0.12, delay: i * 0.11 }));
+    for (let i = 0; i < 14; i++) tone(1760 + (i % 4) * 220, 0.06, { type: 'sine', gain: 0.05, delay: 0.5 + i * 0.07 });
+  },
   winTick(step = 0) {
     tone(680 + (step % 8) * 45, 0.04, { type: 'sine', gain: 0.06 });
   },

@@ -73,7 +73,7 @@ test('hobbit-hole HTTP: view, spin, bankroll accounting, bet caps, rate limit, s
   const { app, service } = createApp({
     dataDir: dir,
     now: () => fakeNow,
-    devLogin: true, env: { NODE_ENV: 'test', BJ_TICK_MS: '0' },
+    devLogin: true, env: { NODE_ENV: 'test', BJ_TICK_MS: '0', SLOTS_TEST_JACKPOT: 'off' },
   });
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -107,6 +107,7 @@ test('hobbit-hole HTTP: view, spin, bankroll accounting, bet caps, rate limit, s
     assert.equal(view.json.maxWinX, 2500);
     assert.equal(Object.keys(view.json.paytable).length, 7);
     const startBank = view.json.bankroll;
+    assert.deepEqual([view.json.progressive.mini, view.json.progressive.major, view.json.progressive.grand], [50, 250, 1000]);
 
     // 2. Invalid bet rejected
     const badBet = await req('POST', '/api/slots/hobbit-hole/spin', { bet: 7 });
@@ -117,6 +118,9 @@ test('hobbit-hole HTTP: view, spin, bankroll accounting, bet caps, rate limit, s
     assert.equal(s1.status, 200);
     const expected1 = Math.round((startBank - 5 + s1.json.win) * 100) / 100;
     assert.equal(s1.json.bankroll, expected1);
+    assert.equal(s1.json.progressiveWin, null);
+    assert.deepEqual([s1.json.progressive.mini, s1.json.progressive.major, s1.json.progressive.grand], [50.04, 250.03, 1000.02]); // $5 fed this machine only
+    assert.equal((await req('GET', '/api/slots')).json.progressive.mini, 50);
 
     // 4. Rate limit enforced
     const tooFast = await req('POST', '/api/slots/hobbit-hole/spin', { bet: 5 });
