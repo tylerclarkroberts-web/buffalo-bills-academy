@@ -67,12 +67,36 @@ export class BattleLog {
     return by;
   }
 
+  /**
+   * Once: take rematches logged before rematches stopped counting back off the circuit records. After a player's first
+   * win over a circuit foe, every later fight with that same bug was a rematch. Nothing is deleted: the entries get
+   * `rematch: true` and the totals to leave out are kept in `doc.repeats`, which statsOf subtracts.
+   * Only fights still among the kept entries can be told apart.
+   */
+  voidCircuitRepeats(isFoe) {
+    if (this.doc.repeats) return { skipped: true };
+    const repeats = {}, beaten = new Set(); let n = 0;
+    for (let i = this.doc.entries.length - 1; i >= 0; i--) { // oldest first
+      const e = this.doc.entries[i];
+      if (e.type !== 'circuit') continue;
+      const [me, foe] = e.sides || [];
+      if (!me?.pid || foe?.pid || !isFoe(foe?.name)) continue;
+      const key = [me.pid, foe.name, foe.bug?.name, foe.bug?.species, foe.bug?.level].join('|');
+      if (beaten.has(key)) { e.rematch = true; (repeats[me.pid] ||= tally())[e.winner === null ? 'd' : e.winner === 0 ? 'w' : 'l']++; n++; }
+      else if (e.winner === 0) beaten.add(key);
+    }
+    this.doc.repeats = repeats;
+    this.save();
+    return { skipped: false, voided: n, players: Object.keys(repeats).length };
+  }
+
   /** W/L/D per type and in total for one player: frozen backfill base plus everything logged live since. */
   statsOf(pid) {
     const by = {};
     for (const type of BATTLE_TYPES) {
       const b = this.doc.base[pid]?.[type] || {}, c = this.doc.counts[pid]?.[type] || {};
-      const w = num(b.w) + num(c.w), l = num(b.l) + num(c.l), d = num(b.d) + num(c.d);
+      const r = (type === 'circuit' && this.doc.repeats?.[pid]) || {};
+      const w = Math.max(0, num(b.w) + num(c.w) - num(r.w)), l = Math.max(0, num(b.l) + num(c.l) - num(r.l)), d = Math.max(0, num(b.d) + num(c.d) - num(r.d));
       by[type] = { w, l, d, n: w + l + d, pct: w + l ? w / (w + l) : null };
     }
     const w = BATTLE_TYPES.reduce((a, t) => a + by[t].w, 0), l = BATTLE_TYPES.reduce((a, t) => a + by[t].l, 0), d = BATTLE_TYPES.reduce((a, t) => a + by[t].d, 0);

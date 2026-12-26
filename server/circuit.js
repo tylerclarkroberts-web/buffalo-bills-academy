@@ -23,6 +23,8 @@ import { denverDay } from './admin/report.js';
 export const RIBBON_XP = 75;
 export const REMATCH_XP_PER_DAY = 15;
 export const REMATCH_COOLDOWN_MS = 30e3; // between rematches a player starts
+/** Names on the circuit's battle records that can only be beaten for real once (the champion's corner is a player, so it is not one). */
+export const isCircuitFoe = (name) => String(name).startsWith('a wild ') || CIRCUIT_FOES.has(name);
 export const RIBBONS = 8;
 // One-time prize money, bigger every area: a trainer pays PURSE.trainer and a ribbon PURSE.ribbon, times the area's
 // ribbon number. Purses, ribbons, prizes and cards pay the first time only; rematches pay battle XP and no purse.
@@ -318,6 +320,7 @@ export const AREAS = [{
       intro: ['A card table. A rosette the size of a hubcap.', 'Whoever holds it is not here. Their bug is, and it remembers how.', 'Beat it and yours sits here instead, for everyone who comes after.'] },
   ],
 }];
+const CIRCUIT_FOES = new Set(AREAS.flatMap((area) => area.stops.filter((stop) => stop.kind !== 'champion' && stop.who).map((stop) => stop.who)));
 const STOPS = new Map(AREAS.flatMap((area) => area.stops.map((stop, i) => [stop.id, { area, stop, i }])));
 export const RARE_WILD_IDS = ['wild1', 'wild2', 'wild3', 'wild4', 'wild5', 'wild6'];
 export const ALT_WILDS = {

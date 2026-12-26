@@ -26,7 +26,7 @@ import { Barn, strongestTrainers } from './barn.js';
 import { backfillMoneyTotals } from './moneyTotals.js';
 import { tableNets, earningsOf, gameBoard, bugStats, hasBugActivity } from './gameBoards.js';
 import { Trades } from './trades.js';
-import { Circuit } from './circuit.js';
+import { Circuit, isCircuitFoe } from './circuit.js';
 import { pacer } from './apiPace.js';
 import { Shop, SMOKE } from './shop.js';
 import { Briefcase } from './briefcase.js';
@@ -215,6 +215,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
   } catch (e) { console.error('[battles] backfill', e); }
+  // Circuit rematches logged before they stopped counting come off the board once (server/battles.js). Deletes nothing.
+  try {
+    const voided = barn.battleLog.voidCircuitRepeats(isCircuitFoe);
+    if (!voided.skipped) console.log(`[battles] circuit rematches left off the board: ${voided.voided} fights, ${voided.players} players`);
+  } catch (e) { console.error('[battles] circuit rematches', e); }
   try {
     const { credited } = creditGearRefunds({ store: service.store, accounts, now: service.now });
     if (credited.length) console.log('[gear-refund]', credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
