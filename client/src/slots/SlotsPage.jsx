@@ -333,7 +333,7 @@ function Pays({ v, close }) {
           <li><b>Rat King Rampage</b> (any spin, about 1 in 160): the King Rat waddles in, drops houses, then lets rip <i>The Great Toot</i>. Every house is farted apart and the squatch inside is left standing.</li>
           <li><b>Acorn Stash</b>: 6+ golden acorns stick for 3 respins (each new acorn resets them). Mini {v.jackpots.MINI}x, Minor {v.jackpots.MINOR}x, Major {v.jackpots.MAJOR}x; fill all 15 for the Grand ({v.jackpots.GRAND}x).</li>
           <li><b>Mansion Upgrade</b>: 3+ deeds = 8 free spins. Houses fill the meter; each level the rat toots them up: stone lodges, Bramble's place, then Mansions.</li>
-          <li><b>Progressive</b>: 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 75%, Major 20%, Grand 5% of the time. Separate from the Acorn Stash prizes, and about 3% on top of the return above.</li>
+          <li><b>Progressive</b>: 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 639, Major 160 and Grand 1 time out of 800. The Grand starts at $50,000 and is a true long shot: 1 in 10,000,000 spins per $1 bet (1 in 100,000 at $100). Separate from the Acorn Stash prizes, and about 3.2% on top of the return above.</li>
         </ul>
         <p className="small muted">{v.note}</p>
       </div>

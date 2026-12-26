@@ -866,3 +866,12 @@
   .hh-bet .btn.small { min-height: 28px; }
   .hh-spin { min-height: 32px; padding-top: 4px !important; padding-bottom: 4px !important; }
 }
+
+/* six-figure bankrolls and Grand wins (~$100,000.00) stay whole on phones */
+@media (pointer: coarse) and (orientation: portrait) {
+  .hh-controls { grid-template-columns: minmax(max-content, auto) minmax(0, 1fr); }
+  .hh-win-num { font-size: 16px; }
+  .hh-sess { white-space: normal; }
+  .hh-title h1 { font-size: 13px; letter-spacing: 0.4px; white-space: normal; line-height: 1.1; }
+  .hh-cash { white-space: nowrap; }
+}
