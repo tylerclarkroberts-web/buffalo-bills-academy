@@ -199,11 +199,14 @@ export class Pvp {
     let snap = false, moved = false;
     if (!this.inBattle.has(player.id) && Number.isFinite(x) && Number.isFinite(y)) {
       const p = { x, y };
-      const far = Math.hypot(x - pr.x, y - pr.y) > PVP.maxTilesPerSec * Math.max(0.05, (now - pr.at) / 1000) + PVP.slackTiles;
+      // Running room builds with time and is spent by moving, and at most slackTiles of it carries over, so reporting
+      // more often never moves a miner faster.
+      const credit = Math.min(pr.credit ?? PVP.slackTiles, PVP.slackTiles) + PVP.maxTilesPerSec * Math.max(0, now - pr.at) / 1000;
+      const far = Math.hypot(x - pr.x, y - pr.y) > credit;
       // A fresh page (reload, resume) starts the miner back at the elevator: that one jump is allowed, nothing else.
       const restart = body.fresh === true && Math.hypot(x - start.x, y - start.y) <= 1.5;
       if (Math.hypot(x - pr.x, y - pr.y) > 0.02) moved = true;
-      if (onTunnel(grid, p) && (!far || restart)) { pr.x = x; pr.y = y; } else snap = true;
+      if (onTunnel(grid, p) && (!far || restart)) { pr.credit = restart ? PVP.slackTiles : credit - Math.hypot(x - pr.x, y - pr.y); pr.x = x; pr.y = y; } else { pr.credit = credit; snap = true; }
     }
     pr.moria = body.moria === true; // set by every report, so leaving Moria (or a reload, which lands back in the tunnels) shows them again
     if (Number.isFinite(yaw)) pr.yaw = ((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);

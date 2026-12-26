@@ -13,7 +13,7 @@ import { STALL_MS, isManual, buildDealQueue } from './pace.js';
 
 export const RESHUFFLE_AT = 18;  // before a round: fewer than 18 cards left (about a third of the deck) → fresh shuffled deck
 export const GUNTRAD_RESHUFFLE_AT = 52; // Guntrad always deals from a freshly shuffled single deck to block cross-round counting
-export const reshuffleAtFor = (t) => (t?.house?.mode === 'guntrad' ? GUNTRAD_RESHUFFLE_AT : RESHUFFLE_AT);
+export const reshuffleAtFor = (t) => t?.reshuffleAt ?? (t?.house?.mode === 'guntrad' ? GUNTRAD_RESHUFFLE_AT : RESHUFFLE_AT);
 const r2 = (x) => Math.round(x * 100) / 100;
 
 export function log(t, now, text, ev = null) {
@@ -114,7 +114,7 @@ export function startRound(t, now, rng) {
   // v57 hotfix: a human still seated but under the minimum must not let bots auto-deal forever
   // (settle → startRound → deal → settle → … blew the call stack on live).
   const humans = active(t).filter(([s]) => !s.bot);
-  if (!humans.length) return; // player-dealt tables wait for the next sitter; never auto-deal bots alone
+  if (!humans.length && !t.sim) return; // player-dealt tables wait for the next sitter; never auto-deal bots alone (sim.js is the one bots-only driver)
   if (humans.length && !humans.some(([s]) => s.chips >= t.limits.min)) {
     return endGame(t, now, 'No one can cover the minimum bet.');
   }
@@ -381,7 +381,7 @@ function settle(t, now, rng) {
     const s = t.seats[h.seat]; const v = handValue(h.cards).total; let out, back = 0;
     if (h.surrendered) { out = 'surrender'; back = h.bet / 2; }
     else if (h.bust) out = 'bust';
-    else if (h.bj && !h.split) { out = dbj ? 'push' : 'blackjack'; back = dbj ? h.bet : h.bet + h.bet * t.rules.bjPays; }
+    else if (!h.split && isBlackjack(h.cards)) { out = dbj ? 'push' : 'blackjack'; back = dbj ? h.bet : h.bet + h.bet * t.rules.bjPays; }
     else if (dbj) out = 'lose';
     else if (dbust || v > dv) { out = 'win'; back = h.bet * 2; }
     else if (v === dv) { out = 'push'; back = h.bet; }

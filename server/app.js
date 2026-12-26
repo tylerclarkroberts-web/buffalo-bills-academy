@@ -26,7 +26,8 @@ import { Barn, strongestTrainers } from './barn.js';
 import { backfillMoneyTotals } from './moneyTotals.js';
 import { tableNets, earningsOf, gameBoard, bugStats, hasBugActivity } from './gameBoards.js';
 import { Trades } from './trades.js';
-import { Circuit } from './circuit.js';
+import { Circuit, isCircuitFoe } from './circuit.js';
+import { pacer } from './apiPace.js';
 import { Shop, SMOKE } from './shop.js';
 import { Briefcase } from './briefcase.js';
 import { Calhoun } from './calhoun.js';
@@ -80,7 +81,7 @@ import { applyHtmlMeta } from './pageMeta.js';
 import { robotsTxt, sitemapXml } from './crawlers.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
 
-export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt, leprechaun } = {}) {
+export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt, leprechaun, apiPacing = now === undefined ? {} : null } = {}) {
   const service = new PokerService({ dataDir, now });
   const tourney = new Tourney(service);
   const config = authConfig(env);
@@ -214,6 +215,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
   } catch (e) { console.error('[battles] backfill', e); }
+  // Circuit rematches logged before they stopped counting come off the board once (server/battles.js). Deletes nothing.
+  try {
+    const voided = barn.battleLog.voidCircuitRepeats(isCircuitFoe);
+    if (!voided.skipped) console.log(`[battles] circuit rematches left off the board: ${voided.voided} fights, ${voided.players} players`);
+  } catch (e) { console.error('[battles] circuit rematches', e); }
   try {
     const { credited } = creditGearRefunds({ store: service.store, accounts, now: service.now });
     if (credited.length) console.log('[gear-refund]', credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
@@ -314,6 +320,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
   };
   api.use(auth);
+  if (apiPacing) api.use(pacer({ now: apiPacing.now }));
   api.use((req, res, next) => { if (req.player) alerts.touch(req.player.id); next(); }); // anyone active in the last 3 minutes is looking: no email or push
   api.use((req, res, next) => { try { telemetry.hit(req); } catch { /* never block a request */ } next(); });
   // Page views and foreground time from the browser (client/src/usageBeacon.js). Admin stats only: never fails, never answers with data.

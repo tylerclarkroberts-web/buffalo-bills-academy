@@ -154,7 +154,7 @@ export const richAt = (steps, quality = 1) => Math.round(quality * (1000 + 1000 
 /** What the bucket is worth as plain acid: units weighted by how rich each pool was. Shifts dug before richness count plain. */
 const worthOf = (s) => s.worth ?? s.collected;
 export const MAX_SHIFTS_PER_HOUR = 20;
-export const MAX_SHIFTS_PER_DAY = 40;
+export const MAX_SHIFTS_PER_DAY = 30;
 export const POOL_REACH_TILES = 3.25;
 const GUIDE_MEDICINE = 500, VIGIL_MS = 18_000;
 export const BUCKET_CAPACITY = 100;
@@ -520,7 +520,7 @@ export class Mines {
     const recentDay = (player.mining?.recentStarts || []).filter((t) => now - t < 24 * 3600e3);
     const recentHour = recentDay.filter((t) => now - t < 3600e3);
     if (recentHour.length >= MAX_SHIFTS_PER_HOUR) throw new GameError('Foreman says you are burning through elevator cable. Take a breather before clocking back in.', 429);
-    if (recentDay.length >= MAX_SHIFTS_PER_DAY) throw new GameError('Union cap: forty shifts in twenty-four hours is plenty. Go see daylight.', 429);
+    if (recentDay.length >= MAX_SHIFTS_PER_DAY) throw new GameError('Foreman: “You’ve worked enough shifts today, partner — come back tomorrow.”', 429);
     const recent = recentDay;
     const gear = this.gear(player.id);
     if (String(request.shaft) === '13' && !this.shaft13Open) throw new GameError('Shaft 13 is closed "for safety." Payroll taped over the elevator button.', 403);

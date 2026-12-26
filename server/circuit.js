@@ -22,6 +22,9 @@ import { denverDay } from './admin/report.js';
 
 export const RIBBON_XP = 75;
 export const REMATCH_XP_PER_DAY = 15;
+export const REMATCH_COOLDOWN_MS = 30e3; // between rematches a player starts
+/** Names on the circuit's battle records that can only be beaten for real once (the champion's corner is a player, so it is not one). */
+export const isCircuitFoe = (name) => String(name).startsWith('a wild ') || CIRCUIT_FOES.has(name);
 export const RIBBONS = 8;
 // One-time prize money, bigger every area: a trainer pays PURSE.trainer and a ribbon PURSE.ribbon, times the area's
 // ribbon number. Purses, ribbons, prizes and cards pay the first time only; rematches pay battle XP and no purse.
@@ -317,6 +320,7 @@ export const AREAS = [{
       intro: ['A card table. A rosette the size of a hubcap.', 'Whoever holds it is not here. Their bug is, and it remembers how.', 'Beat it and yours sits here instead, for everyone who comes after.'] },
   ],
 }];
+const CIRCUIT_FOES = new Set(AREAS.flatMap((area) => area.stops.filter((stop) => stop.kind !== 'champion' && stop.who).map((stop) => stop.who)));
 const STOPS = new Map(AREAS.flatMap((area) => area.stops.map((stop, i) => [stop.id, { area, stop, i }])));
 export const RARE_WILD_IDS = ['wild1', 'wild2', 'wild3', 'wild4', 'wild5', 'wild6'];
 export const ALT_WILDS = {
@@ -433,6 +437,10 @@ export class Circuit {
     if (me.done[stop.id] && !champ && !rematch) throw new GameError(stop.kind === 'leader' ? 'That ribbon is already yours.' : stop.kind === 'boss' ? 'You hold that card already. It will not fight you twice.' : stop.kind === 'wild' ? 'You caught it. There was only the one.' : `${stop.who} has had enough for one lifetime.`, 409);
     if (this.fights.fightOf(pid)) throw new GameError('One of your bugs is in the ring right now.', 409);
     let run = me.run?.stop === stop.id && !!me.run.exhibition === rematch ? me.run : null;
+    // a rematch run already under way carries on; starting a new one waits out the cooldown
+    const wait = rematch && !run ? (me.rematchAt || 0) + REMATCH_COOLDOWN_MS - this.now() : 0;
+    if (wait > 0) throw new GameError(`${stop.who} is still dusting off. Rematch in ${Math.ceil(wait / 1000)} seconds.`, 429);
+    const starting = rematch && !run;
     const lineup = run?.lineup || this.bugsOf(pid, me, stop);
     const wild = stop.kind === 'wild';
     if (wild && RARE_WILD_IDS.includes(stop.id)) me.rareWild ||= this.rareWildOf(pid, me);
@@ -479,6 +487,7 @@ export class Circuit {
       squadEnabled: [wild, false], onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition: rematch }) });
     if (run) run.live = fightId;
     me.run = run; // starting another stop leaves the previous gauntlet
+    if (starting) me.rematchAt = this.now();
     this.save();
     return this.view(pid);
   }

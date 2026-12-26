@@ -1,6 +1,6 @@
 {
- "note": "v46 main-game house edge (fraction of initial bet). Real engine, 1 deck, reshuffle <18 cards, bots basic strategy, flat bets. edge = base + sum of effects for each rule that differs from GUNTRAD_RULES.",
- "generated": "2026-11-04T23:26:16.293Z",
+ "note": "v46 main-game house edge (fraction of initial bet). Real engine, 1 deck, reshuffle <18 cards, bots basic strategy, flat bets. edge = base + sum of effects for each rule that differs from baseRules.",
+ "generated": "2026-12-26T20:00:22.986Z",
  "roundsPerChunk": 1000000,
  "baseChunks": 64,
  "effectChunks": 24,
@@ -15,11 +15,11 @@
   "surrender": false,
   "insurance": true
  },
- "base": 0.001714,
+ "base": -0.000026,
  "baseSe": 0.000142,
  "effects": {
   "s17=false": {
-   "effect": 0.001959,
+   "effect": 0.001957,
    "se": 0.000084
   },
   "bjPays=1.2": {
@@ -27,7 +27,7 @@
    "se": 0.000013
   },
   "das=false": {
-   "effect": 0.001425,
+   "effect": 0.001427,
    "se": 0.000039
   },
   "doubleOn=9-11": {
@@ -35,32 +35,32 @@
    "se": 0.00006
   },
   "doubleOn=10-11": {
-   "effect": 0.002829,
+   "effect": 0.00283,
    "se": 0.000078
   },
   "maxHands=1": {
-   "effect": 0.005413,
-   "se": 0.00011
+   "effect": 0.005409,
+   "se": 0.000109
   },
   "maxHands=2": {
-   "effect": 0.000396,
-   "se": 0.000075
+   "effect": 0.000395,
+   "se": 0.000073
   },
   "maxHands=3": {
-   "effect": 0.0001,
-   "se": 0.000067
+   "effect": 0.000098,
+   "se": 0.000065
   },
   "resplitAces=true": {
    "effect": -0.000294,
    "se": 0.000015
   },
   "hitSplitAces=true": {
-   "effect": -0.001214,
+   "effect": -0.001217,
    "se": 0.000033
   },
   "surrender=true": {
-   "effect": 0.000206,
-   "se": 0.000119
+   "effect": 0.000208,
+   "se": 0.000118
   },
   "insurance=false": {
    "effect": 0,
@@ -69,38 +69,38 @@
  },
  "checks": {
   "H17+6:5": {
-   "direct": 0.015796,
-   "additive": 0.01579,
-   "diff": 0.000006,
+   "direct": 0.015795,
+   "additive": 0.015788,
+   "diff": 0.000007,
    "se": 0.000085
   },
   "H17+noDAS+10-11": {
    "direct": 0.006028,
-   "additive": 0.006213,
-   "diff": -0.000185,
+   "additive": 0.006214,
+   "diff": -0.000186,
    "se": 0.000113
   },
   "surr+RSA+hitSA": {
-   "direct": -0.00134,
-   "additive": -0.001302,
-   "diff": -0.000038,
-   "se": 0.000118
+   "direct": -0.001342,
+   "additive": -0.001303,
+   "diff": -0.000039,
+   "se": 0.000116
   },
   "noSplit+noDAS+RSA": {
-   "direct": 0.005413,
-   "additive": 0.005413,
+   "direct": 0.005409,
+   "additive": 0.005409,
    "diff": 0,
-   "se": 0.00011
+   "se": 0.000109
   },
   "RSA+3hands": {
-   "direct": -0.00018,
-   "additive": -0.000194,
+   "direct": -0.000182,
+   "additive": -0.000196,
    "diff": 0.000014,
-   "se": 0.000067
+   "se": 0.000065
   },
   "worst": {
-   "direct": 0.023847,
-   "additive": 0.024032,
+   "direct": 0.023842,
+   "additive": 0.024027,
    "diff": -0.000185,
    "se": 0.000122
   }

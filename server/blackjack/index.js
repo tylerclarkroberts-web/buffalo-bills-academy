@@ -10,7 +10,7 @@ import { newTable, viewFor, royalInfo, RULE_TEXT, cleanSettings, tableEdge } fro
 import { edgeReport, ruleOptions, royalMaxPay, guntradProblems, MAIN_FLOOR, ROYAL_FLOOR, ACK, MIX, EDGE_TABLE } from './edge.js';
 import * as G from './game.js';
 import * as C from './continuous.js';
-import { GUNTRAD_RULES, RULE_CHOICES, LIMITS, ROYAL } from './rules.js';
+import { GUNTRAD_RULES, VEGAS_RULES, RULE_CHOICES, LIMITS, ROYAL } from './rules.js';
 import { attachSeatBugs, tableBugOf } from '../tableBug.js';
 import * as Kash from './kash.js';
 import { dealerPrompt } from './pace.js';
@@ -23,17 +23,22 @@ export const cryptoRng = (n) => crypto.randomInt(n);
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const stats0 = () => ({ rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0, biggest: 0 });
 const HOUR = 3600e3, PRUNE_AFTER = 30 * 24 * HOUR;
-export const GUNTRAD_PACE_MS = 2500;
+export const GUNTRAD_PACE_MS = 1200; // between new Guntrad rounds, per player
+export const GUNTRAD_ACTION_MS = 300; // between hit/stand/double/split/insurance calls
 export const GUNTRAD_MAX_ROUNDS_PER_HOUR = 300;
 const SEAT_STATS = ['rounds', 'wagered', 'won', 'lost', 'bj']; // what the admin report sums per player
 
 export class Blackjack {
-  constructor({ store, accounts, getPlayer, now, rng = cryptoRng, tickMs = 1000, paceMs, maxGuntradPerHour = GUNTRAD_MAX_ROUNDS_PER_HOUR, avatars = null, barn = null }) {
+  constructor({ store, accounts, getPlayer, now, rng = cryptoRng, tickMs = 1000, paceMs, actionMs, maxGuntradPerHour = GUNTRAD_MAX_ROUNDS_PER_HOUR, avatars = null, barn = null }) {
     Object.assign(this, { store, accounts, getPlayer, now, rng, avatars, barn });
     this.paceMs = paceMs ?? (tickMs > 0 ? GUNTRAD_PACE_MS : 0);
+    this.actionMs = actionMs ?? (tickMs > 0 ? GUNTRAD_ACTION_MS : 0);
+    this.lastActAt = new Map();
     this.maxGuntradPerHour = maxGuntradPerHour;
     this.guntradPace = new Map();
     this.doc = store.loadDoc('blackjack', { tables: {} }); this.doc.tables ||= {}; this.doc.seatTotals ||= {};
+    // Guntrad tables opened under the old rules move to his current dealer rules: with a fresh deck every round they would favor the player.
+    for (const t of Object.values(this.doc.tables)) if (t.house?.mode === 'guntrad' && t.status !== 'closed' && t.status !== 'over' && t.rules) t.rules = { ...t.rules, s17: false, das: false };
     if (!this.doc.earnings) {
       this.doc.earnings = {};
       // Older tables reused seats without a ledger, so only their surviving cash-outs can be recovered.
@@ -193,7 +198,7 @@ export class Blackjack {
     return v;
   }
   info() {
-    return { defaults: GUNTRAD_RULES, choices: RULE_CHOICES, limits: LIMITS, royal: ROYAL, royalEv: royalInfo(cleanSettings({}).royal), ruleText: RULE_TEXT(GUNTRAD_RULES, 'guntrad'),
+    return { defaults: GUNTRAD_RULES, playerDefaults: VEGAS_RULES, choices: RULE_CHOICES, limits: LIMITS, royal: ROYAL, royalEv: royalInfo(cleanSettings({}).royal), ruleText: RULE_TEXT(GUNTRAD_RULES, 'guntrad'),
       floors: { main: MAIN_FLOOR, royal: ROYAL_FLOOR, ack: ACK, mix: MIX }, edgeBase: { base: EDGE_TABLE.base, se: EDGE_TABLE.baseSe } };
   }
   /** v46: live house edge for the setup screen, plus which choices Guntrad refuses (and the royal payout caps). */
@@ -324,6 +329,13 @@ export class Blackjack {
     return total;
   }
   requireSolvent(p) { if (this.accounts.store.players[p.id]?.bankroll < 0) throw debtError(); }
+  /** Guntrad only: hit/stand/insurance calls can't arrive faster than a hand can be read. */
+  paceAction(p, t, run) {
+    if (t.house?.mode !== 'guntrad' || !(this.actionMs > 0)) return run();
+    const now = this.now();
+    if (now - (this.lastActAt.get(p.id) ?? -Infinity) < this.actionMs) throw new GameError('Easy there — one move at a time.', 429);
+    const res = run(); this.lastActAt.set(p.id, now); return res;
+  }
   bet(p, code, body) {
     this.requireSolvent(p);
     const t = this.table(code); const b = { bet: body?.bet, royal: body?.royal || {} };
@@ -352,10 +364,10 @@ export class Blackjack {
     if (C.isContinuous(this.table(code))) throw new GameError("Nobody's waiting on you here: just bet when you're ready.", 409);
     return this.play(p, code, (t, i) => G.sitOut(t, i, this.now(), this.rng));
   }
-  insure(p, code, yes) { return this.play(p, code, (t, i) => G.insure(t, i, !!yes, this.now(), this.rng)); }
+  insure(p, code, yes) { return this.paceAction(p, this.table(code), () => this.play(p, code, (t, i) => G.insure(t, i, !!yes, this.now(), this.rng))); }
   act(p, code, action) {
     if (action === 'double' || action === 'split') this.requireSolvent(p);
-    return this.play(p, code, (t, i) => G.act(t, i, String(action || ''), this.now(), this.rng));
+    return this.paceAction(p, this.table(code), () => this.play(p, code, (t, i) => G.act(t, i, String(action || ''), this.now(), this.rng)));
   }
   /** Kash Bet: a late royal bet against a player dealer (see G.sneakBet and ./kash.js). */
   sneak(p, code, body) {

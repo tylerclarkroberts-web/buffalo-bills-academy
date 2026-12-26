@@ -261,6 +261,7 @@ export const JABS = [
   'Cheese and crackers, you took the scenic route to WRONG! Another question.',
   'That ain\'t it, sugar britches. New numbers. Same brain. Have another go.',
 ];
+export const WRONG_COOLDOWN_MS = 3000; // after a miss he takes a breath before he'll hear another number
 export const PRAISE = [
   '...Huh. Right. Fine. Get back to work.',
   'Well I\'ll be. You CAN count. Don\'t let it go to your head.',
@@ -283,12 +284,51 @@ export const GENERATORS = {
   feed: (r) => { const p = K(r, 4, 9), k = K(r, 3, Math.floor(99 / p)); return { text: `Feed's $${p} a sack. You buy ${k} sacks and pay with $100. What's your change?`, answer: 100 - p * k }; },
   mules: (r) => { const m = K(r, 3, 6), b = K(r, 13, 29), x = K(r, 5, 25); return { text: `${m} mules haul ${b} buckets each, then Earl brings ${x} more. How many buckets?`, answer: m * b + x }; },
 };
+const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+/** 0..99 spelled out; anything bigger stays digits. */
+export const numberWord = (n) => (n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : '') : String(n));
+/** Things the Foreman says that have numbers in them and nothing to do with the question. */
+export const ASIDES = [
+  'Earl wears two hats, which ain\'t your concern.',
+  'My mule turned nine in June, not that you asked.',
+  'There\'s 3 flies in my coffee. Ignore \'em.',
+  'Shaft four smells like onions again.',
+  'I been up since five, so be quick.',
+  'Nephew lost 2 boots this week. Never mind that.',
+];
+/** Ways to ask each sum. {a} {b} {c} are its numbers in order. */
+export const PHRASINGS = {
+  mulAdd: ['Take {a} times {b}, then add {c}.', 'You got {a} rows of {b} buckets and {c} spares. How many buckets?', '{a} crews dig {b} holes each, plus {c} old holes. How many holes?'],
+  sumMul: ['Add {a} and {b}, then multiply that by {c}.', '{a} miners and {b} mules each get {c} biscuits. How many biscuits?'],
+  mulSub: ['Take {a} times {b}, then take away {c}.', '{a} carts hold {b} rocks each. {c} rocks fall off. How many rocks are left?'],
+  percent: ['What is {a}% of {b}?', 'I keep {a}% of {b} nuggets. How many is that?'],
+  fraction: ['What is {a}/{b} of {c}?', 'Earl ate {a}/{b} of {c} beans. How many beans did he eat?'],
+  eggs: ['I got {a} crates of a dozen eggs. The coyote ate {c}. How many eggs left?', 'Out of {a} crates, a dozen eggs apiece, {c} went bad. How many are still good?'],
+  feed: ['Feed\'s ${a} a sack. You buy {b} sacks and pay with $100. What\'s your change?', 'You hand me $100 for {b} sacks at ${a} each. What do I give back?'],
+  mules: ['{a} mules haul {b} buckets each, then Earl brings {c} more. How many buckets?', 'Earl adds {c} buckets to the load after {a} mules each drop off {b}. What\'s the total?'],
+};
+/** The same sum in other clothes: another wording, some numbers spelled out, sometimes a remark to ignore. The answer is untouched. */
+export function disguise(kind, plain, r = (n) => crypto.randomInt(n)) {
+  const found = plain.match(/\d+/g).map(Number);
+  // the dozen in the eggs problem is a word already, and $100 is not one of the sum's numbers
+  const [a, b, c] = kind === 'feed' ? [found[0], found[1]] : found;
+  const nums = kind === 'eggs' ? { a, c: b } : { a, b, c };
+  const template = pick(PHRASINGS[kind], r);
+  const text = template.replace(/\{([abc])\}/g, (_, k, at) => {
+    const n = nums[k], digits = template[at - 1] === '$' || template[at + 3] === '%' || template[at + 3] === '/' || template[at - 1] === '/';
+    const word = !digits && r(2) === 0 ? numberWord(n) : String(n);
+    return at === 0 ? word[0].toUpperCase() + word.slice(1) : word;
+  });
+  return r(3) === 0 ? `${pick(ASIDES, r)} ${text}` : text;
+}
 export function makeProblem(r = (n) => crypto.randomInt(n)) {
   const keys = Object.keys(GENERATORS), kind = keys[r(keys.length)];
-  return { kind, ...GENERATORS[kind](r) };
+  const sum = GENERATORS[kind](r);
+  return { kind, plain: sum.text, ...sum, text: disguise(kind, sum.text, r) };
 }
 const textOf = (p) => p.text || `${p.a} ${p.op} ${p.b}`; // pre-v48 pending problems kept a/op/b
-const publicProblem = (p) => ({ text: textOf(p), word: textOf(p).length > 24 });
+const publicProblem = (p) => ({ text: textOf(p), word: textOf(p).length > 24 || /[.?]$/.test(textOf(p)) });
 
 export class Foreman {
   constructor({ store, barn, accounts, now, randInt, mobileTypingUntil: until }) {
@@ -414,8 +454,9 @@ export class Foreman {
     const mood = this.barn?.shaftStory(player.id)?.mood;
     const s = String(raw ?? '').trim();
     if (!/^-?\d{1,6}$/.test(s)) throw new GameError(mood === 'cold' ? 'Numbers only.' : 'Numbers only, sport.', 400);
+    if (this.now() < (p.retryAt || 0)) throw new GameError(mood === 'cold' ? 'Wait.' : 'Hold your horses. Read the question, then answer.', 429);
     if (Number(s) !== p.problem.answer) {
-      p.misses += 1; p.problem = makeProblem(this.r); this.save();
+      p.misses += 1; p.problem = makeProblem(this.r); p.retryAt = this.now() + WRONG_COOLDOWN_MS; this.save();
       return { correct: false, jab: mood === 'cold' ? 'Wrong. Again.' : mood === 'warm' ? 'Take your time, kid. Try this one.' : pick(JABS, this.r), problem: publicProblem(p.problem), misses: p.misses };
     }
     delete this.doc.pending[player.id];
