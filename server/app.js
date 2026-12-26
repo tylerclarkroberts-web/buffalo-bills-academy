@@ -170,10 +170,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.shop = shop;
   const briefcase = new Briefcase({ shop, npcs, barn, now: service.now }); // read-only inventory for /briefcase
 
+  // Progressive jackpots: SLOTS_TEST_JACKPOT=mini|major|grand forces a win every spin (off: never), dev login only.
+  const jackpotForce = barnTest && ['mini', 'major', 'grand', 'off'].includes(env.SLOTS_TEST_JACKPOT) ? env.SLOTS_TEST_JACKPOT : null;
   // v39 slots. SLOTS_TEST_FORCE (toot|stash|free) is honoured only with dev login, for the e2e recording.
-  const slots = new Slots({ store: service.store, accounts, now: service.now, force: barnTest && ['toot', 'stash', 'free'].includes(env.SLOTS_TEST_FORCE) ? env.SLOTS_TEST_FORCE : null });
+  const slots = new Slots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['toot', 'stash', 'free'].includes(env.SLOTS_TEST_FORCE) ? env.SLOTS_TEST_FORCE : null });
   service.slots = slots;
-  const hobbitSlots = new HobbitHoleSlots({ store: service.store, accounts, now: service.now, force: barnTest && ['cheapRent', 'fiveInOneBed', 'fiveFull'].includes(env.HOBBIT_SLOTS_FORCE) ? env.HOBBIT_SLOTS_FORCE : null });
+  const hobbitSlots = new HobbitHoleSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['cheapRent', 'fiveInOneBed', 'fiveFull'].includes(env.HOBBIT_SLOTS_FORCE) ? env.HOBBIT_SLOTS_FORCE : null });
   service.hobbitSlots = hobbitSlots;
   // v44 blackjack (play money). BJ_TICK_MS=0 disables the clock (tests drive it).
   const bj = new Blackjack({ store: service.store, accounts, getPlayer: (id) => service.getPlayer(id), now: service.now, tickMs: env.BJ_TICK_MS !== undefined ? Number(env.BJ_TICK_MS) : 1000, avatars, barn });
@@ -860,6 +862,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   }
   api.post('/scum/tables/:code/royal', needPlayer, wrap((req) => scum.command(req.player, req.params.code, req.body || {})));
   api.post('/scum/tables/:code/royal/seen', needPlayer, wrap((req) => scum.seenRoyal(req.player, req.params.code, req.body || {})));
+  api.get('/slots/jackpots', needPlayer, wrap(() => ({ 'tootin-weenies': slots.jackpot.view(), 'hobbit-hole': hobbitSlots.jackpot.view() })));
   api.get('/slots', needPlayer, wrap((req) => slots.view(req.player)));
   api.post('/slots/spin', needPlayer, wrap((req) => slots.spin(req.player, req.body?.bet)));
   api.post('/slots/end', needPlayer, wrap((req) => slots.end(req.player)));

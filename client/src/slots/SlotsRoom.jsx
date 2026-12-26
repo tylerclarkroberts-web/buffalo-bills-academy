@@ -8,6 +8,7 @@ import { SignIn } from '../Home.jsx';
 import { Bust } from '../avatar/Bust.jsx';
 import { useCoarsePointer, useMedia } from '../ui.jsx';
 import { money } from '../util.js';
+import { CabinetPots, useJackpotPoll } from './Progressive.jsx';
 import './slotsRoom.css';
 
 const MACHINES_DESKTOP = [
@@ -98,13 +99,16 @@ export default function SlotsRoom() {
   const compact = coarse || narrow;
   const machines = useMemo(() => (compact ? MACHINES_MOBILE : MACHINES_DESKTOP), [compact]);
 
-  const [pos, setPos] = useState({ x: 50, y: 80 });
+  const startY = compact ? 87 : 80; // phones: start below the cabinet pots
+  const [pos, setPos] = useState({ x: 50, y: startY });
   const [facing, setFacing] = useState(1);
   const [walking, setWalking] = useState(false);
   const [ripple, setRipple] = useState(null);
   const [comingToast, setComingToast] = useState(false);
+  const [jackpots, setJackpots] = useState(null);
+  useJackpotPoll(setJackpots, { paused: !me, every: 10000 });
 
-  const posRef = useRef({ x: 50, y: 80 });
+  const posRef = useRef({ x: 50, y: startY });
   const targetRef = useRef(null);
   const keysRef = useRef(new Set());
   const floorRef = useRef(null);
@@ -296,6 +300,7 @@ export default function SlotsRoom() {
                   <b>{m.name}</b>
                   <small>{m.subtitle}</small>
                 </div>
+                <CabinetPots jp={jackpots?.[m.id]} />
               </button>
             );
           })}

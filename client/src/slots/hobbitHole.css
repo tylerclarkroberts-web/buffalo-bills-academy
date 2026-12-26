@@ -852,3 +852,17 @@
   .hh-banner.b-rent b, .hh-banner.retrig b { font-size: 17px; white-space: nowrap; }
   .hh-banner.b-rent span, .hh-banner.retrig span { font-size: 11px; }
 }
+
+/* sideways phones: trim the chrome so three reel rows and the progressive bar both fit on one screen */
+@media (pointer: coarse) and (max-height: 520px) {
+  .hh-pipe { display: none; }
+  .hh-head { padding: 2px 8px; }
+  .hh-head .btn.small { min-height: 28px; padding-top: 2px !important; padding-bottom: 2px !important; }
+  .hh-feature-bar { padding: 2px 6px; }
+  .hh-feature-bar:has(.hh-bunk-meter) { display: none; }
+  .hh-stage { padding: 2px; }
+  .hh-controls { grid-template-columns: auto 1fr auto auto; grid-template-areas: 'bet spin win sess'; grid-template-rows: auto; padding: 3px 8px; }
+  .hh-bet { padding-top: 2px; padding-bottom: 2px; }
+  .hh-bet .btn.small { min-height: 28px; }
+  .hh-spin { min-height: 32px; padding-top: 4px !important; padding-bottom: 4px !important; }
+}

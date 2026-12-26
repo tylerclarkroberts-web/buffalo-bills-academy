@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { GameError } from '../engine/game.js';
 import { cents } from '../accounts.js';
 import { M, CFG, spin as runSpin } from './math.js';
+import { Progressive } from './progressive.js';
 
 export const BETS = [1, 2, 5, 10, 25, 50, 100];
 export const SLOTS = {
@@ -29,15 +30,16 @@ export function maxBetFor(balance) {
 }
 
 export class Slots {
-  constructor({ store, accounts, now, rng = cryptoRng, force = null }) {
+  constructor({ store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null }) {
     this.store = store; this.accounts = accounts; this.now = now; this.rng = rng;
     this.force = force; // dev/e2e only: 'toot' | 'stash' | 'free' forces the next spins' feature (never set in production)
     this.doc = store.loadDoc('slots', { players: {} });
     this.doc.players ||= {};
+    this.jackpot = new Progressive({ doc: this.doc, now, rng: jackpotRng, force: jackpotForce });
     this.lastAt = new Map();
   }
   save() { this.store.saveDoc('slots', this.doc); }
-  forget(pid) { delete this.doc.players[pid]; this.lastAt.delete(pid); this.save(); }
+  forget(pid) { delete this.doc.players[pid]; this.lastAt.delete(pid); this.jackpot.forget(pid); this.save(); }
   rec(pid) {
     const r = (this.doc.players[pid] ||= { life: { spins: 0, wagered: 0, won: 0, biggest: 0 }, session: null, recent: [], breakUntil: 0, muted: false });
     r.life ||= { spins: 0, wagered: 0, won: 0, biggest: 0 }; r.recent ||= [];
@@ -62,7 +64,7 @@ export class Slots {
       rtp: '~95%', session: this.summary(live, p.bankroll), life: r.life, recent: r.recent.slice(-10),
       breakUntil: r.breakUntil > t ? r.breakUntil : 0, minGapMs: SLOTS.minGapMs, serverNow: t,
       limits: { realityEvery: SLOTS.realityEvery, breakAfterSpins: SLOTS.breakAfterSpins, breakAfterMin: SLOTS.breakAfterMs / 60e3, breakMin: SLOTS.breakMs / 60e3 },
-      paytable: Object.fromEntries(Object.entries(M.pays).map(([k, v]) => [k, v.map((x) => Math.round(x * 100) / 100)])), jackpots: CFG.jackpots, maxWinX: CFG.maxWin,
+      paytable: Object.fromEntries(Object.entries(M.pays).map(([k, v]) => [k, v.map((x) => Math.round(x * 100) / 100)])), jackpots: CFG.jackpots, maxWinX: CFG.maxWin, progressive: this.jackpot.view(),
     };
   }
 
@@ -87,10 +89,15 @@ export class Slots {
     const before = p.bankroll;
     this.accounts.change(p, win - bet, 'slots', 'Slots', { save: false });
     this.mergeTxn(p, s, before);
-    s.lastAt = t; s.spins++; s.wagered = cents(s.wagered + bet); s.won = cents(s.won + win);
+    // the progressive is credited in this same settlement (the pick-em only reveals it), on its own statement line
+    const jp = this.jackpot.spin(p, bet);
+    const jpWin = jp?.amount || 0;
+    if (jp) this.accounts.change(p, jpWin, 'slots', `${jp.tier.toUpperCase()} progressive jackpot · Three Lil' Squatches`, { save: false });
+    s.lastAt = t; s.spins++; s.wagered = cents(s.wagered + bet); s.won = cents(s.won + win + jpWin);
     if (win > s.biggest) { s.biggest = win; s.biggestX = Math.round(res.x * 100) / 100; }
+    if (jpWin > s.biggest) { s.biggest = jpWin; s.biggestX = Math.round((jpWin / bet) * 100) / 100; }
     for (const f of ['toot', 'stash', 'free']) if (res[f]) s.features[f]++;
-    r.life.spins++; r.life.wagered = cents(r.life.wagered + bet); r.life.won = cents(r.life.won + win); r.life.biggest = Math.max(r.life.biggest, win);
+    r.life.spins++; r.life.wagered = cents(r.life.wagered + bet); r.life.won = cents(r.life.won + win + jpWin); r.life.biggest = Math.max(r.life.biggest, win, jpWin);
     const feature = res.toot ? 'toot' : res.free ? 'free' : res.stash ? 'stash' : null;
     r.recent = [...r.recent, { t, bet, win, x: Math.round(res.x * 100) / 100, feature }].slice(-SLOTS.keep);
     // responsible play
@@ -101,7 +108,7 @@ export class Slots {
       reality = this.summary(s, p.bankroll); r.lastSummary = reality; r.session = null; // the break ends the session
     }
     this.accounts.save(); this.save();
-    return { bet, win, x: res.x, result: res, bankroll: p.bankroll, maxBet: maxBetFor(p.bankroll), session: this.summary(r.session, p.bankroll), reality, breakUntil, feature, bigWin: res.x >= 10 };
+    return { bet, win, x: res.x, result: res, bankroll: p.bankroll, maxBet: maxBetFor(p.bankroll), session: this.summary(r.session, p.bankroll), reality, breakUntil, feature, bigWin: res.x >= 10, progressive: this.jackpot.view(), progressiveWin: jp };
   }
   /** Keep the statement readable: one line per slots session instead of one per spin. */
   mergeTxn(p, s, before) {

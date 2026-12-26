@@ -48,5 +48,8 @@ export const sfx = {
   tease(step = 1) { const f = 300 * 2 ** ((step - 1) * 3 / 12); tone(f, f * 1.5, 0.5, { wave: 'sawtooth', vol: 0.035 }); for (let i = 0; i < 5; i++) tone(f * 2 + i * 40, f * 2 + i * 40, 0.05, { wave: 'square', vol: 0.02, at: i * 0.09 }); },
   // feature trigger sting
   trigger() { [0, 4, 7, 12].forEach((n, i) => tone(659 * 2 ** (n / 12), 659 * 2 ** (n / 12), 0.22, { wave: 'triangle', vol: 0.08, at: i * 0.07 })); noise(0.25, { vol: 0.05, lp: 5000 }); },
+  jackpotTrigger() { [0, 7, 12, 19, 24].forEach((n, i) => tone(330 * 2 ** (n / 12), 330 * 2 ** (n / 12), 0.26, { wave: 'square', vol: 0.05, at: i * 0.09 })); noise(0.5, { vol: 0.06, lp: 6000 }); },
+  flip(i = 1) { const f = 520 * 2 ** ((i * 2) / 12); tone(f, f * 1.6, 0.09, { wave: 'triangle', vol: 0.09 }); noise(0.04, { vol: 0.04, lp: 3000 }); },
+  jackpot() { [0, 4, 7, 12, 7, 12, 16, 19, 24].forEach((n, i) => tone(440 * 2 ** (n / 12), 440 * 2 ** (n / 12), 0.24, { wave: 'triangle', vol: 0.09, at: i * 0.11 })); for (let i = 0; i < 14; i++) tone(1800 + (i % 4) * 220, 2400, 0.06, { wave: 'sine', vol: 0.035, at: 0.5 + i * 0.07 }); },
   tick(i = 0) { const f = 900 + (i % 8) * 60; tone(f, f, 0.035, { wave: 'sine', vol: 0.045 }); },
 };

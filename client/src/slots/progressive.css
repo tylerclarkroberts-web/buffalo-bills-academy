@@ -1,0 +1,104 @@
+/* Mini / Major / Grand progressives. One structure, themed per cabinet: forest parlor vs basement brass. */
+.pg-squatch { --pg-bg: rgba(8, 16, 7, .72); --pg-line: #4f7a3a; --pg-title: #ffe9a0; --pg-soft: #b9cfa4; --pg-accent: #b6ff7a;
+  --pg-card: radial-gradient(120% 70% at 50% 0%, rgba(86, 140, 66, .45), transparent 62%), linear-gradient(180deg, #17260f, #0a1108);
+  --pg-tile: linear-gradient(180deg, #4a321b, #2a1b0d); --pg-tile-line: #a8741f; --pg-face: radial-gradient(circle at 50% 40%, #f6ecd2, #d9c69b); --pg-ink: #2a180a;
+  --pg-font: var(--western, 'Rye', serif); }
+.pg-hobbit { --pg-bg: #0f0604; --pg-line: rgba(212, 160, 74, .45); --pg-title: #f7d58b; --pg-soft: #cbb08c; --pg-accent: #7bed9f;
+  --pg-card: radial-gradient(120% 70% at 50% 0%, rgba(255, 196, 80, .24), transparent 60%), linear-gradient(180deg, #2b130c, #110604);
+  --pg-tile: linear-gradient(180deg, #6b3a1c, #3a1b0c); --pg-tile-line: #d4a04a; --pg-face: radial-gradient(circle at 50% 40%, #fff0cf, #dcb877); --pg-ink: #2b1205;
+  --pg-font: 'Anton', Impact, sans-serif; }
+
+/* meter bar on the cabinet */
+.pg-bar { min-width: 0; }
+.pg-bar.pg-hobbit { flex: 0 0 auto; padding: 5px 14px 3px; background: var(--pg-bg); border-bottom: 1px solid var(--pg-line); }
+.pg-pots, .pg-race { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px; }
+.pg-pot { min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--pg-line); background: var(--pg-bg); transition: box-shadow .3s, border-color .3s; }
+.pg-k { font: 700 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--pg-soft); }
+.pg-v { font: 800 15px var(--mono); font-variant-numeric: tabular-nums; color: #f4ecd8; white-space: nowrap; }
+.pg-pot.t-grand { border-color: #c9962e; }
+.pg-pot.t-grand .pg-k, .pg-pot.t-grand .pg-v { color: #ffd966; }
+.pg-pot.t-grand .pg-v { font-size: 17px; text-shadow: 0 0 12px rgba(255, 200, 60, .45); }
+.pg-pot.hot { border-color: #fff3a1; box-shadow: 0 0 0 1px #fff3a1, 0 0 16px rgba(255, 226, 122, .8); }
+.pg-last { margin: 2px 0 0; text-align: center; font: 500 10.5px var(--mono); color: var(--pg-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pg-last b { color: var(--pg-accent); }
+
+/* Slots Parlor cabinet cards */
+.pg-cab { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 8px; margin: 3px auto 0; width: max-content; min-width: 168px; padding: 4px 10px; border-radius: 10px; background: rgba(12, 5, 3, .94); border: 1px solid rgba(212, 160, 74, .6); position: relative; z-index: 2; }
+.pg-cab-pot { display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.pg-cab-pot i { font: 700 8.5px var(--mono); font-style: normal; letter-spacing: .14em; text-transform: uppercase; color: #cbb08c; }
+.pg-cab-pot b { font: 800 11px var(--mono); font-variant-numeric: tabular-nums; color: #f4ecd8; }
+.pg-cab-pot.t-grand { grid-column: 1 / -1; }
+.pg-cab-pot.t-grand i { color: #ffd966; }
+.pg-cab-pot.t-grand b { font-size: 14px; color: #ffd966; text-shadow: 0 0 10px rgba(255, 200, 60, .5); }
+
+/* pick-em bonus */
+.pg-over { position: fixed; inset: 0; z-index: 98; display: flex; align-items: center; justify-content: center; padding: 10px; background: rgba(4, 3, 2, .86); animation: pg-fade .25s ease-out; }
+.pg-card { --pg-t: min(104px, calc((100vw - 90px) / 4), calc((100dvh - 330px) / 3)); max-width: 100%; max-height: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px; border-radius: 18px; background: var(--pg-card); border: 2px solid var(--pg-tile-line); box-shadow: 0 24px 70px rgba(0, 0, 0, .7); width: 480px; }
+.pg-card header { text-align: center; }
+.pg-card h2 { margin: 0; font: 400 clamp(20px, 6vw, 30px)/1.1 var(--pg-font); color: var(--pg-title); letter-spacing: .02em; }
+.pg-card header p { margin: 4px 0 0; font: 600 12px var(--mono); color: var(--pg-soft); }
+.pg-race .pg-pot { flex-direction: column; align-items: center; gap: 2px; padding: 5px 4px; }
+.pg-race .pg-v { font-size: 13px; }
+.pg-race .pg-pot.t-grand .pg-v { font-size: 14.5px; }
+.pg-dots { display: flex; gap: 4px; }
+.pg-dots i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--pg-soft); }
+.pg-dots i.on { background: #ffd966; border-color: #ffd966; box-shadow: 0 0 7px rgba(255, 217, 102, .9); }
+.pg-grid { display: grid; grid-template-columns: repeat(4, var(--pg-t)); grid-auto-rows: var(--pg-t); gap: 8px; justify-content: center; }
+.pg-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 4px; min-width: 0; border-radius: 12px; border: 2px solid var(--pg-tile-line); background: var(--pg-tile); color: var(--pg-ink); cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 3px 8px rgba(0, 0, 0, .45); transition: transform .15s, filter .2s, opacity .3s; }
+.pg-tile:not(:disabled):hover { transform: translateY(-2px); filter: brightness(1.2); }
+.pg-tile:disabled { cursor: default; }
+.pg-tile.open { background: var(--pg-face); animation: pg-flip .3s ease-out; }
+.pg-tile.open span { font: 800 9.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--pg-ink); }
+.pg-tile.t-grand.open { background: radial-gradient(circle at 50% 40%, #fff8cf, #efc552); }
+.pg-tile.match { box-shadow: 0 0 0 3px #fff3a1, 0 0 22px rgba(255, 226, 122, .95); animation: pg-pulse .6s ease-in-out infinite alternate; }
+.pg-tile.dim { opacity: .34; }
+.pg-emb { width: 64%; height: 64%; }
+.pg-q { font: 800 calc(var(--pg-t) * .34)/1 var(--mono); color: var(--pg-title); opacity: .75; }
+.pg-card footer { min-height: 118px; display: flex; align-items: center; justify-content: center; }
+.pg-skip { background: none; border: 1px solid var(--pg-line); border-radius: 999px; color: var(--pg-soft); font: 600 12px var(--mono); padding: 8px 18px; min-height: 36px; cursor: pointer; }
+.pg-skip:hover { color: #fff; }
+.pg-win { display: flex; flex-direction: column; align-items: center; gap: 1px; animation: pg-pop .4s cubic-bezier(.2, 1.5, .4, 1); }
+.pg-win-k { font: 400 17px var(--pg-font); letter-spacing: .08em; text-transform: uppercase; color: var(--pg-title); }
+.pg-win b { font: 800 34px/1.1 var(--mono); color: #ffd966; text-shadow: 0 0 20px rgba(255, 200, 60, .65); }
+.pg-win-bank { font: 500 11px var(--mono); color: var(--pg-soft); }
+.pg-btn { margin-top: 6px; min-width: 150px; min-height: 40px; border: 0; border-radius: 999px; background: linear-gradient(180deg, #ffe27a, #e3a322); color: #2a1600; font: 800 14px var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+
+@keyframes pg-fade { from { opacity: 0; } }
+@keyframes pg-flip { from { transform: rotateY(90deg); } }
+@keyframes pg-pop { from { transform: scale(.7); opacity: 0; } }
+@keyframes pg-pulse { to { transform: scale(1.05); } }
+@media (prefers-reduced-motion: reduce) { .pg-over, .pg-over * { animation: none !important; transition: none !important; } }
+
+@media (pointer: coarse) {
+  .pg-bar.pg-hobbit { padding: 3px 6px 2px; }
+  .pg-pots { gap: 4px; }
+  .pg-pot { flex-direction: column; align-items: center; gap: 0; padding: 2px 3px; }
+  .pg-k { font-size: 8.5px; }
+  .pg-v { font-size: 12.5px; }
+  .pg-pot.t-grand .pg-v { font-size: 13.5px; }
+  .pg-last { font-size: 9.5px; }
+  .pg-cab { min-width: 140px; padding: 3px 8px; }
+  .pg-card { --pg-t: min(96px, calc((100vw - 80px) / 3), calc((100dvh - 350px) / 4)); padding: 12px 10px; width: 370px; }
+  .pg-grid { grid-template-columns: repeat(3, var(--pg-t)); }
+  .pg-race { gap: 4px; }
+  .pg-race .pg-v { font-size: 12px; }
+  .pg-race .pg-pot.t-grand .pg-v { font-size: 13px; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  .pg-last { display: none; }
+  .pg-pot { flex-direction: row; align-items: baseline; gap: 6px; }
+  .pg-card { --pg-t: min(70px, calc((100dvh - 250px) / 2)); width: 520px; gap: 5px; padding: 8px 10px; }
+  .pg-card header p { display: none; }
+  .pg-grid { grid-template-columns: repeat(6, var(--pg-t)); gap: 6px; }
+  .pg-card footer { min-height: 74px; }
+  .pg-win { flex-direction: row; gap: 12px; }
+  .pg-win b { font-size: 24px; }
+  .pg-win-bank { display: none; }
+  .pg-btn { margin-top: 0; min-width: 100px; }
+}
+
+/* sideways phones: the bar is one thin line */
+@media (pointer: coarse) and (max-height: 520px) {
+  .pg-bar .pg-pot { padding: 0 6px; }
+  .pg-bar.pg-hobbit { padding: 2px 6px; }
+}
