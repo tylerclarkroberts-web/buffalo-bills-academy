@@ -455,3 +455,13 @@
   .pg-cab .pg-cab-pot.t-grand { grid-column: auto; }
   .pg-cab .pg-cab-pot.t-grand b { font-size: 12px; }
 }
+
+/* a six-figure bankroll stays on screen on phones */
+@media (pointer: coarse) and (orientation: portrait) {
+  .sr-hud-top { padding-left: 8px; padding-right: 8px; gap: 6px; }
+  .sr-hud-l, .sr-brand { min-width: 0; }
+  .sr-hud-l { gap: 6px; }
+  .sr-brand h1 { font-size: 14px; line-height: 1.15; white-space: normal; }
+  .sr-bank { flex: none; white-space: nowrap; font-size: 13px; padding: 3px 8px; }
+  .sr-hud-r { flex: none; }
+}

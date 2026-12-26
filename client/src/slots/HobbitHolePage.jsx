@@ -653,7 +653,7 @@ export default function HobbitHolePage() {
                   </div>
                 </div>
                 <p className="small muted">
-                  <b>PROGRESSIVE:</b> 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 75%, Major 20%, Grand 5% of the time. It adds about 3% on top of the machine's `95.5% return.
+                  <b>PROGRESSIVE:</b> 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 639, Major 160 and Grand 1 time out of 800. The Grand starts at $50,000 and is a true long shot: 1 in 10,000,000 spins per $1 bet (1 in 100,000 at $100). It adds about 3.2% on top of the machine's ~95.5% return.
                 </p>
                 <div className="hh-pay-grid">
                   {Object.keys(HOBBIT_SYM_META).map((sym) => {
