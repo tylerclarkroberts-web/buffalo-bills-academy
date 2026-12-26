@@ -16,6 +16,14 @@ self.addEventListener('push', (event) => {
       body: String(d.body || ''), tag: d.tag || undefined, renotify: !!d.tag, icon: typeof d.icon === 'string' && d.icon.startsWith('/icons/') ? d.icon : '/icons/icon-192.png', badge: '/icons/badge-96.png',
       data: { url: typeof d.url === 'string' && d.url.startsWith('/') ? d.url : '/' },
     });
+    // Home Screen icon badge (iOS 16.4+ / Android installed apps): `badge` is the player's open-turn count.
+    // A push without a valid `badge` leaves the icon alone.
+    if (typeof d.badge === 'number' && Number.isFinite(d.badge)) {
+      try {
+        if (d.badge > 0) { if (self.navigator?.setAppBadge) await self.navigator.setAppBadge(Math.floor(d.badge)); }
+        else if (self.navigator?.clearAppBadge) await self.navigator.clearAppBadge();
+      } catch { /* badges unsupported or blocked here: the notification still showed */ }
+    }
     if (typeof d.ack === 'string') {
       try {
         const r = await fetch('/api/push/ack', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nonce: d.ack, standalone: await installed() }) });

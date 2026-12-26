@@ -237,8 +237,25 @@ export class TurnAlerts {
     return this.pushTo(p, { title: d.title, body: [d.lines.join(' · '), note].filter(Boolean).join(' · '), url: d.path, tag: d.tag, game: d.game });
   }
   /** Push to all of a player's devices; devices whose subscription the browser says is gone are dropped. */
+  /** The recipient's open-turn count for the Home Screen icon badge (a non-negative integer), or null when it can't be
+   *  worked out, in which case the push carries no `badge` and the device keeps the number it already shows. */
+  badgeFor(p) {
+    if (!p || typeof this.openTurnCount !== 'function') return null;
+    try {
+      const n = this.openTurnCount(p);
+      return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+    } catch { return null; }
+  }
+  /** A payload with the player's current open-turn count attached as `badge` (unchanged when unknown). */
+  withBadge(p, payload) {
+    const badge = this.badgeFor(p);
+    return badge == null ? payload : { ...payload, badge };
+  }
+  /** Push to all of a player's devices; devices whose subscription the browser says is gone are dropped.
+   *  Every push to a known player carries `badge`, their open-turn count, so the Home Screen icon stays right. */
   async pushTo(p, payload, perDevice = null) {
     let ok = false; const gone = [];
+    payload = this.withBadge(p, payload);
     for (const s of [...this.subs(p)]) {
       const r = await this.pusher.send(s, perDevice ? { ...payload, ...perDevice(s) } : payload);
       if (r.ok) ok = true; else if (r.gone) gone.push(s.id);
@@ -343,7 +360,7 @@ export class TurnAlerts {
       this.welcomed.set(wk, now);
       const nonce = this.bonus?.issue(p, id, mine.standalone) || null;
       const payload = { title: 'Calhoun here', body: nonce ? 'You\u2019re on the list, partner. Hang on, something\u2019s coming your way.' : 'Push is live, partner. I\u2019ll tip you off when it\u2019s your turn.', url: '/', tag: 'welcome', ...(nonce ? { ack: nonce } : {}) };
-      await this.pusher.send(mine, payload).then((r) => { if (r.gone) { n.subs = n.subs.filter((s) => s.id !== id); this.service.store.savePlayers(); } });
+      await this.pusher.send(mine, this.withBadge(p, payload)).then((r) => { if (r.gone) { n.subs = n.subs.filter((s) => s.id !== id); this.service.store.savePlayers(); } });
     }
     return this.status(p);
   }

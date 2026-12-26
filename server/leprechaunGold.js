@@ -128,6 +128,14 @@ export class LeprechaunGold {
   // ------------------------------------------------------------------ claiming
   eligible(p) { return !!p && !!(p.google || p.login) && !p.hidden && !p.bot; }
   subs(p) { return p?.notify?.push === false ? [] : p?.notify?.subs || []; }
+  /** Leprechaun pushes are not turns, but they still carry the player's real open-turn count as `badge` (set by app.js)
+   *  so the Home Screen icon keeps showing open turns only. Left off when the count is unknown. */
+  badged(p, payload) {
+    try {
+      const n = typeof this.openTurnCount === 'function' && p ? this.openTurnCount(p) : null;
+      return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? { ...payload, badge: Math.floor(n) } : payload;
+    } catch { return payload; }
+  }
   freeSubs(p) { return this.subs(p).filter((s) => !this.doc.devices[s.id] || this.doc.devices[s.id] === p.id); }
   claimed(p) { return !!p?.leprechaun?.claimedAt; }
 
@@ -153,7 +161,7 @@ export class LeprechaunGold {
     // Guntrad's push goes first: a subscription the push service rejects is not "notifications on", and earns nothing.
     const reached = []; const dead = [];
     for (const s of devices) {
-      const r = await this.pusher.send(s, GRANT_PUSH);
+      const r = await this.pusher.send(s, this.badged(p, GRANT_PUSH));
       if (r.ok) reached.push(s.id); else if (r.gone) dead.push(s.id);
     }
     const now = this.store.players[pid]; // the record may have been replaced while we waited
@@ -223,7 +231,7 @@ export class LeprechaunGold {
       if (!g?.settledAt || g.toldAt) continue;
       g.toldAt = this.now(); this.store.savePlayers();
       const payload = vanishPush({ rank: g.rank, clawback: g.clawback, bankroll: p.bankroll });
-      for (const s of this.subs(p)) await this.pusher.send(s, payload);
+      for (const s of this.subs(p)) await this.pusher.send(s, this.badged(p, payload));
     }
   }
 
@@ -277,7 +285,7 @@ export class LeprechaunGold {
       const g = p.leprechaun;
       if (!g?.pardonedAt || g.pardonToldAt) continue;
       g.pardonToldAt = this.now(); this.store.savePlayers();
-      for (const sub of this.subs(p)) await this.pusher.send(sub, PARDON_PUSH);
+      for (const sub of this.subs(p)) await this.pusher.send(sub, this.badged(p, PARDON_PUSH));
     }
   }
 

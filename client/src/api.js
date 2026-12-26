@@ -38,6 +38,7 @@ export async function refreshSession() {
   ]);
   state = { loading: false, me, config };
   emit();
+  try { window.dispatchEvent(new Event('bba:session')); } catch { /* no window (tests) */ }
   // First Google sign-in on a browser that played before: bring the old player along.
   const legacy = getLegacy();
   if (me?.signedIn && legacy?.token && legacy.id !== me.id) {

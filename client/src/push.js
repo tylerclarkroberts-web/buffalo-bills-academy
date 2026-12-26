@@ -38,3 +38,26 @@ export async function disablePush() {
 export async function thisDeviceSubscribed() {
   try { const reg = await navigator.serviceWorker?.getRegistration(); return !!(await reg?.pushManager.getSubscription()); } catch { return false; }
 }
+
+// ---- Home Screen icon badge (Badging API: iOS 16.4+ Home Screen apps, installed Android/desktop PWAs) ----
+// The number is the player's open turns only: the same Your turns queue the header pill counts.
+let lastBadge = null;
+/** Forget the last number sent, so the next syncAppBadge() call always re-applies it (e.g. after a push changed it). */
+export function forgetAppBadge() { lastBadge = null; }
+/** Show `count` on the Home Screen icon, or clear it at 0. No-op where the browser has no Badging API; never throws.
+ *  Repeats of the same number are skipped, so calling it on every turns refresh is cheap. */
+export function syncAppBadge(count) {
+  const raw = Number(count);
+  const n = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  if (n === lastBadge) return Promise.resolve(false);
+  lastBadge = n;
+  try {
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    if (!nav) return Promise.resolve(false);
+    const call = n > 0
+      ? (typeof nav.setAppBadge === 'function' ? nav.setAppBadge(n) : null)
+      : (typeof nav.clearAppBadge === 'function' ? nav.clearAppBadge() : null);
+    if (!call) return Promise.resolve(false);
+    return Promise.resolve(call).then(() => true, () => { if (lastBadge === n) lastBadge = null; return false; });
+  } catch { if (lastBadge === n) lastBadge = null; return Promise.resolve(false); }
+}

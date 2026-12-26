@@ -425,7 +425,14 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Pending GFR Party mini games for the signed-in player: the top banner reads these (never part of the turns list itself).
   const partyMinigames = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables).map((t) => partyMinigameFor(t, player.id, service.now())).filter(Boolean))
     .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
-  api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]), partyMinigames: partyMinigames(req.player) })));
+  // The Your turns queue, exactly as the header's "Your turns" pill counts it (Hold'em, unseen sweep notices, Scum, Bichos,
+  // GFR Party rolls; never Blackjack, Colonia, Barn challenges or GFR Party mini games).
+  const openTurns = (player) => sortTurns([...listTurns({ player, service, bj, now: service.now() }), ...partyQueue(player)]);
+  api.get('/turns', needPlayer, wrap((req) => ({ turns: openTurns(req.player), partyMinigames: partyMinigames(req.player) })));
+  // Home Screen icon badge: every push to a player carries this count as `badge` (server/turnAlerts.js, server/leprechaunGold.js).
+  const openTurnCount = (player) => openTurns(player).length;
+  alerts.openTurnCount = openTurnCount;
+  gold.openTurnCount = openTurnCount;
   // Tourney: always-open house tables, one per stakes level (server/tourney.js)
   api.get('/tourney', wrap((req) => tourney.lobby(req.player ? accounts.ensure(req.player) : null)));
   api.post('/tourney/:level/sit', needPlayer, wrap((req) => tourney.sit(accounts.ensure(req.player), String(req.params.level))));
