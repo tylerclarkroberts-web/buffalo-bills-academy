@@ -9,6 +9,7 @@ import * as F from './fight.js';
 import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
+import { BIG_HAND_TTL_MS, bigHandRecord, pickScene } from '../bigHand.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -722,6 +723,9 @@ function wrapUp(t, ctx, result) {
   const contributed = {};
   for (const p of h.players) if (p) contributed[p.playerId] = p.total || 0;
   t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, contributed, ...result };
+  // A big pot gets the bowling-alley show. Kept beside lastHand so a few small hands don't bury it.
+  const big = bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now });
+  if (big) t.bigHand = big;
   t.hand = null;
   // Last one standing with everyone else's chips: record the sweep while busted seats are still here.
   maybeRecordSweep(t, ctx);
@@ -732,6 +736,8 @@ function wrapUp(t, ctx, result) {
   });
   syncHeadsUp(t); // heads-up over (cup won, someone left, a third player in): back to the base blinds
   maybeScheduleHand(t, ctx);
+  // On sub-minute clocks, don't deal the next hand underneath a show nobody can skip.
+  if (big && t.nextHandAt && t.settings.turnSeconds < 60) t.nextHandAt = Math.max(t.nextHandAt, ctx.now + pickScene(big.tier, t.code, big.number).ms + 2000);
   if (!t.nextHandAt && t.status === 'playing') log(t, ctx, 'Waiting for at least 2 players with chips (rebuy, sit back in, or invite friends)');
 }
 
@@ -919,6 +925,7 @@ export function viewFor(t, playerId, now) {
     fight: fightView(t.fight),
     seats, hand, legal: mySeat >= 0 ? legalActions(t, mySeat) : null,
     lastHand: t.lastHand, standings,
+    bigHand: t.bigHand && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
     sweep: sweepView(t, playerId),
     // v49: last finished hand's showdown (hand is over, so its cards are public); per-player 'seen' for the auto-play
     showdown: t.lastShowdown || null, showdownSeen: !!t.lastShowdown && (t.showdownSeen?.[playerId] ?? -1) >= t.lastShowdown.number, log: t.log.slice(-MAX_LOG), serverNow: now,

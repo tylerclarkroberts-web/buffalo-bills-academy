@@ -1,0 +1,21 @@
+/* Big-pot show: scoreboard, lane, footer. Fills the screen on every device and never scrolls. */
+.bighand { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; overflow: hidden; background: #07020f; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; font-family: VT323, 'Courier New', monospace; }
+.bh-board { padding: calc(8px + env(safe-area-inset-top)) 14px 0; background: linear-gradient(#1b0b38, #0d041f); text-align: center; }
+.bh-tier { font-size: clamp(17px, 3vmin, 26px); letter-spacing: .14em; color: #4ff5ff; text-shadow: 0 0 10px #2fe6ff; }
+.mega .bh-tier { color: #ffe36b; text-shadow: 0 0 12px #ff9b1f; animation: bh-glow 1s steps(2, jump-none) infinite; }
+.bh-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0 8px; }
+.bh-frames { display: flex; gap: 3px; min-width: 62px; }
+.bh-frames i { display: grid; place-items: center; width: 19px; height: 24px; font-style: normal; font: 400 17px/1 Anton, Impact, sans-serif; color: #ff4f6d; border: 1px solid #ffd34d; background: #14072b; }
+.bh-title { margin: 0; flex: 1; font: 400 clamp(20px, 4.4vmin, 38px)/1.05 Anton, Impact, sans-serif; letter-spacing: .04em; color: #fff; text-shadow: 0 0 12px #ff2fb9, 2px 2px 0 #5a0f4a; }
+.bh-clock { min-width: 62px; padding: 2px 6px; border: 2px solid #ffd34d; border-radius: 6px; background: #000; color: #ff5b5b; font-size: 26px; font-variant-numeric: tabular-nums; }
+.bh-bar { height: 4px; margin: 0 -14px; background: #2a1650; }
+.bh-bar span { display: block; height: 100%; background: linear-gradient(90deg, #2fe6ff, #ff2fb9, #ffd34d); }
+.bh-stage { flex: 1; min-height: 0; width: 100%; display: block; }
+.bh-foot { padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); background: linear-gradient(#0d041f, #1b0b38); border-top: 2px solid #ffd34d; text-align: center; font-size: clamp(17px, 2.8vmin, 24px); line-height: 1.15; }
+.bh-winner b { color: #ffe36b; font-weight: 400; }
+.bh-winner em { color: #7dff6b; font-style: normal; }
+.bh-winner span { color: #b9a9e0; }
+.bh-losers { color: #ff8ad8; font-size: .85em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@keyframes bh-glow { 50% { color: #fff; } }
+@media (pointer: coarse) { .bh-board { padding-left: 10px; padding-right: 10px; } .bh-bar { margin: 0 -10px; } }
+@media (prefers-reduced-motion: reduce) { .mega .bh-tier { animation: none; } }
