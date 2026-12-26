@@ -160,8 +160,23 @@ test('clock-in includes bug only when the barn holds a living creature', async (
     s.clock.t += 50; // hatch while still on shift
     // Draw a little acid before clocking out: an empty bucket earns a Foreman's lecture, which blocks the next clock-in.
     let shift = start1.body;
+    // Must check in near the pool via the tunnel heartbeat before probing.
+    assert.equal((await a.post('/api/mines/probe', { ...V2, shiftId: shift.shiftId, poolId: shift.currentPoolId })).status, 409);
+    const poolSpot = shift.pools.find((p) => p.id === shift.currentPoolId);
+    const grid = shift.grid || makeMaze(shift.seed, shift.cells, shift.tier).grid;
+    const walkTo = async (goal) => {
+      const start = shift.start || { x: 1, y: 1 };
+      const p = pathBetween(grid, start.x, start.y, goal.x, goal.y);
+      for (const step of [start, ...p]) {
+        s.clock.t += 400;
+        await a.post('/api/mines/pvp/tick', { ...V2, shiftId: shift.shiftId, x: step.x, y: step.y, yaw: 0 });
+      }
+    };
+    await walkTo(poolSpot);
     for (let k = 0; !shift.pools.find((p) => p.id === shift.currentPoolId)?.remaining && k < 400; k++) {
       s.clock.t = Math.max(s.clock.t + 2500, shift.readyAt || 0);
+      const curPool = shift.pools.find((p) => p.id === shift.currentPoolId);
+      await a.post('/api/mines/pvp/tick', { ...V2, shiftId: shift.shiftId, x: curPool.x, y: curPool.y, yaw: 0 });
       shift = (await a.post('/api/mines/probe', { ...V2, shiftId: shift.shiftId, poolId: shift.currentPoolId })).body;
     }
     const poolId = shift.currentPoolId;

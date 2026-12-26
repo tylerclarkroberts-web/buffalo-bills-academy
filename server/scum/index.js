@@ -13,8 +13,10 @@ import { attachSeatBugs, tableBugOf } from '../tableBug.js';
 import * as S from './rules.js';
 import * as Royal from './royal.js';
 import { botMove, botGift } from './brain.js';
+import { denverDay } from '../admin/report.js';
 
 export const cryptoRng = (n) => crypto.randomInt(n);
+export const BOT_DAILY_CAP = 150;
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LIMITS = { turnSecs: [30, 120, 600, 3600, 86400], maxSeats: [3, 4, 5, 6, 7], bots: [0, 1, 2, 3, 4, 5, 6] };
 const BOT_NAMES = ['Dusty', 'Slim', 'Ma Barker', 'Two-Toes', 'Deacon', 'Lil Ruth'];
@@ -152,9 +154,22 @@ export class Scum {
       this.dealIn(t, order, null);
     });
   }
-  /** Can this seat cover the worst dues? Bots always can (the house backs them); so can everyone with payouts off. */
+  humanCountPresent(t) { return this.present(t).filter((s) => !t.seats[s].bot).length; }
+  botEarnedToday(pid) {
+    const day = denverDay(this.now());
+    return this.doc.botEarned?.[day]?.[pid] || 0;
+  }
+  addBotEarned(pid, amt) {
+    if (!(amt > 0)) return;
+    const day = denverDay(this.now());
+    // Keep only today's bucket so scum.json stays tiny.
+    if (!this.doc.botEarned || Object.keys(this.doc.botEarned).some((d) => d !== day)) this.doc.botEarned = { [day]: this.doc.botEarned?.[day] || {} };
+    this.doc.botEarned[day][pid] = (this.doc.botEarned[day][pid] || 0) + amt;
+  }
+  /** Can this seat cover the worst dues? Bots always can (the house backs them); so can everyone with payouts off or solo vs bots. */
   funded(t, s) {
     const x = t.seats[s]; if (!this.payouts || !x || x.bot) return true;
+    if (this.humanCountPresent(t) < 2) return true;
     const p = this.getPlayer(x.id); if (!p) return false;
     this.accounts.ensure(p);
     return p.bankroll + 1e-9 >= S.DUES_MAX;
@@ -294,15 +309,30 @@ export class Scum {
     const move = (p, amt, note) => { if (!p || !amt) return 0; const a = amt < 0 ? -Math.min(-amt, Math.max(0, p.bankroll)) : amt; if (a) this.accounts.change(p, a, 'scum', `SCUM: ${note} (${where})`, { save: false }); return a; };
     const NOTE = { king: 'King payout', queen: 'Queen payout', babyScum: 'Baby Scum dues', scum: 'Scum dues' };
     const botRound = t.lastRound.finish.some((x) => t.seats[x.seat]?.bot);
+    const humans = t.lastRound.finish.filter((x) => !t.seats[x.seat]?.bot).length;
+    if (humans < 2) {
+      t.lastRound.practice = true;
+      for (const x of t.lastRound.finish) x.net = 0;
+      return;
+    }
     const PAY = botRound ? S.PAY_BOTS : S.PAY;
     if (botRound) t.lastRound.botPay = true;
+    const capHousePay = (pid, amt) => {
+      if (!botRound || !(amt > 0) || !pid) return amt;
+      return Math.min(amt, Math.max(0, BOT_DAILY_CAP - this.botEarnedToday(pid)));
+    };
     for (const x of t.lastRound.finish) {
       const want = PAY[x.title] || 0; if (!want) continue;
       const bot = !!t.seats[x.seat]?.bot;
-      x.pay = bot ? want : move(pl(x.seat), want, NOTE[x.title]);
-      if (bot) x.house = true;
+      if (bot) {
+        x.pay = want; x.house = true;
+      } else {
+        const capped = capHousePay(key(x.seat), want);
+        x.pay = move(pl(x.seat), capped, NOTE[x.title]);
+        if (botRound && x.pay > 0) this.addBotEarned(key(x.seat), x.pay);
+      }
       if (x.pay < 0 && x.pay > want) x.short = true;
-      if (x.title === 'king') t.kingPay[key(x.seat)] = (t.kingPay[key(x.seat)] || 0) + want;
+      if (x.title === 'king') t.kingPay[key(x.seat)] = (t.kingPay[key(x.seat)] || 0) + (bot ? want : (x.pay || 0));
     }
     const king = t.lastRound.finish.find((x) => x.title === 'king');
     const oldKing = prev && Object.keys(prev).map(Number).find((s) => prev[s] === 'king');
@@ -311,7 +341,11 @@ export class Scum {
       let amt = owed;
       if (owed > 0) {
         if (!t.seats[oldKing].bot) { const p0 = pl(oldKing); amt = p0 ? -move(p0, -owed, `dethroned by ${king.name}, paid their King payouts`) : 0; }
-        if (amt) move(pl(king.seat), amt, `from Scum to King, took ${this.nm(t, oldKing)}'s King payouts`);
+        else if (!t.seats[king.seat]?.bot) { amt = capHousePay(key(king.seat), owed); }
+        if (amt) {
+          const paid = move(pl(king.seat), amt, `from Scum to King, took ${this.nm(t, oldKing)}'s King payouts`);
+          if (botRound && t.seats[oldKing].bot && paid > 0) this.addBotEarned(key(king.seat), paid);
+        }
       }
       t.kingPay[k0] = 0;
       t.lastRound.s2k = { seat: king.seat, name: king.name, from: oldKing, fromName: this.nm(t, oldKing), amt, owed, house: !!t.seats[oldKing].bot };
@@ -493,7 +527,7 @@ export class Scum {
     }
     return {
       game: 'scum', code: t.code, name: t.name, status: t.status, isHost: t.hostId === viewerId, hostName: t.hostName, turnSec: t.turnSec, maxSeats: t.maxSeats, bots: t.settings.bots,
-      minPlayers: S.MIN_PLAYERS, payouts: this.payouts ? { ...S.PAY, bots: S.PAY_BOTS, need: S.DUES_MAX } : null, hold: !!t.hold, mySeat: me,
+      minPlayers: S.MIN_PLAYERS, payouts: this.payouts ? { ...S.PAY, bots: S.PAY_BOTS, need: S.DUES_MAX, practice: this.humanCountPresent(t) < 2 } : null, hold: !!t.hold, mySeat: me,
       bankroll: me >= 0 && this.payouts && !t.seats[me].bot ? this.getPlayer(viewerId)?.bankroll ?? null : null, seats, round, lastRound: t.lastRound, titles: t.titles, waiting, here, seq: t.seq, now,
       log: t.log.filter((e) => !e.vis || e.vis.includes(me)).slice(-80),
       royal: this.royalView(t, viewerId),

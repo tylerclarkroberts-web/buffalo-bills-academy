@@ -170,7 +170,7 @@ test('HTTP: talk, swing and pick up through the API, checked against the heartbe
   const user = await fetch(base + '/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Miner', email: 'npcs@example.test' }) });
   cookie = user.headers.get('set-cookie').split(';')[0];
   const s = (await post('/api/mines/start', version)).body, npc = s.npcs[0];
-  assert.equal((await post('/api/mines/npc/talk', { shiftId: s.shiftId, npc: npc.id })).status, 200);
+  assert.equal((await post('/api/mines/npc/talk', { shiftId: s.shiftId, npc: npc.id })).status, 409, 'no heartbeat yet: cannot talk from the lift');
   assert.equal((await post('/api/mines/npc/hit', { shiftId: s.shiftId, npc: npc.id })).status, 409, 'no heartbeat yet: from the lift, nothing lands');
   // walk the heartbeat up to the miner along the tunnels, a tile a second
   const shift = app.service.store.loadDoc('mines', {}).active[user.headers ? Object.keys(app.service.store.loadDoc('mines', {}).active)[0] : ''];
@@ -183,6 +183,7 @@ test('HTTP: talk, swing and pick up through the API, checked against the heartbe
   route.pop(); // stop on the tile in front of him
   const bank = app.service.store.players[(await (await fetch(base + '/api/me', { headers: { cookie } })).json()).id]?.bankroll;
   for (const [x, y] of route) { clock.now += 1000; assert.equal((await post('/api/mines/pvp/tick', { ...version, shiftId: s.shiftId, x, y, yaw: 0 })).body.snap, undefined); }
+  assert.equal((await post('/api/mines/npc/talk', { shiftId: s.shiftId, npc: npc.id })).status, 200, 'talking works once walked up');
   let r;
   for (let i = 0; i < HITS_TO_DROP; i++) { clock.now += 300; r = await post('/api/mines/npc/hit', { shiftId: s.shiftId, npc: npc.id }); assert.equal(r.status, 200, JSON.stringify(r.body)); }
   assert.equal(r.body.down, true);

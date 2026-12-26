@@ -373,7 +373,24 @@ export function findAnomalies({ players, rows, ledger, access, bj, bjSeat, docs,
   const rates = minesRows.filter((m) => m.perHour && m.timedShifts >= 5).map((m) => m.perHour);
   const med = rates.length ? [...rates].sort((a, b) => a - b)[rates.length >> 1] : 0;
   for (const m of minesRows) if (m.perHour && m.timedShifts >= 5 && med && m.perHour > 2.5 * med) add('low', 'mine-rate', `${m.name} earns $${Math.round(m.perHour).toLocaleString('en-US')}/h mining, ${(m.perHour / med).toFixed(1)}× the median`, [m.id]);
-  void rows; void now;
+  // bot-scale volume and uptime alerts
+  const activeHours = {}; // pid|day -> Set(hour)
+  const markHour = (pid, ts) => { if (!pid || !ts) return; (activeHours[`${pid}|${denverDay(ts)}`] ||= new Set()).add(denverHour(ts).hour); };
+  for (const x of ledger) if (x.type !== 'start') markHour(x.p, x.t);
+  for (const p of players) {
+    const b = bjSeat[p.id];
+    if (b && b.rounds >= 2000) add(b.rounds >= 10000 ? 'high' : 'med', 'bj-volume', `${p.name} played ${b.rounds.toLocaleString('en-US')} blackjack rounds ($${Math.round(b.wagered).toLocaleString('en-US')} wagered)`, [p.id]);
+    const m = minesRows.find((x) => x.id === p.id);
+    if ((m?.shifts || 0) >= 300) add(m.shifts >= 750 ? 'high' : 'med', 'mine-volume', `${p.name} logged ${m.shifts.toLocaleString('en-US')} Acid Mines shifts`, [p.id]);
+    if (p.createdAt && now - p.createdAt >= 6 * 3600e3 && (p.mining?.shifts || 0) >= 30 && (p.mining?.totalMs || 0) / (now - p.createdAt) > 0.35) {
+      add('high', 'bot-uptime', `${p.name} spent ${Math.round(100 * p.mining.totalMs / (now - p.createdAt))}% of all time since joining inside the Acid Mines`, [p.id]);
+    }
+    for (const h of p.mining?.history || []) markHour(p.id, h.t);
+  }
+  for (const [k, hrs] of Object.entries(activeHours)) {
+    if (hrs.size >= 18) { const [id, day] = k.split('|'); add('high', 'bot-hours', `${nameOf(id)} was active across ${hrs.size}/24 hours on ${day}`, [id], { day }); }
+  }
+  void rows;
   const rank = { high: 0, med: 1, low: 2 };
   return out.sort((a, b) => rank[a.sev] - rank[b.sev] || (b.t || 0) - (a.t || 0));
 }

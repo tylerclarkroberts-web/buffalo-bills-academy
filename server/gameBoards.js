@@ -64,7 +64,7 @@ function poker(p, ctx) {
 function blackjack(p, ctx) {
   const { bj } = ctx, e = bj.earnings(p.id);
   const t = { tables: 0, rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0, biggest: 0 };
-  const add = (s) => { for (const k of Object.keys(t)) t[k] = cents(t[k] + num(s?.[k])); };
+  const add = (s) => { for (const k of Object.keys(t)) t[k] = k === 'biggest' ? Math.max(t.biggest, cents(num(s?.[k]))) : cents(t[k] + num(s?.[k])); };
   if (bj.doc.seatTotals[p.id]) add(bj.doc.seatTotals[p.id]);
   for (const table of Object.values(bj.doc.tables)) for (const s of table.seats || []) if (s && !s.bot && s.id === p.id) { t.tables += 1; add(s.stats); }
   // `partial`: older tables reused seats without a ledger, so only their surviving cash-outs are in the net

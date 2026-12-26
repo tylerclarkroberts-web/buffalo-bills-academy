@@ -6,12 +6,14 @@ import { GameError } from '../engine/game.js';
 import { edgeReport, guntradProblems } from './edge.js';
 
 export const EDGE_VER = 46; // v46: tables made from here on passed the Guntrad floors; older ones are grandfathered
+export const GUNTRAD_MAX_BET_X = 10;
 
 const pick = (v, opts, def) => (opts.includes(Number(v)) ? Number(v) : def);
 export function cleanSettings(s = {}) {
   const house = ['guntrad', 'me', 'player'].includes(s.house) ? s.house : 'guntrad';
   const minBet = pick(s.minBet, LIMITS.minBets, 5);
-  const maxBetX = pick(s.maxBetX, LIMITS.maxBetX, 20);
+  let maxBetX = pick(s.maxBetX, LIMITS.maxBetX, 20);
+  if (house === 'guntrad' && maxBetX > GUNTRAD_MAX_BET_X) maxBetX = GUNTRAD_MAX_BET_X;
   const continuous = s.continuous === true; // individual continuous play: every seat runs its own single-deck game vs the house
   return {
     house,
@@ -44,7 +46,7 @@ export function newTable({ code, name, host, settings }) {
 }
 /** Buried in the middle of the house-rules list so it reads like any other line. */
 export const KASH_RULE = 'A Kash Bet is a royal bet slid onto the felt after you have seen your cards, paid as if it went down before the deal, and only against a player dealer. A dealer who is watching and sees it can call security.';
-const RULE_TEXT = (r) => {
+const RULE_TEXT = (r, houseMode = r?.house) => {
   const rows = [
     r.s17 ? 'Dealer stands on all 17s (S17)' : 'Dealer hits soft 17 (H17)',
     `Blackjack pays ${r.bjPays === 1.5 ? '3:2' : '6:5'}`,
@@ -53,7 +55,7 @@ const RULE_TEXT = (r) => {
     r.insurance ? 'Insurance 2:1 when the dealer shows an ace' : 'No insurance',
     r.surrender ? 'Late surrender: give up half after the peek' : 'No surrender',
     'Dealer peeks for blackjack under an ace or ten',
-    'Single deck; fresh shuffle when fewer than 18 cards are left, announced',
+    houseMode === 'guntrad' ? 'Single deck; Guntrad shuffles fresh every round' : 'Single deck; fresh shuffle when fewer than 18 cards are left, announced',
   ];
   // Not first, not last: after the split line, before insurance.
   rows.splice(4, 0, KASH_RULE);
@@ -91,7 +93,7 @@ export function viewFor(t, viewerId, now) {
   return {
     code: t.code, name: t.name, status: t.status, hostId: t.hostId, isHost: t.hostId === viewerId,
     house: { mode: t.house.mode, name: t.house.name, id: t.house.id, bank: t.house.bank, net: t.house.net, isMe: t.house.id === viewerId },
-    rules: t.rules, ruleText: RULE_TEXT(t.rules), edge: tableEdge(t), royal: royalInfo(t.royal), limits: { ...t.limits, maxNow: maxBetNow(t) }, turnSec: t.turnSec, maxSeats: t.maxSeats,
+    rules: t.rules, ruleText: RULE_TEXT(t.rules, t.house?.mode), edge: tableEdge(t), royal: royalInfo(t.royal), limits: { ...t.limits, maxNow: maxBetNow(t) }, turnSec: t.turnSec, maxSeats: t.maxSeats,
     seats: t.seats.map((s, i) => (s && !s.left ? { i, id: s.bot ? null : s.id, name: s.name, bot: !!s.bot, chips: s.chips, me: s.id === viewerId, stats: s.stats } : null)),
     mySeat, deckLeft: t.deck ? t.deck.length : 52, shuffles: t.shuffles,
     round: r ? { no: r.no, phase: r.phase, turn: r.turn, deadline: r.deadline, bets: Object.fromEntries(Object.entries(r.bets).map(([k, b]) => [k, b.out ? { out: true } : { bet: b.bet, side: b.side }])),

@@ -932,6 +932,7 @@ export function viewFor(t, playerId, now) {
 // never more than FIGHT_CAP_BB big blinds (so a rich player isn't risking $1,000 to win back a $20 blind).
 export const FIGHT_PCT = 5;
 export const FIGHT_CAP_BB = 10;
+export const FIGHT_MAX_REFUND = 50; // house never refunds more than $50 per bout even on giant custom tables
 export const FIGHT_LIMIT_MS = Math.ceil((F.MAX_FRAMES / F.FPS) * 1000) + 30000; // longest possible fight + loading slack
 export const FIGHT_CLOCK_SLACK_FRAMES = 2 * F.FPS; // a replay may run at most 2 seconds ahead of the wall clock
 /** 5% of a bankroll in whole dollars (rounded), at least $1, never more than they have or 10 big blinds. 0 if they have under $1. */
@@ -945,7 +946,7 @@ function offerFight(t, seat, ctx) {
   if (!t.econ || typeof ctx.bankrollOf !== 'function') return; // only on tables backed by real bankrolls
   if (s.sittingOut || s.leaving || p.total <= 0) return;
   if (fightStake(ctx.bankrollOf(s.playerId), t.settings.bigBlind) < 1) return;
-  h.fightOffer = { seat, playerId: s.playerId, refund: p.total, status: 'open' };
+  h.fightOffer = { seat, playerId: s.playerId, refund: Math.min(p.total, FIGHT_MAX_REFUND), status: 'open' };
 }
 function fightBook(t) { return (t.fightBook ||= { refund: {}, take: {} }); }
 export function startFight(t, playerId, { id, seed }, ctx) {

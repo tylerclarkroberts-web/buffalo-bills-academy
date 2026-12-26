@@ -10,6 +10,10 @@ import { lookOf } from './shop.js';
 import { checkUsername, normUsername } from './passwords.js';
 import { attachSeatBugs } from './tableBug.js';
 import { tourneyInfo } from './tourney.js';
+import { denverDay } from './admin/report.js';
+
+export const FIGHT_COOLDOWN_MS = 5 * 60 * 1000;
+export const FIGHT_DAILY_WIN_CAP = 100;
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I to avoid typos
 const HOUR = 3600e3;
@@ -423,19 +427,44 @@ export class PokerService {
   }
   // ----- Fight Guntrad -----
   fightSeed() { return crypto.randomInt(1, 2 ** 31); } // unpredictable when live; a test that needs a win pins one
+  guntradWonToday(playerId, now = this.now()) {
+    const day = denverDay(now);
+    const txns = this.store.players[playerId]?.txns || [];
+    return txns.reduce((sum, e) => (e && e.type === 'guntrad' && e.amount > 0 && denverDay(e.t) === day ? sum + e.amount : sum), 0);
+  }
   fightStart(code, player) {
-    return this.mutate(code, (t, ctx) => G.startFight(t, player.id, { id: crypto.randomUUID(), seed: this.fightSeed() }, ctx), player.id);
+    const tbl = this.getTable(code);
+    const offer = tbl.hand?.fightOffer;
+    if (offer && offer.playerId === player.id && offer.status === 'open') {
+      const now = this.now();
+      const last = this.fightLastAt?.get(player.id);
+      if (last != null && now - last < FIGHT_COOLDOWN_MS) throw new G.GameError('Guntrad is still icing his jaw from your last bout. Give him five minutes.', 429);
+      if (this.guntradWonToday(player.id, now) >= FIGHT_DAILY_WIN_CAP) throw new G.GameError('Guntrad already covered enough of your blinds today. Play some cards.', 429);
+    }
+    const r = this.mutate(code, (t, ctx) => G.startFight(t, player.id, { id: crypto.randomUUID(), seed: this.fightSeed() }, ctx), player.id);
+    (this.fightLastAt ||= new Map()).set(player.id, this.now());
+    return r;
   }
   fightDecline(code, player) { return this.mutate(code, (t, ctx) => G.declineFight(t, player.id, ctx), player.id); }
   fightForfeit(code, player, id) { const r = this.mutate(code, (t, ctx) => G.forfeitFight(t, player.id, id, ctx), player.id); this.liveDone(r); return r; }
   fightSubmit(code, player, { id, log, frames }) {
+    const t = this.getTable(code); const f = t.fight;
+    if (!f || f.id !== id) throw new G.GameError('No such fight', 404);
+    if (f.playerId !== player.id) throw new G.GameError('That is not your fight', 403);
+    if (f.status !== 'running') throw new G.GameError('That fight is already over', 409);
     const live = this.fightLive?.get(id);
+    if (Array.isArray(log) && log.length > 0) {
+      const minFrames = Math.min(120, Math.floor((Number(frames) || 0) / 4));
+      if (!live || !live.firstAt || live.frame < minFrames || this.now() - live.firstAt < 1000) {
+        throw new G.GameError('Fight replay rejected (not streamed live)');
+      }
+    }
     // the final replay has to continue exactly what was streamed live while playing
     if (live && live.log.length && Array.isArray(log)) {
       const n = live.log.length;
       if (log.length < n || live.log.some((e, i) => !Array.isArray(log[i]) || log[i][0] !== e[0] || log[i][1] !== e[1])) throw new G.GameError('Fight replay rejected (does not match the live fight)');
     }
-    const r = this.mutate(code, (t, ctx) => G.finishFight(t, player.id, { id, log, frames }, ctx), player.id);
+    const r = this.mutate(code, (tb, ctx) => G.finishFight(tb, player.id, { id, log, frames }, ctx), player.id);
     this.liveDone(r);
     return r;
   }
@@ -449,7 +478,7 @@ export class PokerService {
     if (f.status !== 'running') throw new G.GameError('That fight is already over', 409);
     this.fightLive ||= new Map();
     let live = this.fightLive.get(id);
-    if (!live) { for (const [k, v] of this.fightLive) if (this.now() - v.at > 10 * 60000) this.fightLive.delete(k); live = { code: t.code, log: [], frame: 0, at: this.now(), posts: [] }; this.fightLive.set(id, live); }
+    if (!live) { for (const [k, v] of this.fightLive) if (this.now() - v.at > 10 * 60000) this.fightLive.delete(k); live = { code: t.code, log: [], frame: 0, at: this.now(), firstAt: null, posts: [] }; this.fightLive.set(id, live); }
     const now = this.now();
     live.posts = live.posts.filter((x) => now - x < 1000);
     if (live.posts.length >= 12) throw new G.GameError('Slow down', 429);
@@ -463,6 +492,7 @@ export class PokerService {
       if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || e[0] <= last || e[0] > frame || !Number.isInteger(e[1]) || e[1] < 0 || e[1] > 255) throw new G.GameError('Bad stream chunk');
       last = e[0];
     }
+    if (frame > 0 && !live.firstAt) live.firstAt = now;
     live.log.push(...log); live.frame = frame; live.at = now;
     if (live.log.length > F.LOG_MAX) throw new G.GameError('Fight replay too long');
     return { next: live.log.length, frame };

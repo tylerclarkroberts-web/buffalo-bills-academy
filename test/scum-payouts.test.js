@@ -3,7 +3,7 @@
 // under $10 you sit out until the mines pay.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Scum } from '../server/scum/index.js';
+import { Scum, BOT_DAILY_CAP } from '../server/scum/index.js';
 import { Accounts } from '../server/accounts.js';
 import { classify, SOURCES } from '../server/admin/report.js';
 import * as S from '../server/scum/rules.js';
@@ -149,6 +149,26 @@ test('bots never touch money; the payouts flag off moves nothing', () => {
   assert.deepEqual([P.a.bankroll, P.b.bankroll, P.c.bankroll], [1000, 1000, 0]);
   assert.equal(s.view(P.a, t.code).payouts, null);
   assert.equal(S.PAY.commoner, 0); assert.equal(S.DUES_MAX, -S.PAY.scum);
+});
+
+test('solo human vs bots is practice ($0 payouts) and 2-human bot rounds cap positive house payouts per day', () => {
+  const { s, P, clock } = svc({ bank: { a: 0 } });
+  const solo = open(s, P, ['a'], 2); // 1 broke human + 2 bots still deals as practice
+  assert.equal(s.view(P.a, solo.code).payouts.practice, true);
+  finish(s, solo, [0, 1, 2]);
+  assert.equal(P.a.bankroll, 0, 'solo human vs bots pays $0');
+  assert.equal(solo.lastRound.practice, true);
+  assert.equal(solo.kingPay.a || 0, 0, 'solo practice accumulates no kingPay');
+
+  // 2 humans + 1 bot: King payouts stop once BOT_DAILY_CAP ($150/day) is hit.
+  P.a.bankroll = 1000;
+  const pair = open(s, P, ['a', 'b'], 1);
+  for (let i = 0; i < 8; i++) finish(s, pair, [0, 1, 2]);
+  assert.equal(P.a.bankroll, 1000 + BOT_DAILY_CAP, 'bot-table positive house payouts cap at $150/day');
+  // Next Denver day resets the daily cap
+  clock.t += 24 * 3600e3;
+  finish(s, pair, [0, 1, 2]);
+  assert.equal(P.a.bankroll, 1000 + BOT_DAILY_CAP + S.PAY_BOTS.king);
 });
 
 /** Run the exchange out on the clock (tribute and give-back by timeout) so play starts. */

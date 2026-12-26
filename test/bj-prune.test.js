@@ -51,7 +51,7 @@ test('only finished, settled tables quiet for 30 days are pruned; seat stats sur
   assert.equal(tel.doc.bjSeen[old.code], undefined, 'a reused code starts fresh');
   assert.equal(tel.doc.bjSeen[closed.code], undefined);
   assert.ok(tel.doc.bjSeen[chips.code] !== undefined);
-  assert.deepEqual(f.bj.doc.seatTotals.ann, { tables: 1, rounds: 4, wagered: 40, won: 30, lost: 20, bj: 1 });
+  assert.deepEqual(f.bj.doc.seatTotals.ann, { tables: 1, rounds: 4, wagered: 40, won: 30, lost: 20, bj: 1, biggest: 10 });
   const after = buildReport({ now: f.now, players: f.P, docs: { blackjack: f.bj.doc } })._detail.bjSeat.ann;
   assert.deepEqual(after, before, 'admin numbers never drop');
   const saved = JSON.parse(fs.readFileSync(path.join(f.dir, 'blackjack.json'), 'utf8'));

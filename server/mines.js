@@ -153,7 +153,9 @@ export const RICH_FREE = 80, RICH_STEPS = 62;
 export const richAt = (steps, quality = 1) => Math.round(quality * (1000 + 1000 * Math.max(0, steps - RICH_FREE) / RICH_STEPS)); // thousandths, like every quantity here
 /** What the bucket is worth as plain acid: units weighted by how rich each pool was. Shifts dug before richness count plain. */
 const worthOf = (s) => s.worth ?? s.collected;
-const MAX_SHIFTS_PER_HOUR = 120;
+export const MAX_SHIFTS_PER_HOUR = 20;
+export const MAX_SHIFTS_PER_DAY = 40;
+export const POOL_REACH_TILES = 3.25;
 const GUIDE_MEDICINE = 500, VIGIL_MS = 18_000;
 export const BUCKET_CAPACITY = 100;
 export const EXTRACTION_RATE = 5;
@@ -271,6 +273,7 @@ export class Mines {
     });
     this.wildRosters = new Map();
     this.busy = () => false; // set by the PvP module: no mining while your bug is mid-battle
+    this.pose = null; // (playerId, shiftId) -> { x, y } in tiles from the checked PvP heartbeat (wired in app.js)
     this.doc = store.loadDoc('mines', { active: {} });
     this.holds = new Map(); // Never resume a held button after a disconnect or restart.
     this.wormInt = wormInt || ((n) => crypto.randomInt(n)); // worms have their own source: they never see the payout roll
@@ -514,8 +517,11 @@ export class Mines {
       e.code = 'heeshee_afraid';
       throw e;
     }
-    const recent = (player.mining?.recentStarts || []).filter((t) => now - t < 3600e3);
-    if (recent.length >= MAX_SHIFTS_PER_HOUR) throw new GameError('The foreman says you have worked enough shifts this hour. Come back later.', 429);
+    const recentDay = (player.mining?.recentStarts || []).filter((t) => now - t < 24 * 3600e3);
+    const recentHour = recentDay.filter((t) => now - t < 3600e3);
+    if (recentHour.length >= MAX_SHIFTS_PER_HOUR) throw new GameError('Foreman says you are burning through elevator cable. Take a breather before clocking back in.', 429);
+    if (recentDay.length >= MAX_SHIFTS_PER_DAY) throw new GameError('Union cap: forty shifts in twenty-four hours is plenty. Go see daylight.', 429);
+    const recent = recentDay;
     const gear = this.gear(player.id);
     if (String(request.shaft) === '13' && !this.shaft13Open) throw new GameError('Shaft 13 is closed "for safety." Payroll taped over the elevator button.', 403);
     const shaft = request.shaft == null ? SHAFTS[0] : gear.shafts.find((s) => s.id === String(request.shaft));
@@ -1015,6 +1021,15 @@ export class Mines {
     }
   }
 
+  /** When the server tracks checked miner positions (app.js), pool actions require standing near the pool. */
+  requireNearPool(player, shift, pool) {
+    if (typeof this.pose !== 'function') return;
+    const here = this.pose(player.id, shift.id);
+    if (!here || Math.hypot(here.x - pool.x, here.y - pool.y) > POOL_REACH_TILES) {
+      throw new GameError('Walk up to the acid pool first.', 409);
+    }
+  }
+
   /** Resolve a v2 deposit once; legacy probes retain their response shape with acid always available. */
   probe(player, shiftId, request = {}) {
     const completed = this.completed(player, shiftId, request); if (completed) return completed;
@@ -1024,6 +1039,7 @@ export class Mines {
       if (spent(cur, this.now())) return this.settle(player, cur);
       const i = this.target(cur, request.poolId);
       if (i < cur.index || cur.pools[i].quantity !== null) return this.publicShift(cur, true, player.id);
+      this.requireNearPool(player, cur, cur.pools[i]);
       const next = structuredClone(cur), pool = next.pools[i];
       const part = this.livePart(next, player.id); // a fainted guide holds nothing up and plunges nothing
       if (pool.cave) hurt(next, HARM.cave, 'cave'); // the roof lands on the miner too, with or without anything in the bucket
@@ -1078,6 +1094,7 @@ export class Mines {
     const i = this.target(cur, request.poolId);
     if (i < cur.index) return this.publicShift(cur, true, player.id);
     if (cur.pools[i].remaining === null) throw new GameError('Inspect the pool before mining.', 425);
+    if (request.action === 'start' || request.action === 'continue') this.requireNearPool(player, cur, cur.pools[i]);
     if (this.busy(player.id)) { this.holds.delete(player.id); throw new GameError('Your bug is mid-battle. Mining can wait.', 409); }
     const hold = this.holds.get(player.id);
     const live = hold?.shiftId === shiftId && hold.poolId === request.poolId && now >= hold.at && now - hold.at <= PULSE_GAP_MS;
