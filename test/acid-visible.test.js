@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { VeinTracker, MINE_REACH, LEAVE_REACH, ERROR_RETRY_MS } from '../client/src/mines/vein.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
 import { createApp } from '../server/app.js';
 
 test('arriving at an uninspected pool asks immediately, with no polling while walking or in flight', () => {
@@ -54,10 +55,20 @@ test('HTTP: immediate inspection permits collection without advancing the shift 
       const ids = { shiftId: shift.shiftId, poolId: shift.currentPoolId };
       const uninspected = await post('extract', { ...ids, action: 'start' });
       assert.equal(uninspected.status, 425, 'inspection still confirms server-owned amounts');
+      // Walk to the pool via the tunnel heartbeat (server checks pool reach before probe/extract).
+      const rawShift = Object.values(r.service.store.loadDoc('mines', {}).active)[0];
+      const g = shiftMaze(rawShift).grid, goal = rawShift.pools.find(p => p.id === ids.poolId);
+      const prev = new Map([['1,1', null]]), q = [[1, 1]];
+      for (let k = 0; k < q.length; k++) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const [x, y] = q[k], key = `${x + dx},${y + dy}`;
+        if (g[y + dy]?.[x + dx] === 0 && !prev.has(key)) { prev.set(key, `${x},${y}`); q.push([x + dx, y + dy]); }
+      }
+      const route = []; for (let at = `${goal.x},${goal.y}`; at; at = prev.get(at)) route.unshift(at.split(',').map(Number));
+      for (const [x, y] of route) { clock.now += 1000; await post('pvp/tick', { shiftId: shift.shiftId, x, y, yaw: 0 }); }
       const probe = await post('probe', ids);
       assert.equal(probe.status, 200);
       const pool = probe.body.pools.find(p => p.id === ids.poolId);
-      assert.equal(pool.remaining, 50); assert.equal(probe.body.serverNow, shift.startedAt);
+      assert.equal(pool.remaining, 50); assert.equal(probe.body.serverNow, clock.now);
       const v = new VeinTracker(); v.flowing = !!pool.remaining; v.inspected = true; v.reach(0.5);
       assert.equal(v.look, 'acid'); assert.equal(v.canMine(), true);
       assert.equal((await post('extract', { ...ids, action: 'start' })).status, 200);

@@ -133,7 +133,7 @@ function BjLobby({ me }) {
   const [house, setHouse] = useState('guntrad');
   const [rules, setRules] = useState(null);
   const [royal, setRoyal] = useState(null);
-  const [money_, setMoney] = useState({ minBet: 5, maxBetX: 20, buyIn: 500, houseBank: 1000, turnSec: 86400, maxSeats: 5, bots: 1, continuous: false }); // v51: one bot by default so Open & deal is one tap
+  const [money_, setMoney] = useState({ minBet: 5, maxBetX: 10, buyIn: 500, houseBank: 1000, turnSec: 86400, maxSeats: 5, bots: 1, continuous: false }); // v51: one bot by default so Open & deal is one tap
   const [prev, setPrev] = useState(null);
   const narrow = useMedia('(max-width: 899px) and (not ((orientation: landscape) and (max-height: 520px)))');
   useEffect(() => { api('GET', '/bj').then((r) => { setInfo(r); setRules(r.defaults); setRoyal(Object.fromEntries(Object.entries(r.royalEv).map(([k, v]) => [k, { on: v.on, ...Object.fromEntries(r.royal[k].tiers.map((t) => [t.k, v[t.k]])) }]))); if (r.tables.length) setTab('tables'); }).catch((e) => setErr(e.message)); }, []);
@@ -177,7 +177,7 @@ function BjLobby({ me }) {
         </div>}
         {sec === 'house' && <div className="bj-grid2 bj-housegrid">
           <label className="bj-field"><span>Table name</span><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} data-test="bj-name" /></label>
-          <Seg test="bj-house" label="Who is the house?" value={house} onChange={setHouse} options={[['guntrad', 'Guntrad'], ['me', 'Me'], ['player', 'Another player']]} />
+          <Seg test="bj-house" label="Who is the house?" value={house} onChange={(v) => { setHouse(v); if (v === 'guntrad' && money_.maxBetX > 10) setMoney({ ...money_, maxBetX: 10 }); }} options={[['guntrad', 'Guntrad'], ['me', 'Me'], ['player', 'Another player']]} />
           <p className="small bj-note">{house === 'guntrad' ? 'Guntrad banks it: unlimited money, a big-Vegas single-deck table (S17, 3:2, double after split).' : house === 'me' ? `You put up a ${money(money_.houseBank)} bank and deal; you don't play a seat. If the bank runs dry the game ends.` : 'Pick the house from the players who join, before you start. Their bank comes from their bankroll.'}</p>
           <Seg test="bj-continuous" label="Individual continuous play" value={money_.continuous} onChange={(v) => M('continuous', v)} options={[[false, 'Off'], [true, 'On']]} />
           {house === 'guntrad' && !money_.continuous && <Seg test="bj-bots" label="Basic-strategy bots" value={money_.bots} onChange={(v) => M('bots', v)} options={[[0, 'None'], [1, '1'], [2, '2'], [3, '3']]} />}
@@ -205,7 +205,7 @@ function BjLobby({ me }) {
         </div>}
         {sec === 'money' && <div className="bj-grid2">
           <Seg label="Minimum bet" value={money_.minBet} onChange={(v) => M('minBet', v)} options={info.limits.minBets.map((x) => [x, `$${x}`])} />
-          <Seg label="Maximum bet" value={money_.maxBetX} onChange={(v) => M('maxBetX', v)} options={info.limits.maxBetX.map((x) => [x, `$${Math.min(info.limits.maxBetCap, x * money_.minBet)}`])} />
+          <Seg label="Maximum bet" value={house === 'guntrad' ? Math.min(10, money_.maxBetX) : money_.maxBetX} onChange={(v) => M('maxBetX', v)} options={info.limits.maxBetX.filter((x) => house !== 'guntrad' || x <= 10).map((x) => [x, `$${Math.min(info.limits.maxBetCap, x * money_.minBet)}`])} />
           <Seg label="Buy-in" value={money_.buyIn} onChange={(v) => M('buyIn', v)} options={info.limits.buyIns.map((x) => [x, `$${x}`])} />
           {house !== 'guntrad' && <Seg label="House bank" value={money_.houseBank} onChange={(v) => M('houseBank', v)} options={info.limits.houseBanks.map((x) => [x, `$${x}`])} />}
           <Seg label="Turn clock" value={money_.turnSec} onChange={(v) => M('turnSec', v)} options={info.limits.turnSecs.map((x) => [x, TURN[x]])} />

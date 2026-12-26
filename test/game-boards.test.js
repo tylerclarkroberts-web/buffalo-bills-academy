@@ -90,12 +90,15 @@ test('blackjack, slots and SCUM: seat totals, lifetime figures and tips', () => 
   const players = { a: P('a', { moneyBy: { 'bj-tip': -5 } }), b: P('b'), c: P('c', { moneyBy: { scum: 12 } }), d: P('d') };
   const ctx = ctxOf(players, {
     bjNet: { a: 25 }, bjPartial: { d: true },
-    bjTotals: { a: { tables: 1, rounds: 2, wagered: 40, won: 50, lost: 10, bj: 1 } },
-    bjTables: { T1: { seats: [{ id: 'a', stats: { rounds: 3, wagered: 60, won: 80, lost: 20, bj: 0, biggest: 45 } }, { id: 'bot', bot: true, stats: { rounds: 9 } }] } },
+    bjTotals: { a: { tables: 1, rounds: 2, wagered: 40, won: 50, lost: 10, bj: 1, biggest: 30 } },
+    bjTables: {
+      T1: { seats: [{ id: 'a', stats: { rounds: 2, wagered: 40, won: 60, lost: 10, bj: 0, biggest: 45 } }, { id: 'bot', bot: true, stats: { rounds: 9 } }] },
+      T2: { seats: [{ id: 'a', stats: { rounds: 1, wagered: 20, won: 20, lost: 10, bj: 0, biggest: 20 } }] },
+    },
     slots: { b: { life: { spins: 5, wagered: 100, won: 130, biggest: 40 } } },
     scum: { S1: { seats: [{ id: 'c', stats: { rounds: 4, king: 2, scum: 1, skips: 1, skipped: 3 } }] } },
   });
-  assert.deepEqual(statsOf(gameBoard('blackjack', ctx), 'a'), { net: 20, tips: -5, partial: false, tables: 2, rounds: 5, wagered: 100, won: 130, lost: 30, bj: 1, biggest: 45 });
+  assert.deepEqual(statsOf(gameBoard('blackjack', ctx), 'a'), { net: 20, tips: -5, partial: false, tables: 3, rounds: 5, wagered: 100, won: 130, lost: 30, bj: 1, biggest: 45 });
   assert.deepEqual(gameBoard('blackjack', ctx).rows.map((r) => r.id), ['a'], 'a flag like "partial" never puts a row on a board');
   assert.deepEqual(statsOf(gameBoard('slots', ctx), 'b'), { net: 30, spins: 5, wagered: 100, won: 130, biggest: 40 });
   assert.deepEqual(statsOf(gameBoard('scum', ctx), 'c'), { net: 12, tables: 1, rounds: 4, king: 2, scum: 1, skips: 1, skipped: 3 });

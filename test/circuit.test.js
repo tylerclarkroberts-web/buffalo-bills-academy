@@ -624,12 +624,45 @@ test('all redoable circuit stops (trainers, rivals, tolls, leaders, bosses, judg
   assert.ok(xpOf(second) > xp2Before, 'second bug earned battle XP across rematches');
   assert.ok(xpOf(third) > xp3Before, 'third bug earned battle XP across rematches');
   const entries = barn.battleLog.historyOf(pid, { type: 'circuit' });
-  assert.ok(entries.length >= 10 && entries.every((e) => !e.cash), 'battle log records $0 cash on rematches');
+  assert.equal(entries.length, 0, 'rematches stay off the Bugs leaderboard battle log');
   // Walking away mid-rematch gauntlet preserves done, cards, and ribbons
   const vRun = circuit.fight(pid, 'Tester', { stop: 'pugh', bugs: [partner, second].map(idOf), rematch: true });
   const r1 = barn.fights.get(vRun.live); r1.S.hp = [80, 0]; barn.fights.finish(r1, 0);
   circuit.giveUp(pid);
   assert.ok(me.done.pugh && me.ribbons[1] && me.cards.choir && me.run === null);
+});
+
+test('rematches require active watching and cap daily sparring XP at REMATCH_XP_PER_DAY', (t) => {
+  const { clock, barn, circuit, pid, hatch } = setup(t);
+  const bug = hatch(10), xpOf = () => barn.bugs(pid).find((p) => p.bornAt === bug.bornAt).xp;
+  const me = circuit.me(pid);
+  me.done.foff = 1; me.done.salad = 1;
+  // Unwatched rematch finished by sweep after watchMs expires grants 0 XP.
+  const unwatchedId = circuit.fight(pid, 'Tester', { stop: 'salad', bug: idOf(bug), rematch: true }).live;
+  const unwatched = barn.fights.get(unwatchedId);
+  const xpBeforeUnwatched = xpOf();
+  clock.now += 60_000;
+  barn.fights.sweep();
+  assert.ok(unwatched.over, 'unwatched rematch settled by sweep');
+  assert.equal(xpOf(), xpBeforeUnwatched, 'unwatched rematch grants no XP');
+  // Watched rematch wins grant XP up to REMATCH_XP_PER_DAY (15), then 0 until the next Denver day.
+  let earnedWins = 0;
+  for (let i = 0; i < 17; i++) {
+    barn.heal(pid, { bug: idOf(bug), mode: 'heal' });
+    const id = circuit.fight(pid, 'Tester', { stop: 'salad', bug: idOf(bug), rematch: true }).live;
+    const f = barn.fights.get(id);
+    const before = xpOf();
+    f.S.hp = [80, 0]; barn.fights.finish(f, 0);
+    if (xpOf() > before) earnedWins++;
+  }
+  assert.equal(earnedWins, 15);
+  clock.now += 24 * 3600e3;
+  barn.heal(pid, { bug: idOf(bug), mode: 'heal' });
+  const nextDayId = circuit.fight(pid, 'Tester', { stop: 'salad', bug: idOf(bug), rematch: true }).live;
+  const nextDayFight = barn.fights.get(nextDayId);
+  const beforeNext = xpOf();
+  nextDayFight.S.hp = [80, 0]; barn.fights.finish(nextDayFight, 0);
+  assert.ok(xpOf() > beforeNext, 'next Denver day resets sparring XP cap');
 });
 
 test('circuit URL helpers preserve room, area, and stop without clobbering defaults, and Circuit/Barn guard loading & popstate', () => {

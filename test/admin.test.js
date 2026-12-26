@@ -499,3 +499,20 @@ test('Heeshee Mazode clock-ins are recorded, and a steal records snatched vs ret
   assert.equal(back.heesheeStolen, false, 'the snatch already counted on the earlier shift');
 });
 
+test('report: bot-volume, uptime, and active-hours anomalies', () => {
+  const now = Date.UTC(2026, 11, 27, 4, 0); // 21:00 Denver on 2026-12-26 so 20 hourly shifts share one Denver day
+  const bot = {
+    id: 'bot1', name: 'BentzBot', createdAt: now - 48 * 3600e3, bankroll: 5000, txns: [], stats: {},
+    mining: {
+      shifts: 800, earned: 80000, totalMs: 24 * 3600e3, timedShifts: 800,
+      history: Array.from({ length: 20 }, (_, i) => ({ t: now - i * 3600e3, outcome: 'normal', amount: 100, ms: 120e3 })),
+    },
+  };
+  const rep = buildReport({
+    now, players: { bot1: bot }, ledger: [], events: [], access: { players: {} }, geo: () => null,
+    docs: { blackjack: { seatTotals: { bot1: { tables: 10, rounds: 12000, wagered: 100000, won: 105000, lost: 95000, bj: 500 } }, tables: {} } },
+  });
+  const kinds = rep.anomalies.map((x) => x.kind);
+  for (const k of ['bj-volume', 'mine-volume', 'bot-uptime', 'bot-hours']) assert.ok(kinds.includes(k), `missing ${k}: ${kinds.join(',')}`);
+});
+

@@ -4,6 +4,8 @@ import { GameError } from './engine/game.js';
 import { cents, fmt } from './accounts.js';
 
 const CACHE_MS = 60 * 1000;
+export const TRADE_CACHE_MS = 3 * 1000;
+export const HOLD_MS = 2 * 60 * 1000;
 const SNAPSHOT_MS = 5 * 60 * 1000;
 const MAX_SNAPSHOTS = 7 * 24 * 12; // a week of 5-minute points
 const MIN_TRADE = 1; // dollars
@@ -172,13 +174,14 @@ export class Market {
   symbols() { return Object.keys(this.sources); }
   save() { this.store.saveDoc('prices', this.doc); }
 
-  /** Current price: cached for 60s; on failure, last known price marked stale; null if never known. */
-  async price(sym) {
+  /** Current price: cached for maxAge (60s for reads, 3s for trades); on failure, last known price marked stale; null if never known. */
+  async price(sym, { maxAge = CACHE_MS } = {}) {
     const src = this.sources[sym];
     if (!src) throw new GameError('You can only invest in NSKT.');
     const last = this.doc.last[sym];
-    if (last && this.now() - last.at < CACHE_MS) return { ...last, stale: false };
-    if (this.failedAt?.[sym] && this.now() - this.failedAt[sym] < CACHE_MS / 2) return last ? { ...last, stale: true } : null;
+    if (last && this.now() - last.at < maxAge) return { ...last, stale: false };
+    const failCooldown = maxAge < CACHE_MS ? maxAge : CACHE_MS / 2;
+    if (this.failedAt?.[sym] && this.now() - this.failedAt[sym] < failCooldown) return last ? { ...last, stale: true } : null;
     this.inflight[sym] ||= src.fetch(this.fetchImpl).finally(() => { delete this.inflight[sym]; });
     try {
       const price = await this.inflight[sym];
@@ -228,12 +231,12 @@ export class Market {
     if (sym !== 'NSKT' || !this.sources.NSKT) throw new GameError('You can only invest in NSKT.');
     usd = cents(Number(usd));
     if (!(usd >= MIN_TRADE)) throw new GameError(`The smallest trade is $${MIN_TRADE}.`);
-    const q = await this.price(sym);
-    if (!q) throw new GameError(`${sym} has no price right now, so trading is paused.`, 503);
+    const q = await this.price(sym, { maxAge: TRADE_CACHE_MS });
+    if (!q || q.stale) throw new GameError(`${sym} does not have a live price right now, so trading is paused.`, 503);
     this.accounts.requireFunds(p, usd, `that ${sym} buy`);
     const units = usd / q.price;
     const h = (p.holdings[sym] ||= { units: 0, cost: 0 });
-    h.units += units; h.cost = cents(h.cost + usd);
+    h.units += units; h.cost = cents(h.cost + usd); h.lastBuyAt = this.now();
     this.accounts.change(p, -usd, 'invest-buy', `Bought ${fmtUnits(units)} ${sym} @ $${q.price}`);
     return { sym, units, price: q.price, usd, bankroll: p.bankroll };
   }
@@ -243,8 +246,9 @@ export class Market {
     if (sym !== 'NSKT' || !this.sources.NSKT) throw new GameError('You can only invest in NSKT.');
     const h = p.holdings[sym];
     if (!h || !(h.units > 0)) throw new GameError(`You do not own any ${sym}.`);
-    const q = await this.price(sym);
-    if (!q) throw new GameError(`${sym} has no price right now, so trading is paused.`, 503);
+    if (h.lastBuyAt && this.now() - h.lastBuyAt < HOLD_MS) throw new GameError(`Easy, Wolf of Shaft 7 — hold your ${sym} at least two minutes before flipping it.`, 429);
+    const q = await this.price(sym, { maxAge: TRADE_CACHE_MS });
+    if (!q || q.stale) throw new GameError(`${sym} does not have a live price right now, so trading is paused.`, 503);
     let n = all ? h.units : Number(units);
     if (!(n > 0)) throw new GameError('Enter how much to sell.');
     if (n > h.units * (1 + 1e-9)) throw new GameError(`You only own ${fmtUnits(h.units)} ${sym}.`);

@@ -23,11 +23,16 @@ export const cryptoRng = (n) => crypto.randomInt(n);
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const stats0 = () => ({ rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0, biggest: 0 });
 const HOUR = 3600e3, PRUNE_AFTER = 30 * 24 * HOUR;
+export const GUNTRAD_PACE_MS = 2500;
+export const GUNTRAD_MAX_ROUNDS_PER_HOUR = 300;
 const SEAT_STATS = ['rounds', 'wagered', 'won', 'lost', 'bj']; // what the admin report sums per player
 
 export class Blackjack {
-  constructor({ store, accounts, getPlayer, now, rng = cryptoRng, tickMs = 1000, avatars = null, barn = null }) {
+  constructor({ store, accounts, getPlayer, now, rng = cryptoRng, tickMs = 1000, paceMs, maxGuntradPerHour = GUNTRAD_MAX_ROUNDS_PER_HOUR, avatars = null, barn = null }) {
     Object.assign(this, { store, accounts, getPlayer, now, rng, avatars, barn });
+    this.paceMs = paceMs ?? (tickMs > 0 ? GUNTRAD_PACE_MS : 0);
+    this.maxGuntradPerHour = maxGuntradPerHour;
+    this.guntradPace = new Map();
     this.doc = store.loadDoc('blackjack', { tables: {} }); this.doc.tables ||= {}; this.doc.seatTotals ||= {};
     if (!this.doc.earnings) {
       this.doc.earnings = {};
@@ -84,9 +89,10 @@ export class Blackjack {
       const counted = new Set();
       for (const s of t.seats) {
         if (!s || s.bot || !s.id) continue;
-        const o = (this.doc.seatTotals[s.id] ||= { tables: 0, rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0 });
+        const o = (this.doc.seatTotals[s.id] ||= { tables: 0, rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0, biggest: 0 });
         if (!counted.has(s.id)) { counted.add(s.id); o.tables += 1; }
         for (const k of SEAT_STATS) o[k] = cents(o[k] + (s.stats?.[k] || 0));
+        o.biggest = Math.max(o.biggest || 0, cents(s.stats?.biggest || 0));
       }
       delete this.doc.tables[code]; n++;
       try { this.onPrune?.(code); } catch { /* admin stats only */ }
@@ -187,14 +193,14 @@ export class Blackjack {
     return v;
   }
   info() {
-    return { defaults: GUNTRAD_RULES, choices: RULE_CHOICES, limits: LIMITS, royal: ROYAL, royalEv: royalInfo(cleanSettings({}).royal), ruleText: RULE_TEXT(GUNTRAD_RULES),
+    return { defaults: GUNTRAD_RULES, choices: RULE_CHOICES, limits: LIMITS, royal: ROYAL, royalEv: royalInfo(cleanSettings({}).royal), ruleText: RULE_TEXT(GUNTRAD_RULES, 'guntrad'),
       floors: { main: MAIN_FLOOR, royal: ROYAL_FLOOR, ack: ACK, mix: MIX }, edgeBase: { base: EDGE_TABLE.base, se: EDGE_TABLE.baseSe } };
   }
   /** v46: live house edge for the setup screen, plus which choices Guntrad refuses (and the royal payout caps). */
   preview(settings) {
     const s = cleanSettings(settings); const g = s.house === 'guntrad';
     const caps = {}; for (const [bet, def] of Object.entries(ROYAL)) caps[bet] = Object.fromEntries(def.tiers.map((t) => [t.k, g ? royalMaxPay(bet, t.k, s.royal[bet]) : t.max]));
-    return { settings: s, royal: royalInfo(s.royal), ruleText: RULE_TEXT(s.rules), edge: edgeReport(s), options: ruleOptions(s.rules, g), caps, problems: g ? guntradProblems(s) : [] };
+    return { settings: s, royal: royalInfo(s.royal), ruleText: RULE_TEXT(s.rules, s.house), edge: edgeReport(s), options: ruleOptions(s.rules, g), caps, problems: g ? guntradProblems(s) : [] };
   }
   list(p) {
     return Object.values(this.doc.tables).filter((t) => t.status !== 'closed' && (t.hostId === p.id || t.house.id === p.id || t.seats.some((s) => s && (!s.left || t.status === 'over') && s.id === p.id)))
@@ -321,6 +327,24 @@ export class Blackjack {
   bet(p, code, body) {
     this.requireSolvent(p);
     const t = this.table(code); const b = { bet: body?.bet, royal: body?.royal || {} };
+    if (t.house?.mode === 'guntrad' && t.status === 'playing') {
+      const now = this.now();
+      const seat = this.mySeat(t, p);
+      const cont = C.isContinuous(t);
+      const cur = cont ? t.lanes?.[seat] : t;
+      const roundKey = `${t.code}:${cur?.roundNo || 0}`;
+      const rec = this.guntradPace.get(p.id) || { lastBetAt: -Infinity, lastRoundKey: null, recent: [] };
+      rec.recent = rec.recent.filter((ts) => now - ts < HOUR);
+      if (rec.lastRoundKey !== roundKey) {
+        if (this.paceMs > 0 && now - rec.lastBetAt < this.paceMs) throw new GameError('Easy there — Guntrad is still shuffling the cards.', 429);
+        if (this.maxGuntradPerHour > 0 && rec.recent.length >= this.maxGuntradPerHour) throw new GameError('Guntrad needs a smoke break. Give his wrists a rest and try again later.', 429);
+      }
+      const res = cont
+        ? this.mutate(t, p.id, () => { C.placeBet(t, seat, b, now, this.rng); return this.viewOf(t, p.id); })
+        : this.play(p, code, (tb, i) => G.placeBet(tb, i, b, now, this.rng));
+      if (rec.lastRoundKey !== roundKey) { rec.lastBetAt = now; rec.lastRoundKey = roundKey; rec.recent.push(now); this.guntradPace.set(p.id, rec); }
+      return res;
+    }
     if (C.isContinuous(t) && t.status === 'playing') return this.mutate(t, p.id, () => { C.placeBet(t, this.mySeat(t, p), b, this.now(), this.rng); return this.viewOf(t, p.id); });
     return this.play(p, code, (t, i) => G.placeBet(t, i, b, this.now(), this.rng));
   }

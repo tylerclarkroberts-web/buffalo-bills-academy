@@ -1562,7 +1562,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (closing.current || done.current || errorRef.current || doomRef.current) return;
       v.asking = true;
       try {
-        if (bucketShift) { await client.current.probe(bucketRef.current.currentPoolId); return; } // accept() reads the answer
+        if (bucketShift) { await pvp.current?.sync(); await client.current.probe(bucketRef.current.currentPoolId); return; } // accept() reads the answer
         const r = await api('POST', '/mines/probe', { shiftId: shift.shiftId });
         v.flowing = !!r.flowing; v.inspected = true; sceneRef.current?.setAcid(v.flowing);
         if (v.flowing) { setStatus('FIND THE ACID POOL'); setLine('FILL THE BUCKET.'); }
@@ -1884,6 +1884,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           ...(pendingSlash.current.length ? { slash: pendingSlash.current.slice() } : {}) }),
         onError: (e) => { if (e.code === 'mine_reload') fail(e); },
       });
+      pvp.current.beat();
     }
     if (horror) {
       const phone = !!window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 720;

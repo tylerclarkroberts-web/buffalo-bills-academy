@@ -39,19 +39,26 @@ const onPageVisible = (fn) => {
 
 export function createPvpClient({ send, pose, onView, onError, path = '/mines/pvp/tick', intervalMs = PVP_TICK_MS, fastMs = PVP_BATTLE_TICK_MS, fast = () => false, hidden = pageHidden, watchVisible = onPageVisible,
   paused = () => false, setTimer = setInterval, clearTimer = clearInterval, now = Date.now }) {
-  let busy = false, fresh = true, stopped = false, failures = 0, lastAt = -Infinity;
+  let busy = false, inflight = null, fresh = true, stopped = false, failures = 0, lastAt = -Infinity;
   const beat = async () => {
     if (busy || stopped || paused()) return;
     const p = pose(); if (!p) return;
     busy = true; lastAt = now();
-    try {
-      const view = await send(path, { ...p, ...(fresh ? { fresh: true } : {}) }); // the picnic beats the same way with its own path and pose
-      fresh = false; failures = 0;
-      if (!stopped) onView(view);
-    } catch (e) {
-      failures++;
-      if (!stopped) onError?.(e, failures);
-    } finally { busy = false; }
+    inflight = (async () => {
+      try {
+        const view = await send(path, { ...p, ...(fresh ? { fresh: true } : {}) }); // the picnic beats the same way with its own path and pose
+        fresh = false; failures = 0;
+        if (!stopped) onView(view);
+      } catch (e) {
+        failures++;
+        if (!stopped) onError?.(e, failures);
+      } finally { busy = false; inflight = null; }
+    })();
+    return inflight;
+  };
+  const sync = async () => {
+    if (inflight) await inflight.catch(() => {});
+    await beat();
   };
   // The timer runs at the fast pace and the slow one skips: a battle can speed up without a new timer.
   const due = () => {
@@ -63,7 +70,7 @@ export function createPvpClient({ send, pose, onView, onError, path = '/mines/pv
   const id = setTimer(due, Math.min(intervalMs, fastMs));
   const unwatch = watchVisible(() => { if (!hidden()) beat(); }); // back on the page: no waiting for the next beat
   return {
-    beat, due,
+    beat, sync, due,
     /** The page restarted you at the elevator (a reload): say so on the next beat. */
     restart() { fresh = true; },
     dispose() { stopped = true; clearTimer(id); unwatch?.(); },

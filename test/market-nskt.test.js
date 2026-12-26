@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts, cents } from '../server/accounts.js';
-import { Market, defaultSources } from '../server/market.js';
+import { Market, defaultSources, HOLD_MS, TRADE_CACHE_MS } from '../server/market.js';
 
 const DOGE = 0.125, NSKT = 0.000002;
 
@@ -35,10 +35,11 @@ function setup(players, { fail = {}, sources } = {}) {
   const ledger = [];
   accounts.onLog = (p, e) => ledger.push({ p: p.id, ...e });
   const calls = [];
-  const market = new Market({ store, accounts, now: () => 5000, fetchImpl: fakeFetch(calls, fail), snapshots: false,
+  let nowMs = 5000;
+  const market = new Market({ store, accounts, now: () => nowMs, fetchImpl: fakeFetch(calls, fail), snapshots: false,
     sources: sources === undefined ? { NSKT: { ...defaultSources('MINT').NSKT } } : sources });
   market.shutdown(); // no background timers in tests
-  return { dir, store, accounts, market, calls, ledger, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, store, accounts, market, calls, ledger, advance: (ms) => { nowMs += ms; }, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 const player = (id, name, bankroll, holdings) => ({ id, name, bankroll, holdings, invest: { realized: 0 }, txns: [] });
 const dogeCalls = (calls) => calls.filter((u) => u.includes('coingecko') || u.includes('DOGE')).length;
@@ -55,11 +56,31 @@ test('market offers NSKT only: DOGE buys and sells are rejected, NSKT trades wor
     const b = await f.market.buy(p, 'NSKT', 100);
     assert.equal(b.bankroll, 900);
     assert.ok(Math.abs(p.holdings.NSKT.units - 100 / NSKT) < 1e-3);
+    await assert.rejects(f.market.sell(p, 'NSKT', { all: true }), (e) => e.status === 429 && /hold your NSKT/.test(e.message));
+    f.advance(HOLD_MS);
     const s = await f.market.sell(p, 'NSKT', { all: true });
     assert.equal(s.bankroll, 1000);
     const q = await f.market.quotes();
     assert.deepEqual(Object.keys(q), ['NSKT']);
     assert.equal(dogeCalls(f.calls), 0, 'normal polling never asks for a DOGE price');
+  } finally { f.cleanup(); }
+});
+
+test('trades require a fresh non-stale quote and block immediate flipping', async () => {
+  const f = setup([player('a', 'Ann', 1000, {})]);
+  try {
+    const p = f.store.players.a;
+    await f.market.quotes(); // populates 60s cache
+    const callsAfterQuote = f.calls.length;
+    f.advance(TRADE_CACHE_MS + 100);
+    await f.market.buy(p, 'NSKT', 50);
+    assert.ok(f.calls.length > callsAfterQuote, 'buy refreshes quote instead of reusing stale 60s cache');
+    // Stale fallback price refuses trading
+    f.advance(TRADE_CACHE_MS + 100);
+    f.market.fetchImpl = fakeFetch(f.calls, { nskt: true });
+    await assert.rejects(f.market.buy(p, 'NSKT', 50), (e) => e.status === 503 && /live price/.test(e.message));
+    f.advance(HOLD_MS);
+    await assert.rejects(f.market.sell(p, 'NSKT', { all: true }), (e) => e.status === 503 && /live price/.test(e.message));
   } finally { f.cleanup(); }
 });
 

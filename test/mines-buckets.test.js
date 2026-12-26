@@ -339,8 +339,15 @@ test('real HTTP boundary authenticates, rejects stale/skipped requests, and dedu
   const body = { ...version, shiftId: s.shiftId, poolId: s.currentPoolId };
   assert.equal((await post('/api/mines/probe', { ...body, shiftId: 'someone-else' })).status, 409);
   assert.equal((await post('/api/mines/probe', { ...body, poolId: 'p1' })).status, 409);
+  assert.equal((await post('/api/mines/probe', body)).status, 409, 'must walk to the pool before probing');
   assert.equal((await post('/api/mines/finish', { shiftId: s.shiftId })).body.code, 'mine_reload');
-  await post('/api/mines/probe', body);
+  // Walk to pool 0 along the tunnel via pvp/tick so the server checks position.
+  const goal = s.pools[0], start = s.start || { x: 1, y: 1 };
+  const tick = (x, y) => { clock.now += 400; return post('/api/mines/pvp/tick', { ...version, shiftId: s.shiftId, x, y, yaw: 0 }); };
+  await tick(start.x, start.y);
+  for (let x = start.x + 1; x <= goal.x; x++) await tick(x, start.y);
+  for (let y = start.y + 1; y <= goal.y; y++) await tick(goal.x, y);
+  assert.equal((await post('/api/mines/probe', body)).status, 200);
   assert.equal((await post('/api/mines/extract', { ...body, action: 'fake' })).status, 400);
   await post('/api/mines/extract', { ...body, action: 'start' });
   clock.now += 500;

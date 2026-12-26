@@ -12,6 +12,8 @@ import { GameError } from '../engine/game.js';
 import { STALL_MS, isManual, buildDealQueue } from './pace.js';
 
 export const RESHUFFLE_AT = 18;  // before a round: fewer than 18 cards left (about a third of the deck) → fresh shuffled deck
+export const GUNTRAD_RESHUFFLE_AT = 52; // Guntrad always deals from a freshly shuffled single deck to block cross-round counting
+export const reshuffleAtFor = (t) => (t?.house?.mode === 'guntrad' ? GUNTRAD_RESHUFFLE_AT : RESHUFFLE_AT);
 const r2 = (x) => Math.round(x * 100) / 100;
 
 export function log(t, now, text, ev = null) {
@@ -116,7 +118,7 @@ export function startRound(t, now, rng) {
   if (humans.length && !humans.some(([s]) => s.chips >= t.limits.min)) {
     return endGame(t, now, 'No one can cover the minimum bet.');
   }
-  if (!t.deck || t.deck.length < RESHUFFLE_AT) reshuffle(t, now, rng, t.deck ? `only ${t.deck.length} cards left` : 'first round');
+  if (!t.deck || t.deck.length < reshuffleAtFor(t)) reshuffle(t, now, rng, !t.deck ? 'first round' : t.house?.mode === 'guntrad' ? 'fresh round' : `only ${t.deck.length} cards left`);
   t.roundNo = (t.roundNo || 0) + 1;
   t.round = { no: t.roundNo, phase: 'betting', bets: {}, hands: [], dealer: [], holeShown: false, turn: -1, deadline: null, insurance: {}, results: null };
   log(t, now, `Round ${t.roundNo}: place your bets.`, { k: 'round', no: t.roundNo });

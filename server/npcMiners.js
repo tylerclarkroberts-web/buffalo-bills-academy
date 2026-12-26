@@ -62,7 +62,8 @@ export class NpcMiners {
   }
 
   talk(player, shiftId, npcId) {
-    const { shift, npc } = this.find(player, shiftId, npcId), now = this.now(), st = this.state(player.id, npc.id);
+    const { shift, spot, npc } = this.find(player, shiftId, npcId), now = this.now(), st = this.state(player.id, npc.id);
+    this.inReach(player, shift, spot);
     if (st.downUntil > now) return this.result(player, shift, npc.id, { line: OUT_COLD[this.randInt(OUT_COLD.length)], tip: null });
     const n = st.talks || 0, hello = !n ? npc.hello[this.randInt(npc.hello.length)] : null;
     st.talks = n + 1; this.save();

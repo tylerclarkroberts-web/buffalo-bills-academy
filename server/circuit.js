@@ -18,8 +18,10 @@ import { typeOf, rarityOf, weakTo } from './engine/bug-types.js';
 import { daySeed } from './engine/daily-maze.js';
 import { isShinySeed } from './engine/shiny.js';
 import { isSteeze } from './engine/steeze.js';
+import { denverDay } from './admin/report.js';
 
 export const RIBBON_XP = 75;
+export const REMATCH_XP_PER_DAY = 15;
 export const RIBBONS = 8;
 // One-time prize money, bigger every area: a trainer pays PURSE.trainer and a ribbon PURSE.ribbon, times the area's
 // ribbon number. Purses, ribbons, prizes and cards pay the first time only; rematches pay battle XP and no purse.
@@ -486,8 +488,18 @@ export class Circuit {
     this.paidNow = 0;
     const me = this.me(pid), S = fight.S, forfeited = fight.over.reason === 'forfeit', won = !forfeited && fight.over.winner === 0, fainted = !forfeited && S.hp[0] === 0;
     const firstClear = !me.done[stop.id];
-    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted, noXp: forfeited,
+    const isRematch = (exhibition || !firstClear) && stop.kind !== 'champion';
+    const isRepeatWild = stop.kind === 'wild' && !!me.wildWon?.[stop.id];
+    const isRepeat = isRematch || isRepeatWild;
+    const watched = Array.isArray(fight.over?.watched) ? !!fight.over.watched[0] : true;
+    const day = denverDay(this.now());
+    const rx = me.rematchXp?.day === day ? me.rematchXp : { day, n: 0 };
+    const repeatNoXp = isRepeat && (!watched || rx.n >= REMATCH_XP_PER_DAY);
+    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted, noXp: forfeited || repeatNoXp,
       foeLevel: foe.level, foeName: stop.kind === 'wild' ? `a wild ${foe.name}` : `${stop.who}'s ${foe.name}`, odds: this.fights.lineOf(fight, 0), place: 'circuit' });
+    if (won && isRepeat && !repeatNoXp && (res.xp || 0) > 0) { rx.n += 1; me.rematchXp = rx; }
+    if (won && stop.kind === 'wild') (me.wildWon ||= {})[stop.id] = this.now();
+    const rematchSpoil = !watched ? 'Rematch · no purse · watch to earn XP' : rx.n >= REMATCH_XP_PER_DAY && !res.xp ? 'Rematch · no purse · daily sparring XP full' : 'Rematch · no purse';
     const extra = { ...(res.xp ? { xpEarned: res.xp } : {}), levelBefore: res.levelBefore, levelAfter: res.levelAfter, ...(fainted ? { healthAfter: 0 } : {}) }; // a loss says nothing about XP: there is none
     const say = (line) => `${stop.who}: “${line}”`;
     const run = me.run?.stop === stop.id && !!me.run.exhibition === exhibition ? me.run : null;
@@ -514,7 +526,7 @@ export class Circuit {
         extra.verdict = won ? `The rosette is yours. ${fight.fighters[0].name} defends it from here, whether you are around or not.` : `${foe.name} keeps the rosette for ${stop.who}.`;
       } else {
         if (exhibition || !firstClear) {
-          if (won) extra.spoils = ['Rematch · no purse'];
+          if (won) extra.spoils = [rematchSpoil];
         } else if (won) { me.done[stop.id] = this.now(); extra.spoils = stop.kind === 'boss' ? card() : [this.pay(pid, stop, area)]; }
         extra.verdict = say(won ? stop.won : stop.lost);
       }
@@ -531,7 +543,7 @@ export class Circuit {
       if ((exhibition || !firstClear) && run.foe >= (run.lineup || stop.bugs).length) {
         me.run = null;
         extra.verdict = say(stop.won);
-        extra.spoils = ['Rematch · no purse'];
+        extra.spoils = [rematchSpoil];
       } else if (run.foe >= (run.lineup || stop.bugs).length && stop.kind === 'boss') {
         me.done[stop.id] = this.now(); me.run = null;
         extra.verdict = say(stop.won); extra.spoils = card();
@@ -564,11 +576,13 @@ export class Circuit {
     } else if (fight.over.winner === null) extra.verdict += ' A draw goes to the home corner.';
     fight.extra = extra;
     this.save();
-    // the leaderboard's battle record (server/battles.js). A draw goes to the home corner, so it is logged as a loss.
-    const bugOf = (f) => ({ name: f.name, species: f.species, level: f.level });
-    this.barn.battleLog?.record({ id: fight.id, type: 'circuit', at: this.now(), winner: won ? 0 : 1, ...(forfeited ? { reason: 'forfeit' } : {}), note: STOPS.get(stop.id)?.area?.name || null,
-      sides: [{ pid, name: this.store.players[pid]?.name || 'A trainer', bug: bugOf(fight.fighters[0]), xp: extra.xpEarned || 0, cash: cents(this.paidNow || 0) },
-        { pid: null, name: stop.kind === 'wild' ? `a wild ${foe.name}` : stop.who, bug: bugOf(fight.fighters[1]) }] });
+    // the leaderboard's battle record (server/battles.js). Rematches and repeat wild fights never pad the board.
+    if (!isRepeat) {
+      const bugOf = (f) => ({ name: f.name, species: f.species, level: f.level });
+      this.barn.battleLog?.record({ id: fight.id, type: 'circuit', at: this.now(), winner: won ? 0 : 1, ...(forfeited ? { reason: 'forfeit' } : {}), note: STOPS.get(stop.id)?.area?.name || null,
+        sides: [{ pid, name: this.store.players[pid]?.name || 'A trainer', bug: bugOf(fight.fighters[0]), xp: extra.xpEarned || 0, cash: cents(this.paidNow || 0) },
+          { pid: null, name: stop.kind === 'wild' ? `a wild ${foe.name}` : stop.who, bug: bugOf(fight.fighters[1]) }] });
+    }
     this.paidNow = 0;
   }
 
