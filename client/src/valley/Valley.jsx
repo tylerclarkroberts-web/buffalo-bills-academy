@@ -42,6 +42,7 @@ import { Details, Radar } from './panels.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
 import FactCard from '../barn/FactCard.jsx';
 import BunkmanjiValley from './BunkmanjiValley.jsx';
+import TrainerBattle from './TrainerBattle.jsx';
 import './valley.css';
 
 const keyMap = {
@@ -566,7 +567,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     if (a) cam.yaw = Math.atan2(a.x - me.x, me.z - a.z);
   }
   act.current = (action) => {
-    if (!s || s.lesson) return;
+    if (!s || s.lesson || s.trainerBattle) return;
     if (s.drill) {
       if (action === 'menu' || action === 'stopTraining') send({ act: 'stopTraining' });
       else if (practiceCommands.includes(action) && s.time >= s.drill.at) {
@@ -804,7 +805,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         if (now - moved >= 50) {
           moved = now;
           const x = i.panel ? 0 : Math.sin(i.yaw) * forward + Math.cos(i.yaw) * right;
-          const z = i.panel ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
+          const z = locked ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
           // Only repeat idle input on a heartbeat.
           if (
             x ||
@@ -1828,7 +1829,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       </div>
       {!death && !error && (
         <BunkmanjiValley s={s} me={me} pet={pet} send={send} audio={audio} yaw={{ get current() { return cam.yaw; } }}
-          menu={!!(panel || card || celebration || cam.film || s?.lesson)} still={cam.reduced} />
+          menu={!!(panel || card || celebration || cam.film || s?.lesson || s?.trainerBattle)} still={cam.reduced} />
+      )}
+      {!death && !error && s?.trainerBattle && (
+        <TrainerBattle battle={s.trainerBattle} send={send} />
       )}
       {panel === 'locker' && s?.safe && !me.duel && !error && locker && (
         <MinerLocker id={s.me} locker={locker} onCancel={() => show('')} onUpdate={setLocker}
