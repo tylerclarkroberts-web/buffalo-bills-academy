@@ -1078,6 +1078,80 @@ function draw(target, L, only) {
       head.poly([rim(13, -0.16), rim(7, 0), rim(13, 0.16)], 'L');
       head.ell(...rim(5, 0), 1, 1, 'A');
     }
+  } else if (k === 'sea-scythe') {
+    // Pterygotus: broad swimming paddles, segmented abdomen, flat rudder telson & toothed pincers.
+    c.poly([[31.5, 51], [20, 60], [31.5, 57], [43, 60]], 'A', false);
+    for (let i = 0; i < 6; i++) {
+      const y = 30 + i * 4, w = 13 - i * 1.4;
+      c.ell(31.5, y, w, 3.5, i % 2 ? 'B' : 'D');
+    }
+    c.poly([[24, 30], [7, 36], [5, 42], [14, 41], [25, 34]], 'L');
+    c.line(25, 25, 11, 20, 'D', 3); c.line(25, 28, 12, 27, 'D', 3);
+    head.poly([[22, 18], [14, 6], [19, 4], [25, 12]], 'A');
+    head.poly([[23, 12], [20, 9], [25, 9]], 'L');
+    head.ell(31.5, 20, 12, 8, 'B'); eyes(head, 23, 17, 3);
+  } else if (k === 'thunder-scorpion') {
+    // Brontoscorpio: heavy Silurian scorpion with oversized pincers and glowing curled stinger.
+    for (const [x, y, u, v] of [[18, 22, 11, 15], [13, 30, 6, 28], [13, 38, 6, 44], [18, 45, 13, 53]]) {
+      c.line(30, 33, x, y, 'D', 4); c.line(x, y, u, v, 'B', 3);
+    }
+    c.ell(31.5, 35, 13, 15, 'D'); c.ell(31.5, 34, 10, 11, 'B');
+    for (let i = 0; i < 4; i++) c.ell(31.5, 48 + i * 3, 5 - i * 0.6, 2.5, 'D');
+    c.poly([[31.5, 57], [22, 59], [19, 51], [26, 53]], 'A', false);
+    head.poly([[22, 21], [11, 12], [8, 4], [16, 6], [22, 14]], 'B');
+    head.poly([[16, 6], [19, 2], [22, 10]], 'A');
+    head.ell(31.5, 20, 11, 8, 'D'); eyes(head, 26, 18, 2.3);
+  } else if (k === 'sweep-plow') {
+    // Hibbertopterus: wide domed Carboniferous sweep-feeding sea scorpion.
+    c.poly([[31.5, 53], [27, 61], [31.5, 58], [36, 61]], 'D', false);
+    for (const [x, y, u, v] of [[14, 24, 5, 18], [10, 34, 4, 34], [13, 44, 7, 50]]) {
+      c.line(26, 34, x, y, 'D', 5); c.line(x, y, u, v, 'B', 3.5);
+    }
+    c.ell(31.5, 36, 18, 17, 'D'); c.ell(31.5, 35, 15, 14, 'B');
+    for (const y of [32, 38, 44]) c.line(20, y, 31.5, y + 1, 'L', 2);
+    head.poly([[22, 19], [12, 10], [15, 5], [24, 13]], 'A');
+    for (const x of [14, 17, 20]) head.line(x, 12, x - 2, 7, 'L', 1.5);
+    head.ell(31.5, 20, 16, 10, 'B'); eyes(head, 24, 19, 2.4);
+  } else if (k === 'trench-carapace') {
+    // Hurdia: giant hollow front prow carapace, lateral swimming flaps & circular mouth.
+    for (let i = 0; i < 6; i++) {
+      const y = 31 + i * 4.5, w = 14 - i * 1.6;
+      c.poly([[31.5, y - 2], [31.5 - w - 5, y + 1], [31.5 - w, y + 4], [31.5, y + 2]], i % 2 ? 'B' : 'L');
+      c.ell(31.5, y, w * 0.65, 3, 'D');
+    }
+    head.poly([[31.5, 3], [16, 15], [18, 28], [31.5, 24]], 'B');
+    head.poly([[31.5, 6], [20, 16], [22, 24], [31.5, 21]], 'L');
+    head.ell(31.5, 24, 7, 5, 'A'); eyes(head, 21, 22, 2.6);
+  } else if (k === 'santa-claws') {
+    // Sanctacaris: five pairs of raptorial head claws and a wide tail fan.
+    c.poly([[31.5, 49], [17, 59], [31.5, 55], [46, 59]], 'A', false);
+    for (let i = 0; i < 5; i++) {
+      const y = 29 + i * 4.2, w = 12 - i * 1.1;
+      c.poly([[31.5, y - 1.5], [31.5 - w - 4, y + 2], [31.5 - w + 1, y + 4], [31.5, y + 2]], 'B');
+      c.ell(31.5, y, w * 0.65, 2.8, 'D');
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = 0.25 + i * 0.26;
+      head.line(25, 19, 25 - Math.cos(a) * 14, 19 - Math.sin(a) * 13, i % 2 ? 'A' : 'L', 2);
+    }
+    head.ell(31.5, 20, 11, 8, 'B'); eyes(head, 24, 18, 2.6);
+  } else if (k === 'drum-wing') {
+    // Clatrotitan: giant Triassic singing titanopteran with fluted sound-mirror forewings.
+    legs(c, { y: 27, spread: 1.05, long: 0.9 });
+    c.poly([[29, 24], [7, 13], [4, 24], [9, 41], [28, 36]], 'W');
+    c.ell(16, 26, 7, 9, 'L'); c.ell(16, 26, 4, 6, 'A');
+    for (const y of [21, 26, 31]) c.line(11, y, 22, y, 'B', 1.5);
+    c.ell(31.5, 43, 6, 13, 'D'); c.ell(31.5, 29, 8, 9, 'B');
+    head.poly([[26, 18], [18, 9], [22, 6], [28, 13]], 'A');
+    antennae(head, { y: 11, len: 10 }); head.ell(31.5, 15, 8, 6, 'B'); eyes(head, 25, 14, 2.7);
+  } else if (k === 'mantis-mayfly') {
+    // Coxoplectoptera: delicate mayfly wings, triple tail filaments & raptorial mantis forelegs.
+    c.line(31.5, 46, 25, 61, 'L', 1.5); c.line(31.5, 46, 31.5, 62, 'L', 1.5);
+    c.poly([[29, 24], [7, 10], [4, 18], [12, 31], [28, 30]], 'W');
+    c.poly([[28, 29], [12, 31], [10, 38], [27, 36]], 'L');
+    c.ell(31.5, 40, 4.5, 11, 'D'); c.ell(31.5, 27, 6, 8, 'B');
+    head.line(27, 21, 16, 14, 'B', 3); head.line(16, 14, 22, 6, 'A', 2.5);
+    head.ell(31.5, 14, 7, 6, 'B'); eyes(head, 25, 13, 3);
   } else if (k === 'springtail') {
     legs(c, { y: 31, spread: 1.05, long: 0.9 });
     c.line(31.5, 48, 20, 60, 'A', 3); c.line(20, 60, 16, 57, 'D', 2);

@@ -55,12 +55,12 @@ test('every Barn species has a posed 3D companion, and every Valley encounter ha
 
 test('outer valley species keep their anatomy, motion preferences and Barn upgrades', () => {
   const ids = Object.keys(species).filter((id) => species[id].area >= 4);
-  assert.equal(ids.length, 21);
+  assert.equal(ids.length, 26);
   for (const id of ids) {
     const rig = makeBug({ species: id }, true);
     const { mesh } = rig;
-    assert.equal(rig.airborne, ['mazothairos', 'cascoplecia', 'jeholopsyche', 'meganeuropsis'].includes(id), id);
-    assert.equal(rig.swimmer, ['aegirocassis', 'pambdelurion'].includes(id), id);
+    assert.equal(rig.airborne, ['mazothairos', 'cascoplecia', 'jeholopsyche', 'meganeuropsis', 'clatrotitan', 'coxoplectoptera'].includes(id), id);
+    assert.equal(rig.swimmer, ['aegirocassis', 'pambdelurion', 'hurdia', 'hibbertopterus'].includes(id), id);
     const pose = (time, reduced, state = {}) => {
       rig.pose(time, 0.05, 0, { hp: 100, ...state }, reduced);
       mesh.updateMatrixWorld();

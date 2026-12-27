@@ -10,6 +10,7 @@ import { minerPortrait, shapeJaw, wrapPortrait } from './minerFace.js';
 import { makeStageTwo } from './partnerStageTwo.js';
 import { makePartnerFrame } from './partnerFrame.js';
 import { bristles, buildHunter, undergrowth } from './hunterRigs.js';
+import { buildPrehistoric, deepStrataRigs } from './prehistoricRigs.js';
 import { signalClock, partnerSignal, minerSignal } from './signals.js';
 import { stepLength } from '../../../server/valley/catalog.js';
 import { STAGE_TWO } from '../barn/stageTwoArt.js';
@@ -47,6 +48,7 @@ const glint = 0xfffbdd;
 // rest pose so even an off-centre snout follows the same head and helmet.
 const fossilShape = {
   ...undergrowth,
+  ...deepStrataRigs,
   euphoberia: { y: 0.33, nose: 0.97, face: 0.25, scale: 1.12 },
   mazothairos: { nose: 0.63, face: 0.24, scale: 1.17, flies: true },
   eophyllium: { y: 0.49, nose: 0.72, face: 0.24, scale: 1.04 },
@@ -747,7 +749,16 @@ export function makeBug(data, wild = false, models = null) {
   }
 
   let head, hunterPose, hidden;
-  if (undergrowth[id]) {
+  if (deepStrataRigs[id]) {
+    ({ head, pose: hunterPose } = buildPrehistoric(
+      id,
+      f,
+      root,
+      leg,
+      { wings, segments, eyes, jaws, feelers },
+      { ink, dusk, main, light, accent, color }
+    ));
+  } else if (undergrowth[id]) {
     ({ head, pose: hunterPose } = buildHunter(
       id,
       f,

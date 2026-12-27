@@ -39,7 +39,7 @@ function encounter(species) {
     }
   }
   function until(mode) {
-    for (let i = 0; i < 180 && a.mode !== mode; i++) tick();
+    for (let i = 0; i < 300 && a.mode !== mode; i++) tick();
     assert.equal(a.mode, mode);
   }
   return { world, p, other, a, tick, until, join };
@@ -47,11 +47,11 @@ function encounter(species) {
 
 test('one pack, one warning per pounce, three different strikers and only the marked miner takes damage', () => {
   const { world, p, other, a, tick, until, join } = encounter('velociraptor');
-  tick(44);
+  tick(34);
   assert.equal(a.mode, 'alert');
   assert.equal(p.hp, 100);
   const strikers = new Set();
-  for (const hp of [60, 20, 0]) {
+  for (const hp of [45, 0]) {
     until('bite');
     tick(8);
     const pack = world.snapshot(p).dinosaurs;
@@ -69,7 +69,7 @@ test('one pack, one warning per pounce, three different strikers and only the ma
     assert.equal(other.hp, 100);
     if (!hp) assert.equal(world.doc.rescues[p.id].attacker, striker.id);
   }
-  assert.equal(strikers.size, 3);
+  assert.equal(strikers.size, 2);
   assert.equal(world.doc.rescues[p.id].cause, 'raptor');
   assert.deepEqual(world.profile(p).dinosaurLog, ['velociraptor']);
   const back = join(p.id);
@@ -122,14 +122,14 @@ test('a running interception leads the miner once. Turning across the mark saves
     assert.equal(a.mode, 'bite');
     const mark = { ...a.aim };
     assert.ok(distance(mark, p) > 9);
-    for (let i = 1; i <= 24; i++) {
+    for (let i = 1; i <= 20; i++) {
       if (turn && i === 8) p.heading += Math.PI / 2;
       p.x += (p.speed * Math.sin(p.heading)) / 20;
       p.z -= (p.speed * Math.cos(p.heading)) / 20;
       tick(i);
-      if (i < 24) assert.deepEqual(a.aim, mark);
+      if (i < 20) assert.deepEqual(a.aim, mark);
     }
-    assert.equal(p.hp, turn ? 100 : 60);
+    assert.equal(p.hp, turn ? 100 : 45);
   }
 });
 

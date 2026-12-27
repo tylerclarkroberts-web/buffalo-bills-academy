@@ -28,6 +28,31 @@ const sets = {
     { move: 'sand', r: 7.85, inner: 3, time: 1.52, centered: true, cue: 'Sand rising · step inside' },
     { move: 'maw', r: 4.9, time: 1.46, centered: true, cue: 'Teeth closing · get out' },
   ],
+  sanctacaris: [
+    { move: 'basket', r: 2.75, time: 1.32, cue: 'Ten claws opening · recall now' },
+  ],
+  pterygotus: [
+    { move: 'wake', r: 2.6, time: 1.22, lane: true, cue: 'Paddles surge · sidestep the wake' },
+    { move: 'pincer', r: 3.1, time: 1.05, cue: 'Shears snapping · recall your partner' },
+  ],
+  clatrotitan: [
+    { move: 'gong', r: 7.6, inner: 2.8, time: 1.4, centered: true, cue: 'Wing drums rising · step inside' },
+    { move: 'glide', r: 2.5, time: 1.2, lane: true, cue: 'Canopy drop · sidestep' },
+  ],
+  coxoplectoptera: [
+    { move: 'ambush', r: 2.4, time: 1.22, lane: true, cue: 'Amber hover breaks · sidestep the drop' },
+  ],
+  hurdia: [
+    { move: 'silt', r: 6.4, inner: 2.5, time: 1.42, centered: true, cue: 'Silt cloud billowing · get close' },
+  ],
+  hibbertopterus: [
+    { move: 'sweep', r: 7.4, inner: 2.8, time: 1.48, centered: true, cue: 'Comb blades pulling · step inside' },
+    { move: 'plow', r: 3.1, time: 1.26, lane: true, cue: 'Mud plow charging · cut sideways' },
+  ],
+  brontoscorpio: [
+    { move: 'sting', r: 3.4, time: 1.28, cue: 'Stinger glowing · leave the circle' },
+    { move: 'tailwhip', r: 7.2, inner: 2.7, time: 1.36, centered: true, cue: 'Tail sweeping · slip inside' },
+  ],
   jaekelopterus: [
     { move: 'breach', r: 3.85, time: 1.25, cue: 'Ripples · leave the circle' },
     { move: 'snap', r: 2.85, time: 0.82, cue: 'Pincers · recall your partner' },

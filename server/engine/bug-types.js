@@ -105,6 +105,8 @@ const SPECIES = {
   mongolarachne: ['stone', 3], gigatitan: ['stone', 3], mazoscolopendra: ['stone', 3], rhyniella: ['stone', 3],
   archaea: ['amber', 3], megamonodontium: ['stone', 3], douglassarachne: ['stone', 3], sirenobethylus: ['amber', 3],
   deinocroton: ['amber', 3], meganeuropsis: ['stone', 3], pambdelurion: ['abyss', 3],
+  pterygotus: ['abyss', 3], brontoscorpio: ['amber', 3], hibbertopterus: ['abyss', 3], hurdia: ['abyss', 3],
+  sanctacaris: ['amber', 3], clatrotitan: ['amber', 3], coxoplectoptera: ['amber', 3],
   chrysomallon: ['shell', 3], polymita: ['dazzle', 3], conus: ['toxic', 3], janthina: ['water', 3],
   cypraea: ['shell', 3], papustyla: ['dazzle', 3],
 };
@@ -131,6 +133,7 @@ const EXTINCT = new Set([...EXTINCT_IDS, 'hallucinochrysa', 'darwinylus', 'cerat
   'marrella', 'wiwaxia', 'aegirocassis', 'tokummia',
   'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
   'archaea', 'megamonodontium', 'douglassarachne', 'sirenobethylus', 'deinocroton', 'meganeuropsis', 'pambdelurion',
+  'pterygotus', 'brontoscorpio', 'hibbertopterus', 'hurdia', 'sanctacaris', 'clatrotitan', 'coxoplectoptera',
 ]);
 export const isExtinct = (species) => EXTINCT.has(species);
 export const isValleySpecies = (species) => isExtinct(species) || species === 'secondhand' || species === 'uniontick';

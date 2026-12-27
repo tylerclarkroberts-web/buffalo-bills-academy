@@ -210,7 +210,7 @@ test('all 40 hunts are reachable in a complete day, with no spawn inside rocks o
     const sky = conditions(i * 300);
     for (const s of Object.keys(species)) if (available(s, sky)) ids.add(s);
   }
-  assert.equal(ids.size, 40);
+  assert.equal(ids.size, 47);
   assert.deepEqual(new Set(w.wilds.map((a) => a.species)), ids);
   for (const wild of w.wilds) {
     w.spawn(wild);
@@ -901,7 +901,7 @@ test('removed stone arches cannot move a miner or grant supplies, including afte
   old.runs[p.id].partner.ability = 'Clear';
   const loaded = new World(old, w.now, () => assert.fail('no banking'));
   const back = loaded.connect(p.id, p.name);
-  assert.equal(loaded.doc.version, 6);
+  assert.equal(loaded.doc.version, 7);
   assert.equal(back.partner.ability, 'Echo');
   assert.equal(distance(back, p), 0);
   assert.equal(distance(back.partner, p.partner), 0);
@@ -932,7 +932,7 @@ test('new coastlines relocate old field saves without a deposit or a new wild ro
   assert.equal(wild.shiny, bug.shiny);
   assert.equal(wild.cycle, bug.cycle);
   assert.deepEqual(recovered.haul, p.haul);
-  assert.equal(loaded.doc.version, 6);
+  assert.equal(loaded.doc.version, 7);
 });
 
 test('an inspection needs proximity, adds notes in camp and never starts or claims a hunt', () => {

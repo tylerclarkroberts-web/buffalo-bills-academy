@@ -1,12 +1,14 @@
 import { randomStream, regions, region, distance, LIMIT, plots, rimDistance } from './land.js';
 import { fieldReward } from './traces.js';
-import { species, materials, completed, undergrowth } from './catalog.js';
+import { species, materials, completed, undergrowth, deepStrata } from './catalog.js';
 
 // The valley enlarges everything. These are field measurements of the game
 // animals, not estimates of the size of the fossils they were based on.
 const lengths = {
   archaea: 182, megamonodontium: 153, douglassarachne: 135, sirenobethylus: 141,
   deinocroton: 86, meganeuropsis: 244, pambdelurion: 263,
+  sanctacaris: 138, pterygotus: 326, clatrotitan: 258, coxoplectoptera: 129,
+  hurdia: 214, hibbertopterus: 298, brontoscorpio: 242,
   arthropleura: 292,
   jaekelopterus: 314,
   anomalocaris: 268,
@@ -34,9 +36,10 @@ export const dyes = [
   ['Rift', 12],
   ['Ghost', 0],
   ['Blackthorn', 0],
+  ['Obsidian', 0],
 ];
 export const canUseDye = (h, i) =>
-  Number.isInteger(i) && !!dyes[i] && (i === 4 ? !!fieldReward(h) : i === 5 ? completed(h.book, undergrowth) : h.book.length >= dyes[i][1]);
+  Number.isInteger(i) && !!dyes[i] && (i === 4 ? !!fieldReward(h) : i === 5 ? completed(h.book, undergrowth) : i === 6 ? completed(h.book, deepStrata) : h.book.length >= dyes[i][1]);
 function stream(seed) {
   let hash = 2166136261;
   for (const c of seed) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);

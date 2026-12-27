@@ -13,6 +13,7 @@ import {
   originalBook,
   completed,
   undergrowth,
+  deepStrata,
   powers,
   materials,
   acidCart,
@@ -405,7 +406,7 @@ function nodes() {
   return out.filter((n) => !inCamp(n));
 }
 export function newWorld(now) {
-  return { version: 6, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
+  return { version: 7, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
 }
 
 // The specimen's original roll stays on w.level. A hunt can outgrow it,
@@ -535,6 +536,12 @@ export class World {
       const known = new Set(doc.wilds.map((w) => w.id));
       doc.wilds.push(...wildlife().filter((w) => undergrowth.includes(w.species) && !known.has(w.id)));
       doc.version = 6;
+      this.dirty = true;
+    }
+    if (doc.version < 7) {
+      const known = new Set(doc.wilds.map((w) => w.id));
+      doc.wilds.push(...wildlife().filter((w) => deepStrata.includes(w.species) && !known.has(w.id)));
+      doc.version = 7;
       this.dirty = true;
     }
     if (recoverFiber(doc)) this.dirty = true;
@@ -848,7 +855,7 @@ export class World {
     w.ready = 0;
     w.seals = 0;
     w.jar = null;
-    if (w.county || species[w.species].rank >= 2 || undergrowth.includes(w.species)) {
+    if (w.county || species[w.species].rank >= 2 || undergrowth.includes(w.species) || deepStrata.includes(w.species)) {
       w.phase = w.exposed = w.attack = 0;
       if (w.species === 'gigatitan') w.altitude = undefined;
       w.trail = [];

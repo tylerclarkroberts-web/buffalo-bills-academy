@@ -1,6 +1,6 @@
 // The journal and the server use the same permanent checklist. Only field
 // actions can write evidence. The jar is the only consumable on an attempt.
-import { species, available, conditions, undergrowth } from './catalog.js';
+import { species, available, conditions, undergrowth, deepStrata } from './catalog.js';
 
 export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
 export const sealsNeeded = (id) => species[id].rank + 1;

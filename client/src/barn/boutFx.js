@@ -21,13 +21,13 @@ export const STYLES = {
   showman:  { name: 'Showman',  approach: 720, sound: 'dash' },
 };
 const BY_STYLE = {
-  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura', 'titanomyrma', 'kalligramma', 'mazothairos', 'cascoplecia', 'jeholopsyche', 'sirenobethylus', 'meganeuropsis'],
+  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura', 'titanomyrma', 'kalligramma', 'mazothairos', 'cascoplecia', 'jeholopsyche', 'sirenobethylus', 'meganeuropsis', 'clatrotitan', 'coxoplectoptera'],
   hopper:   ['bocydium', 'umbonia', 'graphocephala', 'sagra', 'halobates', 'micronecta', 'pseudopulex', 'callichimaera', 'archaboilus', 'rhyniella'],
-  charger:  ['ceroplophana', 'phanaeus', 'lamprima', 'macrodontia', 'onymacris', 'trachelophorus', 'pyrrhocoris', 'gromphadorhina', 'gryllotalpa', 'dytiscus', 'phloeodes', 'dasymutilla', 'mesophyletis', 'aegirocassis'],
-  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris', 'ceratomyrmex', 'secondhand', 'eophyllium', 'aethiocarenus', 'tokummia', 'mongolarachne', 'gigatitan', 'archaea', 'megamonodontium'],
+  charger:  ['ceroplophana', 'phanaeus', 'lamprima', 'macrodontia', 'onymacris', 'trachelophorus', 'pyrrhocoris', 'gromphadorhina', 'gryllotalpa', 'dytiscus', 'phloeodes', 'dasymutilla', 'mesophyletis', 'aegirocassis', 'hibbertopterus'],
+  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris', 'ceratomyrmex', 'secondhand', 'eophyllium', 'aethiocarenus', 'tokummia', 'mongolarachne', 'gigatitan', 'archaea', 'megamonodontium', 'pterygotus', 'brontoscorpio', 'sanctacaris'],
   sprayer:  ['brachinus', 'pheropsophus', 'peruphasma', 'darwinylus'],
   roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus', 'uniontick', 'wiwaxia', 'douglassarachne', 'deinocroton', 'chrysomallon', 'polymita', 'conus', 'janthina', 'cypraea', 'papustyla'],
-  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia', 'hallucinochrysa', 'opabinia', 'euphoberia', 'marrella', 'mazoscolopendra', 'pambdelurion'],
+  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia', 'hallucinochrysa', 'opabinia', 'euphoberia', 'marrella', 'mazoscolopendra', 'pambdelurion', 'hurdia'],
   showman:  ['steeze'],
 };
 export const STYLE_OF = Object.fromEntries(Object.entries(BY_STYLE).flatMap(([style, ids]) => ids.map((id) => [id, style])));
