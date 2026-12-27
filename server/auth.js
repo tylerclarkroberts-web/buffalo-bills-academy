@@ -148,7 +148,8 @@ export function setupAuth(app, { service, sessions, config, fetchImpl = globalTh
 
   // ----- username + password accounts -----
   const ipOf = (req) => req.get('fly-client-ip') || req.ip || 'unknown';
-  const registerLimit = limits.register || new RateLimiter({ max: 6, windowMs: 60 * 60e3 });
+  const registerLimit = limits.register || new RateLimiter({ max: 3, windowMs: 60 * 60e3 });
+  const registerDayLimit = limits.registerDay || (limits.register ? null : new RateLimiter({ max: 5, windowMs: 24 * 3600e3 }));
   const loginIpLimit = limits.loginIp || new RateLimiter({ max: 30, windowMs: 15 * 60e3 });
   const loginAcctLimit = limits.loginAcct || new RateLimiter({ max: 8, windowMs: 15 * 60e3 });
   const tooMany = (res, r) => { res.set('Retry-After', String(r.retryAfter)); return res.status(429).json({ error: `Too many tries. Wait ${Math.ceil(r.retryAfter / 60)} min and try again.` }); };
@@ -156,8 +157,13 @@ export function setupAuth(app, { service, sessions, config, fetchImpl = globalTh
   router.post('/register', async (req, res) => {
     try {
       const b = req.body || {};
-      const r = registerLimit.hit(ipOf(req));
+      const ip = ipOf(req);
+      const r = registerLimit.hit(ip);
       if (!r.ok) return tooMany(res, r);
+      if (registerDayLimit) {
+        const rd = registerDayLimit.hit(ip);
+        if (!rd.ok) return tooMany(res, rd);
+      }
       const username = normUsername(b.username);
       const email = b.email ? String(b.email).trim().toLowerCase().slice(0, 254) : null;
       const err = checkUsername(username) || checkEmail(email) || checkPassword(b.password, username);

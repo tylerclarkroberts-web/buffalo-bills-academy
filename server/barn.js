@@ -27,6 +27,10 @@ import { TAUNTS } from './engine/taunts.js';
 import { chimeraTint, chimeraPublic } from './engine/chimera.js';
 import { TONIC_DAILY_MAX, cannotTonicDonor, cannotTonicTarget, tonicPreview } from './engine/tonic.js';
 import { shaftQuote, checkOffering, checkRefusal } from './valley/offering.js';
+import { requireGraduatedForTransfer } from './greenhorn.js';
+import { denverDay } from './admin/report.js';
+
+export const MAX_RATED_PAIR_BOUTS_PER_DAY = 5;
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -2054,7 +2058,9 @@ export class Barn {
     const fights = logged ? this.doc.fights : [{ id: receipt.id, at: receipt.at, ...(receipt.format ? { format: receipt.format } : {}), pot: cents(receipt.stake + (receipt.against ?? receipt.stake)), maxHp: receipt.maxHp, ...(receipt.startHp ? { startHp: receipt.startHp } : {}), rounds: receipt.rounds,
       winner: receipt.result === 'won' ? 0 : receipt.result === 'lost' ? 1 : null,
       sides: [receipt.you, receipt.them].map((fighter, i) => ({ ownerId: receipt.owners[i].id, owner: receipt.owners[i].name, fighter })) }, ...this.doc.fights].slice(0, FIGHT_LOG);
-    this.commitDoc({ ...this.slot(playerId, next), fights });
+    const extraPairs = this._pendingBoutPairs;
+    this._pendingBoutPairs = null;
+    this.commitDoc({ ...this.slot(playerId, next), fights, ...(extraPairs ? { boutPairs: extraPairs } : {}) });
   }
 
   refundOpen(player) {
@@ -2149,6 +2155,7 @@ export class Barn {
       return this.view(playerId);
     }
     this.accounts.requireFunds(player, body.stake, 'this challenge');
+    if (body.stake > 0) requireGraduatedForTransfer(player, this.now(), 'wagering cash on bouts');
     const now = this.now(), made = { id: crypto.randomUUID(), from: playerId, to: body.to, bugs: pens.map(idOf), stake: body.stake, at: now, expiresAt: now + CHALLENGE_OPEN_MS, ...(Number.isInteger(body.taunt) ? { taunt: body.taunt } : {}) };
     this.commitDoc({ playerChallenges: [...this.doc.playerChallenges, made] });
     try { this.onChallenge?.({ id: made.id, toId: body.to, from: player.name, squad: pens.length, bug: pens[0].name, stake: made.stake, risk: made.stake, ...(made.taunt !== undefined ? { taunt: TAUNTS[made.taunt] } : {}) }); } catch { /* an alert must never undo or fail a challenge */ }
@@ -2204,6 +2211,7 @@ export class Barn {
       throw new GameError(rivalBusyMessage(rival, error, { opponent: this.fightOpponentName(found.from) }), error.status);
     }
     const mine = this.squadPens(playerId, ids);
+    if (found.stake > 0) requireGraduatedForTransfer(player, this.now(), 'wagering cash on bouts');
     this.accounts.requireFunds(player, found.stake, 'this challenge');
     if (rival.bankroll + 1e-9 < found.stake) throw new GameError(`${rival.name} can't cover ${stakeText(found.stake)} right now.`, 409);
     const side = (p, pens) => { const squad = this.squadOf(p.id, pens); return { player: p, pen: pens[0], fighter: squad.lead }; };
@@ -2233,6 +2241,7 @@ export class Barn {
       return this.view(playerId);
     }
     this.accounts.requireFunds(player, body.stake, 'this challenge');
+    if (body.stake > 0) requireGraduatedForTransfer(player, this.now(), 'wagering cash on bouts');
     const now = this.now(), made = { id: crypto.randomUUID(), from: playerId, to: body.to, fromBug: idOf(pen), toBug: idOf(theirs), stake: body.stake, at: now, expiresAt: now + CHALLENGE_OPEN_MS };
     this.commitDoc({ challenges: [...this.doc.challenges, made] });
     // Tell the owner, if they have alerts on. The challenge is already saved, so a failed alert changes nothing.
@@ -2273,6 +2282,7 @@ export class Barn {
     }
     const pen = this.ready(playerId, found.toBug);
     const fighters = [this.fighter(found.from, rivalPen), this.fighter(playerId, pen)], stakes = this.terms(found.stake, fighters, body.risk);
+    if (stakes[1] > 0) requireGraduatedForTransfer(player, this.now(), 'wagering cash on bouts');
     this.accounts.requireFunds(player, stakes[1], 'this bout');
     if (rival.bankroll + 1e-9 < found.stake) throw new GameError(`${rival.name} can't cover ${stakeText(found.stake)} right now.`, 409);
     this.startFight(id, [{ player: rival, pen: rivalPen, fighter: fighters[0] }, { player, pen, fighter: fighters[1] }], stakes, false, playerId);
@@ -2315,6 +2325,19 @@ export class Barn {
     const now = this.now(), id = fight.id, winner = fight.over.winner, { rounds, maxHp, startHp, hp: endHp } = fight.S;
     const forfeited = fight.over?.reason === 'forfeit';
     const realMoves = rounds.filter((r) => !r.forfeit).length;
+    const untouched = endHp[0] >= startHp[0] && endHp[1] >= startHp[1];
+    const earlyForfeit = forfeited && realMoves < 2 && (stakes[0] + stakes[1] === 0 || untouched);
+    let ratedBout = false;
+    let nextBoutPairs = null;
+    if (!earlyForfeit && entrants.length === 2 && entrants[0].id && entrants[1].id) {
+      const today = denverDay(now);
+      const pk = entrants[0].id < entrants[1].id ? `${entrants[0].id}|${entrants[1].id}` : `${entrants[1].id}|${entrants[0].id}`;
+      const bp = (this.doc.boutPairs && this.doc.boutPairs.day === today) ? this.doc.boutPairs : { day: today, pairs: {} };
+      if ((bp.pairs[pk] || 0) < MAX_RATED_PAIR_BOUTS_PER_DAY) {
+        ratedBout = true;
+        nextBoutPairs = { day: bp.day, pairs: { ...bp.pairs, [pk]: (bp.pairs[pk] || 0) + 1 } };
+      }
+    }
     const fighters = entrants.map(e => { const { party: _party, ...lead } = e.fighter; return lead; }); // receipts name the lead only
     entrants.forEach((e, side) => {
       const party = fight.S.party?.[side] || [], activeSlot = fight.S.active?.[side] ?? 0;
@@ -2329,7 +2352,7 @@ export class Barn {
       if (!p) return []; // the account was deleted mid-fight
       const kept = this.bugs(e.id).find((bug) => bug.bornAt === e.bornAt), xp = kept?.xp || 0, cap = kept?.cap;
       const stake = stakes[side], against = stakes[1 - side], odds = this.fights.lineOf(fight, side); // this bug's chance as it walked in
-      const skipXp = forfeited && (winner !== side || (stakes[0] + stakes[1] === 0 && realMoves < 2));
+      const skipXp = !ratedBout || (forfeited && winner !== side) || earlyForfeit;
       const xpEarned = skipXp ? 0 : fightXp({ won: winner === side, base: BOUT_XP, bonus: BOUT_WIN_XP, odds, level: levelFor(xp, cap), foeLevel: fighters[1 - side].level });
       const payout = winner === null ? stake : winner === side ? cents(stake + against) : 0;
       // what the lead walks out with (keepHealth saves it); in a squad the lead may be on the bench, standing or not
@@ -2350,12 +2373,15 @@ export class Barn {
     });
     // Both wallets and their reward receipts must land in the same atomic players.json write.
     this.store.commitPlayerDrafts(drafts);
+    if (nextBoutPairs) this._pendingBoutPairs = nextBoutPairs;
     for (const e of entrants) this.applyBoutReward(e.id);
     // the leaderboard's battle record (server/battles.js): both corners, the pot, and what each side took home
     const receipt = (pid) => drafts.find((d) => d.id === pid)?.barnBouts?.lastBout;
-    this.battleLog?.record({ id, type: 'bout', at: now, winner, pot: cents(stakes[0] + stakes[1]), ...(forfeited ? { reason: 'forfeit' } : {}),
-      sides: entrants.map((e, side) => ({ pid: e.id, name: this.store.players[e.id]?.name || 'A former member', bug: { name: fighters[side].name, species: fighters[side].species, level: fighters[side].level },
-        ...(receipt(e.id) ? { xp: receipt(e.id).xpEarned, cash: receipt(e.id).net } : {}) })) });
+    if (ratedBout) {
+      this.battleLog?.record({ id, type: 'bout', at: now, winner, pot: cents(stakes[0] + stakes[1]), ...(forfeited ? { reason: 'forfeit' } : {}),
+        sides: entrants.map((e, side) => ({ pid: e.id, name: this.store.players[e.id]?.name || 'A former member', bug: { name: fighters[side].name, species: fighters[side].species, level: fighters[side].level },
+          ...(receipt(e.id) ? { xp: receipt(e.id).xpEarned, cash: receipt(e.id).net } : {}) })) });
+    }
   }
 
   /** A held stake whose fight is gone (the server restarted mid-fight): nobody won, so it goes back. */
@@ -2431,6 +2457,7 @@ export class Barn {
       return this.view(playerId);
     }
     const pen = this.ready(playerId, body.bug);
+    if (body.stake > 0) requireGraduatedForTransfer(player, this.now(), 'wagering cash on bouts');
     this.accounts.requireFunds(player, body.stake, 'this bout');
     const now = this.now();
     const open = { id: crypto.randomUUID(), hostId: playerId, fighter: this.fighter(playerId, pen),
@@ -2462,6 +2489,7 @@ export class Barn {
     const open = host.barnBouts.open, posted = this.bugs(host.id).find((kept) => kept.bornAt === open.petBornAt);
     const hostPen = this.ready(host.id, posted && idOf(posted)), guestPen = this.ready(playerId, body.bug);
     const fighters = [{ ...open.fighter, health: healthOf(hostPen), lunch: hostPen.lunch || null }, this.fighter(playerId, guestPen)], stakes = this.terms(open.stake, fighters, body.risk);
+    if (stakes[1] > 0) requireGraduatedForTransfer(player, this.now(), 'wagering cash on bouts');
     this.accounts.requireFunds(player, stakes[1], 'this bout');
     this.startFight(id, [{ player: host, pen: hostPen, fighter: fighters[0] }, { player, pen: guestPen, fighter: fighters[1] }], stakes, true, playerId);
     return this.view(playerId);

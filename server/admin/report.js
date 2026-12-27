@@ -390,6 +390,22 @@ export function findAnomalies({ players, rows, ledger, access, bj, bjSeat, docs,
   for (const [k, hrs] of Object.entries(activeHours)) {
     if (hrs.size >= 18) { const [id, day] = k.split('|'); add('high', 'bot-hours', `${nameOf(id)} was active across ${hrs.size}/24 hours on ${day}`, [id], { day }); }
   }
+  // collusion & rapid PokerStatus payout alerts
+  const p2pInflow = {};
+  const statusInflow = {};
+  for (const x of ledger) {
+    const amt = Number(x.amt) || 0;
+    if (amt > 0 && ['barn-trade', 'barn-win', 'bj-tip'].includes(x.type)) p2pInflow[x.p] = (p2pInflow[x.p] || 0) + amt;
+    if (amt > 0 && (x.type === 'poker-status-lump' || x.type === 'poker-status-plinko' || x.type === 'poker-status' || String(x.note || '').includes('Poker Status'))) {
+      statusInflow[x.p] = (statusInflow[x.p] || 0) + amt;
+    }
+  }
+  for (const [id, total] of Object.entries(p2pInflow)) {
+    if (total >= 2500) add('high', 'p2p-inflow', `${nameOf(id)} received $${Math.round(total).toLocaleString('en-US')} from player trades, bouts, and tips`, [id]);
+  }
+  for (const [id, total] of Object.entries(statusInflow)) {
+    if (total >= 10000) add('high', 'poker-status-surge', `${nameOf(id)} claimed $${Math.round(total).toLocaleString('en-US')} in Poker Status rewards`, [id]);
+  }
   void rows;
   const rank = { high: 0, med: 1, low: 2 };
   return out.sort((a, b) => rank[a.sev] - rank[b.sev] || (b.t || 0) - (a.t || 0));

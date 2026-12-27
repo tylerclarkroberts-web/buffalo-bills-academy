@@ -17,6 +17,7 @@ import { dealerPrompt } from './pace.js';
 import * as Tips from './tips.js';
 import * as Pit from './pitboss.js';
 import { isPovDisabled, setPovEnabled } from './povFlag.js';
+import { requireGraduatedForTransfer } from '../greenhorn.js';
 
 const edgeSummary = (t) => { const e = tableEdge(t); return { main: { edge: e.main.edge, tone: e.main.tone }, side: Object.fromEntries(Object.entries(e.side).map(([k, v]) => [k, { edge: v.edge, tone: v.tone }])), needsAck: e.needsAck, grandfathered: !!e.grandfathered }; };
 export const cryptoRng = (n) => crypto.randomInt(n);
@@ -246,6 +247,7 @@ export class Blackjack {
     this.accounts.ensure(p);
     let code; do { code = Array.from({ length: 6 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join(''); } while (this.doc.tables[code]);
     const t = newTable({ code, name, host: { id: p.id, name: p.name }, settings });
+    if (t.house.mode === 'player') requireGraduatedForTransfer(p, this.now(), 'playing player-banked blackjack');
     t.createdAt = this.now();
     this.doc.tables[code] = t;
     if (t.house.id !== p.id) this.seat(t, p);
@@ -271,6 +273,7 @@ export class Blackjack {
     const ed = tableEdge(t);
     if (ed.needsAck && ack !== true) { const e = new GameError(`High house edge: ${ed.ackReasons.join('; ')}. Tap "I understand" to sit down.`, 409); e.code = 'edge-ack'; throw e; }
     if (t.status === 'over' || t.status === 'closed') throw new GameError('That game is over.', 409);
+    if (t.house.mode === 'player') requireGraduatedForTransfer(p, this.now(), 'playing player-banked blackjack');
     if (t.house.id === p.id) throw new GameError("You're the house at this table.", 409);
     return this.mutate(t, p.id, () => { this.seat(t, p); if (!C.isContinuous(t)) G.advance(t, this.now(), this.rng); return this.viewOf(t, p.id); });
   }
@@ -283,7 +286,9 @@ export class Blackjack {
     return this.mutate(t, p.id, () => {
       if (t.house.id && t.house.id !== playerId) { const back = this.getPlayer(t.house.id); if (back) this.seat(t, back); }
       if (s) { this.cashOut(t, s); const i = t.seats.indexOf(s); t.seats[i] = null; }
-      const hp = this.getPlayer(playerId); t.house.id = playerId; t.house.name = hp?.name || 'House';
+      const hp = this.getPlayer(playerId);
+      if (hp) requireGraduatedForTransfer(hp, this.now(), 'playing player-banked blackjack');
+      t.house.id = playerId; t.house.name = hp?.name || 'House';
       G.log(t, this.now(), `${t.house.name} will be the house.`, { k: 'house' });
       return this.viewOf(t, p.id);
     });

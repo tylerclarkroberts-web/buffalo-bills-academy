@@ -6,10 +6,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createApp } from '../server/app.js';
 import { DEEP, MYTHRIL, LEMBAS, deepBlocked, mythrilAvailable, lembasAvailable, mythrilNear, lembasNear, createDeepState } from '../client/src/mines/moriaDeep.js';
+import { placeMoriaDoor } from '../server/engine/moria-door.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const enterMoria = (service, userId, shift, now) => {
+  const door = placeMoriaDoor(shiftMaze(shift));
+  service.pvp.presence.set(userId, { shiftId: shift.id, key: `${shift.seed}:${shift.cells}:${shift.tier || 0}`, x: door.x, y: door.y, yaw: 0, at: now, startedAt: shift.startedAt, seen: new Map(), notice: null, moria: true, atMoriaDoor: true });
+};
 
 async function fixture(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-moria-pickup-'));
@@ -32,9 +39,13 @@ async function fixture(t) {
 }
 
 test('no lost bug in Moria: the coat still shows client-side, and the server lets it be claimed once the bug spot is reached', async t => {
-  const { service, login } = await fixture(t);
+  const { clock, service, login } = await fixture(t);
   const user = await login('noBugMiner');
   assert.equal((service.barn.doc.goblinTaken?.[user.id] || []).length, 0);
+  const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
+  assert.equal(start.status, 200);
+  assert.equal((await user.api('POST', '/api/mines/moria/bug-found')).status, 409, 'must step through the Doors of Durin first');
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
 
   // client: reaching the lost-bug spot marks the bug "found" even when there is no lost bug, so the coat appears
   const s = createDeepState(5, { lostBug: null });
@@ -60,6 +71,7 @@ test('with a lost bug still down there, the old rule holds: find it first', asyn
   const user = await login('lostBugMiner');
   service.barn.layEgg(user.id); clock.now += 10 * 24 * 60 * 60e3; service.barn.refresh?.(user.id);
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
   const taken = await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   assert.equal(taken.body.moriaBug.taken, true);
   assert.equal((await user.api('POST', '/api/mines/moria/mythril')).status, 409);

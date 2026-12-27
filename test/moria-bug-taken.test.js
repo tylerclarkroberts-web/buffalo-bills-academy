@@ -7,6 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { placeMoriaDoor } from '../server/engine/moria-door.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
+
+const enterMoria = (service, userId, shift, now) => {
+  const door = placeMoriaDoor(shiftMaze(shift));
+  service.pvp.presence.set(userId, { shiftId: shift.id, key: `${shift.seed}:${shift.cells}:${shift.tier || 0}`, x: door.x, y: door.y, yaw: 0, at: now, startedAt: shift.startedAt, seen: new Map(), notice: null, moria: true, atMoriaDoor: true });
+};
 
 async function fixture(t) {
   const prefix = path.join(os.tmpdir(), 'bba-moria-bug-');
@@ -43,6 +50,7 @@ test('the goblins take your bug down the well: it is archived, gone from the bar
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
   assert.equal(start.status, 200);
   assert.ok(start.body.bug, 'the bug comes down with you');
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
   const money = service.store.players[user.id].bankroll;
   const taken = await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   assert.equal(taken.status, 200, JSON.stringify(taken.body));
@@ -70,11 +78,12 @@ test('the goblins take your bug down the well: it is archived, gone from the bar
 });
 
 test('a miner with no bug: the goblins take nothing, and nothing changes', async t => {
-  const { service, login } = await fixture(t);
+  const { clock, service, login } = await fixture(t);
   const user = await login('moriaNoBug');
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
   assert.equal(start.status, 200);
   assert.equal(start.body.bug, undefined);
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
   const r = await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   assert.equal(r.status, 200);
   assert.equal(r.body.moriaBug.taken, false);

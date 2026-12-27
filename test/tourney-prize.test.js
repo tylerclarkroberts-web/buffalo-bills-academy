@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { TOURNEY_LEVELS } from '../server/tourney.js';
-import { TourneyChamps } from '../server/tourneyChamps.js';
+import { TourneyChamps, HEADSUP_CUP_COOLDOWN_MS } from '../server/tourneyChamps.js';
 import { client } from './helpers.js';
 
 async function boot(t, dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-tprize-'))) {
@@ -158,9 +158,9 @@ test('the Hall of Champions names co-leaders for each cup, newest latest win fir
     code: 'T' + level, tourney: level, seats: [{ playerId: who.id, stack: 900 }, null],
     sweep: { id: 'T' + level + ':' + who.id + ':' + n, at: s.clock.now, winner: { seat: 0, playerId: who.id, name: who.p.name }, victims: [{ seat: 1, playerId: 'x', name: 'Zed' }] },
   });
-  champs.record(win('saloon', a, 1)); s.advance(60_000);
-  champs.record(win('saloon', b, 1)); s.advance(60_000);
-  champs.record(win('saloon', a, 2)); s.advance(60_000);
+  champs.record(win('saloon', a, 1)); s.advance(HEADSUP_CUP_COOLDOWN_MS + 60_000);
+  champs.record(win('saloon', b, 1)); s.advance(HEADSUP_CUP_COOLDOWN_MS + 60_000);
+  champs.record(win('saloon', a, 2)); s.advance(HEADSUP_CUP_COOLDOWN_MS + 60_000);
   champs.record(win('saloon', b, 2)); // Bob and Ann both have 2; Bob's latest win is newest
   const saloon = (await s.anon.get('/tourney')).body.hall.levels.find((l) => l.id === 'saloon');
   assert.equal(saloon.most.playerId, b.id, 'a tie goes to whoever won most recently');

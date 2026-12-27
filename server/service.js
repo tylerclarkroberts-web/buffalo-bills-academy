@@ -11,6 +11,7 @@ import { checkUsername, normUsername } from './passwords.js';
 import { attachSeatBugs } from './tableBug.js';
 import { tourneyInfo } from './tourney.js';
 import { denverDay } from './admin/report.js';
+import { GREENHORN_MAX_POKER_BUYIN, isPasswordGreenhorn, requireGraduatedForTransfer } from './greenhorn.js';
 
 export const FIGHT_COOLDOWN_MS = 5 * 60 * 1000;
 export const FIGHT_DAILY_WIN_CAP = 100;
@@ -159,6 +160,26 @@ export class PokerService {
       if (!this.store.getTable(c)) return c;
     }
   }
+  /** Net Hold'em chips a password greenhorn has already committed/lost across real-money tables. */
+  greenhornPokerCommitted(playerId) {
+    let total = 0;
+    for (const t of this.store.allTables()) {
+      if (!t.econ) continue;
+      const l = t.ledger?.[playerId];
+      if (!l) continue;
+      total += Math.max(0, (l.buyIn || 0) - (l.cashOut || 0));
+    }
+    return total;
+  }
+  requireGreenhornPokerBuyIn(player, buyIn) {
+    if (!isPasswordGreenhorn(player, this.now())) return;
+    if (buyIn > GREENHORN_MAX_POKER_BUYIN) {
+      requireGraduatedForTransfer(player, this.now(), `playing Hold'em above $${GREENHORN_MAX_POKER_BUYIN} buy-in`);
+    }
+    if (this.greenhornPokerCommitted(player.id) >= GREENHORN_MAX_POKER_BUYIN) {
+      requireGraduatedForTransfer(player, this.now(), 'buying into another cash table');
+    }
+  }
   createTable(player, { name, settings, bots, visibility = 'private' }) {
     if (!['private', 'public'].includes(visibility)) throw new G.GameError('Choose Public or Private for table visibility.');
     if (bots && visibility === 'public') throw new G.GameError('Bot practice tables cannot be public.');
@@ -171,7 +192,11 @@ export class PokerService {
     t.econ = { debited: {}, credited: {} };
     // The host is seated straight away, so their buy-in has to be covered now (never let a bankroll go negative).
     const hostIn = t.ledger[player.id]?.buyIn || 0;
-    if (hostIn > 0) { this.accounts.ensure(player); this.accounts.requireFunds(player, hostIn, 'the buy-in'); }
+    if (hostIn > 0) {
+      this.requireGreenhornPokerBuyIn(player, hostIn);
+      this.accounts.ensure(player);
+      this.accounts.requireFunds(player, hostIn, 'the buy-in');
+    }
     this.settleEconomy(t);
     this.store.saveTable(t);
     return t;
@@ -326,19 +351,29 @@ export class PokerService {
     if (hp) hp.forEach((x) => x && ids.add(x.playerId));
     for (const w of lh.winners || []) ids.add(w.playerId);
     const pot = (lh.pots || []).reduce((a, x) => a + (x.amount || 0), 0) || (lh.winners || []).reduce((a, w) => a + w.amount, 0);
+    const deltas = {};
     for (const id of ids) {
       const p = this.store.players[id];
       if (!p) continue;
       const won = (lh.winners || []).filter((w) => w.playerId === id).reduce((a, w) => a + w.amount, 0);
       this.accounts.recordHand(p, { won: won > 0, amount: won, pot });
-      if (after.econ && won > 0 && this.pokerStatus) {
+      if (after.econ && this.pokerStatus) {
         const contributed = (lh.contributed && Number.isFinite(lh.contributed[id]))
           ? lh.contributed[id]
           : (hp?.find((x) => x && x.playerId === id)?.total || 0);
-        const netWon = Math.max(0, won - contributed);
-        if (netWon > 0) {
-          try { this.pokerStatus.recordPokerWin(id, netWon, { tableCode: after.code, tableName: after.name, handNumber: lh.number, pot }); }
-          catch (e) { console.error('[poker-status] recordPokerWin:', e?.message || e); }
+        deltas[id] = won - contributed;
+      }
+    }
+    if (after.econ && this.pokerStatus) {
+      if (typeof this.pokerStatus.recordHandOutcome === 'function') {
+        try { this.pokerStatus.recordHandOutcome({ tableCode: after.code, tableName: after.name, handNumber: lh.number, pot, deltas }); }
+        catch (e) { console.error('[poker-status] recordHandOutcome:', e?.message || e); }
+      } else {
+        for (const [id, d] of Object.entries(deltas)) {
+          if (d > 0) {
+            try { this.pokerStatus.recordPokerWin(id, d, { tableCode: after.code, tableName: after.name, handNumber: lh.number, pot }); }
+            catch (e) { console.error('[poker-status] recordPokerWin:', e?.message || e); }
+          }
         }
       }
     }
@@ -367,7 +402,10 @@ export class PokerService {
     const t = this.getTable(code);
     if (t.bots && !t.bots.friends && player.id !== t.hostId) throw new G.GameError("This is a bot practice table; the host didn't open it to friends.", 403);
     if (G.tourneyBustedOut(t, player.id) && !t.seats.some((s) => s && s.playerId === player.id)) throw new G.GameError(G.TOURNEY_NO_REBUY, 400);
-    if (!t.ledger[player.id] || !t.seats.some((s) => s && s.playerId === player.id)) this.requireBuyIn(code, player, 'the buy-in');
+    if (!t.ledger[player.id] || !t.seats.some((s) => s && s.playerId === player.id)) {
+      if (t.econ) this.requireGreenhornPokerBuyIn(player, t.settings.buyIn);
+      this.requireBuyIn(code, player, 'the buy-in');
+    }
     return this.mutate(code, (tb, ctx) => G.joinTable(tb, { id: player.id, name: player.name }, seat, ctx), player.id);
   }
   start(code, player) {

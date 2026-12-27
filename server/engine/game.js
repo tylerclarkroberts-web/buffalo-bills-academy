@@ -45,10 +45,10 @@ export function normalizeSettings(input = {}) {
   };
   const pick = (key, min, max, label) => { const v = int(input[key], min, max, label); if (v !== undefined) s[key] = v; };
   pick('maxPlayers', 2, 9, 'Seats');
-  pick('buyIn', 1, 1e9, 'Buy-in');
-  pick('bigBlind', 1, 1e8, 'Big blind');
+  pick('buyIn', 1, 100_000, 'Buy-in');
+  pick('bigBlind', 1, 50_000, 'Big blind');
   if (input.smallBlind === undefined && input.bigBlind !== undefined) s.smallBlind = Math.max(1, Math.floor(s.bigBlind / 2));
-  pick('smallBlind', 1, 1e8, 'Small blind');
+  pick('smallBlind', 1, 25_000, 'Small blind');
   pick('turnSeconds', 2, 7 * 24 * 3600, 'Turn time (seconds)');
   pick('maxRebuys', -1, 1000, 'Max rebuys');
   pick('nextHandDelaySeconds', 0, 3600, 'Pause between hands');

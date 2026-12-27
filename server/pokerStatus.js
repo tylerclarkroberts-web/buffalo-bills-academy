@@ -11,6 +11,11 @@ import { ITEM } from './catalog/index.js';
 
 export const PLINKO_ROWS = 8; // 8 rows of 50/50 peg bounces -> 9 symmetrical slots (0..8)
 export const MAX_HISTORY = 30;
+export const MAX_HAND_STATUS_PROGRESS = 5_000;
+export const MAX_DAILY_STATUS_PROGRESS = 25_000;
+export const DAILY_DRAWDOWN_FLOOR = 1_000;
+
+const denverDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(ms);
 
 export const TIER_TITLES = [
   'Fresh Fish',         // Level 1
@@ -136,8 +141,9 @@ export class PokerStatus {
     this.now = now;
     this.randInt = randInt;
     this.claiming = new Set();
-    this.doc = this.store.loadDoc('poker-status', { version: 1, players: {} });
+    this.doc = this.store.loadDoc('poker-status', { version: 1, players: {}, pairs: {} });
     this.doc.players ||= {};
+    this.doc.pairs ||= {};
   }
 
   save() {
@@ -219,6 +225,89 @@ export class PokerStatus {
       newRewards,
       lastWin: rec.lastWin,
     };
+  }
+
+  /**
+   * Anti-collusion hand settlement for Hold'em tables (`PokerService.recordHands`).
+   * Credits Poker Status ONLY for net new high-water profit both globally and against the losing
+   * opponents in the hand, so heads-up or ring chip ping-pong cannot mint level-up cash/items.
+   */
+  recordHandOutcome({ tableCode = null, tableName = null, handNumber = null, pot = 0, deltas = {} } = {}) {
+    const entries = Object.entries(deltas || {})
+      .map(([pid, raw]) => [pid, Number(raw)])
+      .filter(([pid, d]) => pid && Number.isFinite(d) && d !== 0);
+    if (!entries.length) return [];
+
+    const today = denverDay(this.now());
+    const syncPlayerLedger = (pid) => {
+      const rec = this.ensure(pid);
+      rec.netProfit = Number.isFinite(rec.netProfit) ? rec.netProfit : 0;
+      rec.peakNetProfit = Math.max(0, Number(rec.peakNetProfit) || 0);
+      if (rec.profitDay && rec.profitDay !== today) {
+        rec.netProfit = Math.max(rec.netProfit, rec.peakNetProfit - DAILY_DRAWDOWN_FLOOR);
+      }
+      rec.profitDay = today;
+      return rec;
+    };
+
+    const losers = [];
+    const winners = [];
+    let totalLoss = 0;
+    for (const [pid, delta] of entries) {
+      if (delta < 0) {
+        const rec = syncPlayerLedger(pid);
+        rec.netProfit += delta;
+        losers.push([pid, -delta]);
+        totalLoss += -delta;
+      } else {
+        winners.push([pid, delta]);
+      }
+    }
+
+    if (totalLoss <= 0 || !winners.length) {
+      this.save();
+      return [];
+    }
+
+    const results = [];
+    for (const [winnerId, delta] of winners) {
+      const rec = syncPlayerLedger(winnerId);
+      rec.netProfit += delta;
+      const globalNew = Math.max(0, rec.netProfit - rec.peakNetProfit);
+      rec.peakNetProfit = Math.max(rec.peakNetProfit, rec.netProfit);
+
+      let pairNew = 0;
+      for (const [oppId, oppLoss] of losers) {
+        const share = delta * (oppLoss / totalLoss);
+        const [a, b] = winnerId < oppId ? [winnerId, oppId] : [oppId, winnerId];
+        const pairKey = `${a}|${b}`;
+        const pair = (this.doc.pairs[pairKey] ||= { net: 0, peakA: 0, peakB: 0 });
+        if (winnerId === a) {
+          pair.net += share;
+          const gain = Math.max(0, pair.net - pair.peakA);
+          pair.peakA = Math.max(pair.peakA, pair.net);
+          pairNew += gain;
+        } else {
+          pair.net -= share;
+          const bNet = -pair.net;
+          const gain = Math.max(0, bNet - pair.peakB);
+          pair.peakB = Math.max(pair.peakB, bNet);
+          pairNew += gain;
+        }
+      }
+
+      rec.dailyStatus = rec.dailyStatus?.day === today ? rec.dailyStatus : { day: today, amount: 0 };
+      const room = Math.max(0, MAX_DAILY_STATUS_PROGRESS - rec.dailyStatus.amount);
+      const creditable = Math.min(MAX_HAND_STATUS_PROGRESS, room, Math.round(Math.min(globalNew, pairNew)));
+      if (creditable > 0) {
+        rec.dailyStatus.amount += creditable;
+        const r = this.recordPokerWin(winnerId, creditable, { tableCode, tableName, handNumber, pot });
+        if (r) results.push({ playerId: winnerId, ...r });
+      }
+    }
+
+    this.save();
+    return results;
   }
 
   /** Public status view for a player (shown on Profile & Mobile main page). */

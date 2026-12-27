@@ -767,6 +767,25 @@ export class Mines {
    * cannot hand the bug back free. Finding acid on this same shift (or a later completed acid shift) releases
    * it and the Foreman brings it back. Or chase it down, hit it and answer its three riddles (server/mazodeChase.js). Idempotent.
    */
+  /** Active Shaft 7 shift inside Moria (verified via pvp.inMoria when wired in app.js). */
+  requireInMoria(player, shift = null) {
+    const cur = shift || this.doc.active[player.id];
+    if (!cur || cur.settlement || String(cur.shaft || '7') !== '7') {
+      throw new GameError('The great hall of Moria is only reached from Shaft 7.', 409);
+    }
+    if (typeof this.inMoria === 'function' && !this.inMoria(player.id, cur.id)) {
+      throw new GameError('Step through the Doors of Durin first.', 409);
+    }
+    return cur;
+  }
+  /** When the server tracks checked miner positions (app.js), pickups require standing near the spot. */
+  requireNearSpot(player, shift, spot, label) {
+    if (typeof this.pose !== 'function' || !spot) return;
+    const here = this.pose(player.id, shift.id);
+    if (!here || Math.hypot(here.x - spot.x, here.y - spot.y) > POOL_REACH_TILES) {
+      throw new GameError(`Walk up to the ${label} first.`, 409);
+    }
+  }
   /**
    * The Chamber of Mazarbul: the goblins dragged the bug you brought down the well. The partner is archived in the
    * barn (barn.takeByGoblins) and this shift remembers it, so it stays gone after waking up and after a reload.
@@ -777,6 +796,7 @@ export class Mines {
     if (cur.settlement) throw new GameError('That shift has already ended.', 409);
     if (String(cur.shaft || '7') !== '7') throw new GameError('There is no Chamber of Mazarbul down here.', 409);
     if (cur.moriaBugTaken) return { ...this.publicShift(cur, true, player.id, this.guideBug(player.id)), moriaBug: { taken: true, name: cur.moriaBugTaken.name } };
+    this.requireInMoria(player, cur);
     const guide = this.guideBug(player.id);
     if (!guide || guide.fainted || guide.held || cur.heesheeStolen || cur.solo) return { ...this.publicShift(cur, true, player.id, guide), moriaBug: { taken: false } };
     const rec = this.barn?.takeByGoblins?.(player.id, { shiftId: cur.id, at: this.now() });
@@ -788,6 +808,7 @@ export class Mines {
   /** Deep Moria: the player reached their lost bug in the great vaulted hall. Stamps moriaHallFoundAt on the barn's
    *  goblin-taken record so the hidden Mythril Coat in the hall corner can be claimed. Idempotent, touches no money. */
   moriaBugFound(player) {
+    this.requireInMoria(player);
     const barn = this.barn;
     const list = barn?.doc?.goblinTaken?.[player.id] || [];
     if (!list.length && barn) {
@@ -823,6 +844,7 @@ export class Mines {
     if (state.claimed) return { ...state, granted: false, alreadyClaimed: true, item: { id: 'gear-mythril', name: 'Mythril Coat' } };
     const list = this.barn?.doc?.goblinTaken?.[player.id] || [];
     if (!state.found) throw new GameError(list.length ? 'Find your lost bug in the great hall first.' : 'The Mythril Coat is only found in the great hall of Moria.', 409);
+    this.requireInMoria(player);
     const res = shop.grantWheelItem(player.id, 'gear-mythril');
     const own = shop.doc.inv[player.id]?.own || {};
     return { ...this.moriaMythrilState(player), granted: !!res.granted, alreadyClaimed: !res.granted, item: { id: 'gear-mythril', name: 'Mythril Coat' }, gear: { own: own['gear-mythril'] || 0 } };
@@ -871,6 +893,7 @@ export class Mines {
     if (levelBefore >= LEMBAS_LEVEL) {
       return { ...this.moriaLembasState(player), eaten: false, reason: 'already-strong', message: name + ' is already level ' + levelBefore + '. The Lembas bread keeps for a bug that needs it.' };
     }
+    this.requireInMoria(player);
     const next = { ...structuredClone(pen), xp: Math.max(Number(pen.xp) || 0, xpFor(LEMBAS_LEVEL)) };
     const changes = {};
     if (lost) {
@@ -907,6 +930,9 @@ export class Mines {
       cur = this.current(player, shiftId);
       if (cur.settlement) throw new GameError('That shift has already ended.', 409);
       if (String(cur.shaft || '7') !== '7') throw new GameError('There is no Bridge of Khazad-dûm down here.', 409);
+    }
+    if (this.barn?.goblinTakenOf?.(player.id)?.length) {
+      cur = this.requireInMoria(player, cur);
     }
     const res = this.barn?.rescueFromGoblins?.(player.id, { bugId, at: this.now() }) || null;
     if (!res) {
@@ -1238,6 +1264,7 @@ export class Mines {
     if (cur.settlement) throw new GameError('That shift has already ended.', 409);
     if (!cur.egg || cur.eggTaken || !this.barn) throw new GameError('There is nothing here to pick up.', 409);
     if (this.now() - cur.startedAt > EGG_WINDOW_MS + 3000) throw new GameError('It rolled into a crack. Gone.', 409); // allow a little extra for the network
+    this.requireNearSpot(player, cur, eggSpot(shiftMaze(cur), cur.seed), 'egg');
     const r = this.barn.layEgg(player.id);
     this.commit(player.id, { ...cur, eggTaken: true });
     return r;
@@ -1248,6 +1275,7 @@ export class Mines {
     if (cur.rulesVersion === 2 && request?.rulesVersion !== undefined) this.requireVersion(request);
     if (cur.settlement) throw new GameError('That shift has already ended.', 409);
     if (!cur.fossil || cur.fossil.carried) throw new GameError('There is nothing here to pry loose.', 409);
+    this.requireNearSpot(player, cur, cur.fossil, 'fossil');
     const next = { ...cur, fossil: { ...cur.fossil, carried: true, pickedAt: this.now() } };
     this.commit(player.id, next);
     return this.publicShift(next, true, player.id, this.guideBug(player.id));

@@ -24,6 +24,8 @@ export const FRIEND_WIN_XP_PER_DAY = 10;
 export const WIN_CASH = { cpu: 200, friends: 600 };   // a won table pays this to the winner's bankroll
 export const CPU_WIN_CASH_PER_DAY = 1;                 // anti-farming: vs-CPU wins that pay cash, per player per Denver day
 export const FRIEND_WIN_CASH_PER_DAY = 3;             // backstop against two accounts trading wins
+export const FRIEND_WIN_CASH_PER_FOE_PER_DAY = 1;     // at most one paid friend win per opponent set per day
+export const MIN_RESIGN_TURNS = 6;                    // early friend walk-offs pay neither XP nor cash
 export const WIN_CASH_TYPE = 'colonia_win';            // bankroll ledger reason
 const TRIBE_IDS = Object.keys(TRIBES);
 const clean = (v, n = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -187,11 +189,17 @@ export class Colonia {
     days[pid] = days[pid]?.day === day ? days[pid] : { day, cpu: 0, friends: 0 };
     return days[pid];
   }
+  isEarlyResign(t, winnerSeat) {
+    if (t.seats.some((s) => s.bot)) return false;
+    const someoneLeft = t.seats.some((s, idx) => idx !== winnerSeat && s.left);
+    return someoneLeft && (t.state?.turn || 0) < MIN_RESIGN_TURNS;
+  }
   prepareWinXp(t) {
     const w = t.result?.winner;
     if (!(w >= 0) || t.result.xp || t.result.xpPending) return;
     const seat = t.seats[w];
     if (!seat || seat.bot || !seat.played || !seat.hero?.bornAt || typeof this.barn?.grantXp !== 'function') return;
+    if (this.isEarlyResign(t, w)) return;
     const vsCpu = t.seats.some((s) => s.bot), kind = vsCpu ? 'cpu' : 'friends', cap = vsCpu ? CPU_WIN_XP_PER_DAY : FRIEND_WIN_XP_PER_DAY;
     const day = denverDay(this.now()), row = this.dailyRow(seat.id, day);
     if (row[kind] >= cap) { t.result.xp = { name: seat.hero.name, sp: seat.hero.sp, xp: 0, capped: true, cap, kind }; return; }
@@ -228,14 +236,15 @@ export class Colonia {
   }
   dailyCashRow(pid, day = denverDay(this.now())) {
     const days = (this.doc.cashDays ||= {});
-    days[pid] = days[pid]?.day === day ? days[pid] : { day, cpu: 0, friends: 0 };
+    days[pid] = days[pid]?.day === day ? days[pid] : { day, cpu: 0, friends: 0, foes: {} };
+    days[pid].foes ||= {};
     return days[pid];
   }
   /**
    * A win also pays cash to the winner's bankroll, on top of the Barn XP above: $200 against the CPU (once a day per
-   * player) or $600 against friends (three a day), by Denver day. The winner must have played a go, and so must
-   * somebody else at the table, so a table somebody walked out of pays nothing. The intent is written to the table
-   * before any money moves, so a crash can only underpay; settlePendingCash finishes it exactly once.
+   * player) or $600 against friends (three a day, once per opponent set), by Denver day. The winner must have played a go,
+   * and so must somebody else at the table, so a table somebody walked out of pays nothing. Early resignations pay nothing.
+   * The intent is written to the table before any money moves, so a crash can only underpay; settlePendingCash finishes it exactly once.
    */
   prepareWinCash(t) {
     const w = t.result?.winner;
@@ -243,11 +252,17 @@ export class Colonia {
     const seat = t.seats[w];
     if (!seat || seat.bot || !seat.played || typeof this.accounts?.change !== 'function') return;
     if (!t.seats.some((s) => s !== seat && (s.bot || s.played))) return; // a walkover pays nothing
+    if (this.isEarlyResign(t, w)) return;
     if (!this.store.players?.[seat.id]) return; // no wallet, no prize
     const vsCpu = t.seats.some((s) => s.bot), kind = vsCpu ? 'cpu' : 'friends', cap = vsCpu ? CPU_WIN_CASH_PER_DAY : FRIEND_WIN_CASH_PER_DAY;
     const day = denverDay(this.now()), row = this.dailyCashRow(seat.id, day);
     if (row[kind] >= cap) { t.result.cash = { name: seat.name, cash: 0, capped: true, cap, kind }; return; }
-    t.result.cashPending = { pid: seat.id, name: seat.name, kind, day, cash: WIN_CASH[kind] };
+    const foeKey = kind === 'friends' ? t.seats.filter((s, idx) => idx !== w && !s.bot).map((s) => s.id).sort().join('|') : null;
+    if (foeKey && (row.foes[foeKey] || 0) >= FRIEND_WIN_CASH_PER_FOE_PER_DAY) {
+      t.result.cash = { name: seat.name, cash: 0, capped: true, cap: FRIEND_WIN_CASH_PER_FOE_PER_DAY, kind };
+      return;
+    }
+    t.result.cashPending = { pid: seat.id, name: seat.name, kind, day, cash: WIN_CASH[kind], ...(foeKey ? { foeKey } : {}) };
   }
   settlePendingCash(t) {
     const p = t?.result?.cashPending;
@@ -265,6 +280,7 @@ export class Colonia {
     }
     const row = this.dailyCashRow(p.pid, p.day); // the cap was already checked when the intent was written
     row[p.kind] = (row[p.kind] || 0) + 1;
+    if (p.foeKey) row.foes[p.foeKey] = (row.foes[p.foeKey] || 0) + 1;
     t.result.cash = { name: p.name, cash: p.cash, kind: p.kind };
     delete t.result.cashPending;
     this.save();

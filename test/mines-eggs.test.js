@@ -5,6 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { Barn } from '../server/barn.js';
+import { eggSpot } from '../server/engine/maze.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
+
+const standAtEgg = (service, userId, shift, now) => {
+  const spot = eggSpot(shiftMaze(shift), shift.seed);
+  service.pvp.presence.set(userId, { shiftId: shift.id, key: `${shift.seed}:${shift.cells}:${shift.tier || 0}`, x: spot.x, y: spot.y, yaw: 0, at: now, startedAt: shift.startedAt, seen: new Map(), notice: null });
+};
 
 test('an empty barn always gets an egg (100%), while any stall or farm occupant skips it', () => {
   let roll = 0, calls = 0;
@@ -122,6 +129,7 @@ test('egg pickup allows 30 seconds plus network grace and rejects invalid or rep
     assert.equal(start.body.egg, true);
     assert.equal((await user.api('POST', '/api/mines/egg', { shiftId: 'wrong' })).status, 409);
     clock.now += elapsed;
+    standAtEgg(service, user.id, service.mines.doc.active[user.id], clock.now);
     const claim = await user.api('POST', '/api/mines/egg', { shiftId: start.body.shiftId });
     assert.equal(claim.status, elapsed <= 33000 ? 200 : 409, JSON.stringify(claim.body));
     assert.equal(service.barn.has(user.id), elapsed <= 33000);

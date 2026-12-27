@@ -28,6 +28,7 @@ import { cents } from './accounts.js';
 import { idOf, isHeesheeHeld } from './barn.js';
 import { gymAt } from './engine/gym.js';
 import { MAX_SHIFT_MS } from './mines.js';
+import { requireGraduatedForTransfer } from './greenhorn.js';
 
 export const TRADE_OPEN_MS = 48 * 3600e3;   // an unanswered offer expires after two days
 export const TRADE_KEEP_MS = 14 * 24 * 3600e3; // closed trades stay in the history this long
@@ -225,7 +226,10 @@ export class Trades {
     const mine = this.pick(playerId, give, 'yours'), theirs = this.pick(to, want, 'theirs');
     if (!this.roomFor(to, mine.length, theirs.filter((x) => !x.farm).length)) throw new GameError(`${them.name} has no free stall for that many bugs.`, 409);
     if (!this.roomFor(playerId, theirs.length, mine.filter((x) => !x.farm).length)) throw new GameError('You have no free stall for that many bugs. Build one, or put one of yours in.', 409);
-    if (money > 0) this.accounts.requireFunds(me, money, 'that offer');
+    if (money > 0) {
+      requireGraduatedForTransfer(me, this.now(), 'sending cash in bug trades');
+      this.accounts.requireFunds(me, money, 'that offer');
+    }
     const now = this.now(), id = crypto.randomUUID();
     const trade = { id, from: playerId, to, at: now, expiresAt: now + TRADE_OPEN_MS, status: OPEN, money,
       give: mine.map(({ pen, farm }) => this.card(playerId, pen, false, { farm })), want: theirs.map(({ pen, farm }) => this.card(to, pen, false, { farm })),

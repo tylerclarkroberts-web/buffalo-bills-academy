@@ -6,6 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { placeMoriaDoor } from '../server/engine/moria-door.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
+
+const enterMoria = (service, userId, shift, now) => {
+  const door = placeMoriaDoor(shiftMaze(shift));
+  service.pvp.presence.set(userId, { shiftId: shift.id, key: `${shift.seed}:${shift.cells}:${shift.tier || 0}`, x: door.x, y: door.y, yaw: 0, at: now, startedAt: shift.startedAt, seen: new Map(), notice: null, moria: true, atMoriaDoor: true });
+};
 import {
   CHAMBER, RADIUS, createAmbush, knockSkeleton, secretDoorUnlocked, secretDoorTriggered,
 } from '../client/src/mines/moria.js';
@@ -182,6 +189,7 @@ test('HTTP round-trip: goblinTaken -> GET /lost-bug -> POST /bug-rescued restore
   // Start Shaft 7 shift & have goblins drag Pippin down the well
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
   assert.equal(start.status, 200);
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
   const taken = await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   assert.equal(taken.status, 200);
   assert.equal(taken.body.moriaBug.taken, true);
@@ -226,6 +234,7 @@ test('rescuing a goblinTaken bug when partner slot is already occupied places it
   first.name = 'Merry';
   service.barn.commitPen(user.id, first);
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
   await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   // Player hatches a new partner before rescuing Merry
   service.barn.layEgg(user.id); clock.now += 10 * 24 * 60 * 60e3; service.barn.refresh?.(user.id);
