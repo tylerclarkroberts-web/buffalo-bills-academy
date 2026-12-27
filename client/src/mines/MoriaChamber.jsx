@@ -276,7 +276,7 @@ export default function MoriaChamber({ onExit, elapsedMs, audio, reduceMotion = 
   useEffect(() => { if (dead || deepEnd) wakeRef.current?.focus(); }, [dead, deepEnd]);
 
   // MovePad calls apply(forward, turn): two numbers, not an input object.
-  const apply = (forward, turn) => applyPadInput(sceneRef.current?.input, forward, turn);
+  const apply = (forward, turn, run = false) => applyPadInput(sceneRef.current?.input, forward, turn, run);
   const s = Math.floor((elapsedMs || 0) / 1000);
   const clock = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   const swingBtn = () => { const hit = sceneRef.current?.swing(); if (hit && hit !== 'none') audio?.swing?.(hit); };
