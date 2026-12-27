@@ -129,3 +129,27 @@ test('an empty wild list charts and reloads without errors, and does not invent 
   rememberExploration('alice', 'shift-1', none, store);
   assert.deepEqual(readExploration('alice', 'shift-1', grid, [], store, []).wilds, new Set());
 });
+
+
+test('the Shift Map renders once, closes from its backdrop, and keeps CLOSE clear of the iPhone safe area', async () => {
+  const fs = await import('node:fs');
+  const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  const mines = read('../client/src/mines/Mines.jsx');
+  assert.equal((mines.match(/<MineMap\b/g) || []).length, 1, 'Mines.jsx renders the Shift Map exactly once');
+
+  const map = read('../client/src/mines/MineMap.jsx');
+  assert.match(map, /className="m-modal-backdrop"[^>]*onClick=\{\(e\) => \{ if \(e\.target === e\.currentTarget\) onClose\(\); \}\}/, 'tapping the backdrop closes the map');
+  assert.match(map, /<button ref=\{closeBtn\} type="button"[^>]*data-test="map-close"[^>]*onClick=\{onClose\}/, 'the CLOSE button is an explicit button');
+
+  const css = read('../client/src/mines/mines.css');
+  const backdrop = css.match(/\.m-modal-backdrop \{[^}]*\}/)?.[0] || '';
+  for (const side of ['top', 'right', 'bottom', 'left']) assert.ok(backdrop.includes(`env(safe-area-inset-${side})`), `backdrop pads the ${side} safe area`);
+  assert.match(backdrop, /box-sizing: border-box/);
+  const mapRules = css.match(/(^|\n)\s*\.m-map \{[^}]*\}/g) || [];
+  assert.equal(mapRules.length, 2, 'base and narrow .m-map rules');
+  for (const rule of mapRules) {
+    assert.ok(rule.includes('env(safe-area-inset-top)'), 'map height respects the top safe area');
+    assert.ok(rule.includes('env(safe-area-inset-bottom)'), 'map height respects the bottom safe area');
+  }
+  assert.match(css, /@media \(pointer: coarse\) \{ \.m-map-head \.m-link \{ min-width: 44px; min-height: 44px; padding: 0 12px; \} \}/);
+});
