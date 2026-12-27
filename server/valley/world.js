@@ -85,6 +85,19 @@ import {
 } from './expedition.js';
 
 import { practiceAction, practiceView, endPractice, signal, trained, dressingAction } from './training.js';
+import {
+  TRAINER_BY_ID,
+  LOSS_GRACE_SECONDS,
+  initTrainers,
+  stepTrainers,
+  trainerSees,
+  isTrainerDefeated,
+  startTrainerAmbush,
+  stepTrainerMove,
+  trainerBattleView,
+  trainersSnapshot,
+  replayTrainerBout,
+} from './trainers.js';
 
 import { DIG_REACH_13, HAZARD_MS, STRIKE_MS, bunkmanjiSpot13, curseBlocked, curseDamage, curseDelayMs, nextHazard } from '../engine/bunkmanji.js';
 const STEP = 0.05;
@@ -442,8 +455,10 @@ function matchPartner(w, partner) {
 }
 
 export class World {
-  constructor(doc, now, bank, sift, ship, shop, payMedic) {
+  constructor(doc, now, bank, sift, ship, shop, payMedic, rewardTrainer) {
     this.payMedic = payMedic;
+    this.rewardTrainer = rewardTrainer;
+    this.trainers = initTrainers();
     this.shop = shop;
     this.ship = ship;
     this.sift = sift;
@@ -649,6 +664,7 @@ export class World {
     const slot = plots[preferred] && free(null, preferred) ? preferred : plots.findIndex(free);
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
+    p.combatFighter = fighter;
     this.dressMiner(p, lockerFor(id, avatar, choices));
     equipPick(p, equipment);
     const h = (d.profiles[id] ??= home());
@@ -986,6 +1002,76 @@ export class World {
     const note = (text) => say(p, text, t);
     if (m.act === 'bunkmanjiHold') { // a menu is open in the browser: the curse waits
       (this.bunkMenus ??= new WeakMap()).set(p, t + 3);
+      return;
+    }
+    if (p.trainerBattle) {
+      const tb = p.trainerBattle;
+      if (m.act === 'trainerBegin' && tb.phase === 'ambush') {
+        tb.phase = 'active';
+        this.dirty = true;
+        return;
+      }
+      if (m.act === 'trainerMove' && tb.phase === 'active') {
+        const res = stepTrainerMove(tb, m.moveId);
+        if (!res) return;
+        if (res.error) return note(res.error);
+        const def = TRAINER_BY_ID[tb.trainerId];
+        if (res.over) {
+          if (res.winner === 0) {
+            // Victory: mark defeated for the current Denver day, pay audited purse + un-faded XP + supplies.
+            (h.trainers ??= {})[tb.trainerId] = mineDay(this.now());
+            const remainRatio = res.S.maxHp[0] > 0 ? Math.max(0.05, res.S.hp[0] / res.S.maxHp[0]) : 1;
+            p.partner.hp = Math.max(1, Math.min(p.partner.maxHp, Math.round(p.partner.maxHp * remainRatio)));
+            const supplies = def.supplies || {};
+            for (const [k, qty] of Object.entries(supplies)) {
+              if (Object.hasOwn(h.stock, k)) h.stock[k] += qty;
+            }
+            const paid = this.rewardTrainer ? this.rewardTrainer(p.id, tb.id, def, p.bornAt) : {
+              purse: def.purse,
+              xp: def.xp,
+              jars: def.jarCount || 0,
+              jar: def.jar || null,
+            };
+            if (paid?.newLevel && paid.newLevel > p.partner.level) {
+              p.partner.level = paid.newLevel;
+              if (p.combatFighter) p.combatFighter.level = paid.newLevel;
+            }
+            tb.rewards = {
+              purse: paid?.purse ?? def.purse,
+              xp: paid?.xp ?? def.xp,
+              jar: paid?.jar ?? def.jar ?? null,
+              jars: paid?.jars ?? 0,
+              supplies,
+              newLevel: paid?.newLevel || p.partner.level,
+            };
+            note(`Defeated ${def.name}! +${tb.rewards.purse.toLocaleString('en-US')} · +${tb.rewards.xp} XP`);
+          } else {
+            // Defeat: partner faints, safely pull miner back to camp with grace cooldown so no soft-lock.
+            p.partner.hp = 0;
+            p.trainerGrace = { ...(p.trainerGrace || {}), [tb.trainerId]: t + LOSS_GRACE_SECONDS };
+            this.drop(p);
+            p.x = 0;
+            p.z = 22;
+            p.yaw = Math.PI;
+            p.heading = Math.PI;
+            p.speed = 0;
+            p.safe = true;
+            p.target = null;
+            p.partner.x = 1.6;
+            p.partner.z = 22;
+            note(`Defeated by ${def.name}. Your partner fainted—pulled back to Camp.`);
+          }
+        }
+        this.dirty = true;
+        return;
+      }
+      if (m.act === 'trainerDone' && tb.phase === 'resolved') {
+        p.trainerBattle = null;
+        this.dirty = true;
+        return;
+      }
+      // No fleeing, dodging, moving, or escaping while locked in a trainer battle!
+      if (m.act === 'flee' || m.act === 'camp') note('Trainer battle—no escape!');
       return;
     }
     if (m.act === 'bunkmanjiDig') {
@@ -1413,6 +1499,18 @@ export class World {
     const b = p.partner,
       t = this.t,
       h = this.profile(p);
+    if (p.trainerBattle) {
+      p.input = null;
+      p.speed = 0;
+      p.running = false;
+      p.dodge = 0;
+      b.swing = null;
+      if (p.trainerBattle.phase === 'ambush' && t >= p.trainerBattle.ambushUntil) {
+        p.trainerBattle.phase = 'active';
+        this.dirty = true;
+      }
+      return;
+    }
     if (p.drill && (p.drill.until < t || !p.safe || p.speed > 0.1 || p.duel)) {
       endPractice(p, (text) => say(p, text, t), p.drill.until < t ? 'Too late. Try again at camp.' : 'Practice stopped.');
     }
@@ -2007,7 +2105,35 @@ export class World {
       }
       this.ecology.scavenge(this.doc.sites, this.t);
     }
-    const field = players.filter(p => this.players[p.id] === p && !this.lessons.clearing(this.profile(p), p));
+    stepTrainers(this.trainers, this.t, this.sky.sea, this.players);
+    const nowMs = this.now();
+    for (const p of players) {
+      if (this.players[p.id] !== p || !this.online.has(p.id) || p.trainerBattle) continue;
+      if (this.lessons.clearing(this.profile(p), p)) continue;
+      const h = this.profile(p);
+      for (const tr of this.trainers) {
+        if (isTrainerDefeated(h, tr.id, nowMs)) continue;
+        if (p.trainerGrace?.[tr.id] > this.t) continue;
+        if (!trainerSees(tr, p, this.sky.sea)) continue;
+        // Eyes met — freeze movement, drop any wild hunt, and start forced battle!
+        this.drop(p);
+        dropPick(p);
+        p.input = null;
+        p.speed = 0;
+        p.running = false;
+        p.target = null;
+        p.yaw = face(p, tr);
+        p.heading = p.yaw;
+        tr.yaw = face(tr, p);
+        tr.speed = 0;
+        tr.lockedOn = p.id;
+        p.trainerBattle = startTrainerAmbush(p, tr, this.t, nowMs);
+        say(p, `${tr.name} locked eyes with you — no escape!`, this.t);
+        this.dirty = true;
+        break;
+      }
+    }
+    const field = players.filter(p => this.players[p.id] === p && !p.trainerBattle && !this.lessons.clearing(this.profile(p), p));
     this.ecology.survey(this.wilds, field, this.t, this.sky, this.skyAt);
     for (const w of this.wilds) this.stepWild(w, field);
     for (const p of players) {
@@ -2283,6 +2409,8 @@ export class World {
       })),
       nodes,
       wilds,
+      trainers: alone ? [] : trainersSnapshot(this.trainers, p, h, this.now()),
+      trainerBattle: trainerBattleView(p.trainerBattle, this.t),
       home: h,
       history: this.history.view(p),
       den: this.den.view(p, h),
