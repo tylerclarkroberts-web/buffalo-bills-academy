@@ -2413,8 +2413,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {scare > 0 && <JumpScare key={scare} calm={lowFlash} />}
       {ambushFlash && <div className={`m-ambush-flash${lowFlash ? ' calm' : ''}`} aria-hidden="true" />}
       {purple && <div className={`m-purple${lowFlash ? ' calm' : ''}`} role="status" data-test="purple"><p>{String(shift.bug?.name || 'Your bug').toUpperCase()} {[, 'IS DRINKING IT.', 'IS COMING BACK. SLOWLY.', 'HAS FALLEN OVER.'][purple]}</p></div>}
-      {mapOpen && <MineMap maze={maze} explored={explored.current} pools={mapPools()} wilds={[...explored.current.wilds].map(id => sceneRef.current?.wilds.get(id)).filter(Boolean)}
-        pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
       {doom === true && <DoorHall elapsedMs={elapsed} onExit={closeDoor} />}
       {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria} bug={shift.bug && !stolen && !guideOut && !moriaBugGone ? { species: shift.bug.species, style: shift.bug.style || null, name: shift.bug.name || null } : null} onBugTaken={() => moriaBugTaken.current?.()} onFetchLostBug={() => moriaFetchLostBug.current?.()} onRescueBug={(bugId) => moriaRescueBug.current?.(bugId)} onMythrilState={() => api('GET', '/mines/moria/mythril')} onMythrilFound={() => api('POST', '/mines/moria/bug-found')} onMythrilClaim={() => api('POST', '/mines/moria/mythril')} onLembasState={() => api('GET', '/mines/moria/lembas')} onLembasEat={() => api('POST', '/mines/moria/lembas')}
         reduceMotion={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} />}

@@ -26,11 +26,11 @@ export default function MineMap({ maze, explored, pools, wilds = [], pose, onClo
     view = `${(Math.min(...xs) + Math.max(...xs) - span) / 2} ${(Math.min(...ys) + Math.max(...ys) - span) / 2} ${span} ${span}`;
   }
   return (
-    <div className="m-modal-backdrop" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+    <div className="m-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <dialog open className="m-map" data-test="mine-map" aria-modal="true" aria-labelledby="mine-map-title">
         <header className="m-map-head">
           <h2 id="mine-map-title">SHIFT MAP</h2>
-          <button ref={closeBtn} className="m-link" onClick={onClose}>CLOSE<span className="m-key"> · M / ESC</span></button>
+          <button ref={closeBtn} type="button" className="m-link" data-test="map-close" onClick={onClose}>CLOSE<span className="m-key"> · M / ESC</span></button>
         </header>
       <p className="m-map-note">Walk to fill it in. New shift, new sheet.</p>
       <div className="m-map-chart">

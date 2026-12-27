@@ -340,7 +340,7 @@ body.in-mines { background: #020402; }
 }
 .m-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 12px; max-width: 100%; }
 .m-tools .m-link { min-height: 44px; }
-.m-map { position: fixed; inset: 0; width: min(960px, calc(100vw - 24px)); height: calc(100dvh - 24px); max-width: none; max-height: none; margin: auto; padding: 16px 20px; border: 1px solid var(--g2); color: var(--g); background: #070d08; font: inherit; text-shadow: none; }
+.m-map { position: fixed; inset: 0; width: min(960px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right))); height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); max-width: none; max-height: none; margin: auto; padding: 16px 20px; border: 1px solid var(--g2); color: var(--g); background: #070d08; font: inherit; text-shadow: none; }
 .m-map[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; gap: 8px; }
 .m-map::backdrop { background: rgba(0, 0, 0, .85); }
 .m-map-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -366,7 +366,7 @@ body.in-mines { background: #020402; }
 .m-map-legend i { font-style: normal; }
 .m-map-key-you { color: #fff; } .m-map-key-acid { color: #7dff3a; } .m-map-key-lift { color: #ffe2a3; } .m-map-key-door { color: #ff6256; }
 @media (max-width: 560px), (max-height: 450px) {
-  .m-map { width: calc(100vw - 12px); height: calc(100dvh - 12px); padding: 6px 10px; }
+  .m-map { width: calc(100vw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right)); height: calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 6px 10px; }
   .m-map[open] { gap: 4px; }
   .m-map-head h2 { font-size: 24px; }
   .m-map-legend, .m-map-note { font-size: 16px; }
@@ -640,8 +640,9 @@ body.in-mines { background: #020402; }
 .m-duel-footer { justify-content: flex-end; }
 .m-duel-footer button { min-height: 44px; padding: 6px 8px; font-size: inherit; }
 .m-duel-error { margin: 0; color: #ff9f8d; }
-.m-modal-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(0, 0, 0, .75); }
+.m-modal-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(0, 0, 0, .75); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
 .m-modal-backdrop > .m-map, .m-modal-backdrop > .m-duel { position: relative; inset: auto; margin: 0; }
+@media (pointer: coarse) { .m-map-head .m-link { min-width: 44px; min-height: 44px; padding: 0 12px; } }
 /* v89 Hall of Doors: behind the mine door. A stone hall, one row of doors (two rows on upright screens), no scroll.
    It sits under the CRT scanlines (z 50) so it still feels like the mine; the game rooms behind its doors sit above. */
 .m-hall { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; overflow: hidden;
