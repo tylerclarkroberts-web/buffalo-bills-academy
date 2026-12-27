@@ -107,6 +107,7 @@ const SPECIES = {
   deinocroton: ['amber', 3], meganeuropsis: ['stone', 3], pambdelurion: ['abyss', 3],
   pterygotus: ['abyss', 3], brontoscorpio: ['amber', 3], hibbertopterus: ['abyss', 3], hurdia: ['abyss', 3],
   sanctacaris: ['amber', 3], clatrotitan: ['amber', 3], coxoplectoptera: ['amber', 3],
+  dynastes: ['stone', 3], goliathscorpio: ['amber', 3], acidpulex: ['abyss', 3],
   chrysomallon: ['shell', 3], polymita: ['dazzle', 3], conus: ['toxic', 3], janthina: ['water', 3],
   cypraea: ['shell', 3], papustyla: ['dazzle', 3],
 };
@@ -134,6 +135,7 @@ const EXTINCT = new Set([...EXTINCT_IDS, 'hallucinochrysa', 'darwinylus', 'cerat
   'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
   'archaea', 'megamonodontium', 'douglassarachne', 'sirenobethylus', 'deinocroton', 'meganeuropsis', 'pambdelurion',
   'pterygotus', 'brontoscorpio', 'hibbertopterus', 'hurdia', 'sanctacaris', 'clatrotitan', 'coxoplectoptera',
+  'dynastes', 'goliathscorpio', 'acidpulex',
 ]);
 export const isExtinct = (species) => EXTINCT.has(species);
 export const isValleySpecies = (species) => isExtinct(species) || species === 'secondhand' || species === 'uniontick';

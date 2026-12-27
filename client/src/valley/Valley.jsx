@@ -1376,6 +1376,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </div>
             )}
             {!panel && <>
+            {s.legendary && (
+              <div className={'ev-legendary-banner' + (s.legendary.rarest ? ' ev-legendary-rarest' : '')} role="status">
+                <span className="ev-legendary-tag">{s.legendary.rarest ? 'APEX LEGENDARY' : 'LEGENDARY'}</span>
+                <strong>{s.legendary.name}</strong>
+                <span className="ev-legendary-meta">Lv {s.legendary.level} · {s.legendary.regionName}</span>
+              </div>
+            )}
             <div className="ev-compass">
               <button aria-label="Map" onClick={() => show('map')}>
                 <Radar s={s} me={me} yaw={cam.yaw} />

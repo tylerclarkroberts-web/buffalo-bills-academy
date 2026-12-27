@@ -15,6 +15,9 @@ const intervals = {
   hurdia: [41, 36],
   hibbertopterus: [30, 26],
   brontoscorpio: [44, 37],
+  dynastes: [28, 35],
+  goliathscorpio: [33, 40],
+  acidpulex: [46, 58],
   jaekelopterus: [38, 37],
   anomalocaris: [45, 38],
   archaboilus: [81, 86],
@@ -92,7 +95,7 @@ export function encounterSound(play = () => false) {
       const pan = (dx * Math.cos(p.yaw || 0) + dz * Math.sin(p.yaw || 0)) / Math.max(1, d);
       const fresh = !prior || s.time - prior.time > 2 || s.time < prior.time;
       if (!fresh && event === prior.event && near === prior.near) continue;
-      if (!fresh && prior.event === 'leap' && w.attack > 0) {
+      if (!fresh && (prior.event === 'leap' || prior.event === 'acid_lunge') && w.attack > 0) {
         tone(now, 148, 36, 0.54, 0.19, 'sine', pan);
         noise(now, 370, 74, 0.39, 0.24, pan);
       }
@@ -116,6 +119,9 @@ export function encounterSound(play = () => false) {
         case 'silt':
         case 'sweep':
         case 'plow':
+        case 'titan_charge':
+        case 'quake_slam':
+        case 'horn_toss':
           if (!play(event === 'trapdoor' ? 'claw' : 'wake', now, 0.28, pan, 0.7)) {
             noise(now, 88, 760, 0.87, 0.21, pan);
             tone(now + 0.07, 130, 40, 0.64, 0.15, 'sine', pan);
@@ -127,6 +133,9 @@ export function encounterSound(play = () => false) {
         case 'pincer':
         case 'sting':
         case 'tailwhip':
+        case 'venom_lance':
+        case 'pincer_vice':
+        case 'crimson_whip':
           if (!play('claw', now, 0.33, pan, 0.76)) noise(now, 1970, 112, 0.28, 0.24, pan);
           break;
         case 'hook':
@@ -135,6 +144,9 @@ export function encounterSound(play = () => false) {
         case 'wake':
         case 'glide':
         case 'ambush':
+        case 'acid_lunge':
+        case 'bile_spray':
+        case 'blood_frenzy':
           if (!play('flutter', now, 0.24, pan, 0.67)) {
             tone(now, event === 'plunge' ? 620 : 183, 59, 0.87, 0.062, 'triangle', pan);
             noise(now, 2450, 330, 0.8, 0.17, pan);

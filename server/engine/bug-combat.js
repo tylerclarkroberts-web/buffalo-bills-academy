@@ -142,6 +142,9 @@ const KITS = {
   sanctacaris:     ['jaws', 'pierce', 'slash', 'sonic', 'weaken', 'dive', 'Ten-Claw Snare', 'drain', 'drain'],
   clatrotitan:     ['sonic', 'weaken', 'slash', 'flier', 'pierce', 'beam', 'Triassic Gong', 'guard', 'shell'],
   coxoplectoptera: ['dive', 'pierce', 'slash', 'flier', 'weaken', 'lance', 'Mantis Drop', 'drain', 'drain'],
+  dynastes:        ['horn', 'guard', 'shell', 'stone', 'pierce', 'horn', 'Colossus Gore', 'bounce', 'brace'],
+  goliathscorpio:  ['slash', 'venom', 'pierce', 'fire', 'weaken', 'jaws', 'Emperor Sting', 'guard', 'shell'],
+  acidpulex:       ['dive', 'drain', 'spray', 'toxic', 'venom', 'jaws', 'Acid Bloodbath', 'drain', 'drain'],
 };
 
 // No cooldowns. A move is held back by its own price instead: a lower hit chance, a set number of uses a fight
@@ -234,6 +237,7 @@ export const SIGNATURES = {
   deinocroton: ['dead', 'Playing Undead'], meganeuropsis: ['dash', 'Low Clearance'], pambdelurion: ['haymaker', 'All Teeth'],
   pterygotus: ['dash', 'Rudder Surge'], brontoscorpio: ['haymaker', 'Thunder Tail'], hibbertopterus: ['clam', 'Bottom Feeder'],
   hurdia: ['burst', 'Silt Curtain'], sanctacaris: ['lurk', 'Gift Wrapped'], clatrotitan: ['heckle', 'Sound Check'], coxoplectoptera: ['jump', 'Unexpected Guest'],
+  dynastes: ['haymaker', 'Titan Flip'], goliathscorpio: ['dash', 'Magma Lance'], acidpulex: ['jump', 'Mine Acid Frenzy'],
 };
 export const NORMAL_CATALOG = {
   tackle:   { effect: 'tackle',   name: 'Tackle',       anim: 'shell' },
@@ -281,6 +285,7 @@ export const NORMALS = {
   sirenobethylus: ['visegrip', 3], deinocroton: ['tackle', 1], meganeuropsis: ['quick', 2], pambdelurion: ['headbutt', 4],
   pterygotus: ['visegrip', 5], brontoscorpio: ['slash', 5], hibbertopterus: ['takedown', 6], hurdia: ['headbutt', 4],
   sanctacaris: ['visegrip', 3], clatrotitan: ['slash', 4], coxoplectoptera: ['quick', 2],
+  dynastes: ['takedown', 6], goliathscorpio: ['visegrip', 6], acidpulex: ['quick', 6],
 };
 const SIGNATURE_ANIM = { jump: 'feint', lurk: 'jaws', clam: 'parry', dead: 'parry', heckle: 'sonic', startle: 'feint', dash: 'dive', haymaker: 'horn', burst: 'spray' };
 
@@ -425,6 +430,7 @@ export const TRAIT = {
   silk: 0.07, vise: 0.11, sweep: 0.11, spring: 0.05,
   dragline: 0.08, lid: 0.13, briar: 0.07, tailTrap: 0.09, engorged: 0.09, sky: 0.07, grinder: 0.12,
   scythe: 0.10, thunderTail: 0.11, dredge: 0.09, prow: 0.12, clawCage: 0.08, wingDrum: 0.09, hoverDrop: 0.08,
+  titanHorn: 0.13, dreadVenom: 0.14, acidFrenzy: 0.16,
 };
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const hpAt = (base, m) => Math.max(1, Math.round(base * m)); // flat HP numbers grow with level in a fight (bout.js scaleHp), so the text does too
@@ -539,6 +545,9 @@ const TRAITS = {
   sanctacaris: ['Claw Basket', () => `Gains ${pct(TRAIT.clawCage)} accuracy after landing a hit.`],
   clatrotitan: ['Wing Gong', () => `Every second attack deals ${pct(TRAIT.wingDrum)} more damage.`],
   coxoplectoptera: ['Amber Hover', () => `Gains ${pct(TRAIT.hoverDrop)} accuracy on its first two attacks.`],
+  dynastes: ['Colossal Plate', () => `Takes ${pct(TRAIT.titanHorn)} less damage while above half health.`],
+  goliathscorpio: ['Dread Venom', () => `Deals ${pct(TRAIT.dreadVenom)} extra damage against poisoned opponents.`],
+  acidpulex: ['Acid Bloodthirst', () => `Every second attack deals ${pct(TRAIT.acidFrenzy)} more damage.`],
 };
 
 // The line and what follows it. `p` is a bug's chance by the line (engine/bout.js).

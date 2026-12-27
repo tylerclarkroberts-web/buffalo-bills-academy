@@ -55,7 +55,7 @@ test('every Barn species has a posed 3D companion, and every Valley encounter ha
 
 test('outer valley species keep their anatomy, motion preferences and Barn upgrades', () => {
   const ids = Object.keys(species).filter((id) => species[id].area >= 4);
-  assert.equal(ids.length, 26);
+  assert.equal(ids.length, 28);
   for (const id of ids) {
     const rig = makeBug({ species: id }, true);
     const { mesh } = rig;

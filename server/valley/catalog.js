@@ -90,6 +90,12 @@ add('hurdia', 'Trench Carapace', 6, 1, 'The hollow shell scoops silt into a blin
 add('hibbertopterus', 'Sweep Plow', 6, 2, 'Spined blades comb the mud toward its mouth. Cut across the wake.', 'pull', 'Rain or mist');
 add('brontoscorpio', 'Thunder Scorpion', 7, 2, 'Its stinger glows before the strike. Clear the ring before the venom pools.', 'venom', 'After dark');
 export const deepStrata = Object.keys(species).slice(originalBook.length + undergrowth.length);
+add('dynastes', 'Hercules Titan', 4, 3, 'Twin horns lock before the charge. Roll clear of the gore, then dive inside the tremor ring.', 'rush', 'Rare emergence');
+add('goliathscorpio', 'Dread Emperor', 7, 3, 'Blistering tail strikes and sweeping claws leave no room to hesitate. Slip inside the magma whip.', 'venom', 'Rare emergence');
+add('acidpulex', 'Acidblood Flea', 3, 3, 'An enormous acid-gorged flea from the deep mine fissures. Lightning leaps, corrosive bile, and bloodthirsty fangs.', 'drain', 'Rarest emergence');
+export const legendaryTitans = Object.keys(species).slice(originalBook.length + undergrowth.length + deepStrata.length);
+export const isLegendaryTitan = (id) => legendaryTitans.includes(id);
+export const isTunedAnomaly = (id) => id === 'secondhand' || id === 'uniontick';
 export const completed = (book, list) => list.every((id) => book.includes(id));
 
 export const medic = { place: 'medic', x: -7, z: -3, fee: 10 };

@@ -139,6 +139,7 @@ const canvasColors = [
   [0x598a91, 0xe5fff1, 0xc694ee],
   [0x180f21, 0x652247, 0xff9142],
   [0x12131c, 0x2b2d42, 0x52ffe8],
+  [0x121e10, 0x2f4e1c, 0xa2ff4e],
 ];
 function tent(f, canvas, tier) {
   const [shade, sun, flap] = canvasColors[canvas] || canvasColors[0];

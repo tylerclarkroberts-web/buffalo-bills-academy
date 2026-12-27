@@ -36,7 +36,7 @@ test('version 6 upgrades to version 7 adding only the 7 Deep Strata prehistoric 
   Object.assign(doc.wilds[0], { hidden: true, cycle: 9, shiny: true, respawn: now / 1000 + 777 });
   const before = structuredClone(doc.wilds);
   const world = new World(doc, () => now);
-  assert.equal(doc.version, 7);
+  assert.equal(doc.version, 8);
   assert.ok(world.dirty);
   assert.deepEqual(world.wilds.slice(0, before.length), before);
   assert.equal(originalBook.length, 33);

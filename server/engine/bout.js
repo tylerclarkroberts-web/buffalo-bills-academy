@@ -389,6 +389,9 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   if (s.t === 'brontoscorpio' && target.venom) mult *= 1 + TRAIT.thunderTail;
   if (target.t === 'hibbertopterus' && theirs >= 0.5) mult *= 1 - TRAIT.dredge;
   if (s.t === 'clatrotitan' && attacks % 2 === 0) mult *= 1 + TRAIT.wingDrum;
+  if (target.t === 'dynastes' && theirs >= 0.5) mult *= 1 - TRAIT.titanHorn;
+  if (s.t === 'goliathscorpio' && target.venom) mult *= 1 + TRAIT.dreadVenom;
+  if (s.t === 'acidpulex' && attacks % 2 === 0) mult *= 1 + TRAIT.acidFrenzy;
   if (target.t === 'dasymutilla' && s.venom) mult *= 1 - TRAIT.pain;
   if (s.t === 'colobopsis') mult *= 1 - TRAIT.minor;
   if (target.t === 'ampulex' && target.landed >= 2) mult *= 1 - TRAIT.sting * (s.t === 'gromphadorhina' ? 2 : 1);
