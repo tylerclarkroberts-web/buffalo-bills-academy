@@ -368,6 +368,8 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
   const labelOf = (t) => displayTableName(t, t.name, family);
   const who = (n) => (family ? familyHandle(n) : n);
   const poker = game === 'poker';
+  // Touch devices (coarse pointer only): Your tables is one scrollable list instead of the 1-at-a-time pager.
+  const scrollList = useCoarsePointer();
   const [rawLabel, tablePath, startPath] = TABLE_GAMES[game];
   const label = family && game === 'scum' ? 'Palace' : rawLabel;
   const [now, setNow] = useState(Date.now);
@@ -402,15 +404,13 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
     {poker && loaded && shown.some((t) => t.status === 'playing') && <p className="small muted turn-help">Position is for this betting round. Raises, folds, and automatic actions can change it.</p>}
   </>;
   if (!loaded) return <div className="tables-loading">{header}{loading && <p className="small muted" role="status">Loading your {label.toLowerCase()} tables…</p>}</div>;
-  return (
-    <Paged items={shown} rowH={88} gap={6} className="tables personal-tables" header={header} resetKey={game}
-      empty={<div className="empty">
+  const empty = <div className="empty">
         <p>No open {label.toLowerCase()} tables.</p>
         <div className="row wrap">
           <button className="btn primary small" onClick={() => navigate(startPath)}>Start a {label.toLowerCase()} table</button>
         </div>
-      </div>}
-      render={(t) => {
+      </div>;
+  const renderRow = (t) => {
         const turn = poker ? t.turn : { actorName: t.actorName, deadline: t.deadline };
         const left = (deadline) => `${formatLeft(deadline - now)} left`;
         const status = !poker ? `${t.turnLabel}${t.myTurn && t.deadline ? ` · ${left(t.deadline)}` : ''}`
@@ -431,7 +431,23 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
         );
         if (!t.rebuy) return row;
         return <div className="trow-rebuy">{row}<button type="button" className="btn small rebuy-go" disabled={rebuying === t.code} onClick={() => rebuy(t)} data-test="list-rebuy">{rebuying === t.code ? 'Buying…' : `Rebuy ${money(t.rebuy)}`}</button></div>;
-      }} />
+  };
+  if (scrollList) {
+    return (
+      <div className="paged tables personal-tables tables-scroll" data-test="tables-scroll">
+        {header}
+        {shown.length === 0 ? empty : (
+          <div className="tables-scroll-list">
+            {shown.map((t) => <div key={t.code} className="paged-row tables-scroll-row">{renderRow(t)}</div>)}
+          </div>
+        )}
+      </div>
+    );
+  }
+  return (
+    <Paged items={shown} rowH={88} gap={6} className="tables personal-tables" header={header} resetKey={game}
+      empty={empty}
+      render={renderRow} />
   );
 }
 

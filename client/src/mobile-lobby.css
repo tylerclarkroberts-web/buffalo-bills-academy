@@ -990,3 +990,40 @@
     }
   }
 }
+
+/* Your tables on touch devices: one clean vertical scroll of every table instead of the 1-at-a-time pager.
+   The lobby body (.ml-body) is the single scroll container, so the list grows with its cards and the
+   whole page scrolls naturally on iOS — no nested scroll areas fighting each other. */
+@media (pointer: coarse) {
+  .ml-tables-wrap:has(.tables-scroll) {
+    flex: 0 0 auto;
+  }
+  .ml-tables-wrap:has(.tables-scroll) .panel {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .ml-tables-wrap .panel-body.tables-tab:has(> .tables-scroll) {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .tables-scroll {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+  .tables-scroll-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .tables-scroll .tables-scroll-row {
+    height: 88px;
+    min-height: 88px;
+    overflow: visible;
+  }
+  .tables-scroll .tables-scroll-row > .trow-rebuy {
+    height: 100%;
+  }
+}
