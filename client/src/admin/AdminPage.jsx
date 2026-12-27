@@ -7,6 +7,7 @@ import { adminGate } from './gate.js';
 import { navigate } from '../App.jsx';
 import { Bars, Diverging, HBars, SRC_COLORS } from './charts.jsx';
 import UsageTab from './UsageTab.jsx';
+import BigHandsTab from './BigHandsTab.jsx';
 import './admin.css';
 
 const TZ = 'America/Denver';
@@ -35,7 +36,7 @@ export function dur(ms) {
   return h < 48 ? `${h}h ${m % 60}m` : `${Math.round(h / 24)}d ${h % 24}h`;
 }
 const Sg = ({ v, sign = true }) => <span className={`num ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}`}>{$(v, { sign })}</span>;
-const TABS = [['overview', 'Overview'], ['players', 'Players'], ['money', 'Money'], ['mines', 'Acid Mines'], ['usage', 'Usage'], ['anomalies', 'Flags']];
+const TABS = [['overview', 'Overview'], ['players', 'Players'], ['money', 'Money'], ['mines', 'Acid Mines'], ['usage', 'Usage'], ['anomalies', 'Flags'], ['bighands', 'Big Hands']];
 const SRC = { start: 'Starting bankroll', poker: 'Poker', blackjack: 'Blackjack', mines: 'Acid Mines', pvp: 'Mine PvP', fawn: 'Faun gifts', golf: 'Foff golf', slots: 'Slots', scum: 'SCUM', store: 'General Store', invest: 'Investing', barn: 'Barn bouts', risk: 'Risk bets', admin: 'Admin / dev', other: 'Other' };
 const AREA = { poker: 'Poker', blackjack: 'Blackjack', mines: 'Acid Mines', golf: 'Foff golf', slots: 'Slots', store: 'Store', barn: 'Barn', faun: 'Faun', risk: 'Risk bets', invest: 'Invest', room: 'Bunkhouse', lobby: 'Lobby / profile' };
 
@@ -445,6 +446,7 @@ export default function AdminPage() {
         {data && tab === 'mines' && <Mines data={data} pick={pick} />}
         {data && tab === 'usage' && <UsageTab pick={pick} legacy={data.usage} />}
         {data && tab === 'anomalies' && <Flags data={data} pick={pick} />}
+        {data && tab === 'bighands' && <BigHandsTab players={data.players} />}
       </main>
       {drill && data && <Drill id={drill} onClose={close} players={data.players} />}
     </div>

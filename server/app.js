@@ -1032,6 +1032,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     if (typeof req.body?.enabled !== 'boolean') throw new GameError('enabled must be true or false', 400);
     return bj.setPovEnabled(req.body.enabled);
   }));
+  // Back office, Big Hands tab: names and faces to cast in a preview of the big-pot shows. Read only.
+  api.get('/admin/big-hands/cast', (req, res) => {
+    if (!isAdmin(req, adminCfg)) return res.status(403).json({ error: 'Not found' });
+    res.set('Cache-Control', 'no-store');
+    res.json({ me: req.player.id, players: Object.values(service.store.players).map((p) => ({ id: p.id, name: p.name, avatar: avatars.info(p) })) });
+  });
   api.get('/admin/wanted', (req, res) => {
     if (!isAdmin(req, adminCfg)) return res.status(403).json({ error: 'Not found' });
     res.json(wanted.status());

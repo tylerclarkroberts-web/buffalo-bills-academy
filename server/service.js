@@ -207,6 +207,7 @@ export class PokerService {
       avatars[s.playerId] = s.bot ? botAvatar(t, s.playerId) : this.avatars && this.store.players[s.playerId] ? this.avatars.info(this.store.players[s.playerId]) : null;
     }
     for (const l of t.lastHand?.allInLosers || []) if (!(l.playerId in avatars) && this.store.players[l.playerId]) avatars[l.playerId] = this.avatars ? this.avatars.info(this.store.players[l.playerId]) : null;
+    for (const p of [...(t.bigHand?.winners || []), ...(t.bigHand?.losers || [])]) if (!(p.playerId in avatars) && this.store.players[p.playerId]) avatars[p.playerId] = this.avatars ? this.avatars.info(this.store.players[p.playerId]) : null;
     if (t.sweep) {
       for (const p of [t.sweep.winner, ...(t.sweep.victims || [])]) {
         if (p?.playerId && !(p.playerId in avatars) && this.store.players[p.playerId]) avatars[p.playerId] = this.avatars ? this.avatars.info(this.store.players[p.playerId]) : null;
