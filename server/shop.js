@@ -234,7 +234,7 @@ export class Shop {
     if (x.use !== 'feeder') {
       // snapshot lunch and XP on the already-refreshed target before boost mutates it
       const priorLunch = x.use === 'food' ? (target.lunch || null) : null, priorXp = target.xp || 0;
-      this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: 'mood', gain: 40, xp: BOOST_XP }, bug);
+      this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, unfade: true, lunch: { name: x.name, heal: x.heal } } : { stat: 'mood', gain: 40, xp: BOOST_XP }, bug);
       if (x.use === 'food') {
         const pen = this.barn.penOf(p.id, bug) || this.barn.refresh(p.id);
         const lunchKept = !!(priorLunch && priorLunch.heal > (x.heal || 0));
