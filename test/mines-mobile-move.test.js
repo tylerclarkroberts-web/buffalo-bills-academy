@@ -103,3 +103,61 @@ test('the SWING reach cue uses the same check as the swing itself', () => {
   const css = read('../client/src/mines/mines.css');
   assert.ok(!css.includes('.m-movement .m-pad > .m-turn:first-child { align-self: flex-start; }'), 'turn buttons share a baseline');
 });
+
+test('portrait phones: the movement pad never swallows taps on HOLD TO MINE', () => {
+  const css = read('../client/src/mines/mines.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Flatten the stylesheet into { media, selector, body } rules.
+  const rules = [];
+  const walk = (text, media) => {
+    let i = 0;
+    while (i < text.length) {
+      const open = text.indexOf('{', i);
+      if (open < 0) break;
+      const head = text.slice(i, open).trim();
+      let depth = 1, j = open + 1;
+      while (j < text.length && depth > 0) { if (text[j] === '{') depth++; else if (text[j] === '}') depth--; j++; }
+      const body = text.slice(open + 1, j - 1);
+      if (head.startsWith('@media')) walk(body, head);
+      else if (!head.startsWith('@')) for (const sel of head.split(',').map((s) => s.trim())) rules.push({ media, sel, body });
+      i = j;
+    }
+  };
+  walk(css, '');
+  const prop = (body, name) => { const m = body.match(new RegExp('(?:^|;)\\s*' + name + '\\s*:\\s*([^;]+)')); return m ? m[1].trim() : null; };
+  const px = (v) => { const m = v && v.match(/(-?\d+(?:\.\d+)?)px/); return m ? Number(m[1]) : null; };
+
+  // The wrapper lets taps through its empty padding; only the pad and TILT take input.
+  const movement = rules.find((r) => r.sel === '.m-movement' && !r.media);
+  assert.ok(movement, '.m-movement rule exists');
+  assert.equal(prop(movement.body, 'pointer-events'), 'none', '.m-movement padding must not intercept taps');
+  for (const sel of ['.m-movement .m-pad', '.m-movement .m-tilt']) {
+    const hit = rules.filter((r) => r.sel === sel && prop(r.body, 'pointer-events') === 'auto');
+    assert.ok(hit.length > 0, sel + ' still receives taps');
+  }
+
+  // HOLD TO MINE stacks above the movement wrapper.
+  const mine = rules.find((r) => r.sel === '.m-mine' && !r.media);
+  const mineZ = Number(prop(mine.body, 'z-index')), moveZ = Number(prop(movement.body, 'z-index'));
+  assert.ok(mineZ > moveZ, '.m-mine z-index ' + mineZ + ' must be above .m-movement z-index ' + moveZ);
+
+  // The wrapper reaches 56px + 128px pad + 52px TILT padding = 236px up from the bottom.
+  const moveBottom = px(prop(movement.body, 'bottom'));
+  const padTop = px(prop(rules.find((r) => r.sel === '.m-stick' && !r.media).body, 'height'));
+  const tiltPad = rules.find((r) => r.sel === '.m-movement:has(> .m-tilt.off)' && !r.media);
+  const tiltRoom = tiltPad ? px(prop(tiltPad.body, 'padding-top')) || 0 : 0;
+  const reach = moveBottom + padTop + tiltRoom;
+
+  // On narrow (portrait) phones the action prompts sit above that reach.
+  const narrow = (r) => /max-width:\s*640px/.test(r.media) && !/landscape/.test(r.media);
+  for (const sel of ['.m-mine', '.m-door-prompt', '.m-npc']) {
+    const placed = rules.filter((r) => r.sel === sel && narrow(r) && prop(r.body, 'bottom'));
+    assert.ok(placed.length > 0, sel + ' is placed on narrow phones');
+    const bottom = px(prop(placed[placed.length - 1].body, 'bottom'));
+    assert.ok(bottom >= 244, sel + ' bottom ' + bottom + 'px must clear the movement pad (reaches ' + reach + 'px)');
+    assert.ok(bottom >= reach, sel + ' bottom ' + bottom + 'px is below the movement pad top ' + reach + 'px');
+  }
+  // Portrait phones must not pull .m-mine back down.
+  for (const r of rules.filter((r) => r.sel === '.m-mine' && /portrait/.test(r.media) && prop(r.body, 'bottom'))) {
+    assert.ok(px(prop(r.body, 'bottom')) >= 244, 'portrait .m-mine bottom stays above the pad');
+  }
+});
