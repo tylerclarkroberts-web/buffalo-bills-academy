@@ -123,19 +123,18 @@ test('on a quick clock the next hand waits for the show to end', () => {
   if (t.nextHandAt !== null) assert.ok(t.nextHandAt >= 2000 + pickScene(t.bigHand.tier, t.code, 1).ms);
 });
 
-test('live tables record and send no big hand while the gate is closed', () => {
-  assert.equal(LIVE_TABLE_BIG_HANDS_OPEN, false);
+test('live tables record and send big hands now that the gate is open', () => {
+  assert.equal(LIVE_TABLE_BIG_HANDS_OPEN, true);
   const { t, ctx } = makeTable(['Ann', 'Bob'], { buyIn: 1000, bigBlind: 10, smallBlind: 5, turnSeconds: 30 });
   ctx.deck = riggedDeck(['2c', 'As', '7d', 'Ad'], ['Ah', 'Ks', '9c', '4d', '3s']);
   G.startGame(t, t.hostId, ctx);
   delete ctx.deck;
   while (t.hand) G.act(t, t.seats[t.hand.toAct].playerId, { type: 'allin' }, { now: 2000 });
   assert.equal(t.lastHand.number, 1);
-  assert.equal(t.bigHand, undefined);
-  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
-  // even a record already on a table is not sent out
-  t.bigHand = { number: 1, tier: 'top5', endedAt: 2000 };
-  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+  assert.equal(t.bigHand.number, 1);
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
+  // the closed path still hides a record already on a table
+  assert.equal(G.viewFor(t, 'p0', 2000, false).bigHand, null);
 });
 
 test('every scene the server can pick has a 3D show, and every sound it asks for exists', () => {
