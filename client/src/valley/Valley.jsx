@@ -797,14 +797,15 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (state.current && !state.current.lesson && !i.film && !i.death) {
+        const locked = !!(i.panel || state.current.trainerBattle);
         const k = (a, b) => Number(i.keys.has(a) || i.keys.has(b));
-        if (!i.panel) i.pitch = clamp(i.pitch + dt * (k('PageDown') - k('PageUp')), -1.15, 1.1);
-        if (!i.panel) i.yaw += dt * 2.2 * (Number(i.keys.has('KeyV')) - Number(i.keys.has('KeyZ')));
+        if (!locked) i.pitch = clamp(i.pitch + dt * (k('PageDown') - k('PageUp')), -1.15, 1.1);
+        if (!locked) i.yaw += dt * 2.2 * (Number(i.keys.has('KeyV')) - Number(i.keys.has('KeyZ')));
         const right = i.joy[0] + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
         const forward = -i.joy[1] + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
         if (now - moved >= 50) {
           moved = now;
-          const x = i.panel ? 0 : Math.sin(i.yaw) * forward + Math.cos(i.yaw) * right;
+          const x = locked ? 0 : Math.sin(i.yaw) * forward + Math.cos(i.yaw) * right;
           const z = locked ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
           // Only repeat idle input on a heartbeat.
           if (
