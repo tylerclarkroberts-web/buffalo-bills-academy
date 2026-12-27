@@ -82,6 +82,14 @@ add('deinocroton', 'Dracula tick', 6, 1, 'Look for a twitching feather near Bone
 add('meganeuropsis', 'Sky hook', 5, 2, 'Watch the small fliers scatter. Sidestep, then recall on the dive.', 'rush', 'Clear skies');
 add('pambdelurion', 'Buried mouth', 6, 2, 'The sand shifts in rings. Step inside the first, then clear the jaws.', 'pull', 'Low tide');
 export const undergrowth = Object.keys(species).slice(originalBook.length);
+add('sanctacaris', 'Santa Claws', 2, 1, 'Ten head claws fan open. Recall before the basket shuts.', 'clamp', 'Mist');
+add('pterygotus', 'Sea Scythe', 3, 2, 'Twin paddles cut the tide. Sidestep the lunge, then strike the tail.', 'rush', 'High tide');
+add('clatrotitan', 'Drum Wing', 4, 2, 'Wing drums thunder before the shockwave. Slip inside the quiet center.', 'flash', 'After dark');
+add('coxoplectoptera', 'Mantis Mayfly', 5, 1, 'It hovers still as amber, then drops with raptorial forelegs. Sidestep the drop.', 'leap', 'Daylight');
+add('hurdia', 'Trench Carapace', 6, 1, 'The hollow shell scoops silt into a blinding cloud. Wait for the turn.', 'cloud', 'Low tide');
+add('hibbertopterus', 'Sweep Plow', 6, 2, 'Spined blades comb the mud toward its mouth. Cut across the wake.', 'pull', 'Rain or mist');
+add('brontoscorpio', 'Thunder Scorpion', 7, 2, 'Its stinger glows before the strike. Clear the ring before the venom pools.', 'venom', 'After dark');
+export const deepStrata = Object.keys(species).slice(originalBook.length + undergrowth.length);
 export const completed = (book, list) => list.every((id) => book.includes(id));
 
 export const medic = { place: 'medic', x: -7, z: -3, fee: 10 };

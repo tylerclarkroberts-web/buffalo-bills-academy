@@ -46,12 +46,12 @@ test('a quiet observer gets a private stalk, then a full warning before the rex 
   assert.equal(visitors.hunting(p), false);
   assert.ok(distance(a, p) < 28);
   p.running = true;
-  tick(55);
+  tick(42);
   assert.equal(a.mode, 'alert');
   assert.equal(view()[0].stalking, undefined);
   assert.equal(view()[0].targeting, true);
   assert.equal(a.aim, undefined);
-  tick(3);
+  tick(6);
   assert.equal(a.mode, 'chase');
 });
 
@@ -76,14 +76,14 @@ test('at night a lamp must shine on the animal, and never gives away a hidden mi
 });
 
 test('distant footsteps lead to the sound, then a listening pause, without a hidden tracking lock', () => {
-  const { a, p, tick, visitors } = passage(predator, 55);
+  const { a, p, tick, visitors } = passage(predator, 64);
   p.running = true;
   tick();
   assert.equal(a.mode, 'investigate');
   const heard = { x: p.x, z: p.z };
   p.running = false;
   p.x += 100;
-  tick(330);
+  tick(390);
   assert.equal(a.mode, 'listen');
   assert.ok(distance(a, heard) < 2.6);
   assert.equal(visitors.hunting(p), false);
@@ -97,14 +97,14 @@ test('distant footsteps lead to the sound, then a listening pause, without a hid
 
 test('the pack circles on foot and one member cuts off the camp route before any strike', () => {
   const { a, p, tick, view } = passage('velociraptor');
-  tick(200);
+  tick(140);
   assert.ok(view().every((d) => d.mode === 'stalk' && d.stalking && !d.targeting && !d.aim));
   const toCamp = (v) => Math.hypot(v.x, v.z);
   assert.ok(a.wings.some((w) => toCamp(w) < toCamp(p) - 7));
   assert.ok(distance(a.wings[0], a.wings[1]) > 15);
   assert.ok(distance(a, p) > 22);
   p.running = true;
-  tick(44);
+  tick(34);
   assert.ok(view().every((d) => d.mode === 'alert' && d.targeting && !d.aim));
 });
 

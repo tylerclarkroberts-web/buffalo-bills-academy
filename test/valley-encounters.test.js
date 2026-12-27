@@ -70,7 +70,7 @@ test('every apex and anomaly telegraphs a distinct sequence, then opens for a co
     assert.equal(view().aim, null);
     assert.equal(bug.exposed, 0);
   }
-  assert.equal(moves.size, 22);
+  assert.equal(moves.size, 30);
   const ordinary = hunt('arthropleura');
   ordinary.until(() => ordinary.bug.aim);
   assert.equal(ordinary.view().encounter, undefined);

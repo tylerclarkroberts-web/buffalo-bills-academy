@@ -61,7 +61,7 @@ function validSave(doc) {
     ));
   return (
     record(doc) &&
-    [1, 2, 3, 4, 5, 6].includes(doc.version) &&
+    [1, 2, 3, 4, 5, 6, 7].includes(doc.version) &&
     (doc.pyramid === undefined || doc.pyramid === 1) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&

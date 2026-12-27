@@ -12,8 +12,8 @@ const REGIONS = {
   norse: ['dytiscus', 'notonecta', 'micronecta', 'gyrinus'], outback: ['lamprima', 'dryococelus', 'eupholus'],
   polynesian: ['arachnocampa', 'halobates', 'megachile', 'ampulex'],
   shaft94: ['arthropleura', 'jaekelopterus', 'anomalocaris', 'secondhand', 'uniontick', 'mazothairos', 'aethiocarenus', 'aegirocassis', 'mongolarachne', 'gigatitan', 'megamonodontium', 'meganeuropsis'],
-  paleo: ['isotelus', 'hallucigenia', 'pseudopulex', 'hallucinochrysa', 'opabinia', 'callichimaera', 'euphoberia', 'eophyllium', 'marrella', 'wiwaxia', 'tokummia', 'mazoscolopendra', 'douglassarachne', 'pambdelurion'],
-  kirkton: ['pulmonoscorpius', 'titanomyrma', 'chimerarachne', 'ceratomyrmex', 'kalligramma', 'darwinylus', 'archaboilus', 'cascoplecia', 'mesophyletis', 'jeholopsyche', 'rhyniella', 'archaea', 'sirenobethylus', 'deinocroton'],
+  paleo: ['isotelus', 'hallucigenia', 'pseudopulex', 'hallucinochrysa', 'opabinia', 'callichimaera', 'euphoberia', 'eophyllium', 'marrella', 'wiwaxia', 'tokummia', 'mazoscolopendra', 'douglassarachne', 'pambdelurion', 'pterygotus', 'hibbertopterus', 'hurdia', 'sanctacaris'],
+  kirkton: ['pulmonoscorpius', 'titanomyrma', 'chimerarachne', 'ceratomyrmex', 'kalligramma', 'darwinylus', 'archaboilus', 'cascoplecia', 'mesophyletis', 'jeholopsyche', 'rhyniella', 'archaea', 'sirenobethylus', 'deinocroton', 'brontoscorpio', 'clatrotitan', 'coxoplectoptera'],
 };
 const REGION_OF = Object.fromEntries(Object.entries(REGIONS).flatMap(([region, ids]) => ids.map((id) => [id, region])));
 

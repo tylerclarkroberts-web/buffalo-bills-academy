@@ -8,6 +8,13 @@ const intervals = {
   deinocroton: [42, 43],
   meganeuropsis: [55, 39],
   pambdelurion: [32, 25],
+  sanctacaris: [53, 46],
+  pterygotus: [35, 34],
+  clatrotitan: [69, 62],
+  coxoplectoptera: [77, 72],
+  hurdia: [41, 36],
+  hibbertopterus: [30, 26],
+  brontoscorpio: [44, 37],
   jaekelopterus: [38, 37],
   anomalocaris: [45, 38],
   archaboilus: [81, 86],
@@ -106,6 +113,9 @@ export function encounterSound(play = () => false) {
         case 'trapdoor':
         case 'sand':
         case 'maw':
+        case 'silt':
+        case 'sweep':
+        case 'plow':
           if (!play(event === 'trapdoor' ? 'claw' : 'wake', now, 0.28, pan, 0.7)) {
             noise(now, 88, 760, 0.87, 0.21, pan);
             tone(now + 0.07, 130, 40, 0.64, 0.15, 'sine', pan);
@@ -113,11 +123,18 @@ export function encounterSound(play = () => false) {
           break;
         case 'clamp':
         case 'latch':
+        case 'basket':
+        case 'pincer':
+        case 'sting':
+        case 'tailwhip':
           if (!play('claw', now, 0.33, pan, 0.76)) noise(now, 1970, 112, 0.28, 0.24, pan);
           break;
         case 'hook':
         case 'plunge':
         case 'feint':
+        case 'wake':
+        case 'glide':
+        case 'ambush':
           if (!play('flutter', now, 0.24, pan, 0.67)) {
             tone(now, event === 'plunge' ? 620 : 183, 59, 0.87, 0.062, 'triangle', pan);
             noise(now, 2450, 330, 0.8, 0.17, pan);
@@ -125,7 +142,8 @@ export function encounterSound(play = () => false) {
           break;
         case 'call':
         case 'song':
-        case 'trill': {
+        case 'trill':
+        case 'gong': {
           const gain = event === 'call' ? 0.056 * Math.max(0, 1 - d / 140) : 0.053;
           for (let i = 0; i < (event === 'trill' ? 5 : 2); i++) {
             const t = now + i * (event === 'trill' ? 0.087 : 0.34);

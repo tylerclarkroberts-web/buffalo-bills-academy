@@ -33,11 +33,11 @@ function reaction(p, gap) {
 }
 
 const tactics = {
-  allosaurus: { alert: 2.15, speed: 13, reach: 5, stop: 3.8, wind: 1, radius: 2.85, rest: 1.3 },
-  dilophosaurus: { alert: 2, speed: 10, reach: 24, stop: 14, wind: 1, radius: 1.4, rest: 4 },
-  tyrannosaurus: { alert: 2.8, speed: 11.9, reach: 5.7, stop: 4.7, wind: 1.15, radius: 3.4, rest: 1.8 },
-  velociraptor: { alert: 2.3, speed: 13.4, reach: 6.1, stop: 3.7, wind: 1.2, radius: 2.6, rest: 0.96 },
-  spinosaurus: { alert: 2.65, speed: 9.6, reach: 6.7, stop: 5.25, wind: 1.25, radius: 3.1, rest: 1.65 },
+  allosaurus: { alert: 1.65, speed: 14.5, reach: 5.6, stop: 3.8, wind: 0.85, radius: 3.2, rest: 0.95 },
+  dilophosaurus: { alert: 1.55, speed: 11.6, reach: 27, stop: 14, wind: 0.85, radius: 1.8, rest: 2.9 },
+  tyrannosaurus: { alert: 2.2, speed: 13.4, reach: 6.3, stop: 4.7, wind: 0.95, radius: 3.85, rest: 1.3 },
+  velociraptor: { alert: 1.75, speed: 14.8, reach: 6.6, stop: 3.7, wind: 1.0, radius: 2.95, rest: 0.72 },
+  spinosaurus: { alert: 2.05, speed: 11.2, reach: 7.4, stop: 5.25, wind: 1.05, radius: 3.55, rest: 1.2 },
 };
 export function rollDinosaur(roll, river, chance) {
   const hunters = river ? [predator, allo, dilo, raptor, spino] : [predator, allo, dilo, raptor];
@@ -58,7 +58,7 @@ export function sees(a, p, sea) {
 
 function turnTo(a, bearing, dt) {
   const turn = bearing - a.yaw;
-  const rate = a.species === raptor ? 5.6 : 3.5;
+  const rate = a.species === raptor ? 6.4 : 4.2;
   a.yaw += max(-dt * rate, min(dt * rate, Math.atan2(sin(turn), cos(turn))));
 }
 
@@ -154,11 +154,11 @@ function notice(a, animals, players, sea, night, busy) {
   let prey,
     sound,
     nearest = Infinity,
-    heard = night ? 94 : 79;
+    heard = night ? 104 : 88;
   for (const p of players) {
     if (!outdoors(p) || p.dive > 0.85 || (hidden(p) && animals.every((h) => bodyGap(h, p.x, p.z) > 1.1))) continue;
     const loud = noise(p);
-    const range = loud ? (p.acid ? 80 : p.haul?.length ? 68 : 52) : night ? 52 : 42;
+    const range = loud ? (p.acid ? 88 : p.haul?.length ? 76 : 60) : night ? 60 : 48;
     const gap = distance(a, p);
     if (gap < heard && (loud || p.partner?.swing || p.attack > 0 || p.partner?.attack > 0)) {
       sound = p;
@@ -180,7 +180,7 @@ function notice(a, animals, players, sea, night, busy) {
 
 function investigate(a, point, t, meal) {
   a.interest = { x: point.x, z: point.z, meal };
-  a.until = min(t + 18, meal?.until ?? Infinity);
+  a.until = min(t + 22, meal?.until ?? Infinity);
   a.mode = 'investigate';
 }
 
@@ -203,14 +203,14 @@ function stalk(a, prey, t, dt, sea, night) {
   a.last = { x: p.x, z: p.z };
   if (a.watching !== p) {
     a.watching = p;
-    a.commit = t + (a.wings ? (night ? 12 : 10) : crossing ? 14 : night ? 6 : 10);
+    a.commit = t + (a.wings ? (night ? 9 : 7.5) : crossing ? 11 : night ? 4.5 : 7.5);
   }
-  if (d <= 7 || distance(a, p) <= 18 || lit || noise(p) || a.intercept || t >= a.commit) {
+  if (d <= 7 || distance(a, p) <= 22 || lit || noise(p) || a.intercept || t >= a.commit) {
     a.target = p;
     a.mode = 'alert';
     a.watching = null;
     a.ready = t + tactics[a.species].alert;
-    a.deadline = t + 42;
+    a.deadline = t + 54;
     return;
   }
   a.shadowStart ??= t;
@@ -332,7 +332,7 @@ function flank(a, t, dt, sea) {
     if (shadowing && blocked(point.x, point.z, false, sea)) turnTo(wing, face(wing, a.last), dt);
     else if ((!hunting && distance(wing, a) > (shadowing ? 48 : 16)) || blocked(point.x, point.z, false, sea))
       move(wing, a, 13, dt, sea, 2);
-    else move(wing, point, hunting ? 13.8 : a.target || shadowing || a.repelled ? 8 : 5.4, dt, sea, 0.32);
+    else move(wing, point, hunting ? 15.2 : a.target || shadowing || a.repelled ? 8.8 : 5.8, dt, sea, 0.32);
     if ((a.target || shadowing) && wing.speed === 0) turnTo(wing, face(wing, a.last), dt);
   }
 }
@@ -351,10 +351,10 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     );
     depart(a, t);
   };
-  if (t > a.deadline || d > 76) return lose();
+  if (t > a.deadline || d > 92) return lose();
   if (a.mode === 'spit') {
     turnTo(animals[a.striker], face(animals[a.striker], a.aim), dt);
-    a.wind = min(1, t - a.from);
+    a.wind = min(1, (t - a.from) / tactic.wind);
     if (a.wind < 1) return;
     const h = animals[a.striker];
     const mouth = towards(h, face(h, a.aim), 2.7);
@@ -365,13 +365,13 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
       z: origin.z,
       dest: a.aim,
       start: t,
-      duration: max(0.24, distance(origin, a.aim) / 20),
+      duration: max(0.2, distance(origin, a.aim) / 24),
       target: p,
     };
     a.aim = null;
     a.wind = 0;
     a.mode = 'chase';
-    a.rest = t + 4;
+    a.rest = t + tactic.rest;
     a.nextStrike = (a.striker + 1) % animals.length;
     return;
   }
@@ -381,9 +381,9 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     if (a.wings) {
       // Close the first part of a running interception on foot, then leap.
       if (a.wind < 0.6) {
-        if (distance(striker, a.aim) > 6.3) move(striker, a.aim, 15.2, dt, sea, 6.3);
+        if (distance(striker, a.aim) > 6.3) move(striker, a.aim, 16.4, dt, sea, 6.3);
         else turnTo(striker, face(striker, a.aim), dt);
-      } else move(striker, a.aim, 18, dt, sea, 1.48);
+      } else move(striker, a.aim, 19.5, dt, sea, 1.48);
     } else if (a.swimming && distance(striker, a.aim) > tactic.reach) {
       move(striker, a.aim, 4.2, dt, sea, tactic.stop);
     }
@@ -395,14 +395,14 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
       distance(a.aim, p) <= a.aim.r &&
       sees(striker, p, sea)
     ) {
-      if ((!a.wings && a.species !== allo) || p.hp <= (a.wings ? 40 : 65)) {
+      if ((!a.wings && a.species !== allo) || p.hp <= (a.wings ? 55 : 75)) {
         depart(a, t);
         rescue(p, striker.id, a.species);
         return;
       }
-      p.hp -= a.wings ? 40 : 65;
+      p.hp -= a.wings ? 55 : 75;
       p.hurt = 0.4;
-      note(p, a.species === allo ? 'Allosaurus · −65 HP!' : 'Raptor · −40 HP. Cut sideways!');
+      note(p, a.species === allo ? 'Allosaurus · −75 HP!' : 'Raptor · −55 HP. Cut sideways!');
     }
     a.mode = 'chase';
     a.wind = 0;
@@ -418,7 +418,7 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     }
     if (hidden(p) && p.speed < 0.3) a.quiet ??= t;
     else a.quiet = null;
-    a.until = a.lost + (a.wings ? 12 : a.species === dilo ? 8 : 10);
+    a.until = a.lost + (a.wings ? 15 : a.species === dilo ? 10 : 13);
     if (a.quiet != null && !nearbyHide(p)?.r) a.until = min(a.until, a.quiet + 3);
     if (t >= a.until) return lose();
     if (t >= a.ready) {

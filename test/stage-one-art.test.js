@@ -13,10 +13,10 @@ test('Stage I procedural sprites at Lv 1, 3 and 10 keep their poses and eye high
   for (const b of bugs) {
     // Keep the old roster's golden image even as new cards are appended.
     if (b.id === 'archaea') assert.equal(h.copy().digest('hex'), '522c7e9a5683d56234a80a6345f7ed27040f8b69');
-    if (b.id === 'chrysomallon') assert.equal(h.copy().digest('hex'), '3d086b0363bf2f82ee41fc587ab44c7cbbcb9256');
+    if (b.id === 'chrysomallon') assert.equal(h.copy().digest('hex'), 'c5a3f4d06734b68f4d7755b5bd87931581c10f17');
     for (const lv of [1, 3, 10]) for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(b, lv, fine, 0)));
   }
-  assert.equal(h.digest('hex'), '09d5be12131c64dabb492047f4a39622f239b3bb');
+  assert.equal(h.digest('hex'), 'ea5f75b16a47da53fd66bc7716d09a1d6eec020b');
 });
 
 test('the guide keeps a tiny highlight and lower reflection in each eye, even at the smallest texture level', () => {

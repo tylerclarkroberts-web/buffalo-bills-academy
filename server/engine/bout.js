@@ -305,6 +305,9 @@ function aim(S, by, move, attacks, globalTurn = S.turn, opts = {}) {
   if (s.t === 'archaea' && target.landed) acc += TRAIT.dragline;
   if (target.t === 'megamonodontium' && attacks === 1) acc -= TRAIT.lid;
   if (s.t === 'meganeuropsis' && attacks <= 2) acc += TRAIT.sky;
+  if (target.t === 'hurdia' && attacks <= 2) acc -= TRAIT.prow;
+  if (s.t === 'sanctacaris' && s.landed) acc += TRAIT.clawCage;
+  if (s.t === 'coxoplectoptera' && attacks <= 2) acc += TRAIT.hoverDrop;
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
   return ((attacks === 1 && has(s, 'whistle')) || ball(s, ownTurn)) ? 1 : Math.max(0.55, Math.min(1, acc));
 }
@@ -382,6 +385,10 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   if (s.t === 'sirenobethylus' && target.attacks >= 2) mult *= 1 + TRAIT.tailTrap;
   if (target.t === 'deinocroton' && target.landed >= 2) mult *= 1 - TRAIT.engorged;
   if (s.t === 'pambdelurion' && attacks % 3 === 0) mult *= 1 + TRAIT.grinder;
+  if (s.t === 'pterygotus' && !(target.guard > 0)) mult *= 1 + TRAIT.scythe;
+  if (s.t === 'brontoscorpio' && target.venom) mult *= 1 + TRAIT.thunderTail;
+  if (target.t === 'hibbertopterus' && theirs >= 0.5) mult *= 1 - TRAIT.dredge;
+  if (s.t === 'clatrotitan' && attacks % 2 === 0) mult *= 1 + TRAIT.wingDrum;
   if (target.t === 'dasymutilla' && s.venom) mult *= 1 - TRAIT.pain;
   if (s.t === 'colobopsis') mult *= 1 - TRAIT.minor;
   if (target.t === 'ampulex' && target.landed >= 2) mult *= 1 - TRAIT.sting * (s.t === 'gromphadorhina' ? 2 : 1);

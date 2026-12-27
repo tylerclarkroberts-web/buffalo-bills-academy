@@ -33,7 +33,7 @@ function encounter(species, p) {
 }
 
 test('each seep has a shared stable roll and two patches, even after a reconnect', () => {
-  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.6, 0.6, 0.8, 0.9, 0.95]);
+  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.7, 0.75, 0.88, 0.95, 0.98]);
   const nodes = crossings.map((pt, area) => ({ ...pt, area, kind: 'acid' }));
   const visitors = new DinosaurVisits();
   const p = player(c);
@@ -150,7 +150,7 @@ test('spit locks a target, can be dodged, slows on impact and leaves a temporary
   for (const dodge of [true, false]) {
     const p = player(trailGrass[0]);
     const { a, tick, visits } = encounter('dilophosaurus', p);
-    tick(45);
+    tick(35);
     assert.equal(a.mode, 'spit');
     const mark = { ...a.aim };
     if (dodge) p.x += 4;

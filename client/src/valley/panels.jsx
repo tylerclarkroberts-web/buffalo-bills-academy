@@ -38,6 +38,7 @@ import {
   species,
   originalBook,
   undergrowth,
+  deepStrata,
   materials,
   cards,
   furniture,
@@ -596,7 +597,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
   const first = learning(h);
   const readyBug = s.guide?.label === 'Ready to catch' ? species[s.guide.species] : null;
   const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : readyBug?.area ?? 0));
-  const [supplement, setSupplement] = useState(false);
+  const [supplement, setSupplement] = useState('');
   const [browse, setBrowse] = useState(false);
   // The millipede doesn't need a store jar, a local tag or three reports.
   // Keep all three checklists out of the way until the first trip is done.
@@ -623,9 +624,10 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       </>
     );
   }
-  const list = Object.values(species).filter((a) => supplement ? undergrowth.includes(a.id) : a.area === area);
+  const list = Object.values(species).filter((a) => supplement === 'undergrowth' ? undergrowth.includes(a.id) : supplement === 'deepStrata' ? deepStrata.includes(a.id) : a.area === area);
   const original = originalBook.filter((id) => h.book.includes(id)).length;
   const newFinds = undergrowth.filter((id) => h.book.includes(id)).length;
+  const deepFinds = deepStrata.filter((id) => h.book.includes(id)).length;
   const steps = reportSteps(h, s, area);
   const filed = h.reports.includes(area);
   const follow = h.route === area;
@@ -635,7 +637,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       <div className="ev-journal-title">
         <h2>Field journal</h2>
         <small>
-          {original}/{originalBook.length} original · {newFinds}/{undergrowth.length} new
+          {original}/{originalBook.length} original · {newFinds}/{undergrowth.length} new · {deepFinds}/{deepStrata.length} deep
         </small>
       </div>
       <NotebookLink show={show} h={h} />
@@ -663,10 +665,11 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       <div className="ev-index">
         <label>
           Region
-          <select aria-label="Region" value={supplement ? 'undergrowth' : area} onChange={(e) => {
-            const extra = e.target.value === 'undergrowth';
+          <select aria-label="Region" value={supplement || area} onChange={(e) => {
+            const v = e.target.value;
+            const extra = v === 'undergrowth' || v === 'deepStrata' ? v : '';
             setSupplement(extra);
-            if (!extra) choose(Number(e.target.value));
+            if (!extra) choose(Number(v));
           }}>
             {regions.map((r, i) => (
               <option key={r} value={i}>
@@ -674,6 +677,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
               </option>
             ))}
             <option value="undergrowth">Undergrowth · all seven</option>
+            <option value="deepStrata">Deep Strata · all seven</option>
           </select>
         </label>
         {supplement ? null : filed ? (
@@ -691,11 +695,18 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
           </button>
         )}
       </div>
-      {supplement && (
+      {supplement === 'undergrowth' && (
         <p className="ev-next-step">
           {newFinds === undergrowth.length
             ? 'Blackthorn canvas unlocked · Find it in Camp.'
             : 'Bring all seven home for Blackthorn canvas. The Inspector’s report needs the original 33.'}
+        </p>
+      )}
+      {supplement === 'deepStrata' && (
+        <p className="ev-next-step">
+          {deepFinds === deepStrata.length
+            ? 'Obsidian canvas unlocked · Find it in Camp.'
+            : 'Bring all seven prehistoric catches home for Obsidian canvas. The Inspector’s report needs the original 33.'}
         </p>
       )}
       {!supplement && !filed && (
@@ -730,7 +741,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       <Jar s={s} send={send} />
       <section>
         <h3>
-          {supplement ? 'Undergrowth' : 'Local bugs'} · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
+          {supplement === 'undergrowth' ? 'Undergrowth' : supplement === 'deepStrata' ? 'Deep Strata' : 'Local bugs'} · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
         </h3>
         {list.map((a) => {
           const id = a.id,
@@ -753,7 +764,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
                   {hidden ? 'Unknown Relic' : a.name}
                 </b>
                 {!hidden && ' · Relic · ' + RARITY[collectionRarity(id)].name}
-                {supplement ? ' · ' + regions[a.area] : undergrowth.includes(id) && ' · Undergrowth'}
+                {supplement ? ' · ' + regions[a.area] : undergrowth.includes(id) ? ' · Undergrowth' : deepStrata.includes(id) && ' · Deep Strata'}
                 {!hidden && flightProfile(id) && ' · Flies'}
                 {hidden ? (
                   <small>Tune a blue crystal with the tier IV receiver.</small>
