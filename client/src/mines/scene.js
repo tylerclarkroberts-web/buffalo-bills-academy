@@ -30,6 +30,7 @@ import { buildMineEntrance } from './entrance.js';
 import { WALK_SPEED, RUN_SPEED } from './controls.js';
 import { wildAt } from '../../../server/engine/wild-roam.js';
 import { placeMoriaDoor, hearsWord, MORIA_HEAR } from './moria.js';
+import { buriedPatch, createHazard, disposeObject } from '../bunkmanji/hazards3d.js';
 import { buildMoriaDoor, stepMoriaDoor } from './moriaDoor.js';
 
 export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
@@ -365,6 +366,68 @@ export class MineScene {
     let d = 0.4;
     while (d < 2.4) { const n = d + 0.1, x = this.pos.x + dx * n, z = this.pos.y + dz * n, tx = Math.round(x / TILE), tz = Math.round(z / TILE); if (this.maze.grid[tz]?.[tx] !== 0 || this.blockedTight(x, z)) break; d = n; }
     return { x: this.pos.x + dx * d, z: this.pos.y + dz * d, d };
+  }
+  // ---------- Bunkmanji (client/src/bunkmanji): the buried box, and the hauntings once it is out ----------
+  setBunkmanji(spot, opened = false) {
+    this.dropBunkmanji();
+    if (!spot) return;
+    const patch = buriedPatch({ opened });
+    patch.position.set(spot.wx - spot.dx * 0.004, 0.85, spot.wz - spot.dy * 0.004);
+    patch.rotation.y = Math.atan2(-spot.dx, -spot.dy); // looking back into the tunnel
+    this.scene.add(patch);
+    // grit sifting down the face, for anyone playing with the sound off
+    const dust = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: '#b9976b', transparent: true, opacity: 0.7 });
+    for (let i = 0; i < 16; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.05, 0.018), mat); m.position.set(((i * 37) % 17) / 17 - 0.5, 0, 0.07 + (i % 3) * 0.04); dust.add(m); }
+    patch.add(dust);
+    this.bunk = { spot, patch, dust, opened };
+  }
+  dropBunkmanji() {
+    if (!this.bunk) return;
+    this.scene.remove(this.bunk.patch); disposeObject(this.bunk.patch); this.bunk = null;
+  }
+  /** Where the buried box is from where you stand: metres away, how squarely you face it, and which side it is on. */
+  bunkmanjiView() {
+    if (!this.bunk) return null;
+    const dx = this.bunk.spot.wx - this.pos.x, dz = this.bunk.spot.wz - this.pos.y, dist = Math.hypot(dx, dz) || 0.001;
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    return { dist, facing: (fx * dx + fz * dz) / dist, right: dx * -fz + dz * fx, ahead: fx * dx + fz * dz, opened: this.bunk.opened };
+  }
+  /** A haunting comes down the longest open stretch near where you are looking, and turns your head toward it. */
+  startHaunt(kind) {
+    this.endHaunt();
+    let best = { yaw: this.yaw, far: 0 };
+    for (const off of [0, 0.5, -0.5, 1.05, -1.05, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+      const yaw = this.yaw + off, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      let far = 0;
+      while (far < 8 && !this.blockedTight(this.pos.x + fx * (far + 0.3), this.pos.y + fz * (far + 0.3))) far += 0.3;
+      if (far > best.far) best = { yaw, far };
+      if (far >= 4.5) break;
+    }
+    const h = createHazard(kind, { far: Math.min(7, Math.max(2.2, best.far)) });
+    this.scene.add(h.group);
+    this.haunt = { h, yaw: best.yaw, start: performance.now(), rescued: false, companion: null, turning: true };
+  }
+  /** The server says the bug got there in time. */
+  rescueHaunt(bug) {
+    if (!this.haunt) return;
+    const built = this.bugBillboard(BY_ID[bug?.species], bug?.style || null, '#b6ff7a');
+    built.group.visible = true; built.mesh.position.y = 0;
+    this.haunt.companion = built.group; this.haunt.rescued = true;
+  }
+  stepHaunt(now, dt) {
+    const a = this.haunt, age = (now - a.start) / 1000;
+    if (age < 0.9 && !this.input.t) this.yaw += Math.atan2(Math.sin(a.yaw - this.yaw), Math.cos(a.yaw - this.yaw)) * Math.min(1, dt * 6);
+    a.h.group.position.set(this.pos.x, 0, this.pos.y);
+    a.h.group.rotation.y = a.yaw + Math.PI;
+    a.h.update(age, { rescued: a.rescued, companion: a.companion });
+    if (age > 7) this.endHaunt();
+  }
+  endHaunt() {
+    if (!this.haunt) return;
+    const { h, companion } = this.haunt;
+    if (companion && !companion.parent) disposeObject(companion);
+    h.dispose(); this.haunt = null;
   }
   blockedTight(x, z) { const g = this.maze.grid, r = 0.18; for (const [ox, oz] of [[r, r], [-r, r], [r, -r], [-r, -r]]) if (g[Math.round((z + oz) / TILE)]?.[Math.round((x + ox) / TILE)] !== 0) return true; return false; }
   /** v71: the other miners on today's shift, as the server last reported them. */
@@ -1060,6 +1123,8 @@ export class MineScene {
       if (!this.blocked(nx, nz)) this.pos.set(nx, nz); else d.t = 1;
       if (d.t >= 1) this.dash = null;
     } else if (this.tamperer?.holding) this.pushing = false; else this.walk(dt);
+    if (this.haunt) this.stepHaunt(now, dt);
+    if (this.bunk && !this.bunk.opened) this.bunk.dust.children.forEach((m, i) => (m.position.y = 0.75 - ((now / (700 + i * 41) + i * 0.17) % 1) * 1.55));
     if (this.stalker) this.updateVisitor(now, dt);
     if (this.faun) this.updateFaun(now, dt);
     if (this.heeshee) this.updateHeeshee(now, dt);
@@ -1228,6 +1293,8 @@ export class MineScene {
     cancelAnimationFrame(this.raf);
     this.stopWatching?.();
     this.miners?.dispose();
+    if (this.haunt) this.endHaunt();
+    if (this.bunk) this.dropBunkmanji();
     if (this.self) { this.scene.remove(this.self.group); disposeMeshes(this.self.group); this.self = null; }
     this.tampererMesh?.dispose?.();
     if (this.hands) { disposeMeshes(this.hands.scene); disposeMeshes(this.hands.blit, false); this.hands.target.dispose(); this.hands = null; }

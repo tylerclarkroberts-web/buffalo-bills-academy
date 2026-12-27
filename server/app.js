@@ -9,6 +9,7 @@ import { PokerService } from './service.js';
 import { setupAuth, Sessions, authConfig } from './auth.js';
 import { Expedition } from './valley/index.js';
 import { Mines } from './mines.js';
+import { Bunkmanji } from './bunkmanji.js';
 import { NpcMiners } from './npcMiners.js';
 import { MazodeChase } from './mazodeChase.js';
 import { mineDay, dailyLayout } from './engine/daily-maze.js';
@@ -125,6 +126,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
   // e2e only (dev login): MINE_TEST_TAMPERER=1|2 sends that tamperer on every shift, 0 never.
   if (barnTest && ['0', '1', '2'].includes(env.MINE_TEST_TAMPERER)) mines.tampererForce = env.MINE_TEST_TAMPERER === '0' ? false : Number(env.MINE_TEST_TAMPERER);
+  const bunkmanji = new Bunkmanji({ store: service.store, now: service.now }); // the board game buried in the mines
+  mines.bunkmanji = bunkmanji;
   const avatars = new Avatars({ dir: service.store.dir, store: service.store, now: service.now });
   service.avatars = avatars;
   // v34: the General Store. Avatars carry what you wear; the barn reads bug looks, toy and gear bonuses from it.
@@ -302,6 +305,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
 
   const valley = new Expedition(service, env);
   mines.valley = valley;
+  valley.world.bunkmanji = bunkmanji;
   mines.shaft13Open = valley.open && valley.gate.public;
   if (mines.shaft13Open) shop.refundShaft13();
   barn.onExpedition = id => !!valley.world.players[id];
@@ -398,7 +402,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     accounts.ensure(legacy); accounts.save();
     return { merged: true, me: meView(legacy) };
   }));
-  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}) })));
+  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}), ...(bunkmanji.view(req.player.id).found ? { bunkmanji: bunkmanji.view(req.player.id) } : {}) })));
   api.get('/promptness', needPlayer, wrap((req) => promptnessBonus.status(req.player)));
   api.post('/promptness/spin', needPlayer, wrap((req) => promptnessBonus.spin(req.player)));
   api.post('/promptness/notice/dismiss', needPlayer, wrap((req) => promptnessBonus.dismissNotice(req.player, req.body?.id)));
@@ -725,6 +729,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/evo-news/ack', needPlayer, wrap((req) => barn.ackEvoNews(req.player.id, req.body?.bug ?? null))); // one-time Stage II recap: stamps evoNewsSeen, charges nothing
   api.post('/barn/foreman-note/ack', needPlayer, wrap((req) => foreman.ackNote(req.player.id, req.body?.id))); // dismiss a Foreman note; no money moves
   api.post('/visit/ack', needPlayer, wrap((req) => foreman.ackVisit(req.player.id, req.body?.id))); // dismiss a character visit (Krampus); no money moves
+  // Bunkmanji: found only by digging it up; its board is 404 for everyone who has not.
+  api.post('/mines/bunkmanji/found', needPlayer, wrap((req) => mines.bunkmanjiFound(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/bunkmanji/hit', needPlayer, wrap((req) => mines.bunkmanjiHit(accounts.ensure(req.player), req.body || {})));
+  api.get('/bunkmanji/state', needPlayer, wrap((req) => bunkmanji.state(req.player.id)));
+  api.post('/bunkmanji/roll', needPlayer, wrap((req) => bunkmanji.roll(req.player.id)));
+  api.post('/bunkmanji/finish', needPlayer, wrap((req) => bunkmanji.finish(req.player.id)));
   api.post('/mines/quit', needPlayer, wrap((req) => { pvp.forfeit(req.player.id); return mines.quit(accounts.ensure(req.player), req.body?.shiftId, req.body); })); // clocking out mid-battle forfeits it
   api.post('/mines/moria/bug-taken', needPlayer, wrap((req) => mines.moriaBugTaken(accounts.ensure(req.player), req.body?.shiftId)));
   api.get('/mines/moria/lost-bug', needPlayer, wrap((req) => mines.moriaLostBug(accounts.ensure(req.player))));
@@ -795,7 +805,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); foff.forget(p.id);
+    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away

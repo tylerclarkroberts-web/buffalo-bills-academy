@@ -42,6 +42,7 @@ import { soundscape } from '../valley/audio.js';
 import GuideCare from './GuideCare.jsx';
 import GuideGift from './GuideGift.jsx';
 import GuideEncounter from './GuideEncounter.jsx';
+import BunkmanjiShaft from './BunkmanjiShaft.jsx';
 import { markGuideMoment, planGuideMoment } from './guideTiming.js';
 import BugFriendship from './bugFriendship.jsx';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
@@ -177,7 +178,7 @@ const VISITOR_LINES = [
 const WORM_LINES = ['AN ACID WORM IS ON YOUR GOGGLES. IT IS LOOKING AT YOU.', 'WORM. FACE. KNIFE. IN THAT ORDER.', 'IT IS WARM AND IT IS WIGGLING. CUT IT OFF.', 'THE WORM WOULD LIKE TO BE FRIENDS. CUT IT OFF.'];
 const SUCK_LINE = "IT'S SUCKING YOUR ACID.";
 // Miner health (hurt in server/mines.js): what is taking a piece out of you right now. A cave-in has its own lines.
-const HURT_LINES = { worm: 'THE WORM HAS STARTED ON YOU. CUT IT OFF.', acid: 'YOU ARE STANDING IN THE ACID. IT IS NOT A HOT TUB. STEP BACK.', bug: 'THAT WILD BUG GOT A CHEAP SHOT IN BEFORE IT WENT BACK DOWN.' };
+const HURT_LINES = { worm: 'THE WORM HAS STARTED ON YOU. CUT IT OFF.', acid: 'YOU ARE STANDING IN THE ACID. IT IS NOT A HOT TUB. STEP BACK.', bug: 'THAT WILD BUG GOT A CHEAP SHOT IN BEFORE IT WENT BACK DOWN.', bunkmanji: 'BUNKMANJI DID THAT. FINISH THE GAME.' };
 const CUT_LINES = ['SHLICK. TWO WORMS NOW, BOTH LEAVING.', 'CLEAN CUT. THE FOREMAN WOULD BE PROUD. HE WOULD NOT SAY SO.', 'YOU BOWIE\'D IT.', 'WORM REMOVED. GOGGLES STILL STICKY.'];
 const CAVE_LINE = 'THE ROOF CAME DOWN HERE. GO AROUND.';
 // Horror Night (server/engine/horror.js decides when): once the lights go, the ticker changes its tune.
@@ -2238,6 +2239,15 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   return (
     <><div className={`m-play${inMoment ? ' is-bonding' : ''}${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
+      <BunkmanjiShaft shift={shift} sceneRef={sceneRef} audio={audio} bug={shift.bug} bugName={shift.bug?.name} still={lowFlash || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}
+        guards={() => ({ battle: !!(battle || battleRef.current || prey || duelPicker), moria: inMoriaRef.current, hall: doomRef.current || isElHaloActive(), chase: mazodeRef.current?.phase === 'chase' || mazodeRef.current?.phase === 'caught',
+          horror: !!horror, bonding: inMoment, menu: !!(picker || bugMenu || healMenu || mapOpen || dance || wildAsk || stickIntro || duel.invite), training: !!shift.training,
+          away: !!(document.hidden || clockingOut || mineError || done.current || progress >= 1), busy: !!(purple || tamperFx || worms.length) })}
+        onState={(state) => {
+          if (state.result || Object.hasOwn(state, 'pending')) return accept(state);
+          const next = { ...bucketRef.current, hp: state.hp, hurtBy: state.hurtBy };
+          bucketRef.current = next; setBucket(next); setLine(HURT_LINES.bunkmanji);
+        }} />
       {tamperFx && <div className="m-tamper-vignette" data-test="tamper-hold" aria-hidden="true" />}
       {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}

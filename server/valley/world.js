@@ -86,6 +86,7 @@ import {
 
 import { practiceAction, practiceView, endPractice, signal, trained, dressingAction } from './training.js';
 
+import { DIG_REACH_13, HAZARD_MS, STRIKE_MS, bunkmanjiSpot13, curseBlocked, curseDamage, curseDelayMs, nextHazard } from '../engine/bunkmanji.js';
 const STEP = 0.05;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
@@ -713,6 +714,7 @@ export class World {
             lava: 'I CAN STILL SMELL YOUR SOLES MELTING.',
             venom: 'I ASKED WHAT BIT YOU. YOU SAID A COLOR.',
             bug: 'YOUR BUG BIT ME WHEN I TRIED TO BANDAGE YOU. GOOD BUG.',
+          bunkmanji: 'A BOARD GAME DID THIS. I AM NOT WRITING THAT DOWN. FINISH IT.',
             dilophosaurus: 'YOU WERE SUPPOSED TO BRING IT BACK IN A CAN.',
             allosaurus: 'HE KNEW THE SHORTCUT. HE PUT IT IN.',
             herd: 'I HAVE RECEIVED A COMPLAINT FROM THE HERD.',
@@ -982,6 +984,18 @@ export class World {
       h = this.profile(p),
       timers = p.timers;
     const note = (text) => say(p, text, t);
+    if (m.act === 'bunkmanjiHold') { // a menu is open in the browser: the curse waits
+      (this.bunkMenus ??= new WeakMap()).set(p, t + 3);
+      return;
+    }
+    if (m.act === 'bunkmanjiDig') {
+      const { face } = bunkmanjiSpot13();
+      if (!this.bunkmanji || p.safe || p.duel || !p.hp || distance(p, face) > DIG_REACH_13) return;
+      const found = this.bunkmanji.view(p.id).found;
+      this.bunkmanji.discover(p.id, '13');
+      this.dirty = true;
+      return found ? undefined : note('BUNKMANJI has appeared in your Games list. The curse has begun.');
+    }
     if (m.act === 'lessons') {
       this.lessons.enable(p);
       this.lessons.check(p, h, t);
@@ -1917,6 +1931,47 @@ export class World {
       w.aim = { ...point(a), r: s.pattern === 'cloud' ? 4.8 : 2.6 + s.rank * 0.35 };
     }
   }
+  /** What holds the curse off a miner out here: camp, fights, chases, lessons, water, the den and open menus. */
+  bunkmanjiGuards(p) {
+    return {
+      camp: p.safe || inCamp(p),
+      away: !this.online.has(p.id),
+      battle: !!(p.duel || p.hunt || p.target) || this.wilds.some((w) => w.aim && !w.hidden && (w.aggro === p.id || insideStrike(w.aim, p))),
+      chase: !!this.dinosaurs.hunting(p),
+      training: !!(p.drill || this.lessons.page(p) || this.lessons.clearing(this.profile(p), p)),
+      busy: !!(p.swimming || p.diving || p.shark?.at > this.t - 2 || (this.den.view(p, this.profile(p))?.depth || 0) > 0),
+      menu: (this.bunkMenus?.get(p) || 0) > this.t,
+    };
+  }
+  /** The curse, server-run: a haunting is announced, lands STRIKE_MS later, and really hurts. */
+  bunkmanjiStep(p) {
+    if (!this.bunkmanji?.cursed(p.id)) {
+      if (p.bunk) delete p.bunk;
+      return;
+    }
+    const t = this.t, b = (p.bunk ??= { n: 0, nextAt: t + curseDelayMs(0) / 1000 });
+    const blocked = curseBlocked(this.bunkmanjiGuards(p));
+    const e = b.event;
+    if (e) {
+      if (!e.result && blocked) { delete b.event; b.nextAt = t + 8; return; }
+      if (!e.result && t >= e.hitAt) {
+        e.result = curseDamage(p.hp, e.kind, p.partner.hp > 0);
+        p.hp = e.result.hpAfter;
+        p.hurt = 0.4;
+        b.n++;
+        this.bunkmanji.noteEvent(p.id, e.kind);
+        this.dirty = true;
+        if (!p.hp) return this.leave(p, true, 'bunkmanji');
+      }
+      if (t >= e.at + HAZARD_MS / 1000) { delete b.event; b.nextAt = t + curseDelayMs(b.n) / 1000; }
+      return;
+    }
+    if (blocked) { b.nextAt = Math.max(b.nextAt, t + 6); return; }
+    if (t < b.nextAt) return;
+    const kind = nextHazard(b.n, this.bunkmanji.record(p.id).foundAt % 0xffffffff);
+    b.event = { id: p.run + ':' + b.n, kind, at: t, hitAt: t + STRIKE_MS / 1000 };
+    this.dirty = true;
+  }
   step() {
     this.frame++;
     this.swept.clear();
@@ -1933,6 +1988,8 @@ export class World {
       }
       const before = flyingPet(p.partner) && beforeFlight(p.partner, this.sky.sea);
       this.stepMiner(p);
+      if (!this.players[p.id]) continue;
+      this.bunkmanjiStep(p);
       if (!this.players[p.id]) continue;
       if (before) {
         const target = p.target && (this.players[p.target]?.partner || this.quarry(p, p.target));
@@ -2209,6 +2266,7 @@ export class World {
       poisoned: p.poison > this.t || undefined,
       ...this.skyAt(p),
       me: p.id,
+      ...(this.bunkmanji ? { bunkmanji: { ...this.bunkmanji.view(p.id), ...(p.bunk?.event ? { event: { ...p.bunk.event, age: this.t - p.bunk.event.at } } : {}) } } : {}),
       players,
       plots: layouts,
       faun: slip?.kind === 'ford'

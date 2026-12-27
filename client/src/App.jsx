@@ -32,6 +32,7 @@ const Tourney = lazy(() => import('./Tourney.jsx'));
 const Worksheet = lazy(() => import('./leprechaun/Worksheet.jsx'));
 const PartyInvite = lazy(() => import('./party/PartyInvite.jsx')); // signed-out visitors on an invite link
 const Throwdown = lazy(() => import('./throwdown/ThrowdownPage.jsx'));
+const Bunkmanji = lazy(() => import('./bunkmanji/Bunkmanji.jsx')); // hidden until you dig it up
 
 export function navigate(path, { replace = false } = {}) {
   if (path === window.location.pathname + window.location.search) return;
@@ -69,6 +70,7 @@ export default function App() {
     if (to) navigate(to, { replace: true });
   }, [me?.id, me?.hasAvatar, path]);
   if (path.startsWith('/mines')) return <Suspense fallback={<div style={{ background: '#020402', minHeight: '100vh' }} />}><Mines /></Suspense>;
+  if (path === '/bunkmanji' && (loading || me?.bunkmanji?.found)) return loading ? <div style={{ background: '#070504', minHeight: '100vh' }} /> : <Suspense fallback={<div style={{ background: '#070504', minHeight: '100vh' }} />}><Bunkmanji /></Suspense>;
   // owner only; the API enforces it. The boundary means a crash or a failed download shows a message, never a blank page.
   if (path === '/admin/bj-preview' || path.startsWith('/admin/bj-preview')) return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the preview…</p></BoScreen>}><PovPreview /></Suspense></AdminBoundary>;
   if (path === '/admin/mine-preview' || path.startsWith('/admin/mine-preview')) return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the preview…</p></BoScreen>}><MinePreview /></Suspense></AdminBoundary>;

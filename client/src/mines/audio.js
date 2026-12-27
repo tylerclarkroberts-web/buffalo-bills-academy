@@ -1,3 +1,4 @@
+import { createDrums, playCue } from '../bunkmanji/sounds.js';
 // Optional ambience for the mines: a low industrial hum and the odd drip (its own of each for every shaft), a geiger click, and, while the visitor
 // is following you, a slow crossfade from the hum to synthesized strings (a tremolo violin cluster over a dissonant
 // drone, slowly rising) with a quiet heartbeat. Nothing plays until the player turns sound on; everything runs
@@ -20,6 +21,13 @@ const DRIPS = [
 ];
 
 export class MineAudio {
+  /** Bunkmanji's drums, buried somewhere in the wall: `level` 0..1, and where it is (x metres right, z ahead). */
+  bunkmanjiDrums(level, x = 0, z = 1) {
+    if (!this.on || !this.ctx) return;
+    if (this._bunk?.ctx !== this.ctx) this._bunk = createDrums(this.ctx, this.master);
+    this._bunk.set(level, x / (Math.hypot(x, z) + 0.5));
+  }
+  bunkmanjiCue(name) { if (this.on && this.ctx) playCue(this.ctx, this.master, name); }
   constructor() { this.ctx = null; this.on = false; this.depth = 0; }
   /** Which shaft the hum is for (0 = Shaft 7, 1 = Shaft 13). Takes effect at once if sound is running. */
   setDepth(depth = 0) { this.depth = depth; if (this.ctx && this.hum?.depth !== depth) this.buildHum(); }

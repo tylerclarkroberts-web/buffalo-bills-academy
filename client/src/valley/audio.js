@@ -1,3 +1,4 @@
+import { createDrums, playCue } from '../bunkmanji/sounds.js';
 import { biomeAmbience, fieldSounds, forestSound } from './fieldSounds.js';
 import { nearestPass, traces } from '../../../server/valley/traces.js';
 import { denLevels, denSound } from './denAudio.js';
@@ -1187,7 +1188,18 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     };
   }
 
+  // Bunkmanji (client/src/bunkmanji): its drums and hauntings sit in the effects channel, so Valley mutes reach them.
+  let drums;
+  function bunkmanjiDrums(level, side) {
+    if (!enabled || !channels?.effects) return;
+    if (drums?.ctx !== ac) drums = createDrums(ac, channels.effects);
+    drums.set(level, side);
+  }
+  function bunkmanjiCue(name) { if (enabled && channels?.effects) playCue(ac, channels.effects, name); }
+
   return {
+    bunkmanjiDrums,
+    bunkmanjiCue,
     enable,
     mix,
     disable() {
