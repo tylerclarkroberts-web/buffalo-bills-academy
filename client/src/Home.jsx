@@ -368,6 +368,8 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
   const labelOf = (t) => displayTableName(t, t.name, family);
   const who = (n) => (family ? familyHandle(n) : n);
   const poker = game === 'poker';
+  // Touch devices (coarse pointer only): Your tables is one scrollable list instead of the 1-at-a-time pager.
+  const scrollList = useCoarsePointer();
   const [rawLabel, tablePath, startPath] = TABLE_GAMES[game];
   const label = family && game === 'scum' ? 'Palace' : rawLabel;
   const [now, setNow] = useState(Date.now);
@@ -388,29 +390,61 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
   const seated = open.filter((t) => t.seated);
   const multi = poker && seated.length >= 2 ? (
     <button className="btn small multi-btn" onClick={() => navigate(`/multi?t=${seated.slice(0, 4).map((t) => t.code).join(',')}`)}>
-      ▦ Play {Math.min(4, seated.length)} tables at once{seated.filter((t) => t.myTurn).length ? ` · ${seated.filter((t) => t.myTurn).length} waiting` : ''}
+      {scrollList
+        ? <>▦ Play {Math.min(4, seated.length)} at once{seated.filter((t) => t.myTurn).length ? <span className="multi-wait"> · {seated.filter((t) => t.myTurn).length} waiting</span> : null}</>
+        : <>▦ Play {Math.min(4, seated.length)} tables at once{seated.filter((t) => t.myTurn).length ? ` · ${seated.filter((t) => t.myTurn).length} waiting` : ''}</>}
     </button>
   ) : null;
   const header = <>
-    {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><GrandCicada size={18} strap={false} glint={false} mini /><CasiRoach size={16} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
-    {multi}
+    {scrollList && poker ? (
+      <div className="tables-tools">
+        <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={18} strap={false} glint={false} mini /><GrandCicada size={15} strap={false} glint={false} mini /><CasiRoach size={13} strap={false} glint={false} mini /><span>Leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>
+        {multi}
+      </div>
+    ) : <>
+      {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><GrandCicada size={18} strap={false} glint={false} mini /><CasiRoach size={16} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
+      {multi}
+    </>}
     {game === 'scum' && open.length > 0 && <button className="btn small new-table-btn" onClick={() => navigate('/scum?new')} data-test="scum-new-table">+ New {label.toLowerCase()} table</button>}
     {error && <div className="table-load-error">
       <p role="alert">{loaded ? `Couldn’t refresh ${label.toLowerCase()}. Showing last loaded tables.` : `Couldn’t load your ${label.toLowerCase()} tables.`}</p>
       <button className="btn small" onClick={retry} disabled={pending}>{pending ? 'Retrying…' : 'Retry'}</button>
     </div>}
-    {poker && loaded && shown.some((t) => t.status === 'playing') && <p className="small muted turn-help">Position is for this betting round. Raises, folds, and automatic actions can change it.</p>}
+    {!scrollList && poker && loaded && shown.some((t) => t.status === 'playing') && <p className="small muted turn-help">Position is for this betting round. Raises, folds, and automatic actions can change it.</p>}
   </>;
+  // Touch list: the position note moves to a quiet footer under the last table so the games start higher.
+  const footNote = scrollList && poker && loaded && shown.some((t) => t.status === 'playing')
+    ? <p className="tables-scroll-note">Position is for this betting round. Raises, folds, and automatic actions can change it.</p>
+    : null;
   if (!loaded) return <div className="tables-loading">{header}{loading && <p className="small muted" role="status">Loading your {label.toLowerCase()} tables…</p>}</div>;
-  return (
-    <Paged items={shown} rowH={88} gap={6} className="tables personal-tables" header={header} resetKey={game}
-      empty={<div className="empty">
+  const empty = <div className="empty">
         <p>No open {label.toLowerCase()} tables.</p>
         <div className="row wrap">
           <button className="btn primary small" onClick={() => navigate(startPath)}>Start a {label.toLowerCase()} table</button>
         </div>
-      </div>}
-      render={(t) => {
+      </div>;
+  // Touch list: short, single-line status so the table name keeps its full width.
+  const shortLeft = (deadline) => {
+    if (!deadline) return '';
+    const ms = deadline - now;
+    if (ms <= 0) return '0m';
+    const m = Math.floor(ms / 60_000);
+    if (m < 60) return `${Math.max(1, m)}m`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `${h}h`;
+    return `${Math.floor(h / 24)}d`;
+  };
+  const compactStatus = (t, turn) => {
+    const time = (d) => (d ? ` · ${shortLeft(d)}` : '');
+    if (!poker) return `${t.turnLabel || ''}${t.myTurn && t.deadline ? time(t.deadline) : ''}`;
+    if (t.myTurn) return `Your turn${time(t.deadline)}`;
+    if (t.rebuy) return 'Out of chips';
+    if (t.status === 'lobby') return t.isHost && readyOf(t) >= 2 ? 'Ready to start' : 'Not started';
+    if (turn?.state === 'pending' && turn.ahead > 0) return turn.ahead === 1 ? 'You’re next' : `${turn.ahead} ahead`;
+    const short = { acted: 'Waiting', folded: 'Folded', 'all-in': 'All-in', 'sitting-out': 'Sitting out', leaving: 'Leaving', 'next-hand': 'Next hand', 'not-seated': 'Not seated', 'out-of-chips': 'Out of chips', 'between-hands': 'Between hands' };
+    return short[turn?.state] || 'Waiting';
+  };
+  const renderRow = (t) => {
         const turn = poker ? t.turn : { actorName: t.actorName, deadline: t.deadline };
         const left = (deadline) => `${formatLeft(deadline - now)} left`;
         const status = !poker ? `${t.turnLabel}${t.myTurn && t.deadline ? ` · ${left(t.deadline)}` : ''}`
@@ -425,13 +459,31 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
           <span className="t-name">{labelOf(t)}</span>
           <span className="t-meta mono">{t.bots ? '🤖 Bots · ' : ''}{t.code} · {t.players}/{poker ? t.maxPlayers : t.maxSeats}{t.isHost ? ' · host' : ''}{poker ? t.handNumber ? ` · Hand ${t.handNumber}` : '' : t.round ? ` · Round ${t.round}` : ''}</span>
           <span className={`badge ${finished(t) ? 'dim' : t.myTurn || t.canDeal ? 'hot' : t.rebuy ? 'rebuy' : poker && t.status === 'lobby' && t.isHost && readyOf(t) >= 2 ? 'gold' : ''}`}>{status}</span>
+          {scrollList && <span className={`t-status${t.myTurn || t.canDeal ? ' hot' : t.rebuy ? ' rebuy' : ''}`}>{compactStatus(t, turn)}</span>}
           {!t.myTurn && turn?.actorName && <span className="t-actor"><span className="ell">{who(turn.actorName)}</span><span>to act{turn.deadline ? ` · ${left(turn.deadline)}` : ''}</span></span>}
           {!poker && (t.myTurn || !turn?.actorName) && <span className="t-actor ell">{game === 'blackjack' ? `House: ${who(t.house)}${t.isHouse ? ' (you)' : ''}` : (family && t.titleLabel ? t.titleLabel.replace(/Baby Scum/gi, 'Page').replace(/\bScum\b/gi, 'Low Seat') : t.titleLabel) || ''}</span>}
         </button>
         );
         if (!t.rebuy) return row;
         return <div className="trow-rebuy">{row}<button type="button" className="btn small rebuy-go" disabled={rebuying === t.code} onClick={() => rebuy(t)} data-test="list-rebuy">{rebuying === t.code ? 'Buying…' : `Rebuy ${money(t.rebuy)}`}</button></div>;
-      }} />
+  };
+  if (scrollList) {
+    return (
+      <div className="paged tables personal-tables tables-scroll" data-test="tables-scroll">
+        {header}
+        {shown.length === 0 ? empty : (
+          <div className="tables-scroll-list">
+            {shown.map((t) => <div key={t.code} className="paged-row tables-scroll-row">{renderRow(t)}</div>)}
+          </div>
+        )}
+        {footNote}
+      </div>
+    );
+  }
+  return (
+    <Paged items={shown} rowH={88} gap={6} className="tables personal-tables" header={header} resetKey={game}
+      empty={empty}
+      render={renderRow} />
   );
 }
 
