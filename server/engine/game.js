@@ -724,7 +724,7 @@ function wrapUp(t, ctx, result) {
   for (const p of h.players) if (p) contributed[p.playerId] = p.total || 0;
   t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, contributed, ...result };
   // A big pot gets the cutscene. Kept beside lastHand so a few small hands don't bury it.
-  // Closed for now (ctx.bigHandsOpen lets tests run the open path).
+  // ctx.bigHandsOpen lets tests force either path.
   const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now });
   if (big) t.bigHand = big;
   t.hand = null;
