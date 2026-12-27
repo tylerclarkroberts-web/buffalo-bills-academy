@@ -17,7 +17,7 @@ import { shiftMaze, tierInfo, tierLight } from '../../../server/engine/mine-tier
 import { trainingTier } from '../../../server/engine/training-shaft.js';
 import { WormSwarm } from './worms.js';
 import Worms from './Worms.jsx';
-import { stickTurn } from './controls.js';
+import { stickPad } from './controls.js';
 import { createMiningClient, readMineReceipt, rememberMineReceipt } from './miningClient.js';
 import MineMap, { wildWhat } from './MineMap.jsx';
 import { markWild, readExploration, rememberExploration, revealExploration } from './exploration.js';
@@ -1074,6 +1074,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   // Chasing the Heeshee Mazode for your bug (server/mazodeChase.js): its latest word, the route it runs, and the calls.
   const [mazode, setMazode] = useState(null);
   const mazodeRef = useRef(null), mazodeRoute = useRef(shift.mazode?.route || null), mazodeActs = useRef(null);
+  // SWING lights up while a swing would land on the Heeshee: the same check the swing itself uses (scene.heesheeInReach).
+  const [mazodeReach, setMazodeReach] = useState(false);
+  const mazodeReachRef = useRef(false);
   const eggRef = useRef(shift.egg ? 'there' : null); // there | taking | taken | gone
   const grabEgg = useRef(null);
   const [tiltActive, setTiltActive] = useState(false);
@@ -1352,16 +1355,30 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     const end = afterBattle.current; afterBattle.current = null;
     if (end && (end.result || Object.hasOwn(end, 'pending'))) accept(end);
   };
-  const move = (f, t) => {
+  const move = (f, t, run = false) => {
     const s = sceneRef.current;
     if (!s || s.momentFrame || doomRef.current || battleRef.current || mapRef.current || duelPickerRef.current) return;
     if (danceRef.current) { if (!f && !t) return; stopDance(); } // moving ends the dance
-    s.input.f = f; s.input.t = t; s.input.s = 0; s.input.run = false;
+    s.input.f = f; s.input.t = t; s.input.s = 0; s.input.run = run === true && !s.chasing; // phone sprint; never while chasing the Heeshee
   };
   const setTiltMode = (active) => {
     tiltActiveRef.current = active; setTiltActive(active); keys.clear();
     move(0, 0);
   };
+
+  const chasingMazode = mazode?.phase === 'chase';
+  useEffect(() => {
+    const mark = (on) => { if (mazodeReachRef.current !== on) { mazodeReachRef.current = on; setMazodeReach(on); } };
+    if (!chasingMazode) { mark(false); return undefined; }
+    let raf = 0;
+    const step = () => {
+      const sc = sceneRef.current;
+      mark(mazodeRef.current?.phase === 'chase' && !!sc && typeof sc.heesheeInReach === 'function' && sc.heesheeInReach());
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); mark(false); };
+  }, [chasingMazode]);
 
   const doorRef = useRef(false);
   const liftRef = useRef(false);
@@ -2393,12 +2410,12 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         reduceMotion={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} />}
       {battle && <Bout key={battle.id} bout={battle} reduced={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} onLine={battleMove} onForfeit={battleForfeit} onJar={battleJar} onClose={battleDone} closeLabel={battle.result === 'won' ? 'Back to mining' : 'Continue'} />}
       {!doom && !battle && (!near || mazode?.phase === 'chase' || (chimera && lungeTarget)) && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings
-        <button type="button" className="m-swing" data-test="swing" aria-label="Swing the pickaxe" aria-keyshortcuts="Space"
-          onPointerDown={(e) => { e.preventDefault(); npcActs.current?.swing(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); npcActs.current?.swing(); } }}>⛏<span>SWING</span></button>
+        <button type="button" className={'m-swing' + (mazodeReach ? ' in-reach' : '')} data-test="swing" data-reach={mazodeReach ? '1' : undefined} aria-label={mazodeReach ? 'Swing the pickaxe: the Heeshee Mazode is in reach' : 'Swing the pickaxe'} aria-keyshortcuts="Space"
+          onPointerDown={(e) => { e.preventDefault(); npcActs.current?.swing(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); npcActs.current?.swing(); } }}>⛏<span>{mazodeReach ? 'HIT!' : 'SWING'}</span></button>
       )}
       <div className="m-movement" inert={doom || battle || mazode?.phase === 'caught' ? '' : undefined} aria-hidden={doom || battle || mazode?.phase === 'caught' || undefined} style={mazode?.phase === 'caught' ? { visibility: 'hidden' } : undefined}>
         <TiltControls onInput={move} onActiveChange={setTiltMode} paused={inMoment || holding || doom || !!battle || mapOpen || !!duelPicker} />
-        {!tiltActive && <MovePad apply={move} />}
+        {!tiltActive && <MovePad apply={move} chasing={mazode?.phase === 'chase'} />}
       </div>
       {inMoment && <GuideEncounter mine={sceneRef.current} miner={me?.id}
         trip={{ ...shift.bug, trips: shift.guideTripNumber }} ctx={audio?.ctx} sound={sound} onDone={() => setMoment(false)} />}
@@ -2535,19 +2552,27 @@ function HealKit({ kit, onPick, onClose }) {
   );
 }
 
-/** Phone controls: stick for walking and gentle steering; hold the arrows to turn. */
-function MovePad({ apply }) {
+/** Phone controls: stick for walking and gentle steering; hold the arrows to turn. Push the stick to its edge to sprint (not while chasing the Heeshee). */
+function MovePad({ apply, chasing = false }) {
   const base = useRef(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [sprinting, setSprinting] = useState(false);
   const stick = useRef({ x: 0, y: 0 });
   const turn = useRef(0); // -1 / 0 / +1 from the side buttons
   const active = useRef(false);
+  const chasingRef = useRef(chasing);
+  chasingRef.current = chasing;
   const push = () => {
     const { x, y } = stick.current;
-    const f = Math.abs(y) < 0.12 ? 0 : -Math.sign(y) * Math.min(1, (Math.abs(y) - 0.12) / 0.88) ** 0.85;
-    const t = turn.current || stickTurn(x);
-    apply(f, t);
+    const pad = stickPad(x, y, { chasing: chasingRef.current });
+    const t = turn.current || pad.t;
+    setSprinting(pad.run);
+    apply(pad.f, t, pad.run);
   };
+  const pushRef = useRef(push);
+  pushRef.current = push;
+  // The chase starts or ends while the thumb is still on the stick: sprint stops (or comes back) without waiting for a move.
+  useEffect(() => { if (active.current) pushRef.current(); }, [chasing]);
   const move = (e) => {
     if (!active.current) return;
     const r = base.current.getBoundingClientRect();
@@ -2557,17 +2582,18 @@ function MovePad({ apply }) {
   };
   // A pointer that only passes over the pad (a mouse, beside a keyboard) has nothing to let go of: it must not stop a walk held on the keys.
   const end = () => { if (!active.current) return; active.current = false; stick.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); push(); };
-  const hold = (dir) => (e) => { e.preventDefault(); turn.current = dir; e.currentTarget.setPointerCapture?.(e.pointerId); push(); };
+  // Pointer capture keeps the turn going if the thumb drifts a little off the button; letting go, a cancel, or losing capture stops it.
+  const hold = (dir) => (e) => { e.preventDefault(); turn.current = dir; try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* capture unsupported */ } push(); };
   const release = () => { if (!turn.current) return; turn.current = 0; push(); };
   return (
     <div className="m-pad" data-test="mine-pad">
       <button type="button" className="m-turn" aria-label="Turn left" data-test="mine-turn-l"
-        onPointerDown={hold(-1)} onPointerUp={release} onPointerCancel={release} onPointerLeave={release}>◂</button>
-      <div className="m-stick" ref={base} onPointerDown={(e) => { active.current = true; base.current.setPointerCapture(e.pointerId); move(e); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end} aria-label="Walk">
+        onPointerDown={hold(-1)} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>◂</button>
+      <div className={'m-stick' + (sprinting ? ' sprint' : '')} ref={base} data-sprint={sprinting ? '1' : undefined} onPointerDown={(e) => { active.current = true; base.current.setPointerCapture(e.pointerId); move(e); }} onPointerMove={move} onPointerUp={end} onPointerCancel={end} aria-label="Walk">
         <div className="m-knob" style={{ transform: `translate(${knob.x * 38}px, ${knob.y * 38}px)` }} />
       </div>
       <button type="button" className="m-turn" aria-label="Turn right" data-test="mine-turn-r"
-        onPointerDown={hold(1)} onPointerUp={release} onPointerCancel={release} onPointerLeave={release}>▸</button>
+        onPointerDown={hold(1)} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>▸</button>
     </div>
   );
 }

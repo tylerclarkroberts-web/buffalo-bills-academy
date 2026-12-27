@@ -24,6 +24,6 @@ test('the phone pad moves and turns a Moria scene: apply(forward, turn) writes i
 
 test('MoriaChamber wires the phone pad through applyPadInput', () => {
   const src = fs.readFileSync(new URL('../client/src/mines/MoriaChamber.jsx', import.meta.url), 'utf8');
-  assert.ok(src.includes('const apply = (forward, turn) => applyPadInput(sceneRef.current?.input, forward, turn);'));
+  assert.ok(src.includes('const apply = (forward, turn, run = false) => applyPadInput(sceneRef.current?.input, forward, turn, run);'));
   assert.ok(!src.includes('Object.assign(s.input, i)'));
 });

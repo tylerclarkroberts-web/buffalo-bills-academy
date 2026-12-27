@@ -387,10 +387,16 @@ body.in-mines { background: #020402; }
 .m-turn { width: 56px; height: 56px; border-radius: 50%; border: 2px solid rgba(125,255,58,.7); background: rgba(0,0,0,.45); color: var(--g); font: 700 28px/1 var(--mono); touch-action: none; user-select: none; -webkit-user-select: none; }
 .m-turn:active { background: rgba(125,255,58,.25); transform: scale(.94); }
 .m-pad .m-knob { width: 52px; height: 52px; }
+.m-stick, .m-knob { transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease; }
+.m-stick.sprint { border-color: rgba(232,200,120,.95); box-shadow: 0 0 0 2px rgba(232,200,120,.28), 0 0 18px rgba(232,200,120,.35); }
+.m-stick.sprint .m-knob { background: rgba(232,200,120,.78); box-shadow: 0 0 16px rgba(232,200,120,.7); }
 .m-movement { display: none; position: absolute; z-index: 26; left: calc(10px + env(safe-area-inset-left)); bottom: calc(56px + env(safe-area-inset-bottom)); }
 .m-movement .m-pad { position: relative; left: auto; bottom: auto; }
-.m-movement .m-pad > .m-turn:first-child { align-self: flex-start; }
-.m-tilt.off { position: absolute; bottom: 0; left: 0; z-index: 25; }
+/* Both turn buttons sit on the same line, centred on the stick. The TILT button used to sit under the left one
+   (which is why that one was pushed up); it now sits just above the pad, so nothing overlaps. */
+.m-movement .m-pad { align-items: center; }
+.m-movement:has(> .m-tilt.off) { padding-top: 52px; }
+.m-tilt.off { position: absolute; top: 0; bottom: auto; left: 0; z-index: 25; }
 .m-tilt .m-btn { min-height: 44px; padding: 6px 8px; font-size: 18px; letter-spacing: .02em; }
 .m-tilt .m-btn span { display: block; font-size: 16px; line-height: 1; }
 .m-tilt .m-btn small { display: block; font-size: 13px; line-height: 1.2; margin-top: 2px; }
@@ -771,6 +777,11 @@ body.in-mines { background: #020402; }
 .m-swing { display: none; position: absolute; z-index: 26; right: calc(12px + env(safe-area-inset-right)); bottom: calc(60px + env(safe-area-inset-bottom)); width: 72px; height: 72px; border-radius: 50%; border: 2px solid rgba(255,106,42,.8); background: rgba(0,0,0,.5); color: #ffb08a; font: 700 30px/1 var(--mono); touch-action: none; user-select: none; -webkit-user-select: none; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; }
 .m-swing span { font-size: 11px; letter-spacing: .08em; }
 .m-swing:active { background: rgba(255,106,42,.3); transform: scale(.94); }
+/* The Heeshee Mazode is in reach during the chase: a swing now lands. */
+.m-swing.in-reach { border-color: #f3d27a; color: #f8e3a6; background: rgba(60,42,8,.62); box-shadow: 0 0 0 3px rgba(243,210,122,.45), 0 0 22px rgba(243,210,122,.7); animation: m-swing-reach 0.9s ease-in-out infinite; }
+.m-swing.in-reach span { font-weight: 800; letter-spacing: .12em; }
+@keyframes m-swing-reach { 50% { box-shadow: 0 0 0 6px rgba(243,210,122,.18), 0 0 30px rgba(243,210,122,.9); } }
+@media (prefers-reduced-motion: reduce) { .m-swing.in-reach { animation: none; } }
 @media (pointer: coarse), (max-width: 800px) { .m-swing { display: flex; } }
 @media (max-width: 640px) and (orientation: portrait) { .m-swing { bottom: calc(50px + env(safe-area-inset-bottom)); } }
 @media (max-width: 640px) {
