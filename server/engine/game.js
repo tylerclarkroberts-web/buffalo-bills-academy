@@ -9,7 +9,7 @@ import * as F from './fight.js';
 import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
-import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, pickScene, stakesAllowBigHand } from '../bigHand.js';
+import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, pickScene, tierFor } from '../bigHand.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -926,7 +926,8 @@ export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OP
     fight: fightView(t.fight),
     seats, hand, legal: mySeat >= 0 ? legalActions(t, mySeat) : null,
     lastHand: t.lastHand, standings,
-    bigHand: bigHandsOpen && t.bigHand && stakesAllowBigHand(t.bigHand.bb) && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
+    // Re-check the tier so a record stored before the $1,000 / $5,000 thresholds (or below $10/$20) is not sent.
+    bigHand: bigHandsOpen && t.bigHand && Boolean(tierFor(t.bigHand.pot, t.bigHand.bb)) && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
     sweep: sweepView(t, playerId),
     // v49: last finished hand's showdown (hand is over, so its cards are public); per-player 'seen' for the auto-play
     showdown: t.lastShowdown || null, showdownSeen: !!t.lastShowdown && (t.showdownSeen?.[playerId] ?? -1) >= t.lastShowdown.number, log: t.log.slice(-MAX_LOG), serverNow: now,
