@@ -1027,3 +1027,177 @@
     height: 100%;
   }
 }
+
+/* Editorial polish for the touch Your tables list: hairline rows, compact one-line status, full table names,
+   one slim utility strip, and the position note as a quiet footer. Coarse pointer only. */
+@media (pointer: coarse) {
+  .ml-tables-wrap:has(.tables-scroll) .ml-subhead,
+  .ml-body:has(.tables-scroll) .ml-subhead {
+    margin: 8px 0 8px;
+  }
+  .ml-body:has(.tables-scroll) .ml-subtabs {
+    margin-bottom: 8px;
+  }
+  .ml-tables-wrap:has(.tables-scroll) .panel {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+  .ml-tables-wrap .panel-body.tables-tab:has(> .tables-scroll) {
+    padding: 0 2px 4px;
+    gap: 0;
+  }
+  .ml-tables-wrap .panel-body.tables-tab:has(> .tables-scroll) > .tabs.table-games {
+    margin-bottom: 2px;
+  }
+
+  /* One slim utility strip: leaderboard + multi-table, side by side */
+  .tables-scroll .tables-tools {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    margin: 2px 0 0;
+    border-top: 1px solid rgba(251, 244, 234, 0.08);
+    border-bottom: 1px solid rgba(251, 244, 234, 0.08);
+  }
+  .tables-scroll .tables-tools .pk-lb-link,
+  .tables-scroll .tables-tools .multi-btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    min-height: 38px;
+    margin: 0;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    font: 600 12.5px/1 var(--sans);
+    white-space: nowrap;
+    justify-content: center;
+  }
+  .tables-scroll .tables-tools .pk-lb-link {
+    gap: 6px;
+    color: var(--gold, #f2c65a);
+  }
+  .tables-scroll .tables-tools .pk-lb-link span:nth-of-type(1) {
+    flex: none;
+  }
+  .tables-scroll .tables-tools .pk-lb-link .arrow {
+    opacity: 0.7;
+  }
+  .tables-scroll .tables-tools .multi-btn {
+    color: var(--paper-2, #e8d3d8);
+    border-left: 1px solid rgba(251, 244, 234, 0.08);
+    gap: 4px;
+  }
+  .tables-scroll .tables-tools .multi-wait {
+    color: var(--mute, #b9919f);
+    font-weight: 500;
+  }
+  .tables-scroll .tables-tools:not(:has(.multi-btn)) .pk-lb-link {
+    justify-content: flex-start;
+    padding-left: 2px;
+  }
+
+  /* Hairline editorial rows */
+  .personal-tables.tables-scroll .tables-scroll-list {
+    gap: 0;
+  }
+  .personal-tables.tables-scroll .tables-scroll-row {
+    height: auto;
+    min-height: 0;
+    border-bottom: 1px solid rgba(251, 244, 234, 0.08);
+  }
+  .personal-tables.tables-scroll .tables-scroll-row > .trow-rebuy {
+    height: auto;
+  }
+  .personal-tables.tables-scroll .trow {
+    height: auto;
+    min-height: 58px;
+    padding: 9px 6px 9px 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 3px 12px;
+    transition: background-color 0.15s;
+  }
+  .personal-tables.tables-scroll .trow::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 12px;
+    bottom: 12px;
+    width: 3px;
+    border-radius: 2px;
+    background: transparent;
+  }
+  .personal-tables.tables-scroll .trow.myturn::before {
+    background: var(--gold, #f2c65a);
+  }
+  .personal-tables.tables-scroll .trow.busted::before {
+    background: var(--pos, #6be38f);
+  }
+  .personal-tables.tables-scroll .trow:active {
+    background: rgba(251, 244, 234, 0.05);
+  }
+  .personal-tables.tables-scroll .trow .badge {
+    display: none;
+  }
+  .personal-tables.tables-scroll .trow .t-name {
+    grid-column: 1;
+    grid-row: 1;
+    font: 400 17px/1.15 var(--display);
+    color: var(--paper, #fbf4ea);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .personal-tables.tables-scroll .trow.myturn .t-name {
+    color: var(--paper, #fbf4ea);
+  }
+  .personal-tables.tables-scroll .trow .t-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 11px;
+    letter-spacing: 0.01em;
+    color: var(--mute, #b9919f);
+  }
+  .personal-tables.tables-scroll .trow .t-actor {
+    display: none;
+  }
+  .personal-tables.tables-scroll .t-status {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    justify-self: end;
+    white-space: nowrap;
+    font: 500 10.5px/1 var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(185, 145, 159, 0.85);
+    text-align: right;
+  }
+  .personal-tables.tables-scroll .t-status.hot {
+    color: var(--gold, #f2c65a);
+    font-weight: 600;
+  }
+  .personal-tables.tables-scroll .t-status.rebuy {
+    color: var(--pos, #6be38f);
+  }
+  .personal-tables.tables-scroll .trow-rebuy .rebuy-go {
+    right: 6px;
+    bottom: 8px;
+  }
+
+  .tables-scroll .tables-scroll-note {
+    margin: 12px 6px 4px;
+    font: 400 11.5px/1.4 var(--sans);
+    color: rgba(185, 145, 159, 0.8);
+  }
+}
