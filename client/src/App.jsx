@@ -7,6 +7,7 @@ import { Shell } from './Shell.jsx';
 import { useSession, currentSession } from './api.js';
 import { faceRedirect, safeNext } from './faceGate.js';
 import AdminBoundary, { BoScreen } from './admin/AdminBoundary.jsx';
+import SecurityGate from './security/SecurityGate.jsx';
 
 const TablePage = lazy(() => import('./TablePage.jsx')); // the card table, its bug sprites and fight screen stay out of every other page's download
 const Mines = lazy(() => import('./mines/Mines.jsx'));
@@ -54,6 +55,10 @@ export const lastTable = () => { try { return localStorage.getItem(LAST); } catc
 export const rememberTable = (code) => { try { localStorage.setItem(LAST, code); } catch { /* private mode */ } };
 
 export default function App() {
+  return <SecurityGate home={() => navigate('/')}><Pages /></SecurityGate>;
+}
+
+function Pages() {
   const [loc, setLoc] = useState(window.location.pathname + window.location.search);
   const { me, loading } = useSession();
   useEffect(() => {

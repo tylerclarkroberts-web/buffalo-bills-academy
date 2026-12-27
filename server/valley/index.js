@@ -206,6 +206,11 @@ export class Expedition {
   requireAccess(id) {
     if (!this.canEnter(id)) throw new GameError('Shaft 13 is closed for safety.', 403);
   }
+  /** Security took them: hang up the live socket. Their run, pack and locker are left alone. */
+  kick(id) {
+    for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
+    this.clients.get(id)?.close(4003, 'Security wants a word');
+  }
   forget(id) {
     for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
     this.clients.get(id)?.terminate();
@@ -419,7 +424,7 @@ export class Expedition {
     });
   }
   valid(a) {
-    return this.canEnter(a.id) && this.service.barn.shaftPaid(a.id) &&
+    return this.canEnter(a.id) && !this.detention?.isDetained(a.id) && this.service.barn.shaftPaid(a.id) &&
       (a.sid ? this.service.sessions.lookup(a.sid)?.playerId === a.id : this.gate.public);
   }
   join(ws) {

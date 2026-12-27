@@ -3,7 +3,7 @@
 // Reads are not counted. Each game keeps its own tighter rules; this is the backstop under all of them.
 export const API_PACE = { perSec: 12, burst: 60 };
 
-export function pacer({ perSec = API_PACE.perSec, burst = API_PACE.burst, now = () => Date.now() } = {}) {
+export function pacer({ perSec = API_PACE.perSec, burst = API_PACE.burst, now = () => Date.now(), onLimit = null } = {}) {
   const buckets = new Map(); // key -> { tokens, at }
   return (req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
@@ -14,7 +14,7 @@ export function pacer({ perSec = API_PACE.perSec, burst = API_PACE.burst, now = 
       buckets.set(key, (b = { tokens: burst, at: t }));
     }
     b.tokens = Math.min(burst, b.tokens + Math.max(0, t - b.at) / 1000 * perSec); b.at = t;
-    if (b.tokens < 1) { res.set('Retry-After', '1'); return res.status(429).json({ error: 'Slow down a second.' }); }
+    if (b.tokens < 1) { onLimit?.(req); res.set('Retry-After', '1'); return res.status(429).json({ error: 'Slow down a second.' }); }
     b.tokens -= 1;
     next();
   };
