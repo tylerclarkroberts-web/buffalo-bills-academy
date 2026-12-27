@@ -20,6 +20,8 @@ export async function api(method, url, body) {
   if (!res.ok) {
     const err = new Error(data?.error || `Request failed (${res.status})`);
     err.status = res.status; if (data?.code) err.code = data.code;
+    // Security wants them (423), or a human check is waiting (428): SecurityGate takes it from here.
+    if (res.status === 423 || res.status === 428) { try { window.dispatchEvent(new Event('bba:detention')); } catch { /* no window (tests) */ } }
     throw err;
   }
   return data;

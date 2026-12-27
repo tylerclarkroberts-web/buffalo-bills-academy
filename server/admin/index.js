@@ -23,6 +23,10 @@ export function isAdmin(req, cfg) {
   const p = req.player;
   if (!p || !req.sessionId || req.legacy) return false;
   if (!(p.google || p.login)) return false;
+  return isAdminPlayer(p, cfg);
+}
+/** The player is on the admin list (no request needed): admins are never auto-detained. */
+export function isAdminPlayer(p, cfg) {
   if (cfg.ids.has(p.id)) return true;
   // Google-verified email only: never a typed username email, and never a dev-login account (its email is typed too)
   const email = p.google?.email && !String(p.google.sub || '').startsWith('dev:') ? String(p.google.email).toLowerCase() : null;

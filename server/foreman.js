@@ -355,7 +355,7 @@ export class Foreman {
     } else if (story?.mood === 'sad' && this.r(4) === 0) {
       lines = [`Used to hear ${story.name} on those stairs before I heard you.`, 'Anyway. Check my figures.'];
     } else lines = boxed(makeScene(reason, this.r));
-    const next = { ...this.doc, pending: { ...this.doc.pending, [playerId]: { id: crypto.randomBytes(9).toString('base64url'), reason, lines, problem: makeProblem(this.r), misses: 0, at: this.now() } },
+    const next = { ...this.doc, pending: { ...this.doc.pending, [playerId]: { id: crypto.randomBytes(9).toString('base64url'), reason, lines, problem: makeProblem(this.r), problemAt: this.now(), misses: 0, at: this.now() } },
       ...(shiftId ? { lastMineShift: { ...this.doc.lastMineShift, [playerId]: shiftId } } : {}) };
     this.store.saveDoc('foreman', next); this.doc = next;
     return this.view(playerId);
@@ -456,7 +456,7 @@ export class Foreman {
     if (!/^-?\d{1,6}$/.test(s)) throw new GameError(mood === 'cold' ? 'Numbers only.' : 'Numbers only, sport.', 400);
     if (this.now() < (p.retryAt || 0)) throw new GameError(mood === 'cold' ? 'Wait.' : 'Hold your horses. Read the question, then answer.', 429);
     if (Number(s) !== p.problem.answer) {
-      p.misses += 1; p.problem = makeProblem(this.r); p.retryAt = this.now() + WRONG_COOLDOWN_MS; this.save();
+      p.misses += 1; p.problem = makeProblem(this.r); p.problemAt = this.now(); p.retryAt = this.now() + WRONG_COOLDOWN_MS; this.save();
       return { correct: false, jab: mood === 'cold' ? 'Wrong. Again.' : mood === 'warm' ? 'Take your time, kid. Try this one.' : pick(JABS, this.r), problem: publicProblem(p.problem), misses: p.misses };
     }
     delete this.doc.pending[player.id];
