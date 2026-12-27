@@ -1,6 +1,11 @@
 // Big Hold'em pots get an unskippable 3D cutscene (client/src/table/bighand). Pure helpers, shared with the client.
 // Thresholds are contested pot ÷ that hand's big blind, from 840 real hands at human tables (Nov 14 – Dec 26 2026):
 // 70th percentile 35.5 BB, 95th percentile 205 BB.
+/**
+ * Off: live tables record and send no big hand, so nobody sees a cutscene. The back office Big Hands preview
+ * works either way. Turn on once the scenes have been watched and approved.
+ */
+export const LIVE_TABLE_BIG_HANDS_OPEN = false;
 export const BIG_POT_BB = 35;
 export const MEGA_POT_BB = 200;
 /** A table keeps its latest big hand this long, so anyone who opens it soon after still has to watch. */

@@ -51,7 +51,7 @@ test('only the owner gets the admin API; everyone else gets 403', async (t) => {
   // another signed-in player
   const other = agent(s.base);
   await other.post('/auth/dev', { email: 'connor@example.com', name: 'Connor' });
-  for (const u of ['/api/admin/report', '/api/admin/overview', '/api/admin/players', '/api/admin/money', '/api/admin/mines', '/api/admin/usage', '/api/admin/anomalies', '/api/admin/ledger', '/api/admin/me'])
+  for (const u of ['/api/admin/report', '/api/admin/overview', '/api/admin/players', '/api/admin/money', '/api/admin/mines', '/api/admin/usage', '/api/admin/anomalies', '/api/admin/ledger', '/api/admin/me', '/api/admin/big-hands/cast'])
     assert.equal((await other.get(u)).status, 403, u);
   assert.equal((await other.get('/api/me')).body.admin, undefined);
   // the owner
@@ -66,6 +66,11 @@ test('only the owner gets the admin API; everyone else gets 403', async (t) => {
   assert.ok(r.body.overview.files.some((x) => x.name === 'players.json' && x.bytes > 0), 'data file sizes, owner only');
   assert.equal((await owner.get('/api/admin/players/' + OWNER)).body.profile.name, 'Tyler');
   assert.equal((await owner.get('/api/admin/players/nope')).status, 404);
+  assert.equal((await anon.get('/api/admin/big-hands/cast')).status, 403);
+  const cast = await owner.get('/api/admin/big-hands/cast');
+  assert.equal(cast.status, 200);
+  assert.equal(cast.body.me, OWNER);
+  assert.ok(cast.body.players.some((x) => x.id === OWNER && x.name === 'Tyler' && x.avatar));
 });
 
 test('a legacy token for the owner id, or a dev-login account matching ADMIN_EMAILS, is not an admin', () => {

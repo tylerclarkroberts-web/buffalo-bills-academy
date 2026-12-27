@@ -9,7 +9,7 @@ import * as F from './fight.js';
 import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
-import { BIG_HAND_TTL_MS, bigHandRecord, pickScene } from '../bigHand.js';
+import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, pickScene } from '../bigHand.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -723,8 +723,9 @@ function wrapUp(t, ctx, result) {
   const contributed = {};
   for (const p of h.players) if (p) contributed[p.playerId] = p.total || 0;
   t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, contributed, ...result };
-  // A big pot gets the bowling-alley show. Kept beside lastHand so a few small hands don't bury it.
-  const big = bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now });
+  // A big pot gets the cutscene. Kept beside lastHand so a few small hands don't bury it.
+  // Closed for now (ctx.bigHandsOpen lets tests run the open path).
+  const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now });
   if (big) t.bigHand = big;
   t.hand = null;
   // Last one standing with everyone else's chips: record the sweep while busted seats are still here.
@@ -873,7 +874,7 @@ function viewSettings(t) {
   if (!hu || (hu.smallBlind === t.settings.smallBlind && hu.bigBlind === t.settings.bigBlind)) return t.settings;
   return { ...t.settings, smallBlind: hu.smallBlind, bigBlind: hu.bigBlind };
 }
-export function viewFor(t, playerId, now) {
+export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OPEN) {
   const h = t.hand;
   const mySeat = seatOf(t, playerId);
   const seats = t.seats.map((s, i) => {
@@ -925,7 +926,7 @@ export function viewFor(t, playerId, now) {
     fight: fightView(t.fight),
     seats, hand, legal: mySeat >= 0 ? legalActions(t, mySeat) : null,
     lastHand: t.lastHand, standings,
-    bigHand: t.bigHand && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
+    bigHand: bigHandsOpen && t.bigHand && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
     sweep: sweepView(t, playerId),
     // v49: last finished hand's showdown (hand is over, so its cards are public); per-player 'seen' for the auto-play
     showdown: t.lastShowdown || null, showdownSeen: !!t.lastShowdown && (t.showdownSeen?.[playerId] ?? -1) >= t.lastShowdown.number, log: t.log.slice(-MAX_LOG), serverNow: now,

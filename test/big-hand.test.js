@@ -1,10 +1,10 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { BIG_POT_BB, MEGA_POT_BB, BIG_HAND_TTL_MS, SCENES, contestedPot, tierFor, pickScene, bigHandRecord } from '../server/bigHand.js';
+import { LIVE_TABLE_BIG_HANDS_OPEN, BIG_POT_BB, MEGA_POT_BB, BIG_HAND_TTL_MS, SCENES, contestedPot, tierFor, pickScene, bigHandRecord } from '../server/bigHand.js';
 import { watched, markWatched, countdown, finishShow, showKey } from '../client/src/table/bighand/watched.js';
 import * as G from '../server/engine/game.js';
-import { makeTable, act, riggedDeck } from './helpers.js';
+import { makeTable, riggedDeck } from './helpers.js';
 
 const seats = ['a', 'b', 'c', 'd'].map((id) => ({ playerId: id, name: id.toUpperCase() }));
 const record = (result, contributed, extra = {}) => bigHandRecord({ number: 7, bb: 10, endedAt: 1000, seats, result, contributed, ...extra });
@@ -84,10 +84,12 @@ test('a hand counts as seen only once it is marked, per table and hand', () => {
 test('the engine records a big pot, keeps it past small hands, and drops it after a day', () => {
   const { t, ctx } = makeTable(['Ann', 'Bob'], { buyIn: 1000, bigBlind: 20, smallBlind: 10, turnSeconds: 60 });
   ctx.deck = riggedDeck(['2c', 'As', '7d', 'Ad'], ['Ah', 'Ks', '9c', '4d', '3s']);
+  ctx.bigHandsOpen = true;
   G.startGame(t, t.hostId, ctx);
   delete ctx.deck;
-  act(t, 'Ann', 'allin');
-  act(t, 'Bob', 'call');
+  const by = (name) => t.seats.find((x) => x?.name === name).playerId;
+  G.act(t, by('Ann'), { type: 'allin' }, { now: 2000, bigHandsOpen: true });
+  G.act(t, by('Bob'), { type: 'call' }, { now: 2000, bigHandsOpen: true });
   assert.equal(t.hand, null);
   const big = t.bigHand;
   assert.equal(big.number, 1);
@@ -96,9 +98,9 @@ test('the engine records a big pot, keeps it past small hands, and drops it afte
   assert.equal(big.pot, 2000);
   assert.equal(big.winners.length, 1);
   assert.equal(big.losers.length, 1);
-  assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
-  assert.equal(G.viewFor(t, null, 2000).bigHand.number, 1);
-  assert.equal(G.viewFor(t, 'p0', 2000 + BIG_HAND_TTL_MS).bigHand, null);
+  assert.equal(G.viewFor(t, 'p0', 2000, true).bigHand.number, 1);
+  assert.equal(G.viewFor(t, null, 2000, true).bigHand.number, 1);
+  assert.equal(G.viewFor(t, 'p0', 2000 + BIG_HAND_TTL_MS, true).bigHand, null);
   assert.ok(!JSON.stringify(big).includes('As'), 'no cards in the public record');
 
   // a small hand later does not bury it
@@ -113,11 +115,27 @@ test('the engine records a big pot, keeps it past small hands, and drops it afte
 test('on a quick clock the next hand waits for the show to end', () => {
   const { t, ctx } = makeTable(['Ann', 'Bob', 'Cat'], { buyIn: 1000, bigBlind: 10, smallBlind: 5, turnSeconds: 30 });
   ctx.deck = riggedDeck(['2c', 'As', '8h', '7d', 'Ad', '8s'], ['Ah', 'Ks', '9c', '4d', '3s']);
+  ctx.bigHandsOpen = true;
+  G.startGame(t, t.hostId, ctx);
+  delete ctx.deck;
+  while (t.hand) G.act(t, t.seats[t.hand.toAct].playerId, { type: 'allin' }, { now: 2000, bigHandsOpen: true });
+  assert.ok(t.bigHand);
+  if (t.nextHandAt !== null) assert.ok(t.nextHandAt >= 2000 + pickScene(t.bigHand.tier, t.code, 1).ms);
+});
+
+test('live tables record and send no big hand while the gate is closed', () => {
+  assert.equal(LIVE_TABLE_BIG_HANDS_OPEN, false);
+  const { t, ctx } = makeTable(['Ann', 'Bob'], { buyIn: 1000, bigBlind: 10, smallBlind: 5, turnSeconds: 30 });
+  ctx.deck = riggedDeck(['2c', 'As', '7d', 'Ad'], ['Ah', 'Ks', '9c', '4d', '3s']);
   G.startGame(t, t.hostId, ctx);
   delete ctx.deck;
   while (t.hand) G.act(t, t.seats[t.hand.toAct].playerId, { type: 'allin' }, { now: 2000 });
-  assert.ok(t.bigHand);
-  if (t.nextHandAt !== null) assert.ok(t.nextHandAt >= 2000 + pickScene(t.bigHand.tier, t.code, 1).ms);
+  assert.equal(t.lastHand.number, 1);
+  assert.equal(t.bigHand, undefined);
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+  // even a record already on a table is not sent out
+  t.bigHand = { number: 1, tier: 'top5', endedAt: 2000 };
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
 });
 
 test('every scene the server can pick has a 3D show, and every sound it asks for exists', () => {
