@@ -42,6 +42,7 @@ export const STAGE_II_NAME = {
   deinocroton: 'Blood Bank', meganeuropsis: 'Pit Hawk', pambdelurion: 'Rock Crusher',
   pterygotus: 'Tide Shear', brontoscorpio: 'Kiln Stinger', hibbertopterus: 'Dredge Rig', hurdia: 'Baffle Hood',
   sanctacaris: 'Claw Cage', clatrotitan: 'Resonator', coxoplectoptera: 'Drop Jack',
+  dynastes: 'Obsidian Colossus', goliathscorpio: 'Caldera Sovereign', acidpulex: 'Acid Leviathan',
   chrysomallon: 'Forge Shell', polymita: 'Carnival Coil', conus: 'Venom Spire', janthina: 'Drift Crown',
   cypraea: 'Royal Gold', papustyla: 'Emerald Jewel',
 };

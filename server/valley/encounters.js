@@ -79,6 +79,21 @@ const sets = {
   ],
   secondhand: [{ move: 'rewind', r: 3.8, time: 1.19, cue: 'Ignore the afterimages · watch the ring' }],
   uniontick: [{ move: 'punch', r: 4.25, time: 1.05, cue: 'Punching out · dodge the bite' }],
+  dynastes: [
+    { move: 'titan_charge', r: 3.1, time: 0.74, lane: true, cue: 'Giant horns lowering · dodge sideways NOW' },
+    { move: 'quake_slam', r: 8.6, inner: 2.8, time: 0.86, centered: true, cue: 'Earth shattering · dive inside the ring' },
+    { move: 'horn_toss', r: 4.4, time: 0.64, cue: 'Horn snapping upward · roll clear!' },
+  ],
+  goliathscorpio: [
+    { move: 'venom_lance', r: 3.5, time: 0.62, cue: 'Stinger snapping · dodge NOW!' },
+    { move: 'pincer_vice', r: 3.0, time: 0.74, sweep: 3.9, cue: 'Colossal claws closing · clear the arc' },
+    { move: 'crimson_whip', r: 8.4, inner: 2.6, time: 0.78, centered: true, cue: 'Magma tail whipping · slip inside' },
+  ],
+  acidpulex: [
+    { move: 'acid_lunge', r: 4.2, time: 0.68, cue: 'Flea coiling · roll out of the leap!' },
+    { move: 'bile_spray', r: 3.2, time: 0.58, sweep: 4.2, cue: 'Acid bile erupting · dodge NOW!' },
+    { move: 'blood_frenzy', r: 4.6, time: 0.56, cue: 'BLOODTHIRSTY STRIKE · evade!' },
+  ],
 };
 
 function next(w) {
@@ -88,7 +103,7 @@ function next(w) {
 
 // A fixed follow-up goes off even if everyone got out. Don't chase a player
 // across the safety gap between the landing and the shockwave.
-export const anchored = (w) => w.phase % 2 && next(w)?.centered;
+export const anchored = (w) => (w.phase % (sets[w.species]?.length || 2) > 0) && next(w)?.centered;
 
 export function beginEncounter(w, target, t, step) {
   const action = next(w);

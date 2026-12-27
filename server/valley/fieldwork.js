@@ -1,6 +1,6 @@
 import { nearDen } from './den.js';
 import { distance, nearestGround, blocked, inCamp, randomStream, region, clearLine, deepWater } from './land.js';
-import { species } from './catalog.js';
+import { species, isTunedAnomaly } from './catalog.js';
 import { lavaDistance } from './lava.js';
 import {
   clues,
@@ -99,7 +99,7 @@ export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
     const watch = !needsTag && !study.done && study.watch;
     const localGuide = () => {
       const candidates = local.filter(
-        (w) => !species[w.species].rank || (area === 3 && (species[w.species].rank < 3 || h.tuned))
+        (w) => !species[w.species].rank || (area === 3 && (!isTunedAnomaly(w.species) || h.tuned))
       );
       // One more strike cannot add a new kind of behavior. Point an
       // observer at a real meal or nap nearby, otherwise a baitable animal.
@@ -184,7 +184,7 @@ export function observe(p, h, wilds, sea) {
       !w.hp ||
       w.altitude > 0.15 ||
       (w.behavior !== 'feed' && w.behavior !== 'sleep' && w.behavior !== 'drinking') ||
-      (species[w.species].rank === 3 && !h.tuned) ||
+      (isTunedAnomaly(w.species) && !h.tuned) ||
       h.notes?.[w.species]?.includes(w.behavior === 'drinking' ? 'feed' : w.behavior)
     )
       continue;

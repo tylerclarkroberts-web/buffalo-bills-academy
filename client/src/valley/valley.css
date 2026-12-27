@@ -1664,3 +1664,50 @@
   .tb-primary-btn { min-height: 44px; width: 100%; }
   .tb-surge-btn { min-height: 30px; padding: 4px 10px; }
 }
+
+.ev-legendary-banner {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(16, 12, 10, 0.84);
+  border: 1px solid rgba(255, 168, 56, 0.55);
+  color: #f8ecd4;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+.ev-legendary-banner .ev-legendary-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #ffb84d;
+}
+.ev-legendary-banner .ev-legendary-meta {
+  opacity: 0.82;
+}
+.ev-legendary-banner.ev-legendary-rarest {
+  border-color: rgba(142, 255, 56, 0.72);
+  box-shadow: 0 4px 22px rgba(142, 255, 56, 0.22);
+}
+.ev-legendary-banner.ev-legendary-rarest .ev-legendary-tag {
+  color: #9eff4a;
+}
+@media (pointer: coarse) {
+  .ev-legendary-banner {
+    top: max(56px, calc(env(safe-area-inset-top) + 48px));
+    padding: 5px 11px;
+    font-size: 11px;
+  }
+}

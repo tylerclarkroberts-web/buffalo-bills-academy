@@ -1152,6 +1152,34 @@ function draw(target, L, only) {
     c.ell(31.5, 40, 4.5, 11, 'D'); c.ell(31.5, 27, 6, 8, 'B');
     head.line(27, 21, 16, 14, 'B', 3); head.line(16, 14, 22, 6, 'A', 2.5);
     head.ell(31.5, 14, 7, 6, 'B'); eyes(head, 25, 13, 3);
+  } else if (k === 'hercules-titan') {
+    // Hercules Titan: colossal armored scarab with towering twin scissor horns.
+    legs(c, { y: 31, spread: 1.25, long: 0.95 });
+    c.ell(31.5, 43, 14, 15, 'B'); c.line(31.5, 29, 31.5, 57, 'L', 2);
+    c.ell(31.5, 27, 12, 9, 'D');
+    head.poly([[27, 20], [29, 4], [34, 4], [36, 20]], 'D');
+    head.poly([[29, 8], [31.5, 2], [34, 8]], 'A');
+    head.poly([[26, 21], [23, 10], [27, 14]], 'L');
+    head.ell(31.5, 20, 8, 6, 'D'); eyes(head, 24, 19, 2.8);
+  } else if (k === 'dread-emperor') {
+    // Dread Emperor: colossal volcanic scorpion with serrated pincers and crimson stinger.
+    legs(c, { y: 30, spread: 1.2, long: 0.95, count: 4 });
+    c.ell(31.5, 36, 12, 13, 'D');
+    for (const y of [31, 36, 41]) c.line(23, y, 40, y, 'A', 2);
+    c.poly([[28, 46], [24, 57], [31.5, 61], [39, 57], [35, 46]], 'B');
+    c.poly([[29, 57], [31.5, 49], [34, 57]], 'A');
+    head.line(23, 25, 11, 16, 'B', 5); head.line(11, 16, 17, 6, 'A', 4.5);
+    head.line(11, 16, 7, 9, 'D', 3.5);
+    head.ell(31.5, 22, 10, 7, 'D'); eyes(head, 24, 20, 2.6);
+  } else if (k === 'acidblood-flea') {
+    // Acidblood Flea: enormous bloated neon-green acid abdomen, coiled catapult legs, bloodthirsty proboscis.
+    c.line(24, 34, 8, 18, 'D', 4.5); c.line(8, 18, 12, 46, 'B', 3.5); c.line(12, 46, 5, 58, 'L', 2.5);
+    c.ell(31.5, 40, 14, 17, 'B'); c.ell(31.5, 40, 10, 12, 'L');
+    c.ell(27, 36, 3.5, 3.5, 'L'); c.ell(35, 44, 3, 3, 'L');
+    c.ell(31.5, 24, 9, 8, 'D');
+    head.poly([[29, 18], [31.5, 3], [34, 18]], 'A');
+    head.ell(31.5, 17, 8, 6, 'D');
+    head.ell(25, 15, 3.2, 3.2, 'A'); head.ell(38, 15, 3.2, 3.2, 'A');
   } else if (k === 'springtail') {
     legs(c, { y: 31, spread: 1.05, long: 0.9 });
     c.line(31.5, 48, 20, 60, 'A', 3); c.line(20, 60, 16, 57, 'D', 2);

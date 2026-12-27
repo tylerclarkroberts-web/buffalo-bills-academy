@@ -10,6 +10,9 @@ export const deepStrataRigs = {
   hurdia: { y: 0.46, nose: 0.86, face: 0.42, scale: 1.46, swims: true },
   hibbertopterus: { y: 0.38, nose: 0.78, face: 0.52, scale: 1.54, swims: true },
   brontoscorpio: { y: 0.44, nose: 0.62, face: 0.38, scale: 1.42, eight: true },
+  dynastes: { y: 0.56, nose: 0.88, face: 0.46, scale: 2.35 },
+  goliathscorpio: { y: 0.52, nose: 0.78, face: 0.44, scale: 2.48, eight: true },
+  acidpulex: { y: 0.64, nose: 0.74, face: 0.4, scale: 2.75 },
 };
 
 export function buildPrehistoric(id, f, root, leg, { wings, segments, eyes, jaws, feelers }, palette) {
@@ -206,7 +209,7 @@ export function buildPrehistoric(id, f, root, leg, { wings, segments, eyes, jaws
     }
     f.bind(head);
     shell('Predator', [0, h, nose], [face, face * 0.86, face]);
-  } else {
+  } else if (id === 'coxoplectoptera') {
     // coxoplectoptera: delicate mayfly wings, long tail filaments & mantis raptorial forelegs.
     f.bind(root);
     shell('Thorax', [0, y + 0.04, 0.1], [0.26, 0.26, 0.44], [ink, main, light]);
@@ -236,17 +239,112 @@ export function buildPrehistoric(id, f, root, leg, { wings, segments, eyes, jaws
     }
     f.bind(head);
     shell('Predator', [0, h, nose], [face, face * 0.88, face]);
+  } else if (id === 'dynastes') {
+    // Colossal Hercules Titan beetle: massive domed bronze-obsidian elytra, twin towering scissor horns.
+    f.bind(root);
+    shell('Carapace', [0, y + 0.16, -0.34], [0.78, 0.58, 1.05], [ink, main, light]);
+    f.oval(0, y + 0.74, -0.34, 0.06, 0.05, 0.96, accent, 5, 3);
+    // Armored pronotum dome
+    shell('Carapace', [0, y + 0.24, 0.52], [0.64, 0.48, 0.56], [ink, dusk, main]);
+    // Towering upper pronotal horn curving forward over the head
+    const upperHorn = joint('Horn', [0, y + 0.56, 0.72], head);
+    jaws.push({ bone: upperHorn, s: 1 });
+    f.rod([0, y + 0.56, 0.72], [0, y + 0.86, 1.54], 0.18, 0.1, dusk, 7);
+    f.rod([0, y + 0.86, 1.54], [0, y + 0.66, 2.24], 0.1, 0.022, accent, 7);
+    // Serrated tooth beneath upper horn
+    f.rod([0, y + 0.76, 1.58], [0, y + 0.56, 1.66], 0.055, 0.012, light, 5);
+    // Lower opposing cephalic horn
+    const lowerHorn = joint('Mandible', [0, h - 0.06, nose + 0.26], head);
+    jaws.push({ bone: lowerHorn, s: -1 });
+    f.rod([0, h - 0.06, nose + 0.26], [0, h + 0.1, nose + 0.98], 0.13, 0.075, ink, 6);
+    f.rod([0, h + 0.1, nose + 0.98], [0, h + 0.34, nose + 1.38], 0.075, 0.018, accent, 6);
+    for (const s of sides) {
+      for (let i = 0; i < 3; i++) leg(s, 0.42 - i * 0.44, 0.58, 0.98, 0.84, i * 0.8);
+      eye([s * 0.34, h + 0.08, nose + 0.14], 0.13);
+    }
+    f.bind(head);
+    shell('Carapace', [0, h, nose], [0.46, 0.34, 0.42], [ink, dusk, light]);
+  } else if (id === 'goliathscorpio') {
+    // Colossal volcanic Dread Emperor scorpion: basalt plates, glowing magma seams, jagged claws & towering tail.
+    f.bind(root);
+    shell('Carapace', [0, y + 0.08, 0.04], [0.68, 0.36, 0.88], [ink, dusk, main]);
+    for (let i = 0; i < 3; i++) f.oval(0, y + 0.42, 0.32 - i * 0.32, 0.46 - i * 0.06, 0.06, 0.12, accent, 6, 3);
+    for (let i = 0; i < 6; i++) {
+      const t = i / 5;
+      const z = -0.68 - i * 0.3 + (i > 2 ? (i - 2) * 0.22 : 0);
+      const ty = y + 0.18 + i * 0.34;
+      const bone = f.joint(0, ty, z, root);
+      segments.push({ bone, i, t });
+      f.oval(0, ty, z, 0.26 - i * 0.024, 0.22 - i * 0.02, 0.22, i === 5 ? accent : i % 2 ? dusk : main, 7, 4);
+    }
+    // Glowing venomous telson stinger
+    f.rod([0, y + 1.88, -1.52], [0, y + 2.12, -0.98], 0.14, 0.016, accent, 7);
+    for (const s of sides) {
+      for (let i = 0; i < 4; i++) leg(s, 0.42 - i * 0.3, 0.48, 0.9, 0.78, i * 0.6);
+      const jBase = [s * 0.42, h, nose + 0.2];
+      const jBone = joint('Mandible', jBase, head);
+      jaws.push({ bone: jBone, s });
+      const elbow = [s * 1.12, h + 0.08, nose + 0.82];
+      const claw = [s * 0.72, h + 0.04, nose + 1.56];
+      f.rod(jBase, elbow, 0.15, 0.17, dusk, 7);
+      f.oval(...elbow, 0.2, 0.16, 0.2, main, 6, 4);
+      f.rod(elbow, claw, 0.18, 0.055, main, 7);
+      f.rod(elbow, [s * 0.46, h + 0.02, nose + 1.44], 0.13, 0.024, accent, 6);
+      eye([s * 0.26, h + 0.14, nose + 0.18], 0.12);
+    }
+    f.bind(head);
+    shell('Carapace', [0, h, nose], [0.54, 0.3, 0.46], [ink, dusk, accent]);
+  } else if (id === 'acidpulex') {
+    // Enormous bloodthirsty Acidblood Flea: bloated neon-green acid abdomen, bristling spine, coiled catapult legs & needle proboscis.
+    f.bind(root);
+    // Humped bloated acid-filled abdomen with glowing corrosive sacs
+    shell('Carapace', [0, y + 0.44, -0.42], [0.62, 0.88, 1.18], [ink, main, light]);
+    f.oval(0, y + 0.56, -0.48, 0.52, 0.64, 0.86, light, 8, 5);
+    // Pulsing dorsal acid blisters & jagged chitin bristles
+    for (let i = 0; i < 4; i++) {
+      const z = 0.22 - i * 0.44;
+      const by = y + 1.18 - i * 0.08;
+      f.oval(0, by, z, 0.18, 0.18, 0.18, light, 6, 4);
+      f.rod([0, by + 0.08, z], [0, by + 0.42, z - 0.16], 0.055, 0.008, ink, 5);
+    }
+    // Hunched thorax
+    shell('Carapace', [0, y + 0.34, 0.54], [0.46, 0.54, 0.52], [ink, dusk, main]);
+    // Needle-fanged bloodthirsty proboscis
+    const snout = joint('Mandible', [0, h - 0.12, nose + 0.28], head);
+    jaws.push({ bone: snout, s: 1 });
+    f.rod([0, h - 0.12, nose + 0.28], [0, h - 0.52, nose + 1.18], 0.11, 0.015, accent, 7);
+    for (const s of sides) {
+      // Fore and mid grasping legs
+      for (let i = 0; i < 2; i++) leg(s, 0.58 - i * 0.34, 0.42, 0.84, 0.72, i * 0.9);
+      // Monstrous coiled catapult hind legs
+      const hip = [s * 0.54, y + 0.28, -0.34];
+      const knee = [s * 0.98, y + 1.18, -0.96];
+      const ankle = [s * 0.86, y + 0.06, -0.26];
+      const foot = [s * 0.94, 0.02, -0.78];
+      f.rod(hip, knee, 0.22, 0.14, dusk, 7);
+      f.rod(knee, ankle, 0.14, 0.085, main, 6);
+      f.rod(ankle, foot, 0.075, 0.025, light, 5);
+      // Blood-red predatory eyes & serrated side fangs
+      f.oval(s * 0.28, h + 0.12, nose + 0.2, 0.16, 0.16, 0.16, accent, 7, 5);
+      f.rod([s * 0.18, h - 0.16, nose + 0.32], [s * 0.26, h - 0.44, nose + 0.82], 0.055, 0.01, accent, 5);
+    }
+    f.bind(head);
+    shell('Predator', [0, h + 0.04, nose + 0.06], [0.38, 0.42, 0.42], [ink, dusk, accent]);
   }
 
   return {
     head,
     pose({ wind, strike, idle }) {
       for (const { bone, s } of jaws) {
-        bone.rotation.y = s * (0.06 + 0.48 * wind - 0.18 * strike + 0.03 * sin(idle * 3));
+        if (id === 'dynastes' || id === 'acidpulex') {
+          bone.rotation.x = s * (0.08 + 0.42 * wind - 0.28 * strike + 0.04 * sin(idle * 4));
+        } else {
+          bone.rotation.y = s * (0.06 + 0.48 * wind - 0.18 * strike + 0.03 * sin(idle * 3));
+        }
       }
-      if (id === 'brontoscorpio' && segments.length) {
+      if ((id === 'brontoscorpio' || id === 'goliathscorpio') && segments.length) {
         for (const { bone, t } of segments) {
-          bone.rotation.x = -(0.12 + 0.45 * wind - 0.35 * strike) * t;
+          bone.rotation.x = -(0.14 + 0.5 * wind - 0.42 * strike) * t;
         }
       }
     },

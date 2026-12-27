@@ -114,6 +114,9 @@ export const STAGE_TWO_PAL = {
   sanctacaris: ['#191026', '#462666', '#7d4ba8', '#d7b8f5', '#4ef2d2'],
   clatrotitan: ['#141c10', '#314f26', '#669442', '#d2f09c', '#ff9e3b'],
   coxoplectoptera: ['#211508', '#663c14', '#c4812b', '#fae2a0', '#64f0c8'],
+  dynastes: ['#120d08', '#3e2912', '#8f6224', '#f2cf78', '#ff7c2e'],
+  goliathscorpio: ['#14080a', '#48121c', '#9c1f2e', '#ff8e6b', '#ff3b30'],
+  acidpulex: ['#0c140a', '#243c14', '#58b824', '#c8ff5e', '#ff2244'],
   chrysomallon: ['#141010', '#442c22', '#945a36', '#e2b078', '#ff6e2a'],
   polymita: ['#180c14', '#a4243e', '#ecaf26', '#fff2be', '#20d8cc'],
   conus: ['#10121c', '#5e382a', '#be724a', '#f6e4ce', '#76f254'],
@@ -314,6 +317,7 @@ export const STAGE_TWO_TOOL = {
   deinocroton: 'drill', meganeuropsis: 'pick', pambdelurion: 'core',
   pterygotus: 'grabber', brontoscorpio: 'drill', hibbertopterus: 'shovel', hurdia: 'core',
   sanctacaris: 'grabber', clatrotitan: 'saw', coxoplectoptera: 'pick',
+  dynastes: 'sledge', goliathscorpio: 'drill', acidpulex: 'jackhammer',
   chrysomallon: 'sledge', polymita: 'lamp-pick', conus: 'spike', janthina: 'shovel',
   cypraea: 'core', papustyla: 'pick',
 };
@@ -344,6 +348,7 @@ export const STAGE_TWO_MOUNT = {
   deinocroton: 'arm', meganeuropsis: 'arm', pambdelurion: 'arm',
   pterygotus: 'arm', brontoscorpio: 'arm', hibbertopterus: 'arm', hurdia: 'arm',
   sanctacaris: 'arm', clatrotitan: 'arm', coxoplectoptera: 'arm',
+  dynastes: 'arm', goliathscorpio: 'arm', acidpulex: 'arm',
   chrysomallon: 'arm', polymita: 'arm', conus: 'arm', janthina: 'arm',
   cypraea: 'arm', papustyla: 'arm',
 };
@@ -1724,6 +1729,30 @@ D.coxoplectoptera = { hand: { x: 48, y: 36 }, draw(c, K) { // Drop Jack
   foundryArm(c, K, 48, 36, 10, 25);
   c.line(26, 20, 15, 13, 'B', 3.5); c.line(15, 13, 21, 5, 'A', 3);
   centred(c, 14, 8, 7, 'B'); bugEyes(c, 24, 13);
+} };
+D.dynastes = { hand: { x: 51, y: 36 }, draw(c, K) { // Obsidian Colossus
+  centred(c, 43, 14, 15, 'B'); c.line(31.5, 29, 31.5, 57, 'L', 2.5);
+  centred(c, 27, 12, 9, 'D');
+  foundryArm(c, K, 51, 36, 12, 26);
+  c.poly([[27, 20], [29, 3], [34, 3], [36, 20]], 'D');
+  c.poly([[29, 7], [31.5, 1], [34, 7]], 'A');
+  centred(c, 19, 8, 6, 'D'); bugEyes(c, 24, 18);
+} };
+D.goliathscorpio = { hand: { x: 50, y: 35 }, draw(c, K) { // Caldera Sovereign
+  centred(c, 38, 12, 14, 'D');
+  for (const y of [32, 38, 44]) c.line(22, y, 41, y, 'A', 2.5);
+  c.poly([[28, 48], [24, 59], [31.5, 62], [39, 59], [35, 48]], 'B');
+  foundryArm(c, K, 50, 35, 12, 26);
+  c.line(23, 25, 11, 16, 'B', 5); c.line(11, 16, 17, 6, 'A', 4.5);
+  centred(c, 21, 10, 7, 'D'); bugEyes(c, 24, 19);
+} };
+D.acidpulex = { hand: { x: 51, y: 36 }, draw(c, K) { // Acid Leviathan
+  c.line(24, 34, 8, 17, 'D', 4.5); c.line(8, 17, 12, 46, 'B', 3.5);
+  centred(c, 40, 14, 16, 'B'); centred(c, 40, 10, 11, 'L');
+  foundryArm(c, K, 51, 36, 12, 26);
+  centred(c, 23, 9, 8, 'D');
+  c.poly([[29, 17], [31.5, 2], [34, 17]], 'A');
+  centred(c, 16, 8, 6, 'D'); bugEyes(c, 24, 15);
 } };
 
 D.chrysomallon = { hand: { x: 50, y: 40 }, draw(c, K) { // Forge Shell: iron-plated spiral snail mech
