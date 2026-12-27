@@ -16,6 +16,7 @@ import { showEvoNewsBanner, showDyingBanner } from './shellNews.js';
 import { evoNewsLine, dyingLine } from './barn/evoNotes.js';
 import TourneyBanner from './TourneyBanner.jsx';
 import { LeprechaunHost, useGold, goldBanner } from './leprechaun/Leprechaun.jsx';
+import { MonorailHost } from './monorail/Monorail.jsx';
 import { KrampusVisit } from './KrampusVisit.jsx';
 
 export function Link({ to, className = '', children, ...rest }) {
@@ -195,6 +196,7 @@ export function Shell({ path, children }) {
         </div>
       )}
       {!arcade && !work && <LeprechaunHost me={me} path={path} kind={dying ? null : goldKind} gold={gold} left={left} />}
+      {!arcade && !work && <MonorailHost me={me} blocked={!!(dying || goldKind || news || me?.foremanNote)} />}
       <main id="main" className="stage">{children}{!arcade && path !== '/worksheet' && <Fawn />}</main>
       {!arcade && (
         <footer className="legal">
