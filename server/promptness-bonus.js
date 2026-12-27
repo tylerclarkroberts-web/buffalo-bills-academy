@@ -506,6 +506,11 @@ export class PromptnessBonus {
       // Mark claimed on disk BEFORE moving money or granting items/bugs.
       row.spunAt = now;
       this.doc.spins[row.id] = row;
+      // The "spin unlocked" settlement banner has done its job once no unclaimed spins remain.
+      const wheelNotice = this.doc.notices?.[player.id];
+      if (wheelNotice && wheelNotice.kind === 'wheel' && !wheelNotice.dismissed && this.unclaimedSpinsFor(player.id).length === 0) {
+        wheelNotice.dismissed = true;
+      }
       this.save();
 
       this.accounts.ensure(player);
@@ -816,6 +821,8 @@ export class PromptnessBonus {
   noticeFor(playerId) {
     const n = this.doc.notices?.[playerId];
     if (!n || n.dismissed) return null;
+    // Stale wheel banners (spun before this check existed) disappear without a manual ✕.
+    if (n.kind === 'wheel' && this.unclaimedSpinsFor(playerId).length === 0) return null;
     return n;
   }
 
