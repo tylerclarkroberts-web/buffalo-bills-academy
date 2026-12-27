@@ -1,5 +1,5 @@
 // The big-pot show: a full-screen 3D cutscene that everyone at the table sits through. No skip, no close,
-// no Escape, no backdrop dismiss. It only counts time while the page is actually on screen.
+// no Escape, no backdrop dismiss (only the back-office preview can be closed). It only counts time while the page is actually on screen.
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { headParts, looks } from '../../avatar/genbust.js';
@@ -11,7 +11,7 @@ import { chips } from '../../util.js';
 import { pickScene } from '../../../../server/bigHand.js';
 import { CUES } from './cues.js';
 import { play, unlock } from './sfx.js';
-import { countdown, markWatched } from './watched.js';
+import { countdown, finishShow, showKey } from './watched.js';
 import './bighand.css';
 
 const SHIRTS = ['#1f9bff', '#ff8a1f', '#22c55e', '#a855f7', '#ef4444', '#eab308', '#14b8a6', '#f472b6', '#64748b'];
@@ -34,13 +34,18 @@ function portrait(id, avatar) {
   });
 }
 
-export function BigHandShow({ code, big, avatars, family, onDone }) {
-  const scene = pickScene(big.tier, code, big.number);
+/**
+ * A live table passes no `preview`: there is then no way out until the clock runs down. The back office passes
+ * preview={{ scene, onExit }} to play one chosen scene, with a Close button and Escape, and nothing marked watched.
+ */
+export function BigHandShow({ code, big, avatars, family, onDone, preview = null }) {
+  const scene = preview ? preview.scene : pickScene(big.tier, code, big.number);
   const total = scene.ms / 1000;
   const host = useRef(null), box = useRef(null), bar = useRef(null), flash = useRef(null), stamp = useRef(null);
   const [left, setLeft] = useState(total);
   const [card, setCard] = useState(false); // no WebGL: a still title card holds the same time
   const finished = useRef(onDone); finished.current = onDone;
+  const exit = useRef(preview?.onExit); exit.current = preview?.onExit;
   const name = (n) => (family ? familyHandle(n) : n);
   const winnerNames = big.winners.map((w) => name(w.name)).join(' & ');
 
@@ -50,8 +55,10 @@ export function BigHandShow({ code, big, avatars, family, onDone }) {
     if (root) root.inert = true;
     box.current?.focus();
     const swallow = (e) => {
-      if (e.metaKey || e.ctrlKey || e.key === 'F5') return; // reload is fine: it just starts over
+      const act = showKey(e, !!preview);
+      if (act === 'pass') return;
       e.preventDefault(); e.stopImmediatePropagation();
+      if (act === 'exit') exit.current();
     };
     window.addEventListener('keydown', swallow, true);
     return () => { window.removeEventListener('keydown', swallow, true); if (root) root.inert = !!was; focus?.focus?.(); };
@@ -90,7 +97,7 @@ export function BigHandShow({ code, big, avatars, family, onDone }) {
       bar.current.style.width = `${(t / total) * 100}%`;
       const clock = countdown(total - elapsed);
       if (clock !== shown) { shown = clock; setLeft(total - elapsed); }
-      if (elapsed >= total + 0.35) { markWatched(code, big); finished.current(); return; }
+      if (elapsed >= total + 0.35) { finishShow(code, big, !!preview); finished.current(); return; }
       raf = requestAnimationFrame(frame);
     };
     unlock();
@@ -114,6 +121,7 @@ export function BigHandShow({ code, big, avatars, family, onDone }) {
     <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-scene={scene.id} data-tier={big.tier}>
       <header className="bh-board">
         <div className="bh-tier">{mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT'}</div>
+        {preview && <button type="button" className="bh-exit" data-test="bighand-exit" onClick={preview.onExit}>✕ Close preview</button>}
         <div className="bh-row">
           <h2 className="bh-title">{scene.title}</h2>
           <div className="bh-clock" data-test="bighand-clock">{countdown(left)}</div>

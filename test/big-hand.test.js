@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { BIG_POT_BB, MEGA_POT_BB, BIG_HAND_TTL_MS, SCENES, contestedPot, tierFor, pickScene, bigHandRecord } from '../server/bigHand.js';
-import { watched, markWatched, countdown } from '../client/src/table/bighand/watched.js';
+import { watched, markWatched, countdown, finishShow, showKey } from '../client/src/table/bighand/watched.js';
 import * as G from '../server/engine/game.js';
 import { makeTable, act, riggedDeck } from './helpers.js';
 
@@ -130,4 +130,30 @@ test('every scene the server can pick has a 3D show, and every sound it asks for
   const asked = [...cues.matchAll(/\[[\d.]+, '([a-z]+)'\]/g), ...cues.matchAll(/ramp\([^)]*'(\w+)'\)/g)].map((m) => m[1]);
   assert.ok(asked.length > 40);
   assert.deepEqual(asked.filter((n) => !sounds.has(n)), []);
+});
+
+test('a live show has no way out: every key is swallowed, and finishing marks it watched', () => {
+  for (const key of ['Escape', 'Enter', ' ', 'Tab', 'x']) assert.equal(showKey({ key }, false), 'swallow', key);
+  assert.equal(showKey({ key: 'r', metaKey: true }, false), 'pass');
+  const m = new Map(), store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+  finishShow('LIVE01', { number: 9, endedAt: 5 }, false, store);
+  assert.equal(watched('LIVE01', { number: 9, endedAt: 5 }, store), true);
+});
+
+test('an admin preview can be closed and never marks anything watched', () => {
+  assert.equal(showKey({ key: 'Escape' }, true), 'exit');
+  assert.equal(showKey({ key: 'Enter' }, true), 'pass');
+  assert.equal(showKey({ key: 'x' }, true), 'swallow');
+  const m = new Map(), store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+  finishShow('PREVIEW', { number: 0, endedAt: 0 }, true, store);
+  assert.equal(m.size, 0);
+  assert.equal(watched('PREVIEW', { number: 0, endedAt: 0 }, store), false);
+});
+
+test('only the back office asks for a preview; the live table never does', () => {
+  const read = (f) => readFileSync(new URL('../client/src/' + f, import.meta.url), 'utf8');
+  const table = read('TablePage.jsx');
+  assert.ok(table.includes('<BigHandShow'));
+  assert.ok(!/<BigHandShow[^>]*preview/.test(table.replace(/=>/g, '')));
+  assert.ok(read('admin/BigHandsTab.jsx').includes('preview={{'));
 });

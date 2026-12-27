@@ -24,3 +24,7 @@
 @keyframes bh-glow { 50% { color: #fff; } }
 @media (pointer: coarse) { .bh-board { padding-left: 10px; padding-right: 10px; } .bh-bar { margin: 0 -10px; } }
 @media (prefers-reduced-motion: reduce) { .mega .bh-tier { animation: none; } }
+/* Back-office preview only: a live table never renders this button. */
+.bh-exit { position: absolute; right: 10px; top: calc(5px + env(safe-area-inset-top)); z-index: 1; padding: 3px 10px; border: 1px solid #7f89a8; border-radius: 8px; background: #000; color: #fff; font: 600 12px/1.4 Inter, system-ui, sans-serif; cursor: pointer; }
+.bh-board { position: relative; }
+@media (pointer: coarse) { .bh-board:has(.bh-exit) { min-height: 92px; } .bh-board:has(.bh-exit) .bh-tier { min-height: 40px; text-align: left; line-height: 40px; font-size: 16px; letter-spacing: .08em; } .bh-exit { min-height: 44px; padding: 0 12px; top: calc(4px + env(safe-area-inset-top)); } }

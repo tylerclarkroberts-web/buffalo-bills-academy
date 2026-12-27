@@ -14,3 +14,19 @@ export function markWatched(code, big, store = globalThis.localStorage) {
 
 /** Seconds left, for the scoreboard. */
 export const countdown = (seconds) => { const s = Math.max(0, Math.ceil(seconds - 1e-6)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+/** A show that played to the end counts as seen. An admin preview never does: it is not a real hand. */
+export function finishShow(code, big, preview, store = globalThis.localStorage) {
+  if (!preview) markWatched(code, big, store);
+}
+
+/**
+ * What a key press does while a show is up: 'pass' to the browser, 'exit' the show, or 'swallow'.
+ * A real hand has no way out. Only an admin preview can be left, and only it lets its Close button take the keyboard.
+ */
+export function showKey(e, preview) {
+  if (e.metaKey || e.ctrlKey || e.key === 'F5') return 'pass'; // reload is fine: it just starts over
+  if (!preview) return 'swallow';
+  if (e.key === 'Escape') return 'exit';
+  return ['Tab', 'Enter', ' '].includes(e.key) ? 'pass' : 'swallow';
+}
