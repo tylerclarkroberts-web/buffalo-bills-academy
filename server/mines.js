@@ -14,7 +14,6 @@ import { HAZARDS, HIT_GAP_MS, bunkmanjiSpot7, curseDamage } from './engine/bunkm
 import { roamRoute } from './engine/wild-roam.js';
 import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isValleySpecies, isWheelExclusive } from './engine/bug-types.js';
 import { HEESHEE_RETURN } from './foreman.js';
-import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
 import { heesheeAfraidLine, idOf } from './barn.js';
 import { GUIDE_TRIPS } from './valley/offering.js';
 import { rollTamperer } from './engine/tamperer.js';
@@ -762,13 +761,14 @@ export class Mines {
   /** A hatched, standing partner that would actually walk the tunnels (not held, not fainted). */
   bringingLivingGuide(playerId) { return this.livingGuide(playerId); }
   /**
-   * Stamp that the Heeshee has appeared on this shift. `force` is the client reporting
-   * first sight; otherwise the server stamps once the appear delay has elapsed so a
-   * refresh, tab close, or quick quit after spawn cannot dodge the record.
+   * Stamp that the miner saw or heard the Heeshee on this shift. Only `force` (the client
+   * reporting that it came within sight or hearing) stamps it: time passing after the spawn
+   * delay is not an encounter, so a miner who wanders a Heeshee shift without ever seeing or
+   * hearing it is not treated as bailing. Once stamped, later polls keep `heesheeHadBug` fresh.
    */
   noteHeesheeAppearance(cur, playerId, { force = false } = {}) {
     if (!cur?.heeshee || cur.settlement) return cur;
-    if (!force && !cur.heesheeSeen && (this.now() - cur.startedAt < HEESHEE_APPEAR_MS)) return cur;
+    if (!force && !cur.heesheeSeen) return cur;
     const had = cur.heesheeHadBug || this.livingGuide(playerId);
     if (cur.heesheeSeen && !!cur.heesheeHadBug === !!had) return cur;
     const next = { ...cur, heesheeSeen: true, heesheeSeenAt: cur.heesheeSeenAt || this.now(), ...(had ? { heesheeHadBug: true } : {}) };
@@ -782,7 +782,7 @@ export class Mines {
     const next = this.noteHeesheeAppearance(cur, player.id, { force: true });
     return this.publicShift(next, true, player.id, this.guideBug(player.id));
   }
-  /** Clocked out empty after the Heeshee appeared, before a steal or timeout. */
+  /** Clocked out empty after seeing or hearing the Heeshee, before a steal or timeout. */
   shouldTypingTest(cur, receipt) {
     if (!receipt.manualQuit || receipt.ms >= MAX_SHIFT_MS) return false;
     if (!this.foreman?.scoldTyping || !cur?.heeshee || cur.heesheeStolen || cur.heesheeFreed || cur.hp === 0) return false; // a blackout is not bailing
@@ -790,8 +790,8 @@ export class Mines {
     // The shift ended on the bug, not the miner: it drank the purple acid (sick, or fused into the pick), he collected it
     // at the lift, or a fossil came up. None of that is bailing on the Heeshee, whoever pressed the button.
     if (receipt.sick || receipt.taken || receipt.chimera || receipt.fossilLost || receipt.result?.fossil || receipt.reason === 'fossil') return false;
-    const appeared = cur.heesheeSeen || receipt.ms >= HEESHEE_APPEAR_MS;
-    return !!(appeared && cur.heesheeHadBug);
+    // Only a client-reported sighting or hearing counts; the clock alone never does.
+    return !!(cur.heesheeSeen && cur.heesheeHadBug);
   }
 
   /**

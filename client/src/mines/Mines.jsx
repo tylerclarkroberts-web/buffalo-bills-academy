@@ -46,11 +46,11 @@ import BunkmanjiShaft from './BunkmanjiShaft.jsx';
 import { markGuideMoment, planGuideMoment } from './guideTiming.js';
 import BugFriendship from './bugFriendship.jsx';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
-import { Stalker } from './stalker.js';
+import { Stalker, lineOfSight } from './stalker.js';
 import { FaunFollower } from './faunFollower.js';
 import { BugGuide } from './bugGuide.js';
 import { decorateGuide } from './guideAppearance.js';
-import { HeesheeMazode, panOf, proximity } from './heeshee.js';
+import { HeesheeMazode, panOf, proximity, heesheeNoticed } from './heeshee.js';
 import { TampererAmbush } from './tamperer.js';
 import { bondingGuide, defenseLine } from './guideDefense.js';
 import { decoySpot, sabotagedBars, DECOY_RELOCATE_STEPS } from '../../../server/engine/tamperer.js';
@@ -1560,15 +1560,25 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const next = decoySpot(maze, { acid: acidTiles(), from, avoid: w.trail, rand: decoyRand });
       if (next) { w.decoy = next; s.setDecoy(next); }
     };
+    // Only a real sighting or hearing counts: the Foreman's heeshee-quit typing test needs this report, and a miner
+    // who never saw or heard the Heeshee should not be locked for clocking out.
+    let heesheeNoticedOnce = false;
+    const heesheeNoticedNow = () => {
+      const sc = sceneRef.current;
+      if (!heeshee?.present || !sc) return false;
+      const los = lineOfSight(maze.grid, sc.pos.x, sc.pos.y, heeshee.x, heeshee.z);
+      return heesheeNoticed(heeshee, { x: sc.pos.x, z: sc.pos.y, yaw: sc.yaw, los, fogFar: sc.scene?.fog?.far });
+    };
     const reportHeesheeSeen = () => {
       if (!shift.heeshee || shift.bugStolen) return;
+      heesheeNoticedOnce = true;
       const body = JSON.stringify({ shiftId: shift.shiftId });
       const headers = { 'content-type': 'application/json' };
       try {
-        if (typeof fetch === 'function') fetch('/api/mines/heeshee/seen', { method: 'POST', credentials: 'same-origin', headers, body, keepalive: true }).catch(() => {});
+        if (typeof fetch === 'function') fetch('/api/mines/heeshee/seen', { method: 'POST', credentials: 'same-origin', headers, body, keepalive: true }).then((r) => { if (!r.ok) heesheeNoticedOnce = false; }).catch(() => { heesheeNoticedOnce = false; });
       } catch { /* leaving the page */ }
     };
-    const onPageHide = () => { if (heeshee?.present || heeshee?.state === 'wandering') reportHeesheeSeen(); };
+    const onPageHide = () => { if (heesheeNoticedOnce || heesheeNoticedNow()) reportHeesheeSeen(); };
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onPageHide);
     // v64: a living hatched Barn bug comes along and pathfinds toward the current glow.
@@ -1675,7 +1685,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (e === 'faun-bleat') audio?.bleat();
         if (e === 'heeshee-appear') {
           setLine('SOMETHING IS MOVING IN THE DARK. IT DOES NOT WALK RIGHT.');
-          api('POST', '/mines/heeshee/seen', { shiftId: shift.shiftId }).catch(() => {});
+          if (!heesheeNoticedOnce && heesheeNoticedNow()) reportHeesheeSeen();
         }
         if (e === 'heeshee-noise') {
           const hm = sceneRef.current?.heeshee; const pos = sceneRef.current?.pos;
@@ -2061,6 +2071,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (heeshee?.present) {
         const d = Math.hypot(scene.pos.x - heeshee.x, scene.pos.y - heeshee.z);
         audio?.heesheeDread(proximity(d));
+        if (!heesheeNoticedOnce && heesheeNoticedNow()) reportHeesheeSeen();
       } else if (heeshee) audio?.heesheeDread(0);
       const dv = scene.doorView(), lv = scene.liftView();
       const l = lv.dist < 2.1 && lv.facing > 0.75 && (dv.dist >= 2.1 || lv.facing >= dv.facing);

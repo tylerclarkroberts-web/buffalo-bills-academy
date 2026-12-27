@@ -54,6 +54,20 @@ export function panOf(px, pz, yaw, hx, hz) {
   return Math.max(-1, Math.min(1, side / m));
 }
 export function proximity(dist, range = HEAR_RANGE) { return dist >= range ? 0 : (1 - dist / range) ** 1.35; }
+/**
+ * Did the miner actually notice the Heeshee? Heard: it is present within HEAR_RANGE (its noises carry that far,
+ * through rock). Seen: it is present, in line of sight, inside the fog, and somewhere in front of the lamp.
+ * Spawning alone is not noticing. p = { x, z, yaw, los, fogFar }.
+ */
+export const SIGHT_COS = 0; // anything in the front half can be on screen (the camera is at least 72 degrees wide)
+export function heesheeNoticed(h, p = {}) {
+  if (!h?.present) return false;
+  const dist = Math.hypot(p.x - h.x, p.z - h.z);
+  if (dist <= HEAR_RANGE) return true;
+  const fogFar = Number.isFinite(p.fogFar) ? p.fogFar : Infinity;
+  if (p.los === false || dist > fogFar) return false;
+  return lookDot(p.x, p.z, p.yaw ?? 0, h.x, h.z) > SIGHT_COS;
+}
 
 export class HeesheeMazode {
   /**
