@@ -1,0 +1,4 @@
+.bk-badge { align-self: flex-start; font: 700 9px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .24em; padding: 4px 6px 4px 8px; border: 1px solid #b3261e; color: #b3261e; border-radius: 2px; animation: bk-cursed 1.9s ease-in-out infinite; }
+.bk-badge.survived { border-color: #2f7d58; color: #2f7d58; animation: none; }
+@keyframes bk-cursed { 50% { box-shadow: 0 0 0 3px rgba(179,38,30,.22); opacity: .65; } }
+@media (prefers-reduced-motion: reduce) { .bk-badge { animation: none; } }

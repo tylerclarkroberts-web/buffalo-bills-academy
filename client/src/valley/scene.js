@@ -34,6 +34,7 @@ import { minerPortrait } from './minerFace.js';
 import { loadModels, refine } from './models.js';
 import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
+import { makeBunkmanji } from './bunkmanjiScene.js';
 
 const { abs, atan2, cos, exp, hypot, max, min, PI, sin } = Math;
 const V = T.Vector3;
@@ -270,6 +271,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
     fx = effects(scene, floor),
     encounters = makeEncounters(scene, floor, marks, fx);
   const nightField = makeNightField(scene, camera, atlas);
+  const bunkmanji = makeBunkmanji(scene);
   const actors = new Map(),
     targets = new Map(),
     carryCatch = fieldJar(scene);
@@ -917,6 +919,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
     camp.exposePostcard(renderer);
     nightField.update(s, me, time, quality, low, hideActors || !!film || !!death || !!preview, reduced, actors);
     visitDen(s, me, yaw, s.time + sinceSample, dt, reduced, !!(film || death || preview));
+    bunkmanji.update(s, me, yaw);
     renderer.render(scene, camera);
   }
 
@@ -954,6 +957,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
     projectEntity,
     dispose() {
       descent?.dispose();
+      bunkmanji.dispose();
       nightField.dispose();
       fish.dispose();
       visitor.dispose();

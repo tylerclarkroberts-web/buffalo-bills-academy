@@ -41,6 +41,7 @@ import { insideStrike } from '../../../server/valley/encounters.js';
 import { Details, Radar } from './panels.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
 import FactCard from '../barn/FactCard.jsx';
+import BunkmanjiValley from './BunkmanjiValley.jsx';
 import './valley.css';
 
 const keyMap = {
@@ -1825,6 +1826,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           </>
         )}
       </div>
+      {!death && !error && (
+        <BunkmanjiValley s={s} me={me} pet={pet} send={send} audio={audio} yaw={{ get current() { return cam.yaw; } }}
+          menu={!!(panel || card || celebration || cam.film || s?.lesson)} still={cam.reduced} />
+      )}
       {panel === 'locker' && s?.safe && !me.duel && !error && locker && (
         <MinerLocker id={s.me} locker={locker} onCancel={() => show('')} onUpdate={setLocker}
           onDone={updated => { setLocker(updated); show(''); }} />

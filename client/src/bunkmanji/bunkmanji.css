@@ -1,0 +1,60 @@
+/* The Bunkmanji board: mahogany, brass, one green eye. One screen, never scrolls. */
+.bkg { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px; padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #1b120d, #070504 72%); color: #eee2c8; font-family: ui-serif, Georgia, serif; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.bkg-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.bkg-head h1 { margin: 0; font: italic 400 clamp(24px, 4.5vmin, 38px)/1 ui-serif, Georgia, serif; color: #f1d79a; }
+.bkg-back { justify-self: start; background: none; border: 0; padding: 8px 0; color: #b7a585; font: 400 13px ui-serif, Georgia, serif; cursor: pointer; }
+.bkg-count { justify-self: end; font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .24em; color: #b7a585; }
+.bkg-stage { container-type: size; display: grid; place-items: center; min-height: 0; }
+.bkg-board { position: relative; width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); container-type: size; }
+.bkg-board svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 18px 34px rgba(0,0,0,.7)); }
+.bkg-space circle { fill: #20100a; stroke: #a8823f; stroke-width: 4; }
+.bkg-space circle.inner { fill: none; stroke-width: 1; opacity: .55; }
+.bkg-space text { fill: #d8bd82; font: 400 32px ui-serif, Georgia, serif; text-anchor: middle; }
+.bkg-space.past circle { stroke: #5d4a2a; }
+.bkg-space.past text { opacity: .45; }
+.bkg-space.here circle:not(.inner) { fill: #1f5c42; stroke: #f1d79a; }
+.bkg-eye .sclera { fill: #e7ddc8; }
+.bkg-eye .iris { fill: #6d8a46; }
+.bkg-eye .lid { fill: #33150b; opacity: 0; animation: bkg-blink 5.3s infinite; transform-origin: center; }
+.bkg-eye .lid.shut { opacity: 1; animation: none; }
+.bkg-eye .rim { fill: none; stroke: #a8823f; stroke-width: 3; }
+@keyframes bkg-blink { 0%, 95%, 100% { opacity: 0; } 96%, 98% { opacity: 1; } }
+.bkg-pulse { animation: bkg-pulse 2.6s ease-in-out infinite; }
+@keyframes bkg-pulse { 0%, 100% { opacity: .08; } 14%, 58% { opacity: .75; } 40% { opacity: .15; } }
+.bkg-token { transition: transform .62s cubic-bezier(.5,-.2,.3,1.3); }
+.bkg-token circle { fill: #0a0705; }
+.bkg-glass { position: absolute; left: 27.5%; right: 27.5%; top: 32%; bottom: 28%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.2cqmin; text-align: center; pointer-events: none; }
+.bkg-glass b { font: 600 2.4cqmin/1.2 ui-sans-serif, system-ui, sans-serif; letter-spacing: .3em; text-transform: uppercase; color: #9fe8c4; }
+.bkg-glass p { margin: 0; font: italic 400 4.1cqmin/1.38 ui-serif, Georgia, serif; color: #f4ecd8; text-shadow: 0 1px 8px #000; animation: bkg-surface .8s ease both; text-wrap: balance; }
+@keyframes bkg-surface { from { opacity: 0; filter: blur(5px); } }
+.bkg-controls { display: grid; justify-items: center; gap: 10px; }
+.bkg-dice { display: flex; gap: 26px; height: 46px; align-items: center; perspective: 420px; }
+.bkg-die { width: 42px; height: 42px; transform-style: preserve-3d; transform: rotateX(-14deg) rotateY(16deg); }
+.bkg-die.idle { opacity: .25; }
+.bkg-cube { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .35s ease-out; }
+.bkg-die.rolling .bkg-cube { animation: bkg-tumble .42s linear infinite; }
+.bkg-die.rolling + .bkg-die.rolling .bkg-cube { animation-duration: .53s; animation-direction: reverse; }
+@keyframes bkg-tumble { to { transform: rotateX(360deg) rotateY(720deg); } }
+.bkg-cube i { position: absolute; inset: 0; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 6px; box-sizing: border-box; border-radius: 7px; background: linear-gradient(140deg, #f2e8d0, #c9b68f); box-shadow: inset 0 0 6px rgba(90,60,20,.55); }
+.bkg-cube u { align-self: center; justify-self: center; width: 7px; height: 7px; border-radius: 50%; }
+.bkg-cube u.on { background: radial-gradient(circle at 38% 35%, #fff 0 8%, #000 14% 55%, #3a2410 70%); }
+.bkg-cube .f1 { transform: translateZ(21px); } .bkg-cube .f6 { transform: rotateY(180deg) translateZ(21px); }
+.bkg-cube .f2 { transform: rotateY(90deg) translateZ(21px); } .bkg-cube .f5 { transform: rotateY(-90deg) translateZ(21px); }
+.bkg-cube .f3 { transform: rotateX(90deg) translateZ(21px); } .bkg-cube .f4 { transform: rotateX(-90deg) translateZ(21px); }
+.bkg-btn { min-width: 210px; min-height: 46px; padding: 0 28px; border: 1px solid #c79a46; border-radius: 999px; background: linear-gradient(#3a1d0f, #200e07); color: #f4e3b5; font: 400 17px ui-serif, Georgia, serif; letter-spacing: .06em; cursor: pointer; }
+.bkg-btn:disabled { opacity: .45; cursor: default; }
+.bkg-btn.shout { background: linear-gradient(#1f6b4a, #0d3525); border-color: #9fe8c4; animation: bk-thump 1.3s ease-in-out infinite; }
+@keyframes bk-thump { 50% { box-shadow: 0 0 26px rgba(111,242,176,.6); } }
+.bkg-note { margin: 0; min-height: 17px; font-size: 12px; line-height: 1.4; color: #b7a585; text-align: center; }
+.bkg-finale { position: fixed; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: radial-gradient(circle, rgba(31,107,74,.96), rgba(4,3,2,.98) 70%); animation: bkg-surface .9s ease both; }
+.bkg-finale h2 { margin: 0; font: 700 clamp(40px, 12vmin, 96px)/1 ui-serif, Georgia, serif; letter-spacing: .04em; color: #f7e3a8; animation: bkg-slam .7s cubic-bezier(.2,1.6,.4,1) both; }
+@keyframes bkg-slam { from { transform: scale(2.6); opacity: 0; } }
+.bkg-finale p { margin: 0; font-size: 16px; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .bkg { grid-template-columns: minmax(0, 1fr) 260px; grid-template-rows: auto minmax(0, 1fr); column-gap: 14px; }
+  .bkg-stage { grid-column: 1; grid-row: 1 / -1; }
+  .bkg-head { grid-column: 2; grid-row: 1; grid-template-columns: 1fr auto; }
+  .bkg-head h1 { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
+  .bkg-controls { grid-column: 2; grid-row: 2; align-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .bkg-pulse, .bkg-eye .lid:not(.shut), .bkg-btn.shout, .bkg-die.rolling .bkg-cube, .bkg-finale h2 { animation: none; } .bkg-token { transition: none; } }

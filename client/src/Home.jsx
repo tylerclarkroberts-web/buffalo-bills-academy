@@ -17,6 +17,7 @@ import { BichosCard, BichosPromo } from './bichos/BichosCard.jsx';
 import { ColoniaCard, ColoniaPromo } from './colonia/ColoniaCard.jsx';
 import { ThrowdownCard, ThrowdownPromo } from './throwdown/ThrowdownCard.jsx';
 import { useModes } from './modes/Modes.jsx';
+import { BunkmanjiCard, BunkmanjiPromo } from './bunkmanji/BunkmanjiCard.jsx';
 import { displayTableName, familyHandle, familyShareText, FAMILY_GAME } from './modes/family.js';
 import { WhoseTurn, StartTableButton } from './turns/WhoseTurn.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
@@ -235,6 +236,7 @@ export default function Home({ tab: tabProp }) {
           renderGamesPromos={() => (
             <div className="promo-pair" data-test="lobby-games">
               {partyOk && <Suspense fallback={null}><HoedownPromo /></Suspense>}
+              {me.bunkmanji?.found && <BunkmanjiPromo bunkmanji={me.bunkmanji} />}
               <BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /><ColoniaPromo /><ThrowdownPromo />
             </div>
           )}
@@ -273,7 +275,7 @@ export default function Home({ tab: tabProp }) {
         {me ? <Card title="Whose turn" className="turn-card"><TurnAndOpenGames /></Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
         {me ? (
           <div className="lb-col lb-games-col">
-            <div className="lb-games">{me.party && <HoedownCard />}<BlackjackCard /><SlotsCard /><FoffCard /><ScumCard /><ElHaloCard /><BichosCard /><ColoniaCard /><ThrowdownCard /></div>
+            <div className="lb-games">{me.party && <HoedownCard />}<BlackjackCard />{me.bunkmanji?.found && <BunkmanjiCard bunkmanji={me.bunkmanji} />}<SlotsCard /><FoffCard /><ScumCard /><ElHaloCard /><BichosCard /><ColoniaCard /><ThrowdownCard /></div>
           </div>
         ) : <Card title="How to join" sub="Invite link"><p className="small muted">Got an invite link? Just open it. Buy-ins come out of your bankroll; when you leave, your chips go back in.</p></Card>}
       </div>
@@ -589,6 +591,7 @@ function OpenGames() {
 
 function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, startPublic }) {
   const partyOk = !!useSession().me?.party; // THE GFR Party is allowlist-only while Tyler tests it
+  const bunkmanji = useSession().me?.bunkmanji;
   const { safe: family } = useModes();
   const mine = Object.values(games).every((g) => g.loaded) ? Object.values(games).reduce((n, g) => n + openTables(g.tables).length, 0) || null : '—';
   // v51: Join-by-code gone; Games tab holds blackjack, slots, Foff's Bachelor Party, Async Scum and El Halo.
@@ -600,7 +603,7 @@ function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, sta
       <Tabs label="Lobby" value={tabKey} onChange={setTab} tabs={[['tables', 'Your tables', mine], ['public', 'Public tables'], ...(!wide ? [['turns', 'Whose turn'], ['games', 'Games']] : [])]} />
       <div className={`panel-body ${['tables', 'public'].includes(tabKey) ? 'tables-tab' : tabKey === 'turns' ? 'turns-tab' : tabKey === 'games' ? 'games-tab' : ''}`}>
         {tabKey === 'public' ? <PublicTableList {...publicTables} startPublic={startPublic} />
-          : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games">{partyOk && <Suspense fallback={null}><HoedownPromo /></Suspense>}<BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /><ColoniaPromo /><ThrowdownPromo /></div>
+          : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games">{partyOk && <Suspense fallback={null}><HoedownPromo /></Suspense>}{bunkmanji?.found && <BunkmanjiPromo bunkmanji={bunkmanji} />}<BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /><ColoniaPromo /><ThrowdownPromo /></div>
           : tabKey === 'turns' ? <TurnAndOpenGames />
           : <>
             <Tabs label="Your table games" className="table-games" value={game} onChange={setGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(openTables(games[key].tables).length) : '—'])} />
