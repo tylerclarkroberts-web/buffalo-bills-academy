@@ -285,3 +285,19 @@ test('save validators accept legacy saves and valid trainer state, reject malfor
   assert.equal(validTrainerBattle({ id: 'b1', trainerId: 'boot-marsh-voss', phase: 'active', seed: 's', choices: ['basic'], playerFighter: {}, trainerFighter: {} }), true);
   assert.equal(validTrainerBattle({ id: '', trainerId: 'boot-marsh-voss', phase: 'active', seed: 's', choices: [], playerFighter: {}, trainerFighter: {} }), false);
 });
+
+test('Valley.jsx draw loop defines locked before computing x/z movement so trainerBattle locks movement without ReferenceError', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../client/src/valley/Valley.jsx', import.meta.url), 'utf8');
+  const start = src.indexOf('function draw(now)');
+  const end = src.indexOf('async function connect()', start);
+  assert.ok(start > 0 && end > start, 'draw(now) loop found in Valley.jsx');
+  const drawBody = src.slice(start, end);
+  const declIdx = drawBody.indexOf('const locked =');
+  const useXIdx = drawBody.indexOf('const x = locked ? 0 :');
+  const useZIdx = drawBody.indexOf('const z = locked ? 0 :');
+  assert.ok(declIdx > 0, 'draw(now) must declare const locked');
+  assert.ok(useXIdx > declIdx, 'x movement must use locked after declaration');
+  assert.ok(useZIdx > declIdx, 'z movement must use locked after declaration');
+  assert.ok(drawBody.includes('state.current.trainerBattle'), 'locked must account for active trainerBattle');
+});
