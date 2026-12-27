@@ -8,6 +8,8 @@
 export const LIVE_TABLE_BIG_HANDS_OPEN = true;
 export const BIG_POT_BB = 35;
 export const MEGA_POT_BB = 200;
+/** Live tables only play the cutscene at $10/$20 and above: the hand's big blind must be at least $20. */
+export const MIN_BIG_BLIND = 20;
 /** A table keeps its latest big hand this long, so anyone who opens it soon after still has to watch. */
 export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -35,8 +37,13 @@ export function contestedPot(winners, contributed) {
   return Math.max(0, won - Math.max(0, a - b));
 }
 
+/** True when a hand at this big blind is allowed a live cutscene ($10/$20 tables and up). */
+export function stakesAllowBigHand(bb) {
+  return Number(bb) >= MIN_BIG_BLIND;
+}
+
 export function tierFor(pot, bb) {
-  if (!(bb > 0)) return null;
+  if (!(bb > 0) || !stakesAllowBigHand(bb)) return null;
   const x = pot / bb;
   return x >= MEGA_POT_BB ? 'top5' : x >= BIG_POT_BB ? 'top30' : null;
 }

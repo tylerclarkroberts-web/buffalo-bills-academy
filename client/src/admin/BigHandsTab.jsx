@@ -1,7 +1,7 @@
 // Back office → Big Hands: watch every big-pot cutscene with real faces before a table ever sees it.
 // Nothing here is a hand: no chips move, nothing is written, and no show is marked watched.
 import React, { useState } from 'react';
-import { BIG_POT_BB, MEGA_POT_BB, SCENES } from '../../../server/bigHand.js';
+import { BIG_POT_BB, MEGA_POT_BB, MIN_BIG_BLIND, SCENES } from '../../../server/bigHand.js';
 import { avatarSrc } from '../avatar/Bust.jsx';
 import { useModes } from '../modes/Modes.jsx';
 import { reducedMotion } from '../themes/store.js';
@@ -65,6 +65,7 @@ export default function BigHandsTab({ players }) {
       </Panel>
       {level() === 0 && <p className="bo-note muted small">Sound is off because your table music is off or muted.</p>}
       {reducedMotion() && <p className="bo-note muted small">Reduce Motion is on, so this device shows one still frame per scene.</p>}
+      <p className="bo-note muted small" data-test="bo-bighand-stakes">Live tables play these only at ${MIN_BIG_BLIND / 2}/${MIN_BIG_BLIND} and above (${MIN_BIG_BLIND}+ big blind), on a contested pot of {BIG_POT_BB}+ BB (Top 30%) or {MEGA_POT_BB}+ BB (Top 5%). Previews here work at any stakes.</p>
       {TIERS.map(({ tier, label, pot }) => (
         <Panel key={tier} title={label}>
           <div className="bo-scenes">

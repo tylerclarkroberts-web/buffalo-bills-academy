@@ -9,7 +9,7 @@ import * as F from './fight.js';
 import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
-import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, pickScene } from '../bigHand.js';
+import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, pickScene, stakesAllowBigHand } from '../bigHand.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -926,7 +926,7 @@ export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OP
     fight: fightView(t.fight),
     seats, hand, legal: mySeat >= 0 ? legalActions(t, mySeat) : null,
     lastHand: t.lastHand, standings,
-    bigHand: bigHandsOpen && t.bigHand && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
+    bigHand: bigHandsOpen && t.bigHand && stakesAllowBigHand(t.bigHand.bb) && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
     sweep: sweepView(t, playerId),
     // v49: last finished hand's showdown (hand is over, so its cards are public); per-player 'seen' for the auto-play
     showdown: t.lastShowdown || null, showdownSeen: !!t.lastShowdown && (t.showdownSeen?.[playerId] ?? -1) >= t.lastShowdown.number, log: t.log.slice(-MAX_LOG), serverNow: now,

@@ -1,21 +1,21 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { LIVE_TABLE_BIG_HANDS_OPEN, BIG_POT_BB, MEGA_POT_BB, BIG_HAND_TTL_MS, SCENES, contestedPot, tierFor, pickScene, bigHandRecord } from '../server/bigHand.js';
+import { LIVE_TABLE_BIG_HANDS_OPEN, BIG_POT_BB, MEGA_POT_BB, MIN_BIG_BLIND, BIG_HAND_TTL_MS, SCENES, contestedPot, tierFor, pickScene, bigHandRecord, stakesAllowBigHand } from '../server/bigHand.js';
 import { watched, markWatched, countdown, finishShow, showKey } from '../client/src/table/bighand/watched.js';
 import * as G from '../server/engine/game.js';
 import { makeTable, riggedDeck } from './helpers.js';
 
 const seats = ['a', 'b', 'c', 'd'].map((id) => ({ playerId: id, name: id.toUpperCase() }));
-const record = (result, contributed, extra = {}) => bigHandRecord({ number: 7, bb: 10, endedAt: 1000, seats, result, contributed, ...extra });
+const record = (result, contributed, extra = {}) => bigHandRecord({ number: 7, bb: 20, endedAt: 1000, seats, result, contributed, ...extra });
 
 test('tiers follow the measured BBA thresholds', () => {
   assert.equal(BIG_POT_BB, 35);
   assert.equal(MEGA_POT_BB, 200);
-  assert.equal(tierFor(349, 10), null);
-  assert.equal(tierFor(350, 10), 'top30');
-  assert.equal(tierFor(1999, 10), 'top30');
-  assert.equal(tierFor(2000, 10), 'top5');
+  assert.equal(tierFor(349 * 2, 20), null);
+  assert.equal(tierFor(350 * 2, 20), 'top30');
+  assert.equal(tierFor(1999 * 2, 20), 'top30');
+  assert.equal(tierFor(2000 * 2, 20), 'top5');
   assert.equal(tierFor(5000, 0), null);
 });
 
@@ -34,13 +34,13 @@ test('a big fold-out pot still has a winner and someone to roast', () => {
 
 test('split pots keep both winners, and an uncalled return does not make anyone a winner', () => {
   const r = record({
-    winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 300 }, { seat: 1, playerId: 'b', name: 'B', amount: 300 }, { seat: 2, playerId: 'c', name: 'C', amount: 250 }],
-    pots: [{ amount: 600, winners: [0, 1], uncalled: false }, { amount: 250, winners: [2], uncalled: true }],
+    winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 600 }, { seat: 1, playerId: 'b', name: 'B', amount: 600 }, { seat: 2, playerId: 'c', name: 'C', amount: 500 }],
+    pots: [{ amount: 1200, winners: [0, 1], uncalled: false }, { amount: 500, winners: [2], uncalled: true }],
     shown: { 0: { playerId: 'a' }, 1: { playerId: 'b' }, 2: { playerId: 'c' } },
-  }, { a: 200, b: 200, c: 450 });
+  }, { a: 400, b: 400, c: 900 });
   assert.deepEqual(r.winners.map((w) => w.playerId), ['a', 'b']);
   assert.deepEqual(r.losers.map((l) => l.playerId), ['c']);
-  assert.equal(r.pot, 600);
+  assert.equal(r.pot, 1200);
 });
 
 test('showdown losers are roasted first; with no contributors the other seats are', () => {
@@ -113,7 +113,7 @@ test('the engine records a big pot, keeps it past small hands, and drops it afte
 });
 
 test('on a quick clock the next hand waits for the show to end', () => {
-  const { t, ctx } = makeTable(['Ann', 'Bob', 'Cat'], { buyIn: 1000, bigBlind: 10, smallBlind: 5, turnSeconds: 30 });
+  const { t, ctx } = makeTable(['Ann', 'Bob', 'Cat'], { buyIn: 1000, bigBlind: 20, smallBlind: 10, turnSeconds: 30 });
   ctx.deck = riggedDeck(['2c', 'As', '8h', '7d', 'Ad', '8s'], ['Ah', 'Ks', '9c', '4d', '3s']);
   ctx.bigHandsOpen = true;
   G.startGame(t, t.hostId, ctx);
@@ -125,7 +125,7 @@ test('on a quick clock the next hand waits for the show to end', () => {
 
 test('live tables record and send big hands now that the gate is open', () => {
   assert.equal(LIVE_TABLE_BIG_HANDS_OPEN, true);
-  const { t, ctx } = makeTable(['Ann', 'Bob'], { buyIn: 1000, bigBlind: 10, smallBlind: 5, turnSeconds: 30 });
+  const { t, ctx } = makeTable(['Ann', 'Bob'], { buyIn: 1000, bigBlind: 20, smallBlind: 10, turnSeconds: 30 });
   ctx.deck = riggedDeck(['2c', 'As', '7d', 'Ad'], ['Ah', 'Ks', '9c', '4d', '3s']);
   G.startGame(t, t.hostId, ctx);
   delete ctx.deck;
@@ -173,4 +173,78 @@ test('only the back office asks for a preview; the live table never does', () =>
   assert.ok(table.includes('<BigHandShow'));
   assert.ok(!/<BigHandShow[^>]*preview/.test(table.replace(/=>/g, '')));
   assert.ok(read('admin/BigHandsTab.jsx').includes('preview={{'));
+});
+
+test('live cutscenes are reserved for $10/$20 tables and above', () => {
+  assert.equal(MIN_BIG_BLIND, 20);
+  assert.equal(stakesAllowBigHand(2), false);   // $1/$2
+  assert.equal(stakesAllowBigHand(10), false);  // $5/$10
+  assert.equal(stakesAllowBigHand(20), true);   // $10/$20
+  assert.equal(stakesAllowBigHand(50), true);   // $25/$50
+  assert.equal(stakesAllowBigHand(200), true);  // $100/$200
+  for (const bb of [2, 10]) {
+    assert.equal(tierFor(35 * bb, bb), null, `$${bb / 2}/$${bb} top 30%`);
+    assert.equal(tierFor(200 * bb, bb), null, `$${bb / 2}/$${bb} top 5%`);
+    assert.equal(tierFor(1000 * bb, bb), null);
+  }
+  for (const bb of [20, 50, 100, 200]) {
+    assert.equal(tierFor(35 * bb, bb), 'top30', `bb ${bb}`);
+    assert.equal(tierFor(200 * bb, bb), 'top5', `bb ${bb}`);
+    assert.equal(tierFor(35 * bb - 1, bb), null, `bb ${bb} just under`);
+  }
+});
+
+test('bigHandRecord is null below $10/$20 even for huge contested pots', () => {
+  const win = { winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 100000 }], pots: [{ amount: 100000, winners: [0] }], shown: {} };
+  const contributed = { a: 50000, b: 50000 };
+  for (const bb of [2, 5, 10]) {
+    assert.equal(record(win, contributed, { bb }), null, `bb ${bb}`);
+  }
+  assert.equal(record(win, contributed, { bb: 20 }).tier, 'top5');
+  assert.equal(record(win, contributed, { bb: 50 }).tier, 'top5');
+  const top30 = { winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 700 }], pots: [{ amount: 700, winners: [0] }], shown: {} };
+  assert.equal(record(top30, { a: 350, b: 350 }, { bb: 10 }), null);
+  assert.equal(record(top30, { a: 350, b: 350 }, { bb: 20 }).tier, 'top30');
+  assert.equal(record({ winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 1750 }], pots: [{ amount: 1750, winners: [0] }], shown: {} }, { a: 875, b: 875 }, { bb: 50 }).tier, 'top30');
+});
+
+function allInShowdown(settings) {
+  const { t, ctx } = makeTable(['Ann', 'Bob'], { buyIn: 100000, turnSeconds: 60, ...settings });
+  ctx.deck = riggedDeck(['2c', 'As', '7d', 'Ad'], ['Ah', 'Ks', '9c', '4d', '3s']);
+  G.startGame(t, t.hostId, ctx);
+  delete ctx.deck;
+  while (t.hand) G.act(t, t.seats[t.hand.toAct].playerId, { type: 'allin' }, { now: 2000 });
+  return t;
+}
+
+test('the engine skips the cutscene on $1/$2 and $5/$10 and still records it from $10/$20 up', () => {
+  for (const [smallBlind, bigBlind] of [[1, 2], [5, 10]]) {
+    const t = allInShowdown({ smallBlind, bigBlind });
+    assert.equal(t.lastHand.number, 1);
+    assert.equal(t.bigHand ?? null, null, `$${smallBlind}/$${bigBlind}`);
+    assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+  }
+  for (const [smallBlind, bigBlind] of [[10, 20], [25, 50]]) {
+    const t = allInShowdown({ smallBlind, bigBlind });
+    assert.equal(t.bigHand.bb, bigBlind);
+    assert.equal(t.bigHand.tier, 'top5');
+    assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
+  }
+});
+
+test('a big hand already stored on a table below $10/$20 is not sent to the table', () => {
+  const t = allInShowdown({ smallBlind: 10, bigBlind: 20 });
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
+  t.bigHand = { ...t.bigHand, bb: 10 };
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+  t.bigHand = { ...t.bigHand, bb: 2 };
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+});
+
+test('the back office Big Hands tab still previews every scene and notes the $10/$20 floor', () => {
+  const tab = readFileSync(new URL('../client/src/admin/BigHandsTab.jsx', import.meta.url), 'utf8');
+  assert.ok(tab.includes('preview={{'));
+  assert.ok(tab.includes('MIN_BIG_BLIND'));
+  assert.ok(tab.includes('$10/$20') || tab.includes('${MIN_BIG_BLIND / 2}/${MIN_BIG_BLIND}'));
+  assert.ok(!tab.includes('tierFor(') && !tab.includes('bigHandRecord('));
 });
