@@ -140,20 +140,31 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const sdDue = view?.showdown && !view.showdownSeen && view.me?.seat !== null && view.me?.seat !== undefined && !sdStarted(code, sdNo) ? view.showdown : null;
   const sdHand = (sdPlay || sdDue)?.kind === 'showdown' ? (sdPlay || sdDue).number : null; // the timeline stops here for the cinematic
   const rp = useReplay(code, view, { shown: tableVisible && !fightMode, busy: !!sdPlay || !!bigPlay || sayOpen, showdown: sdHand });
-  useEffect(() => {
+  // A big pot plays once per device for everyone at the table. Work Mode (the boss screen) holds it for later.
+  const bigDue = view?.bigHand && !work && !bigWatched(code, view.bigHand) ? view.bigHand : null;
+  // The bowling show takes the screen as soon as this hand is won, ahead of the showdown cinematic for the same hand.
+  const bigTakesScreen = !!bigDue && rp.visible && !fightMode && (!pane || focused);
+  const sdForBig = !!bigDue && ((sdDue && sdDue.number === bigDue.number) || (sdPlay && sdPlay.number === bigDue.number));
+  useLayoutEffect(() => {
     if (!sdDue || !tableVisible || !rp.visible || rp.pending || fightMode || sdPlay) return;
+    if (bigTakesScreen && sdDue.number === bigDue.number) return; // the show covers this hand; don't open the cards first
     try { sessionStorage.setItem(sdKey(code, sdDue.number), '1'); } catch { /* private mode */ }
     if (cinematicPlays(sdDue, view.log, rp.enabled)) setSdPlay(sdDue);
     api('POST', `/tables/${code}/showdown-seen${since()}`, { number: sdDue.number }).catch(() => {});
-  }, [sdNo, !!sdDue, code, tableVisible, rp.visible, rp.pending, rp.enabled, fightMode, sdPlay]);
-  // A big pot plays once per device for everyone at the table, after the cards have been shown. Work Mode (the boss
-  // screen) holds it for later.
-  const bigDue = view?.bigHand && !work && !bigWatched(code, view.bigHand) ? view.bigHand : null;
-  const bigReady = !!bigDue && !bigPlay && !sdPlay && !(sdDue && cinematicPlays(sdDue, view.log, rp.enabled)) && !rp.pending && rp.visible && !fightMode && (!pane || focused);
-  useEffect(() => {
-    if (!bigReady) return undefined;
-    const id = setTimeout(() => setBigPlay(bigDue), 700); // let the result land (and the replay claim the screen) first
-    return () => clearTimeout(id);
+  }, [sdNo, !!sdDue, code, tableVisible, rp.visible, rp.pending, rp.enabled, fightMode, sdPlay, bigTakesScreen, bigDue?.number]);
+  // The show takes the screen as soon as the hand is won (or the table opens on a hand just won): no waiting for the
+  // table replay or the showdown cinematic, and no pause afterwards. Layout effect: it is up before the table can paint.
+  const bigReady = bigTakesScreen && !bigPlay && (!sdPlay || sdPlay.number === bigDue.number);
+  useLayoutEffect(() => {
+    if (!bigReady) return;
+    if (sdForBig) {
+      const n = bigDue.number;
+      try { sessionStorage.setItem(sdKey(code, n), '1'); } catch { /* private mode */ }
+      api('POST', `/tables/${code}/showdown-seen${since()}`, { number: n }).catch(() => {});
+      if (sdPlay) setSdPlay(null);
+    }
+    rp.skip(); // whatever the replay had not shown yet is covered by the show; the table comes back live afterwards
+    setBigPlay(bigDue);
   }, [bigReady, bigDue?.number]);
   const bigBusy = !!bigPlay || !!bigDue;
   const watch = useFightWatchPill(view, myId);
