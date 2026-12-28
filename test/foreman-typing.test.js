@@ -169,16 +169,29 @@ test('quitting after seeing Heeshee, before the steal, arms the typing test and 
   assert.match(err.message, /foreman is waiting/i);
 });
 
-test('a safety-net quit after the appear delay, with no client seen POST, still arms the test', (t) => {
+test('a quit long after the appear delay, with no client seen POST, does not arm the typing test', (t) => {
   const f = heesheeBug(t);
   const s = f.start();
-  f.clock.now += HEESHEE_APPEAR_MS;
-  // Resume / stateFor stamps seen so a refresh cannot wipe the appear.
+  f.clock.now += 117_000; // Kyle's Dec 27 shift: 117s, never reported seeing or hearing it
+  // Resume / stateFor no longer stamps seen just because the spawn delay passed.
   const mid = f.mines.stateFor(f.player);
   assert.equal(mid.heeshee, true);
+  f.mines.start(f.player, V); // a reload mid-shift
+  assert.ok(!f.mines.doc.active[f.player.id].heesheeSeen);
+  f.mines.quit(f.player, s.shiftId, V);
+  assert.notEqual(pendingOf(f)?.kind, 'typing');
+});
+
+test('quitting after the client reports seeing or hearing the Heeshee, with a living guide, arms the typing test', (t) => {
+  const f = heesheeBug(t);
+  const s = f.start();
+  f.clock.now += 117_000;
+  f.mines.stateFor(f.player);
+  f.mines.seeHeeshee(f.player, s.shiftId);
   assert.equal(f.mines.doc.active[f.player.id].heesheeSeen, true);
   f.mines.quit(f.player, s.shiftId, V);
   assert.equal(pendingOf(f)?.kind, 'typing');
+  assert.equal(pendingOf(f)?.reason, 'heeshee-quit');
 });
 
 test('quitting before the Heeshee appears does not arm the typing test', (t) => {
@@ -211,6 +224,7 @@ for (const [label, settle] of [
 test('a pre-deadline clock-out still gets the typing test when settlement is retried after expiry', (t) => {
   const f = heesheeBug(t);
   const s = f.start();
+  f.mines.seeHeeshee(f.player, s.shiftId);
   f.clock.now += MAX_SHIFT_MS - 1;
   const scoldTyping = f.foreman.scoldTyping;
   f.foreman.scoldTyping = () => { throw new Error('Foreman save failed'); };

@@ -19,6 +19,7 @@ import { isPhoneRequest } from './foremanTyping.js';
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
 import { migrateFirstChimera } from './chimeraMigration.js';
 import { migrateKrampusPardon } from './krampusPardon.js';
+import { migrateHeesheeQuitPardon } from './heesheeQuitPardon.js';
 import { migrateDec24PromptnessRestore } from './promptnessDec24Restore.js';
 import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
@@ -220,6 +221,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const krampus = migrateKrampusPardon({ store: service.store, foreman, now: service.now });
     if (!krampus.skipped) console.log('[krampus] kyle pardon', krampus);
   } catch (e) { console.error('[krampus] migrate', e); }
+  try {
+    const heesheeQuit = migrateHeesheeQuitPardon({ store: service.store, foreman, now: service.now });
+    if (!heesheeQuit.skipped) console.log('[heeshee-quit] kyle pardon', heesheeQuit);
+  } catch (e) { console.error('[heeshee-quit] migrate', e); }
   try {
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
