@@ -2,6 +2,7 @@
 import { makeStage } from './engine3d.js';
 import { actor } from './actors.js';
 import { SHOWS } from './scenes3d.js';
+import { FOLD_SHOWS } from './foldScenes.js';
 
 /** How many faces fit on stage; the footer still names everyone. */
 const ON_STAGE = { winners: 3, losers: 5 };
@@ -17,7 +18,7 @@ export function createShow(host, { sceneId, winners, losers, pot, family, still 
     stage.family = family; stage.pot = pot; stage.still = still;
     stage.win = winners.slice(0, ON_STAGE.winners).map((p) => actor(stage.scene, p, { win: true }));
     stage.lose = losers.slice(0, ON_STAGE.losers).map((p) => actor(stage.scene, p));
-    const frame = SHOWS[sceneId](stage);
+    const frame = (SHOWS[sceneId] || FOLD_SHOWS[sceneId])(stage);
     let last = 0;
     return {
       stage,

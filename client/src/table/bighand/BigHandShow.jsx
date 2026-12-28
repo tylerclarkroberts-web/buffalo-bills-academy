@@ -8,8 +8,9 @@ import { avatarSrc } from '../../avatar/Bust.jsx';
 import { reducedMotion } from '../../themes/store.js';
 import { familyHandle } from '../../modes/family.js';
 import { chips } from '../../util.js';
-import { pickScene } from '../../../../server/bigHand.js';
+import { sceneFor } from '../../../../server/bigHand.js';
 import { CUES } from './cues.js';
+import { FOLD_CUES } from './foldCues.js';
 import { play, unlock } from './sfx.js';
 import { countdown, finishShow, showKey } from './watched.js';
 import './bighand.css';
@@ -39,7 +40,7 @@ function portrait(id, avatar) {
  * preview={{ scene, onExit }} to play one chosen scene, with a Close button and Escape, and nothing marked watched.
  */
 export function BigHandShow({ code, big, avatars, family, onDone, preview = null }) {
-  const scene = preview ? preview.scene : pickScene(big.tier, code, big.number);
+  const scene = preview ? preview.scene : sceneFor(big, code);
   const total = scene.ms / 1000;
   const host = useRef(null), box = useRef(null), bar = useRef(null), flash = useRef(null), stamp = useRef(null);
   const [left, setLeft] = useState(total);
@@ -67,7 +68,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   useEffect(() => {
     let raf = 0, stop = false, elapsed = 0, last = null, cue = 0, shown = '', show = null, drawn = '';
     const still = reducedMotion();
-    const cues = CUES[scene.id];
+    const cues = CUES[scene.id] || FOLD_CUES[scene.id] || [];
     const actors = (list, offset) => Promise.all(list.slice(0, 5).map(async (p, i) => ({
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
       color: offset === 0 ? SHIRTS[i % SHIRTS.length] : looks(avatars?.[p.playerId]?.seed ?? p.playerId).shirt || SHIRTS[(i + offset) % SHIRTS.length],
@@ -117,10 +118,11 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   }, []);
 
   const mega = big.tier === 'top5';
+  const folded = !preview && big.endedBy === 'fold';
   return createPortal(
     <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-scene={scene.id} data-tier={big.tier}>
       <header className="bh-board">
-        <div className="bh-tier">{mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT'}</div>
+        <div className="bh-tier">{folded ? 'BIG POT FOLD' : mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT'}</div>
         {preview && <button type="button" className="bh-exit" data-test="bighand-exit" onClick={preview.onExit}>✕ Close preview</button>}
         <div className="bh-row">
           <h2 className="bh-title">{scene.title}</h2>
@@ -136,7 +138,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       </div>
       <footer className="bh-foot">
         <div className="bh-winner"><b>{winnerNames}</b> {big.winners.length > 1 ? 'split' : 'takes'} <em>{chips(big.pot)}</em><span> · {Math.round(big.pot / big.bb)} BB pot</span></div>
-        <div className="bh-losers">Roasted: {big.losers.map((l) => name(l.name)).join(', ') || 'the house'}</div>
+        <div className="bh-losers">{folded ? 'Folded:' : 'Roasted:'} {big.losers.map((l) => name(l.name)).join(', ') || 'the house'}</div>
       </footer>
     </div>,
     document.body,
