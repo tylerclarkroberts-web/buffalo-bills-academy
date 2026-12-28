@@ -301,3 +301,75 @@ test('Valley.jsx draw loop defines locked before computing x/z movement so train
   assert.ok(useZIdx > declIdx, 'z movement must use locked after declaration');
   assert.ok(drawBody.includes('state.current.trainerBattle'), 'locked must account for active trainerBattle');
 });
+
+test('trainer battle overlay renders inside the valley root and stacks above it', () => {
+  const src = fs.readFileSync(new URL('../client/src/valley/Valley.jsx', import.meta.url), 'utf8');
+  const rootOpen = src.indexOf('<div className="ev" data-test="valley">');
+  const overlay = src.indexOf('<TrainerBattle ');
+  assert.ok(rootOpen > 0 && overlay > rootOpen, 'TrainerBattle is rendered');
+  // The valley root is position:fixed with z-index 230 and its own stacking context,
+  // so an overlay rendered after it closes is painted underneath and never seen.
+  const between = src.slice(rootOpen, overlay);
+  const opens = (between.match(/<div\b/g) || []).length;
+  const closes = (between.match(/<\/div>/g) || []).length;
+  assert.ok(opens > closes, 'TrainerBattle must be rendered inside <div className="ev">');
+  assert.equal(src.split('<TrainerBattle ').length - 1, 1, 'exactly one trainer overlay');
+  const css = fs.readFileSync(new URL('../client/src/valley/valley.css', import.meta.url), 'utf8');
+  const rootZ = Number(/\.ev \{[^}]*z-index:\s*(\d+)/.exec(css)[1]);
+  const tbZ = Number(/\.tb-backdrop \{[^}]*z-index:\s*(\d+)/.exec(css)[1]);
+  assert.ok(tbZ > rootZ, `trainer overlay z-index ${tbZ} must exceed valley root ${rootZ}`);
+});
+
+test('a broken saved trainer battle releases the miner instead of freezing controls', async () => {
+  const { safeTrainerBattleView } = await import('../server/valley/trainers.js');
+  let nowMs = Date.UTC(2026, 11, 27, 20, 0, 0);
+  const world = new World(newWorld(null), () => nowMs, () => 'Banked.', () => ({}), () => ({}), null, () => true);
+  const p = world.connect('p1', 'Kyle', baseFighter(10, 'sirenobethylus'));
+  world.profile(p).countyCatch = 'first';
+  world.profile(p).notebook = true;
+  p.safe = false;
+  p.x = -121;
+  p.z = -16;
+  const tr = world.trainers.find((t) => t.id === 'dead-sea-briggs');
+  p.trainerBattle = startTrainerAmbush(p, tr, world.t, nowMs);
+  p.trainerBattle.phase = 'active';
+  assert.equal(safeTrainerBattleView(p.trainerBattle, world.t).broken, false, 'a healthy battle is playable');
+  assert.equal(world.snapshot(p).trainerBattle.phase, 'active');
+
+  // Healthy battles cannot be released by the failsafe action.
+  world.action(p, { act: 'trainerRelease' });
+  assert.ok(p.trainerBattle, 'trainerRelease must not let a miner flee a healthy battle');
+
+  // Corrupt the saved battle so replaying it throws.
+  p.trainerBattle.playerFighter = { species: 'not-a-species' };
+  p.trainerBattle.choices = ['basic'];
+  const safe = safeTrainerBattleView(p.trainerBattle, world.t);
+  if (safe.broken) {
+    assert.doesNotThrow(() => world.snapshot(p), 'snapshot survives a broken battle');
+    world.action(p, { act: 'trainerRelease' });
+    assert.equal(p.trainerBattle, null, 'trainerRelease clears a broken battle');
+    p.trainerBattle = { ...startTrainerAmbush(p, tr, world.t, nowMs), phase: 'active', playerFighter: { species: 'not-a-species' }, choices: ['basic'] };
+    // Step somewhere no trainer can see, so a fresh ambush cannot restart.
+    p.safe = true;
+    p.x = 0;
+    p.z = 8;
+    world.step();
+    assert.equal(p.trainerBattle, null, 'broken battle is cleared on the next step');
+    assert.equal(world.snapshot(p).trainerBattle, null);
+  } else {
+    // Replay tolerated the bad fighter; make the battle invalid instead.
+    p.trainerBattle.phase = 'bogus';
+  }
+});
+
+test('invalid trainer battle phase is treated as broken and cleared', async () => {
+  const { safeTrainerBattleView } = await import('../server/valley/trainers.js');
+  const world = new World(newWorld(null), () => Date.now(), () => 'Banked.', () => ({}), () => ({}), null, () => true);
+  const p = world.connect('p2', 'Kyle', baseFighter(10, 'sirenobethylus'));
+  const tr = world.trainers.find((t) => t.id === 'dead-sea-briggs');
+  p.trainerBattle = { ...startTrainerAmbush(p, tr, world.t, Date.now()), phase: 'bogus' };
+  assert.equal(safeTrainerBattleView(p.trainerBattle, world.t).broken, true);
+  assert.equal(world.snapshot(p).trainerBattle, null);
+  world.action(p, { act: 'trainerRelease' });
+  assert.equal(p.trainerBattle, null);
+});

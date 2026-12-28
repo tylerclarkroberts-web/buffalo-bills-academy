@@ -1374,7 +1374,8 @@
 .tb-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  /* Above the valley root (.ev, z-index 230) even if rendered outside it. */
+  z-index: 240;
   display: flex;
   align-items: center;
   justify-content: center;

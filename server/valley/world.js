@@ -99,6 +99,7 @@ import {
   startTrainerAmbush,
   stepTrainerMove,
   trainerBattleView,
+  safeTrainerBattleView,
   trainersSnapshot,
   replayTrainerBout,
 } from './trainers.js';
@@ -1094,6 +1095,11 @@ export class World {
         this.dirty = true;
         return;
       }
+      if (m.act === 'trainerRelease' && safeTrainerBattleView(tb, t).broken) {
+        p.trainerBattle = null;
+        this.dirty = true;
+        return;
+      }
       if (m.act === 'trainerDone' && tb.phase === 'resolved') {
         p.trainerBattle = null;
         this.dirty = true;
@@ -1528,6 +1534,12 @@ export class World {
     const b = p.partner,
       t = this.t,
       h = this.profile(p);
+    if (p.trainerBattle && safeTrainerBattleView(p.trainerBattle, this.t).broken) {
+      // Unplayable saved battle: release the miner instead of freezing them.
+      p.trainerBattle = null;
+      this.dirty = true;
+      say(p, 'The trainer lost interest and wandered off.', t);
+    }
     if (p.trainerBattle) {
       p.input = null;
       p.speed = 0;
@@ -2455,7 +2467,7 @@ export class World {
       wilds,
       legendary: alone ? null : activeLegendaryView(this.doc, this.wilds, this.t),
       trainers: alone ? [] : trainersSnapshot(this.trainers, p, h, this.now()),
-      trainerBattle: trainerBattleView(p.trainerBattle, this.t),
+      trainerBattle: safeTrainerBattleView(p.trainerBattle, this.t).view,
       home: h,
       history: this.history.view(p),
       den: this.den.view(p, h),

@@ -1834,13 +1834,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             )}
           </>
         )}
+        {!death && !error && s?.trainerBattle && (
+          <TrainerBattle battle={s.trainerBattle} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
+        )}
       </div>
       {!death && !error && (
         <BunkmanjiValley s={s} me={me} pet={pet} send={send} audio={audio} yaw={{ get current() { return cam.yaw; } }}
           menu={!!(panel || card || celebration || cam.film || s?.lesson || s?.trainerBattle)} still={cam.reduced} />
-      )}
-      {!death && !error && s?.trainerBattle && (
-        <TrainerBattle battle={s.trainerBattle} send={send} />
       )}
       {panel === 'locker' && s?.safe && !me.duel && !error && locker && (
         <MinerLocker id={s.me} locker={locker} onCancel={() => show('')} onUpdate={setLocker}
