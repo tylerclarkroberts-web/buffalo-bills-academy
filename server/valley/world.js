@@ -2168,7 +2168,7 @@ export class World {
         partnerFlight(p, before, target, this.t, STEP);
       }
     }
-    this.nuisanceDinos.step(STEP, this.t, players, (pl) => this.profile(pl));
+    this.nuisanceDinos.step(STEP, this.t, players, (pl) => this.profile(pl), (pl) => this.dinosaurs.hunting(pl));
     if (this.carrionTick !== Math.floor(this.t)) {
       this.carrionTick = Math.floor(this.t);
       this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);

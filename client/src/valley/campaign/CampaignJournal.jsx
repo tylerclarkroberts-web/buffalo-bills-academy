@@ -128,7 +128,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
               {landlordUnlocked && (
                 <div className="s13-lease-box" data-test="grand-payoff">
                   <strong>GRAND PAYOFF UNLOCKED · LEGAL LANDLORD OF SHAFT 13</strong>
-                  <div>Relic: <em>The Master Time-Punch</em> (+20 Stealth Rating, -15% dino detection, lifetime free Medic at Nurse Hikari’s tent).</div>
+                  <div>Relic: <em>The Master Time-Punch</em> (+8 Stealth Rating, −7% dino detection, −6% alert buildup, still capped by the 52% / 58% stealth floor, lifetime free Medic at Nurse Hikari’s tent).</div>
                   <div style={{ marginTop: 6 }}>{FULL_COSMIC_LEASE_TEXT}</div>
                 </div>
               )}
@@ -166,12 +166,13 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
             <>
               <div className="s13-stealth-bar">
                 <div>
-                  <strong>Stealth Rating: {stealth.rating}</strong> · Detection Radius: <strong>{detectPct}%</strong> · Sneak Speed: <strong>{Math.round((stealth.sneakSpeedMult || 1) * 100)}%</strong>
+                  <strong>Stealth Rating: {stealth.rating}</strong> · Detection Radius: <strong>{detectPct}%</strong> · Alert Buildup: <strong>{Math.round((stealth.alertRateMult || 1) * 100)}%</strong> · Sneak Speed: <strong>{Math.round((stealth.sneakSpeedMult || 1) * 100)}%</strong>
                   {masterTimePunch && ' · Master Time-Punch Active'}
                 </div>
                 <span className="s13-badge s13-stealth">Shift / C to Sneak</span>
               </div>
 
+              <small>Gear helps, but sneaking stays hard. Bonuses stack with diminishing returns. Detection never drops below 52%, and alert buildup never drops below 58% — even with the best kit and The Master Time-Punch.</small>
               <div className="s13-grid-2">
                 {SNEAK_GEAR.map((g) => {
                   const owned = ownedGear.includes(g.id);
@@ -184,7 +185,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                       </div>
                       <small>{g.summary}</small>
                       <div className="s13-item-top">
-                        <small>+{g.rating} Stealth · {g.origin}</small>
+                        <small>−{Math.round(g.detectionCut * 100)}% detect · −{Math.round(g.alertCut * 100)}% alert · {g.origin}</small>
                         {owned ? (
                           <button
                             type="button"
@@ -200,7 +201,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                             disabled={scrip < g.cost}
                             onClick={() => send({ act: 'campaignBuyGear', gearId: g.id })}
                           >
-                            Buy · {g.cost} Scrip
+                            Buy · {g.cost.toLocaleString('en-US')} Scrip
                           </button>
                         )}
                       </div>

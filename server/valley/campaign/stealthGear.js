@@ -1,4 +1,7 @@
 // Buyable Sneak Gear for Shaft 13 Campaign (Valley Scrip only — zero poker bankroll touch).
+// Prices are intentionally steep: every tier is a long grind, and top tiers stay aspirational.
+// Bonuses are modest and stack with diminishing returns. A hard floor keeps sneaking difficult
+// even with the best loadout plus The Master Time-Punch.
 
 export const SNEAK_GEAR = [
   {
@@ -6,89 +9,107 @@ export const SNEAK_GEAR = [
     name: 'Soft-Soled Moccasins',
     tier: 1,
     slot: 'boots',
-    cost: 60,
+    cost: 750,
     origin: 'Camp Zero Surplus',
-    rating: 15,
-    detectionMult: 0.82,
-    alertRateMult: 0.94,
+    rating: 8,
+    detectionCut: 0.08,
+    alertCut: 0.06,
     sneakSpeedMult: 1.0,
-    distractionBonus: 0.08,
-    summary: 'Padded elk-hide soles dampen footstep crunch. Cuts dinosaur detection radius by 18%.',
+    distractionBonus: 0.04,
+    summary: 'Padded elk-hide soles quiet your footsteps. Alone: −8% detection radius, −6% alert buildup. Still no substitute for crouching and timing the patrol.',
   },
   {
     id: 'fern-cloak',
     name: 'Fern-Smear Camo Cloak',
     tier: 2,
     slot: 'cloak',
-    cost: 120,
+    cost: 2000,
     origin: 'Boot Marsh Fieldcraft',
-    rating: 22,
-    detectionMult: 0.78,
-    alertRateMult: 0.75,
+    rating: 11,
+    detectionCut: 0.11,
+    alertCut: 0.09,
     sneakSpeedMult: 1.0,
-    distractionBonus: 0.10,
-    summary: 'Smears Paleocene fern sap across your silhouette. Cuts sight cones by 22% and slows ? alert buildup by 25%.',
+    distractionBonus: 0.05,
+    summary: 'Fern sap breaks up your outline. Alone: −11% detection radius, −9% alert buildup. A dinosaur looking straight at you can still spot you.',
   },
   {
     id: 'dino-musk',
     name: 'Dino-Musk Decoy Spray',
     tier: 3,
     slot: 'utility',
-    cost: 180,
+    cost: 4500,
     origin: 'Nurse Hikari Lab Blend',
-    rating: 25,
-    detectionMult: 0.76,
-    alertRateMult: 0.85,
+    rating: 10,
+    detectionCut: 0.10,
+    alertCut: 0.08,
     sneakSpeedMult: 1.0,
-    distractionBonus: 0.30,
-    summary: 'Masks human scent with herbivore musk. Cuts dinosaur aggro range by 24% and adds +30% decoy escape chance.',
+    distractionBonus: 0.12,
+    summary: 'Herbivore musk dulls your scent. Alone: −10% detection radius, −8% alert buildup, and a better decoy escape if you are spotted.',
   },
   {
     id: 'chrono-boots',
     name: 'Chrono-Muffle Boots',
     tier: 4,
     slot: 'boots',
-    cost: 260,
+    cost: 9000,
     origin: '2847 Camp Chrono-9 Tech',
-    rating: 28,
-    detectionMult: 0.80,
-    alertRateMult: 0.82,
-    sneakSpeedMult: 1.38,
-    distractionBonus: 0.14,
-    summary: 'Acoustic phase-canceling soles salvaged from Chrono-9. +38% faster sneak speed and 20% smaller detection range.',
+    rating: 10,
+    detectionCut: 0.10,
+    alertCut: 0.08,
+    sneakSpeedMult: 1.22,
+    distractionBonus: 0.06,
+    summary: 'Phase-canceling soles from Chrono-9. Alone: −10% detection radius, −8% alert buildup, and +22% sneak speed so you can cross a gap between patrol turns.',
   },
   {
     id: 'thermal-poncho',
     name: 'Thermal Dampener Poncho',
     tier: 5,
     slot: 'cloak',
-    cost: 380,
+    cost: 18000,
     origin: 'Chrome Harvester Surplus',
-    rating: 40,
-    detectionMult: 0.70,
-    alertRateMult: 0.60,
-    sneakSpeedMult: 1.06,
-    distractionBonus: 0.22,
-    summary: 'Apex-grade thermal baffling lets you slip past Carnotaurus and Raptor packs. -30% detection range, -40% alert buildup.',
+    rating: 14,
+    detectionCut: 0.14,
+    alertCut: 0.12,
+    sneakSpeedMult: 1.04,
+    distractionBonus: 0.08,
+    summary: 'Thermal baffling helps against apex patrols. Alone: −14% detection radius, −12% alert buildup. Carnotaurus and raptors still punish a careless approach.',
   },
 ];
 
 export const SNEAK_GEAR_BY_ID = Object.fromEntries(SNEAK_GEAR.map((g) => [g.id, g]));
 
-export const MATERIAL_TRADE_COST = 2;
-export const MATERIAL_TRADE_SCRIP = 30;
-export const STARTING_SCRIP = 100;
+export const MATERIAL_TRADE_COST = 4;
+export const MATERIAL_TRADE_SCRIP = 6;
+export const STARTING_SCRIP = 25;
+
+// Even a full kit plus The Master Time-Punch cannot push detection below these floors.
+export const DETECTION_FLOOR = 0.52;
+export const ALERT_FLOOR = 0.58;
+export const RELIC_DETECTION_CUT = 0.07;
+export const RELIC_ALERT_CUT = 0.06;
+const DIMINISH = 0.62;
+
+function stackCuts(cuts, floor) {
+  const sorted = [...cuts].sort((a, b) => b - a);
+  let remaining = 1;
+  let weight = 1;
+  for (const cut of sorted) {
+    remaining *= 1 - cut * weight;
+    weight *= DIMINISH;
+  }
+  return Math.max(floor, remaining);
+}
 
 export function stealthStats(campaign) {
   const owned = Array.isArray(campaign?.ownedGear) ? campaign.ownedGear : [];
   const equipped = Array.isArray(campaign?.equippedGear) ? campaign.equippedGear : [];
   let rating = 0;
-  let detectionMult = 1;
-  let alertRateMult = 1;
   let sneakSpeedMult = 1;
   let distractionBonus = 0;
+  const detectionCuts = [];
+  const alertCuts = [];
 
-  // One item per slot counts if somehow duplicated; equipped items stack cleanly across slots.
+  // One item per slot counts. Boots, cloak, and utility can be worn together.
   const seenSlots = new Set();
   for (const id of equipped) {
     const item = SNEAK_GEAR_BY_ID[id];
@@ -96,24 +117,23 @@ export function stealthStats(campaign) {
     if (seenSlots.has(item.slot)) continue;
     seenSlots.add(item.slot);
     rating += item.rating;
-    detectionMult *= item.detectionMult;
-    alertRateMult *= item.alertRateMult;
+    detectionCuts.push(item.detectionCut);
+    alertCuts.push(item.alertCut);
     sneakSpeedMult = Math.max(sneakSpeedMult, item.sneakSpeedMult);
     distractionBonus += item.distractionBonus;
   }
 
-  // Grand Payoff relic: The Master Time-Punch (13/13 Runes)
   if (campaign?.masterTimePunch) {
-    rating += 20;
-    detectionMult *= 0.85;
-    alertRateMult *= 0.85;
-    distractionBonus += 0.15;
+    rating += 8;
+    detectionCuts.push(RELIC_DETECTION_CUT);
+    alertCuts.push(RELIC_ALERT_CUT);
+    distractionBonus += 0.06;
   }
 
-  detectionMult = Math.max(0.28, Number(detectionMult.toFixed(3)));
-  alertRateMult = Math.max(0.25, Number(alertRateMult.toFixed(3)));
+  const detectionMult = Number(stackCuts(detectionCuts, DETECTION_FLOOR).toFixed(3));
+  const alertRateMult = Number(stackCuts(alertCuts, ALERT_FLOOR).toFixed(3));
   sneakSpeedMult = Number(sneakSpeedMult.toFixed(3));
-  distractionBonus = Math.min(0.65, Number(distractionBonus.toFixed(3)));
+  distractionBonus = Math.min(0.28, Number(distractionBonus.toFixed(3)));
 
   return {
     rating,
@@ -121,6 +141,8 @@ export function stealthStats(campaign) {
     alertRateMult,
     sneakSpeedMult,
     distractionBonus,
+    detectionFloor: DETECTION_FLOOR,
+    alertFloor: ALERT_FLOOR,
     ownedCount: owned.length,
     equippedCount: seenSlots.size,
   };

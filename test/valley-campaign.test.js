@@ -75,7 +75,7 @@ test('backwards-compatible save migration preserves legacy profiles and active t
   // Lazy initialization adds campaign cleanly without touching existing fields
   const c = ensureCampaign(legacyProfile);
   assert.equal(c.act, 0);
-  assert.equal(c.scrip, 100);
+  assert.equal(c.scrip, 25);
   assert.equal(c.runes.length, 0);
   assert.equal(legacyProfile.stock.wood, 4);
 
@@ -122,30 +122,46 @@ test('all nuisance dinosaur patrols, NPCs, objectives, and 13 runes occupy valid
   }
 });
 
-test('dinosaur stealth detection math: sneak + cover + sneak gear sharply reduce radius and alert buildup', () => {
+test('dinosaur stealth detection math: sneak + cover + sneak gear help, but a hard floor keeps it difficult', () => {
   const spec = NUISANCE_SPECIES.velociraptor;
   const baseStealth = stealthStats({ ownedGear: [], equippedGear: [] });
+  const tier1 = stealthStats({ ownedGear: ['soft-moccasins'], equippedGear: ['soft-moccasins'] });
   const gearedStealth = stealthStats({
     ownedGear: ['chrono-boots', 'thermal-poncho', 'dino-musk'],
     equippedGear: ['chrono-boots', 'thermal-poncho', 'dino-musk'],
   });
+  // One item per slot, so the strongest legal loadout is Chrono boots + Thermal poncho + Dino-Musk.
+  const maxed = stealthStats({
+    ownedGear: ['chrono-boots', 'thermal-poncho', 'dino-musk'],
+    equippedGear: ['chrono-boots', 'thermal-poncho', 'dino-musk'],
+    masterTimePunch: true,
+  });
 
   assert.equal(baseStealth.detectionMult, 1);
-  assert.ok(gearedStealth.detectionMult < 0.5, 'Equipped sneak gear cuts detection radius >50%');
-  assert.ok(gearedStealth.alertRateMult < 0.5, 'Equipped sneak gear slows alert buildup >50%');
-  assert.ok(gearedStealth.sneakSpeedMult > 1.3, 'Chrono-Muffle Boots boost sneak speed');
+  assert.ok(tier1.detectionMult < 1 && tier1.detectionMult >= 0.9, 'Tier 1 is a modest edge');
+  assert.ok(tier1.detectionMult < baseStealth.detectionMult);
+  assert.ok(gearedStealth.detectionMult < tier1.detectionMult, 'Best wearable kit beats Tier 1');
+  assert.ok(gearedStealth.detectionMult >= 0.52, 'Best kit stays above the 52% detection floor');
+  assert.ok(gearedStealth.alertRateMult >= 0.58, 'Best kit stays above the 58% alert floor');
+  assert.ok(maxed.detectionMult >= 0.52, 'Even all gear plus the relic cannot drop detection below 52%');
+  assert.ok(maxed.alertRateMult >= 0.58, 'Even all gear plus the relic cannot drop alert buildup below 58%');
+  assert.ok(maxed.detectionMult < gearedStealth.detectionMult, 'The relic helps a little on top of the best kit');
+  assert.ok(gearedStealth.sneakSpeedMult > 1.15, 'Chrono-Muffle Boots still speed up sneaking');
 
   const walkingPlayer = { x: 0, z: -18, sneaking: false, running: false, speed: 4.8 };
   const sneakingPlayer = { x: 0, z: -18, sneaking: true, running: false, speed: 2.1 };
 
   const baseWalk = computeDetectionRadii(spec, walkingPlayer, baseStealth, false);
   const baseSneak = computeDetectionRadii(spec, sneakingPlayer, baseStealth, false);
+  const gearedSneak = computeDetectionRadii(spec, sneakingPlayer, gearedStealth, false);
   const gearedSneakCover = computeDetectionRadii(spec, sneakingPlayer, gearedStealth, true);
 
-  assert.ok(baseSneak.sightRange < baseWalk.sightRange * 0.6);
-  assert.ok(gearedSneakCover.sightRange < baseSneak.sightRange * 0.4);
+  assert.ok(baseSneak.sightRange < baseWalk.sightRange * 0.6, 'Crouching still shrinks the cone versus walking upright');
+  assert.ok(gearedSneak.sightRange < baseSneak.sightRange, 'Gear shrinks a crouched cone');
+  assert.ok(gearedSneak.sightRange > baseSneak.sightRange * 0.7, 'Gear does not erase the crouched cone');
+  assert.ok(gearedSneakCover.sightRange < gearedSneak.sightRange, 'Cover still helps');
+  assert.ok(baseWalk.sightRange > spec.sightRange, 'Walking upright is easier to spot than the raw sight range');
 
-  // 3-state awareness progression: patrol -> suspicious -> spotted
   const dino = { species: 'velociraptor', x: 0, z: 0, yaw: 0, alert: 0 };
   const r1 = evaluateDetection(dino, walkingPlayer, baseStealth, 1.0, false);
   assert.equal(r1.detected, true);
@@ -153,10 +169,10 @@ test('dinosaur stealth detection math: sneak + cover + sneak gear sharply reduce
   const r2 = evaluateDetection({ ...dino, alert: r1.alert }, walkingPlayer, baseStealth, 3.0, false);
   assert.equal(r2.state, 'spotted');
 
-  // Same distance with full sneak gear & sneaking is completely undetected!
-  const rSafe = evaluateDetection(dino, sneakingPlayer, gearedStealth, 1.0, false);
-  assert.equal(rSafe.detected, false);
-  assert.equal(rSafe.state, 'patrol');
+  // Close, crouched, and fully geared: still inside the cone. Gear is not invisibility.
+  const closeSneak = { x: 0, z: -8, sneaking: true, running: false, speed: 2.1 };
+  const close = evaluateDetection(dino, closeSneak, maxed, 0.4, false);
+  assert.equal(close.detected, true, 'A close crouched approach is still detected even with every bonus');
 });
 
 test('nuisance dinosaur encounter resolves cleanly and grants post-encounter grace cooldown (no stun-lock)', () => {
@@ -197,14 +213,21 @@ test('nuisance dinosaur encounter resolves cleanly and grants post-encounter gra
 test('purchasing sneak gear uses Valley Scrip only (zero poker bankroll touch) and boosts sneak speed', () => {
   const { world, p, h, getBankCalls } = makeWorld();
   const c = ensureCampaign(h);
-  assert.equal(c.scrip, 100);
+  assert.equal(c.scrip, 25);
+  assert.deepEqual(SNEAK_GEAR.map((g) => g.cost), [750, 2000, 4500, 9000, 18000]);
 
-  // Buy Soft-Soled Moccasins (60 Scrip)
+  // Starting stipend cannot buy even Tier 1.
   world.action(p, { act: 'campaignBuyGear', gearId: 'soft-moccasins' });
-  assert.equal(c.scrip, 40);
+  assert.ok(!c.ownedGear.includes('soft-moccasins'));
+  assert.equal(c.scrip, 25);
+
+  // Buy Soft-Soled Moccasins (750 Scrip)
+  c.scrip = 750;
+  world.action(p, { act: 'campaignBuyGear', gearId: 'soft-moccasins' });
+  assert.equal(c.scrip, 0);
   assert.ok(c.ownedGear.includes('soft-moccasins'));
   assert.ok(c.equippedGear.includes('soft-moccasins'));
-  assert.equal(stealthStats(c).rating, 15);
+  assert.equal(stealthStats(c).rating, 8);
   assert.equal(getBankCalls(), 0, 'Zero poker bankroll interaction');
 
   // Cannot buy expensive gear without enough Scrip
@@ -214,16 +237,16 @@ test('purchasing sneak gear uses Valley Scrip only (zero poker bankroll touch) a
   // Optional Valley Material -> Scrip trade works without touching poker bankroll
   h.stock.wood = 4;
   world.action(p, { act: 'campaignTradeMaterial', material: 'wood' });
-  assert.equal(h.stock.wood, 2);
-  assert.equal(c.scrip, 70);
+  assert.equal(h.stock.wood, 0);
+  assert.equal(c.scrip, 6);
   assert.equal(getBankCalls(), 0);
 
   // Equipping Chrono-Muffle Boots replaces boots slot and boosts sneak speed
-  c.scrip = 500;
+  c.scrip = 9000;
   world.action(p, { act: 'campaignBuyGear', gearId: 'chrono-boots' });
   assert.ok(c.equippedGear.includes('chrono-boots'));
   assert.ok(!c.equippedGear.includes('soft-moccasins'), 'Same slot auto-swaps cleanly');
-  assert.equal(stealthStats(c).sneakSpeedMult, 1.38);
+  assert.equal(stealthStats(c).sneakSpeedMult, 1.22);
 });
 
 test('Prologue + Act I quest progression, branching dialogue flags, faction affinity, and stealth side quests', () => {
@@ -299,8 +322,8 @@ test('all 13 Scattered Runes collect end-to-end and unlock Legal Landlord, Maste
   assert.equal(c.masterTimePunch, true);
   assert.ok(c.completedQuests.includes('sq-thirteen-runes'));
   assert.ok(FULL_COSMIC_LEASE_TEXT.includes('LEGAL LANDLORD OF BUFFALO BILL\'S ACADEMY'));
-  assert.equal(stealthStats(c).rating, 20);
-  assert.equal(stealthStats(c).detectionMult, 0.85);
+  assert.equal(stealthStats(c).rating, 8);
+  assert.equal(stealthStats(c).detectionMult, 0.93);
 
   // Verify Nurse Hikari's Medic Tent is now FREE ($0 fee)
   p.safe = true;

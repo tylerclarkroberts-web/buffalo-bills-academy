@@ -13,10 +13,10 @@ export const NUISANCE_SPECIES = {
     name: 'Compsognathus Pack',
     short: 'Compy Pack',
     speed: 4.8,
-    sightRange: 20,
-    sightHalfAngle: 0.72,
-    hearingRange: 11,
-    alertRate: 44,
+    sightRange: 24,
+    sightHalfAngle: 0.86,
+    hearingRange: 13,
+    alertRate: 58,
     decayRate: 30,
     color: '#9ad468',
     scale: 0.72,
@@ -29,10 +29,10 @@ export const NUISANCE_SPECIES = {
     name: 'Velociraptor Prowler',
     short: 'Raptor Prowler',
     speed: 5.4,
-    sightRange: 25,
-    sightHalfAngle: 0.68,
-    hearingRange: 13,
-    alertRate: 52,
+    sightRange: 30,
+    sightHalfAngle: 0.84,
+    hearingRange: 16,
+    alertRate: 70,
     decayRate: 26,
     color: '#e69b42',
     scale: 1.0,
@@ -45,10 +45,10 @@ export const NUISANCE_SPECIES = {
     name: 'Dilophosaurus Lurker',
     short: 'Dilo Lurker',
     speed: 4.4,
-    sightRange: 27,
-    sightHalfAngle: 0.78,
-    hearingRange: 14,
-    alertRate: 48,
+    sightRange: 32,
+    sightHalfAngle: 0.92,
+    hearingRange: 17,
+    alertRate: 64,
     decayRate: 24,
     color: '#6ec7b8',
     scale: 1.15,
@@ -61,10 +61,10 @@ export const NUISANCE_SPECIES = {
     name: 'Carnotaurus Stalker',
     short: 'Carno Stalker',
     speed: 5.8,
-    sightRange: 31,
-    sightHalfAngle: 0.64,
-    hearingRange: 16,
-    alertRate: 58,
+    sightRange: 37,
+    sightHalfAngle: 0.80,
+    hearingRange: 19,
+    alertRate: 76,
     decayRate: 22,
     color: '#d95b4c',
     scale: 1.45,
@@ -226,12 +226,13 @@ export const PATROL_DEFS = [
 
 // Pure stealth detection calculation so both server tick and automated tests can verify exact math.
 export function computeDetectionRadii(spec, player, stealth, terrainCover = false) {
-  const sneakFactor = player.sneaking ? 0.52 : player.running ? 1.35 : 1.0;
-  const stillFactor = (player.speed || 0) < 0.35 ? 0.78 : 1.0;
-  const coverFactor = terrainCover ? 0.62 : 1.0;
+  // Walking upright is conspicuous. Crouching still helps, but gear never erases the cone.
+  const sneakFactor = player.sneaking ? 0.55 : player.running ? 1.45 : 1.18;
+  const stillFactor = (player.speed || 0) < 0.35 ? (player.sneaking ? 0.8 : 0.92) : 1.0;
+  const coverFactor = terrainCover ? 0.68 : 1.0;
 
   const sightRange = spec.sightRange * stealth.detectionMult * sneakFactor * stillFactor * coverFactor;
-  const hearFactor = player.sneaking ? 0.42 : player.running ? 1.45 : 1.0;
+  const hearFactor = player.sneaking ? 0.46 : player.running ? 1.55 : 1.22;
   const hearingRange = spec.hearingRange * stealth.detectionMult * hearFactor * stillFactor;
   return {
     sightRange: Number(sightRange.toFixed(2)),
@@ -257,7 +258,7 @@ export function evaluateDetection(dino, player, stealth, dt, terrainCover = fals
     const closeness = inSightCone
       ? max(0.35, 1.25 - d / max(1, sightRange))
       : max(0.45, 1.2 - d / max(1, hearingRange));
-    const postureMult = player.sneaking ? 0.62 : player.running ? 1.45 : 1.0;
+    const postureMult = player.sneaking ? 0.68 : player.running ? 1.6 : 1.28;
     alert = min(100, prevAlert + spec.alertRate * stealth.alertRateMult * closeness * postureMult * dt);
   } else {
     alert = max(0, prevAlert - spec.decayRate * dt);
@@ -285,7 +286,7 @@ export class NuisanceDinosaurManager {
     });
   }
 
-  step(dt, t, players, profileOf) {
+  step(dt, t, players, profileOf, huntedByPredator = () => false) {
     // 1. Advance patrol positions
     for (const d of this.dinos) {
       const spec = NUISANCE_SPECIES[d.species];
@@ -315,6 +316,7 @@ export class NuisanceDinosaurManager {
         p.target ||
         p.trainerBattle ||
         p.nuisanceEncounter ||
+        huntedByPredator(p) ||
         p.swimming ||
         (p.nuisanceGraceUntil || 0) > t;
 
