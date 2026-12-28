@@ -35,6 +35,7 @@ import { Briefcase } from './briefcase.js';
 import { Calhoun } from './calhoun.js';
 import { ITEM } from './catalog/index.js';
 import { Fawn } from './fawn.js';
+import { Monorail } from './monorail.js';
 import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
 import { HobbitHoleSlots } from './slots/hobbitHole.js';
@@ -149,6 +150,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const trades = new Trades({ store: service.store, accounts, barn, now: service.now }); // the trading post: bugs and cash between players
   barn.foreman = foreman; // in-game Foreman notes (stall-price credit, etc.) show on the barn and in /me
   const fawn = new Fawn({ store: service.store, accounts, shop, now: service.now });
+  const monorail = new Monorail({ store: service.store, accounts, now: service.now });
   // v71: the shared daily mine. Test hook (dev login + PVP_TEST=1 only): skip the greenhorn rules for the two-browser e2e.
   if (barnTest && env.PVP_TEST === '1') { PVP.minShifts = 0; PVP.minAgeMs = 0; if (env.PVP_TEST_GRACE_MS) PVP.graceMs = Math.max(0, Number(env.PVP_TEST_GRACE_MS) || 0); }
   // e2e only (dev login + GYM_TEST_RAGE=1): a juiced bug's roid rage always goes off, so the screenshot can show it
@@ -359,7 +361,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const dying = barn.dyingOf(p.id); // drank the purple acid, not treated yet
     return { id: p.id, name: p.name, kind: p.kind || 'guest', email: p.login?.email || p.google?.email || null, picture: p.google?.picture || null,
       username: p.login?.username || null, hasPassword: !!p.login?.hash, googleLinked: !!p.google && p.kind !== 'dev',
-      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), gold: service.leprechaun?.summary(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}), ...(foreman.visitOf(p.id) ? { visit: foreman.visitOf(p.id) } : {}) };
+      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), gold: service.leprechaun?.summary(p), ...(monorail.summary(p) ? { monorail: monorail.summary(p) } : {}), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}), ...(foreman.visitOf(p.id) ? { visit: foreman.visitOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
@@ -639,6 +641,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // ----- Acid Mines -----
   api.get('/fawn', needPlayer, wrap((req) => fawn.status(accounts.ensure(req.player))));
   api.post('/fawn/claim', needPlayer, wrap((req) => fawn.claim(accounts.ensure(req.player))));
+  api.get('/monorail', needPlayer, wrap((req) => monorail.status(accounts.ensure(req.player))));
+  api.post('/monorail/invest', needPlayer, wrap((req) => monorail.invest(accounts.ensure(req.player), req.body?.amount)));
   const mineOffice = req => ({ ...mines.office(req.player), valley: valley.office(req.player) });
   api.get('/mines/office', needPlayer, wrap(mineOffice));
   api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
@@ -1095,7 +1099,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, sessions: sessions.doc.sessions,
     battles: barn.battleLog?.doc?.entries || [], tables: service.store.allTables(), tracked: usageLog.days(), trackedSince: usageLog.since }), getCtx: () => ({
     now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, worth: netWorth,
-    docs: { mines: mines.doc, pvp: pvp.doc, fawn: fawn.doc, foff: foff.doc, slots: slots.doc, blackjack: bj.doc, sessions: sessions.doc },
+    docs: { mines: mines.doc, pvp: pvp.doc, fawn: fawn.doc, monorail: monorail.doc, foff: foff.doc, slots: slots.doc, blackjack: bj.doc, sessions: sessions.doc },
     stickDay: mines.stickDayInfo(), files: dataFiles(service.store.dir) }) });
   mountDetention({ api, wrap, needPlayer, detention, isAdmin: (req) => isAdmin(req, adminCfg), players: () => service.store.players });
   mountConquest({ app, api, conquest, auth, wrap });
@@ -1203,5 +1207,5 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
   const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); gold.close(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
-  return { app, service, shutdown, leprechaun: gold, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs, detention };
+  return { app, service, shutdown, leprechaun: gold, monorail, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs, detention };
 }
