@@ -2,6 +2,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { fieldLook, lockerFor } from './locker.js';
 import { mineDay } from '../engine/daily-maze.js';
 import { traceAction, traceSites } from './traces.js';
+import { campaignAction, campaignGuide, campaignView, stealthStats } from './campaign/index.js';
+import { NuisanceDinosaurManager } from './campaign/nuisanceDinos.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
 import { lifetimeRate } from '../engine/creatures.js';
@@ -290,7 +292,7 @@ function beach(a, sea) {
 
 // Input describes a direction and gait. The server decides distance, slope,
 // acceleration and swimming speed, even when the client misses a few frames.
-function stride(p, t, rough, sea, chased) {
+function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const intent = p.input?.until >= t ? p.input : null;
   if (intent) p.yaw = intent.yaw;
   const input = p.dodge > 0 ? p.dash : intent;
@@ -300,7 +302,7 @@ function stride(p, t, rough, sea, chased) {
   const dash = p.dodge > 0;
   p.sneaking = !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
   const run = moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
-  let pace = p.sneaking ? 2.1 : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
+  let pace = p.sneaking ? 2.1 * sneakSpeedMult : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
   if (depth > MAX_WADE) pace = (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83);
   else if (depth > 0 && run) pace = (9 - 3 * depth / MAX_WADE) * (rough ? 0.85 : 1) * (p.partner.hp ? 1 : 0.72);
   else if (depth > 0) pace = Math.min(pace, (rough ? 3.6 : 4.5) - (2.05 * depth) / MAX_WADE);
@@ -488,6 +490,7 @@ export class World {
     this.visitor = new FaunVisit();
     this.slips = new TimeSlips();
     this.dinosaurs = new DinosaurVisits();
+    this.nuisanceDinos = new NuisanceDinosaurManager();
     this.swept = new Set();
     this.walk = (a, b, speed, stop) => walk(a, b, speed, stop, this.sky.sea);
     this.clock();
@@ -1109,6 +1112,19 @@ export class World {
       if (m.act === 'flee' || m.act === 'camp') note('Trainer battle—no escape!');
       return;
     }
+    if (p.nuisanceEncounter) {
+      if (m.act === 'campaignNuisanceResolve' && campaignAction(h, p, m, t, this.nuisanceDinos, note)) {
+        this.dirty = true;
+      }
+      return;
+    }
+    if (
+      (typeof m.act === 'string' && m.act.startsWith('campaign')) ||
+      (m.act === 'use' && typeof m.id === 'string' && (m.id.startsWith('rune-') || m.id.startsWith('obj-')))
+    ) {
+      if (campaignAction(h, p, m, t, this.nuisanceDinos, note)) this.dirty = true;
+      return;
+    }
     if (m.act === 'bunkmanjiDig') {
       const { face } = bunkmanjiSpot13();
       if (!this.bunkmanji || p.safe || p.duel || !p.hp || distance(p, face) > DIG_REACH_13) return;
@@ -1133,7 +1149,7 @@ export class World {
     if (m.act === 'medic') {
       if (!p.safe || !inCamp(p) || p.duel || p.drill || p.hunt || p.target || !p.hp) return;
       if (p.hp === 100 && b.hp === b.maxHp) return note('Clean bill of health. No charge ♡');
-      if (!this.payMedic?.(p.id)) return note('Treatment costs $' + medic.fee + '.');
+      if (!h.campaign?.masterTimePunch && !this.payMedic?.(p.id)) return note('Treatment costs $' + medic.fee + '.');
       p.hp = 100;
       b.hp = b.maxHp;
       this.dirty = true;
@@ -1540,6 +1556,11 @@ export class World {
       this.dirty = true;
       say(p, 'The trainer lost interest and wandered off.', t);
     }
+    if (p.nuisanceEncounter) {
+      p.input = null;
+      p.speed = 0;
+      return;
+    }
     if (p.trainerBattle) {
       p.input = null;
       p.speed = 0;
@@ -1573,7 +1594,7 @@ export class World {
     if (p.lure) beach(p.lure, this.sky.sea);
     const rough = this.sky.surge > 0 || this.skyAt(p).weather === 'storm';
     const chased = this.dinosaurs.hunting(p);
-    stride(p, t, rough, this.sky.sea, chased);
+    stride(p, t, rough, this.sky.sea, chased, stealthStats(h.campaign).sneakSpeedMult);
     diveStep(p, h, STEP);
     burnMiner(p, t);
     if (!p.hp) return this.leave(p, true, 'lava');
@@ -2147,6 +2168,7 @@ export class World {
         partnerFlight(p, before, target, this.t, STEP);
       }
     }
+    this.nuisanceDinos.step(STEP, this.t, players, (pl) => this.profile(pl), (pl) => this.dinosaurs.hunting(pl));
     if (this.carrionTick !== Math.floor(this.t)) {
       this.carrionTick = Math.floor(this.t);
       this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);
@@ -2468,6 +2490,7 @@ export class World {
       legendary: alone ? null : activeLegendaryView(this.doc, this.wilds, this.t),
       trainers: alone ? [] : trainersSnapshot(this.trainers, p, h, this.now()),
       trainerBattle: safeTrainerBattleView(p.trainerBattle, this.t).view,
+      campaign: campaignView(h, p, this.t, this.nuisanceDinos),
       home: h,
       history: this.history.view(p),
       den: this.den.view(p, h),
@@ -2476,7 +2499,7 @@ export class World {
       miningSeconds: work?.seconds,
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
-      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
+      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || campaignGuide(h) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,
       observation: alone ? null : p.observation,
       lure: p.lure,

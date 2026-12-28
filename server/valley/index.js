@@ -19,6 +19,7 @@ import { validTraining } from './training.js';
 import { validTrainers, validTrainerBattle } from './trainers.js';
 import { validDiveLog } from './diving.js';
 import { validCase } from './mystery.js';
+import { validCampaign } from './campaign/index.js';
 import { validCollection, validSpecimen } from './expedition.js';
 import { lockerFor, validOutfit } from './locker.js';
 import { World, newWorld } from './world.js';
@@ -52,7 +53,7 @@ function validSave(doc) {
     (h.acidLessons === undefined || (Number.isInteger(h.acidLessons) && h.acidLessons >= 0 && h.acidLessons <= 3)) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
     validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validTrainers(h) && validDiveLog(h.diveLog) &&
-    validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
+    validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCampaign(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&

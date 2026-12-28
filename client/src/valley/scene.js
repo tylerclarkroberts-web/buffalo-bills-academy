@@ -35,6 +35,7 @@ import { loadModels, refine } from './models.js';
 import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
 import { makeBunkmanji } from './bunkmanjiScene.js';
+import { createCampaignLayer } from './campaign/campaignScene.js';
 
 const { abs, atan2, cos, exp, hypot, max, min, PI, sin } = Math;
 const V = T.Vector3;
@@ -272,6 +273,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
     encounters = makeEncounters(scene, floor, marks, fx);
   const nightField = makeNightField(scene, camera, atlas);
   const bunkmanji = makeBunkmanji(scene);
+  const campaignLayer = createCampaignLayer(scene, floor);
   const actors = new Map(),
     targets = new Map(),
     carryCatch = fieldJar(scene);
@@ -696,6 +698,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
         trainerAlert.rotation.y = reduced ? 0 : time * 2.4;
       }
     }
+    campaignLayer.update(s.campaign, time);
     guidePin.visible = beam.visible = false;
     if (!s.home.notebook && distance(me, burrow) < 74) {
       // The sentry is scenery until the miner searches the body.
