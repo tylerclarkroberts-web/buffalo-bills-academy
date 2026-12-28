@@ -11,22 +11,44 @@ const DOGE = 0.125, NSKT = 0.000002;
 
 function jsonRes(body, ok = true) { return { ok, status: ok ? 200 : 500, json: async () => body }; }
 
-/** Fake price feeds. fail: { doge, nskt } makes that coin's live price unavailable. */
-function fakeFetch(calls, fail = {}) {
-  return async (url) => {
+const SOL_USD = 100;
+/** Build a fake pump.fun bonding-curve account with the given virtual reserves (raw units). */
+function curveAccount(vToken, vSol, complete = false) {
+  const b = Buffer.alloc(81);
+  b.writeBigUInt64LE(BigInt(vToken), 8); b.writeBigUInt64LE(BigInt(vSol), 16); b[48] = complete ? 1 : 0;
+  return { owner: '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P', data: [b.toString('base64'), 'base64'] };
+}
+// Baseline reserves chosen so spot = 30 SOL / 1.5e9 tokens x $100 = $0.000002 = NSKT.
+const BASE = { vToken: 1_500_000_000_000_000, vSol: 30_000_000_000 };
+
+/**
+ * Fake price feeds. fail: { doge, nskt } makes that coin's live price unavailable.
+ * chain.curve is the bonding-curve account served by the fake Solana RPC (mutable, to simulate trades).
+ * Jupiter reports an inflated last-trade price, which must never be used.
+ */
+function fakeFetch(calls, fail = {}, chain = { curve: curveAccount(BASE.vToken, BASE.vSol) }) {
+  return async (url, opts = {}) => {
     url = String(url); calls.push(url);
     if (url.includes('coingecko') || url.includes('coinbase.com/v2/prices/DOGE')) {
       if (fail.doge) throw new Error('down');
       return url.includes('coingecko') ? jsonRes({ dogecoin: { usd: DOGE } }) : jsonRes({ data: { amount: String(DOGE) } });
     }
-    if (url.includes('jup.ag')) return fail.nskt ? jsonRes({}, false) : jsonRes({ MINT: { usdPrice: NSKT } });
-    if (fail.nskt) throw new Error('down');
-    if (url.includes('dexscreener')) return jsonRes([{ baseToken: { address: 'MINT' }, priceUsd: String(NSKT), liquidity: { usd: 1 } }]);
+    if (url.includes('coinbase.com/v2/prices/SOL-USD')) return fail.nskt ? jsonRes({}, false) : jsonRes({ data: { amount: String(SOL_USD) } });
+    if (url.includes('solana.com') || url.includes('publicnode.com')) {
+      if (fail.nskt) throw new Error('down');
+      const body = JSON.parse(opts.body);
+      if (body.method === 'getAccountInfo') return jsonRes({ result: { value: body.params[0] === 'CURVE' || (chain.anyCurve && body.params[0] !== 'POOL') ? chain.curve : (chain.pools?.[body.params[0]] ?? null) } });
+      if (body.method === 'getMultipleAccounts') return jsonRes({ result: { value: chain.vaults || [] } });
+      throw new Error('unexpected rpc ' + body.method);
+    }
+    if (url.includes('jup.ag')) return jsonRes({ MINT: { usdPrice: NSKT * 1.15 } });
+    if (url.includes('dexscreener')) return jsonRes(chain.pairs || [{ baseToken: { address: 'MINT' }, priceUsd: String(NSKT * 1.15), liquidity: { usd: 1 } }]);
+    if (url.includes('geckoterminal')) return jsonRes({ data: [{ attributes: { base_token_price_usd: String(NSKT * 1.15) } }] });
     throw new Error('unexpected ' + url);
   };
 }
 
-function setup(players, { fail = {}, sources } = {}) {
+function setup(players, { fail = {}, sources, chain } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'academy-market-'));
   const store = new Store(dir);
   for (const p of players) store.players[p.id] = p;
@@ -36,10 +58,10 @@ function setup(players, { fail = {}, sources } = {}) {
   accounts.onLog = (p, e) => ledger.push({ p: p.id, ...e });
   const calls = [];
   let nowMs = 5000;
-  const market = new Market({ store, accounts, now: () => nowMs, fetchImpl: fakeFetch(calls, fail), snapshots: false,
-    sources: sources === undefined ? { NSKT: { ...defaultSources('MINT').NSKT } } : sources });
+  const market = new Market({ store, accounts, now: () => nowMs, fetchImpl: fakeFetch(calls, fail, chain), snapshots: false,
+    sources: sources === undefined ? { NSKT: { ...defaultSources('MINT', 'CURVE').NSKT } } : sources });
   market.shutdown(); // no background timers in tests
-  return { dir, store, accounts, market, calls, ledger, advance: (ms) => { nowMs += ms; }, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return { dir, store, accounts, market, calls, ledger, chain, advance: (ms) => { nowMs += ms; }, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 const player = (id, name, bankroll, holdings) => ({ id, name, bankroll, holdings, invest: { realized: 0 }, txns: [] });
 const dogeCalls = (calls) => calls.filter((u) => u.includes('coingecko') || u.includes('DOGE')).length;
@@ -129,7 +151,7 @@ test('DOGE conversion: live-value swap into NSKT, cost basis kept, ledger writte
     const r2 = await f.market.convertDoge();
     assert.equal(r2.skipped, true);
     await f.market.quotes();
-    assert.equal(f.calls.length, callsBefore + 1, 'quotes only refreshes NSKT');
+    assert.equal(f.calls.length, callsBefore + 2, 'quotes only refreshes NSKT (curve reserves + SOL-USD)');
     assert.equal(dogeCalls(f.calls), 1, 'DOGE price fetched once, for the conversion only');
     assert.equal(JSON.stringify(P), snap);
     assert.equal(f.ledger.filter((e) => e.type === 'invest-convert').length, 3);
@@ -159,9 +181,110 @@ for (const fail of [{ doge: true }, { nskt: true }, { doge: true, nskt: true }])
 test('DOGE conversion with custom sources lacking NSKT, falls back to default NSKT source', async () => {
   const f = setup([player('k', 'KornHog', 100, { DOGE: { units: 1000, cost: 100 } })], { sources: {} });
   try {
-    // default NSKT source uses the real mint; fake fetch only answers MINT, so NSKT is unavailable -> postponed, untouched
+    // default NSKT source uses the real mint and its real curve account; the fake RPC only serves CURVE, so NSKT is unavailable -> postponed, untouched
     const r = await f.market.convertDoge();
     assert.equal(r.postponed, true);
     assert.ok(f.store.players.k.holdings.DOGE.units === 1000);
+  } finally { f.cleanup(); }
+});
+
+// ---- NSKT spot price from live reserves (Dec 2026 fix) ----
+const B58A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function b58decode(s) {
+  let n = 0n;
+  for (const c of s) n = n * 58n + BigInt(B58A.indexOf(c));
+  let hex = n.toString(16); if (hex.length % 2) hex = '0' + hex;
+  let b = Buffer.from(hex, 'hex');
+  for (const c of s) { if (c === '1') b = Buffer.concat([Buffer.alloc(1), b]); else break; }
+  return b;
+}
+const setReserves = (chain, vToken, vSol, complete = false) => { chain.curve = curveAccount(vToken, vSol, complete); };
+const spot = (vToken, vSol) => (vSol / 1e9) / (vToken / 1e6) * SOL_USD;
+
+test('NSKT is priced from bonding-curve reserves, never from Jupiter/DexScreener/GeckoTerminal last-trade prices', async () => {
+  const chain = { curve: curveAccount(BASE.vToken, BASE.vSol) };
+  const f = setup([player('a', 'Ann', 1000, {})], { chain });
+  try {
+    const q = await f.market.price('NSKT');
+    assert.ok(Math.abs(q.price - NSKT) < 1e-15, 'spot from reserves: ' + q.price);
+    assert.ok(!f.calls.some((u) => /jup\.ag|geckoterminal/.test(u)), 'aggregators are not consulted');
+    assert.ok(!f.calls.some((u) => u.includes('dexscreener')), 'DexScreener is not consulted while on the curve');
+  } finally { f.cleanup(); }
+});
+
+test('a real pump shows up immediately, and a buy followed by an equal-size sell returns the price to baseline', async () => {
+  const chain = { curve: curveAccount(BASE.vToken, BASE.vSol) };
+  const f = setup([player('b', 'Bentz', 1000, {})], { chain });
+  try {
+    const p = f.store.players.b;
+    const base = (await f.market.price('NSKT')).price;
+    // Real pump: ~4.87 SOL buys into the curve (constant product on virtual reserves).
+    const k = BASE.vToken * BASE.vSol;
+    const pumpedSol = BASE.vSol + 4_873_700_000;
+    const pumpedTok = Math.round(k / pumpedSol);
+    setReserves(chain, pumpedTok, pumpedSol);
+    f.advance(TRADE_CACHE_MS + 100);
+    const pumped = (await f.market.price('NSKT', { maxAge: TRADE_CACHE_MS })).price;
+    assert.ok(Math.abs(pumped - spot(pumpedTok, pumpedSol)) < 1e-18);
+    assert.ok(pumped > base * 1.25, `pump is reflected right away (${base} -> ${pumped})`);
+    const buy = await f.market.buy(p, 'NSKT', 1000);
+    assert.equal(buy.price, pumped, 'an in-app buy during a real pump pays the pumped spot price');
+    // Equal-size sell: the same tokens come back and reserves return to baseline. The sell's average
+    // execution price equals the buy's (well above baseline), but the spot price is back to baseline.
+    setReserves(chain, BASE.vToken, BASE.vSol);
+    f.advance(HOLD_MS);
+    const after = (await f.market.price('NSKT', { maxAge: TRADE_CACHE_MS })).price;
+    assert.ok(Math.abs(after - base) < 1e-18, `price back to baseline after the dump (${after} vs ${base})`);
+    const sell = await f.market.sell(p, 'NSKT', { all: true });
+    assert.equal(sell.price, after);
+    assert.ok(Math.abs(sell.proceeds - 1000 * base / pumped) <= 0.01, 'sold at the reverted baseline price, not the sell trade average: ' + sell.proceeds);
+  } finally { f.cleanup(); }
+});
+
+test('if the reserve read fails, the last known price is used (marked stale) and aggregators are still not used', async () => {
+  const chain = { curve: curveAccount(BASE.vToken, BASE.vSol) };
+  const f = setup([player('a', 'Ann', 1000, {})], { chain });
+  try {
+    const first = await f.market.price('NSKT');
+    f.advance(61_000);
+    f.market.fetchImpl = fakeFetch(f.calls, { nskt: true }, chain);
+    const q = await f.market.price('NSKT');
+    assert.equal(q.stale, true);
+    assert.equal(q.price, first.price);
+    assert.ok(!f.calls.some((u) => /jup\.ag|geckoterminal/.test(u)));
+  } finally { f.cleanup(); }
+});
+
+test('the backup Solana RPC is tried when the first one fails', async () => {
+  const chain = { curve: curveAccount(BASE.vToken, BASE.vSol) };
+  const f = setup([player('a', 'Ann', 1000, {})], { chain });
+  try {
+    const inner = fakeFetch(f.calls, {}, chain);
+    f.market.fetchImpl = async (url, opts) => { if (String(url).includes('api.mainnet-beta.solana.com')) { f.calls.push(String(url)); throw new Error('down'); } return inner(url, opts); };
+    const q = await f.market.price('NSKT');
+    assert.ok(Math.abs(q.price - NSKT) < 1e-15);
+    assert.ok(f.calls.some((u) => u.includes('publicnode.com')));
+  } finally { f.cleanup(); }
+});
+
+test('after graduation the price comes from the PumpSwap pool vault reserves', async () => {
+  const { NSKT_MINT } = await import('../server/market.js');
+  const POOL = 'POOL';
+  const poolBuf = Buffer.alloc(211);
+  b58decode(NSKT_MINT).copy(poolBuf, 43);
+  b58decode('So11111111111111111111111111111111111111112').copy(poolBuf, 75);
+  b58decode(NSKT_MINT).copy(poolBuf, 139); // base vault (any valid pubkey)
+  b58decode('So11111111111111111111111111111111111111112').copy(poolBuf, 171); // quote vault
+  const vault = (ui) => ({ data: { parsed: { info: { tokenAmount: { uiAmount: ui } } } } });
+  const chain = { anyCurve: true, curve: curveAccount(0, 0, true),
+    pairs: [{ dexId: 'pumpswap', pairAddress: POOL, baseToken: { address: NSKT_MINT }, quoteToken: { address: 'So11111111111111111111111111111111111111112' }, priceUsd: '0.0009', liquidity: { usd: 5 } }],
+    pools: { POOL: { owner: 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA', data: [poolBuf.toString('base64'), 'base64'] } },
+    vaults: [vault(200_000_000), vault(80)] };
+  const f = setup([player('a', 'Ann', 1000, {})], { chain, sources: undefined });
+  try {
+    f.market.sources = { NSKT: { ...defaultSources(NSKT_MINT).NSKT } };
+    const q = await f.market.price('NSKT');
+    const expect = (80 / 200_000_000) * SOL_USD;
+    assert.ok(Math.abs(q.price - expect) < 1e-18, `${q.price} vs ${expect}`);
   } finally { f.cleanup(); }
 });

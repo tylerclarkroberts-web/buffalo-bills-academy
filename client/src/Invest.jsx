@@ -52,7 +52,7 @@ export default function Invest() {
         </div>
       )}
       {!me && <SignIn compact next="/invest" />}
-      <p className="small muted foot-note">Your holdings move with the live price and count toward net worth. NSKT price from Jupiter, DexScreener or the coin's pump.fun bonding curve on Solana. Refreshed at most once a minute; if a source is down, the last known price is used.</p>
+      <p className="small muted foot-note">Your holdings move with the live price and count toward net worth. NSKT price is the coin's actual live price, read from its pump.fun bonding curve on Solana (its trading pool once it graduates). Refreshed at most once a minute; if a source is down, the last known price is used.</p>
     </div>
   );
 }
