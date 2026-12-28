@@ -15,6 +15,17 @@ export const MIN_BIG_BLIND = 20;
 /** A table keeps its latest big hand this long, so anyone who opens it soon after still has to watch. */
 export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Hands won because everyone else folded, with a contested pot of $1,000 or more ($1,000 exactly counts, same
+ * threshold as BIG_POT_DOLLARS) and at $10/$20 and up, play one of these three retreat comedies instead of the
+ * showdown scenes. Showdowns keep the scenes above, untouched.
+ */
+export const FOLD_SCENES = [
+  { id: 'french-retreat', title: 'STRATEGIC WITHDRAWAL', ms: 8000 },
+  { id: 'orc-flight', title: 'THE ORCS HAVE FLED', ms: 8000 },
+  { id: 'saloon-getaway', title: 'YELLOW-BELLIED GETAWAY', ms: 8000 },
+];
+
 export const SCENES = {
   top30: [
     { id: 'spartan-teabag', title: 'SPARTAN TEABAG', ms: 7500 },
@@ -44,6 +55,19 @@ export function stakesAllowBigHand(bb) {
   return Number(bb) >= MIN_BIG_BLIND;
 }
 
+/** Same table + hand always gives the same fold scene, on every screen. Salted so it is not tied to the showdown pick. */
+export function pickFoldScene(tableCode, handNo) {
+  let h = 2166136261;
+  for (const c of 'fold:' + String(tableCode).toUpperCase() + '#' + handNo) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13;
+  return FOLD_SCENES[(h >>> 0) % FOLD_SCENES.length];
+}
+
+/** The scene a recorded big hand plays: a fold win gets a retreat comedy, a showdown keeps its tier's scene. */
+export function sceneFor(big, tableCode) {
+  return big && big.endedBy === 'fold' ? pickFoldScene(tableCode, big.number) : pickScene(big.tier, tableCode, big.number);
+}
+
 /** Tier for a contested pot in dollars, or null. Only $10/$20 tables and above qualify. */
 export function tierFor(pot, bb) {
   if (!(bb > 0) || !stakesAllowBigHand(bb)) return null;
@@ -65,7 +89,7 @@ export function pickScene(tier, tableCode, handNo) {
  * Winners are whoever took contested chips (an unmatched bet coming back is not a win). Losers are everyone who
  * put chips in and didn't win, showdown players first; if there are none, the rest of the seats take the roast.
  */
-export function bigHandRecord({ number, bb, result, contributed, seats, endedAt }) {
+export function bigHandRecord({ number, bb, result, contributed, seats, endedAt, endedBy = 'showdown' }) {
   const pot = contestedPot(result.winners, contributed);
   const tier = tierFor(pot, bb);
   if (!tier) return null;
@@ -84,5 +108,5 @@ export function bigHandRecord({ number, bb, result, contributed, seats, endedAt 
   // Skipped-preflop blinds are dead money, so a player can lose chips without a "contribution": add anyone who showed.
   for (const id of shownIds) if (id && !won.has(id) && nameOf.has(id) && !losers.some((l) => l.playerId === id)) losers.push({ playerId: id, name: nameOf.get(id) });
   if (!losers.length) losers = [...nameOf].filter(([id]) => !won.has(id)).map(([id, name]) => ({ playerId: id, name }));
-  return { number, endedAt, tier, pot, bb, winners, losers };
+  return { number, endedAt, tier, pot, bb, winners, losers, endedBy: endedBy === 'fold' ? 'fold' : 'showdown' };
 }

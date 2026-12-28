@@ -62,6 +62,15 @@ export function play(name) {
       case 'beep': tone(1000, 1000, 0, 0.18, 'square', 0.045); break;
       case 'rev': tone(48, 140, 0, 0.55, 'sawtooth', 0.09); tone(52, 150, 0, 0.55, 'square', 0.04); noise(0, 0.55, 400, 0.12, true); break;
       case 'zap': tone(1500, 300, 0, 0.12, 'square', 0.04); break;
+      // big-pot fold shows
+      case 'accordion': [262, 330, 392, 330, 294, 349, 440, 349].forEach((n, i) => { tone(n, n, i * 0.16, 0.15, 'sawtooth', 0.03); tone(n * 1.006, n * 1.006, i * 0.16, 0.15, 'square', 0.015); }); break;
+      case 'bugle': [392, 523, 659, 523, 659, 784].forEach((n, i) => tone(n, n, i * 0.13, 0.12, 'sawtooth', 0.04)); break;
+      case 'warhorn': tone(98, 92, 0, 1.4, 'sawtooth', 0.07); tone(147, 139, 0, 1.4, 'sawtooth', 0.04); tone(196, 185, 0.1, 1.3, 'square', 0.015); break;
+      case 'step': noise(0, 0.07, 500, 0.12); tone(120, 60, 0, 0.07, 'sine', 0.08); break;
+      case 'gallop': noise(0, 0.06, 700, 0.14); tone(150, 70, 0, 0.06, 'sine', 0.09); noise(0.1, 0.05, 700, 0.1); break;
+      case 'doors': noise(0, 0.25, 900, 0.16, true); tone(180, 260, 0, 0.3, 'sawtooth', 0.03); noise(0.32, 0.18, 900, 0.12); tone(250, 170, 0.32, 0.25, 'sawtooth', 0.025); break;
+      case 'neigh': tone(900, 1300, 0, 0.18, 'sawtooth', 0.05); tone(1300, 600, 0.18, 0.45, 'sawtooth', 0.05); tone(650, 300, 0.5, 0.3, 'square', 0.02); break;
+      case 'piano': [523, 659, 784, 659, 880, 784, 659, 523, 587, 494, 392].forEach((n, i) => { tone(n, n, i * 0.11, 0.1, 'triangle', 0.06); if (i % 2 === 0) tone(n / 2, n / 2, i * 0.11, 0.1, 'square', 0.015); }); break;
       default: break;
     }
   } catch { /* audio is optional */ }
