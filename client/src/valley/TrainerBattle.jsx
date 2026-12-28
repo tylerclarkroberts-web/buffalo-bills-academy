@@ -41,7 +41,7 @@ function GritPips({ grit, max }) {
   );
 }
 
-export default function TrainerBattle({ battle, send }) {
+export default function TrainerBattle({ battle, send, onRelease }) {
   const [surge, setSurge] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -51,8 +51,35 @@ export default function TrainerBattle({ battle, send }) {
       setSurge(false);
     }
   }, [battle?.round, battle?.phase, battle?.id]);
+  // A move the server never answers (dropped socket frame, rejected choice)
+  // must not leave every move button disabled for good.
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setBusy(false), 2500);
+    return () => clearTimeout(timer);
+  }, [busy]);
 
   if (!battle) return null;
+
+  const broken =
+    !battle.trainer ||
+    !['ambush', 'active', 'resolved'].includes(battle.phase) ||
+    (battle.phase !== 'resolved' && (!battle.player || !battle.enemy));
+  if (broken) {
+    return (
+      <div className="tb-backdrop" role="dialog" aria-modal="true" aria-label="Trainer battle interrupted">
+        <div className="tb-card tb-phase-broken">
+          <div className="tb-result">
+            <div className="tb-kicker">TRAINER BATTLE INTERRUPTED</div>
+            <p className="tb-loss-note">Something went wrong with this trainer. You can keep exploring.</p>
+            <button type="button" className="tb-primary-btn" onClick={() => (onRelease ? onRelease() : send({ act: 'trainerRelease' }))}>
+              Continue Expedition
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const { phase, trainer, player, enemy, moves = [], logs = [], outcome, rewards } = battle;
   const canSurge = (player?.grit ?? 0) >= (player?.gritMax ?? 3);

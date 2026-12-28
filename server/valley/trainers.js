@@ -508,6 +508,29 @@ export function stepTrainerMove(battle, rawMoveId) {
   return { S, events, over: S.over, winner: S.winner };
 }
 
+/**
+ * Failsafe view. A saved trainer battle that cannot be replayed (corrupt
+ * fighter, unknown trainer, bad choices) must never freeze the miner forever
+ * or throw inside the snapshot and pause the whole expedition. Such a battle
+ * is reported as broken so the caller can release the miner.
+ */
+export function safeTrainerBattleView(battle, t) {
+  if (!battle) return { view: null, broken: false };
+  try {
+    if (!validTrainerBattle(battle)) return { view: null, broken: true };
+    const view = trainerBattleView(battle, t);
+    if (!view || !view.trainer || !['ambush', 'active', 'resolved'].includes(view.phase)) return { view: null, broken: true };
+    if (view.phase !== 'resolved' && (!view.player || !view.enemy || !Array.isArray(view.moves))) return { view: null, broken: true };
+    if (view.phase === 'active' && !view.moves.some((m) => !m.blocked)) {
+      // Every move blocked would leave the miner with nothing to press.
+      return { view, broken: !view.moves.length };
+    }
+    return { view, broken: false };
+  } catch {
+    return { view: null, broken: true };
+  }
+}
+
 export function trainerBattleView(battle, t) {
   if (!battle) return null;
   const def = TRAINER_BY_ID[battle.trainerId];
