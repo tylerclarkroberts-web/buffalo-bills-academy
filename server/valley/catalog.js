@@ -123,6 +123,13 @@ export const shipmentValue = cargo => cargo.origin
 export const FIRST_ACID_FLOOR_S = 8;
 export const firstAcidSeconds = (rate = 1) => Math.max(FIRST_ACID_FLOOR_S, Math.ceil(24 / Math.max(1, rate)));
 export const SEEP_REACH = 2.5;
+export const GEYSER_CHANCE = 0.2;
+export const CRAWL_SPEED = 2.2;
+export const ACID_HAUL_SPEED_MULT = 0.58;
+export const NURSE_REACH = 5.5;
+export const NURSE_HEAL_SECONDS = 3;
+export const SEEP_MIN_DIST_INNER = 360;
+export const SEEP_MIN_DIST_OUTER = 540;
 
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [

@@ -1710,6 +1710,8 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     activity = 0,
     sprint = 0,
     sneak = 0,
+    crawl = 0,
+    crawlPhase = 0,
     seated = 0,
     wave = 0,
     dip = 0;
@@ -1771,6 +1773,8 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
       activity += (min(1, speed / 2.3) - activity) * ease;
       sprint += ((state.running && !state.sneaking ? 1 : 0) - sprint) * ease;
       sneak += ((state.sneaking ? 1 : 0) - sneak) * (reduced ? 1 : ease);
+      crawl += ((state.burned ? 1 : 0) - crawl) * (reduced ? 1 : ease);
+      if (crawl > 0.01) crawlPhase = (crawlPhase + dt * min(10, speed * 2.8)) % (2 * PI);
       dip += ((state.dodge > 0 ? 1 : 0) - dip) * ease;
       seated += ((state.gesture === 'sit' ? 1 : 0) - seated) * (reduced ? 1 : ease * 0.56);
       wave += ((state.gesture === 'wave' ? 1 : 0) - wave) * (reduced ? 1 : ease);
@@ -1863,9 +1867,33 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
           elbow.rotation.x += swim * (-0.54 + 0.45 * reach - elbow.rotation.x);
         }
       }
-      const order = !reduced && !swim && !state.gesture && signal(state.partner, dt);
+      if (crawl > 0.01 && !swim) {
+        const c = crawl;
+        const movingCrawl = min(1, speed / 1.4);
+        const sway = reduced ? 0 : sin(crawlPhase) * movingCrawl;
+        root.position.y += c * (0.34 + (reduced ? 0 : 0.025 * Math.abs(sway)) - root.position.y);
+        torso.rotation.x += c * (1.36 - torso.rotation.x);
+        torso.rotation.z += c * (0.14 * sway - torso.rotation.z);
+        torso.rotation.y += c * (0.18 * sway - torso.rotation.y);
+        neck.rotation.x += c * (-1.04 - neck.rotation.x);
+        for (const { s, hip, knee, ankle, arm, elbow } of limbs) {
+          const reach = reduced ? 0 : sin(crawlPhase + (s < 0 ? PI : 0)) * movingCrawl;
+          arm.rotation.x += c * (-1.45 + 0.55 * reach - arm.rotation.x);
+          arm.rotation.z += c * (s * 0.28 - arm.rotation.z);
+          elbow.rotation.x += c * (-0.52 - 0.35 * max(0, -reach) - elbow.rotation.x);
+          hip.rotation.x += c * (-0.32 - 0.36 * reach - hip.rotation.x);
+          knee.rotation.x += c * (0.92 + 0.35 * max(0, reach) - knee.rotation.x);
+          ankle.rotation.x += c * (0.55 - ankle.rotation.x);
+        }
+      }
+      const order = !reduced && !swim && !state.burned && !state.gesture && signal(state.partner, dt);
       if (order) minerSignal(state.partner.command, order, torso, limbs);
-      mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);
+      if (state.burned) {
+        const pulse = reduced ? 0.22 : 0.2 + 0.12 * sin(t * 4.5);
+        mesh.material.emissive.setRGB(max(min(0.6, (state.hurt || 0) * 3), pulse * 1.15), pulse * 0.58, 0.03);
+      } else {
+        mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);
+      }
       return equipment?.pose(state, dt, reduced, swim, lead, grade);
     },
   };

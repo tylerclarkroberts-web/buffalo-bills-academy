@@ -87,11 +87,11 @@ export const isPredator = (species) => !!dinosaurs[species]?.predator;
 
 export function guardChance(d) {
   const curve = [
-    [165, 0.7],
-    [300, 0.75],
-    [500, 0.88],
-    [700, 0.95],
-    [810, 0.98],
+    [165, 0.88],
+    [300, 0.94],
+    [500, 0.98],
+    [700, 1],
+    [810, 1],
   ];
   for (let i = 1; i < curve.length; i++) {
     const [x, y] = curve[i],
@@ -119,20 +119,52 @@ export function seepGuard(n) {
   const dist = Math.hypot(n.x, n.z);
   const roll = (seed >>> 0) / 4294967296 / guardChance(dist);
   if (roll >= 1) return { seed, roll, species: null, mult: 1 };
-  const choices = [
-    'dilophosaurus',
-    'velociraptor',
-    'allosaurus',
-    'dilophosaurus',
-    dist > 350 ? predator : 'allosaurus',
-    'allosaurus',
-    'triceratops',
-    'stegosaurus',
-    'ankylosaurus',
-    'pachycephalosaurus',
-  ];
+  const choices =
+    dist > 350
+      ? [
+          'velociraptor',
+          'allosaurus',
+          'dilophosaurus',
+          predator,
+          'velociraptor',
+          'allosaurus',
+          'dilophosaurus',
+          predator,
+          'triceratops',
+          'ankylosaurus',
+        ]
+      : [
+          'dilophosaurus',
+          'velociraptor',
+          'allosaurus',
+          'dilophosaurus',
+          'allosaurus',
+          'velociraptor',
+          'allosaurus',
+          'triceratops',
+          'stegosaurus',
+          'ankylosaurus',
+        ];
   const species = choices[Math.floor(roll * 10)];
   return { seed, roll, species, mult: GUARD_MULT[species] || 1 };
+}
+
+// Far seeps attract additional predator flankers so a miner cannot simply wait
+// out a single wandering guard.
+export function seepGuardPack(n) {
+  const primary = seepGuard(n);
+  if (!primary.species) return [];
+  const dist = Math.hypot(n.x, n.z);
+  const extraCount = dist >= 520 ? 2 : dist >= 320 ? 1 : 0;
+  const pack = [primary.species];
+  const flankers = ['velociraptor', 'dilophosaurus', 'allosaurus', predator];
+  let s = primary.seed;
+  for (let i = 0; i < extraCount; i++) {
+    s = (Math.imul(s ^ (i + 17), 16777619) >>> 0);
+    const pool = dist >= 520 ? flankers : flankers.slice(0, 3);
+    pack.push(pool[s % pool.length]);
+  }
+  return pack;
 }
 
 // Shared by observation, pursuit and footfalls. Facing is deliberately

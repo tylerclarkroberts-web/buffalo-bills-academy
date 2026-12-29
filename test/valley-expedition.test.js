@@ -30,6 +30,7 @@ function fixture() {
     () => now,
     () => 'One to Barn'
   );
+  game.geyserRng = () => 0.99;
   const join = (id) => game.connect(id, id, { name: 'Custard', species: 'lamprima', bornAt: 1, level: 8 });
   const p = join('Scout');
   const h = game.profile(p);

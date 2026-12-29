@@ -337,7 +337,10 @@ test('all 13 Scattered Runes collect end-to-end and unlock Legal Landlord, Maste
 
 test('UI touch controls are strictly gated on (pointer: coarse) and modals stay below TrainerBattle z-index 240', () => {
   const css = fs.readFileSync(new URL('../client/src/valley/campaign/campaign.css', import.meta.url), 'utf8');
-  assert.ok(css.includes('@media (pointer: coarse)'), 'Touch sneak button gated on pointer: coarse');
+  const valleyCss = fs.readFileSync(new URL('../client/src/valley/valley.css', import.meta.url), 'utf8');
+  const valley = fs.readFileSync(new URL('../client/src/valley/Valley.jsx', import.meta.url), 'utf8');
+  assert.ok(!valley.includes('s13-touch-sneak'), 'Keep only the Sneak button in the action row');
+  assert.ok(/@media \(pointer: coarse\) \{\s*\.ev \.ev-burn-banner/.test(valleyCss), 'Touch burn HUD gated on pointer: coarse');
   assert.ok(!css.includes('max-width'), 'Never gate touch controls on viewport width');
   assert.ok(css.includes('z-index: 236') && css.includes('z-index: 237'), 'Campaign overlays stay below TrainerBattle z-index 240');
 });

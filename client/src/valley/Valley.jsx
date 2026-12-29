@@ -15,7 +15,7 @@ import { Lesson, AcidLesson } from './FieldGuide.jsx';
 import { approach } from './inspector.js';
 import { inspector } from '../../../server/valley/mystery.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
-import { species, capacity, acidValueTier, firstAcidValue, SEEP_REACH } from '../../../server/valley/catalog.js';
+import { species, capacity, acidValueTier, firstAcidValue, medic, SEEP_REACH } from '../../../server/valley/catalog.js';
 import {
   firstSurveys,
   learning,
@@ -46,6 +46,7 @@ import TrainerBattle from './TrainerBattle.jsx';
 import CampaignDialogue from './campaign/CampaignDialogue.jsx';
 import CampaignJournal from './campaign/CampaignJournal.jsx';
 import NuisanceEncounter from './campaign/NuisanceEncounter.jsx';
+import HudSpacing from './HudSpacing.jsx';
 import './valley.css';
 
 const keyMap = {
@@ -353,7 +354,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const seepValue = seep ? firstAcidValue(me.partner, target) : 0;
   const seepTier = seep ? (target.tier || acidValueTier(seepValue)) : null;
   const full = seep && !!(s.acid || s.home.acid);
-  const canSearch = !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
+  const burned = !!(s?.burned || me?.burned);
+  const canSearch = !burned && !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
     !me.swimming && !pursued && !me.duel && !hunt && !s.target;
   const canMine = canSearch && seep && (me.mining?.id === target.id || distance(me, target) <= SEEP_REACH);
   const track = s?.nodes
@@ -853,7 +855,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             i.sentSneak !== i.sneak ||
             now - (i.lastSent ?? 0) > 1500
           ) {
-            send({ act: 'move', x, z, yaw: i.yaw, sneak: i.sneak, run: i.autoRun || !!k('ShiftLeft', 'ShiftRight') });
+            const isBurned = !!state.current?.burned;
+            send({ act: 'move', x, z, yaw: i.yaw, sneak: isBurned ? false : i.sneak, run: isBurned ? false : (i.autoRun || !!k('ShiftLeft', 'ShiftRight')) });
             i.moving = !!(x || z);
             i.sentYaw = i.yaw;
             i.sentSneak = i.sneak;
@@ -1065,9 +1068,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         data-act={a}
         data-target={a === 'main' && target?.kind === 'keepsake' ? target.id : undefined}
         aria-pressed={a === 'sneak' ? sneak : undefined}
+        data-burn-disabled={burned && (a === 'sneak' || a === 'dodge') ? 'true' : undefined}
         aria-label={a === 'bait' && s.lure ? 'Bait · ' + text + ' remaining' : undefined}
         className={primary ? 'ev-bright' : ''}
-        disabled={disabled || wait > 0}
+        disabled={disabled || wait > 0 || (burned && (a === 'sneak' || a === 'dodge'))}
         onClick={() => act.current(a)}
       >
         {hot && <kbd>{hot}</kbd>}
@@ -1145,7 +1149,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     s.haul.length ? s.haul.length + '/' + (s.home.book.length ? capacity(s.home.tier) : 1) + ' caught' : null,
     s.acid ? 'First Acid · $' + s.acid.value.toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
     !s.safe && (s.haul.length || s.acid) && 'At risk',
-    me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
+    burned ? (s.healing ? 'Healing at Nurse' : 'Burned · Crawling') : me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
       me.running ? 'Running' : me.depth > .05 ? 'Wading' : null,
   ].filter(Boolean).join(' · ');
   const lampKey = s?.target || hunt || me?.duel || incoming ? 'P' : 'F';
@@ -1274,6 +1278,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   return (
     <>
       <div className="ev" data-test="valley">
+        <HudSpacing />
         <canvas
           ref={canvas}
           aria-label="The Lost Valley"
@@ -1413,6 +1418,45 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </div>
             )}
             {!panel && <>
+            {s.geysers?.some((g) => g.age < 1.8) && <div className="ev-geyser-flash" aria-hidden="true" />}
+            {burned && (
+              <div className={'ev-burn-banner' + (s.healing ? ' ev-burn-healing' : '')} role="status" data-test="burn-banner">
+                {s.healing ? (
+                  <>
+                    <div className="ev-burn-head">
+                      <span className="ev-burn-tag ev-burn-tag-heal">NURSE HIKARI</span>
+                      <strong>Treating acid burns · {Math.ceil(s.healing.remaining)}s</strong>
+                    </div>
+                    <div className="ev-burn-bar" aria-label="Healing progress">
+                      <span style={{ width: Math.round(s.healing.progress * 100) + '%' }} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="ev-burn-head">
+                    <span className="ev-burn-tag">BURNED</span>
+                    <strong>Crawl to Nurse Hikari</strong>
+                    <button
+                      type="button"
+                      className="ev-burn-dir"
+                      data-test="face-nurse"
+                      onClick={() => {
+                        cam.yaw = Math.atan2(medic.x - me.x, me.z - medic.z);
+                      }}
+                    >
+                      <span
+                        className="ev-burn-arrow"
+                        style={{
+                          transform: 'rotate(' + (Math.atan2(medic.x - me.x, me.z - medic.z) - cam.yaw) + 'rad)',
+                        }}
+                      >
+                        ↑
+                      </span>
+                      {Math.ceil(distance(me, medic))} m
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {s.legendary && (
               <div className={'ev-legendary-banner' + (s.legendary.rarest ? ' ev-legendary-rarest' : '')} role="status">
                 <span className="ev-legendary-tag">{s.legendary.rarest ? 'APEX LEGENDARY' : 'LEGENDARY'}</span>
@@ -1522,7 +1566,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </small>}
             </aside>
             </>}
-            {guide && !(seep && guide.id === target.id) && !(s.clearing && !s.safe && target && remaining <= (target.county ? 12 : 5)) && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
+            {guide && !(burned && guide.kind === 'medic') && !(seep && guide.id === target.id) && !(s.clearing && !s.safe && target && remaining <= (target.county ? 12 : 5)) && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
               <button
                 className={wild && me.sneaking ? 'ev-guide ev-side' : 'ev-guide'}
                 aria-label={guide.label + ' · ' + guideDistance + ' m'}
@@ -1756,7 +1800,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {!panel && (
               <>
                 <Joystick input={input} />
-                {!me.swimming && !caught && (s.safe || !s.clearing || !!s.haul.length) && (
+                {!burned && !me.swimming && !caught && (s.safe || !s.clearing || !!s.haul.length) && (
                   <button
                     className="ev-run"
                     data-act="run"
@@ -1898,20 +1942,6 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             <span>{Math.round((s.campaign.stealth?.detectionMult || 1) * 100)}% detect</span>
             <span>·</span>
             <span>{s.campaign.scrip} Scrip</span>
-          </button>
-        )}
-        {!death && !error && !panel && !campaignModal && !dialogueNpc && canSneak && (
-          <button
-            type="button"
-            className="s13-touch-sneak"
-            data-test="touch-sneak"
-            aria-pressed={sneak}
-            onClick={() => {
-              setAutoRun(false);
-              setSneak((v) => !v);
-            }}
-          >
-            {sneak ? 'Sneaking' : 'Sneak'}
           </button>
         )}
         {!death && !error && campaignModal && s?.campaign && (

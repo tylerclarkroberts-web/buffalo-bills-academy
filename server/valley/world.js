@@ -23,6 +23,12 @@ import {
   materials,
   acidCart,
   SEEP_COOLDOWN_S,
+  ACID_HAUL_SPEED_MULT,
+  CRAWL_SPEED,
+  NURSE_REACH,
+  NURSE_HEAL_SECONDS,
+  SEEP_MIN_DIST_INNER,
+  SEEP_MIN_DIST_OUTER,
   acidValueTier,
   firstAcidValue,
   medic,
@@ -300,25 +306,44 @@ function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const depth = waterDepth(x, z, sea);
   const moving = input && Math.hypot(input.x, input.z) > 0.01;
   const dash = p.dodge > 0;
-  p.sneaking = !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
-  const run = moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
-  let pace = p.sneaking ? 2.1 * sneakSpeedMult : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
-  if (depth > MAX_WADE) pace = (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83);
+  const burned = !!p.burned;
+  if (burned) p.dodge = 0;
+  p.sneaking = !burned && !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
+  const run = !burned && moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
+  let pace = burned ? CRAWL_SPEED : p.sneaking ? 2.1 * sneakSpeedMult : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
+  if (depth > MAX_WADE) pace = Math.min(burned ? CRAWL_SPEED * 0.85 : Infinity, (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83));
   else if (depth > 0 && run) pace = (9 - 3 * depth / MAX_WADE) * (rough ? 0.85 : 1) * (p.partner.hp ? 1 : 0.72);
   else if (depth > 0) pace = Math.min(pace, (rough ? 3.6 : 4.5) - (2.05 * depth) / MAX_WADE);
   if (moving && !dash && depth <= MAX_WADE) {
     const rise = height(x + input.x, z + input.z) - height(x, z);
-    pace *= clamp(1 - 0.42 * rise, 0.64, 1.06);
+    pace *= clamp(1 - 0.42 * rise, 0.64, burned ? 1 : 1.06);
   }
   if (p.acidSlow > t) pace *= .75;
-  if (dash) pace = depth > 0.08 ? 8 : 18;
+  if (!burned && p.acid) pace *= ACID_HAUL_SPEED_MULT;
+  if (dash && !burned) pace = (depth > 0.08 ? 8 : 18) * (p.acid ? 0.72 : 1);
+  if (burned) pace = Math.min(pace, CRAWL_SPEED);
   const targetX = moving ? input.x * pace : 0,
     targetZ = moving ? input.z * pace : 0;
   const smooth = dash || !intent ? 1 : moving ? 0.48 : 0.74;
   p.vx = (p.vx || 0) * (1 - smooth) + targetX * smooth;
   p.vz = (p.vz || 0) * (1 - smooth) + targetZ * smooth;
+  if (burned) {
+    const vLen = Math.hypot(p.vx, p.vz);
+    if (vLen > CRAWL_SPEED) {
+      p.vx = (p.vx / vLen) * CRAWL_SPEED;
+      p.vz = (p.vz / vLen) * CRAWL_SPEED;
+    }
+  }
   if (Math.hypot(p.vx, p.vz) < 0.08) p.vx = p.vz = 0;
   if (p.vx || p.vz) move(p, p.vx * STEP, p.vz * STEP, sea, true);
+  if (burned) {
+    const moved = Math.hypot(p.x - x, p.z - z);
+    const maxStep = CRAWL_SPEED * STEP * 1.02;
+    if (moved > maxStep) {
+      p.x = x + ((p.x - x) / moved) * maxStep;
+      p.z = z + ((p.z - z) / moved) * maxStep;
+    }
+  }
   if (dash) p.vx = p.vz = 0;
   p.speed = Math.hypot(p.x - x, p.z - z) / STEP;
   p.heading = p.speed > 0.15 ? Math.atan2(p.x - x, z - p.z) : (p.heading ?? p.yaw);
@@ -361,17 +386,23 @@ const fixed = {
 };
 // A single shared seep per region. Pick the next site at harvest time and
 // save it with the cooldown so restarting the server can't move it or refill it.
+const seepMinDist = (area) => (area < 4 ? SEEP_MIN_DIST_INNER : SEEP_MIN_DIST_OUTER);
 const seepSites = regions.map((_, area) => {
-  // Survey dry ground once. Random retries alone can miss the small islands
-  // of the Salt Flats and add a missing seep on a later restart.
+  // Survey dry ground once, pushing seeps deep into each region so every trip
+  // is a real expedition. Fall back to a slightly closer ring only if needed.
   const rng = randomStream(131994 + area);
+  const minDist = seepMinDist(area);
+  const fallbackMin = area < 4 ? 320 : 480;
   const sites = [];
-  for (let i = 0; i < 4096 && sites.length < 96; i++) {
+  const fallback = [];
+  for (let i = 0; i < 8192 && sites.length < 96; i++) {
     const site = spots(area, rng, 80);
-    if (Math.hypot(site.x, site.z) < 165 || height(site.x, site.z) < 1.15 || lavaDistance(site.x, site.z) < 2) continue;
-    sites.push(site);
+    const dist = Math.hypot(site.x, site.z);
+    if (dist < fallbackMin || height(site.x, site.z) < 1.15 || lavaDistance(site.x, site.z) < 2) continue;
+    if (dist >= minDist) sites.push(site);
+    else if (fallback.length < 96) fallback.push(site);
   }
-  return sites;
+  return sites.length >= 16 ? sites : [...sites, ...fallback];
 });
 function syncSeep(n) {
   const guard = seepGuard(n);
@@ -481,6 +512,8 @@ export class World {
     this.online = new Set();
     this.lessons = new CountyLessons();
     this.minerLooks = new WeakMap();
+    this.geysers = [];
+    this.geyserRng = null;
     this.dirty = false;
     this.epoch = '';
     this.frame = 0;
@@ -614,7 +647,7 @@ export class World {
       this.dirty = true;
     };
     for (const n of doc.nodes) {
-      if (n.kind === 'acid' && (region(n.x, n.z) !== n.area || blocked(n.x, n.z, false, 1.04) || lavaDistance(n.x, n.z) < 2)) {
+      if (n.kind === 'acid' && (region(n.x, n.z) !== n.area || Math.hypot(n.x, n.z) < (n.area < 4 ? 320 : 480) || blocked(n.x, n.z, false, 1.04) || lavaDistance(n.x, n.z) < 2)) {
         Object.assign(n, seep(n.area, doc.nodes));
         this.dirty = true;
       }
@@ -700,7 +733,24 @@ export class World {
     // reports but never brought an ordinary specimen across the ring.
     issueClearance(h, p);
     if (h.notebook && !h.countyCatch && !p.haul.some((c) => c.county)) p.guardian ??= this.countyHunt(p);
-    if (p.acid) say(p, 'First Acid in your pack. Take it to the Mine Cart by the lift to get paid.', this.t);
+    if (h.burned) {
+      p.burned = { at: h.burned.at, x: h.burned.x, z: h.burned.z };
+      const spot = blocked(h.burned.x, h.burned.z, false, this.sky.sea) || deepWater(h.burned.x, h.burned.z, this.sky.sea)
+        ? nearestGround(h.burned.x, h.burned.z, this.sky.sea)
+        : { x: h.burned.x, z: h.burned.z };
+      p.x = spot.x;
+      p.z = spot.z;
+      p.partner.x = spot.x;
+      p.partner.z = spot.z;
+      p.safe = inCamp(p);
+      p.hp = Math.min(p.hp, 25);
+      p.acid = null;
+      p.running = false;
+      p.sneaking = false;
+      p.dodge = 0;
+      p.healing = null;
+      say(p, 'Still burned from the acid geyser. Crawl back to Nurse Hikari at camp to heal.', this.t);
+    } else if (p.acid) say(p, 'First Acid in your pack. Take it to the Mine Cart by the lift to get paid.', this.t);
     else if (p.safe && h.acid) {
       say(p, 'First Acid at the cart ($' + h.acid.value.toLocaleString('en-US') + '). Press E to load & send.', this.t);
     } else if (p.safe && !h.waypoint && !h.followCase && countyGuide(h, p)) {
@@ -737,12 +787,21 @@ export class World {
     this.lessons.disconnect(p);
     dropPick(p);
     p.input = p.observation = null;
+    if (p.burned) {
+      const h = this.profile(p);
+      if (h) h.burned = { at: p.burned.at, x: p.x, z: p.z };
+      p.healing = null;
+    }
     p.off = this.t + 20;
     this.dirty = true;
-    if (p.safe && !p.duel && !p.acid) this.leave(p);
+    if (p.safe && !p.duel && !p.acid && !p.burned) this.leave(p);
   }
   leave(p, dead = false, cause = 'fall', attacker) {
     dropPick(p);
+    if (p.burned) {
+      const h = this.profile(p);
+      if (h) h.burned = { at: p.burned.at, x: p.x, z: p.z };
+    }
     if (p.duel) this.endDuel(p, 'Duel interrupted.');
     this.drop(p, dead);
     if (dead && !p.safe) leaveSite(this.doc, p, 'miner', this.t, this.sky.sea);
@@ -1148,6 +1207,14 @@ export class World {
     )) return;
     if (m.act === 'medic') {
       if (!p.safe || !inCamp(p) || p.duel || p.drill || p.hunt || p.target || !p.hp) return;
+      if (p.burned) {
+        if (distance(p, medic) > NURSE_REACH) return note('Crawl right up to Nurse Hikari’s tent to be treated.');
+        if (!p.healing) {
+          p.healing = { start: t, until: t + NURSE_HEAL_SECONDS };
+          return note('Nurse Hikari is treating your acid burns…');
+        }
+        return;
+      }
       if (p.hp === 100 && b.hp === b.maxHp) return note('Clean bill of health. No charge ♡');
       if (!h.campaign?.masterTimePunch && !this.payMedic?.(p.id)) return note('Treatment costs $' + medic.fee + '.');
       p.hp = 100;
@@ -1174,6 +1241,12 @@ export class World {
     }
     if (m.act === 'exit' && p.safe && p.acid) return note('Take your canister to the cart by the lift first.');
     if ((m.act === 'exit' && p.safe) || m.act === 'evacuate') return this.leave(p);
+    if (p.burned) {
+      if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'load' || m.act === 'ship' || m.act === 'use') {
+        return note('You’re burned — crawl back to Nurse Hikari at camp first.');
+      }
+      return;
+    }
     if (m.act === 'findAcid') return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
     if (m.act === 'nextAcid') return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
     if (m.act === 'acidLesson') {
@@ -1674,14 +1747,53 @@ export class World {
       if (!p.hp) return this.leave(p, true, 'shark');
       say(p, 'Cladoselache bite · −28 HP. Swim for the shallows!', t);
     }
-    const mined = stepCut(p, h, t, this.sky.sea, STEP, chased, text => say(p, text, t));
-    if (mined) {
+    if (p.burned) {
+      const moved = Math.hypot(p.x - p.burned.x, p.z - p.burned.z);
+      p.burned.x = p.x;
+      p.burned.z = p.z;
+      h.burned = { at: p.burned.at, x: p.x, z: p.z };
+      if (moved >= 1) this.dirty = true;
+      if (inCamp(p) && distance(p, medic) <= NURSE_REACH) {
+        if (!p.healing) {
+          p.healing = { start: t, until: t + NURSE_HEAL_SECONDS };
+          say(p, 'Nurse Hikari is treating your acid burns…', t);
+        } else if (t >= p.healing.until) {
+          delete p.burned;
+          delete h.burned;
+          delete p.healing;
+          p.hp = 100;
+          b.hp = b.maxHp;
+          this.dirty = true;
+          say(p, 'Nurse Hikari · Acid burns treated! Good as new ♡', t);
+        }
+      } else if (p.healing) {
+        delete p.healing;
+      }
+    }
+    const cutResult = stepCut(p, h, t, this.sky.sea, STEP, chased, text => say(p, text, t), this.geyserRng);
+    if (cutResult) {
+      const { node: mined, geyser } = cutResult;
+      const originX = mined.x, originZ = mined.z;
       // Relocate and bank the shared cooldown in the same save as the
       // miner's pack. Another cut here can no longer claim this canister.
       Object.assign(mined, seep(mined.area, this.doc.nodes), { until: t + SEEP_COOLDOWN_S });
       syncSeep(mined);
       this.dirty = true;
-      say(p, 'First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Run and predators hear the canister.', t);
+      if (geyser) {
+        p.acid = null;
+        p.burned = { at: t, x: p.x, z: p.z };
+        h.burned = { at: t, x: p.x, z: p.z };
+        p.hp = Math.min(p.hp, 25);
+        p.hurt = 1.2;
+        p.dodge = 0;
+        p.running = false;
+        p.sneaking = false;
+        p.healing = null;
+        this.geysers.push({ id: 'geyser-' + mined.id + '-' + Math.round(t * 10), x: originX, z: originZ, at: t, until: t + 5.5 });
+        say(p, 'ACID GEYSER! You’re burned — crawl back to Nurse Hikari at camp to heal.', t);
+      } else {
+        say(p, 'First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Heavy canister — predators will hear you.', t);
+      }
     }
     if (!b.hp) {
       b.swimming = false;
@@ -2168,7 +2280,7 @@ export class World {
         partnerFlight(p, before, target, this.t, STEP);
       }
     }
-    this.nuisanceDinos.step(STEP, this.t, players, (pl) => this.profile(pl), (pl) => this.dinosaurs.hunting(pl));
+    this.nuisanceDinos.step(STEP, this.t, players.filter((pl) => !pl.burned), (pl) => this.profile(pl), (pl) => this.dinosaurs.hunting(pl));
     if (this.carrionTick !== Math.floor(this.t)) {
       this.carrionTick = Math.floor(this.t);
       this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);
@@ -2288,8 +2400,9 @@ export class World {
     for (const p of Object.values(this.players))
       if (!this.active(p)) {
         if (p.hunt) this.drop(p);
-        if (p.safe && !p.acid) this.leave(p);
+        if (p.safe && !p.acid && !p.burned) this.leave(p);
       }
+    if (this.geysers.length) this.geysers = this.geysers.filter((g) => g.until > this.t);
   }
   snapshot(p) {
     const h = this.profile(p),
@@ -2328,6 +2441,13 @@ export class World {
           mining: q === p ? miningView(q, this.doc.nodes, this.t, this.sky.sea, this.dinosaurs.hunting(q)) : miningView(q),
           chimera: acidWork(q)?.chimera || undefined,
           hauling: q.acid ? true : undefined,
+          burned: q.burned ? true : undefined,
+          healing: q === p && q.healing
+            ? {
+                progress: clamp((this.t - q.healing.start) / Math.max(0.1, q.healing.until - q.healing.start), 0, 1),
+                remaining: Math.max(0, q.healing.until - this.t),
+              }
+            : undefined,
           duel,
         });
       }
@@ -2501,6 +2621,16 @@ export class World {
       findingAcid: !!work?.target,
       guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || campaignGuide(h) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,
+      burned: p.burned ? true : undefined,
+      healing: p.healing
+        ? {
+            progress: clamp((this.t - p.healing.start) / Math.max(0.1, p.healing.until - p.healing.start), 0, 1),
+            remaining: Math.max(0, p.healing.until - this.t),
+          }
+        : undefined,
+      geysers: this.geysers
+        .filter((g) => g.until > this.t && distance(g, p) < 130)
+        .map((g) => ({ id: g.id, x: g.x, z: g.z, age: Math.max(0, this.t - g.at), duration: g.until - g.at })),
       observation: alone ? null : p.observation,
       lure: p.lure,
       samples: p.samples || [],

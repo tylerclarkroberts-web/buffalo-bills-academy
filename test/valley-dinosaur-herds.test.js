@@ -33,13 +33,13 @@ function encounter(species, p) {
 }
 
 test('each seep has a shared stable roll and two patches, even after a reconnect', () => {
-  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.7, 0.75, 0.88, 0.95, 0.98]);
+  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.88, 0.94, 0.98, 1, 1]);
   const nodes = crossings.map((pt, area) => ({ ...pt, area, kind: 'acid' }));
   const visitors = new DinosaurVisits();
   const p = player(c);
   visitors.seeps(nodes, [p], 1, 0, () => false);
   const rolls = Array.from(visitors.sites.values(), (s) => s.roll);
-  assert.ok(rolls.some((r) => r >= 1) && rolls.some((r) => r < 1));
+  assert.ok(rolls.every((r) => Number.isFinite(r) && r >= 0) && rolls.some((r) => r < 1));
   visitors.seeps(nodes, [], 3, 0, () => false);
   const second = new DinosaurVisits();
   second.seeps(nodes, [p], 6, 0, () => false);

@@ -87,7 +87,7 @@ test('all seven Deep Strata prehistoric species are extinct valley catches with 
 });
 
 test('harder dinosaur predators have raised guardChance, 75 HP Allosaurus bites, and faster T. rex pursuit', () => {
-  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.7, 0.75, 0.88, 0.95, 0.98]);
+  assert.deepEqual([165, 300, 500, 700, 810].map(guardChance), [0.88, 0.94, 0.98, 1, 1]);
   const visits = new DinosaurVisits();
   const allo = visits.arrive(0, 'allosaurus', -5);
   const p = {
