@@ -83,6 +83,19 @@ export function ensureCampaign(h) {
   if (!Array.isArray(c.equippedGear)) c.equippedGear = [];
   if (typeof c.landlordUnlocked !== 'boolean') c.landlordUnlocked = c.runes.length >= SCATTERED_RUNES.length;
   if (typeof c.masterTimePunch !== 'boolean') c.masterTimePunch = c.landlordUnlocked;
+  // The Prologue only completes through Foreman Heeshee at Camp Zero, who
+  // could not be targeted in camp. Anyone who finished a later main quest
+  // clearly got past it, so close it out (with its reward) once.
+  if (
+    c.activeQuests.includes('mq-prologue') &&
+    !c.completedQuests.includes('mq-prologue') &&
+    c.completedQuests.some((id) => id.startsWith('mq-1-'))
+  ) {
+    c.completedQuests.push('mq-prologue');
+    c.activeQuests = c.activeQuests.filter((id) => id !== 'mq-prologue');
+    c.scrip += QUESTS_BY_ID['mq-prologue'].rewardScrip || 0;
+    if (c.act < 1) c.act = 1;
+  }
   return c;
 }
 
@@ -367,7 +380,7 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
 }
 
 export function campaignView(h, p, t, nuisanceDinos) {
-  const c = h?.campaign && typeof h.campaign === 'object' ? h.campaign : defaultCampaign();
+  const c = h?.campaign && typeof h.campaign === 'object' ? ensureCampaign(h) : defaultCampaign();
   const stealth = stealthStats(c);
   const nearbyNpcs = CAMPAIGN_NPCS.filter((n) => (n.region === -1 && (p.safe || inCamp(p))) || distance(p, n) <= 130);
   const nearbyRunes = SCATTERED_RUNES.filter(

@@ -9,7 +9,7 @@ import { Gate } from './access.js';
 import { givenName, levelFor, STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, LIMIT, regions } from './land.js';
-import { medic, species, shipmentValue } from './catalog.js';
+import { medic, species, shipmentValue, drillArmValue } from './catalog.js';
 import { validKeepsakes } from './den.js';
 import { earnsClearance, firstSurveys, noteTypes, recipes } from './research.js';
 import { validNaturalHistory } from './naturalHistory.js';
@@ -45,7 +45,8 @@ function validSave(doc) {
   const cargo = a => record(a) && Number.isSafeInteger(a.value) &&
     (a.origin === undefined || (record(a.origin) && validOrigin(a.origin))) &&
     (a.dangerMult === undefined || (Number.isFinite(a.dangerMult) && a.dangerMult >= 1 && a.dangerMult <= 2.5)) &&
-    (a.lifetimePartner === undefined || typeof a.lifetimePartner === 'boolean') && a.value === shipmentValue(a);
+    (a.lifetimePartner === undefined || typeof a.lifetimePartner === 'boolean') &&
+    (a.drill === undefined || typeof a.drill === 'boolean') && a.value === shipmentValue(a);
   const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
     list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
   const stock = bag => record(bag) && Object.values(bag).every(n => Number.isFinite(n) && n >= 0);
@@ -136,7 +137,7 @@ export class Expedition {
         // Commit the loaded cart before touching the wallet. A failed payment
         // leaves the canister loaded, safe to send again after reconnecting.
         this.save();
-        return service.accounts.recordAcidShipment(store.players[id], cargo.id, shipmentValue(cargo));
+        return service.accounts.recordAcidShipment(store.players[id], cargo.id, drillArmValue(shipmentValue(cargo), cargo.drill));
       },
       service.shop,
       (id) => {
@@ -483,6 +484,8 @@ export class Expedition {
         const { mines } = this.service;
         const pick = { rate: mines.gear(id).rate, chimera: mines.chimera(id) };
         const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player), player.mining?.locker, pick);
+        // Drill Arm on the evolved partner: same rule the Acid Mines use at clock-in.
+        p.drillArm = mines.part(id) === 'drill';
         if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');

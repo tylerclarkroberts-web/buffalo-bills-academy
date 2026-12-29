@@ -15,7 +15,7 @@ import { Lesson, AcidLesson } from './FieldGuide.jsx';
 import { approach } from './inspector.js';
 import { inspector } from '../../../server/valley/mystery.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
-import { species, capacity, acidValueTier, firstAcidValue, medic, SEEP_REACH } from '../../../server/valley/catalog.js';
+import { species, capacity, acidValueTier, firstAcidValue, drillArmValue, medic, SEEP_REACH } from '../../../server/valley/catalog.js';
 import {
   firstSurveys,
   learning,
@@ -107,6 +107,7 @@ const bearing = (me, other) =>
   ];
 const facing = (me, a) => Math.cos(Math.atan2(a.x - me.x, me.z - a.z) - me.yaw) > 0.5;
 
+const CAMPAIGN_KINDS = new Set(['campaignNpc', 'campaignRune', 'campaignObj']);
 function info(s, selection) {
   const me = s.players.find((p) => p.id === s.me);
   const station = nearbyService(s, me);
@@ -147,6 +148,10 @@ function info(s, selection) {
         (!station || station.place === 'pen' || distance(a, me) < distance(station, me))
     ) ||
     station ||
+    // Camp NPCs, runes and objectives from the campaign script were never
+    // auto-targeted while safe, and camp hides Focus, so the Prologue could
+    // not be talked through. Pick the nearest one in reach.
+    (s.safe && near.find((a) => CAMPAIGN_KINDS.has(a.kind) && distance(a, me) <= 6)) ||
     near.find((a) => (s.safe ? !!a.partner || a.inspectable : !a.partner) && distance(a, me) < (a.kind ? 5 : 20));
   const canContest = target?.owner && target.owner !== s.me && !target.spent && !hunt;
   const main = target?.kind ? 'use' : target?.partner ? 'duel' : canContest ? 'contest' : 'attack';
@@ -351,7 +356,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const cart = target?.kind === 'cart';
   const cartAway = cart && !s.home.acid && s.home.lastShipment && Math.abs(s.time - s.home.lastShipment.at) < 2;
   const seep = target?.kind === 'acid';
-  const seepValue = seep ? firstAcidValue(me.partner, target) : 0;
+  const seepValue = seep ? drillArmValue(firstAcidValue(me.partner, target), s.drillArm && !!pet?.hp) : 0;
   const seepTier = seep ? (target.tier || acidValueTier(seepValue)) : null;
   const full = seep && !!(s.acid || s.home.acid);
   const burned = !!(s?.burned || me?.burned);
@@ -1147,7 +1152,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const battery = Math.ceil(((me?.battery ?? lampSeconds) / lampSeconds) * 100);
   const status = me && [
     s.haul.length ? s.haul.length + '/' + (s.home.book.length ? capacity(s.home.tier) : 1) + ' caught' : null,
-    s.acid ? 'First Acid · $' + s.acid.value.toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
+    s.acid ? 'First Acid · $' + drillArmValue(s.acid.value, s.acid.drill).toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
     !s.safe && (s.haul.length || s.acid) && 'At risk',
     burned ? (s.healing ? 'Healing at Nurse' : 'Burned · Crawling') : me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
       me.running ? 'Running' : me.depth > .05 ? 'Wading' : null,
@@ -1646,7 +1651,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 {cart && (
                   <small>
                     {s.home.acid ? 'Ready to ship → bank' : 'From'} · $
-                    {(s.home.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')}
+                    {(s.home.acid ? drillArmValue(s.home.acid.value, s.home.acid.drill) : s.acid ? drillArmValue(s.acid.value, s.acid.drill) : drillArmValue(firstAcidValue(me.partner), s.drillArm && !!pet?.hp)).toLocaleString('en-US')}
                   </small>
                 )}
                 {wild && (
@@ -1754,8 +1759,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     s.notice?.startsWith('Missed') ? 'Missed · Try again for free' : null) :
                   localNote ||
                   s.notice ||
-                  (s.safe && s.acid && 'Take First Acid to the Mine Cart by the lift to get paid ($' + s.acid.value.toLocaleString('en-US') + ')') ||
-                  (s.safe && s.home.acid && 'Mine Cart ready · Press E to load & send ($' + s.home.acid.value.toLocaleString('en-US') + ' to your bank)') ||
+                  (s.safe && s.acid && 'Take First Acid to the Mine Cart by the lift to get paid ($' + drillArmValue(s.acid.value, s.acid.drill).toLocaleString('en-US') + ')') ||
+                  (s.safe && s.home.acid && 'Mine Cart ready · Press E to load & send ($' + drillArmValue(s.home.acid.value, s.home.acid.drill).toLocaleString('en-US') + ' to your bank)') ||
                   (s.safe && guide?.label === 'Inspector' && (
                       <>63 million years earlier. The portal leads back to Shaft 13.<br />Follow the rails north to the Inspector.</>
                     )) ||
@@ -1878,7 +1883,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   {(!!pet.hp || target?.place === 'medic' || target?.place === 'locker') &&
                     !watchingDino &&
                     target &&
-                    (!s.safe || target.partner || target.kind === 'service' || target.kind === 'campaignNpc' || target.kind === 'campaignRune' || cart) &&
+                    (!s.safe || target.partner || target.kind === 'service' || target.kind === 'campaignNpc' || target.kind === 'campaignRune' || target.kind === 'campaignObj' || cart) &&
                     !cartAway &&
                     !me.swimming &&
                     (!s.target || caught) &&
