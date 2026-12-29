@@ -1,5 +1,5 @@
-// Three more big-pot FOLD shows. CURB STOMP and THE WALL GIANT join the fold rotation (FOLD_SCENES in
-// server/bigHand.js); POWER LEVEL plays instead of the rotation pick when a fold win's contested pot is over $9,000.
+// Six new big-pot FOLD shows. CURB STOMP, THE WALL GIANT, HAUNTED HOTEL, DINNER GUEST, and SHOULD'VE FOLDED
+// join the fold rotation (FOLD_SCENES in server/bigHand.js); POWER LEVEL overrides the rotation when a fold win's contested pot is over $9,000.
 // Showdown scenes live in scenes3d.js and are not touched here. Each build(S) sets the stage once and returns
 // frame(t), a pure function of the clock. Every character and prop here is drawn from primitives: original designs.
 import * as THREE from 'three';
