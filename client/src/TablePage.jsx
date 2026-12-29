@@ -55,6 +55,7 @@ import { Emotes, GeishaTea, FeltConsoles } from './themes/decor.jsx';
 import { ChampionCard } from './TourneyPrize.jsx';
 import { rebuyBar } from './rebuyBar.js';
 import './tourney.css';
+import './poker-preactions.css';
 
 // The cinematic showdown starts once per hand in a browser session; the server remembers it for the player.
 const sdKey = (code, number) => `bba.sd.${code}.${number}`;
@@ -487,15 +488,21 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   const canPre = !!(myP && !view.seats[view.me.seat]?.bot && (!hand || !myP.inHand || (!myP.folded && !myP.allIn)));
   if (view.status === 'playing' && !offerShow) {
     out.push(
-      <div key="t" className={`turnbar ${myTurn ? 'mine' : ''}`} aria-live="polite">
-        {myTurn ? <><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn.'}</b> <span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
-          : hand && toActName && view.seats[toActSeat]?.bot ? <>🤖 <b>{toActName}</b> is thinking…</>
-          : hand && toActName ? <>Waiting for <b>{toActName}</b> <span className="clock">{formatLeft(left)}</span></>
-          : view.nextHandAt ? <>Next hand starting…</>
-          : view.bots ? <>The bots are waiting for you: sit back in or rebuy.</>
-          : <>Waiting for at least 2 players with chips.</>}
-        {canPre && <label className="nt-check pre-check" data-test="my-autocheck" title="Ticked: whenever checking is free this hand, you check automatically. Resets every hand."><input type="checkbox" checked={!!view.me.autoCheck} onChange={(e) => post('autocheck', { on: e.target.checked })} /> Check if free</label>}
+      <div key="t" className={`turnbar pcr-status ${myTurn ? 'mine' : ''}`} aria-live="polite">
+        {myTurn ? <><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn'}</b><span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
+          : hand && toActName && view.seats[toActSeat]?.bot ? <span>🤖 <b>{toActName}</b> is thinking…</span>
+          : hand && toActName ? <><span>Waiting for <b>{toActName}</b></span><span className="clock">{formatLeft(left)}</span></>
+          : view.nextHandAt ? <span>Next hand starting…</span>
+          : view.bots ? <span>The bots are waiting for you: sit back in or rebuy.</span>
+          : <span>Waiting for at least 2 players with chips.</span>}
       </div>,
+    );
+    if (canPre) out.push(
+      <label key="ac" className={`pcr-opt pre-check ${view.me.autoCheck ? 'on' : ''}`} data-test="my-autocheck" title="Ticked: whenever checking is free this hand, you check automatically. Resets every hand.">
+        <input type="checkbox" checked={!!view.me.autoCheck} onChange={(e) => post('autocheck', { on: e.target.checked })} />
+        <PokerPreactionCheck />
+        <span className="pcr-opt-label">Check if free</span>
+      </label>,
     );
   }
   if (myTurn && view.legal && liveDealt) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
@@ -504,19 +511,18 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   if (canCheckFold) {
     const armed = !!view.me.checkFold;
     out.push(
-      <div key="cf" className={`preactionbar ${armed ? 'armed' : ''}`} data-test="preaction-bar">
-        <button
-          type="button"
-          className={`btn preaction-btn ${armed ? 'armed' : ''}`}
-          aria-pressed={armed}
-          data-test="my-checkfold"
-          onClick={() => post('checkfold', { on: !armed, handNumber: hand.number, street: hand.street })}
-        >
-          <span className="pa-box" aria-hidden="true">{armed ? '✓' : ''}</span>
-          <span>{armed ? 'Check / Fold armed' : 'Check / Fold'}</span>
-        </button>
-        <span className="pa-note small muted">{armed ? 'Checks if free, folds to a bet' : 'Auto-check if free, auto-fold to a bet'}</span>
-      </div>,
+      <button
+        key="cf"
+        type="button"
+        className={`pcr-opt preactionbar ${armed ? 'armed' : ''}`}
+        aria-pressed={armed}
+        data-test="my-checkfold"
+        onClick={() => post('checkfold', { on: !armed, handNumber: hand.number, street: hand.street })}
+      >
+        <PokerPreactionCheck />
+        <span className="pcr-opt-label">Check / Fold</span>
+        <span className="pcr-opt-note pa-note">Auto-check if free, auto-fold to a bet</span>
+      </button>,
     );
   }
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
@@ -530,6 +536,10 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   }
   // while the fight prompt is up, the bottom stays readable (the clock keeps ticking) but can't be tapped
   return <div className="tp-bottom" inert={blocked ? '' : undefined} aria-hidden={blocked || undefined}>{out}</div>;
+}
+
+function PokerPreactionCheck() {
+  return <span className="pcr-box" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><path d="M4.8 10.2 8.2 13.5 15.2 6.5" pathLength="1" /></svg></span>;
 }
 
 /** The clock line inside the fight prompt, so the poker clock is never out of sight. */
