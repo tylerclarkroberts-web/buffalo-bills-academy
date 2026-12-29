@@ -1157,175 +1157,193 @@ function dinnerGuest(S) {
 /* ====================================================================================================== */
 
 function jungleLookout(S) {
-  S.sky(['#2f6fa8', '#5f9fd0', '#9fd0e8', '#d8ecd8', '#f2f4d0'], { clouds: 10 });
-  S.lights({ sky: 0xdff4ff, ground: 0x2a4a20, hemi: 1.0, key: 0xfff2d0, keyI: 2.2, rim: 0x9fe0a0, rimI: 1.0, from: [-6, 12, 8] });
+  S.sky(['#1a4696', '#3c86d8', '#86ccf2', '#ffe69e', '#ffba6a'], { clouds: 12 });
+  S.lights({ sky: 0xe6f6ff, ground: 0x265424, hemi: 1.05, key: 0xfff4d0, keyI: 2.4, rim: 0x60f0ff, rimI: 2.0, from: [-6, 13, 8] });
+  // golden tropical sunbeams slanting through the jungle canopy
+  S.flare(0xffe080, 7.5, S.scene).position.set(-14, 15, -28);
+  for (const [bx, rot] of [[-6, -0.24], [1, -0.18], [8, -0.12]]) {
+    const ray = S.beam(0xffe698, 0.5, 4.2, 20, 0.12);
+    ray.position.set(bx, 16, -6); ray.rotation.z = rot;
+  }
   S.ground((g, w, h) => {
-    const R = rng(17); g.fillStyle = '#3f6a2c'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2400; i++) { g.fillStyle = ['#345c24', '#4c7a34', '#2c4e1e', '#5a8a3a', '#6a5a34'][i % 5]; g.fillRect(R() * w, R() * h, 2 + R() * 7, 2 + R() * 4); }
-  }, { repeat: 12, roughness: 0.95, metalness: 0 });
-  // layered jungle: faceted canopy trees behind, palms at the edges
+    const R = rng(17); g.fillStyle = '#388632'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2400; i++) { g.fillStyle = ['#2c7428', '#4ea03c', '#246020', '#64b644', '#867838'][i % 5]; g.fillRect(R() * w, R() * h, 2 + R() * 7, 2 + R() * 4); }
+  }, { repeat: 12, roughness: 0.38, metalness: 0.08 });
   const R = rng(23);
-  const leafCols = [0x1f5a2c, 0x2c7436, 0x3a8a3e, 0x27663a];
-  for (let i = 0; i < 26; i++) {
-    const x = -34 + i * 2.7 + R() * 1.2, z = -16 - R() * 12, h = 6 + R() * 6;
-    cyl(0.35, 0.55, h, mat(0x5a3e26, { roughness: 0.9, flatShading: true }), x, h / 2, z, S.scene, 6);
+  const leafCols = [0x1c8038, 0x2ca044, 0x44bc4e, 0x1e8a58];
+  for (let i = 0; i < 24; i++) {
+    const x = -28 + i * 2.5 + R() * 1.1, z = -12 - R() * 10, h = 5.5 + R() * 5.5;
+    cyl(0.35, 0.55, h, mat(0x744a2a, { roughness: 0.42, flatShading: true }), x, h / 2, z, S.scene, 6);
     for (let k = 0; k < 3; k++) {
-      const c = mesh(new THREE.IcosahedronGeometry(2.2 + R() * 1.4 - k * 0.4, 0), mat(leafCols[(i + k) % 4], { flatShading: true, roughness: 0.9 }), x + (R() - 0.5) * 2, h + k * 1.3, z + (R() - 0.5) * 1.5, S.scene);
-      c.scale.y = 0.7;
+      const c = mesh(new THREE.IcosahedronGeometry(2.1 + R() * 1.3 - k * 0.35, 0), mat(leafCols[(i + k) % 4], { flatShading: true, roughness: 0.32 }), x + (R() - 0.5) * 1.8, h + k * 1.25, z + (R() - 0.5) * 1.4, S.scene);
+      c.scale.y = 0.72;
     }
   }
   const frond = (parent, len, col) => {
-    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(len * 0.5, 0.55, len, -0.2); sh.quadraticCurveTo(len * 0.5, -0.05, 0, 0);
-    return mesh(new THREE.ShapeGeometry(sh, 8), mat(col, { side: THREE.DoubleSide, flatShading: true, roughness: 0.8 }), 0, 0, 0, parent);
+    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.quadraticCurveTo(len * 0.5, 0.58, len, -0.2); sh.quadraticCurveTo(len * 0.5, -0.05, 0, 0);
+    return mesh(new THREE.ShapeGeometry(sh), mat(col, { side: THREE.DoubleSide, roughness: 0.3 }), 0, 0, 0, parent);
   };
-  for (const [x, z, h, lean] of [[-9.5, -6, 8.5, 0.12], [8.8, -7, 9.5, -0.1], [-13, -1, 7, 0.2], [12.5, -2, 7.5, -0.18], [4.5, -12, 8, 0.05]]) {
-    const palm = group(S.scene, x, 0, z); palm.rotation.z = lean;
-    for (let k = 0; k < 7; k++) cyl(0.22 - k * 0.015, 0.26 - k * 0.015, h / 7, mat(0x7a5a36, { flatShading: true, roughness: 0.9 }), 0, (k + 0.5) * h / 7, 0, palm, 6);
-    const crown = group(palm, 0, h, 0);
-    for (let k = 0; k < 8; k++) { const f = group(crown); f.rotation.y = (k / 8) * TAU; const fr = frond(f, 3.2 + (k % 2) * 0.6, k % 2 ? 0x2f7a34 : 0x3f9440); fr.rotation.z = -0.35 - (k % 3) * 0.12; fr.rotation.x = HALF; }
-    for (let k = 0; k < 3; k++) ball(0.22, mat(0x6a4a24), Math.cos(k * 2.1) * 0.3, -0.25, Math.sin(k * 2.1) * 0.3, crown);
+  for (const [x, z] of [[-9, -3.5], [9.5, -4], [-10.5, 2], [10.5, 1.5]]) {
+    const p = group(S.scene, x, 0, z);
+    cyl(0.18, 0.32, 6.2, mat(0x8a5832, { roughness: 0.4 }), 0, 3.1, 0, p, 8);
+    for (let k = 0; k < 7; k++) { const f = frond(p, 2.8, leafCols[k % 4]); f.position.y = 6.1; f.rotation.y = (k / 7) * TAU; f.rotation.x = 0.3; }
   }
-  // broad-leaf bushes framing the shot
-  for (const [x, z, ry, sc] of [[-7.5, 5.5, 0.6, 1.6], [7.8, 5.8, -0.7, 1.7], [-5.5, -3, 1.2, 1.1], [6.2, -3.5, -1.4, 1.2]]) {
-    const bush = group(S.scene, x, 0.1, z); bush.rotation.y = ry;
-    for (let k = 0; k < 6; k++) { const f = group(bush); f.rotation.y = (k / 6) * TAU; const fr = frond(f, 1.6 * sc, k % 2 ? 0x256a2e : 0x34843a); fr.rotation.x = HALF - 0.7; }
+  for (const [x, z, c] of [[-5.2, 2.2, 0xff5a8a], [4.6, 2.8, 0xffd23f], [-2.5, -3.2, 0xff7040], [3.2, -3.6, 0x38bdf8]]) {
+    const fern = group(S.scene, x, 0.1, z);
+    for (let k = 0; k < 5; k++) { const f = frond(fern, 1.4, 0x34a846); f.rotation.y = (k / 5) * TAU; f.rotation.z = 0.2; }
+    ball(0.2, glow(c), 0, 0.32, 0, fern);
   }
-  S.scene.fog = new THREE.Fog(0xcfe6d0, 26, 70);
+  S.scene.fog = new THREE.Fog(0xb8e6c8, 28, 95);
 }
 
-/** Wooden jungle lookout tower: four legs, cross braces, a railed platform and a little shingle roof. */
+/** Wooden jungle lookout tower: glossy warm-stained stilts, cross-bracing, deck, railing, crimson flag. */
 function lookoutTower(x, z) {
   const g = group(null, x, 0, z);
-  const wood = mat(0x8a6238, { roughness: 0.85, flatShading: true }), dark = mat(0x5e4024, { roughness: 0.85, flatShading: true });
-  const H = 4.2;
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const leg = box(0.26, H + 0.3, 0.26, wood, sx * 1.25, (H + 0.3) / 2, sz * 1.25, g); leg.rotation.z = -sx * 0.04; leg.rotation.x = sz * 0.04;
+  const wood = mat(0x9a6234, { roughness: 0.35 }), dark = mat(0x623a1c, { roughness: 0.4 }), roof = mat(0x8c3a22, { roughness: 0.35 });
+  const H = 4.2, W = 2.4;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    cyl(0.12, 0.14, H + 2.7, wood, sx * (W / 2 - 0.15), (H + 2.7) / 2, sz * (W / 2 - 0.15), g, 8);
   }
-  for (const sz of [-1, 1]) for (const y of [1.4, 2.9]) box(2.9, 0.14, 0.12, dark, 0, y, sz * 1.28, g);
-  for (const sz of [-1, 1]) { const d = box(3.6, 0.12, 0.12, dark, 0, 2.1, sz * 1.28, g); d.rotation.z = 0.62; }
-  for (const sx of [-1, 1]) { const d = box(0.12, 0.12, 3.6, dark, sx * 1.28, 2.1, 0, g); d.rotation.x = 0.62; }
-  box(3.4, 0.22, 3.4, wood, 0, H, 0, g);
-  // railing on the back and sides; the front (toward the camera) is open so the winner can lean out
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.14, 1.0, 0.14, dark, sx * 1.55, H + 0.6, sz * 1.55, g);
-  box(3.2, 0.12, 0.12, wood, 0, H + 1.05, -1.55, g);
-  for (const sx of [-1, 1]) box(0.12, 0.12, 3.2, wood, sx * 1.55, H + 1.05, 0, g);
-  for (const sx of [-1, 1]) box(0.9, 0.12, 0.12, wood, sx * 1.15, H + 1.05, 1.55, g);
-  // ladder up the front
-  for (const sx of [-0.35, 0.35]) box(0.08, H, 0.08, dark, sx, H / 2, 1.75, g);
-  for (let k = 0; k < 8; k++) box(0.8, 0.06, 0.06, wood, 0, 0.4 + k * 0.48, 1.76, g);
-  // roof on posts
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.14, 2.0, 0.14, dark, sx * 1.5, H + 1.1, sz * 1.5, g);
-  const roof = mesh(new THREE.ConeGeometry(2.9, 1.5, 4), mat(0x6a3a24, { flatShading: true, roughness: 0.9 }), 0, H + 2.85, 0, g); roof.rotation.y = Math.PI / 4;
+  for (const sz of [-1, 1]) {
+    const b1 = box(W * 1.15, 0.1, 0.08, dark, 0, H * 0.5, sz * (W / 2 - 0.15), g); b1.rotation.z = 0.72;
+    const b2 = box(W * 1.15, 0.1, 0.08, dark, 0, H * 0.5, sz * (W / 2 - 0.15), g); b2.rotation.z = -0.72;
+  }
+  box(W + 0.35, 0.24, W + 0.35, wood, 0, H, 0, g);
+  for (const s of [-1, 1]) {
+    box(W + 0.22, 0.1, 0.1, wood, 0, H + 0.95, s * (W / 2), g);
+    box(0.1, 0.1, W + 0.22, wood, s * (W / 2), H + 0.95, 0, g);
+  }
+  for (let i = 0; i < 6; i++) box(0.7, 0.07, 0.07, dark, 0, 0.5 + i * 0.65, W / 2 + 0.06, g);
+  for (const sx of [-0.35, 0.35]) cyl(0.05, 0.05, H, dark, sx, H / 2, W / 2 + 0.06, g, 6);
+  const cap = mesh(new THREE.ConeGeometry(W * 0.94, 1.35, 4), roof, 0, H + 3.25, 0, g);
+  cap.rotation.y = Math.PI / 4;
+  // fluttering crimson pennant flag on top
+  cyl(0.04, 0.04, 1.2, chrome(0xd8e0ec), 0, H + 4.35, 0, g, 6);
+  const flag = box(0.95, 0.42, 0.04, mat(0xef4444, { roughness: 0.25 }), 0.48, H + 4.72, 0, g);
+  g.userData.flag = flag;
   return g;
 }
 
-/**
- * Our big dinosaur, in the Shaft 13 valley style: a faceted, flat-shaded theropod in muted slate-teal hide with a
- * sandy belly, a rust crest stripe and bone-coloured claws. Chunky and a bit goofy, never gory.
- */
+/** Original big glossy faceted dinosaur in the Shaft 13 valley style: emerald & lime belly, amber eyes, gleaming teeth. */
 function facetDino(S) {
   const g = group(S.scene);
-  const hide = mat(0x3f6660, { flatShading: true, roughness: 0.85 }), hideDark = mat(0x2f4d4a, { flatShading: true, roughness: 0.85 });
-  const belly = mat(0xd9c08a, { flatShading: true, roughness: 0.85 }), stripe = mat(0xa8452c, { flatShading: true, roughness: 0.8 });
-  const claw = mat(0xefe2c0, { flatShading: true }), tooth = mat(0xf6efdc, { flatShading: true });
-  const ico = (r, m, x, y, z, p) => mesh(new THREE.IcosahedronGeometry(r, 1), m, x, y, z, p);
-  const body = ico(1.55, hide, 0, 2.6, 0, g); body.scale.set(1, 1.05, 1.5);
-  const bel = ico(1.1, belly, 0, 2.25, 0.8, g); bel.scale.set(0.95, 1.0, 0.62);
-  for (let i = 0; i < 6; i++) { const s = mesh(new THREE.ConeGeometry(0.2, 0.5 - i * 0.04, 4), stripe, 0, 4.05 - Math.abs(i - 2) * 0.08, 1.0 - i * 0.55, g); s.rotation.y = Math.PI / 4; }
-  const tail = group(g, 0, 2.6, -1.9);
-  for (let i = 0; i < 7; i++) { const b = ico(0.62 - i * 0.08, i % 2 ? hideDark : hide, 0, -i * 0.1, -i * 0.62, tail); b.scale.z = 1.2; }
-  const neck = group(g, 0, 3.5, 1.4);
-  const nk = ico(0.72, hide, 0, 0.55, 0.25, neck); nk.scale.set(0.9, 1.3, 0.9);
-  const head = group(neck, 0, 1.35, 0.55);
-  const skull = ico(0.95, hide, 0, 0.25, 0.35, head); skull.scale.set(0.95, 0.9, 1.15);
-  const snout = ico(0.7, hide, 0, 0.05, 1.35, head); snout.scale.set(0.9, 0.72, 1.15);
-  box(0.16, 0.22, 1.6, stripe, 0, 1.02, 0.7, head);
+  const skin = mat(0x20a854, { flatShading: true, roughness: 0.26, metalness: 0.12 });
+  const dark = mat(0x146e38, { flatShading: true, roughness: 0.28, metalness: 0.12 });
+  const belly = mat(0xe0f898, { flatShading: true, roughness: 0.3 });
+  const body = mesh(new THREE.IcosahedronGeometry(1.55, 1), skin, 0, 2.7, 0, g); body.scale.set(0.92, 0.9, 1.38);
+  mesh(new THREE.IcosahedronGeometry(1.12, 1), belly, 0, 2.25, 0.35, g).scale.set(0.84, 0.8, 1.12);
+  for (let i = 0; i < 6; i++) mesh(new THREE.ConeGeometry(0.24 - i * 0.02, 0.56, 4), dark, 0, 3.85 - i * 0.16, 0.7 - i * 0.55, g);
+  const tail = group(g, 0, 2.5, -1.7);
+  for (let i = 0; i < 5; i++) { const t = mesh(new THREE.IcosahedronGeometry(0.76 - i * 0.12, 0), skin, 0, -i * 0.08, -i * 0.78, tail); t.scale.z = 1.4; }
+  const head = group(g, 0, 3.65, 1.85);
+  const snout = mesh(new THREE.BoxGeometry(1.38, 0.84, 1.98), skin, 0, 0.26, 0.82, head);
+  mesh(new THREE.BoxGeometry(1.48, 0.26, 0.9), dark, 0, 0.72, 0.35, head); // fierce faceted brow ridge
   for (const s of [-1, 1]) {
-    const brow = box(0.42, 0.16, 0.5, hideDark, s * 0.62, 0.72, 0.75, head); brow.rotation.z = -s * 0.2;
-    ico(0.22, mat(0xfff6dc, { flatShading: true }), s * 0.66, 0.48, 0.8, head);
-    ico(0.11, glow(0x141018), s * 0.78, 0.48, 0.9, head);
-    ico(0.07, hideDark, s * 0.3, 0.18, 2.05, head);
+    ball(0.22, glow(0xffd23f), s * 0.68, 0.44, 0.36, head);
+    ball(0.1, glow(0x12080a), s * 0.86, 0.44, 0.42, head);
+    ball(0.04, glow(0xffffff), s * 0.91, 0.5, 0.46, head);
+    ball(0.08, dark, s * 0.42, 0.48, 1.78, head); // nostrils
+    for (let k = 0; k < 4; k++) mesh(new THREE.ConeGeometry(0.085, 0.26, 4), mat(0xffffff, { roughness: 0.12 }), s * 0.52, -0.22, 0.32 + k * 0.4, head).rotation.x = Math.PI;
   }
-  for (let i = 0; i < 7; i++) { const tx = -0.48 + i * 0.16; mesh(new THREE.ConeGeometry(0.07, 0.24, 4), tooth, tx, -0.36, 1.25 + (1 - Math.abs(i - 3) / 3) * 0.55, head).rotation.x = Math.PI; }
-  const jaw = group(head, 0, -0.3, 0.25);
-  const jm = ico(0.62, hideDark, 0, -0.12, 1.05, jaw); jm.scale.set(0.95, 0.42, 1.55);
-  const tongue = ico(0.36, mat(0xc4606a, { flatShading: true }), 0, 0.02, 1.0, jaw); tongue.scale.set(0.8, 0.25, 1.3);
-  for (let i = 0; i < 6; i++) mesh(new THREE.ConeGeometry(0.06, 0.2, 4), tooth, -0.4 + i * 0.16, 0.08, 1.2 + (1 - Math.abs(i - 2.5) / 2.5) * 0.45, jaw);
+  const jaw = group(head, 0, -0.15, 0.1);
+  mesh(new THREE.BoxGeometry(1.2, 0.36, 1.72), dark, 0, -0.16, 0.72, jaw);
+  for (const s of [-1, 1]) for (let k = 0; k < 3; k++) mesh(new THREE.ConeGeometry(0.065, 0.2, 4), mat(0xffffff, { roughness: 0.12 }), s * 0.44, 0.08, 0.4 + k * 0.42, jaw);
   const legs = [-1, 1].map((s) => {
-    const l = group(g, s * 1.05, 2.1, -0.25);
-    const thigh = ico(0.62, hide, 0, -0.3, -0.05, l); thigh.scale.set(0.8, 1.1, 1.0);
-    cyl(0.3, 0.24, 1.2, hideDark, 0, -1.25, 0.15, l, 6);
-    const foot = ico(0.42, hide, 0, -1.95, 0.4, l); foot.scale.set(1, 0.45, 1.5);
-    for (let k = -1; k <= 1; k++) { const c = mesh(new THREE.ConeGeometry(0.09, 0.34, 4), claw, k * 0.24, -2.0, 1.05, l); c.rotation.x = HALF; }
+    const l = group(g, s * 1.0, 2.0, -0.1);
+    mesh(new THREE.IcosahedronGeometry(0.7, 0), dark, 0, -0.5, 0.1, l).scale.set(0.8, 1.3, 1);
+    cyl(0.32, 0.38, 1.25, skin, 0, -1.4, 0, l, 6);
+    box(0.75, 0.28, 1.05, dark, 0, -1.95, 0.3, l);
     return l;
   });
-  [-1, 1].forEach((s) => { const a = group(g, s * 0.95, 3.0, 1.25); cyl(0.14, 0.1, 0.7, hide, 0, -0.3, 0.15, a, 5).rotation.x = 0.8; for (let k = 0; k < 2; k++) { const c = mesh(new THREE.ConeGeometry(0.05, 0.2, 4), claw, k * 0.1 - 0.05, -0.62, 0.42, a); c.rotation.x = 2.2; } });
-  g.userData = { jaw, legs, tail, head };
+  for (const s of [-1, 1]) { const a = box(0.24, 0.62, 0.24, skin, s * 0.92, 2.4, 1.35, g); a.rotation.x = 0.6; }
+  g.userData = { head, jaw, legs, tail, snout };
   return g;
 }
 
 function shouldHaveFolded(S) {
   jungleLookout(S);
   const hero = S.win[0], loser = S.lose[0];
-  const TX = -3.6, TZ = -1.2, DECK = 4.2;
-  const tower = lookoutTower(TX, TZ); S.scene.add(tower);
+  const TX = -2.2, TZ = -1.2, DECK = 4.35;
+  const tower = lookoutTower(TX, TZ);
+  S.scene.add(tower);
   const dino = facetDino(S);
-  const dust = S.burst({ count: 50, at: [0, 0.2, 0], speed: 3, up: 2, gravity: 4, size: 0.22, shape: 'rock', colors: [0x6a5a34, 0x4c6a34, 0x8a7a50], life: 1.0 });
-  const leaves = S.burst({ count: 40, at: [0, 1.5, 0], speed: 3, up: 3, gravity: 2.5, size: 0.18, shape: 'rock', colors: [0x2f7a34, 0x3f9440, 0x6aa83a], life: 1.6 });
-  const bubble = tag("Should've folded.", { bg: 'rgba(255,255,255,.96)', fg: '#1a1020', edge: '#1a1020', height: 0.5 });
+  const bubble = tag("Should've folded.", { bg: 'rgba(255,255,255,.98)', fg: '#140c1c', edge: '#140c1c', height: 0.56 });
   S.scene.add(bubble);
   const bubbleScale = bubble.scale.x, bubbleScaleY = bubble.scale.y;
+  const dust = S.burst({ count: 48, at: [2, 0.2, 0], speed: 4.0, up: 2.8, gravity: 6, size: 0.22, shape: 'rock', colors: [0x8c7048, 0x624a2c, 0x388632], life: 1.0, seed: 81 });
+  const leaves = S.burst({ count: 55, at: [6, 2.4, -1], speed: 5.4, up: 4.2, gravity: 4.5, size: 0.26, shape: 'rock', colors: [0x2ca044, 0x44bc4e, 0x64d058], life: 1.6, seed: 82 });
+  const chips = S.burst({ count: 90, at: [0.4, 2.2, 1.4], speed: 6.2, up: 6.8, gravity: 9.5, size: 0.16, shape: 'chip', colors: [0xffd23f, 0xef4444, 0x22c55e, 0x38bdf8, 0xffffff], life: 2.2, seed: 85 });
+  const wave = S.shockwave(0xffd23f, 5.8);
+  wave.position.set(1.2, 0.08, 1.4);
+  const chompPop = tag('GULP!', { bg: '#ffd23f', fg: '#140c1c', edge: '#140c1c', height: 0.44 });
+  S.scene.add(chompPop); chompPop.visible = false;
+
   const words = fx(
-    shout(S, 'NICE TRY', 'chrome', 0.3, 1.6, { y: 0.36, height: 0.11 }),
-    shout(S, "SHOULD'VE FOLDED", 'gold', 7.2, 8.5, { y: 0.36, height: 0.14 }),
+    shout(S, 'CHOMP!', 'toxic', 5.95, 7.0, { y: 0.36, height: 0.22, tilt: -0.09 }),
+    shout(S, "SHOULD'VE FOLDED", 'gold', 7.05, 8.5, { y: 0.36, height: 0.16 }),
   );
-  const TAUNT = 1.2, CRASH = 4.3, CHOMP = 6.0;
+  const TAUNT = 0.8, CRASH = 4.2, CHOMP = 5.9;
+  const { head, jaw, legs, tail } = dino.userData;
   return (t) => {
-    // winner up on the lookout deck, leaning out over the front with a smug taunt
-    const lean = smooth(span(t, 0.6, TAUNT));
-    hero.set({ ...stand(t), lean: 0.42 * lean, armL: [1.25 * lean, 0.2, 0.2], armR: [1.25 * lean, 0.2, 0.2], headX: 0.25 * lean, headZ: Math.sin(t * 2) * 0.05 })
-      .put(TX + 0.2, DECK + 0.1, TZ + 0.75, 0.15);
-    hero.label(t < TAUNT || t > CRASH + 0.4, 0.9);
-    const bk = back(span(t, TAUNT, TAUNT + 0.35)) * (1 - smooth(span(t, CRASH, CRASH + 0.4)));
+    tower.userData.flag.rotation.y = Math.sin(t * 7) * 0.25;
+    const waveArm = Math.sin(t * 8) * 0.35;
+    hero.set(t < CHOMP
+      ? { lean: 0.22, armL: [0.3, 0.25, 0.8], armR: [1.5 + waveArm, 0.55, 0.4], headX: 0.15, headY: Math.sin(t * 2.5) * 0.15 }
+      : flex(t)).put(TX, DECK, TZ + 0.72, 0.22);
+    hero.label(true, 0.9);
+
+    const bk = t >= TAUNT && t < CRASH + 0.4 ? back(span(t, TAUNT, TAUNT + 0.32)) * (1 - span(t, CRASH + 0.1, CRASH + 0.4)) : 0;
     bubble.visible = bk > 0.01;
     bubble.scale.set(Math.max(0.001, bk) * bubbleScale, Math.max(0.001, bk) * bubbleScaleY, 1);
-    bubble.position.set(TX + 2.4, DECK + 3.3 + Math.sin(t * 3) * 0.05, TZ + 1.4);
-    // loser down in the clearing, looking up at the tower, then panics as the ground shakes
-    const { jaw, legs, tail, head } = dino.userData;
-    const LX = 1.9, LZ = 1.6;
-    if (t < CRASH) loser.set({ ...stand(t), headX: -0.45, headY: -0.55 }).put(LX, 0, LZ, -0.9);
-    else if (t < CHOMP) loser.set({ ...panic(t, 0), headY: 1.1 }).put(LX + Math.sin(t * 22) * 0.06, 0, LZ, 1.25);
-    const gulp = span(t, CHOMP, CHOMP + 0.35);
-    loser.root.visible = t < CHOMP + 0.3;
-    loser.root.scale.setScalar(gulp > 0 ? Math.max(0.01, 1 - gulp) : 1);
-    loser.label(loser.root.visible, 0.85);
-    // the dinosaur crashes in from the right through the foliage
-    const run = span(t, CRASH, CHOMP);
-    dino.visible = t >= CRASH - 0.05;
-    dino.position.set(lerp(15, 4.3, easeOut(run)), run < 1 ? Math.abs(Math.sin(run * Math.PI * 4)) * 0.25 : 0, lerp(-1.2, 0.6, run));
-    dino.rotation.y = -HALF - 0.2;
-    legs.forEach((l, i) => { l.rotation.x = run < 1 ? Math.sin(t * 12 + i * Math.PI) * 0.5 : 0; });
-    tail.rotation.y = Math.sin(t * 5) * 0.25;
-    jaw.rotation.x = t < CHOMP ? 0.12 + span(t, CHOMP - 0.7, CHOMP) * 0.75 : 0.85 * (1 - easeOut(span(t, CHOMP, CHOMP + 0.3)));
-    const swallow = span(t, CHOMP + 0.4, CHOMP + 1.4);
-    head.rotation.x = swallow > 0 && swallow < 1 ? -Math.sin(swallow * Math.PI) * 0.5 : 0;
+    bubble.position.set(TX + (S.aspect < 1 ? 0.55 : 1.85), DECK + (S.aspect < 1 ? 2.55 : 2.15) + Math.sin(t * 3) * 0.05, TZ + 1.3);
+
+    const gulp = span(t, CHOMP, CHOMP + 0.45);
+    loser.root.visible = gulp < 0.95;
+    if (loser.root.visible) {
+      if (t < CRASH) loser.set({ ...stand(t), headX: -0.35 }).put(0.4, 0, 1.5, -0.45);
+      else if (t < CHOMP) loser.set(panic(t, 0)).put(0.4 + Math.sin(t * 14) * 0.28, 0, 1.5, 0.9);
+      else {
+        const s = 1 - easeIn(gulp);
+        loser.set(flail(t, 0)).put(lerp(0.4, 2.0, gulp), lerp(0, 3.0, gulp), lerp(1.5, 1.2, gulp), 1.4, gulp * 3);
+        loser.root.scale.setScalar(Math.max(0.02, s));
+      }
+    }
+    if (t < CHOMP) loser.root.scale.setScalar(1);
+    loser.label(t < CHOMP, 0.9);
+
+    const run = easeOut(span(t, CRASH, CHOMP - 0.15));
+    dino.visible = t >= CRASH - 0.1;
+    dino.position.set(lerp(13.5, 3.1, run), Math.abs(Math.sin(t * 12)) * 0.3 * (1 - run), lerp(-1.2, 1.0, run));
+    dino.rotation.y = -HALF - 0.18;
+    legs.forEach((l, i) => { l.rotation.x = run < 1 ? Math.sin(t * 13 + i * Math.PI) * 0.55 : 0; });
+    tail.rotation.y = Math.sin(t * 5.5) * 0.28;
+    jaw.rotation.x = t < CHOMP ? 0.14 + span(t, CHOMP - 0.7, CHOMP) * 0.85 : 0.95 * (1 - easeOut(span(t, CHOMP, CHOMP + 0.28)));
+    const swallow = span(t, CHOMP + 0.35, CHOMP + 1.35);
+    head.rotation.x = swallow > 0 && swallow < 1 ? -Math.sin(swallow * Math.PI) * 0.52 : 0;
     const lump = swallow > 0 && swallow < 1 ? Math.sin(swallow * Math.PI) : 0;
-    dino.scale.set(1.05, 1.05 + lump * 0.06, 1.05);
-    if (t > CHOMP + 1.4) dino.rotation.y = -HALF - 0.2 + Math.sin(t * 3) * 0.08;
-    dust.draw(t >= CRASH && t < CRASH + 2.2 ? (t - CRASH) % 0.45 : -1);
-    dust.position.set(dino.position.x + 0.6, 0, dino.position.z);
+    dino.scale.set(1.08, 1.08 + lump * 0.08, 1.08);
+    if (t > CHOMP + 1.35) dino.rotation.y = -HALF - 0.18 + Math.sin(t * 3.5) * 0.09;
+
+    dust.draw(t >= CRASH && t < CRASH + 2.2 ? (t - CRASH) % 0.42 : -1);
+    dust.position.set(dino.position.x + 0.4, 0, dino.position.z);
     leaves.draw(t >= CRASH && t < CRASH + 1.6 ? t - CRASH : -1);
-    leaves.position.set(9.5, 0, -1);
-    S.lose.slice(1).forEach((a, i) => { a.set(t > CRASH ? panic(t * 0.6, i) : stand(t, i)).put(-0.6 + i * 1.2, 0, 4.2 + i * 0.3, t > CRASH ? 0.2 : -0.4); a.label(true, 0.85); });
-    S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(TX - 3.2 - i, 0, 2.2, 0.5); a.label(true, 0.9); });
+    leaves.position.set(8.0, 0, -0.8);
+    chips.draw(t >= CHOMP ? t - CHOMP : -1);
+    wave.draw(span(t, CHOMP, CHOMP + 0.9));
+    const gk = span(t, CHOMP + 0.35, CHOMP + 1.5);
+    chompPop.visible = gk > 0 && gk < 1;
+    if (chompPop.visible) chompPop.position.set(1.8, 4.6 + easeOut(gk) * 0.8, 1.4);
+
+    S.lose.slice(1).forEach((a, i) => { a.set(t > CRASH ? panic(t * 0.7, i) : stand(t, i)).put(-0.9 + i * 1.15, 0, 3.2 + i * 0.25, t > CRASH ? 0.25 : -0.4); a.label(true, 0.85); });
+    S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(TX - 2.4 - i, 0, 1.8, 0.5); a.label(true, 0.9); });
     words(t);
     shoot(S, t, [
-      [0, [1.5, 3.2, 12.5], [-1.6, 4.2, -1], [0.6, 3.6, 11.5], [-2.0, 4.6, -1], 46],
-      [TAUNT + 0.4, [-0.6, 5.4, 8.6], [TX + 0.4, 5.9, TZ], [-1.2, 5.6, 8.0], [TX + 0.4, 6.0, TZ], 44],
-      [CRASH, [0.5, 3.0, 13.5], [1.0, 3.0, 0], [-0.5, 3.2, 14], [0.5, 3.2, 0], 50],
-      [CHOMP + 0.6, [-1.5, 3.2, 12.5], [-0.2, 3.4, 0], [-0.5, 3.4, 13], [-0.2, 3.4, 0], 48],
-    ], 8.5, [[CRASH + 0.1, 0.22], [CHOMP, 0.35]]);
-    return { flash: flash(t, CHOMP, '#ffffff', 0.18), still: 3.0, label: '' };
+      [0, [0.8, 4.4, 8.2], [TX + 0.4, DECK + 1.0, TZ], [0.2, 4.9, 7.2], [TX + 0.3, DECK + 1.2, TZ], 45],
+      [TAUNT + 0.3, [-0.5, DECK + 1.5, 4.4], [TX + 0.4, DECK + 1.45, TZ + 0.6], [-0.9, DECK + 1.6, 4.0], [TX + 0.4, DECK + 1.5, TZ + 0.6], 44],
+      [CRASH, [0.5, 2.8, 10.2], [0.8, 2.9, 0.6], [-0.3, 3.0, 10.6], [0.5, 3.0, 0.6], 48],
+      [CHOMP + 0.5, [-1.0, 3.0, 9.8], [0.1, 3.2, 0.4], [-0.3, 3.2, 10.4], [0.1, 3.2, 0.4], 47],
+    ], 8.5, [[CRASH + 0.1, 0.28], [CHOMP, 0.45]]);
+    return { flash: flash(t, CHOMP, '#ffe898', 0.26), still: 3.0, label: '' };
   };
 }
 
