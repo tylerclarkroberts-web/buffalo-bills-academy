@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react';
 
 const GAP = 8;
-const UPPER = '.ev-legendary-banner, .ev-status, .ev-target, .ev-burn-banner, .ev-guide';
+const UPPER = '.ev-threat-line, .ev-legendary-banner, .ev-status, .ev-target, .ev-burn-banner, .ev-guide';
 const LOWER = '.ev-toast, .s13-stealth-hud';
 const HUD = UPPER + ', ' + LOWER + ', .ev-compass, nav, .ev-stick, .ev-run, .ev-actions, .ev-hint';
 
@@ -86,6 +86,71 @@ export default function HudSpacing() {
       changed.clear();
     }
 
+    // Keep the touch threat line at the top, between the existing corner controls.
+    function placeThreat(el, header) {
+      if (!el) return;
+      const base = rect(root);
+      save(el, 'top');
+      for (const prop of ['left', 'right', 'transform', 'maxWidth']) save(el, prop);
+
+      const initialTop = parseFloat(getComputedStyle(el).top) || 0;
+      const initial = rect(el).top;
+      el.style.left = base.width / 2 + 'px';
+      el.style.right = 'auto';
+      el.style.transform = 'none';
+      el.style.maxWidth = 'none';
+      el.dataset.placed = 'true';
+      delete el.dataset.wrap;
+
+      const natural = rect(el).width;
+      const height = rect(el).height;
+      const gap = 8;
+      const obstacles = header.map(rect);
+      const candidates = [initial, ...obstacles.map((o) => o.bottom + 4).filter((y) => y > initial)].sort((a, b) => a - b);
+      const center = base.left + base.width / 2;
+
+      function intervals(y, h) {
+        let spans = [[base.left + gap, base.right - gap]];
+        for (const o of obstacles) {
+          if (o.bottom + 2 <= y || o.top >= y + h + 2) continue;
+          const next = [];
+          for (const [l, r] of spans) {
+            if (o.right + gap <= l || o.left - gap >= r) next.push([l, r]);
+            else {
+              if (o.left - gap > l) next.push([l, o.left - gap]);
+              if (o.right + gap < r) next.push([o.right + gap, r]);
+            }
+          }
+          spans = next;
+        }
+        return spans;
+      }
+
+      let chosen = null;
+      for (const y of candidates) {
+        const fits = intervals(y, height).filter(([l, r]) => r - l >= natural - 0.5);
+        if (!fits.length) continue;
+        fits.sort((a, b) => {
+          const ax = Math.max(a[0], Math.min(center - natural / 2, a[1] - natural));
+          const bx = Math.max(b[0], Math.min(center - natural / 2, b[1] - natural));
+          return Math.abs(ax + natural / 2 - center) - Math.abs(bx + natural / 2 - center);
+        });
+        const [l, r] = fits[0];
+        chosen = { y, x: Math.max(l, Math.min(center - natural / 2, r - natural)) };
+        break;
+      }
+
+      if (!chosen) {
+        const y = Math.max(initial, bottomOf(header) ? bottomOf(header) + 4 : initial);
+        el.style.maxWidth = Math.max(0, base.width - gap * 2) + 'px';
+        el.dataset.wrap = 'true';
+        const w = rect(el).width;
+        chosen = { y, x: center - w / 2 };
+      }
+      el.style.top = Math.round(initialTop + chosen.y - initial) + 'px';
+      el.style.left = Math.round(chosen.x - base.left) + 'px';
+    }
+
     function layout() {
       frame = 0;
       restore();
@@ -98,28 +163,47 @@ export default function HudSpacing() {
       const header = all('.ev-compass, nav');
 
       if (coarse.matches) {
-        if (legendary) {
-          down(legendary, bottomOf(header) + GAP);
-          const floor = rect(legendary).bottom + GAP;
-          down(status, floor);
-          for (const target of targets) down(target, floor);
+        const compact = one('.ev-threat-line');
+        const anyLegendary = [...root.children].find((el) => el.matches('.ev-legendary-banner'));
+        if (anyLegendary) {
+          // Preserve the existing position of the health bars beside the map.
+          root.setAttribute('data-hud-legacy', '');
+          const originalTop = anyLegendary.style.top;
+          down(anyLegendary, bottomOf(header) + GAP);
+          const previousFloor = rect(anyLegendary).bottom + GAP;
+          anyLegendary.style.top = originalTop;
+          root.removeAttribute('data-hud-legacy');
+          down(status, previousFloor);
+        }
+        placeThreat(compact || legendary, header);
+        const threat = compact || legendary;
+        if (threat) {
+          for (const target of targets) {
+            avoidDown(target, status ? [threat, status] : [threat]);
+          }
         }
         if (burn) {
           // Use the space freed by the duplicate nurse marker.
-          const floor = bottomOf([...header, ...all('.ev-legendary-banner, .ev-status, .ev-target')]) + GAP;
+          const floor = bottomOf([...header, ...all('.ev-threat-line, .ev-legendary-banner, .ev-status, .ev-target')]) + GAP;
           const r = rect(burn);
           const top = parseFloat(getComputedStyle(burn).top) || 0;
           save(burn, 'top');
           burn.style.top = Math.ceil(top + floor - r.top) + 'px';
         }
-        if (guide && (burn || legendary)) {
-          avoidDown(guide, [...header, ...all('.ev-legendary-banner, .ev-status, .ev-target, .ev-burn-banner')]);
+        if (guide && (burn || anyLegendary)) {
+          avoidDown(guide, [...header, ...all('.ev-threat-line, .ev-legendary-banner, .ev-status, .ev-target, .ev-burn-banner')]);
         }
         const stealth = one('.s13-stealth-hud');
         const run = one('.ev-run');
         if (stealth && run) avoidUp(stealth, [run]);
         avoidUp(toast, all('.ev-stick, .ev-run, .ev-actions, .s13-stealth-hud, .ev-hint'));
       } else {
+        for (const el of root.children) {
+          if (el.dataset && el.dataset.placed) {
+            delete el.dataset.placed;
+            delete el.dataset.wrap;
+          }
+        }
         if (legendary) {
           for (const target of targets) avoidDown(target, [legendary]);
         }
