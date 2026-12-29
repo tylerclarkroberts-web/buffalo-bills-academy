@@ -12,6 +12,8 @@ import { sceneFor } from '../../../../server/bigHand.js';
 import { CUES } from './cues.js';
 import { FOLD_CUES } from './foldCues.js';
 import { BIG_WIN_CUES } from './bigWinCues.js';
+import { FOLD_REGRET_CUES } from './foldRegretScene.js';
+import { FOLD_REGRET_SCENE } from '../../../../server/foldRegret.js';
 import { play, unlock } from './sfx.js';
 import { countdown, finishShow, showKey } from './watched.js';
 import './bighand.css';
@@ -40,14 +42,15 @@ function portrait(id, avatar) {
  * A live table passes no `preview`: there is then no way out until the clock runs down. The back office passes
  * preview={{ scene, onExit }} to play one chosen scene, with a Close button and Escape, and nothing marked watched.
  */
-export function BigHandShow({ code, big, avatars, family, onDone, preview = null, onReady = null }) {
-  const scene = preview ? preview.scene : sceneFor(big, code);
+export function BigHandShow({ code, big, avatars, family, onDone, preview = null, regret = null, onReady = null }) {
+  const scene = preview ? preview.scene : regret ? FOLD_REGRET_SCENE : sceneFor(big, code);
+  const canSkip = !!preview || !!regret;
   const total = scene.ms / 1000;
   const host = useRef(null), box = useRef(null), bar = useRef(null), flash = useRef(null), stamp = useRef(null);
   const [left, setLeft] = useState(total);
   const [card, setCard] = useState(false); // no WebGL: a still title card holds the same time
   const finished = useRef(onDone); finished.current = onDone;
-  const exit = useRef(preview?.onExit); exit.current = preview?.onExit;
+  const exit = useRef(preview?.onExit || regret?.onSkip || onDone); exit.current = preview?.onExit || regret?.onSkip || onDone;
   const ready = useRef(onReady); ready.current = onReady;
   const afterReveal = useRef(!!onReady);
   const name = (n) => (family ? familyHandle(n) : n);
@@ -59,7 +62,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
     if (root) root.inert = true;
     box.current?.focus();
     const swallow = (e) => {
-      const act = showKey(e, !!preview);
+      const act = showKey(e, canSkip);
       if (act === 'pass') return;
       e.preventDefault(); e.stopImmediatePropagation();
       if (act === 'exit') exit.current();
@@ -71,7 +74,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   useEffect(() => {
     let raf = 0, stop = false, elapsed = 0, last = null, cue = 0, shown = '', show = null, drawn = '';
     const still = reducedMotion();
-    const cues = CUES[scene.id] || FOLD_CUES[scene.id] || BIG_WIN_CUES[scene.id] || [];
+    const cues = CUES[scene.id] || FOLD_CUES[scene.id] || BIG_WIN_CUES[scene.id] || FOLD_REGRET_CUES[scene.id] || [];
     const actors = (list, offset) => Promise.all(list.slice(0, 5).map(async (p, i) => ({
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
       color: offset === 0 ? SHIRTS[i % SHIRTS.length] : looks(avatars?.[p.playerId]?.seed ?? p.playerId).shirt || SHIRTS[(i + offset) % SHIRTS.length],
@@ -116,7 +119,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       bar.current.style.width = `${(t / total) * 100}%`;
       const clock = countdown(total - elapsed);
       if (clock !== shown) { shown = clock; setLeft(total - elapsed); }
-      if (elapsed >= total + 0.35) { finishShow(code, big, !!preview); finished.current(); return; }
+      if (elapsed >= total + 0.35) { finishShow(code, big, !!preview || !!regret); finished.current(); return; }
       raf = requestAnimationFrame(frame);
     };
     unlock();
@@ -126,7 +129,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       try {
         const { createShow } = await import('./show3d.js');
         if (stop) return;
-        show = createShow(host.current, { sceneId: scene.id, winners: win, losers: lose, pot: `+${chips(big.pot)}`, family, still, onLost: (err) => { if (!stop) giveUp(err); } });
+        show = createShow(host.current, { sceneId: scene.id, winners: win, losers: lose, pot: (regret || scene.id === FOLD_REGRET_SCENE.id) ? ('$' + chips(big.pot)) : `+${chips(big.pot)}`, family, still, onLost: (err) => { if (!stop) giveUp(err); } });
         if (box.current) box.current.dataset.gl = show.mode || 'webgl';
       } catch (e) { giveUp(e); }
       raf = requestAnimationFrame(frame);
@@ -135,12 +138,15 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   }, []);
 
   const mega = big.tier === 'top5';
-  const folded = !preview && big.endedBy === 'fold';
+  const folded = !preview && !regret && big.endedBy === 'fold';
+  const isRegret = !!regret || scene.id === FOLD_REGRET_SCENE.id;
+  const tierLabel = isRegret ? 'FOLD REGRET' : folded ? 'BIG POT FOLD' : mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT';
   return createPortal(
-    <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}${scene.id === 'curb-stomp' ? ' noir' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-after-reveal={afterReveal.current ? '1' : undefined} data-scene={scene.id} data-tier={big.tier}>
+    <div ref={box} tabIndex={-1} className={`bighand ${mega && !isRegret ? 'mega' : ''}${scene.id === 'curb-stomp' ? ' noir' : ''}${isRegret ? ' regret' : ''}`} role="dialog" aria-modal="true" aria-label={isRegret ? `Fold regret cutscene: ${scene.title}` : `${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-after-reveal={afterReveal.current ? '1' : undefined} data-scene={scene.id} data-tier={isRegret ? 'regret' : big.tier}>
       <header className="bh-board">
-        <div className="bh-tier">{folded ? 'BIG POT FOLD' : mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT'}</div>
+        <div className="bh-tier">{tierLabel}</div>
         {preview && <button type="button" className="bh-exit" data-test="bighand-exit" onClick={preview.onExit}>✕ Close preview</button>}
+        {!preview && regret && <button type="button" className="bh-exit" data-test="bighand-skip" onClick={() => exit.current?.()}>Skip ✕</button>}
         <div className="bh-row">
           <h2 className="bh-title">{scene.title}</h2>
           <div className="bh-clock" data-test="bighand-clock">{countdown(left)}</div>
@@ -149,13 +155,22 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       </header>
       <div className="bh-stage" aria-hidden="true">
         <div className="bh-view" ref={host} />
-        {card && <div className="bh-card" data-test="bighand-card"><b>{mega ? 'MEGA POT!' : 'BIG POT!'}</b><i>{winnerNames}</i></div>}
+        {card && <div className="bh-card" data-test="bighand-card"><b>{isRegret ? 'FOLDED.' : mega ? 'MEGA POT!' : 'BIG POT!'}</b><i>{isRegret ? `Would have won $${chips(big.pot)}` : winnerNames}</i></div>}
         <div className="bh-flash" ref={flash} />
         <div className="bh-stamp" ref={stamp} />
       </div>
       <footer className="bh-foot">
-        <div className="bh-winner"><b>{winnerNames}</b> {big.winners.length > 1 ? 'split' : 'takes'} <em>{chips(big.pot)}</em><span> · {Math.round(big.pot / big.bb)} BB pot</span></div>
-        <div className="bh-losers">{folded ? 'Folded:' : 'Roasted:'} {big.losers.map((l) => name(l.name)).join(', ') || 'the house'}</div>
+        {isRegret ? (
+          <>
+            <div className="bh-winner"><b>{winnerNames}</b> folded the winner <em>{'$' + chips(big.pot)}</em><span>{regret?.handName ? ` · ${regret.handName}` : ' · final pot'}</span></div>
+            <div className="bh-losers">{regret?.why || 'Private to you · Future self tried to warn you'}</div>
+          </>
+        ) : (
+          <>
+            <div className="bh-winner"><b>{winnerNames}</b> {big.winners.length > 1 ? 'split' : 'takes'} <em>{chips(big.pot)}</em><span> · {Math.round(big.pot / big.bb)} BB pot</span></div>
+            <div className="bh-losers">{folded ? 'Folded:' : 'Roasted:'} {big.losers.map((l) => name(l.name)).join(', ') || 'the house'}</div>
+          </>
+        )}
       </footer>
     </div>,
     document.body,

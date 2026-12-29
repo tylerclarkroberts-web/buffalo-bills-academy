@@ -10,6 +10,7 @@ import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
 import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, sceneFor, tierFor } from '../bigHand.js';
+import { FOLD_REGRET_LIVE, evaluateFoldRegret } from '../foldRegret.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -919,6 +920,9 @@ export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OP
       afkMoved: mySeat < 0 && t.status !== 'closed' ? t.afkMoved?.[playerId] || null : null,
       tourneyBustedOut: mySeat < 0 && tourneyBustedOut(t, playerId),
       pastCards,
+      foldRegret: t.lastShowdown && playerId && pastCards[t.lastShowdown.number]
+        ? evaluateFoldRegret({ showdown: t.lastShowdown, foldedCards: pastCards[t.lastShowdown.number], playerId, live: FOLD_REGRET_LIVE })
+        : null,
       canShow: t.muck && t.muck.playerId === playerId && t.lastHand?.number === t.muck.number
         ? { number: t.muck.number, cards: t.muck.cards, shown: t.muck.shown } : null, // the winner's own cards, to them only
       canRebuy: mySeat >= 0 && canRebuyNow(t, mySeat) },

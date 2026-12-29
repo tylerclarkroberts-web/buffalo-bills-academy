@@ -89,6 +89,32 @@ export function play(name) {
       case 'static': noise(0, 0.35, 7000, 0.14, true); break;
       case 'chomp': noise(0, 0.12, 1500, 0.3); tone(160, 50, 0, 0.25, 'triangle', 0.25); noise(0.16, 0.1, 1500, 0.25); tone(140, 45, 0.16, 0.22, 'triangle', 0.2); break;
       case 'gulp': tone(400, 120, 0, 0.3, 'sine', 0.14); tone(120, 300, 0.3, 0.2, 'sine', 0.1); break;
+      case 'organSwell':
+        // Original procedural swelling pipe-organ chord (D minor / cosmic suspension)
+        for (const [f, g] of [[73.42, 0.08], [146.83, 0.09], [220.0, 0.06], [293.66, 0.05], [349.23, 0.04]]) {
+          tone(f, f * 1.003, 0, 2.3, 'sawtooth', g);
+          tone(f * 0.997, f, 0.15, 2.15, 'triangle', g * 0.7);
+        }
+        break;
+      case 'organChord':
+        // Final dramatic low organ cadence on "FOLDED."
+        for (const [f, g] of [[55.0, 0.11], [110.0, 0.1], [164.81, 0.07], [220.0, 0.06], [261.63, 0.05]]) {
+          tone(f, f * 0.996, 0, 1.8, 'sawtooth', g);
+          tone(f * 2, f * 1.99, 0.05, 1.6, 'triangle', g * 0.5);
+        }
+        break;
+      case 'thud':
+        tone(115, 42, 0, 0.22, 'sine', 0.28);
+        noise(0, 0.14, 480, 0.22);
+        break;
+      case 'bookDrop':
+        noise(0, 0.12, 1100, 0.2);
+        tone(180, 70, 0, 0.18, 'triangle', 0.18);
+        tone(1650, 1280, 0.14, 0.16, 'sine', 0.07);
+        break;
+      case 'cardSlide':
+        noise(0, 0.26, 2600, 0.11, true);
+        break;
       case 'scream': tone(300, 620, 0, 0.5, 'sawtooth', 0.05); tone(620, 540, 0.5, 1.2, 'sawtooth', 0.05); tone(310, 270, 0.5, 1.2, 'square', 0.02); break;
       default: break;
     }

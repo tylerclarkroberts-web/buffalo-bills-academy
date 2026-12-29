@@ -30,3 +30,17 @@ export function showKey(e, preview) {
   if (e.key === 'Escape') return 'exit';
   return ['Tab', 'Enter', ' '].includes(e.key) ? 'pass' : 'swallow';
 }
+
+const regretKey = (code, regret) => `bba.regret.${String(code).toUpperCase()}.${regret.handNumber}.${regret.endedAt}`;
+const regretDone = new Set();
+
+export function regretWatched(code, regret, store = globalThis.localStorage) {
+  if (!regret) return true;
+  if (regretDone.has(regretKey(code, regret))) return true;
+  try { return store.getItem(regretKey(code, regret)) === '1'; } catch { return false; }
+}
+export function markRegretWatched(code, regret, store = globalThis.localStorage) {
+  if (!regret) return;
+  regretDone.add(regretKey(code, regret));
+  try { store.setItem(regretKey(code, regret), '1'); } catch { /* private mode */ }
+}
