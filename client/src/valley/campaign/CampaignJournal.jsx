@@ -27,12 +27,20 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
     runes = [],
     ownedGear = [],
     equippedGear = [],
-    trackedId,
+    trackedId: savedTrackedId,
+    flags = {},
     landlordUnlocked,
     masterTimePunch,
     stealth = { rating: 0, detectionMult: 1, alertRateMult: 1, sneakSpeedMult: 1 },
   } = campaign;
 
+  // Mirror the server's default compass: with nothing tracked or cleared, it follows the current main quest.
+  const trackedId =
+    savedTrackedId ||
+    (flags.compassCleared
+      ? null
+      : activeQuests.find((id) => id.startsWith('mq-') && !completedQuests.includes(id)) ||
+        (activeQuests.includes('sq-thirteen-runes') ? 'sq-thirteen-runes' : null));
   const detectPct = Math.round((stealth.detectionMult || 1) * 100);
 
   return (

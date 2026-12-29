@@ -407,7 +407,11 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
         ' +' +
         totalScrip +
         ' Scrip' +
-        (undetectedBonus ? ' (includes +' + undetectedBonus + ' Stealth Bonus!)' : '')
+        (undetectedBonus
+          ? ' (includes +' + undetectedBonus + ' Stealth Bonus!)'
+          : obj.stealthBonus
+            ? ' (sneak up next time for +' + obj.stealthBonus + ' Stealth Bonus)'
+            : '')
     );
     return true;
   }
