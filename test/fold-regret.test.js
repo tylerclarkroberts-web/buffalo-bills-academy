@@ -37,8 +37,8 @@ function makeShowdown(overrides = {}) {
   };
 }
 
-test('constants: FOLD_REGRET_LIVE defaults true and cutscene threshold matches BIG_POT_DOLLARS', () => {
-  assert.equal(FOLD_REGRET_LIVE, true);
+test('constants: FOLD_REGRET_LIVE is off for players and cutscene threshold matches BIG_POT_DOLLARS', () => {
+  assert.equal(FOLD_REGRET_LIVE, false);
   assert.equal(FOLD_REGRET_CUTSCENE_POT, BIG_POT_DOLLARS);
   assert.equal(FOLD_REGRET_SCENE.id, 'bookshelf-regret');
   assert.ok(FOLD_REGRET_SCENE.ms >= 8000);
@@ -177,21 +177,25 @@ test('engine integration: private to folder only, ignores other folders mucked c
   const vDana = G.viewFor(t, 'p3', ctx.now);
   const vSpectator = G.viewFor(t, 'spectator', ctx.now);
 
-  assert.equal(vAlice.me.foldRegret, null);
-  assert.equal(vBob.me.foldRegret, null);
-  assert.equal(vSpectator.me.foldRegret, null);
+  for (const v of [vAlice, vBob, vCharlie, vDana, vSpectator]) {
+    assert.equal(v.me.foldRegret, null, 'live gate off: no player is sent a fold regret');
+    assert.deepEqual(v.me.foldRegrets, [], 'live gate off: no saved fold regrets are sent');
+  }
+  assert.equal(t.foldRegrets, undefined, 'live gate off: nothing is recorded');
 
-  assert.ok(vCharlie.me.foldRegret, 'Charlie should see their own foldRegret');
-  assert.equal(vCharlie.me.foldRegret.outcome, 'win');
-  assert.equal(vCharlie.me.foldRegret.handName, 'Full House, Kings full of Fours');
-  assert.deepEqual(vCharlie.me.foldRegret.foldedCards, ['Kd', '4d']);
-  assert.equal(vCharlie.me.foldRegret.cutscene, false, 'small pot below $1,000 -> overlay only');
+  const charlie = evaluateFoldRegret({ showdown: t.lastShowdown, foldedCards: ['Kd', '4d'], playerId: 'p2', live: true });
+  assert.ok(charlie, 'the same hand would qualify if the live gate were on');
+  assert.equal(charlie.outcome, 'win');
+  assert.equal(charlie.handName, 'Full House, Kings full of Fours');
+  assert.deepEqual(charlie.foldedCards, ['Kd', '4d']);
+  assert.equal(charlie.cutscene, false, 'small pot below $1,000 -> overlay only');
   assert.ok(!JSON.stringify(vCharlie).includes('9s'), 'Dana mucked card 9s must never appear in Charlie view');
 
-  assert.ok(vDana.me.foldRegret, 'Dana should see their own foldRegret');
-  assert.equal(vDana.me.foldRegret.outcome, 'win');
-  assert.equal(vDana.me.foldRegret.handName, 'Full House, Kings full of Nines');
-  assert.deepEqual(vDana.me.foldRegret.foldedCards, ['Kc', '9s']);
+  const dana = evaluateFoldRegret({ showdown: t.lastShowdown, foldedCards: ['Kc', '9s'], playerId: 'p3', live: true });
+  assert.ok(dana);
+  assert.equal(dana.outcome, 'win');
+  assert.equal(dana.handName, 'Full House, Kings full of Nines');
+  assert.deepEqual(dana.foldedCards, ['Kc', '9s']);
   assert.ok(!JSON.stringify(vDana).includes('4d'), 'Charlie mucked card 4d must never appear in Dana view');
 
   // Fold-ended hand never triggers foldRegret for anyone
@@ -277,9 +281,11 @@ test('saved fold regrets survive later hands, stay private, and expire after a d
   const before = JSON.stringify(t);
   for (const viewer of ['p0', 'p1', 'p2', null]) {
     const v = G.viewFor(t, viewer, ctx.now);
-    assert.equal(v.me.foldRegrets.length, viewer === 'p2' ? 1 : 0);
+    assert.equal(v.me.foldRegret, null);
+    assert.deepEqual(v.me.foldRegrets, []);
     if (viewer !== 'p2') assert.ok(!JSON.stringify(v.me).includes('4d'));
   }
+  assert.equal(t.foldRegrets, undefined);
   assert.equal(JSON.stringify(t), before, 'reading views changes nothing');
 
   // Finish the next hand by folding: the earlier private result remains available.
@@ -289,21 +295,43 @@ test('saved fold regrets survive later hands, stay private, and expire after a d
   const restored = JSON.parse(JSON.stringify(t));
   const v = G.viewFor(restored, 'p2', ctx.now);
   assert.equal(v.me.foldRegret, null);
-  assert.equal(v.me.foldRegrets.length, 1);
-  assert.deepEqual(v.me.foldRegrets[0].foldedCards, ['Kd', '4d']);
-  const store = storage();
-  assert.equal(nextRegret('ABC', v, store).handNumber, 1);
-  markRegretWatched('ABC', v.me.foldRegrets[0], store);
-  assert.equal(nextRegret('ABC', v, store), null);
-  assert.deepEqual(foldRegretsFor(restored, 'p2', ended + FOLD_REGRET_TTL_MS), []);
+  assert.deepEqual(v.me.foldRegrets, []);
+  assert.equal(restored.foldRegrets, undefined);
+  assert.deepEqual(foldRegretsFor(restored, 'p2', ctx.now), []);
 
-  // Keep only the five most recent results per player.
-  const sample = structuredClone(restored);
-  for (let n = 10; n < 18; n++) {
-    sample.lastShowdown = makeShowdown({ number: n, endedAt: ctx.now });
-    recordFoldRegrets(sample, { number: n, players: [null, null, { playerId: 'p2', folded: true, hole: ['Kd', '4d'] }] }, ctx);
+  // Even a previously stored private result stays hidden while the live gate is off.
+  const planted = structuredClone(restored);
+  planted.foldRegrets = { p2: [evaluateFoldRegret({ showdown: makeShowdown({ number: 1, endedAt: ended }), foldedCards: ['Kd', '4d'], playerId: 'p2', live: true })] };
+  assert.deepEqual(foldRegretsFor(planted, 'p2', ctx.now), []);
+  assert.deepEqual(G.viewFor(planted, 'p2', ctx.now).me.foldRegrets, []);
+  assert.equal(G.viewFor(planted, 'p0', ctx.now).me.foldRegret, null);
+});
+
+test('live gate off: a player who folded the winner is sent me.foldRegret=null', () => {
+  assert.equal(FOLD_REGRET_LIVE, false);
+  const { t, players, ctx } = makeTable(['Alice', 'Bob', 'Charlie'], { smallBlind: 10, bigBlind: 20, buyIn: 2000, turnSeconds: 30, nextHandDelaySeconds: 5 }, 1700000000000);
+  ctx.bigHandsOpen = false;
+  G.startGame(t, players[0].id, ctx);
+  const h = t.hand;
+  const cards = { p0: ['As', 'Qs'], p1: ['9c', '8c'], p2: ['Kd', '4d'] };
+  h.players.forEach((p) => { if (p) p.hole = cards[p.playerId]; });
+  h.deck = ['3c', '5c', '2s', '6c', '4c', '7c', '9d', 'Kh', 'Ks', '8h'];
+  for (let i = 0; t.hand && i < 40; i++) {
+    const seat = t.hand.toAct, p = t.hand.players[seat];
+    if (p.playerId === 'p2') G.act(t, p.playerId, { type: 'fold' }, ctx);
+    else G.act(t, p.playerId, { type: t.hand.currentBet > p.bet ? 'call' : 'check' }, ctx);
   }
-  assert.deepEqual(foldRegretsFor(sample, 'p2', ctx.now).map((r) => r.handNumber), [13, 14, 15, 16, 17]);
+  assert.equal(t.lastShowdown.kind, 'showdown');
+  const would = evaluateFoldRegret({ showdown: t.lastShowdown, foldedCards: ['Kd', '4d'], playerId: 'p2', live: true });
+  assert.equal(would?.outcome, 'win');
+  const view = G.viewFor(t, 'p2', ctx.now);
+  assert.equal(view.me.foldRegret, null);
+  assert.deepEqual(view.me.foldRegrets, []);
+  for (const p of players) {
+    const v = G.viewFor(t, p.id, ctx.now);
+    assert.equal(v.me.foldRegret, null);
+    assert.deepEqual(v.me.foldRegrets, []);
+  }
 });
 
 test('interrupted fold regret replays once across real page restarts, then stops', () => {
