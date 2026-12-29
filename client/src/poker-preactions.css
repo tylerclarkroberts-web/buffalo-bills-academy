@@ -1,0 +1,292 @@
+/* Shared presentation for the poker turn status and pre-action controls. */
+.tp-bottom > .pcr {
+  --pcr-muted: color-mix(in srgb, var(--paper-2) 76%, var(--ink-2));
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  min-height: 50px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--gold) 25%, var(--ink-2));
+  border-radius: 14px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--ink-3) 72%, var(--ink)) 0%, var(--ink-2) 48%, color-mix(in srgb, var(--ink) 72%, var(--ink-2)) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 234, .065), 0 5px 14px -8px rgba(0, 0, 0, .85);
+  color: var(--pcr-muted);
+  font: 400 13px/1.25 var(--sans);
+  isolation: isolate;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+.tp-bottom > .pcr:has(.pre-check input:checked),
+.tp-bottom > .pcr.preactionbar.armed {
+  background:
+    linear-gradient(270deg, color-mix(in srgb, var(--gold) 11%, transparent), transparent 65%),
+    linear-gradient(115deg, color-mix(in srgb, var(--ink-3) 60%, var(--ink)), var(--ink-2));
+}
+
+.tp-bottom > .pcr.preactionbar.armed {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--gold) 10%, transparent), transparent 70%),
+    linear-gradient(115deg, color-mix(in srgb, var(--ink-3) 60%, var(--ink)), var(--ink-2));
+}
+
+.tp-bottom > .pcr.turnbar.mine {
+  border-color: color-mix(in srgb, var(--gold) 78%, var(--ink-2));
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--gold) 19%, transparent), transparent 72%),
+    linear-gradient(115deg, var(--ink-3), var(--ink-2));
+  color: var(--paper);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 234, .12), 0 0 16px -5px color-mix(in srgb, var(--gold) 48%, transparent);
+}
+
+.tp-bottom .pcr .pcr-status {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pcr-muted);
+}
+.tp-bottom .pcr .pcr-status b {
+  color: var(--paper);
+  font-weight: 600;
+  letter-spacing: -.015em;
+}
+.tp-bottom .pcr.mine .pcr-status b { color: var(--gold); font-weight: 700; }
+.tp-bottom .pcr.mine .pcr-status::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 1px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 18%, transparent), 0 0 9px color-mix(in srgb, var(--gold) 65%, transparent);
+  vertical-align: middle;
+}
+
+.tp-bottom > .pcr.turnbar .clock {
+  flex: none;
+  margin-left: 3px;
+  padding: 0;
+  color: var(--teal);
+  font: 500 11.5px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.045em;
+  white-space: nowrap;
+}
+.tp-bottom > .pcr.turnbar.mine .clock { color: var(--paper); }
+.tp-bottom > .pcr.turnbar .clock.urgent { color: #ff8fae; background: rgba(255,61,139,.13); }
+
+.tp-bottom > .pcr .pcr-control,
+.tp-bottom > .pcr .pcr-control.armed {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: none;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0 -5px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--paper);
+  font: 500 13px/1.2 var(--sans);
+  letter-spacing: -.005em;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition: color .18s ease;
+}
+
+.tp-bottom > .pcr.turnbar .pre-check.pcr-control {
+  margin-left: auto;
+}
+
+.tp-bottom > .pcr.preactionbar .pa-note {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0 10px;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--gold) 23%, transparent);
+  color: var(--pcr-muted);
+  font: 400 12px/22px var(--sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-bottom .pcr .pre-check input[type=checkbox] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tp-bottom .pcr .pcr-box {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid color-mix(in srgb, var(--paper-2) 52%, var(--ink-2));
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .22), rgba(255, 255, 255, .025));
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .3), 0 1px 0 rgba(255, 255, 255, .06);
+  opacity: 1;
+  transition: background .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s var(--ease);
+}
+.tp-bottom .pcr .pcr-box svg {
+  width: 15px;
+  height: 15px;
+  overflow: visible;
+  pointer-events: none;
+}
+.tp-bottom .pcr .pcr-box path {
+  fill: none;
+  stroke: #24130b;
+  stroke-width: 2.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: stroke-dashoffset .16s ease, opacity .12s ease;
+}
+.tp-bottom .pcr :is(.pre-check:has(input:checked), .preaction-btn[aria-pressed=true]) .pcr-box {
+  border-color: var(--gold);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--gold) 72%, white), var(--gold) 55%, color-mix(in srgb, var(--gold) 86%, #8a5a12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 0 0 3px color-mix(in srgb, var(--gold) 10%, transparent), 0 2px 8px color-mix(in srgb, var(--gold) 22%, transparent);
+}
+.tp-bottom .pcr :is(.pre-check:has(input:checked), .preaction-btn[aria-pressed=true]) .pcr-box path {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset .22s .035s var(--ease), opacity .1s;
+}
+.tp-bottom .pcr :is(.pre-check:has(input:checked), .preaction-btn[aria-pressed=true]) {
+  color: var(--gold);
+}
+
+@media (hover: hover) {
+  .tp-bottom > .pcr .pcr-control:hover { color: var(--gold); }
+  .tp-bottom > .pcr .pcr-control:hover .pcr-box {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 12%, transparent);
+  }
+  .tp-bottom > .pcr:has(.pcr-control:hover) {
+    border-color: color-mix(in srgb, var(--gold) 58%, var(--ink-2));
+  }
+}
+
+.tp-bottom > .pcr .pcr-control:focus-visible,
+.tp-bottom > .pcr .pcr-control:has(input:focus-visible) {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.tp-bottom .pcr .pre-check input:focus { outline: none; }
+
+.tp-bottom > .pcr .pcr-control:active .pcr-box,
+.tp-bottom > .pcr .pcr-control:has(input:active) .pcr-box {
+  transform: scale(.86);
+  border-color: var(--teal);
+}
+
+.tp-bottom .pcr :is(.pre-check:has(input:checked), .preaction-btn[aria-pressed=true]) .pcr-box svg {
+  animation: pcr-check-pop .28s var(--ease);
+}
+@keyframes pcr-check-pop {
+  0% { transform: scale(.65); }
+  65% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+@media (pointer: coarse) {
+  .tp-bottom > .pcr { gap: 8px; padding-inline: 12px; font-size: 12.5px; }
+  .tp-bottom > .pcr .pcr-control, .tp-bottom > .pcr .pcr-control.armed { gap: 6px; }
+  .tp-bottom > .pcr.turnbar { gap: 6px; }
+  .tp-bottom > .pcr .pcr-control, .tp-bottom > .pcr .pcr-control.armed {
+    min-height: 44px;
+    min-width: 44px;
+    font-size: 12.5px;
+    touch-action: manipulation;
+  }
+  .tp-bottom > .pcr.preactionbar .pa-note { font-size: 11.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-bottom > .pcr,
+  .tp-bottom > .pcr *,
+  .tp-bottom > .pcr *::before,
+  .tp-bottom > .pcr *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .tp-bottom > .pcr .pcr-control:active .pcr-box,
+  .tp-bottom > .pcr .pcr-control:has(input:active) .pcr-box { transform: none; }
+}
+
+@media (forced-colors: active) {
+  .tp-bottom > .pcr { border-color: CanvasText; }
+  .tp-bottom .pcr .pcr-box { border-color: ButtonText; }
+  .tp-bottom .pcr .pcr-box path { stroke: CanvasText; }
+}
+
+/* Keep Work mode's cream, high-contrast presentation. */
+html.work-mode .tp-bottom > .pcr,
+html.work-mode .tp-bottom > .pcr:has(.pre-check input:checked),
+html.work-mode .tp-bottom > .pcr.preactionbar.armed,
+html.work-mode .tp-bottom > .pcr.turnbar.mine {
+  --pcr-muted: #555;
+  background: #f4efe6 !important;
+  color: #161616 !important;
+  border: 1px solid #161616 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html.work-mode .tp-bottom > .pcr.turnbar + .pcr.preactionbar { margin-top: 0; }
+html.work-mode .tp-bottom .pcr .pcr-control,
+html.work-mode .tp-bottom .pcr .pcr-status b,
+html.work-mode .tp-bottom > .pcr .clock {
+  color: #161616 !important;
+}
+html.work-mode .tp-bottom .pcr .pcr-box {
+  border-color: #161616;
+  background: #fff;
+  box-shadow: none;
+  border-radius: 0;
+}
+html.work-mode .tp-bottom .pcr :is(.pre-check:has(input:checked), .preaction-btn[aria-pressed=true]) .pcr-box {
+  background: #161616;
+  box-shadow: none;
+}
+html.work-mode .tp-bottom .pcr .pcr-box path { stroke: #fff; }
+html.work-mode .tp-bottom .pcr.mine .pcr-status::before { background: #161616; box-shadow: none; }
+
+/* Adjacent waiting controls form one continuous, editorial card. */
+.tp-bottom > .pcr.turnbar:has(+ .pcr.preactionbar) {
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+.tp-bottom > .pcr.turnbar + .pcr.preactionbar {
+  margin-top: -7px;
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+  border-top-color: color-mix(in srgb, var(--gold) 22%, var(--ink-2));
+}
