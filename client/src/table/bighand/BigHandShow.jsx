@@ -73,8 +73,14 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
       color: offset === 0 ? SHIRTS[i % SHIRTS.length] : looks(avatars?.[p.playerId]?.seed ?? p.playerId).shirt || SHIRTS[(i + offset) % SHIRTS.length],
     })));
-    const giveUp = (e) => { console.warn('big-pot show: falling back to a title card', e); show?.dispose(); show = null; setCard(true); };
-    const lost = (e) => { e.preventDefault(); giveUp(new Error('WebGL context lost')); };
+    const giveUp = (e) => {
+      console.warn('big-pot show: falling back to a title card', e);
+      const cur = show; show = null;
+      cur?.dispose();
+      host.current?.replaceChildren?.();
+      if (box.current) box.current.dataset.gl = 'card';
+      setCard(true);
+    };
     const frame = (now) => {
       const dt = last === null || document.hidden ? 0 : Math.min(0.2, (now - last) / 1000);
       last = document.hidden ? null : now;
@@ -91,7 +97,8 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
             flash.current.style.opacity = out.flash?.[1] || 0;
             stamp.current.textContent = out.label || '';
           }
-          box.current.dataset.t = t.toFixed(2);
+          if (show && !show.isHealthy()) giveUp(new Error('WebGL context unhealthy during playback'));
+          else box.current.dataset.t = t.toFixed(2);
         } catch (e) { giveUp(e); }
       }
       while (cue < cues.length && cues[cue][0] <= elapsed) play(cues[cue++][1]);
@@ -108,13 +115,12 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       try {
         const { createShow } = await import('./show3d.js');
         if (stop) return;
-        show = createShow(host.current, { sceneId: scene.id, winners: win, losers: lose, pot: `+${chips(big.pot)}`, family, still });
-        show.stage.canvas.addEventListener('webglcontextlost', lost, { once: true });
-        box.current.dataset.gl = 'webgl';
+        show = createShow(host.current, { sceneId: scene.id, winners: win, losers: lose, pot: `+${chips(big.pot)}`, family, still, onLost: (err) => { if (!stop) giveUp(err); } });
+        if (box.current) box.current.dataset.gl = show.mode || 'webgl';
       } catch (e) { giveUp(e); }
       raf = requestAnimationFrame(frame);
     });
-    return () => { stop = true; cancelAnimationFrame(raf); show?.stage.canvas.removeEventListener('webglcontextlost', lost); show?.dispose(); };
+    return () => { stop = true; cancelAnimationFrame(raf); const cur = show; show = null; cur?.dispose(); };
   }, []);
 
   const mega = big.tier === 'top5';

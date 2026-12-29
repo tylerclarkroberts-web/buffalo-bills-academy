@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { LIVE_TABLE_BIG_HANDS_OPEN, BIG_POT_DOLLARS, MEGA_POT_DOLLARS, MIN_BIG_BLIND, BIG_HAND_TTL_MS, SCENES, contestedPot, tierFor, pickScene, bigHandRecord, stakesAllowBigHand } from '../server/bigHand.js';
 import { watched, markWatched, countdown, finishShow, showKey } from '../client/src/table/bighand/watched.js';
+import { isMobileEnv, stageProfile, contextHealthy } from '../client/src/table/bighand/glPolicy.js';
 import * as G from '../server/engine/game.js';
 import { makeTable, riggedDeck } from './helpers.js';
 
@@ -276,4 +277,93 @@ test('the back office Big Hands tab still previews every scene and notes the $10
   assert.ok(!tab.includes('tierFor(') && !tab.includes('bigHandRecord('));
   assert.ok(tab.includes('BIG_POT_DOLLARS') && tab.includes('MEGA_POT_DOLLARS'));
   assert.ok(!tab.includes('BIG_POT_BB') && !tab.includes('MEGA_POT_BB'));
+});
+
+test('glPolicy picks desktop, mobile, low-mem, and safe/software profiles', () => {
+  const desktop = stageProfile({ env: { coarse: false, width: 1280, height: 800, ua: 'Mozilla/5.0 X11; Linux x86_64', deviceMemory: 8, cores: 8 } });
+  assert.equal(isMobileEnv({ coarse: false, width: 1280, height: 800, ua: 'Mozilla/5.0 X11; Linux x86_64' }), false);
+  assert.deepEqual(desktop, {
+    safe: false, mobile: false, antialias: true, powerPreference: 'high-performance',
+    maxDpr: 2, shadows: true, shadowSize: 1536, pmrem: true, wordPx: 150, anisotropy: 4,
+  });
+
+  const vivaldi = stageProfile({ env: { coarse: true, width: 412, height: 915, ua: 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Vivaldi/7.0', deviceMemory: 8, cores: 8 } });
+  assert.equal(vivaldi.mobile, true);
+  assert.equal(vivaldi.antialias, false);
+  assert.equal(vivaldi.powerPreference, 'default');
+  assert.ok(vivaldi.maxDpr <= 1.5);
+  assert.equal(vivaldi.shadows, true);
+  assert.equal(vivaldi.shadowSize, 768);
+  assert.equal(vivaldi.pmrem, true);
+  assert.equal(vivaldi.wordPx, 96);
+
+  const androidUa = stageProfile({ env: { coarse: false, width: 1080, height: 800, ua: 'Mozilla/5.0 (Linux; Android 13)', deviceMemory: 8, cores: 8 } });
+  assert.equal(androidUa.mobile, true);
+  assert.equal(androidUa.antialias, false);
+
+  const lowMem = stageProfile({ env: { coarse: true, width: 390, height: 844, ua: 'Android', deviceMemory: 2, cores: 8 } });
+  assert.equal(lowMem.shadows, false);
+  assert.equal(lowMem.pmrem, false);
+  assert.equal(lowMem.maxDpr, 1.25);
+
+  const lowCores = stageProfile({ env: { coarse: true, width: 390, height: 844, ua: 'Android', deviceMemory: 8, cores: 4 } });
+  assert.equal(lowCores.shadows, false);
+  assert.equal(lowCores.pmrem, false);
+
+  for (const opts of [{ safe: true }, { software: true }]) {
+    const p = stageProfile({ ...opts, env: { coarse: false, width: 1280, height: 800, ua: '', deviceMemory: 8, cores: 8 } });
+    assert.equal(p.safe, true);
+    assert.equal(p.antialias, false);
+    assert.equal(p.powerPreference, 'low-power');
+    assert.equal(p.maxDpr, 1);
+    assert.equal(p.shadows, false);
+    assert.equal(p.pmrem, false);
+  }
+});
+
+test('contextHealthy rejects lost, unsized, shader-failed, incomplete FBO, and OOM WebGL contexts', () => {
+  const makeGl = (over = {}) => {
+    const errs = [...(over.errors || [])];
+    return {
+      FRAMEBUFFER: 0x8d40,
+      FRAMEBUFFER_COMPLETE: 0x8cd5,
+      OUT_OF_MEMORY: 0x0505,
+      CONTEXT_LOST_WEBGL: 0x9242,
+      drawingBufferWidth: 390,
+      drawingBufferHeight: 600,
+      isContextLost: () => false,
+      checkFramebufferStatus: () => 0x8cd5,
+      getError: () => errs.shift() || 0,
+      ...over,
+    };
+  };
+  assert.equal(contextHealthy(null), false);
+  assert.equal(contextHealthy(makeGl()), true);
+  assert.equal(contextHealthy(makeGl(), { shaderFailed: true }), false);
+  assert.equal(contextHealthy(makeGl({ isContextLost: () => true })), false);
+  assert.equal(contextHealthy(makeGl({ drawingBufferWidth: 0, drawingBufferHeight: 0 }), { expectSized: true }), false);
+  assert.equal(contextHealthy(makeGl({ drawingBufferWidth: 0, drawingBufferHeight: 0 }), { expectSized: false }), true);
+  assert.equal(contextHealthy(makeGl({ checkFramebufferStatus: () => 0x8cd6 })), false);
+  assert.equal(contextHealthy(makeGl({ errors: [0x0505] })), false);
+  assert.equal(contextHealthy(makeGl({ errors: [0x9242] })), false);
+  assert.equal(contextHealthy(makeGl({ errors: [0x0501] })), true); // non-fatal INVALID_VALUE
+});
+
+test('bighand WebGL attaches context-loss listeners before renderer init, removes them before dispose forceContextLoss, and retries safely', () => {
+  const read = (f) => readFileSync(new URL('../client/src/table/bighand/' + f, import.meta.url), 'utf8');
+  const engine = read('engine3d.js');
+  const lostIdx = engine.indexOf("canvas.addEventListener('webglcontextlost', handleLost)");
+  const ctorIdx = engine.indexOf('new THREE.WebGLRenderer(');
+  assert.ok(lostIdx > 0 && ctorIdx > lostIdx, 'webglcontextlost must be attached before WebGLRenderer');
+
+  const disposeBody = engine.slice(engine.indexOf('stage.dispose = () => {'));
+  const removeIdx = disposeBody.indexOf("canvas.removeEventListener('webglcontextlost', handleLost)");
+  const forceIdx = disposeBody.indexOf('renderer.forceContextLoss');
+  assert.ok(removeIdx > 0 && forceIdx > removeIdx, 'listeners must be removed before forceContextLoss');
+
+  const show3d = read('show3d.js');
+  assert.ok(show3d.includes('safe: true'), 'createShow must retry in safe mode');
+  const jsx = read('BigHandShow.jsx');
+  assert.ok(jsx.includes('onLost:'), 'BigHandShow must pass early onLost into createShow');
+  assert.ok(jsx.includes('!show.isHealthy()'), 'BigHandShow must guard playback health');
 });
