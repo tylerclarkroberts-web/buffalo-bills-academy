@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   TRAINERS,
+  TRAINER_DUELS_LIVE,
+  DUEL_TRICK_CARDS,
   TRAINER_BY_ID,
   AMBUSH_SECONDS,
   initTrainers,
@@ -372,4 +374,70 @@ test('invalid trainer battle phase is treated as broken and cleared', async () =
   assert.equal(world.snapshot(p).trainerBattle, null);
   world.action(p, { act: 'trainerRelease' });
   assert.equal(p.trainerBattle, null);
+});
+
+
+test('TRAINER_DUELS_LIVE defaults to false and trainerBattleView exposes duel metadata + tricks', () => {
+  assert.equal(TRAINER_DUELS_LIVE, false);
+  const tr = TRAINERS[0];
+  const player = { id: 'p-duel', combatFighter: baseFighter(20), partner: { hp: 100, maxHp: 100, level: 20, species: 'arthropleura', name: 'Localis' } };
+  const battle = startTrainerAmbush(player, tr, 10, Date.UTC(2026, 11, 29, 22, 0, 0));
+  battle.phase = 'active';
+  const view = trainerBattleView(battle, 12);
+  assert.equal(view.duelMode, false);
+  assert.ok(view.trainer.colors && view.trainer.face && view.trainer.outfit, 'trainer portrait fields present');
+  assert.ok(Number.isFinite(view.player.atk) && view.player.atk > 0, 'player ATK stat derived');
+  assert.ok(Number.isFinite(view.player.def) && view.player.def > 0, 'player DEF stat derived');
+  assert.ok(Number.isFinite(view.enemy.atk) && view.enemy.atk > 0, 'enemy ATK stat derived');
+  assert.equal(view.tricks.length, DUEL_TRICK_CARDS.length, 'all 3 trick/trap cards exposed');
+  assert.ok(view.moves.every((m) => !m.id.startsWith('trick:')), 'tricks separated from primary move hand');
+});
+
+test('trick/trap cards resolve deterministically on server and respect uses limits', () => {
+  const tr = TRAINERS[0];
+  const player = { id: 'p-trick', combatFighter: baseFighter(22), partner: { hp: 100, maxHp: 100, level: 22, species: 'arthropleura', name: 'Localis' } };
+  const battle = startTrainerAmbush(player, tr, 5, Date.UTC(2026, 11, 29, 22, 5, 0));
+  battle.phase = 'active';
+
+  // Play Snap Counter (1 use)
+  const r1 = stepTrainerMove(battle, 'trick:counter');
+  assert.ok(r1 && !r1.error, 'trick:counter should succeed');
+  const v1 = trainerBattleView(battle, 6);
+  assert.equal(v1.round, 1);
+  assert.ok(v1.lastRoundEvents.length >= 1, 'lastRoundEvents populated');
+  const counterCard = v1.tricks.find((c) => c.id === 'trick:counter');
+  assert.equal(counterCard.left, 0);
+  assert.ok(counterCard.blocked, 'Snap Counter blocked after 1 use');
+
+  // Re-playing Snap Counter must be rejected by server
+  const rDup = stepTrainerMove(battle, 'trick:counter');
+  assert.ok(rDup?.error, 'second Snap Counter must be rejected');
+
+  // Play Iron Ward + Rival Taunt
+  const r2 = stepTrainerMove(battle, 'trick:guard');
+  assert.ok(r2 && !r2.error, 'trick:guard should succeed');
+  const r3 = stepTrainerMove(battle, 'trick:taunt');
+  assert.ok(r3 && !r3.error, 'trick:taunt should succeed');
+
+  // Replay from seed + choices produces identical HP & round
+  const replayed = replayTrainerBout(battle);
+  const vAfter = trainerBattleView(battle, 7);
+  assert.equal(vAfter.player.hp, Math.max(0, replayed.hp[0]));
+  assert.equal(vAfter.enemy.hp, Math.max(0, replayed.hp[1]));
+});
+
+test('burned miners are ignored by trainer line-of-sight', () => {
+  const tr = { ...TRAINERS[0], yaw: 0 };
+  const burnedPlayer = {
+    id: 'p-burned',
+    x: tr.x,
+    z: tr.z - 8,
+    hp: 25,
+    safe: false,
+    swimming: false,
+    diving: false,
+    burned: { at: 10, x: tr.x, z: tr.z - 8 },
+    partner: { hp: 100, maxHp: 100 },
+  };
+  assert.equal(trainerSees(tr, burnedPlayer, 0), false);
 });

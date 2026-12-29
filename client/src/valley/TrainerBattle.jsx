@@ -2,6 +2,7 @@
 // Compact, no-scroll editorial layout; no Run / Flee / Escape option.
 import React, { useEffect, useState } from 'react';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
+import TrainerDuel from './duel/TrainerDuel.jsx';
 
 const TYPE_LABEL = {
   stone: 'Stone', amber: 'Amber', abyss: 'Abyss', flier: 'Flier',
@@ -41,7 +42,7 @@ function GritPips({ grit, max }) {
   );
 }
 
-export default function TrainerBattle({ battle, send, onRelease }) {
+export default function TrainerBattle({ battle, me = null, send, onRelease }) {
   const [surge, setSurge] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -79,6 +80,10 @@ export default function TrainerBattle({ battle, send, onRelease }) {
         </div>
       </div>
     );
+  }
+
+  if (battle.duelMode) {
+    return <TrainerDuel battle={battle} me={me} send={send} onRelease={onRelease} />;
   }
 
   const { phase, trainer, player, enemy, moves = [], logs = [], outcome, rewards } = battle;
