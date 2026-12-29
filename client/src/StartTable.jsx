@@ -49,7 +49,7 @@ export function NewTable({ setErr, vs, setVs, inHeader, visibility, setVisibilit
     try {
       const [smallBlind, bigBlind] = BLINDS[form.blinds];
       const r = await api('POST', '/tables', {
-        name: form.name || (bots ? 'Bot practice' : suggest[0]),
+        name: !bots && visibility === 'public' ? (form.name.trim() ? form.name : '') : form.name || (bots ? 'Bot practice' : suggest[0]),
         visibility: bots ? 'private' : visibility,
         settings: { maxPlayers: bots ? +form.bots + (form.friends ? 3 : 1) : +form.maxPlayers, buyIn: +form.buyIn, smallBlind, bigBlind, turnSeconds: +form.turnSeconds, maxRebuys: bots ? -1 : +form.maxRebuys, skipPreflop: !!form.skipPreflop, autoCheck: !!form.autoCheck },
         ...(bots ? { bots: { count: +form.bots, friends: !!form.friends } } : {}),
@@ -65,7 +65,7 @@ export function NewTable({ setErr, vs, setVs, inHeader, visibility, setVisibilit
         <label htmlFor="nt-name">Table name</label>
         {!inHeader && <VsSwitch vs={vs} setVs={setVs} />}
       </div>
-      <input id="nt-name" value={form.name} onChange={set('name')} placeholder={bots ? 'Bot practice' : hint(suggest[0])} maxLength={40} />
+      <input id="nt-name" value={form.name} onChange={set('name')} placeholder={bots ? 'Bot practice' : visibility === 'public' ? 'Leave blank for a random name' : hint(suggest[0])} maxLength={40} />
     </div>
   );
   const speedField = ( // v42: two speed-ups, both off unless the host ticks them
