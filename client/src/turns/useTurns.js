@@ -102,7 +102,7 @@ export function useTurnAdvance({ currentPath, hasAction, blocked = false, enable
 
   const goNow = useCallback(() => { if (next) navigate(next.path); }, [next]);
 
-  return { phase: show ? 'next' : 'idle', next, restCount: left, count: turns.length, goNow, refresh };
+  return { phase: show ? 'next' : 'idle', next, restCount: left, count: turns.length, turns, goNow, refresh };
 }
 
 /** App-wide Home Screen badge sync, started once from main.jsx so it also runs on pages without the header
