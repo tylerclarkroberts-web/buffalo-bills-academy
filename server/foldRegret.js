@@ -107,3 +107,33 @@ export function evaluateFoldRegret({ showdown, foldedCards, playerId, live = FOL
     cutscene: outcome === 'win' && pot >= FOLD_REGRET_CUTSCENE_POT,
   };
 }
+
+/** Keep each folder's latest private results for a day, so a later hand or a reload cannot erase one they still owe. */
+export const FOLD_REGRET_TTL_MS = 24 * 60 * 60 * 1000;
+const FOLD_REGRET_KEEP = 5;
+
+export function recordFoldRegrets(t, h, ctx) {
+  if (!FOLD_REGRET_LIVE || !h || t.lastShowdown?.number !== h.number || t.lastShowdown.kind !== 'showdown') return;
+  const saved = t.foldRegrets || {};
+  for (const id of Object.keys(saved)) {
+    const kept = (saved[id] || []).filter((r) => ctx.now - r.endedAt < FOLD_REGRET_TTL_MS);
+    if (kept.length) saved[id] = kept; else delete saved[id];
+  }
+  t.seats.forEach((s, i) => {
+    const p = h.players[i];
+    if (!p || !p.folded || !p.hole || s?.bot) return;
+    const r = evaluateFoldRegret({ showdown: t.lastShowdown, foldedCards: p.hole, playerId: p.playerId, live: FOLD_REGRET_LIVE });
+    if (!r) return;
+    const list = (saved[p.playerId] || []).filter((x) => x.handNumber !== r.handNumber);
+    saved[p.playerId] = [...list, r].slice(-FOLD_REGRET_KEEP);
+  });
+  if (Object.keys(saved).length) t.foldRegrets = saved; else delete t.foldRegrets;
+}
+
+export function foldRegretsFor(t, playerId, now) {
+  if (!FOLD_REGRET_LIVE || !playerId || !t.foldRegrets || !Object.prototype.hasOwnProperty.call(t.foldRegrets, playerId)) return [];
+  return (t.foldRegrets[playerId] || []).filter((r) => now - r.endedAt < FOLD_REGRET_TTL_MS).map((r) => ({
+    ...r, foldedCards: r.foldedCards.slice(), board: r.board.slice(), bestCards: r.bestCards.slice(),
+    bestShown: { ...r.bestShown, names: r.bestShown.names.slice() },
+  }));
+}

@@ -1,4 +1,9 @@
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import {
   FOLD_REGRET_LIVE,
@@ -6,10 +11,13 @@ import {
   FOLD_REGRET_SCENE,
   evaluateFoldRegret,
   showdownContestedPot,
+  recordFoldRegrets,
+  foldRegretsFor,
+  FOLD_REGRET_TTL_MS,
 } from '../server/foldRegret.js';
 import { BIG_POT_DOLLARS } from '../server/bigHand.js';
 import * as G from '../server/engine/game.js';
-import { regretWatched, markRegretWatched } from '../client/src/table/bighand/watched.js';
+import { regretWatched, markRegretWatched, beginRegret, enterRegretCutscene, nextRegret, regretMustYield, REGRET_MAX_STARTS, showKey } from '../client/src/table/bighand/watched.js';
 import { makeTable } from './helpers.js';
 
 function makeShowdown(overrides = {}) {
@@ -201,4 +209,138 @@ test('engine integration: private to folder only, ignores other folders mucked c
   assert.deepEqual(t.seats.filter(Boolean).map((s) => [s.playerId, s.stack]), stacksSnapshot);
   assert.equal(t.seats.filter(Boolean).reduce((s, x) => s + x.stack, 0), totalChipsBefore);
   assert.equal(t.nextHandAt, nextHandAtBefore);
+});
+
+
+const storage = () => {
+  const mem = new Map();
+  return { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+};
+
+test('fold regret UI: no skip control, Escape only closes an admin preview', () => {
+  const src = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+  const show = src('client/src/table/bighand/BigHandShow.jsx');
+  const table = src('client/src/TablePage.jsx');
+  const overlay = src('client/src/table/FoldRegretOverlay.jsx');
+  assert.match(show, /const canSkip = !!preview;/);
+  assert.doesNotMatch(show, /bighand-skip|Skip ✕|regret\?\.onSkip/);
+  assert.doesNotMatch(table, /onSkip: closeRegret/);
+  assert.equal(FOLD_REGRET_SCENE.ms, 10500);
+  assert.equal(FOLD_REGRET_CUTSCENE_POT, 1000);
+  for (const key of ['Escape', 'Enter', ' ', 'f', 'Backspace']) {
+    assert.equal(showKey({ key }, false), 'swallow');
+    assert.equal(showKey({ key, isTrusted: true }, false), 'swallow');
+  }
+  assert.equal(showKey({ key: 'Escape' }, true), 'exit');
+  assert.match(overlay, /const locked = hasCutscene \|\| !ready;/);
+  assert.match(overlay, /if \(doneRef\.current \|\| hasCutscene \|\| state\.overlay < duration\) return;/);
+  assert.match(table, /const regretPaused = !!regretPlay && \(!!regretYield/);
+  assert.match(table, /regretShow = regretPlay && !regretPaused/);
+});
+
+test('fold regret yields to the player turn, their fight, and urgent turns at other tables', () => {
+  const base = { me: { seat: 0, playerId: 'p0' }, hand: { toAct: 1, deadline: 31000 } };
+  assert.equal(regretMustYield('ABC', base), null, 'another player is acting');
+  assert.equal(regretMustYield('ABC', { ...base, hand: { toAct: 0, deadline: 31000 } }), 'turn', 'seat zero is a real turn');
+  assert.equal(regretMustYield('ABC', { ...base, hand: null }), null);
+  assert.equal(regretMustYield('ABC', { me: { seat: null, playerId: null }, hand: { toAct: null } }), null);
+  assert.equal(regretMustYield('ABC', base, { fightMode: 'play' }), 'fight');
+  assert.equal(regretMustYield('ABC', { ...base, fight: { status: 'running', playerId: 'p0' } }), 'fight');
+  assert.equal(regretMustYield('ABC', { ...base, fight: { status: 'running', playerId: 'p1' } }), null);
+  const now = 100000;
+  assert.equal(regretMustYield('ABC', base, { now, turns: [{ code: 'XYZ', deadline: now + 30000 }] }), 'other-turn');
+  assert.equal(regretMustYield('ABC', base, { now, turns: [{ code: 'XYZ', deadline: now + 3600000 }] }), null);
+  assert.equal(regretMustYield('ABC', base, { now, turns: [{ code: 'ABC', deadline: now + 30000 }] }), null);
+});
+
+test('saved fold regrets survive later hands, stay private, and expire after a day', () => {
+  const { t, players, ctx } = makeTable(['Alice', 'Bob', 'Charlie'], { smallBlind: 10, bigBlind: 20, buyIn: 2000, turnSeconds: 30, nextHandDelaySeconds: 5 }, 1700000000000);
+  ctx.bigHandsOpen = false;
+  G.startGame(t, players[0].id, ctx);
+  const h = t.hand;
+  const cards = { p0: ['As', 'Qs'], p1: ['9c', '8c'], p2: ['Kd', '4d'] };
+  h.players.forEach((p) => { if (p) p.hole = cards[p.playerId]; });
+  h.deck = ['3c', '5c', '2s', '6c', '4c', '7c', '9d', 'Kh', 'Ks', '8h'];
+  for (let i = 0; t.hand && i < 40; i++) {
+    const seat = t.hand.toAct, p = t.hand.players[seat];
+    if (p.playerId === 'p2') G.act(t, p.playerId, { type: 'fold' }, ctx);
+    else G.act(t, p.playerId, { type: t.hand.currentBet > p.bet ? 'call' : 'check' }, ctx);
+  }
+  assert.equal(t.lastShowdown.kind, 'showdown');
+  const ended = ctx.now;
+  assert.equal(t.nextHandAt, ended + 5000);
+  ctx.now = t.nextHandAt;
+  G.tick(t, ctx);
+  assert.equal(t.hand.number, 2);
+  const deadline = t.hand.deadline;
+  assert.equal(deadline, ctx.now + 30000);
+  const before = JSON.stringify(t);
+  for (const viewer of ['p0', 'p1', 'p2', null]) {
+    const v = G.viewFor(t, viewer, ctx.now);
+    assert.equal(v.me.foldRegrets.length, viewer === 'p2' ? 1 : 0);
+    if (viewer !== 'p2') assert.ok(!JSON.stringify(v.me).includes('4d'));
+  }
+  assert.equal(JSON.stringify(t), before, 'reading views changes nothing');
+
+  // Finish the next hand by folding: the earlier private result remains available.
+  G.act(t, t.seats[t.hand.toAct].playerId, { type: 'fold' }, ctx);
+  if (t.hand) G.act(t, t.seats[t.hand.toAct].playerId, { type: 'fold' }, ctx);
+  assert.equal(t.lastShowdown.kind, 'fold');
+  const restored = JSON.parse(JSON.stringify(t));
+  const v = G.viewFor(restored, 'p2', ctx.now);
+  assert.equal(v.me.foldRegret, null);
+  assert.equal(v.me.foldRegrets.length, 1);
+  assert.deepEqual(v.me.foldRegrets[0].foldedCards, ['Kd', '4d']);
+  const store = storage();
+  assert.equal(nextRegret('ABC', v, store).handNumber, 1);
+  markRegretWatched('ABC', v.me.foldRegrets[0], store);
+  assert.equal(nextRegret('ABC', v, store), null);
+  assert.deepEqual(foldRegretsFor(restored, 'p2', ended + FOLD_REGRET_TTL_MS), []);
+
+  // Keep only the five most recent results per player.
+  const sample = structuredClone(restored);
+  for (let n = 10; n < 18; n++) {
+    sample.lastShowdown = makeShowdown({ number: n, endedAt: ctx.now });
+    recordFoldRegrets(sample, { number: n, players: [null, null, { playerId: 'p2', folded: true, hole: ['Kd', '4d'] }] }, ctx);
+  }
+  assert.deepEqual(foldRegretsFor(sample, 'p2', ctx.now).map((r) => r.handNumber), [13, 14, 15, 16, 17]);
+});
+
+test('interrupted fold regret replays once across real page restarts, then stops', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fold-regret-reload-'));
+  const file = path.join(dir, 'storage.json');
+  fs.writeFileSync(file, '{}');
+  const moduleUrl = pathToFileURL(path.resolve('client/src/table/bighand/watched.js')).href;
+  const run = (action) => {
+    const code = [
+      "import fs from 'node:fs';",
+      "const file = process.env.FR_FILE;",
+      "const data = JSON.parse(fs.readFileSync(file, 'utf8'));",
+      "globalThis.localStorage = { getItem: k => data[k] ?? null, setItem: (k,v) => { data[k]=String(v); }, removeItem: k => { delete data[k]; } };",
+      "const m = await import(process.env.FR_MODULE);",
+      "const r = { handNumber: 3, endedAt: 12345, cutscene: true, outcome: 'win' };",
+      "let result = null;",
+      action,
+      "fs.writeFileSync(file, JSON.stringify(data));",
+      "console.log(JSON.stringify(result));",
+    ].join('\n');
+    return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, FR_FILE: file, FR_MODULE: moduleUrl }, encoding: 'utf8' }));
+  };
+  try {
+    assert.equal(REGRET_MAX_STARTS, 2);
+    assert.deepEqual(run("result=m.beginRegret('ABC',r); m.enterRegretCutscene('ABC',r);"), { starts: 1, phase: 'overlay' });
+    assert.deepEqual(run("result=m.beginRegret('ABC',r);"), { starts: 2, phase: 'cutscene' });
+    assert.equal(run("result=m.beginRegret('ABC',r);"), null);
+    assert.equal(run("result=m.nextRegret('ABC',{me:{foldRegrets:[r]}});"), null);
+
+    // Reloading instantly during the first overlay cannot avoid it.
+    fs.writeFileSync(file, '{}');
+    assert.deepEqual(run("result=m.beginRegret('ABC',r);"), { starts: 1, phase: 'overlay' });
+    assert.deepEqual(run("result=m.beginRegret('ABC',r); m.markRegretWatched('ABC',r);"), { starts: 2, phase: 'overlay' });
+    assert.equal(run("result=m.beginRegret('ABC',r);"), null);
+
+    fs.writeFileSync(file, '{}');
+    run("m.beginRegret('ABC',r); m.markRegretWatched('ABC',r);");
+    assert.equal(run("result=m.beginRegret('ABC',r);"), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

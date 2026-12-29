@@ -5,91 +5,99 @@ import { createPortal } from 'react-dom';
 import { Card } from '../Card.jsx';
 import { chips } from '../util.js';
 import { reducedMotion } from '../themes/store.js';
+import { showKey } from './bighand/watched.js';
+import { FOLD_REGRET_OVERLAY_MS, FOLD_REGRET_SPLIT_MS } from './foldRegretTiming.js';
 import './foldRegret.css';
 
-const AUTO_CUTSCENE_MS = 4200;
-
-export function FoldRegretOverlay({ regret, onWatch, onDismiss }) {
+export function FoldRegretOverlay({ regret, onWatch, onDismiss, onRevealed, progress: saved = null }) {
   const reduced = useMemo(reducedMotion, []);
-  const [flipped, setFlipped] = useState(reduced);
-  const [progress, setProgress] = useState(0);
+  const own = useRef({ overlay: 0, scene: 0 });
+  const state = saved || own.current;
+  const isWin = regret?.outcome === 'win';
+  const hasCutscene = isWin && !!regret?.cutscene;
+  const duration = isWin ? FOLD_REGRET_OVERLAY_MS : FOLD_REGRET_SPLIT_MS;
+  const [elapsed, setElapsed] = useState(() => state.overlay || 0);
   const boxRef = useRef(null);
   const doneRef = useRef(false);
   const watchRef = useRef(onWatch); watchRef.current = onWatch;
   const dismissRef = useRef(onDismiss); dismissRef.current = onDismiss;
+  const revealedRef = useRef(onRevealed); revealedRef.current = onRevealed;
+  const ready = elapsed >= duration;
 
-  const isWin = regret?.outcome === 'win';
-  const hasCutscene = isWin && !!regret?.cutscene;
-
-  // Flip the folded cards face-up right after mount so the reveal hits cleanly.
+  // Counts only while the page is on screen. A pause for the player's turn keeps the time already spent.
   useEffect(() => {
-    if (reduced) { setFlipped(true); return undefined; }
-    const id = setTimeout(() => setFlipped(true), 220);
-    return () => clearTimeout(id);
-  }, [reduced]);
-
-  // If this hand qualifies for the bookshelf cutscene, auto-advance after a readable beat (skippable anytime).
-  useEffect(() => {
-    if (!hasCutscene || reduced) return undefined;
-    let raf = 0, last = null, elapsed = 0;
+    let raf = 0, last = null, stop = false;
     const tick = (now) => {
+      if (stop) return;
       const dt = last === null || document.hidden ? 0 : Math.min(200, Math.max(0, now - last));
       last = document.hidden ? null : now;
-      elapsed += dt;
-      setProgress(Math.min(1, elapsed / AUTO_CUTSCENE_MS));
-      if (elapsed >= AUTO_CUTSCENE_MS) {
-        if (!doneRef.current) { doneRef.current = true; watchRef.current?.(); }
+      state.overlay = Math.min(duration, (state.overlay || 0) + dt);
+      const e = state.overlay;
+      setElapsed((prev) => (e >= duration || Math.floor(e / 50) !== Math.floor(prev / 50) ? e : prev));
+      if (e >= duration) {
+        if (hasCutscene) {
+          if (!doneRef.current) { doneRef.current = true; watchRef.current?.(); }
+        } else revealedRef.current?.();
         return;
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [hasCutscene, reduced]);
+    return () => { stop = true; cancelAnimationFrame(raf); };
+  }, [duration, hasCutscene, state]);
 
-  // Focus & Escape to dismiss.
+  const locked = hasCutscene || !ready;
+  const lockedRef = useRef(locked); lockedRef.current = locked;
+
   useEffect(() => {
+    const root = document.getElementById('root'), was = root?.inert;
+    if (root) root.inert = true;
     boxRef.current?.focus();
     const onKey = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
+      const lock = lockedRef.current;
+      if (!lock && e.key === 'Escape') {
+        e.preventDefault(); e.stopImmediatePropagation();
         if (!doneRef.current) { doneRef.current = true; dismissRef.current?.(); }
+        return;
       }
+      const act = showKey(e, false);
+      if (act === 'pass') return;
+      if (!lock && ['Tab', 'Enter', ' '].includes(e.key)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      if (root) root.inert = !!was;
+    };
   }, []);
 
   if (!regret) return null;
 
+  const flipped = reduced || elapsed >= 220;
   const bestSet = new Set(regret.bestCards || []);
   const potStr = '$' + chips(regret.pot);
   const splitStr = '$' + chips(regret.splitEstimate || Math.floor(regret.pot / Math.max(2, regret.splitWays || 2)));
 
   const handleDismiss = () => {
-    if (doneRef.current) return;
+    if (doneRef.current || hasCutscene || state.overlay < duration) return;
     doneRef.current = true;
     dismissRef.current?.();
-  };
-
-  const handleWatch = () => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    watchRef.current?.();
   };
 
   return createPortal(
     <div
       ref={boxRef}
       tabIndex={-1}
-      className={`fr-backdrop ${isWin ? 'fr-win' : 'fr-split'}`}
+      className={'fr-backdrop ' + (isWin ? 'fr-win' : 'fr-split')}
       role="dialog"
       aria-modal="true"
-      aria-label={isWin ? `You folded the winner. Final pot was ${potStr}.` : `You folded a split pot. Final pot was ${potStr}.`}
+      aria-label={isWin ? 'You folded the winner. Final pot was ' + potStr + '.' : 'You folded a split pot. Final pot was ' + potStr + '.'}
       data-test="fold-regret-overlay"
       data-outcome={regret.outcome}
       data-cutscene={hasCutscene ? '1' : '0'}
-      onClick={(e) => { if (e.target === e.currentTarget) handleDismiss(); }}
+      data-ready={ready ? '1' : '0'}
+      onClick={(e) => { if (!isWin && e.target === e.currentTarget) handleDismiss(); }}
     >
       <div className="fr-sheet">
         <div className="fr-top">
@@ -154,26 +162,14 @@ export function FoldRegretOverlay({ regret, onWatch, onDismiss }) {
         </div>
 
         <footer className="fr-actions">
-          {hasCutscene ? (
-            <>
-              <div className="fr-btn-row">
-                <button type="button" className="fr-btn fr-btn-primary" data-test="fr-watch" onClick={handleWatch}>
-                  Watch what you did
-                </button>
-                <button type="button" className="fr-btn fr-btn-ghost" data-test="fr-dismiss" onClick={handleDismiss}>
-                  Skip
-                </button>
-              </div>
-              {!reduced && (
-                <div className="fr-timer" aria-hidden="true">
-                  <span style={{ width: `${progress * 100}%` }} />
-                </div>
-              )}
-            </>
-          ) : (
+          {ready && !hasCutscene ? (
             <button type="button" className="fr-btn fr-btn-primary" data-test="fr-dismiss" onClick={handleDismiss}>
               {isWin ? 'Live with it' : 'Dismiss'}
             </button>
+          ) : (
+            <div className="fr-timer" aria-hidden="true" data-test="fr-timer">
+              <span style={{ width: Math.min(100, (elapsed / duration) * 100) + '%' }} />
+            </div>
           )}
         </footer>
       </div>

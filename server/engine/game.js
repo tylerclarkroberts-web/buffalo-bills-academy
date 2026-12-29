@@ -10,7 +10,7 @@ import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
 import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, sceneFor, tierFor } from '../bigHand.js';
-import { FOLD_REGRET_LIVE, evaluateFoldRegret } from '../foldRegret.js';
+import { FOLD_REGRET_LIVE, evaluateFoldRegret, recordFoldRegrets, foldRegretsFor } from '../foldRegret.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -720,6 +720,7 @@ function wrapUp(t, ctx, result, endedBy = 'showdown') {
     if (t.lastShowdown?.number) keep.add(t.lastShowdown.number);
     for (const k of Object.keys(t.ownHoles)) if (!keep.has(Number(k))) delete t.ownHoles[k];
   }
+  if (endedBy === 'showdown') recordFoldRegrets(t, h, ctx);
   t.muck = null; // a new result: last hand's hidden cards can no longer be shown
   const contributed = {};
   for (const p of h.players) if (p) contributed[p.playerId] = p.total || 0;
@@ -923,6 +924,7 @@ export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OP
       foldRegret: t.lastShowdown && playerId && pastCards[t.lastShowdown.number]
         ? evaluateFoldRegret({ showdown: t.lastShowdown, foldedCards: pastCards[t.lastShowdown.number], playerId, live: FOLD_REGRET_LIVE })
         : null,
+      foldRegrets: foldRegretsFor(t, playerId, now),
       canShow: t.muck && t.muck.playerId === playerId && t.lastHand?.number === t.muck.number
         ? { number: t.muck.number, cards: t.muck.cards, shown: t.muck.shown } : null, // the winner's own cards, to them only
       canRebuy: mySeat >= 0 && canRebuyNow(t, mySeat) },

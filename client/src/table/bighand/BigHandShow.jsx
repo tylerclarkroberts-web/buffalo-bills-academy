@@ -44,13 +44,13 @@ function portrait(id, avatar) {
  */
 export function BigHandShow({ code, big, avatars, family, onDone, preview = null, regret = null, onReady = null }) {
   const scene = preview ? preview.scene : regret ? FOLD_REGRET_SCENE : sceneFor(big, code);
-  const canSkip = !!preview || !!regret;
+  const canSkip = !!preview; // only the back-office preview can be closed early
   const total = scene.ms / 1000;
   const host = useRef(null), box = useRef(null), bar = useRef(null), flash = useRef(null), stamp = useRef(null);
-  const [left, setLeft] = useState(total);
+  const [left, setLeft] = useState(() => Math.max(0, total - (regret?.progress?.scene || 0)));
   const [card, setCard] = useState(false); // no WebGL: a still title card holds the same time
   const finished = useRef(onDone); finished.current = onDone;
-  const exit = useRef(preview?.onExit || regret?.onSkip || onDone); exit.current = preview?.onExit || regret?.onSkip || onDone;
+  const exit = useRef(preview?.onExit); exit.current = preview?.onExit;
   const ready = useRef(onReady); ready.current = onReady;
   const afterReveal = useRef(!!onReady);
   const name = (n) => (family ? familyHandle(n) : n);
@@ -72,8 +72,10 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   }, []);
 
   useEffect(() => {
-    let raf = 0, stop = false, elapsed = 0, last = null, cue = 0, shown = '', show = null, drawn = '';
+    const progress = regret?.progress || null;
+    let raf = 0, stop = false, elapsed = progress?.scene || 0, last = null, cue = 0, shown = '', show = null, drawn = '';
     const still = reducedMotion();
+    const resumedFrom = elapsed;
     const cues = CUES[scene.id] || FOLD_CUES[scene.id] || BIG_WIN_CUES[scene.id] || FOLD_REGRET_CUES[scene.id] || [];
     const actors = (list, offset) => Promise.all(list.slice(0, 5).map(async (p, i) => ({
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
@@ -95,6 +97,9 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       setCard(true);
     };
     const frame = (now) => {
+      // Pausing removes the show; React can detach its DOM before the effect cleanup cancels the frame.
+      if (stop) return;
+      if (!box.current || !bar.current) return;
       const dt = last === null || document.hidden ? 0 : Math.min(0.2, (now - last) / 1000);
       last = document.hidden ? null : now;
       elapsed += dt;
@@ -115,7 +120,11 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
         } catch (e) { giveUp(e); }
       }
       announce();
-      while (cue < cues.length && cues[cue][0] <= elapsed) play(cues[cue++][1]);
+      while (cue < cues.length && cues[cue][0] <= elapsed) {
+        const [at, sound] = cues[cue++];
+        if (!progress || at >= resumedFrom) play(sound);
+      }
+      if (progress) progress.scene = elapsed;
       bar.current.style.width = `${(t / total) * 100}%`;
       const clock = countdown(total - elapsed);
       if (clock !== shown) { shown = clock; setLeft(total - elapsed); }
@@ -146,7 +155,6 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       <header className="bh-board">
         <div className="bh-tier">{tierLabel}</div>
         {preview && <button type="button" className="bh-exit" data-test="bighand-exit" onClick={preview.onExit}>✕ Close preview</button>}
-        {!preview && regret && <button type="button" className="bh-exit" data-test="bighand-skip" onClick={() => exit.current?.()}>Skip ✕</button>}
         <div className="bh-row">
           <h2 className="bh-title">{scene.title}</h2>
           <div className="bh-clock" data-test="bighand-clock">{countdown(left)}</div>
