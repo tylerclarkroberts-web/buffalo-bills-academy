@@ -3,6 +3,7 @@ import { reportMissedTurn } from './missedTurns.js';
 import crypto from 'node:crypto';
 import * as G from './engine/game.js';
 import { Store } from './store.js';
+import { TableNames, isBlankTableName } from './tableNames.js';
 import { Accounts, debtError } from './accounts.js';
 import * as F from './engine/fight.js';
 import { BotDriver } from './bots/driver.js';
@@ -34,6 +35,7 @@ const hashToken = (tok) => crypto.createHash('sha256').update(tok).digest('hex')
 export class PokerService {
   constructor({ dataDir, now = () => Date.now(), botDelayScale = 1, hereGraceMs = 4000 }) {
     this.store = new Store(dataDir);
+    this.tableNames = new TableNames(this.store);
     this.now = now;
     this.accounts = new Accounts({ store: this.store, now: this.now });
     this.listeners = new Map(); // code -> Set(fn)
@@ -42,6 +44,7 @@ export class PokerService {
     this.timer = null;
     this.byTokenHash = new Map(Object.values(this.store.players).filter((p) => p.tokenHash).map((p) => [p.tokenHash, p]));
     this.bots = new BotDriver(this, { delayScale: botDelayScale });
+    this.fillMissingPublicTableNames();
     this.reschedule();
     this.slimClosedTables();
     this.slimTimer = setInterval(() => this.slimClosedTables(), HOUR); this.slimTimer.unref?.();
@@ -185,8 +188,13 @@ export class PokerService {
     if (bots && visibility === 'public') throw new G.GameError('Bot practice tables cannot be public.');
     const code = this.newCode();
     if (bots) return this.createBotTable(player, { code, name, settings, bots });
-    const t = G.createTable({ id: crypto.randomUUID(), code, name, host: { id: player.id, name: player.name }, settings }, this.ctx());
+    const generated = visibility === 'public' && isBlankTableName(name);
+    const t = G.createTable({ id: crypto.randomUUID(), code, name: generated ? undefined : name, host: { id: player.id, name: player.name }, settings }, this.ctx());
     t.visibility = visibility;
+    if (generated) {
+      t.name = this.tableNames.next();
+      t.generatedName = true;
+    }
     // Tables made after the economy launched are paid for from bankrolls (1 chip = $1).
     // Older tables have no `econ` and keep working exactly as before.
     t.econ = { debited: {}, credited: {} };
@@ -199,6 +207,7 @@ export class PokerService {
     }
     this.settleEconomy(t);
     this.store.saveTable(t);
+    if (generated) this.tableNames.remember(t.name);
     return t;
   }
   /**
@@ -239,6 +248,7 @@ export class PokerService {
       }
     }
     const v = { ...G.viewFor(t, player?.id ?? null, this.now()), visibility: t.visibility === 'public' ? 'public' : 'private', econ: !!t.econ, avatars };
+    if (t.generatedName === true && !t.tourney) v.generatedName = true;
     if (t.tourney) { v.tourney = tourneyInfo(t); if (v.tourney) { v.name = v.tourney.name; const win = player && this.tourneyChamps?.winCard(t, player.id); if (win) v.tourney.win = win; } }
     if (t.bots) { v.bots = { count: t.bots.count, friends: t.bots.friends }; for (const st of v.seats) if (st && t.seats[st.seat]?.bot) st.bot = true; }
     if (v.fightOffer) v.fightOffer.stake = G.fightStake(this.ctx().bankrollOf(player.id), t.settings.bigBlind);
@@ -423,11 +433,38 @@ export class PokerService {
       t.devDeck = deck.slice();
     }, player.id);
   }
+  /** Preserve every existing name. Only open public tables whose saved name is missing receive a new one. */
+  fillMissingPublicTableNames() {
+    for (const t of this.store.allTables()) {
+      if (!t || t.visibility !== 'public' || t.bots || t.tourney || t.status === 'closed' || !isBlankTableName(t.name)) continue;
+      try {
+        const next = { ...t, name: this.tableNames.next(t.code), generatedName: true };
+        this.store.saveTable(next);
+        this.tableNames.remember(next.name);
+      } catch (e) {
+        // Keep memory consistent with a failed write; a later restart can try again.
+        this.store.tables.set(t.code, t);
+        console.error('Could not name saved public table:', e.message);
+      }
+    }
+  }
+
   /** Host-only, one way (private to public). A table that is already public is left untouched: no new version, no log line. */
   makePublic(code, player) {
     const probe = structuredClone(this.getTable(code));
     if (!G.makePublic(probe, player.id, this.ctx())) return false;
-    return this.mutate(code, (t, ctx) => G.makePublic(t, player.id, ctx), player.id);
+    let generated = null;
+    const result = this.mutate(code, (t, ctx) => {
+      const changed = G.makePublic(t, player.id, ctx);
+      if (changed && !t.tourney && isBlankTableName(t.name)) {
+        generated = this.tableNames.next(t.code);
+        t.name = generated;
+        t.generatedName = true;
+      }
+      return changed;
+    }, player.id);
+    if (generated) this.tableNames.remember(generated);
+    return result;
   }
   updateSettings(code, player, input) { return this.mutate(code, (t, ctx) => G.updateSettings(t, player.id, input, ctx), player.id); }
   act(code, player, action) {
