@@ -34,7 +34,7 @@ function outcome(machine, kind) {
 async function fixture(machine = 'hobbit') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-auto-slots-'));
   let now = Date.parse('2026-12-29T20:00:00Z');
-  const created = createApp({ dataDir: dir, now: () => now, devLogin: true, env: { NODE_ENV: 'test', BJ_TICK_MS: '0', SLOTS_TEST_JACKPOT: 'off', SHOP_TEST_CASH: '1' } });
+  const created = createApp({ dataDir: dir, now: () => now, devLogin: true, env: { NODE_ENV: 'test', BJ_TICK_MS: '0', SLOTS_TEST_JACKPOT: 'off', SLOTS_TEST_SECRET: 'off', SHOP_TEST_CASH: '1' } });
   const server = http.createServer(created.app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;

@@ -2,13 +2,14 @@
 // Buffalo Bill's Academy avatar and step up to 3D Las Vegas cabinets for Tootin' Weenies (untouched!),
 // The Hobbit Hole, or preview the velvet-roped Coming Soon machines.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSession } from '../api.js';
+import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
 import { Bust } from '../avatar/Bust.jsx';
 import { useCoarsePointer, useMedia } from '../ui.jsx';
 import { money } from '../util.js';
 import { CabinetPots, useJackpotPoll } from './Progressive.jsx';
+import { DailySpinPill, EngagementModal } from './Engagement.jsx';
 import './slotsRoom.css';
 
 const MACHINES_DESKTOP = [
@@ -107,6 +108,12 @@ export default function SlotsRoom() {
   const [comingToast, setComingToast] = useState(false);
   const [jackpots, setJackpots] = useState(null);
   useJackpotPoll(setJackpots, { paused: !me, every: 10000 });
+  const [eng, setEng] = useState(null);
+  const [engTab, setEngTab] = useState(null);
+  useEffect(() => {
+    if (!me) return;
+    api('GET', '/slots/engagement').then(setEng).catch(() => {});
+  }, [me?.id]);
 
   const posRef = useRef({ x: 50, y: startY });
   const targetRef = useRef(null);
@@ -254,6 +261,13 @@ export default function SlotsRoom() {
             </div>
           </div>
           <div className="sr-hud-r">
+            {eng?.enabled && (
+              <>
+                <DailySpinPill daily={eng.daily} onClaim={() => setEngTab('daily')} onOpenInfo={() => setEngTab('daily')} />
+                <button className="btn ghost small se-icon-btn" onClick={() => setEngTab('leaderboard')} data-test="sr-board-btn">🏆 Board</button>
+                <button className="btn ghost small se-icon-btn" onClick={() => setEngTab('collections')} data-test="sr-col-btn">✦ {eng.collections?.totalCollected ?? 0}/{eng.collections?.totalItems ?? 12}</button>
+              </>
+            )}
             <span className="sr-bank num" data-test="sr-bankroll">{money(me.bankroll)}</span>
           </div>
         </header>
@@ -361,6 +375,13 @@ export default function SlotsRoom() {
           )}
         </footer>
       </div>
+      {engTab && (
+        <EngagementModal
+          initialTab={engTab}
+          onClose={() => setEngTab(null)}
+          onClaimMachine={(m) => { setEngTab(null); navigate(m === 'hobbit-hole' ? '/slots/hobbit-hole' : '/slots/tootin-weenies'); }}
+        />
+      )}
     </div>
   );
 }

@@ -343,6 +343,7 @@
   pointer-events: none;
 }
 .hh-reel.spin .hh-cell {
+  position: relative;
   filter: blur(1.4px) brightness(1.12);
   transform: scale(0.95);
 }

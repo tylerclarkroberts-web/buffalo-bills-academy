@@ -40,6 +40,7 @@ import { Monorail } from './monorail.js';
 import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
 import { HobbitHoleSlots } from './slots/hobbitHole.js';
+import { SlotsEngagement } from './slots/engagement.js';
 import { Blackjack } from './blackjack/index.js';
 import { Scum, LIMITS as LIMITS_SCUM } from './scum/index.js';
 import { Avatars } from './avatars.js';
@@ -243,6 +244,18 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const slack = new SlackAlerts({ service, publicUrl: env.PUBLIC_URL || 'https://buffalobillsacademy.com',
     client: new SlackClient({ token: env.SLACK_BOT_TOKEN, baseUrl: env.SLACK_API_URL || undefined, fetchImpl: slackFetch || fetchImpl || globalThis.fetch, retryDelayMs: slackRetryMs ?? 1500 }), ...(slackSendRetryMs ? { retryMs: slackSendRetryMs } : {}) });
   service.slack = slack;
+  const slotsEngagement = new SlotsEngagement({
+    store: service.store,
+    now: service.now,
+    slackClient: slack.client,
+    channel: env.SLACK_ACADEMY_CHANNEL,
+    publicUrl: env.PUBLIC_URL || 'https://buffalobillsacademy.com',
+    env,
+    forceSecret: barnTest ? (env.SLOTS_TEST_SECRET === '1' ? 'on' : env.SLOTS_TEST_SECRET === 'off' ? 'off' : null) : null,
+  });
+  slots.engagement = slotsEngagement;
+  hobbitSlots.engagement = slotsEngagement;
+  service.slotsEngagement = slotsEngagement;
   // Turn alerts by email and web push (server/turnAlerts.js): beside Slack, same hooks, each channel a no-op without its key.
   const publicUrl = env.PUBLIC_URL || 'https://buffalobillsacademy.com';
   const mailer = createMailer({ env, fetchImpl: emailFetch || fetchImpl || globalThis.fetch });
@@ -834,7 +847,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
+    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); slotsEngagement.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away
@@ -923,6 +936,14 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/slots/hobbit-hole', needPlayer, wrap((req) => hobbitSlots.view(req.player)));
   api.post('/slots/hobbit-hole/spin', needPlayer, wrap((req) => hobbitSlots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
   api.post('/slots/hobbit-hole/end', needPlayer, wrap((req) => hobbitSlots.end(req.player)));
+  api.get('/slots/engagement', needPlayer, wrap((req) => slotsEngagement.fullView(req.player)));
+  api.post('/slots/daily-spin', needPlayer, wrap((req) => {
+    const machine = req.body?.machine === 'hobbit-hole' ? 'hobbit-hole' : req.body?.machine === 'tootin-weenies' ? 'tootin-weenies' : '';
+    const target = machine === 'hobbit-hole' ? hobbitSlots : machine === 'tootin-weenies' ? slots : null;
+    if (!target) throw new GameError('Pick a valid slot machine.', 400);
+    return slotsEngagement.claimDailySpin(req.player, machine, (effectiveBet, meta) => target.freeSpin(req.player, effectiveBet, meta));
+  }));
+  api.post('/slots/title', needPlayer, wrap((req) => slotsEngagement.setTitle(req.player, req.body?.titleId ?? null)));
   // Horror Night override for local testing and the e2e: {on: true|false|null}. DEV_LOGIN only; never in production.
   if (barnTest) api.post('/dev/horror', needPlayer, wrap((req) => { const v = req.body?.on; mines.horrorForce = v === true || v === false ? v : null; return { force: mines.horrorForce, on: mines.horrorOn() }; }));
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
