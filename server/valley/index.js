@@ -8,7 +8,7 @@ import { changeGuide } from './guideSwap.js';
 import { Gate } from './access.js';
 import { givenName, levelFor, STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
-import { inCamp, regions } from './land.js';
+import { inCamp, LIMIT, regions } from './land.js';
 import { medic, species, shipmentValue } from './catalog.js';
 import { validKeepsakes } from './den.js';
 import { earnsClearance, firstSurveys, noteTypes, recipes } from './research.js';
@@ -40,6 +40,8 @@ function validSave(doc) {
   ));
   const validBait = (n) => n == null || (record(n) && n.kind === 'bait' && typeof n.id === 'string' &&
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
+  const validBurned = (b) => b == null || (record(b) && [b.x, b.z, b.at].every(Number.isFinite) &&
+    Math.abs(b.x) <= LIMIT && Math.abs(b.z) <= LIMIT);
   const cargo = a => record(a) && Number.isSafeInteger(a.value) &&
     (a.origin === undefined || (record(a.origin) && validOrigin(a.origin))) &&
     (a.dangerMult === undefined || (Number.isFinite(a.dangerMult) && a.dangerMult >= 1 && a.dangerMult <= 2.5)) &&
@@ -52,6 +54,7 @@ function validSave(doc) {
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.acidLessons === undefined || (Number.isInteger(h.acidLessons) && h.acidLessons >= 0 && h.acidLessons <= 3)) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
+    validBurned(h.burned) &&
     validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validTrainers(h) && validDiveLog(h.diveLog) &&
     validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCampaign(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
@@ -80,6 +83,7 @@ function validSave(doc) {
         [p.x, p.z, p.partner.x, p.partner.z, p.partner.level, p.partner.hp].every(Number.isFinite))) &&
       (p.samples == null || areas(p.samples)) &&
       (p.dressing == null || typeof p.dressing === 'boolean') &&
+      validBurned(p.burned) &&
       validTrainerBattle(p.trainerBattle) &&
       (p.acid == null || (cargo(p.acid) && !doc.profiles[id].acid)) &&
       (!p.guardian || (record(p.guardian) && p.guardian.id === 'county-' + id &&

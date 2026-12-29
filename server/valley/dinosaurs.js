@@ -3,7 +3,7 @@ import { grassAt, fieldGrass } from './dinosaurField.js';
 import { blocked, clearLine, distance, inCamp, region, remoteness, surface, waterDepth } from './land.js';
 import { lavaDistance } from './lava.js';
 import { cutting } from './acid.js';
-import { dinosaurs, guardChance, isPredator, lampReaches, nearbyHide, predator, crossings, seepGuard, sightLine } from './dinosaurField.js';
+import { dinosaurs, guardChance, isPredator, lampReaches, nearbyHide, predator, crossings, seepGuard, seepGuardPack, sightLine } from './dinosaurField.js';
 import { dinosaurTrails, riverTrails } from './dinosaurTrails.js';
 
 export { guardChance };
@@ -39,12 +39,24 @@ const tactics = {
   velociraptor: { alert: 1.75, speed: 14.8, reach: 6.6, stop: 3.7, wind: 1.0, radius: 2.95, rest: 0.72 },
   spinosaurus: { alert: 2.05, speed: 11.2, reach: 7.4, stop: 5.25, wind: 1.05, radius: 3.55, rest: 1.2 },
 };
+// Seep guards and predators chasing an acid carrier move faster, alert quicker, and strike sooner.
+function tacticFor(a, p) {
+  const base = tactics[a.species];
+  if (!a.guard && !p?.acid) return base;
+  return {
+    ...base,
+    alert: a.guard ? base.alert * 0.74 : base.alert,
+    speed: base.speed * 1.14,
+    reach: base.reach * 1.1,
+    rest: a.guard ? base.rest * 0.8 : base.rest,
+  };
+}
 export function rollDinosaur(roll, river, chance) {
   const hunters = river ? [predator, allo, dilo, raptor, spino] : [predator, allo, dilo, raptor];
   if (roll < chance) return hunters[Math.floor((roll / chance) * hunters.length)];
   return herbivores[min(herbivores.length - 1, Math.floor(((roll - chance) / (1 - chance)) * herbivores.length))];
 }
-const outdoors = (p) => p.hp > 0 && !p.safe && !p.duel && !inCamp(p);
+const outdoors = (p) => p.hp > 0 && !p.safe && !p.duel && !p.burned && !inCamp(p);
 const free = (p) => outdoors(p) && !p.hunt && !p.target;
 const noise = (p) => p.running || p.dodge > 0 || cutting(p);
 const hidden = (p) => p.sneaking && !!nearbyHide(p);
@@ -154,11 +166,12 @@ function notice(a, animals, players, sea, night, busy) {
   let prey,
     sound,
     nearest = Infinity,
-    heard = night ? 104 : 88;
+    heard = (a.guard ? 116 : night ? 104 : 88);
   for (const p of players) {
     if (!outdoors(p) || p.dive > 0.85 || (hidden(p) && animals.every((h) => bodyGap(h, p.x, p.z) > 1.1))) continue;
     const loud = noise(p);
-    const range = loud ? (p.acid ? 88 : p.haul?.length ? 76 : 60) : night ? 60 : 48;
+    const acidBoost = a.guard || p.acid ? 16 : 0;
+    const range = (loud ? (p.acid ? 105 : p.haul?.length ? 76 : 60) : night ? 60 : 48) + (p.acid ? 0 : acidBoost);
     const gap = distance(a, p);
     if (gap < heard && (loud || p.partner?.swing || p.attack > 0 || p.partner?.attack > 0)) {
       sound = p;
@@ -201,16 +214,17 @@ function stalk(a, prey, t, dt, sea, night) {
   const { p, d, lit } = prey;
   const crossing = a.species === spino && waterDepth(a.x, a.z, sea) > 3.9;
   a.last = { x: p.x, z: p.z };
+  const fierce = !!(a.guard || p.acid);
   if (a.watching !== p) {
     a.watching = p;
-    a.commit = t + (a.wings ? (night ? 9 : 7.5) : crossing ? 11 : night ? 4.5 : 7.5);
+    a.commit = t + (fierce ? (a.wings ? 4.5 : 4.0) : a.wings ? (night ? 9 : 7.5) : crossing ? 11 : night ? 4.5 : 7.5);
   }
-  if (d <= 7 || distance(a, p) <= 22 || lit || noise(p) || a.intercept || t >= a.commit) {
+  if (d <= (fierce ? 9 : 7) || distance(a, p) <= (fierce ? 28 : 22) || lit || noise(p) || a.intercept || t >= a.commit) {
     a.target = p;
     a.mode = 'alert';
     a.watching = null;
-    a.ready = t + tactics[a.species].alert;
-    a.deadline = t + 54;
+    a.ready = t + tacticFor(a, p).alert;
+    a.deadline = t + (fierce ? 75 : 54);
     return;
   }
   a.shadowStart ??= t;
@@ -342,7 +356,7 @@ function flank(a, t, dt, sea) {
 function pursue(a, animals, t, dt, sea, players, rescue, note) {
   const p = a.target;
   if (!players.includes(p) || !free(p)) return depart(a, t);
-  const tactic = tactics[a.species];
+  const tactic = tacticFor(a, p);
   const d = distance(a, p);
   const lose = () => {
     note(
@@ -351,7 +365,7 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     );
     depart(a, t);
   };
-  if (t > a.deadline || d > 92) return lose();
+  if (t > a.deadline || d > (a.guard || p.acid ? 120 : 92)) return lose();
   if (a.mode === 'spit') {
     turnTo(animals[a.striker], face(animals[a.striker], a.aim), dt);
     a.wind = min(1, (t - a.from) / tactic.wind);
@@ -418,7 +432,7 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     }
     if (hidden(p) && p.speed < 0.3) a.quiet ??= t;
     else a.quiet = null;
-    a.until = a.lost + (a.wings ? 15 : a.species === dilo ? 10 : 13);
+    a.until = a.lost + (a.wings ? 18 : a.species === dilo ? 12 : 16);
     if (a.quiet != null && !nearbyHide(p)?.r) a.until = min(a.until, a.quiet + 3);
     if (t >= a.until) return lose();
     if (t >= a.ready) {
@@ -710,10 +724,12 @@ export class DinosaurVisits {
       let site = this.sites.get(key);
       if (site && (site.x !== n.x || site.z !== n.z || site.until !== n.until)) {
         this.previousGrass.set(key, site.grass);
-        const old = this.visits.get(key);
-        if (old) {
-          old.guard = false;
-          if (!old.target) depart(old, t);
+        for (const gKey of [key, key + '-1', key + '-2']) {
+          const old = this.visits.get(gKey);
+          if (old) {
+            old.guard = false;
+            if (!old.target) depart(old, t);
+          }
         }
         this.sites.delete(key);
         site = null;
@@ -725,58 +741,69 @@ export class DinosaurVisits {
       if (!site) {
         // A site has one roll across reconnects and server restarts.
         const guard = seepGuard(n);
-        site = { x: n.x, z: n.z, until: n.until, seed: guard.seed, roll: guard.roll, species: guard.species, grass: grassAt(n) };
+        const pack = seepGuardPack(n);
+        site = { x: n.x, z: n.z, until: n.until, seed: guard.seed, roll: guard.roll, species: guard.species, pack, grass: grassAt(n) };
         this.sites.set(key, site);
       }
       grass.push(...site.grass);
       if (site.done || site.roll >= 1 || this.visits.has(key) || blocked(n.x, n.z, false, sea)) continue;
-      if (!players.some((p) => distance(p, n) < 295) || t < site.retry) continue;
+      if (!players.some((p) => distance(p, n) < 340) || t < site.retry) continue;
       site.retry = t + 2;
-      // Vary territory width per seep: most guards roam a wide 42–88 m loop
-      // that only crosses near the seep occasionally; hotter sites patrol tighter.
-      const tight = ((site.seed >>> 8) & 3) === 0;
-      const outerMin = tight ? 28 : 44;
-      const outerSpan = tight ? 28 : 44;
-      const minGap = tight ? 16 : 26;
-      const route = [];
-      for (let i = 0; i < 120 && route.length < 4; i++) {
-        const passNear = route.length === 0;
-        const reach = passNear ? 20 + (i % 18) : outerMin + ((i * 13) % outerSpan);
-        const pt = towards(n, i * 1.9 + n.z + (site.seed & 15) * 0.4, reach);
-        if (
-          Math.hypot(pt.x, pt.z) < 76 ||
-          blocked(pt.x, pt.z, false, 1.04) ||
-          lavaDistance(pt.x, pt.z) < 4 ||
-          (passNear && !clearLine(n, pt, sea)) ||
-          route.some((q) => distance(q, pt) < minGap) ||
-          (route.length && !clearLine(route.at(-1), pt, sea))
-        )
-          continue;
-        route.push(pt);
-      }
-      if (route.length < 2) {
-        for (let i = 0; i < 90 && route.length < 3; i++) {
-          const pt = towards(n, i * 2.4 + n.z, 18 + (i % 30));
+      // Tighter guard patrols around acid seeps with multiple predators on far seeps.
+      const tight = ((site.seed >>> 8) & 1) === 0;
+      const buildRoute = (offsetIdx) => {
+        const outerMin = (tight ? 16 : 22) + offsetIdx * 6;
+        const outerSpan = tight ? 16 : 24;
+        const minGap = tight ? 10 : 14;
+        const route = [];
+        for (let i = 0; i < 120 && route.length < 4; i++) {
+          const passNear = route.length === 0;
+          const reach = passNear ? 12 + offsetIdx * 5 + (i % 12) : outerMin + ((i * 13 + offsetIdx * 7) % outerSpan);
+          const pt = towards(n, i * 1.9 + n.z + offsetIdx * 2.1 + (site.seed & 15) * 0.4, reach);
           if (
             Math.hypot(pt.x, pt.z) < 76 ||
             blocked(pt.x, pt.z, false, 1.04) ||
             lavaDistance(pt.x, pt.z) < 4 ||
-            !clearLine(n, pt, sea) ||
-            route.some((q) => distance(q, pt) < 10) ||
+            (passNear && !clearLine(n, pt, sea)) ||
+            route.some((q) => distance(q, pt) < minGap) ||
             (route.length && !clearLine(route.at(-1), pt, sea))
           )
             continue;
           route.push(pt);
         }
-      }
-      if (route.length < 2 || players.some((p) => distance(p, route[0]) < 58)) continue;
-      if (site.roll >= 0.75 && borrow(n, towards(n, face(n, route[0]), 7))) {
+        if (route.length < 2) {
+          for (let i = 0; i < 90 && route.length < 3; i++) {
+            const pt = towards(n, i * 2.4 + n.z + offsetIdx * 2.1, 14 + (i % 24));
+            if (
+              Math.hypot(pt.x, pt.z) < 76 ||
+              blocked(pt.x, pt.z, false, 1.04) ||
+              lavaDistance(pt.x, pt.z) < 4 ||
+              !clearLine(n, pt, sea) ||
+              route.some((q) => distance(q, pt) < 10) ||
+              (route.length && !clearLine(route.at(-1), pt, sea))
+            )
+              continue;
+            route.push(pt);
+          }
+        }
+        return route;
+      };
+      const primaryRoute = buildRoute(0);
+      if (primaryRoute.length < 2 || players.some((p) => distance(p, primaryRoute[0]) < 42)) continue;
+      if (site.roll >= 0.85 && site.pack.length <= 1 && borrow(n, towards(n, face(n, primaryRoute[0]), 7))) {
         site.done = true;
         continue;
       }
-      const a = createVisit('dino-' + ++this.serial, site.species, t, route);
-      a.guard = true;
-      this.visits.set(key, a);
+      const primary = createVisit('dino-' + ++this.serial, site.species, t, primaryRoute);
+      primary.guard = true;
+      this.visits.set(key, primary);
+      for (let g = 1; g < site.pack.length; g++) {
+        const flankRoute = buildRoute(g);
+        if (flankRoute.length < 2 || players.some((p) => distance(p, flankRoute[0]) < 34)) continue;
+        const flanker = createVisit('dino-' + ++this.serial, site.pack[g], t, flankRoute);
+        flanker.guard = true;
+        this.visits.set(key + '-' + g, flanker);
+      }
       site.done = true;
     }
     for (const p of players)

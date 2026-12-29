@@ -15,7 +15,7 @@ import { Lesson, AcidLesson } from './FieldGuide.jsx';
 import { approach } from './inspector.js';
 import { inspector } from '../../../server/valley/mystery.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
-import { species, capacity, acidValueTier, firstAcidValue, SEEP_REACH } from '../../../server/valley/catalog.js';
+import { species, capacity, acidValueTier, firstAcidValue, medic, SEEP_REACH } from '../../../server/valley/catalog.js';
 import {
   firstSurveys,
   learning,
@@ -353,7 +353,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const seepValue = seep ? firstAcidValue(me.partner, target) : 0;
   const seepTier = seep ? (target.tier || acidValueTier(seepValue)) : null;
   const full = seep && !!(s.acid || s.home.acid);
-  const canSearch = !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
+  const burned = !!(s?.burned || me?.burned);
+  const canSearch = !burned && !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
     !me.swimming && !pursued && !me.duel && !hunt && !s.target;
   const canMine = canSearch && seep && (me.mining?.id === target.id || distance(me, target) <= SEEP_REACH);
   const track = s?.nodes
@@ -853,7 +854,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             i.sentSneak !== i.sneak ||
             now - (i.lastSent ?? 0) > 1500
           ) {
-            send({ act: 'move', x, z, yaw: i.yaw, sneak: i.sneak, run: i.autoRun || !!k('ShiftLeft', 'ShiftRight') });
+            const isBurned = !!state.current?.burned;
+            send({ act: 'move', x, z, yaw: i.yaw, sneak: isBurned ? false : i.sneak, run: isBurned ? false : (i.autoRun || !!k('ShiftLeft', 'ShiftRight')) });
             i.moving = !!(x || z);
             i.sentYaw = i.yaw;
             i.sentSneak = i.sneak;
@@ -1145,7 +1147,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     s.haul.length ? s.haul.length + '/' + (s.home.book.length ? capacity(s.home.tier) : 1) + ' caught' : null,
     s.acid ? 'First Acid · $' + s.acid.value.toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
     !s.safe && (s.haul.length || s.acid) && 'At risk',
-    me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
+    burned ? (s.healing ? 'Healing at Nurse' : 'Burned · Crawling') : me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
       me.running ? 'Running' : me.depth > .05 ? 'Wading' : null,
   ].filter(Boolean).join(' · ');
   const lampKey = s?.target || hunt || me?.duel || incoming ? 'P' : 'F';
@@ -1413,6 +1415,45 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </div>
             )}
             {!panel && <>
+            {s.geysers?.some((g) => g.age < 1.8) && <div className="ev-geyser-flash" aria-hidden="true" />}
+            {burned && (
+              <div className={'ev-burn-banner' + (s.healing ? ' ev-burn-healing' : '')} role="status" data-test="burn-banner">
+                {s.healing ? (
+                  <>
+                    <div className="ev-burn-head">
+                      <span className="ev-burn-tag ev-burn-tag-heal">NURSE HIKARI</span>
+                      <strong>Treating acid burns · {Math.ceil(s.healing.remaining)}s</strong>
+                    </div>
+                    <div className="ev-burn-bar" aria-label="Healing progress">
+                      <span style={{ width: Math.round(s.healing.progress * 100) + '%' }} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="ev-burn-head">
+                    <span className="ev-burn-tag">BURNED</span>
+                    <strong>Crawl to Nurse Hikari</strong>
+                    <button
+                      type="button"
+                      className="ev-burn-dir"
+                      data-test="face-nurse"
+                      onClick={() => {
+                        cam.yaw = Math.atan2(medic.x - me.x, me.z - medic.z);
+                      }}
+                    >
+                      <span
+                        className="ev-burn-arrow"
+                        style={{
+                          transform: 'rotate(' + (Math.atan2(medic.x - me.x, me.z - medic.z) - cam.yaw) + 'rad)',
+                        }}
+                      >
+                        ↑
+                      </span>
+                      {Math.ceil(distance(me, medic))} m
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {s.legendary && (
               <div className={'ev-legendary-banner' + (s.legendary.rarest ? ' ev-legendary-rarest' : '')} role="status">
                 <span className="ev-legendary-tag">{s.legendary.rarest ? 'APEX LEGENDARY' : 'LEGENDARY'}</span>

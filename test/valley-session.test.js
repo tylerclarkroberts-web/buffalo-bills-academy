@@ -1095,6 +1095,7 @@ test('an unreadable world stays sealed on public launch and preserves its save a
 
 // Drive the authoritative simulation clock while real sockets remain connected.
 function finishCut(a, p, site) {
+  a.world.geyserRng = () => 0.99;
   const seconds = a.world.snapshot(p).miningSeconds;
   for (let step = 0; step <= seconds * 20 + 1 && !p.acid; step++) {
     if (step % 5 === 0) a.world.action(p, { act: 'mine', id: site.id });

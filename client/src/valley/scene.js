@@ -295,6 +295,33 @@ export function createScene(canvas, { onPickStrike } = {}) {
     })
   );
   scene.add(guidePin, beam);
+  // Reusable acid geyser eruption plumes (server-triggered on 20% seep burst).
+  const geyserPool = Array.from({ length: 4 }, () => {
+    const g = new T.Group();
+    const outer = new T.Mesh(
+      new T.CylinderGeometry(1.45, 0.38, 1, 9, 1, true),
+      new T.MeshBasicMaterial({ color: 0xc5ff21, transparent: true, opacity: 0.72, side: T.DoubleSide, depthWrite: false, fog: false })
+    );
+    outer.position.y = 0.5;
+    const core = new T.Mesh(
+      new T.CylinderGeometry(0.62, 0.22, 1, 7),
+      new T.MeshBasicMaterial({ color: 0xfff57a, transparent: true, opacity: 0.88, depthWrite: false, fog: false })
+    );
+    core.position.y = 0.5;
+    const drops = Array.from({ length: 8 }, (_, idx) => {
+      const m = new T.Mesh(
+        new T.OctahedronGeometry(0.24, 0),
+        new T.MeshBasicMaterial({ color: idx % 2 ? 0xc5ff21 : 0xffbb2e, transparent: true, opacity: 0.9, fog: false })
+      );
+      g.add(m);
+      return m;
+    });
+    g.add(outer, core);
+    g.visible = false;
+    g.userData = { outer, core, drops };
+    scene.add(g);
+    return g;
+  });
   const trainerAlert = new T.Group();
   const alertBar = new T.Mesh(
     new T.BoxGeometry(0.18, 0.72, 0.18),
@@ -727,9 +754,22 @@ export function createScene(canvas, { onPickStrike } = {}) {
         fx.burst(at, 2, 0xcaff32, 1.32);
         scout.trail = time + 0.12;
       }
+    } else if (lead?.kind === 'medic') {
+      const dMedic = distance(me, lead);
+      guidePin.material.color.setHex(0x38f29c);
+      beam.material.color.setHex(0x38f29c);
+      const r = max(0.34, dMedic * 0.012), top = 2.2 + r * 7.2;
+      guidePin.visible = beam.visible = true;
+      guidePin.position.set(lead.x, floor(lead.x, lead.z) + top + (reduced ? 0 : 0.16 * sin(time * 3)), lead.z);
+      guidePin.rotation.y = reduced ? 0 : time * 1.6;
+      guidePin.scale.set(r, r * 1.55, r);
+      beam.position.set(lead.x, floor(lead.x, lead.z) + top / 2, lead.z);
+      beam.scale.y = top;
+      if (dMedic < 50) marks.ring(lead.x, lead.z, 2.4 + (reduced ? 0 : 0.35 * sin(time * 4)), 0.14, 0x38f29c, 0.85);
     } else if ((lead?.id === inspector.id || lead?.kind === 'cart' || lead?.label === 'Arthropleura' ||
       (lead?.firstHunt && !s.hunt)) && distance(me, lead) > 10) {
       guidePin.material.color.setHex(0xffd137);
+      beam.material.color.setHex(0xffcf3e);
       const r = max(0.32, distance(lead, me) * 0.011), top = 1.4 + r * 6.9;
       guidePin.visible = beam.visible = true;
       guidePin.position.set(lead.x, floor(lead.x, lead.z) + top + (reduced ? 0 : 0.14 * sin(time * 2)), lead.z);
@@ -737,6 +777,44 @@ export function createScene(canvas, { onPickStrike } = {}) {
       guidePin.scale.set(r, r * 1.58, r);
       beam.position.set(lead.x, floor(lead.x, lead.z) + top / 2, lead.z);
       beam.scale.y = top;
+    }
+    if (s.healing) {
+      marks.ring(me.x, me.z, 1.35 + (reduced ? 0 : 0.25 * sin(time * 6)), 0.14, 0x38f29c, 0.9);
+    }
+    const activeGeysers = s.geysers || [];
+    for (let gi = 0; gi < geyserPool.length; gi++) {
+      const gm = geyserPool[gi];
+      const ge = activeGeysers[gi];
+      if (!ge) {
+        gm.visible = false;
+        continue;
+      }
+      gm.visible = true;
+      const frac = min(1, max(0, ge.age / max(0.1, ge.duration)));
+      const rise = frac < 0.08 ? frac / 0.08 : frac > 0.7 ? max(0, (1 - frac) / 0.3) : 1;
+      const pulse = reduced ? 1 : 0.9 + 0.18 * sin(time * 18 + gi);
+      const h = (0.8 + 7.2 * rise) * pulse;
+      const gy = floor(ge.x, ge.z);
+      gm.position.set(ge.x, gy, ge.z);
+      const { outer, core, drops } = gm.userData;
+      outer.scale.set(0.85 + 0.45 * rise, h, 0.85 + 0.45 * rise);
+      outer.position.y = h * 0.5;
+      outer.material.opacity = 0.76 * rise;
+      core.scale.set(0.7 + 0.3 * rise, h * 0.92, 0.7 + 0.3 * rise);
+      core.position.y = h * 0.46;
+      core.material.opacity = 0.9 * rise;
+      for (let di = 0; di < drops.length; di++) {
+        const d = drops[di];
+        const phase = ((ge.age * 1.65 + di * 0.37) % 1);
+        const ang = di * 0.785 + ge.age * 1.8;
+        const rad = (0.7 + phase * 3.1) * rise;
+        const dy = max(0.15, h * 0.85 * sin(phase * PI));
+        d.position.set(sin(ang) * rad, dy, cos(ang) * rad);
+        d.scale.setScalar(max(0.01, (1 - phase * 0.55) * rise));
+        d.material.opacity = 0.92 * rise * (1 - phase * 0.5);
+      }
+      marks.ring(ge.x, ge.z, 1.4 + (frac * 3.6) % 3.6, 0.16, 0xc5ff21, 0.82 * rise);
+      marks.ring(ge.x, ge.z, 2.2 + ((frac * 3.6 + 1.8) % 3.6), 0.12, 0xffaa26, 0.65 * rise);
     }
     encounters.begin(s, actors, time, reduced);
     for (const raw of s.wilds) {

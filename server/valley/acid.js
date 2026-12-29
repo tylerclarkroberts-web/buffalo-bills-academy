@@ -1,7 +1,8 @@
 // The pick, search and unfinished cut belong to a connected miner. A socket
 // handoff or restart keeps the pack, never the held input or a partial cut.
+import { randomInt } from 'node:crypto';
 import { CHIMERA_MINE_MULT } from '../engine/chimera.js';
-import { acidCart, firstAcidSeconds, firstAcidValue, SEEP_REACH } from './catalog.js';
+import { acidCart, firstAcidSeconds, firstAcidValue, GEYSER_CHANCE, medic, SEEP_REACH } from './catalog.js';
 import { clearLine, blocked, distance, inCamp, LIMIT, rimDistance } from './land.js';
 import { lavaDistance } from './lava.js';
 
@@ -32,7 +33,11 @@ const seepKey = (n) => `${n.id}:${n.x}:${n.z}:${n.until || 0}`;
 function available(n, t, sea) {
   return n.kind === 'acid' && !(n.until > t) && validOrigin(n) && !blocked(n.x, n.z, false, sea);
 }
-const busy = p => !p.hp || !p.partner.hp || p.hunt || p.target || p.duel || p.drill;
+const busy = p => !p.hp || !p.partner.hp || p.hunt || p.target || p.duel || p.drill || !!p.burned;
+export function rollGeyser(rng = null) {
+  const r = typeof rng === 'function' ? rng() : randomInt(1_000_000) / 1_000_000;
+  return r < GEYSER_CHANCE;
+}
 const near = (p, n, t, sea, extra = 0) =>
   !busy(p) && !p.safe && !p.hurt && !p.dodge && !p.swimming && !p.acid &&
   available(n, t, sea) && distance(p, n) <= SEEP_REACH + extra && clearLine(p, n, sea);
@@ -92,6 +97,9 @@ export function nextAcid(p, h, nodes, t, sea, note) {
 }
 
 export function acidMarker(p, h) {
+  if (p.burned) {
+    return { kind: 'medic', id: 'medic', x: medic.x, z: medic.z, distance: Math.round(distance(p, medic)), label: 'Nurse Hikari' };
+  }
   const n = p.acid || (p.safe && h.acid) ? acidCart : acidWork(p)?.target;
   if (!n) return;
   return { kind: n.kind, id: n.id, x: n.x, z: n.z, distance: Math.round(distance(p, n)),
@@ -144,7 +152,7 @@ export function lowerPick(p, t) {
 // Only simulation ticks advance work. Requests can sustain a hold, never
 // add time or reserve a shared seep against another miner. Partial progress
 // stays saved per active seep until that seep is harvested or relocated.
-export function stepCut(p, h, t, sea, dt, chased, note) {
+export function stepCut(p, h, t, sea, dt, chased, note, geyserRng = null) {
   const work = acidWork(p);
   if (!work) return;
   if (work.target && (!p.partner.hp || !available(work.target, t, sea))) {
@@ -176,10 +184,13 @@ export function stepCut(p, h, t, sea, dt, chased, note) {
   work.skipped.clear();
   delete work.cut;
   delete work.target;
+  if (rollGeyser(geyserRng)) {
+    return { node: n, geyser: true };
+  }
   p.acid = { origin: { x: n.x, z: n.z }, value: firstAcidValue(p.partner, n),
     ...(n.dangerMult > 1 ? { dangerMult: n.dangerMult } : {}),
     ...(p.partner.lifetimePartner ? { lifetimePartner: true } : {}) };
-  return n;
+  return { node: n, geyser: false };
 }
 
 export function miningView(p, nodes, t, sea, chased = false) {

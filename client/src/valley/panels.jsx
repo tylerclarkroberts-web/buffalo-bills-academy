@@ -935,23 +935,24 @@ function Bait({ s, send, onClose }) {
 
 function Medic({ s, me, send }) {
   const bug = me.partner;
-  const healthy = me.hp === 100 && bug.hp === bug.maxHp;
+  const healthy = !me.burned && me.hp === 100 && bug.hp === bug.maxHp;
   return (
     <div className="ev-medic">
       <img src="/bugcenter/hikari.webp" alt="" />
       <small>Medic tent · <span lang="ja">蛍野ヒカリ</span></small>
       <h2>Nurse Hikari</h2>
       <p aria-live="polite">
-        {healthy ? '元気いっぱいですね！ You’re both in perfect health ♡'
+        {me.burned ? (s.healing ? 'Hold still — rinsing the acid burns now ♡' : 'Oh no! Acid geyser burns! Crawl right up to the tent and I’ll patch you up for free ♡')
+          : healthy ? '元気いっぱいですね！ You’re both in perfect health ♡'
           : !bug.hp ? 'あら…… Those swirly eyes again. Up you get, little one ♪'
           : 'おかえりなさい！ Welcome back ♡ Which one of you bit the other?'}
       </p>
       <p>You · {me.hp}/100 HP<br />{bug.name} · {bug.hp}/{bug.maxHp} HP</p>
       {!healthy && (
         <>
-          <button className="ev-bright" data-act="treat" disabled={!s.canPayMedic || !!me.duel || !!s.drill}
+          <button className="ev-bright" data-act="treat" disabled={(!me.burned && !s.canPayMedic) || !!me.duel || !!s.drill || !!s.healing}
             onClick={() => send({ act: 'medic' })}>
-            Restore full HP · ${medic.fee} total
+            {me.burned ? (s.healing ? 'Treating acid burns…' : 'Treat acid burns · Free') : 'Restore full HP · $' + medic.fee + ' total'}
           </button>
           {me.duel || s.drill ? <p>Finish your duel or practice first.</p> :
             !s.canPayMedic && <p>Short on cash? Return to the office and start a fresh trip for free.</p>}
