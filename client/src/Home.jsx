@@ -1,7 +1,7 @@
 import { InviteGate } from './NotifyCard.jsx';
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { KingRat } from './slots/art.jsx';
-import { Paged, Tabs, useWide, useCoarsePointer } from './ui.jsx';
+import { Tabs, useWide, useCoarsePointer } from './ui.jsx';
 import { showBroke, showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
 import { api, refreshSession, useSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
 import { navigate, rememberTable } from './App.jsx';
@@ -25,7 +25,7 @@ import { GrandCicada } from './avatar/GrandCicada.jsx';
 import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { SatireAds } from './ads/SatireAds.jsx';
 import { PromptnessWheelModal } from './PromptnessWheel.jsx';
-import { PromptnessProgress, PromptnessBanners } from './PromptnessProgress.jsx';
+import { LobbyPromptness } from './PromptnessProgress.jsx';
 import MobileLobby from './MobileLobby.jsx';
 const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
 
@@ -206,8 +206,7 @@ export default function Home({ tab: tabProp }) {
     </button>
   ) : null;
   const wheelModal = wheelOpen && me ? <PromptnessWheelModal initialStatus={me.promptness} onClose={() => setWheelOpen(false)} /> : null;
-  const progressBar = me?.promptness ? <PromptnessProgress pr={me.promptness} onOpen={() => setWheelOpen(true)} /> : null;
-  const ppBanners = me ? <PromptnessBanners me={me} onOpenWheel={() => setWheelOpen(true)} /> : null;
+  const lobbyPromptness = me ? <LobbyPromptness me={me} onOpenWheel={() => setWheelOpen(true)} /> : null;
   const sign = <Marquee aside={wide ? <Facts me={me} open={allLoaded ? open.length : null} myTurn={allLoaded ? myTurn : null} onOpenWheel={() => setWheelOpen(true)} /> : spinCta} />;
   if (coarse && me) {
     const partyOk = !!me.party;
@@ -248,10 +247,10 @@ export default function Home({ tab: tabProp }) {
   if (!wide) {
     return (
       <div className={`screen lobby5 narrow ${out ? 'out' : `tab-${tab}`} ${hb}`}>
-        {sign}{progressBar}{errBox}{me && <InviteGate me={me} path="/" />}
+        {sign}{lobbyPromptness}{errBox}{me && <InviteGate me={me} path="/" />}
         {loading ? null : out ? (
           <div className="panel"><div className="panel-head"><span className="western">Pull up a chair</span></div><div className="panel-body"><SignIn compact next="/" /></div></div>
-        ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{ppBanners}{lobby}</>}
+        ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{lobby}</>}
         {wheelModal}
         <SatireAds />
       </div>
@@ -260,24 +259,27 @@ export default function Home({ tab: tabProp }) {
   return (
     <div className={`screen lobby5 wide ${out ? 'out' : ''} ${hb}`}>
       {sign}
-      {(progressBar || spinCta) && <div className="lb-prompt-row">{progressBar}{spinCta}</div>}
-      {errBox}{me && <InviteGate me={me} path="/" />}{wheelModal}{ppBanners}
+      {lobbyPromptness}
+      {errBox}{me && <InviteGate me={me} path="/" />}{wheelModal}
       {me && <AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}{me && <HostBanner tables={tables} setErr={setErr} />}
       <div className="lb-grid">
-        <div className="lobby-with-ad">
-          {out ? (
-            <Card title="Pull up a chair" sub="Sign in to take a seat"><SignIn compact next="/" /></Card>
-          ) : (
-            lobby
-          )}
-          <SatireAds />
-        </div>
+        {out ? (
+          <Card title="Pull up a chair" sub="Sign in to take a seat"><SignIn compact next="/" /></Card>
+        ) : (
+          lobby
+        )}
         {me ? <Card title="Whose turn" className="turn-card"><TurnAndOpenGames /></Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
         {me ? (
           <div className="lb-col lb-games-col">
             <div className="lb-games">{me.party && <HoedownCard />}<BlackjackCard />{me.bunkmanji?.found && <BunkmanjiCard bunkmanji={me.bunkmanji} />}<SlotsCard /><FoffCard /><ScumCard /><ElHaloCard /><BichosCard /><ColoniaCard /><ThrowdownCard /></div>
+            <SatireAds />
           </div>
-        ) : <Card title="How to join" sub="Invite link"><p className="small muted">Got an invite link? Just open it. Buy-ins come out of your bankroll; when you leave, your chips go back in.</p></Card>}
+        ) : (
+          <div className="lb-col lobby-with-ad">
+            <Card title="How to join" sub="Invite link"><p className="small muted">Got an invite link? Just open it. Buy-ins come out of your bankroll; when you leave, your chips go back in.</p></Card>
+            <SatireAds />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -403,20 +405,20 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
         <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={18} strap={false} glint={false} mini /><GrandCicada size={15} strap={false} glint={false} mini /><CasiRoach size={13} strap={false} glint={false} mini /><span>Leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>
         {multi}
       </div>
-    ) : <>
-      {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><GrandCicada size={18} strap={false} glint={false} mini /><CasiRoach size={16} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
-      {multi}
-    </>}
+    ) : (poker || multi) ? (
+      <div className="tables-head-row">
+        {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><GrandCicada size={18} strap={false} glint={false} mini /><CasiRoach size={16} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
+        {multi}
+      </div>
+    ) : null}
     {game === 'scum' && open.length > 0 && <button className="btn small new-table-btn" onClick={() => navigate('/scum?new')} data-test="scum-new-table">+ New {label.toLowerCase()} table</button>}
     {error && <div className="table-load-error">
       <p role="alert">{loaded ? `Couldn’t refresh ${label.toLowerCase()}. Showing last loaded tables.` : `Couldn’t load your ${label.toLowerCase()} tables.`}</p>
       <button className="btn small" onClick={retry} disabled={pending}>{pending ? 'Retrying…' : 'Retry'}</button>
     </div>}
-    {!scrollList && poker && loaded && shown.some((t) => t.status === 'playing') && <p className="small muted turn-help">Position is for this betting round. Raises, folds, and automatic actions can change it.</p>}
   </>;
-  // Touch list: the position note moves to a quiet footer under the last table so the games start higher.
-  const footNote = scrollList && poker && loaded && shown.some((t) => t.status === 'playing')
-    ? <p className="tables-scroll-note">Position is for this betting round. Raises, folds, and automatic actions can change it.</p>
+  const footNote = poker && loaded && shown.some((t) => t.status === 'playing')
+    ? <p className={scrollList ? 'tables-scroll-note' : 'small muted turn-help'}>Position is for this betting round. Raises, folds, and automatic actions can change it.</p>
     : null;
   if (!loaded) return <div className="tables-loading">{header}{loading && <p className="small muted" role="status">Loading your {label.toLowerCase()} tables…</p>}</div>;
   const empty = <div className="empty">
@@ -483,9 +485,15 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
     );
   }
   return (
-    <Paged items={shown} rowH={88} gap={6} className="tables personal-tables" header={header} resetKey={game}
-      empty={empty}
-      render={renderRow} />
+    <div className="tables personal-tables lobby-stack-wrap" data-test="personal-tables">
+      {header}
+      {shown.length === 0 ? empty : (
+        <div className="lobby-stack">
+          {shown.map((t) => <div key={t.code} className="lobby-stack-row">{renderRow(t)}</div>)}
+        </div>
+      )}
+      {footNote}
+    </div>
   );
 }
 
@@ -499,20 +507,24 @@ function PublicTableList({ tables, loading, error, startPublic }) {
     <button type="button" className="tq-link" onClick={() => navigate('/tourney')} data-test="tourney-link">
       <span><b>Tourney</b><span className="small muted"> · six house tables, $100 to $10K</span></span><span aria-hidden="true">→</span>
     </button>
-    <Paged items={tables} rowH={128} gap={6} className="tables public-tables"
-      empty={<div className="empty"><p>No public tables with open seats.</p><button className="btn primary small" onClick={startPublic}>Start a public table</button></div>}
-      render={(t) => {
-        const open = t.openSeats ?? t.maxPlayers - t.players;
-        return (
-          <button className="trow public-trow" aria-label={`Take a seat at ${labelOf(t)}`} onClick={() => { rememberTable(t.code); navigate(`/t/${t.code}`); }}>
-            <span className="t-name">{labelOf(t)}</span>
-            <span className="t-meta">Hold’em · {open} open {open === 1 ? 'seat' : 'seats'} ({t.players}/{t.maxPlayers}) · Hosted by {hostOf(t.hostName)}</span>
-            <span className="t-meta">{money(t.buyIn)} buy-in · {t.smallBlind}/{t.bigBlind} blinds</span>
-            <span className="t-meta">{turnShort(t.turnSeconds)} per turn · {t.status === 'lobby' ? 'Waiting to start' : 'In progress'}</span>
-            <span className="public-table-action">Take a seat →</span>
-          </button>
-        );
-      }} />
+    {tables.length === 0 ? (
+      <div className="empty"><p>No public tables with open seats.</p><button className="btn primary small" onClick={startPublic}>Start a public table</button></div>
+    ) : (
+      <div className="tables public-tables lobby-stack" data-test="public-tables">
+        {tables.map((t) => {
+          const open = t.openSeats ?? t.maxPlayers - t.players;
+          return (
+            <button key={t.code} className="trow public-trow" aria-label={`Take a seat at ${labelOf(t)}`} onClick={() => { rememberTable(t.code); navigate(`/t/${t.code}`); }}>
+              <span className="t-name">{labelOf(t)}</span>
+              <span className="t-meta">Hold’em · {open} open {open === 1 ? 'seat' : 'seats'} ({t.players}/{t.maxPlayers}) · Hosted by {hostOf(t.hostName)}</span>
+              <span className="t-meta">{money(t.buyIn)} buy-in · {t.smallBlind}/{t.bigBlind} blinds</span>
+              <span className="t-meta">{turnShort(t.turnSeconds)} per turn · {t.status === 'lobby' ? 'Waiting to start' : 'In progress'}</span>
+              <span className="public-table-action">Take a seat →</span>
+            </button>
+          );
+        })}
+      </div>
+    )}
   </>);
 }
 
@@ -569,22 +581,25 @@ function OpenGames() {
         <button type="button" className="btn small" onClick={retry} disabled={pending}>{pending ? 'Retrying…' : 'Retry'}</button>
       </div>}
       {loaded && !tables.length && !error && <p className="small muted">No open seats or invites right now.</p>}
-      {tables.length > 0 && <Paged items={tables.map((t) => ({ ...t, key: `${t.game}:${t.code}` }))} rowH={48} gap={5}
-        render={(t) => {
-          const game = family && t.game === 'scum' ? FAMILY_GAME.scum : OPEN_GAME_LABELS[t.game];
-          const name = t.game === 'barn' ? (family ? familyHandle(t.name) : t.name)
-            : t.game === 'elhalo' ? t.name : displayTableName(t, t.name, family);
-          const availability = t.invite ? 'Challenge for you' : `${t.seats} open ${t.seats === 1 ? 'seat' : 'seats'}`;
-          return (
-            <Link to={t.path} className="open-game-row" data-test="open-game-row" data-code={t.code}>
-              <span className="open-game-info">
-                <b className="ell">{name}</b>
-                <span className="small muted ell">{game} · {availability}{t.private && !t.invite ? ' · Private' : ''}</span>
-              </span>
-              <span className="open-game-action">{t.invite ? 'View invite' : 'Open'} <span aria-hidden="true">→</span></span>
-            </Link>
-          );
-        }} />}
+      {tables.length > 0 && (
+        <div className="open-games-list">
+          {tables.map((t) => {
+            const game = family && t.game === 'scum' ? FAMILY_GAME.scum : OPEN_GAME_LABELS[t.game];
+            const name = t.game === 'barn' ? (family ? familyHandle(t.name) : t.name)
+              : t.game === 'elhalo' ? t.name : displayTableName(t, t.name, family);
+            const availability = t.invite ? 'Challenge for you' : `${t.seats} open ${t.seats === 1 ? 'seat' : 'seats'}`;
+            return (
+              <Link key={`${t.game}:${t.code}`} to={t.path} className="open-game-row" data-test="open-game-row" data-code={t.code}>
+                <span className="open-game-info">
+                  <b className="ell">{name}</b>
+                  <span className="small muted ell">{game} · {availability}{t.private && !t.invite ? ' · Private' : ''}</span>
+                </span>
+                <span className="open-game-action">{t.invite ? 'View invite' : 'Open'} <span aria-hidden="true">→</span></span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

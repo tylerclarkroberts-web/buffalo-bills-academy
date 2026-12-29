@@ -6,7 +6,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, useSession } from '../api.js';
 import { navigate, rememberTable } from '../App.jsx';
-import { Paged } from '../ui.jsx';
 import { Bust } from '../avatar/Bust.jsx';
 import { useModes } from '../modes/Modes.jsx';
 import { displayTableName, familyHandle } from '../modes/family.js';
@@ -136,17 +135,18 @@ export function WhoseTurn() {
               : <span className="wt-sub mono">holding up {person.count === 1 ? '1 game' : `${person.count} games`}</span>}</span>
           <span className="wt-count"><b>{person.count}</b></span>
         </div>
-        <Paged items={person.tables.map((t) => ({ ...t, key: `${t.game}:${t.code}` }))} rowH={46} gap={6} className="wt-list"
-          render={(t) => {
+        <div className="wt-list wt-stack">
+          {person.tables.map((t) => {
             const ms = waited(t.since);
             return (
-              <button type="button" className="wt-t" style={{ '--heat': heatColor(heatOf(ms)) }} onClick={() => go(t)} data-test="wt-table">
+              <button key={`${t.game}:${t.code}`} type="button" className="wt-t" style={{ '--heat': heatColor(heatOf(ms)) }} onClick={() => go(t)} data-test="wt-table">
                 <span className="wt-t-name ell">{t.game === 'scum' ? <i className="wt-tag">SCUM</i> : t.game === 'bichos' ? <i className="wt-tag">BICHOS</i> : t.game === 'colonia' ? <i className="wt-tag">COLONIA</i> : t.game === 'party' ? <i className="wt-tag">GFR PARTY</i> : null}{displayTableName(t, t.name, family)}</span>
                 <span className="wt-wait mono">{heldShort(ms)}</span>
                 <span className="wt-t-go" aria-hidden="true">→</span>
               </button>
             );
-          }} />
+          })}
+        </div>
         {person.you
           ? <button type="button" className="btn primary wt-act wide" onClick={() => go(person.tables[0])}>Play the oldest <span className="arrow">→</span></button>
           : nudgeButton(person, () => document.querySelector('.wt-d-head'), true)}
@@ -163,10 +163,16 @@ export function WhoseTurn() {
         {total > 0 && <span className="wt-hl-total mono">{total} waiting</span>}
       </p>
       {s.error && !people.length && <p className="small muted" role="alert">Couldn’t check the tables.</p>}
-      <Paged items={people.map((p) => ({ ...p, key: p.id }))} rowH={62} gap={6} className="wt-list"
-        empty={<div className="wt-empty"><span className="wt-tumble" aria-hidden="true">🌵</span><span className="small muted">Not a soul holding up a game.</span></div>}
-        render={(p) => <PersonRow p={p} top={s.top === p.id} who={who} waited={waited(p.since)} flash={flash === p.id}
-          onOpen={() => setOpen(p.id)} onPlay={() => go(p.tables[0])} nudgeButton={nudgeButton} note={msg?.id === p.id ? msg.text : ''} />} />
+      {people.length === 0 ? (
+        <div className="wt-empty"><span className="wt-tumble" aria-hidden="true">🌵</span><span className="small muted">Not a soul holding up a game.</span></div>
+      ) : (
+        <div className="wt-list wt-stack">
+          {people.map((p) => (
+            <PersonRow key={p.id} p={p} top={s.top === p.id} who={who} waited={waited(p.since)} flash={flash === p.id}
+              onOpen={() => setOpen(p.id)} onPlay={() => go(p.tables[0])} nudgeButton={nudgeButton} note={msg?.id === p.id ? msg.text : ''} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

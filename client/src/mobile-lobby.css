@@ -995,6 +995,16 @@
    The lobby body (.ml-body) is the single scroll container, so the list grows with its cards and the
    whole page scrolls naturally on iOS — no nested scroll areas fighting each other. */
 @media (pointer: coarse) {
+  .ml-tables-wrap {
+    flex: 0 0 auto;
+    min-height: 0;
+  }
+  .ml-tables-wrap .panel,
+  .ml-tables-wrap .panel-body {
+    flex: 1 0 auto;
+    min-height: 0;
+    overflow: visible;
+  }
   .ml-tables-wrap:has(.tables-scroll) {
     flex: 0 0 auto;
   }
