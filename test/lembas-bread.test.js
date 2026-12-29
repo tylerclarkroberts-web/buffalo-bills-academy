@@ -6,6 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { placeMoriaDoor } from '../server/engine/moria-door.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
+
+const enterMoria = (service, userId, shift, now) => {
+  const door = placeMoriaDoor(shiftMaze(shift));
+  service.pvp.presence.set(userId, { shiftId: shift.id, key: `${shift.seed}:${shift.cells}:${shift.tier || 0}`, x: door.x, y: door.y, yaw: 0, at: now, startedAt: shift.startedAt, seen: new Map(), notice: null, moria: true, atMoriaDoor: true });
+};
 import { levelFor, xpFor } from '../server/engine/creatures.js';
 import { combatStats } from '../server/engine/bug-combat.js';
 import { DEEP, MYTHRIL, LEMBAS, deepBlocked, deepLineBlocked, lembasAvailable, lembasNear, createDeepState } from '../client/src/mines/moriaDeep.js';
@@ -75,6 +82,7 @@ test('eating the lembas lifts the lost bug in the hall to level 10 with the exac
   await hatchPartner(f, user);
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
   assert.equal(start.status, 200);
+  enterMoria(service, user.id, service.mines.doc.active[user.id], f.clock.now);
   await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   const lost = service.barn.doc.goblinTaken[user.id][0].pen;
   lost.xp = 100; // level 2
@@ -131,6 +139,8 @@ test('level 10 from lembas matches a bug that trained to level 10 normally', asy
   await hatchPartner(f, user);
   const pen = f.service.barn.doc.pens[user.id];
   pen.xp = 50;
+  const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
+  enterMoria(f.service, user.id, f.service.mines.doc.active[user.id], f.clock.now);
   const res = await user.api('POST', '/api/mines/moria/lembas');
   assert.equal(res.body.eaten, true, JSON.stringify(res.body));
   const after = f.service.barn.doc.pens[user.id];
@@ -159,6 +169,8 @@ test('no bug: the lembas is not consumed and stays available', async t => {
   // later, with a hatched bug, it still works
   f.clock.now += 10 * 24 * 60 * 60e3; f.service.barn.refresh?.(user.id);
   f.service.barn.doc.pens[user.id].xp = 0;
+  const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
+  enterMoria(f.service, user.id, f.service.mines.doc.active[user.id], f.clock.now);
   const ok = await user.api('POST', '/api/mines/moria/lembas');
   assert.equal(ok.body.eaten, true, JSON.stringify(ok.body));
   assert.equal(levelFor(f.service.barn.doc.pens[user.id].xp, f.service.barn.doc.pens[user.id].cap), 10);
@@ -180,6 +192,8 @@ test('a bug already level 10 or higher does not consume the lembas', async t => 
   assert.ok(!f.service.barn.doc.lembasEaten?.[user.id]);
   // once the partner is a lower-level bug again, the one piece still works
   pen.xp = xpFor(4);
+  const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
+  enterMoria(f.service, user.id, f.service.mines.doc.active[user.id], f.clock.now);
   const ok = await user.api('POST', '/api/mines/moria/lembas');
   assert.equal(ok.body.eaten, true);
   assert.equal(ok.body.levelBefore, 4);

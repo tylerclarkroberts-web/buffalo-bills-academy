@@ -6,6 +6,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { placeMoriaDoor } from '../server/engine/moria-door.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
+
+const enterMoria = (service, userId, shift, now) => {
+  const door = placeMoriaDoor(shiftMaze(shift));
+  service.pvp.presence.set(userId, { shiftId: shift.id, key: `${shift.seed}:${shift.cells}:${shift.tier || 0}`, x: door.x, y: door.y, yaw: 0, at: now, startedAt: shift.startedAt, seen: new Map(), notice: null, moria: true, atMoriaDoor: true });
+};
 import { CATALOG, ITEM } from '../server/catalog/index.js';
 import { simulateBout } from '../server/engine/bout.js';
 import { ROSTER } from '../server/engine/creatures.js';
@@ -95,6 +102,7 @@ test('the Mythril Coat is not in the store, and the hall claim grants it once, e
   assert.equal((await user.api('POST', '/api/mines/moria/mythril')).status, 409);
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
   assert.equal(start.status, 200);
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
   const taken = await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   assert.equal(taken.body.moriaBug.taken, true);
   const early = await user.api('POST', '/api/mines/moria/mythril');
@@ -142,6 +150,7 @@ test('after escaping with the bug, an unclaimed coat cannot be claimed from outs
   const user = await login('mythrilLate');
   service.barn.layEgg(user.id); clock.now += 10 * 24 * 60 * 60e3; service.barn.refresh?.(user.id);
   const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
+  enterMoria(service, user.id, service.mines.doc.active[user.id], clock.now);
   await user.api('POST', '/api/mines/moria/bug-taken', { shiftId: start.body.shiftId });
   await user.api('POST', '/api/mines/moria/bug-found');
   await user.api('POST', '/api/mines/moria/bug-rescued', { shiftId: start.body.shiftId });

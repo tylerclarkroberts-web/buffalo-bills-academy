@@ -12,12 +12,13 @@ import { TOURNEY_LEVELS, tourneyLevel } from './tourney.js';
 
 const KEEP_WINS = 300;       // newest wins kept for the Hall of Champions
 const FRESH_MS = 24 * 3600e3; // the winner's "you took the table" card is offered for a day
+export const HEADSUP_CUP_COOLDOWN_MS = 6 * 3600e3; // prevent two accounts farming cups in 1v1 sweeps
 
 export class TourneyChamps {
   constructor({ store, now, service = null }) {
     this.store = store; this.now = now; this.service = service;
-    this.doc = store.loadDoc('tourney-champs', { wins: [], tally: {}, last: {} });
-    this.doc.wins ||= []; this.doc.tally ||= {}; this.doc.last ||= {};
+    this.doc = store.loadDoc('tourney-champs', { wins: [], tally: {}, last: {}, pairLast: {} });
+    this.doc.wins ||= []; this.doc.tally ||= {}; this.doc.last ||= {}; this.doc.pairLast ||= {};
   }
   save() { this.store.saveDoc('tourney-champs', this.doc); }
 
@@ -29,9 +30,23 @@ export class TourneyChamps {
     if (this.doc.last[t.code] === sw.id) return null;
     const pid = sw.winner.playerId;
     if (!this.store.players[pid]) return null;
+    const at = sw.at || this.now();
+    let pairKey = null;
+    if (sw.victims.length === 1) {
+      const vid = sw.victims[0]?.playerId;
+      if (vid) {
+        pairKey = `${level.id}:${pid < vid ? `${pid}|${vid}` : `${vid}|${pid}`}`;
+        if (this.doc.pairLast[pairKey] && at - this.doc.pairLast[pairKey] < HEADSUP_CUP_COOLDOWN_MS) {
+          this.doc.last[t.code] = sw.id;
+          this.save();
+          return null;
+        }
+      }
+    }
     const seat = t.seats[sw.winner.seat];
-    const win = { id: sw.id, level: level.id, playerId: pid, name: sw.winner.name, at: sw.at || this.now(), victims: sw.victims.length, stack: seat?.playerId === pid ? seat.stack : null };
+    const win = { id: sw.id, level: level.id, playerId: pid, name: sw.winner.name, at, victims: sw.victims.length, stack: seat?.playerId === pid ? seat.stack : null };
     this.doc.last[t.code] = sw.id;
+    if (pairKey) this.doc.pairLast[pairKey] = at;
     this.doc.wins.push(win);
     if (this.doc.wins.length > KEEP_WINS) this.doc.wins.splice(0, this.doc.wins.length - KEEP_WINS);
     const mine = (this.doc.tally[pid] ||= {});

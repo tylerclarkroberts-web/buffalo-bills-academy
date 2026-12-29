@@ -4,6 +4,7 @@
 import { GameError } from '../engine/game.js';
 import { cents } from '../accounts.js';
 import { log } from './game.js';
+import { requireGraduatedForTransfer } from '../greenhorn.js';
 
 export const TIP_AMOUNTS = [1, 5, 25];
 export const BIG_TIP = 25;
@@ -19,6 +20,7 @@ export function tip(t, { from, accounts, getPlayer, amount, id, now }) {
   if (t.status !== 'playing') throw new GameError('The table is not in play.', 409);
   if (!from?.id) throw new GameError('Sign in to tip.', 401);
   if (from.id === t.house.id) throw new GameError("You can't tip yourself.", 409);
+  requireGraduatedForTransfer(from, now, 'tipping a player dealer');
   const amt = Number(amount);
   if (!TIP_AMOUNTS.includes(amt)) throw new GameError(`Tips are $${TIP_AMOUNTS.join(', $')}.`, 400);
   const key = String(id || '').trim();

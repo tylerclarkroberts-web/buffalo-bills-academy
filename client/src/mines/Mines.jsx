@@ -1477,7 +1477,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   // The goblins dragged your bug down the well: the server archives it (gone from the barn and the mine, kept on record),
   // and the mine shows it gone straight away, without waiting for a reload.
   const moriaBugTaken = useRef(null);
-  moriaBugTaken.current = () => {
+  const syncMoria = async () => { try { await pvp.current?.sync?.(); } catch { /* the request reports any failure */ } };
+  moriaBugTaken.current = async () => {
     if (moriaBugGoneRef.current) return;
     moriaBugGoneRef.current = true; setMoriaBugGone(true);
     const sc = sceneRef.current;
@@ -1485,6 +1486,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (guideRef.current) guideRef.current.state = 'stolen';
     canFightWild.current = false;
     shift.bug = null; // the page's own shift object: the bug is gone for the rest of this shift
+    await syncMoria();
     api('POST', '/mines/moria/bug-taken', { shiftId: shift.shiftId }).catch(() => {
       // try once more; if it still fails the bug is still shown gone here, and the next visit will not bring it back into the chamber
       api('POST', '/mines/moria/bug-taken', { shiftId: shift.shiftId }).catch(() => {});
@@ -1494,6 +1496,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   moriaFetchLostBug.current = () => api('GET', '/mines/moria/lost-bug');
   const moriaRescueBug = useRef(null);
   moriaRescueBug.current = async (bugId = null) => {
+    await syncMoria();
     const res = await api('POST', '/mines/moria/bug-rescued', { shiftId: shift.shiftId, bugId });
     if (res?.rescued) {
       moriaBugGoneRef.current = false; setMoriaBugGone(false);
@@ -1896,6 +1899,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (eggRef.current !== 'there') return;
       eggRef.current = 'taking'; setEggNear(false);
       try {
+        await pvp.current?.sync?.();
         await api('POST', '/mines/egg', { shiftId: shift.shiftId });
         eggRef.current = 'taken'; scene.removeEgg('take'); audio?.chunk();
         setLine('YOU POCKET THE EGG. IT IS WARM. IT KICKED. IT LIVES IN YOUR BARN NOW.');
@@ -2425,7 +2429,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {ambushFlash && <div className={`m-ambush-flash${lowFlash ? ' calm' : ''}`} aria-hidden="true" />}
       {purple && <div className={`m-purple${lowFlash ? ' calm' : ''}`} role="status" data-test="purple"><p>{String(shift.bug?.name || 'Your bug').toUpperCase()} {[, 'IS DRINKING IT.', 'IS COMING BACK. SLOWLY.', 'HAS FALLEN OVER.'][purple]}</p></div>}
       {doom === true && <DoorHall elapsedMs={elapsed} onExit={closeDoor} />}
-      {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria} bug={shift.bug && !stolen && !guideOut && !moriaBugGone ? { species: shift.bug.species, style: shift.bug.style || null, name: shift.bug.name || null } : null} onBugTaken={() => moriaBugTaken.current?.()} onFetchLostBug={() => moriaFetchLostBug.current?.()} onRescueBug={(bugId) => moriaRescueBug.current?.(bugId)} onMythrilState={() => api('GET', '/mines/moria/mythril')} onMythrilFound={() => api('POST', '/mines/moria/bug-found')} onMythrilClaim={() => api('POST', '/mines/moria/mythril')} onLembasState={() => api('GET', '/mines/moria/lembas')} onLembasEat={() => api('POST', '/mines/moria/lembas')}
+      {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria} bug={shift.bug && !stolen && !guideOut && !moriaBugGone ? { species: shift.bug.species, style: shift.bug.style || null, name: shift.bug.name || null } : null} onBugTaken={() => moriaBugTaken.current?.()} onFetchLostBug={() => moriaFetchLostBug.current?.()} onRescueBug={(bugId) => moriaRescueBug.current?.(bugId)} onMythrilState={() => api('GET', '/mines/moria/mythril')} onMythrilFound={async () => { await syncMoria(); return api('POST', '/mines/moria/bug-found'); }} onMythrilClaim={async () => { await syncMoria(); return api('POST', '/mines/moria/mythril'); }} onLembasState={() => api('GET', '/mines/moria/lembas')} onLembasEat={async () => { await syncMoria(); return api('POST', '/mines/moria/lembas'); }}
         reduceMotion={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} />}
       {battle && <Bout key={battle.id} bout={battle} reduced={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} onLine={battleMove} onForfeit={battleForfeit} onJar={battleJar} onClose={battleDone} closeLabel={battle.result === 'won' ? 'Back to mining' : 'Continue'} />}
       {!doom && !battle && (!near || mazode?.phase === 'chase' || (chimera && lungeTarget)) && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings

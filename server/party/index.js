@@ -18,6 +18,7 @@ import { BOARD } from './board.js';
 import { loadCast, roleOf } from './cast.js';
 import { RateLimiter } from '../passwords.js';
 import { PartyMoney, TYPES, BUY_INS, BET_SIZES, SHARES, splitPot, splitBets, toC, fromC } from './money.js';
+import { requireGraduatedForTransfer } from '../greenhorn.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const MAX_SEATS = 4;
@@ -161,6 +162,7 @@ export class Party {
 
   create(p, body = {}) {
     const settings = cleanSettings(body);
+    if (settings.buyIn > 0 || settings.bets) requireGraduatedForTransfer(p, this.now(), 'playing money GFR Parties');
     const code = this.newCode();
     const t = { code, name: clean(body.name, 32) || `${clean(p.name, 18) || 'Somebody'}'s GFR Party`, hostId: p.id, status: 'lobby', createdAt: this.now(), settings, seats: [], g: null, deadline: null, money: { moves: [] } };
     this.doc.tables[code] = t;
@@ -185,6 +187,7 @@ export class Party {
       t.seats.splice(bot, 1); // a person bumps a CPU
     }
     const { buyIn } = t.settings;
+    if (buyIn > 0 || t.settings.bets) requireGraduatedForTransfer(p, this.now(), 'playing money GFR Parties');
     if (buyIn > 0) {
       this.accounts.requireFunds(p, buyIn, 'the buy-in');
       const k = this.money.moves(t).filter((m) => m.pid === p.id && m.type === TYPES.buyin).length;
@@ -321,6 +324,7 @@ export class Party {
     if (!BET_SIZES.includes(amount)) throw new GameError(`Bet $${BET_SIZES.join(', $')}.`, 400);
     const picks = this.picksOf(t);
     if (!(pick >= 0 && pick < picks.length)) throw new GameError('Pick who you are backing.', 400);
+    requireGraduatedForTransfer(p, this.now(), 'playing money GFR Parties');
     this.accounts.requireFunds(p, amount, 'that bet');
     const who = picks[pick].label;
     this.money.move(t, { key: `HD:${t.code}:bet:${n}:${p.id}`, pid: p.id, amount: -amount, type: TYPES.bet, note: `GFR Party side bet: ${MG[g.mg.id].name} on ${who} (${t.code})`, pool, meta: { n, pick } });

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { makeMaze, FIRST_POOL_STEPS } from '../server/engine/maze.js';
+import { makeMaze, FIRST_POOL_STEPS, eggSpot } from '../server/engine/maze.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
 import { BugGuide, pathBetween, stepToward, APPEAR_AFTER_MS } from '../client/src/mines/bugGuide.js';
 import { WALK_SPEED } from '../client/src/mines/controls.js';
 import { bfs, tileOf, TILE } from '../client/src/mines/stalker.js';
@@ -154,8 +155,12 @@ test('clock-in includes bug only when the barn holds a living creature', async (
     // First clock-in: no living creature yet (egg may be on the floor).
     assert.equal(start1.body.bug, undefined);
     if (start1.body.egg) {
+      const [uid, active] = Object.entries(s.service.service.mines.doc.active)[0];
+      const spot = eggSpot(shiftMaze(active), active.seed);
+      s.service.service.pvp.presence.set(uid, { shiftId: active.id, key: `${active.seed}:${active.cells}:${active.tier || 0}`, x: spot.x, y: spot.y, yaw: 0, at: s.clock.t, startedAt: active.startedAt, seen: new Map(), notice: null });
       const egg = await a.post('/api/mines/egg', { shiftId: start1.body.shiftId });
       assert.equal(egg.status, 200);
+      s.service.service.pvp.presence.delete(uid);
     }
     s.clock.t += 50; // hatch while still on shift
     // Draw a little acid before clocking out: an empty bucket earns a Foreman's lecture, which blocks the next clock-in.

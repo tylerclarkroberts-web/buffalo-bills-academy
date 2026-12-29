@@ -26,6 +26,9 @@ import { danceId } from './engine/dances.js';
 import { cents } from './accounts.js';
 import { cleanVariety } from './engine/variety.js';
 import { lungeAim, LUNGE } from './engine/chimera.js';
+import { placeMoriaDoor } from './engine/moria-door.js';
+
+export const MORIA_DOOR_REACH_TILES = 3.25;
 
 export const PVP = {
   staleMs: 4000,            // a miner who has not reported in this long is not in the tunnels as far as anyone can tell
@@ -137,6 +140,13 @@ export class Pvp {
   aware(a, b) { const t = this.presence.get(a)?.seen.get(b); return t != null && this.now() - t <= PVP.awareMs; }
   /** The page says `moria: true` on every heartbeat while its miner is inside the Mines of Moria (client/src/mines/Mines.jsx). */
   inMoria(id) { return this.presence.get(id)?.moria === true; }
+  /** True only when the server verified this miner entered Moria while standing within reach of the Doors of Durin. */
+  enteredMoriaDoor(id, shiftId = null) {
+    const pr = this.presence.get(id);
+    if (!pr || pr.moria !== true || pr.atMoriaDoor !== true) return false;
+    if (shiftId && pr.shiftId !== shiftId) return false;
+    return this.shiftOf(id)?.id === pr.shiftId;
+  }
   fresh(id) { const pr = this.presence.get(id); return pr && this.now() - pr.at <= PVP.staleMs && this.shiftOf(id)?.id === pr.shiftId ? pr : null; }
   /** Everyone else in the same tunnels right now. */
   neighbours(id) {
@@ -209,6 +219,12 @@ export class Pvp {
       if (onTunnel(grid, p) && (!far || restart)) { pr.credit = restart ? PVP.slackTiles : credit - Math.hypot(x - pr.x, y - pr.y); pr.x = x; pr.y = y; } else { pr.credit = credit; snap = true; }
     }
     pr.moria = body.moria === true; // set by every report, so leaving Moria (or a reload, which lands back in the tunnels) shows them again
+    if (!pr.moria) {
+      pr.atMoriaDoor = false;
+    } else if (!pr.atMoriaDoor && String(shift.shaft || '7') === '7' && !trainingTripOf(shift)) {
+      const door = placeMoriaDoor(shiftMaze(shift));
+      if (door && Math.hypot(pr.x - door.x, pr.y - door.y) <= MORIA_DOOR_REACH_TILES) pr.atMoriaDoor = true;
+    }
     if (Number.isFinite(yaw)) pr.yaw = ((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     this.setDance(pr, body.dance, { now, still: !moved && !snap && !this.inBattle.has(player.id) });
     pr.at = now;

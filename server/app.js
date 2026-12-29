@@ -159,6 +159,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // A pickaxe hit only counts from where the server last had you (pvp's checked heartbeat), right up against the old-timer.
   npcs.pose = (playerId, shiftId) => { const pr = pvp.presence.get(playerId); return pr && pr.shiftId === shiftId && service.now() - pr.at < PVP.staleMs ? { x: pr.x, y: pr.y } : null; };
   mines.pose = npcs.pose;
+  mines.inMoria = (playerId, shiftId) => pvp.enteredMoriaDoor(playerId, shiftId);
   // The Heeshee chase reads the same checked position, with when it was taken (the hit is judged against where it was then).
   mazode.pose = (playerId, shiftId) => { const pr = pvp.presence.get(playerId); return pr && pr.shiftId === shiftId && service.now() - pr.at < PVP.staleMs ? { x: pr.x, y: pr.y, at: pr.at } : null; };
   const pvpSweep = setInterval(() => { try { pvp.sweep(); } catch (e) { console.error('[pvp] sweep', e); } }, 1000);
