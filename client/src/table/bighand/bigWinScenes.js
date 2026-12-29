@@ -1001,54 +1001,71 @@ function longHall(S) {
 /* ====================================================================================================== */
 
 function diningRoom(S) {
-  S.sky(['#0c0610', '#1a0c18', '#2a1420'], {});
-  S.lights({ sky: 0xffd0a0, ground: 0x2a1410, hemi: 0.7, key: 0xffc890, keyI: 1.6, rim: 0x8040a0, rimI: 1.2 });
+  S.sky(['#180820', '#381234', '#581a3c'], {});
+  S.lights({ sky: 0xffe4c4, ground: 0x421820, hemi: 1.05, key: 0xfff0d4, keyI: 2.3, rim: 0xff8ad8, rimI: 2.2, from: [4, 10, 7] });
+  // glossy polished mahogany dining floor
   S.ground((g, w, h) => {
-    g.fillStyle = '#5a2a22'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#3a1a14'; g.lineWidth = 3;
+    g.fillStyle = '#6c2e22'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#3a140e'; g.lineWidth = 4;
     for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
-  }, { repeat: 8, roughness: 0.6 });
-  const wall = mat(0x3e1e2a, { roughness: 0.9 });
-  box(40, 12, 0.4, wall, 0, 6, -9, S.scene);
-  for (let i = -5; i <= 5; i++) box(0.3, 12, 0.1, mat(0x6a3a2a), i * 3.2, 6, -8.75, S.scene);
-  // portraits with empty faces, chandelier
-  for (const x of [-6, 6]) { box(2.2, 2.8, 0.1, mat(0x8a6a30), x, 5.2, -8.7, S.scene); box(1.8, 2.4, 0.1, mat(0x1a1014), x, 5.2, -8.62, S.scene); }
-  const ch = group(S.scene, 0, 6.2, -1);
-  cyl(0.03, 0.03, 2, mat(0x222), 0, 1, 0, ch);
-  mesh(new THREE.TorusGeometry(1.1, 0.06, 8, 24), chrome(0xc8a050), 0, 0, 0, ch).rotation.x = HALF;
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; const c = cyl(0.05, 0.05, 0.3, mat(0xfff4d0), Math.cos(a) * 1.1, 0.2, Math.sin(a) * 1.1, ch); S.sprite(0xffc070, 0.9, c); }
-  // table with white cloth
-  const table = group(S.scene, 0, 0, 0);
-  cyl(2.3, 2.3, 0.12, mat(0xf2eee4, { roughness: 0.8 }), 0, 1.25, 0, table, 40);
-  cyl(2.32, 2.36, 0.5, mat(0xe6e0d2, { roughness: 0.9 }), 0, 0.95, 0, table, 40);
-  cyl(0.25, 0.4, 0.9, mat(0x3a2218), 0, 0.45, 0, table);
-  for (const [x, z] of [[-0.9, 0.6], [0.9, -0.5], [0.3, 1.1]]) { cyl(0.28, 0.28, 0.04, mat(0xffffff), x, 1.33, z, table, 24); }
-  // candelabra
-  const cd = group(table, 0, 1.31, -0.3);
-  cyl(0.08, 0.14, 0.5, chrome(0xd0b060), 0, 0.25, 0, cd);
-  for (const s of [-1, 1]) { cyl(0.05, 0.05, 0.35, mat(0xfff4d0), s * 0.35, 0.65, 0, cd); const fl = S.sprite(0xffb050, 0.5, cd); fl.position.set(s * 0.35, 0.9, 0); }
-  S.scene.fog = new THREE.Fog(0x140a12, 14, 40);
+  }, { repeat: 8, roughness: 0.28, metalness: 0.18 });
+  // rich burgundy wallpaper with gold wainscoting & velvet drapes
+  const wall = mat(0x5c1c30, { roughness: 0.42 });
+  box(40, 12, 0.4, wall, 0, 6, -6.5, S.scene);
+  for (let i = -5; i <= 5; i++) box(0.28, 12, 0.12, chrome(0xd8a848, { roughness: 0.35 }), i * 3.0, 6, -6.25, S.scene);
+  for (const x of [-4.2, 4.2]) {
+    box(2.1, 2.7, 0.14, chrome(0xe2b44c, { roughness: 0.28 }), x, 4.6, -6.2, S.scene);
+    box(1.7, 2.3, 0.16, mat(0x281428, { roughness: 0.35 }), x, 4.6, -6.14, S.scene);
+  }
+  // gleaming gold chandelier + warm volumetric spotlight over the table
+  const ch = group(S.scene, 0.2, 5.4, -0.4);
+  cyl(0.04, 0.04, 2.0, chrome(0xd8a848), 0, 1, 0, ch);
+  mesh(new THREE.TorusGeometry(1.15, 0.07, 10, 28), chrome(0xf0c458), 0, 0, 0, ch).rotation.x = HALF;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU;
+    const c = cyl(0.055, 0.055, 0.32, mat(0xfff8dc), Math.cos(a) * 1.15, 0.22, Math.sin(a) * 1.15, ch);
+    S.flare(0xffc868, 1.1, c).position.y = 0.22;
+  }
+  const spotBeam = S.beam(0xffd890, 0.6, 3.8, 5.4, 0.15);
+  spotBeam.position.set(0.2, 5.4, 0.2);
+
+  // compact glossy banquet table so winner & loser stay tight in 390px phone frame
+  const table = group(S.scene, 0.2, 0, 0.2);
+  cyl(1.85, 1.85, 0.12, mat(0xfffdf6, { roughness: 0.3 }), 0, 1.24, 0, table, 40);
+  cyl(1.87, 1.92, 0.52, mat(0xf2eadc, { roughness: 0.42 }), 0, 0.94, 0, table, 40);
+  cyl(0.26, 0.42, 0.9, mat(0x4a2418, { roughness: 0.3 }), 0, 0.45, 0, table);
+  // gleaming plates & golden goblets
+  for (const [x, z] of [[-0.85, 0.75], [0.85, 0.65], [0.0, -0.85]]) {
+    cyl(0.28, 0.28, 0.04, mat(0xffffff, { roughness: 0.15 }), x, 1.32, z, table, 24);
+    cyl(0.08, 0.04, 0.22, chrome(0xffd23f), x + 0.34, 1.41, z - 0.12, table, 14);
+  }
+  const cd = group(table, 0, 1.3, -0.2);
+  cyl(0.08, 0.15, 0.5, chrome(0xf0c458), 0, 0.25, 0, cd);
+  for (const s of [-1, 1]) { cyl(0.05, 0.05, 0.36, mat(0xfff8dc), s * 0.36, 0.66, 0, cd); S.flare(0xffb848, 0.7, cd).position.set(s * 0.36, 0.92, 0); }
+  S.scene.fog = new THREE.Fog(0x220c1c, 16, 44);
 }
 
+/** Original goofy glossy reptile-gremlin: bright emerald-teal, lime belly, gleaming gold horns, big cartoon eyes. */
 function gremlin(parent) {
   const g = group(parent);
-  const skin = mat(0x2fb8a0, { roughness: 0.45 }), belly = mat(0xd8f0a0, { roughness: 0.5 }), dark = mat(0x14302c);
-  const body = ball(0.42, skin, 0, 0.45, 0, g); body.scale.set(1, 1.1, 0.9);
-  ball(0.28, belly, 0, 0.38, 0.22, g).scale.set(1, 1.1, 0.5);
-  const head = group(g, 0, 1.05, 0.05);
-  ball(0.4, skin, 0, 0, 0, head).scale.set(1.15, 0.95, 1);
+  const skin = mat(0x18e0a8, { roughness: 0.22, metalness: 0.12 }), belly = mat(0xe6ff98, { roughness: 0.28 });
+  const body = ball(0.46, skin, 0, 0.48, 0, g); body.scale.set(1, 1.12, 0.92);
+  ball(0.31, belly, 0, 0.4, 0.24, g).scale.set(1, 1.1, 0.5);
+  const head = group(g, 0, 1.12, 0.05);
+  ball(0.44, skin, 0, 0, 0, head).scale.set(1.16, 0.96, 1);
   for (const s of [-1, 1]) {
-    const eye = ball(0.17, mat(0xfffbe8, { roughness: 0.2 }), s * 0.19, 0.1, 0.3, head);
-    ball(0.08, glow(0x201020), s * 0.19, 0.1, 0.44, head);
-    const horn = mesh(new THREE.ConeGeometry(0.07, 0.26, 7), mat(0xf0c040), s * 0.22, 0.4, -0.05, head); horn.rotation.z = -s * 0.4;
-    const ear = ball(0.16, skin, s * 0.44, 0.02, -0.02, head); ear.scale.set(0.4, 1, 0.7);
+    ball(0.19, mat(0xffffff, { roughness: 0.12 }), s * 0.21, 0.11, 0.33, head);
+    ball(0.09, glow(0x180a1c), s * 0.21, 0.11, 0.48, head);
+    ball(0.035, glow(0xffffff), s * 0.18, 0.15, 0.53, head);
+    const horn = mesh(new THREE.ConeGeometry(0.08, 0.3, 7), chrome(0xffd23f), s * 0.24, 0.44, -0.05, head); horn.rotation.z = -s * 0.42;
+    const ear = ball(0.18, skin, s * 0.48, 0.02, -0.02, head); ear.scale.set(0.4, 1, 0.7);
   }
-  const mouth = ball(0.2, mat(0x6a1030), 0, -0.18, 0.34, head); mouth.scale.set(1.2, 0.55, 0.4);
-  box(0.3, 0.05, 0.05, mat(0xffffff), 0, -0.12, 0.4, head);
-  const tail = group(g, 0, 0.35, -0.35);
-  for (let i = 0; i < 5; i++) ball(0.12 - i * 0.018, skin, 0, i * 0.04, -i * 0.2, tail);
-  const legs = [-1, 1].map((s) => { const l = group(g, s * 0.22, 0.2, 0.05); ball(0.14, skin, 0, -0.08, 0.06, l).scale.set(1, 0.7, 1.5); return l; });
-  const arms = [-1, 1].map((s) => { const a = group(g, s * 0.4, 0.62, 0.1); cyl(0.06, 0.07, 0.36, skin, 0, -0.16, 0.06, a).rotation.x = 0.6; ball(0.09, skin, 0, -0.32, 0.18, a); return { a, s }; });
+  const mouth = ball(0.22, mat(0x881038, { roughness: 0.25 }), 0, -0.19, 0.37, head); mouth.scale.set(1.25, 0.58, 0.42);
+  box(0.34, 0.06, 0.06, mat(0xffffff, { roughness: 0.12 }), 0, -0.13, 0.44, head);
+  const tail = group(g, 0, 0.38, -0.38);
+  for (let i = 0; i < 5; i++) ball(0.13 - i * 0.018, skin, 0, i * 0.04, -i * 0.22, tail);
+  const legs = [-1, 1].map((s) => { const l = group(g, s * 0.24, 0.22, 0.05); ball(0.15, skin, 0, -0.08, 0.06, l).scale.set(1, 0.7, 1.5); return l; });
+  const arms = [-1, 1].map((s) => { const a = group(g, s * 0.44, 0.66, 0.1); cyl(0.065, 0.075, 0.38, skin, 0, -0.17, 0.06, a).rotation.x = 0.6; ball(0.1, skin, 0, -0.34, 0.19, a); return { a, s }; });
   g.userData = { legs, arms, head, tail };
   return g;
 }
@@ -1057,72 +1074,79 @@ function dinnerGuest(S) {
   diningRoom(S);
   const hero = S.win[0], loser = S.lose[0];
   const g = gremlin(S.scene);
-  // shirt rip: two flaps on the loser's chest
   const shirt = loser.top.color.clone();
-  const flaps = [-1, 1].map((s) => { const f = mesh(new THREE.ConeGeometry(0.16, 0.42, 3), mat(shirt, { side: THREE.DoubleSide }), s * 0.1, 0.36, 0.24, loser.torso); f.rotation.x = Math.PI; f.visible = false; return { f, s }; });
-  const confetti = S.burst({ count: 90, at: [-0.2, 1.5, 3.0], speed: 3.4, up: 4, gravity: 6, size: 0.08, colors: [0xd8202a, 0x1f3fa8, 0xf4f4f4, 0xffd23f, 0x2fb8a0], life: 1.8 });
-  const pot = group(S.scene, 0.9, 1.31, 0.5);
-  const cols = [0xd8202a, 0x1f3fa8, 0x1a1a1a, 0xf4f4f4, 0xffd23f];
-  for (let s = 0; s < 5; s++) for (let k = 0; k < 6; k++) cyl(0.18, 0.18, 0.06, mat(cols[(s + k) % cols.length], { roughness: 0.35 }), Math.cos(s * 1.26) * 0.42, 0.03 + k * 0.062, Math.sin(s * 1.26) * 0.42, pot, 16);
+  const flaps = [-1, 1].map((s) => { const f = mesh(new THREE.ConeGeometry(0.17, 0.44, 3), mat(shirt, { side: THREE.DoubleSide }), s * 0.11, 0.36, 0.24, loser.torso); f.rotation.x = Math.PI; f.visible = false; return { f, s }; });
+  const confetti = S.burst({ count: 110, at: [-0.85, 1.55, 2.1], speed: 4.2, up: 5.2, gravity: 7.5, size: 0.13, shape: 'chip', colors: [0xef4444, 0x2563eb, 0xffffff, 0xffd23f, 0x18e0a8], life: 2.2, seed: 71 });
+  const sparks = S.burst({ count: 45, at: [-0.85, 1.55, 2.1], speed: 5.2, up: 4.4, gravity: 6.0, size: 0.09, shape: 'spark', colors: [0x8dff3a, 0xffd23f, 0xffffff], life: 1.0, seed: 73 });
+  const ring = S.shockwave(0x8dff3a, 4.2);
+  ring.position.set(-0.85, 1.35, 2.0);
+  const callout = tag('CHECK PLEASE!', { bg: '#ffd23f', fg: '#1a0a18', edge: '#1a0a18', height: 0.3 });
+  S.scene.add(callout); callout.visible = false;
+
+  const pot = group(S.scene, 0.55, 1.3, 0.45);
+  const cols = [0xef4444, 0x2563eb, 0x18181b, 0xf8fafc, 0xffd23f];
+  for (let s = 0; s < 6; s++) for (let k = 0; k < 8; k++) cyl(0.2, 0.2, 0.065, mat(cols[(s + k) % cols.length], { roughness: 0.22, metalness: 0.35 }), Math.cos(s * 1.05) * 0.46, 0.032 + k * 0.067, Math.sin(s * 1.05) * 0.46, pot, 16);
   const words = fx(
-    shout(S, 'DINNER IS SERVED', 'chrome', 0.3, 1.8, { y: 0.36, height: 0.1 }),
-    shout(S, 'URK...!', 'chrome', 2.0, 3.2, { y: 0.36, height: 0.16 }),
-    shout(S, 'SURPRISE!', 'toxic', 3.9, 5.0, { y: 0.36, height: 0.18 }),
-    shout(S, 'DINNER GUEST', 'gold', 7.0, 8.5, { y: 0.36, height: 0.14 }),
+    shout(S, 'DINNER IS SERVED', 'chrome', 0.3, 1.8, { y: 0.36, height: 0.12 }),
+    shout(S, 'URK…!', 'pink', 2.0, 3.3, { y: 0.36, height: 0.18 }),
+    shout(S, 'SURPRISE!', 'toxic', 3.85, 5.2, { y: 0.36, height: 0.21, tilt: -0.08 }),
+    shout(S, 'DINNER GUEST', 'gold', 6.8, 8.5, { y: 0.36, height: 0.16 }),
   );
-  const CHOKE = 1.8, BURST = 3.8, GRAB = 5.0, RUN = 5.8;
+  const CHOKE = 1.8, BURST = 3.8, GRAB = 5.0, RUN = 5.7;
   return (t) => {
-    // loser seated in front of the table (camera side), facing camera
     const choke = span(t, CHOKE, BURST);
-    const conv = t >= CHOKE && t < BURST ? Math.sin(t * 28) * 0.12 * choke : 0;
-    const slump = t >= BURST ? easeOut(span(t, BURST + 0.3, BURST + 1.0)) : 0;
-    loser.set(t < CHOKE ? { ...stand(t), crouch: 0.85, armL: [1.1, 0.3, 1.2], armR: [1.1, 0.3, 1.2] }
-      : t < BURST ? { crouch: 0.85, armL: [1.6 + conv, 0.5, 2.2], armR: [1.6 - conv, 0.5, 2.2], headX: -0.3 - choke * 0.3, lean: conv, twist: conv * 2 }
-      : { crouch: 0.7, armL: [0.2, 0.9, 0.2], armR: [0.2, 0.9, 0.2], headX: -0.25 * slump, lean: -0.3 * slump, roll: 0.25 * slump })
-      .put(-0.2, 0, 2.75, 0.15, 0, conv);
+    const conv = t >= CHOKE && t < BURST ? Math.sin(t * 28) * 0.14 * choke : 0;
+    const slump = t >= BURST ? easeOut(span(t, BURST + 0.25, BURST + 0.95)) : 0;
+    // tight phone-safe positions: loser at x=-0.95, hero at x=1.55 (total span 2.5, fully inside 390px!)
+    loser.set(t < CHOKE ? { ...stand(t), crouch: 0.72, armL: [1.1, 0.3, 1.2], armR: [1.1, 0.3, 1.2] }
+      : t < BURST ? { crouch: 0.72, armL: [1.7 + conv, 0.5, 2.3], armR: [1.7 - conv, 0.5, 2.3], headX: -0.35 - choke * 0.3, lean: conv, twist: conv * 2.2 }
+      : { crouch: 0.65, armL: [0.2, 1.1, 0.2], armR: [0.2, 1.1, 0.2], headX: -0.3 * slump, lean: -0.35 * slump, roll: 0.28 * slump })
+      .put(-0.95, 0, 1.95, 0.28, 0, conv);
     loser.root.scale.setScalar(1);
-    loser.label(true, 0.85);
-    flaps.forEach(({ f, s }) => { f.visible = t >= BURST; f.rotation.z = s * (0.9 + Math.sin(t * 10) * 0.05); });
-    // gremlin
+    loser.label(true, 0.88);
+    flaps.forEach(({ f, s }) => { f.visible = t >= BURST; f.rotation.z = s * (0.95 + Math.sin(t * 10) * 0.06); });
+
     const born = t >= BURST;
     g.visible = born;
-    const pop = back(span(t, BURST, BURST + 0.35));
+    const pop = back(span(t, BURST, BURST + 0.32));
     g.scale.setScalar(Math.max(0.01, pop));
     const { legs, arms, head, tail } = g.userData;
     if (t < GRAB) {
-      const k = easeOut(span(t, BURST + 0.3, GRAB));
-      g.position.set(lerp(-0.2, 0.9, k), lerp(1.35, 1.32, k) + Math.sin(k * Math.PI) * 0.9, lerp(3.05, 0.6, k));
-      g.rotation.y = 0.3 * (1 - k);
+      const k = easeOut(span(t, BURST + 0.25, GRAB));
+      g.position.set(lerp(-0.85, 0.55, k), lerp(1.38, 1.32, k) + Math.sin(k * Math.PI) * 1.1, lerp(2.2, 0.55, k));
+      g.rotation.y = lerp(0.25, 0.0, k);
     } else if (t < RUN) {
-      g.position.set(0.9, 1.32, 0.5); g.rotation.y = Math.sin(t * 20) * 0.2;
+      g.position.set(0.55, 1.32, 0.55); g.rotation.y = Math.sin(t * 22) * 0.25;
     } else {
-      const k = easeIn(span(t, RUN, 7.4));
-      g.position.set(lerp(0.9, 3.6, k), 0 + Math.abs(Math.sin(t * 18)) * 0.25 * (k < 1 ? 1 : 0), lerp(0.5, 2.2, k));
-      if (k > 0.35) g.position.y = Math.abs(Math.sin(t * 18)) * 0.2;
-      // hop off the table
-      if (k < 0.35) g.position.y = lerp(1.32, 0, k / 0.35);
-      g.rotation.y = HALF * 0.8;
+      const k = easeOut(span(t, RUN, 7.2));
+      g.position.set(lerp(0.55, 1.45, k), (k < 0.35 ? lerp(1.32, 0.05, k / 0.35) : 0.05) + Math.abs(Math.sin(t * 20)) * 0.22 * (k < 1 ? 1 : 0), lerp(0.55, 1.55, k));
+      g.rotation.y = lerp(0.4, -0.3, k);
     }
-    legs.forEach((l, i) => { l.rotation.x = t > RUN ? Math.sin(t * 22 + i * Math.PI) * 0.8 : 0; });
-    arms.forEach(({ a, s }) => { a.rotation.x = t >= GRAB && t < RUN ? -1.2 : Math.sin(t * 18 + s) * 0.5; });
-    head.rotation.z = Math.sin(t * 12) * 0.1;
-    tail.rotation.y = Math.sin(t * 10) * 0.4;
-    if (t >= GRAB + 0.3) { pot.position.copy(g.position); pot.position.y += 0.55; pot.position.z += 0.35; pot.scale.setScalar(0.8); }
+    legs.forEach((l, i) => { l.rotation.x = t > RUN ? Math.sin(t * 24 + i * Math.PI) * 0.85 : 0; });
+    arms.forEach(({ a, s }) => { a.rotation.x = t >= GRAB && t < RUN ? -1.25 : Math.sin(t * 18 + s) * 0.55; });
+    head.rotation.z = Math.sin(t * 14) * 0.12;
+    tail.rotation.y = Math.sin(t * 12) * 0.45;
+    if (t >= GRAB + 0.25) { pot.position.copy(g.position); pot.position.y += 0.58; pot.position.z += 0.34; pot.scale.setScalar(0.82); }
     confetti.draw(t >= BURST ? t - BURST : -1);
-    // winner waits at the side, delighted
-    const wk = span(t, RUN, 7.4);
-    hero.set(t > 7.4 ? cheer(t) : { ...stand(t), armL: [0.6, 0.4, 1.0], armR: [0.6, 0.4, 1.0] }).put(4.4, 0, 2.4, -0.8);
+    sparks.draw(t >= BURST ? t - BURST : -1);
+    ring.draw(span(t, BURST, BURST + 0.85));
+    const ck = span(t, GRAB, GRAB + 1.5);
+    callout.visible = ck > 0 && ck < 1;
+    if (callout.visible) callout.position.set(0.3, 2.35 + easeOut(ck) * 0.65, 1.0);
+
+    // winner right beside the table so BOTH winner and loser stay framed at 390px!
+    hero.set(t > 6.8 ? flex(t) : t > BURST ? cheer(t) : { ...stand(t), armL: [0.6, 0.4, 1.0], armR: [0.6, 0.4, 1.0] }).put(1.55, 0, 1.75, -0.5);
     hero.label(true, 0.95);
-    S.lose.slice(1).forEach((a, i) => { a.set(t > BURST ? panic(t * 0.6, i) : { ...stand(t, i), crouch: 0.85 }).put(-2.6 - i * 1.2, 0, 0.2 - i * 0.4, 1.2); a.label(true, 0.85); });
-    S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(5.6 + i, 0, 0.6, -0.6); a.label(true, 0.9); });
+    S.lose.slice(1).forEach((a, i) => { a.set(t > BURST ? panic(t * 0.7, i) : { ...stand(t, i), crouch: 0.75 }).put(-1.85 - i * 0.95, 0, -0.35 - i * 0.35, 0.85); a.label(true, 0.82); });
+    S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(2.65 + i * 0.9, 0, 0.3, -0.5); a.label(true, 0.88); });
     words(t);
     shoot(S, t, [
-      [0, [0, 2.8, 7.6], [0, 1.6, 0], [0.4, 2.6, 7.0], [0, 1.6, 0], 46],
-      [CHOKE, [-1.8, 2.2, 5.4], [0, 1.7, 1.4], [-1.0, 2.1, 5.0], [0, 1.7, 1.4], 44],
-      [BURST, [1.6, 2.4, 5.6], [0.2, 1.8, 1.0], [0.8, 2.6, 6.0], [0.4, 1.7, 0.8], 46],
-      [RUN, [1.0, 2.2, 7.4], [1.8, 1.2, 1.2], [2.0, 2.4, 8.0], [2.6, 1.2, 1.4], 48],
-    ], 8.5, [[BURST, 0.3]]);
-    return { flash: flash(t, BURST, '#fff6c0', 0.25), still: 4.6, label: '' };
+      [0, [0.3, 2.5, 6.8], [0.25, 1.45, 0.4], [0.4, 2.3, 6.2], [0.25, 1.45, 0.4], 46],
+      [CHOKE, [-1.5, 2.0, 4.8], [-0.7, 1.45, 1.6], [-1.0, 1.9, 4.4], [-0.7, 1.45, 1.6], 44],
+      [BURST, [0.9, 2.3, 5.6], [0.1, 1.55, 1.2], [0.4, 2.4, 6.0], [0.2, 1.5, 1.0], 46],
+      [RUN, [0.35, 2.2, 6.6], [0.3, 1.25, 1.2], [0.35, 2.4, 7.2], [0.3, 1.25, 1.2], 47],
+    ], 8.5, [[BURST, 0.4]]);
+    return { flash: flash(t, BURST, '#d8ff98', 0.28), still: 4.4, label: '' };
   };
 }
 
