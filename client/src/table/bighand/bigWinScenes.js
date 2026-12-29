@@ -514,112 +514,117 @@ function wallGiant(S) {
 /* ====================================================================================================== */
 
 function mesaNight(S) {
-  S.sky(['#05030f', '#140a2e', '#2c1250', '#5a1e5a', '#8a2a4a'], { stars: 160 });
-  S.lights({ sky: 0x8a7ad0, ground: 0x201428, hemi: 0.7, key: 0xd8d0ff, keyI: 1.4, rim: 0xff8a3a, rimI: 2.2 });
+  S.sky(['#0a0424', '#220a56', '#661a82', '#c4346c', '#ff8038'], { stars: 220, clouds: 6 });
+  S.lights({ sky: 0xc0b0ff, ground: 0x3a1448, hemi: 1.0, key: 0xfff0d8, keyI: 2.3, rim: 0x48e8ff, rimI: 2.8, from: [5, 11, 7] });
+  // glossy volcanic battlefield with subtle glowing energy veins
   S.ground((g, w, h) => {
-    const R = rng(15); g.fillStyle = '#4a3428'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1800; i++) { g.fillStyle = ['#3a281e', '#5a4030', '#2e2018', '#664838'][i % 4]; g.fillRect(R() * w, R() * h, 2 + R() * 6, 2 + R() * 4); }
-  }, { repeat: 10, roughness: 0.95, metalness: 0 });
-  for (const [x, w, h, z] of [[-24, 9, 7, -38], [22, 11, 8, -42], [-6, 6, 4, -48], [8, 7, 5, -46]]) {
-    mesh(new THREE.CylinderGeometry(w * 0.75, w, h, 7), mat(0x3a2230, { flatShading: true, roughness: 0.9 }), x, h / 2, z, S.scene);
-    mesh(new THREE.CylinderGeometry(w * 0.6, w * 0.78, 0.8, 7), mat(0x4a2c38, { flatShading: true }), x, h + 0.3, z, S.scene);
+    const R = rng(15); g.fillStyle = '#381e36'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1600; i++) { g.fillStyle = ['#2a1428', '#4a2644', '#221024', '#5c2e4a'][i % 4]; g.fillRect(R() * w, R() * h, 2 + R() * 6, 2 + R() * 4); }
+    g.strokeStyle = 'rgba(255, 160, 48, 0.32)'; g.lineWidth = 2;
+    for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(R() * w, R() * h); g.lineTo(R() * w, R() * h); g.stroke(); }
+  }, { repeat: 10, roughness: 0.35, metalness: 0.25 });
+  // bold dramatic twilight mesas (like monster-truck / spartan-teabag)
+  for (const [x, w, h, z] of [[-18, 7, 8, -28], [17, 8, 9, -30], [-7, 5, 5.5, -34], [8, 6, 6.5, -32], [0, 7, 4.5, -38]]) {
+    mesh(new THREE.CylinderGeometry(w * 0.6, w, h, 6), mat(0x521d58, { flatShading: true, roughness: 0.38 }), x, h / 2, z, S.scene);
+    mesh(new THREE.CylinderGeometry(w * 0.48, w * 0.64, 0.8, 6), mat(0x782874, { flatShading: true, roughness: 0.32 }), x, h + 0.3, z, S.scene);
   }
-  S.scene.fog = new THREE.Fog(0x2a1240, 24, 90);
+  S.scene.fog = new THREE.Fog(0x3a1252, 24, 85);
 }
 
-/** Flame tongue: a cone with additive glow. */
+/** Layered translucent flaming aura ring: keeps the front window open so the screaming avatar face pops cleanly! */
 function auraFlames(S, parent) {
   const g = group(parent);
-  const cols = [0xfff0a0, 0xffb020, 0xff6a10, 0xff3a6a];
+  const cols = [0xfff6a8, 0xffb824, 0xff6218, 0x48e8ff];
   const flames = [];
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * TAU, r = 0.75 + (i % 3) * 0.18;
-    const m = new THREE.MeshBasicMaterial({ color: cols[i % cols.length], transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide });
-    const f = mesh(new THREE.ConeGeometry(0.28 + (i % 2) * 0.1, 1.6 + (i % 4) * 0.35, 7, 1, true), m, Math.cos(a) * r, 1.0, Math.sin(a) * r, g);
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * TAU;
+    // leave a clean sightline window directly in front (z > 0, |x| small) so the hero's face is never obscured
+    if (Math.sin(a) > 0.72) continue;
+    const r = 1.05 + (i % 3) * 0.22;
+    const m = new THREE.MeshBasicMaterial({ color: cols[i % cols.length], transparent: true, opacity: 0.48, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide });
+    const f = mesh(new THREE.ConeGeometry(0.28 + (i % 2) * 0.1, 1.9 + (i % 4) * 0.45, 7, 1, true), m, Math.cos(a) * r, 1.0, Math.sin(a) * r, g);
     f.castShadow = false;
     flames.push({ f, a, i });
   }
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.25, 3.4, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }));
-  core.position.y = 1.7; g.add(core);
-  const halo = S.sprite(0xffb040, 6, g); halo.position.y = 1.6;
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, 4.0, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xffb830, transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }));
+  core.position.y = 2.0; g.add(core);
+  const halo = S.sprite(0xffc040, 7.2, g); halo.position.set(0, 1.6, -0.6);
   g.draw = (t, k) => {
     g.visible = k > 0;
     flames.forEach(({ f, a, i }) => {
-      const flick = 0.8 + Math.sin(t * 17 + i * 1.7) * 0.2 + Math.sin(t * 29 + i) * 0.08;
-      f.scale.set(k, k * flick * 1.3, k);
-      f.position.y = 0.4 + f.scale.y * 0.8;
-      f.rotation.z = Math.sin(t * 9 + i) * 0.12 - Math.cos(a) * 0.18;
+      const flick = 0.82 + Math.sin(t * 19 + i * 1.7) * 0.2 + Math.sin(t * 31 + i) * 0.08;
+      f.scale.set(k, k * flick * 1.35, k);
+      f.position.y = 0.45 + f.scale.y * 0.85;
+      f.rotation.z = Math.sin(t * 10 + i) * 0.12 - Math.cos(a) * 0.2;
       f.rotation.x = Math.sin(a) * 0.18;
-      f.material.opacity = 0.75 * k;
+      f.material.opacity = 0.46 * k;
     });
-    core.scale.set(k, k, k); core.material.opacity = 0.22 * k; core.rotation.y = t * 1.5;
-    halo.material.opacity = 0.55 * k; halo.scale.setScalar(6 * k);
+    core.scale.set(k, k, k); core.material.opacity = 0.14 * k; core.rotation.y = t * 1.8;
+    halo.material.opacity = 0.5 * k; halo.scale.setScalar(7.2 * k);
   };
   return g;
 }
 
-/** Cracks: dark jagged strips radiating from the hero, growing outward. */
+/** Cracks: glowing molten-gold energy fissures radiating from the hero. */
 function cracks(parent) {
-  const g = group(parent, 0, 0.015, 0);
+  const g = group(parent, 0, 0.02, 0);
   const R = rng(8), strips = [];
-  for (let i = 0; i < 11; i++) {
-    const a = (i / 11) * TAU + R() * 0.4;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU + R() * 0.35;
     const arm = group(g); arm.rotation.y = a;
-    const len = 2.5 + R() * 3;
+    const len = 3.0 + R() * 3.4;
     const segs = [];
-    let z = 0.6, x = 0;
+    let z = 0.55, x = 0;
     for (let k = 0; k < 5; k++) {
       const l = len / 5;
-      const s = mesh(new THREE.PlaneGeometry(0.08 + (5 - k) * 0.025, l), glow(0x0a0610, { side: THREE.DoubleSide }), x, 0, z + l / 2, arm);
+      const s = mesh(new THREE.PlaneGeometry(0.11 + (5 - k) * 0.03, l), glow(0x14061e, { side: THREE.DoubleSide }), x, 0, z + l / 2, arm);
       s.rotation.x = -HALF; s.castShadow = false;
-      const gl = mesh(new THREE.PlaneGeometry(0.03, l), glow(0xffa040, { transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), x, 0.004, z + l / 2, arm);
+      const gl = mesh(new THREE.PlaneGeometry(0.055, l), glow(0xffc040, { transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), x, 0.006, z + l / 2, arm);
       gl.rotation.x = -HALF; gl.castShadow = false;
       segs.push(s, gl);
       z += l * 0.95; x += (R() - 0.5) * 0.5;
     }
-    strips.push({ arm, segs, delay: R() * 0.3 });
+    strips.push({ arm, segs, delay: R() * 0.28 });
   }
   g.draw = (k, t) => {
     g.visible = k > 0;
     strips.forEach(({ arm, segs, delay }) => {
       const kk = clamp((k - delay) / (1 - delay));
       arm.scale.z = Math.max(0.001, kk);
-      segs.forEach((s, j) => { if (j % 2) s.material.opacity = 0.5 + Math.sin(t * 20 + j) * 0.3; });
+      segs.forEach((s, j) => { if (j % 2) s.material.opacity = 0.65 + Math.sin(t * 22 + j) * 0.3; });
     });
   };
   return g;
 }
 
-/** Original handheld reader: a chunky brass prospector's gauge, round dial with a needle, rivets, stub antenna. */
+/** Original handheld reader: chunky glossy brass & chrome prospector's gauge, round dial with needle, bright screen. */
 function powerGauge(S) {
   const g = group(S.camera);
-  const brass = chrome(0xc8963e, { roughness: 0.35 }), dark = mat(0x2a2420, { roughness: 0.5 });
-  const body = box(1.5, 1.05, 0.42, brass, 0, 0, 0, g);
-  box(1.62, 0.16, 0.46, dark, 0, 0.5, 0, g);
-  for (const [x, y] of [[-0.66, -0.44], [0.66, -0.44], [-0.66, 0.4], [0.66, 0.4]]) ball(0.05, chrome(0xf0d890), x, y, 0.22, g);
-  // round dial
+  const brass = chrome(0xe2ad44, { roughness: 0.22 }), dark = mat(0x201c28, { roughness: 0.3 });
+  box(1.56, 1.08, 0.42, brass, 0, 0, 0, g);
+  box(1.68, 0.16, 0.46, dark, 0, 0.52, 0, g);
+  for (const [x, y] of [[-0.68, -0.45], [0.68, -0.45], [-0.68, 0.42], [0.68, 0.42]]) ball(0.055, chrome(0xfff0a8), x, y, 0.22, g);
   const dialTex = canvasTex(256, 256, (c) => {
-    c.fillStyle = '#f4ecd2'; c.beginPath(); c.arc(128, 128, 124, 0, TAU); c.fill();
-    c.strokeStyle = '#3a2a10'; c.lineWidth = 6;
+    c.fillStyle = '#fff9e6'; c.beginPath(); c.arc(128, 128, 124, 0, TAU); c.fill();
+    c.strokeStyle = '#3a2210'; c.lineWidth = 7;
     for (let i = 0; i <= 20; i++) {
       const a = Math.PI * 0.75 + (i / 20) * Math.PI * 1.5;
-      const r0 = i % 5 ? 92 : 80;
-      c.beginPath(); c.moveTo(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0); c.lineTo(128 + Math.cos(a) * 108, 128 + Math.sin(a) * 108); c.stroke();
+      const r0 = i % 5 ? 92 : 76;
+      c.strokeStyle = i >= 15 ? '#e02020' : '#2a1a10';
+      c.beginPath(); c.moveTo(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0); c.lineTo(128 + Math.cos(a) * 110, 128 + Math.sin(a) * 110); c.stroke();
     }
-    c.fillStyle = '#b0202a'; c.beginPath(); c.arc(128, 128, 12, 0, TAU); c.fill();
+    c.fillStyle = '#e0202a'; c.beginPath(); c.arc(128, 128, 14, 0, TAU); c.fill();
   });
-  cyl(0.42, 0.42, 0.08, dark, -0.28, 0.02, 0.22, g, 32).rotation.x = HALF;
-  const face = mesh(new THREE.CircleGeometry(0.38, 32), new THREE.MeshBasicMaterial({ map: dialTex, toneMapped: false }), -0.28, 0.02, 0.27, g);
-  const needle = box(0.03, 0.32, 0.02, glow(0xc01020), -0.28, 0.02, 0.29, g); needle.geometry.translate(0, 0.15, 0);
-  // readout screen
+  cyl(0.43, 0.43, 0.08, dark, -0.3, 0.02, 0.22, g, 32).rotation.x = HALF;
+  mesh(new THREE.CircleGeometry(0.39, 32), new THREE.MeshBasicMaterial({ map: dialTex, toneMapped: false }), -0.3, 0.02, 0.27, g);
+  const needle = box(0.035, 0.34, 0.02, glow(0xe01020), -0.3, 0.02, 0.29, g); needle.geometry.translate(0, 0.16, 0);
   const screenCanvas = document.createElement('canvas'); screenCanvas.width = 256; screenCanvas.height = 160;
   const screenTex = new THREE.CanvasTexture(screenCanvas); screenTex.colorSpace = THREE.SRGBColorSpace;
-  box(0.62, 0.46, 0.04, dark, 0.36, 0.04, 0.22, g);
-  mesh(new THREE.PlaneGeometry(0.56, 0.4), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }), 0.36, 0.04, 0.245, g);
-  // stub antenna with a blinking bulb, side grip
-  cyl(0.025, 0.025, 0.5, dark, 0.55, 0.8, 0, g, 8);
-  const bulb = ball(0.08, glow(0xff3030), 0.55, 1.08, 0, g);
-  box(0.22, 0.7, 0.3, dark, -0.86, -0.1, 0, g);
+  box(0.68, 0.5, 0.04, dark, 0.36, 0.04, 0.22, g);
+  mesh(new THREE.PlaneGeometry(0.62, 0.44), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }), 0.36, 0.04, 0.245, g);
+  cyl(0.03, 0.03, 0.52, chrome(0xc8d4e8), 0.56, 0.82, 0, g, 8);
+  const bulb = ball(0.095, glow(0xff3030), 0.56, 1.12, 0, g);
+  box(0.24, 0.72, 0.32, dark, -0.88, -0.1, 0, g);
   let last = '';
   g.setReading = (value, warn, mode = 'count') => {
     const txt = Math.round(value).toLocaleString('en-US');
@@ -627,19 +632,19 @@ function powerGauge(S) {
     if (key === last) return;
     last = key;
     const c = screenCanvas.getContext('2d');
-    c.fillStyle = warn ? '#3a0808' : '#0c2414'; c.fillRect(0, 0, 256, 160);
-    c.fillStyle = warn ? '#ff5a4a' : '#7dff8a'; c.textAlign = 'center';
+    c.fillStyle = warn ? '#4a0608' : '#082c16'; c.fillRect(0, 0, 256, 160);
+    c.fillStyle = warn ? '#ff5848' : '#6cff8c'; c.textAlign = 'center';
     if (mode === 'error') {
       c.font = 'bold 34px monospace'; c.fillText('ERROR:', 128 + (warn ? 6 : 0), 66);
-      c.font = 'bold 40px monospace'; c.fillText('TOO STACKED', 128 - (warn ? 6 : 0), 118);
+      c.font = 'bold 30px monospace'; c.fillText('TOO STACKED', 128 - (warn ? 3 : 0), 118);
     } else if (mode === 'reading') {
       c.font = 'bold 34px monospace'; c.fillText('READING…', 128, 60);
       c.font = 'bold 46px monospace'; c.fillText('$' + txt, 128, 118);
     } else {
       c.font = 'bold 30px monospace'; c.fillText('POT', 128, 44);
-      c.font = 'bold 52px monospace'; c.fillText('$' + txt, 128, 112);
+      c.font = 'bold 50px monospace'; c.fillText('$' + txt, 128, 112);
     }
-    if (warn) { c.fillStyle = 'rgba(255,255,255,.18)'; for (let y = 8; y < 160; y += 14) c.fillRect(0, y, 256, 3); }
+    if (warn) { c.fillStyle = 'rgba(255,255,255,.22)'; for (let y = 8; y < 160; y += 14) c.fillRect(0, y, 256, 3); }
     screenTex.needsUpdate = true;
   };
   g.needle = needle; g.bulb = bulb;
@@ -653,102 +658,112 @@ function powerLevel(S) {
   const cr = cracks(S.scene);
   const rocks = [];
   const R = rng(5);
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * TAU + R() * 0.3, d = 1.8 + R() * 2.6;
-    const r = mesh(new THREE.DodecahedronGeometry(0.18 + R() * 0.32, 0), mat(0x5a4436, { flatShading: true, roughness: 0.9 }), Math.cos(a) * d, 0.2, Math.sin(a) * d, S.scene);
-    rocks.push({ r, y0: 0.2, h: 1.2 + R() * 3.2, ph: R() * TAU, spin: R() * 2 });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU + R() * 0.3, d = 1.9 + R() * 2.6;
+    const r = mesh(new THREE.DodecahedronGeometry(0.2 + R() * 0.32, 0), mat(0x7c4a78, { flatShading: true, roughness: 0.32, metalness: 0.2 }), Math.cos(a) * d, 0.2, Math.sin(a) * d, S.scene);
+    rocks.push({ r, a, d, y0: 0.2, h: 1.4 + R() * 3.0, ph: R() * TAU, spin: 1.2 + R() * 2.2 });
   }
   const bolts = [];
-  const boltM = new THREE.MeshBasicMaterial({ color: 0xfff6c0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     const pts = [];
-    for (let k = 0; k <= 6; k++) pts.push(new THREE.Vector3((k % 2 ? 0.18 : -0.18) * (k === 0 || k === 6 ? 0 : 1), k * 0.45, 0));
-    const b = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.035, 5), boltM, 0, 0, 0, S.scene);
+    for (let k = 0; k <= 6; k++) pts.push(new THREE.Vector3((k % 2 ? 0.22 : -0.22) * (k === 0 || k === 6 ? 0 : 1), k * 0.48, 0));
+    const boltM = new THREE.MeshBasicMaterial({ color: i % 2 ? 0xfff49a : 0x56f0ff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const b = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.04, 5), boltM, 0, 0, 0, S.scene);
     b.castShadow = false; bolts.push(b);
   }
-  const column = S.beam(0xffc050, 0.6, 2.2, 26, 0.0);
-  column.position.set(0, 26, 0);
+  const column = S.beam(0xffd050, 0.7, 2.5, 26, 0.0);
+  column.position.set(0, 26, -0.3);
+  const wave1 = S.shockwave(0xffd23f, 7.2);
+  const wave2 = S.shockwave(0x48e8ff, 6.4);
+  const embers = S.burst({ count: 70, at: [0, 0.4, 0], speed: 3.4, up: 7.2, gravity: 1.5, size: 0.1, shape: 'spark', colors: [0xfff4a0, 0xffa820, 0x48e8ff], life: 1.6, loop: 1.4, area: 2.2, seed: 52 });
+  const chips = S.burst({ count: 80, at: [0, 1.5, 0], speed: 6.2, up: 6.8, gravity: 9.5, size: 0.15, shape: 'chip', colors: [0xffd23f, 0xff5a20, 0x48e8ff, 0xffffff], life: 2.2, seed: 61 });
   const gauge = powerGauge(S);
-  const smoke = S.burst({ count: 34, at: [0, 0, 0], speed: 0.9, up: 0.7, gravity: -0.2, size: 0.11, shape: 'rock', colors: [0xd8d8d8, 0xaaaaaa, 0x8c8c8c, 0xeeeeee], life: 1.3 });
-  const puff = S.sprite(0xe8e8e8, 0.9); puff.material.blending = THREE.NormalBlending; puff.material.depthWrite = false;
-  const sparks = S.burst({ count: 50, at: [0, 0, 0], speed: 4, up: 2, gravity: 5, size: 0.08, shape: 'spark', colors: [0xffe080, 0xffa020, 0xffffff], life: 0.9 });
-  const target = Number(String(S.pot || '').replace(/[^0-9.]/g, '')) || 9001;
+  const smoke = S.burst({ count: 36, at: [0, 0, 0], speed: 1.1, up: 0.9, gravity: -0.25, size: 0.12, shape: 'rock', colors: [0xe8e8f0, 0xb8b8c8, 0x9090a4], life: 1.8, seed: 55 });
+  const puff = ball(0.55, glow(0xfff0b0), 0, 0, 0, S.scene); puff.visible = false;
+  const sparks = S.burst({ count: 60, at: [0, 0, 0], speed: 3.6, up: 2.8, gravity: 4.5, size: 0.08, shape: 'spark', colors: [0xfff4a0, 0xff9a20, 0x48e8ff, 0xff4040], life: 1.2, seed: 57 });
+
+  const target = Number(String(S.pot || '').replace(/[^0-9]/g, '')) || 12400;
   const words = fx(
-    shout(S, 'POWERING UP...', 'chrome', 0.3, 1.8, { y: 0.36, height: 0.11 }),
-    shout(S, 'HAAAAAH!', 'fire', 2.0, 3.8, { y: 0.36, height: 0.2 }),
-    shout(S, 'READING… ERROR: TOO STACKED', 'fire', 6.55, 8.5, { y: 0.35, height: 0.12 }),
+    shout(S, 'POWERING UP…', 'chrome', 0.3, 1.9, { y: 0.35, height: 0.14 }),
+    shout(S, 'PURE VOLTAGE!', 'gold', 2.4, 4.0, { y: 0.35, height: 0.15 }),
+    shout(S, 'READING… ERROR: TOO STACKED', 'fire', 6.45, 8.5, { y: 0.35, height: 0.13 }),
   );
   const POWER = 1.8, PEAK = 4.2, POP = 6.3;
-  const cam = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), fwd = new THREE.Vector3();
+  const cam = new THREE.Vector3();
   return (t) => {
     const power = smooth(span(t, POWER, PEAK));
-    const shake = t > POWER && t < POP ? 0.03 + power * 0.05 : 0;
-    hero.set(t < POWER ? { ...stand(t), crouch: 0.1 } : t < POP + 0.3 ? { ...flex(t), crouch: 0.18, headX: -0.45, lean: -0.12 } : dance(t))
-      .put(Math.sin(t * 60) * shake, 0, 0, 0);
-    hero.label(t < POWER || t > POP, 0.95);
-    aura.position.set(0, 0, 0);
-    aura.draw(t, power * (t > POP + 0.6 ? 1 - span(t, POP + 0.6, 8.0) * 0.5 : 1));
+    const shake = power > 0 && t < POP + 0.5 && !S.still ? Math.sin(t * 70) * 0.055 * power : 0;
+    if (t < POWER) hero.set(stand(t)).put(0, 0, 0, 0);
+    else if (t < POP + 0.5) hero.set({ crouch: 0.25 * power, lean: -0.18 * power, armL: [0.35, 0.8 + 0.55 * power, 1.45 * power], armR: [0.35, 0.8 + 0.55 * power, 1.45 * power], legL: [0, 0.35 * power, 0.3 * power], legR: [0, 0.35 * power, 0.3 * power], headX: -0.35 * power }).put(shake, 0, 0, 0);
+    else hero.set(flex(t)).put(0, 0, 0, 0);
+    hero.label(true, 1.0);
+
+    aura.draw(t, power * (t > POP + 0.6 ? 1 - span(t, POP + 0.6, 8.2) * 0.4 : 1));
     cr.draw(easeOut(span(t, POWER + 0.2, PEAK)), t);
-    rocks.forEach(({ r, h, ph, spin }) => {
-      const k = easeOut(span(t, POWER + 0.3 + (ph % 0.6), PEAK + 0.6));
-      r.position.y = lerp(0.2, h, k) + (k >= 1 ? Math.sin(t * 2 + ph) * 0.15 : 0);
+    wave1.draw(span(t, PEAK - 0.1, PEAK + 1.0));
+    wave2.draw(span(t, POP, POP + 1.1));
+    embers.draw(t >= POWER + 0.3 ? t - POWER - 0.3 : -1);
+    chips.draw(t >= POP ? t - POP : -1);
+    rocks.forEach(({ r, a, d, h, ph, spin }) => {
+      const k = easeOut(span(t, POWER + 0.3 + (ph % 0.6), PEAK + 0.5));
+      const ang = a + k * t * 0.35;
+      r.position.set(Math.cos(ang) * d, lerp(0.2, h, k) + (k >= 1 ? Math.sin(t * 2.5 + ph) * 0.18 : 0), Math.sin(ang) * d);
       r.rotation.set(t * spin, t * spin * 0.7, 0);
     });
     bolts.forEach((b, i) => {
-      const on = power > 0.3 && t < POP + 0.4 && Math.sin(t * 23 + i * 2.3) > 0.1;
+      const on = power > 0.25 && t < POP + 0.5 && Math.sin(t * 25 + i * 2.3) > 0.05;
       b.visible = on;
-      const a = (i / 7) * TAU + Math.floor(t * 8) * 0.7;
-      b.position.set(Math.cos(a) * 1.3, 0.2 + (i % 3) * 0.6, Math.sin(a) * 1.3);
+      const a = (i / 8) * TAU + Math.floor(t * 9) * 0.7;
+      b.position.set(Math.cos(a) * 1.45, 0.2 + (i % 3) * 0.65, Math.sin(a) * 1.45);
       b.rotation.y = -a;
     });
-    column.material.opacity = 0.16 * power * (t < 8.2 ? 1 : 0);
-    // losers blown back, sitting dazed at the edge; co-winners cheer
+    column.material.opacity = 0.2 * power * (t < 8.3 ? 1 : 0);
+
     S.lose.forEach((a, i) => {
-      const x0 = (i - (S.lose.length - 1) / 2) * 1.6;
+      const x0 = (i - (S.lose.length - 1) / 2) * 1.5;
       const side = x0 >= 0 ? 1 : -1;
-      const k = easeOut(span(t, PEAK - 0.4, PEAK + 0.8));
-      if (k <= 0) a.set({ ...stand(t, i), headX: -0.2 }).put(x0 * 0.8 + side * 2.6, 0, -2.2, 0.2 * -side);
-      else a.set({ armL: [0.3, 1.2, 0.3], armR: [0.3, 1.2, 0.3], legL: [-1.3, 0.2, 0], legR: [-1.3, 0.2, 0], lean: -0.5 }).put(x0 * 0.8 + side * (2.6 + k * 2.4), 0, -2.2 - k * 1.6, 0, -k * 1.2);
+      const k = easeOut(span(t, PEAK - 0.3, PEAK + 0.85));
+      if (k <= 0) a.set({ ...stand(t, i), headX: -0.2 }).put(x0 * 0.75 + side * 2.1, 0, -1.5, 0.25 * -side);
+      else a.set(flail(t, i)).put(x0 * 0.75 + side * (2.1 + k * 2.5), Math.sin(Math.min(1, k) * Math.PI) * 1.8, -1.5 - k * 1.6, side * k, -k * 1.35);
       a.label(true, 0.85);
     });
-    S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(-4.6 - i * 1.1, 0, 1.6, 0.5); a.label(true, 0.9); });
+    S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(-3.6 - i * 1.1, 0, 1.4, 0.5); a.label(true, 0.9); });
 
-    // gauge: slides in at lower right, counts up, shakes, overloads and pops
-    const enter = back(span(t, 3.6, 4.3));
+    const enter = back(span(t, 3.6, 4.25));
     const gone = t >= POP + 0.05;
     gauge.visible = t >= 3.6 && !gone;
     const count = lerp(0, target, easeOut(span(t, 4.2, POP - 0.2)));
-    const warn = t > POP - 0.7;
-    const mode = t > POP - 0.45 ? 'error' : t > POP - 0.9 ? 'reading' : 'count';
+    const warn = t > POP - 0.75;
+    const mode = t > POP - 0.48 ? 'error' : t > POP - 0.9 ? 'reading' : 'count';
     gauge.setReading(t > POP - 0.2 ? target : count, warn && Math.floor(t * 12) % 2 === 0, mode);
-    gauge.needle.rotation.z = -Math.PI * 0.75 - (t > POP - 0.2 ? 1.08 : count / Math.max(1, target)) * Math.PI * 1.5 - (warn ? Math.sin(t * 40) * 0.08 : 0);
+    gauge.needle.rotation.z = -Math.PI * 0.75 - (t > POP - 0.2 ? 1.08 : count / Math.max(1, target)) * Math.PI * 1.5 - (warn ? Math.sin(t * 42) * 0.09 : 0);
     gauge.bulb.material.color.set(warn && Math.sin(t * 24) > 0 ? 0xff3030 : 0x551010);
     words(t);
     shoot(S, t, [
-      [0, [0, 1.8, 8.5], [0, 1.4, 0], [0.6, 1.6, 7.6], [0, 1.4, 0], 46],
-      [POWER, [2.4, 0.7, 5.6], [0, 1.6, 0], [1.2, 0.9, 4.8], [0, 1.8, 0], 48],
-      [PEAK, [-3.2, 2.4, 7.2], [0, 1.6, 0], [-1.6, 2.0, 6.4], [0, 1.7, 0], 48],
-      [POP, [0, 2.2, 8.0], [0, 1.6, 0], [0, 2.6, 9.0], [0, 1.6, 0], 48],
-    ], 8.5, [[POWER + 0.2, 0.18], [PEAK, 0.3], [POP, 0.35]]);
-    // place the gauge in camera space after the camera is set
+      [0, [0, 1.75, 6.8], [0, 1.35, 0], [0.5, 1.6, 6.1], [0, 1.35, 0], 45],
+      [POWER, [2.0, 0.8, 4.8], [0, 1.5, 0], [1.0, 0.95, 4.3], [0, 1.65, 0], 46],
+      [PEAK, [-2.4, 2.0, 6.0], [0, 1.5, 0], [-1.3, 1.8, 5.4], [0, 1.6, 0], 47],
+      [POP, [0, 1.9, 6.4], [0, 1.5, 0], [0, 2.3, 7.2], [0, 1.5, 0], 47],
+    ], 8.5, [[POWER + 0.2, 0.22], [PEAK, 0.36], [POP, 0.45]]);
+
     const camObj = S.camera;
     camObj.updateMatrixWorld();
-    const dist = 2.2;
+    const dist = 2.15;
     const vh = 2 * dist * Math.tan((camObj.fov * Math.PI) / 360), vw = vh * S.aspect;
-    const jx = warn && !S.still ? Math.sin(t * 70) * 0.02 * vh : 0;
-    const sc = Math.min(vw * 0.34, vh * 0.3) / 1.7 * Math.max(0.01, enter);
+    const jx = warn && !S.still ? Math.sin(t * 72) * 0.022 * vh : 0;
+    const sc = Math.min(vw * 0.42, vh * 0.36) / 1.65 * Math.max(0.01, enter);
     gauge.scale.setScalar(sc);
-    gauge.position.set(vw * 0.27 + jx, -vh * 0.24 + (1 - enter) * -vh * 0.4, -dist);
-    gauge.rotation.set(-0.1, -0.35, -0.08 + (warn ? Math.sin(t * 50) * 0.03 : 0));
-    smoke.position.copy(gauge.getWorldPosition(cam)).add(new THREE.Vector3(0, 0, 0));
+    gauge.position.set(vw * (S.aspect < 1 ? 0.16 : 0.25) + jx, -vh * 0.24 + (1 - enter) * -vh * 0.4, -dist);
+    gauge.rotation.set(-0.08, -0.28, -0.06 + (warn ? Math.sin(t * 50) * 0.035 : 0));
+    smoke.position.copy(gauge.getWorldPosition(cam));
     camObj.localToWorld(smoke.position.copy(gauge.position));
     sparks.position.copy(smoke.position);
     smoke.draw(t >= POP ? t - POP : -1);
-    const pk = span(t, POP, POP + 1.1);
+    const pk = span(t, POP, POP + 1.0);
     puff.visible = t >= POP && pk < 1;
-    puff.position.copy(smoke.position); puff.scale.setScalar(0.35 + pk * 0.9); puff.material.opacity = 0.85 * (1 - pk); puff.material.transparent = true;
+    puff.position.copy(smoke.position); puff.scale.setScalar(0.45 + pk * 1.1); puff.material.opacity = 0.9 * (1 - pk); puff.material.transparent = true;
     sparks.draw(t >= POP ? t - POP : -1);
-    return { flash: flash(t, POP, '#fff2c0', 0.3) || flash(t, PEAK, '#ffb050', 0.25), still: 5.6, label: '' };
+    return { flash: flash(t, POP, '#fff4b8', 0.34) || flash(t, PEAK, '#ffd050', 0.26), still: 5.6, label: '' };
   };
 }
 
