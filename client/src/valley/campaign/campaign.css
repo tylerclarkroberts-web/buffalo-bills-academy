@@ -1,0 +1,342 @@
+/* Shaft 13 Campaign — Minimal Editorial UI (renders inside .ev root) */
+
+.s13-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 236;
+  background: rgba(12, 10, 8, 0.62);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: auto;
+}
+
+.s13-modal-backdrop.s13-encounter-backdrop {
+  z-index: 237;
+  background: rgba(34, 12, 10, 0.72);
+}
+
+.s13-card {
+  width: min(760px, 96vw);
+  max-height: min(620px, 88vh);
+  background: #171411;
+  color: #f2eadc;
+  border: 1px solid rgba(226, 180, 92, 0.38);
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+.s13-card-sm {
+  width: min(560px, 94vw);
+}
+
+.s13-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  background: linear-gradient(180deg, rgba(226, 180, 92, 0.14), rgba(226, 180, 92, 0.03));
+  border-bottom: 1px solid rgba(226, 180, 92, 0.22);
+}
+
+.s13-header h2 {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f3d28c;
+  font-weight: 700;
+}
+
+.s13-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #c8bca8;
+}
+
+.s13-scrip {
+  background: rgba(226, 180, 92, 0.16);
+  border: 1px solid rgba(226, 180, 92, 0.42);
+  color: #f7d996;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.s13-close {
+  background: transparent;
+  border: 1px solid rgba(242, 234, 220, 0.24);
+  color: #f2eadc;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.s13-close:hover {
+  background: rgba(242, 234, 220, 0.12);
+}
+
+.s13-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-bottom: 1px solid rgba(242, 234, 220, 0.12);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.s13-tabs button {
+  background: transparent;
+  border: none;
+  color: #b7aa94;
+  padding: 9px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.s13-tabs button[aria-selected="true"] {
+  color: #f7d996;
+  border-bottom-color: #e2b45c;
+  background: rgba(226, 180, 92, 0.08);
+}
+
+.s13-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.s13-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.s13-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 8px;
+}
+
+.s13-item {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(242, 234, 220, 0.12);
+  border-radius: 8px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.s13-item.s13-done {
+  border-color: rgba(110, 199, 148, 0.42);
+  background: rgba(110, 199, 148, 0.07);
+}
+
+.s13-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.s13-item strong {
+  font-size: 13px;
+  color: #f5ede0;
+}
+
+.s13-item small {
+  font-size: 11px;
+  color: #b7aa94;
+  line-height: 1.35;
+}
+
+.s13-badge {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(226, 180, 92, 0.18);
+  color: #f3d28c;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.s13-badge.s13-stealth {
+  background: rgba(108, 200, 169, 0.18);
+  color: #7ee3c2;
+}
+
+.s13-badge.s13-alert {
+  background: rgba(217, 91, 76, 0.24);
+  color: #ff9c91;
+}
+
+.s13-btn {
+  background: rgba(226, 180, 92, 0.18);
+  border: 1px solid rgba(226, 180, 92, 0.52);
+  color: #f7dfb0;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.s13-btn:hover:not(:disabled) {
+  background: rgba(226, 180, 92, 0.3);
+}
+.s13-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.s13-btn.s13-btn-ghost {
+  background: transparent;
+  border-color: rgba(242, 234, 220, 0.24);
+  color: #d8ccb8;
+}
+
+.s13-stealth-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(108, 200, 169, 0.1);
+  border: 1px solid rgba(108, 200, 169, 0.32);
+  font-size: 12px;
+}
+
+.s13-dialogue-text {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #f2eadc;
+  margin: 0;
+  padding: 4px 0 8px;
+}
+
+.s13-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.s13-choice {
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(226, 180, 92, 0.34);
+  color: #f5ede0;
+  padding: 9px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.s13-choice:hover {
+  background: rgba(226, 180, 92, 0.18);
+}
+
+.s13-lease-box {
+  background: rgba(226, 180, 92, 0.1);
+  border: 1px solid rgba(226, 180, 92, 0.52);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #f8e5be;
+}
+
+/* Subtle Stealth HUD pill inside Valley */
+.s13-stealth-hud {
+  position: absolute;
+  left: 16px;
+  bottom: 108px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(18, 16, 14, 0.72);
+  border: 1px solid rgba(226, 180, 92, 0.32);
+  color: #e8decb;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.s13-stealth-hud.s13-sneaking {
+  border-color: rgba(110, 224, 185, 0.75);
+  background: rgba(14, 34, 28, 0.84);
+  color: #8bf0cc;
+  box-shadow: 0 0 14px rgba(110, 224, 185, 0.25);
+}
+
+.s13-stealth-hud.s13-warn {
+  border-color: rgba(242, 193, 78, 0.85);
+  color: #ffd875;
+}
+
+/* Subtle screen-edge stealth vignette when sneaking */
+.s13-sneak-aura {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: inset 0 0 60px rgba(74, 196, 152, 0.22);
+}
+
+/* Touch-only Sneak button — strictly gated on coarse pointer, NEVER viewport width */
+.s13-touch-sneak {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .s13-touch-sneak {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    position: absolute;
+    left: 20px;
+    bottom: 162px;
+    z-index: 10;
+    min-width: 78px;
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(226, 180, 92, 0.55);
+    background: rgba(20, 17, 14, 0.84);
+    color: #f3e8d2;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    pointer-events: auto;
+    touch-action: manipulation;
+  }
+
+  .s13-touch-sneak[aria-pressed="true"] {
+    background: rgba(20, 62, 48, 0.92);
+    border-color: #7ee3c2;
+    color: #9bf7d6;
+  }
+}

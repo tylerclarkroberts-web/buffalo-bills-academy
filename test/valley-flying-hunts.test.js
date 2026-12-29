@@ -9,7 +9,7 @@ import { recipes } from '../server/valley/research.js';
 
 test('the eight winged species patrol on curved paths and vary their height in the air', () => {
   const fliers = Object.keys(species).filter(flightProfile);
-  assert.equal(fliers.length, 8);
+  assert.equal(fliers.length, 10);
   assert.ok(!flightProfile('hallucinochrysa'));
   for (const id of fliers) {
     const profile = flightProfile(id);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { newWorld, World } from '../server/valley/world.js';
-import { species } from '../server/valley/catalog.js';
+import { species, isLegendaryTitan } from '../server/valley/catalog.js';
 import { insideStrike } from '../server/valley/encounters.js';
 import { withinReach } from '../server/valley/flight.js';
 import { waterDepth, MAX_WADE, distance } from '../server/valley/land.js';
@@ -51,14 +51,14 @@ test('every apex and anomaly telegraphs a distinct sequence, then opens for a co
   for (const { id, rank } of Object.values(species)) {
     if (rank < 2) continue;
     const { world, bug, view, until } = hunt(id);
-    const count = rank === 2 ? 2 : 1;
+    const count = isLegendaryTitan(id) ? 3 : rank === 2 ? 2 : 1;
     for (let i = 0; i < count; i++) {
       until(() => bug.aim);
       const start = view();
       assert.ok(start.encounter.cue, id);
       assert.ok(start.aim.move && !moves.has(start.aim.move), id);
       moves.add(start.aim.move);
-      assert.ok(bug.at - bug.from >= 0.8);
+      assert.ok(bug.at - bug.from >= (isLegendaryTitan(id) ? 0.55 : 0.8));
       const locked = structuredClone(start.aim);
       until(() => bug.wind >= 0.65);
       assert.deepEqual(view().aim, locked);
@@ -70,7 +70,7 @@ test('every apex and anomaly telegraphs a distinct sequence, then opens for a co
     assert.equal(view().aim, null);
     assert.equal(bug.exposed, 0);
   }
-  assert.equal(moves.size, 22);
+  assert.equal(moves.size, 39);
   const ordinary = hunt('arthropleura');
   ordinary.until(() => ordinary.bug.aim);
   assert.equal(ordinary.view().encounter, undefined);

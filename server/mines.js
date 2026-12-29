@@ -10,10 +10,10 @@ import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
 import { mineDay, daySeed, dailyLayout, MINE_TZ } from './engine/daily-maze.js';
 import { inHorrorWindow, lightsOutMs } from './engine/horror.js';
+import { HAZARDS, HIT_GAP_MS, bunkmanjiSpot7, curseDamage } from './engine/bunkmanji.js';
 import { roamRoute } from './engine/wild-roam.js';
 import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isValleySpecies, isWheelExclusive } from './engine/bug-types.js';
 import { HEESHEE_RETURN } from './foreman.js';
-import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
 import { heesheeAfraidLine, idOf } from './barn.js';
 import { GUIDE_TRIPS } from './valley/offering.js';
 import { rollTamperer } from './engine/tamperer.js';
@@ -312,6 +312,37 @@ export class Mines {
       pickaxe: has.find((x) => x.pickaxeBonus)?.name || null,
       shafts: SHAFTS.filter((s) => !(s.id === '13' && !this.shaft13Open) && (!s.permit || own[s.permit])) };
   }
+  // ---------- Bunkmanji (server/bunkmanji.js): the buried board game, and what follows you once you dig it up ----------
+  /** The hold-to-dig finished. You must be on a real Shaft 7 shift, standing at the face it is buried in. */
+  bunkmanjiFound(player, { shiftId, x, y } = {}) {
+    const cur = this.current(player, shiftId);
+    if (String(cur.shaft || '7') !== '7' || trainingTripOf(cur) || cur.settlement || cur.hp === 0) throw new GameError('There is nothing to dig up here.', 409);
+    if (!this.bunkmanji.record(player.id)?.foundAt) {
+      const spot = bunkmanjiSpot7(shiftMaze(cur), [...(cur.pools || []), cur.purplePool]);
+      if (!spot || !(Math.hypot(Number(x) - spot.x, Number(y) - spot.y) <= 1.6)) throw new GameError('You are digging the wrong wall.', 409);
+    }
+    return { bunkmanji: this.bunkmanji.discover(player.id, '7') };
+  }
+  /** A haunting landed. Once per `eventId`, never faster than HIT_GAP_MS, and never during Horror Night or the chase. */
+  bunkmanjiHit(player, { shiftId, eventId, kind } = {}) {
+    if (typeof eventId !== 'string' || !/^[\w:-]{1,64}$/.test(eventId) || !Object.hasOwn(HAZARDS, kind)) throw new GameError('Nothing hit you.', 400);
+    const done = this.completed(player, shiftId, { rulesVersion: 2 });
+    if (done) return done; // that hit was the one that ended the shift
+    const cur = this.current(player, shiftId);
+    const seen = cur.bunk?.hits?.find((h) => h.id === eventId);
+    if (seen) return { ...this.publicShift(cur, true, player.id), bunkmanjiHit: { ...seen.result, repeat: true } };
+    if (!this.bunkmanji.cursed(player.id)) throw new GameError('The curse is lifted.', 409);
+    if (String(cur.shaft || '7') !== '7' || cur.rulesVersion !== 2 || trainingTripOf(cur) || cur.horror || cur.chase?.phase === 'chase' || cur.chase?.phase === 'caught' || spent(cur, this.now()))
+      throw new GameError('The curse holds its breath.', 409);
+    if (cur.bunk && this.now() - cur.bunk.at < HIT_GAP_MS) throw new GameError('The curse holds its breath.', 429);
+    const guide = cur.solo || cur.heesheeStolen ? null : this.guideBug(player.id);
+    const result = curseDamage(cur.hp ?? MINER_HP, kind, this.livingGuide(player.id, guide));
+    const next = { ...cur, hp: result.hpAfter, hurtBy: 'bunkmanji', bunk: { at: this.now(), hits: [...(cur.bunk?.hits || []), { id: eventId, result }].slice(-12) } };
+    this.commit(player.id, next);
+    this.bunkmanji.noteEvent(player.id, kind);
+    if (next.hp === 0) return { ...this.settle(player, next), bunkmanjiHit: result };
+    return { ...this.publicShift(next, true, player.id), bunkmanjiHit: result };
+  }
   /** The mech part on the partner, if it is evolved and fit to come down: 'lamp', 'plunger', 'hoist' or 'drill' (catalog/mine.js). */
   part(playerId) {
     try { return this.barn?.fit?.(playerId) && this.barn.doc.pens[playerId].evo ? PART_ITEMS.find((x) => x.id === this.barn.styleOf?.(playerId)?.part)?.part || null : null; } catch { return null; }
@@ -380,7 +411,7 @@ export class Mines {
     const alone = !!(hold && this.bringingLivingGuide(player.id));
     const partner = this.partnerView(player.id), chimera = this.chimera(player.id);
     const trip = this.trainingTrip(player);
-    return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate * (chimera ? CHIMERA_MINE_MULT : 1), lamp: g.lamp, nephew: this.nephew(player.id), ...(chimera ? { chimera } : {}),
+    return { capacity: BUCKET_CAPACITY, ...(this.bunkmanji ? { bunkmanji: this.bunkmanji.view(player.id) } : {}), extractionRate: EXTRACTION_RATE * g.rate * (chimera ? CHIMERA_MINE_MULT : 1), lamp: g.lamp, nephew: this.nephew(player.id), ...(chimera ? { chimera } : {}),
       ...(trip ? { training: { trip, of: TRAINING_TRIPS } } : {}),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => {
@@ -730,13 +761,14 @@ export class Mines {
   /** A hatched, standing partner that would actually walk the tunnels (not held, not fainted). */
   bringingLivingGuide(playerId) { return this.livingGuide(playerId); }
   /**
-   * Stamp that the Heeshee has appeared on this shift. `force` is the client reporting
-   * first sight; otherwise the server stamps once the appear delay has elapsed so a
-   * refresh, tab close, or quick quit after spawn cannot dodge the record.
+   * Stamp that the miner saw or heard the Heeshee on this shift. Only `force` (the client
+   * reporting that it came within sight or hearing) stamps it: time passing after the spawn
+   * delay is not an encounter, so a miner who wanders a Heeshee shift without ever seeing or
+   * hearing it is not treated as bailing. Once stamped, later polls keep `heesheeHadBug` fresh.
    */
   noteHeesheeAppearance(cur, playerId, { force = false } = {}) {
     if (!cur?.heeshee || cur.settlement) return cur;
-    if (!force && !cur.heesheeSeen && (this.now() - cur.startedAt < HEESHEE_APPEAR_MS)) return cur;
+    if (!force && !cur.heesheeSeen) return cur;
     const had = cur.heesheeHadBug || this.livingGuide(playerId);
     if (cur.heesheeSeen && !!cur.heesheeHadBug === !!had) return cur;
     const next = { ...cur, heesheeSeen: true, heesheeSeenAt: cur.heesheeSeenAt || this.now(), ...(had ? { heesheeHadBug: true } : {}) };
@@ -750,7 +782,7 @@ export class Mines {
     const next = this.noteHeesheeAppearance(cur, player.id, { force: true });
     return this.publicShift(next, true, player.id, this.guideBug(player.id));
   }
-  /** Clocked out empty after the Heeshee appeared, before a steal or timeout. */
+  /** Clocked out empty after seeing or hearing the Heeshee, before a steal or timeout. */
   shouldTypingTest(cur, receipt) {
     if (!receipt.manualQuit || receipt.ms >= MAX_SHIFT_MS) return false;
     if (!this.foreman?.scoldTyping || !cur?.heeshee || cur.heesheeStolen || cur.heesheeFreed || cur.hp === 0) return false; // a blackout is not bailing
@@ -758,8 +790,8 @@ export class Mines {
     // The shift ended on the bug, not the miner: it drank the purple acid (sick, or fused into the pick), he collected it
     // at the lift, or a fossil came up. None of that is bailing on the Heeshee, whoever pressed the button.
     if (receipt.sick || receipt.taken || receipt.chimera || receipt.fossilLost || receipt.result?.fossil || receipt.reason === 'fossil') return false;
-    const appeared = cur.heesheeSeen || receipt.ms >= HEESHEE_APPEAR_MS;
-    return !!(appeared && cur.heesheeHadBug);
+    // Only a client-reported sighting or hearing counts; the clock alone never does.
+    return !!(cur.heesheeSeen && cur.heesheeHadBug);
   }
 
   /**
@@ -1030,6 +1062,7 @@ export class Mines {
     const egg = this.eggAvailable(s, playerId);
     return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), ...(trainingTripOf(s) ? { training: s.training, trainingOf: TRAINING_TRIPS } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(s.tamperer ? { tamperer: { who: s.tamperer.who, afterTiles: s.tamperer.afterTiles, ...(s.tamperer.at ? { tampered: true } : {}) } } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
       ...(trip ? { guideTripNumber: trip.trips } : {}),
+      ...(this.bunkmanji ? { bunkmanji: this.bunkmanji.view(playerId) } : {}),
       ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(s.chimera ? { chimera: s.chimera } : {}), ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),

@@ -28,6 +28,31 @@ const sets = {
     { move: 'sand', r: 7.85, inner: 3, time: 1.52, centered: true, cue: 'Sand rising · step inside' },
     { move: 'maw', r: 4.9, time: 1.46, centered: true, cue: 'Teeth closing · get out' },
   ],
+  sanctacaris: [
+    { move: 'basket', r: 2.75, time: 1.32, cue: 'Ten claws opening · recall now' },
+  ],
+  pterygotus: [
+    { move: 'wake', r: 2.6, time: 1.22, lane: true, cue: 'Paddles surge · sidestep the wake' },
+    { move: 'pincer', r: 3.1, time: 1.05, cue: 'Shears snapping · recall your partner' },
+  ],
+  clatrotitan: [
+    { move: 'gong', r: 7.6, inner: 2.8, time: 1.4, centered: true, cue: 'Wing drums rising · step inside' },
+    { move: 'glide', r: 2.5, time: 1.2, lane: true, cue: 'Canopy drop · sidestep' },
+  ],
+  coxoplectoptera: [
+    { move: 'ambush', r: 2.4, time: 1.22, lane: true, cue: 'Amber hover breaks · sidestep the drop' },
+  ],
+  hurdia: [
+    { move: 'silt', r: 6.4, inner: 2.5, time: 1.42, centered: true, cue: 'Silt cloud billowing · get close' },
+  ],
+  hibbertopterus: [
+    { move: 'sweep', r: 7.4, inner: 2.8, time: 1.48, centered: true, cue: 'Comb blades pulling · step inside' },
+    { move: 'plow', r: 3.1, time: 1.26, lane: true, cue: 'Mud plow charging · cut sideways' },
+  ],
+  brontoscorpio: [
+    { move: 'sting', r: 3.4, time: 1.28, cue: 'Stinger glowing · leave the circle' },
+    { move: 'tailwhip', r: 7.2, inner: 2.7, time: 1.36, centered: true, cue: 'Tail sweeping · slip inside' },
+  ],
   jaekelopterus: [
     { move: 'breach', r: 3.85, time: 1.25, cue: 'Ripples · leave the circle' },
     { move: 'snap', r: 2.85, time: 0.82, cue: 'Pincers · recall your partner' },
@@ -54,6 +79,21 @@ const sets = {
   ],
   secondhand: [{ move: 'rewind', r: 3.8, time: 1.19, cue: 'Ignore the afterimages · watch the ring' }],
   uniontick: [{ move: 'punch', r: 4.25, time: 1.05, cue: 'Punching out · dodge the bite' }],
+  dynastes: [
+    { move: 'titan_charge', r: 3.1, time: 0.74, lane: true, cue: 'Giant horns lowering · dodge sideways NOW' },
+    { move: 'quake_slam', r: 8.6, inner: 2.8, time: 0.86, centered: true, cue: 'Earth shattering · dive inside the ring' },
+    { move: 'horn_toss', r: 4.4, time: 0.64, cue: 'Horn snapping upward · roll clear!' },
+  ],
+  goliathscorpio: [
+    { move: 'venom_lance', r: 3.5, time: 0.62, cue: 'Stinger snapping · dodge NOW!' },
+    { move: 'pincer_vice', r: 3.0, time: 0.74, sweep: 3.9, cue: 'Colossal claws closing · clear the arc' },
+    { move: 'crimson_whip', r: 8.4, inner: 2.6, time: 0.78, centered: true, cue: 'Magma tail whipping · slip inside' },
+  ],
+  acidpulex: [
+    { move: 'acid_lunge', r: 4.2, time: 0.68, cue: 'Flea coiling · roll out of the leap!' },
+    { move: 'bile_spray', r: 3.2, time: 0.58, sweep: 4.2, cue: 'Acid bile erupting · dodge NOW!' },
+    { move: 'blood_frenzy', r: 4.6, time: 0.56, cue: 'BLOODTHIRSTY STRIKE · evade!' },
+  ],
 };
 
 function next(w) {
@@ -63,7 +103,7 @@ function next(w) {
 
 // A fixed follow-up goes off even if everyone got out. Don't chase a player
 // across the safety gap between the landing and the shockwave.
-export const anchored = (w) => w.phase % 2 && next(w)?.centered;
+export const anchored = (w) => (w.phase % (sets[w.species]?.length || 2) > 0) && next(w)?.centered;
 
 export function beginEncounter(w, target, t, step) {
   const action = next(w);

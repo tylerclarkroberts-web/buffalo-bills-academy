@@ -38,6 +38,9 @@ import {
   species,
   originalBook,
   undergrowth,
+  deepStrata,
+  legendaryTitans,
+  isTunedAnomaly,
   materials,
   cards,
   furniture,
@@ -596,7 +599,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
   const first = learning(h);
   const readyBug = s.guide?.label === 'Ready to catch' ? species[s.guide.species] : null;
   const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : readyBug?.area ?? 0));
-  const [supplement, setSupplement] = useState(false);
+  const [supplement, setSupplement] = useState('');
   const [browse, setBrowse] = useState(false);
   // The millipede doesn't need a store jar, a local tag or three reports.
   // Keep all three checklists out of the way until the first trip is done.
@@ -623,9 +626,11 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       </>
     );
   }
-  const list = Object.values(species).filter((a) => supplement ? undergrowth.includes(a.id) : a.area === area);
+  const list = Object.values(species).filter((a) => supplement === 'undergrowth' ? undergrowth.includes(a.id) : supplement === 'deepStrata' ? deepStrata.includes(a.id) : supplement === 'legendaryTitans' ? legendaryTitans.includes(a.id) : a.area === area);
   const original = originalBook.filter((id) => h.book.includes(id)).length;
   const newFinds = undergrowth.filter((id) => h.book.includes(id)).length;
+  const deepFinds = deepStrata.filter((id) => h.book.includes(id)).length;
+  const legendFinds = legendaryTitans.filter((id) => h.book.includes(id)).length;
   const steps = reportSteps(h, s, area);
   const filed = h.reports.includes(area);
   const follow = h.route === area;
@@ -635,7 +640,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       <div className="ev-journal-title">
         <h2>Field journal</h2>
         <small>
-          {original}/{originalBook.length} original · {newFinds}/{undergrowth.length} new
+          {original}/{originalBook.length} original · {newFinds}/{undergrowth.length} new · {deepFinds}/{deepStrata.length} deep · {legendFinds}/{legendaryTitans.length} legendary
         </small>
       </div>
       <NotebookLink show={show} h={h} />
@@ -663,10 +668,11 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       <div className="ev-index">
         <label>
           Region
-          <select aria-label="Region" value={supplement ? 'undergrowth' : area} onChange={(e) => {
-            const extra = e.target.value === 'undergrowth';
+          <select aria-label="Region" value={supplement || area} onChange={(e) => {
+            const v = e.target.value;
+            const extra = v === 'undergrowth' || v === 'deepStrata' || v === 'legendaryTitans' ? v : '';
             setSupplement(extra);
-            if (!extra) choose(Number(e.target.value));
+            if (!extra) choose(Number(v));
           }}>
             {regions.map((r, i) => (
               <option key={r} value={i}>
@@ -674,6 +680,8 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
               </option>
             ))}
             <option value="undergrowth">Undergrowth · all seven</option>
+            <option value="deepStrata">Deep Strata · all seven</option>
+            <option value="legendaryTitans">Legendary Titans · all three</option>
           </select>
         </label>
         {supplement ? null : filed ? (
@@ -691,11 +699,25 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
           </button>
         )}
       </div>
-      {supplement && (
+      {supplement === 'undergrowth' && (
         <p className="ev-next-step">
           {newFinds === undergrowth.length
             ? 'Blackthorn canvas unlocked · Find it in Camp.'
             : 'Bring all seven home for Blackthorn canvas. The Inspector’s report needs the original 33.'}
+        </p>
+      )}
+      {supplement === 'deepStrata' && (
+        <p className="ev-next-step">
+          {deepFinds === deepStrata.length
+            ? 'Obsidian canvas unlocked · Find it in Camp.'
+            : 'Bring all seven prehistoric catches home for Obsidian canvas. The Inspector’s report needs the original 33.'}
+        </p>
+      )}
+      {supplement === 'legendaryTitans' && (
+        <p className="ev-next-step">
+          {legendFinds === legendaryTitans.length
+            ? 'Acid-Etched canvas unlocked · Find it in Camp.'
+            : 'Three Level 25+ Legendary Titans emerge only sporadically across Shaft 13. Bring all three home for Acid-Etched canvas.'}
         </p>
       )}
       {!supplement && !filed && (
@@ -730,13 +752,13 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
       <Jar s={s} send={send} />
       <section>
         <h3>
-          {supplement ? 'Undergrowth' : 'Local bugs'} · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
+          {supplement === 'undergrowth' ? 'Undergrowth' : supplement === 'deepStrata' ? 'Deep Strata' : supplement === 'legendaryTitans' ? 'Legendary Titans' : 'Local bugs'} · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
         </h3>
         {list.map((a) => {
           const id = a.id,
             caught = h.book.includes(id),
             seen = h.seen.includes(id);
-          const hidden = a.rank === 3 && !h.tuned;
+          const hidden = isTunedAnomaly(id) && !h.tuned;
           const forecast = !available(id, s) && h.tier >= 3 ? nextWindow(id, s, s.time) : null;
           const notes = h.notes?.[id] || [];
           const sighting = h.sightings?.[id];
@@ -753,7 +775,7 @@ function Journal({ s, send, inspect, onClose, cue, show }) {
                   {hidden ? 'Unknown Relic' : a.name}
                 </b>
                 {!hidden && ' · Relic · ' + RARITY[collectionRarity(id)].name}
-                {supplement ? ' · ' + regions[a.area] : undergrowth.includes(id) && ' · Undergrowth'}
+                {supplement ? ' · ' + regions[a.area] : undergrowth.includes(id) ? ' · Undergrowth' : deepStrata.includes(id) ? ' · Deep Strata' : legendaryTitans.includes(id) && ' · Legendary'}
                 {!hidden && flightProfile(id) && ' · Flies'}
                 {hidden ? (
                   <small>Tune a blue crystal with the tier IV receiver.</small>

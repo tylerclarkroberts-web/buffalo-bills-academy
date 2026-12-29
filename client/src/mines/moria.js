@@ -2,7 +2,10 @@
 // browser: where the door goes in a shift's maze, what opens it, the Chamber of Mazarbul's floor plan, and the
 // goblin ambush that follows anyone who knocks the skeleton down the well. Nothing here touches the shift, the
 // bucket or anybody's money. Dying in here is a cutscene.
-export { TILE, walkSeconds, placeMoriaDoor } from '../../../server/engine/moria-door.js';
+import { walkSeconds, placeMoriaDoor } from '../../../server/engine/moria-door.js';
+export { walkSeconds, placeMoriaDoor };
+
+export const TILE = 2.2;
 
 /** "Speak, friend, and enter." Case doesn't matter, and nor do stray quotes or a triumphant exclamation mark. */
 export function isMellon(text) {

@@ -3,7 +3,7 @@ import { fieldJars } from './support/field-jars.js';
 import assert from 'node:assert/strict';
 import { LEVEL_CAP, ROSTER } from '../server/engine/creatures.js';
 import { newWorld, World } from '../server/valley/world.js';
-import { capacity, conditions, available, species, materials, missing } from '../server/valley/catalog.js';
+import { capacity, conditions, available, species, materials, missing, isLegendaryTitan } from '../server/valley/catalog.js';
 import { requirement } from '../server/valley/research.js';
 import { blocked, clearLine, inCamp, region, distance, rocks, MAX_WADE, deepWater, waterDepth, rimDistance } from '../server/valley/land.js';
 
@@ -58,6 +58,10 @@ test('new specimens roll higher levels farther from camp, with overlap and a lev
       w.spawn(wild);
       const r = Math.hypot(wild.home.x, wild.home.z);
       const rank = species[wild.species].rank;
+      if (isLegendaryTitan(wild.species)) {
+        assert.ok(wild.level >= 25 && wild.level <= 32);
+        continue;
+      }
       assert.ok(wild.level >= 2 + rank && wild.level <= 13);
       if (r <= 140) assert.ok(wild.level <= 5 + rank);
       if (rank > 0) continue;
@@ -117,9 +121,10 @@ test('the same wild previews a personal hunt, keeping spawn rolls and Barn arriv
     const v = high.get(a.id), r = low.get(a.id);
     assert.equal(r.level, a.level, a.id);
     assert.equal(r.catchLevel, Math.min(a.level, 1));
-    assert.equal(v.level, 16 + species[a.species].rank, a.id);
-    assert.equal(v.catchLevel, a.level);
-    assert.ok(v.maxHp > r.maxHp && v.hp === v.maxHp, a.id);
+    const expectedLevel = Math.max(a.level, 16 + species[a.species].rank);
+    assert.equal(v.level, expectedLevel, a.id);
+    assert.equal(v.catchLevel, Math.min(a.level, 16));
+    assert.ok((isLegendaryTitan(a.species) ? v.maxHp === r.maxHp : v.maxHp > r.maxHp) && v.hp === v.maxHp, a.id);
     assert.equal(r.maxHp, a.maxHp);
     assert.equal(a.owner, null);
   }
@@ -210,7 +215,7 @@ test('all 40 hunts are reachable in a complete day, with no spawn inside rocks o
     const sky = conditions(i * 300);
     for (const s of Object.keys(species)) if (available(s, sky)) ids.add(s);
   }
-  assert.equal(ids.size, 40);
+  assert.equal(ids.size, 50);
   assert.deepEqual(new Set(w.wilds.map((a) => a.species)), ids);
   for (const wild of w.wilds) {
     w.spawn(wild);
@@ -901,7 +906,7 @@ test('removed stone arches cannot move a miner or grant supplies, including afte
   old.runs[p.id].partner.ability = 'Clear';
   const loaded = new World(old, w.now, () => assert.fail('no banking'));
   const back = loaded.connect(p.id, p.name);
-  assert.equal(loaded.doc.version, 6);
+  assert.equal(loaded.doc.version, 8);
   assert.equal(back.partner.ability, 'Echo');
   assert.equal(distance(back, p), 0);
   assert.equal(distance(back.partner, p.partner), 0);
@@ -932,7 +937,7 @@ test('new coastlines relocate old field saves without a deposit or a new wild ro
   assert.equal(wild.shiny, bug.shiny);
   assert.equal(wild.cycle, bug.cycle);
   assert.deepEqual(recovered.haul, p.haul);
-  assert.equal(loaded.doc.version, 6);
+  assert.equal(loaded.doc.version, 8);
 });
 
 test('an inspection needs proximity, adds notes in camp and never starts or claims a hunt', () => {

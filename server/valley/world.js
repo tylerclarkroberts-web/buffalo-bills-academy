@@ -2,6 +2,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { fieldLook, lockerFor } from './locker.js';
 import { mineDay } from '../engine/daily-maze.js';
 import { traceAction, traceSites } from './traces.js';
+import { campaignAction, campaignGuide, campaignView, stealthStats } from './campaign/index.js';
+import { NuisanceDinosaurManager } from './campaign/nuisanceDinos.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
 import { lifetimeRate } from '../engine/creatures.js';
@@ -13,6 +15,10 @@ import {
   originalBook,
   completed,
   undergrowth,
+  deepStrata,
+  legendaryTitans,
+  isLegendaryTitan,
+  isTunedAnomaly,
   powers,
   materials,
   acidCart,
@@ -85,7 +91,23 @@ import {
 } from './expedition.js';
 
 import { practiceAction, practiceView, endPractice, signal, trained, dressingAction } from './training.js';
+import {
+  TRAINER_BY_ID,
+  LOSS_GRACE_SECONDS,
+  initTrainers,
+  stepTrainers,
+  trainerSees,
+  isTrainerDefeated,
+  startTrainerAmbush,
+  stepTrainerMove,
+  trainerBattleView,
+  safeTrainerBattleView,
+  trainersSnapshot,
+  replayTrainerBout,
+} from './trainers.js';
 
+import { DIG_REACH_13, HAZARD_MS, STRIKE_MS, bunkmanjiSpot13, curseBlocked, curseDamage, curseDelayMs, nextHazard } from '../engine/bunkmanji.js';
+import { LEGENDARY_CONFIG, legendaryLevel, ensureLegendaryState, stepLegendaries, retireLegendary, activeLegendaryView } from './legendaries.js';
 const STEP = 0.05;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
@@ -270,7 +292,7 @@ function beach(a, sea) {
 
 // Input describes a direction and gait. The server decides distance, slope,
 // acceleration and swimming speed, even when the client misses a few frames.
-function stride(p, t, rough, sea, chased) {
+function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const intent = p.input?.until >= t ? p.input : null;
   if (intent) p.yaw = intent.yaw;
   const input = p.dodge > 0 ? p.dash : intent;
@@ -280,7 +302,7 @@ function stride(p, t, rough, sea, chased) {
   const dash = p.dodge > 0;
   p.sneaking = !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
   const run = moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
-  let pace = p.sneaking ? 2.1 : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
+  let pace = p.sneaking ? 2.1 * sneakSpeedMult : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
   if (depth > MAX_WADE) pace = (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83);
   else if (depth > 0 && run) pace = (9 - 3 * depth / MAX_WADE) * (rough ? 0.85 : 1) * (p.partner.hp ? 1 : 0.72);
   else if (depth > 0) pace = Math.min(pace, (rough ? 3.6 : 4.5) - (2.05 * depth) / MAX_WADE);
@@ -305,7 +327,7 @@ function stride(p, t, rough, sea, chased) {
   if (p.swimming) p.sneaking = false;
   p.running = !!run && p.speed > 0.15 && !p.swimming;
 }
-const row = (sp, i) => ({ id: sp + '-' + i, species: sp, cycle: 0 });
+const row = (sp, i) => ({ id: sp + '-' + i, species: sp, cycle: 0, ...(isLegendaryTitan(sp) ? { hidden: true } : {}) });
 function wildlife() {
   return Object.values(species).flatMap((s) => Array.from({ length: [6, 2, 1, 1][s.rank] }, (_, i) => row(s.id, i)));
 }
@@ -404,7 +426,9 @@ function nodes() {
   return out.filter((n) => !inCamp(n));
 }
 export function newWorld(now) {
-  return { version: 6, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
+  const doc = { version: 8, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
+  ensureLegendaryState(doc, now / 1000);
+  return doc;
 }
 
 // The specimen's original roll stays on w.level. A hunt can outgrow it,
@@ -415,6 +439,7 @@ const fieldLevel = (w, partner) => Math.max(w.level, partner.level + species[w.s
 // Share the distance curve with dinosaur visits. A den keeps its location,
 // but each new resident gets its own roll before rounding to a whole level.
 function habitatLevel(s, home, roll) {
+  if (isLegendaryTitan(s.id)) return legendaryLevel(s.id, roll);
   return Math.min(13, 2 + s.rank + Math.floor(9 * remoteness(home) + 3 * roll));
 }
 
@@ -430,7 +455,9 @@ function wildHealth(w, level = w.level) {
   const base = 65 + 12 * (s.area % 4) + (s.area >= 4 ? 25 : 0) + 40 * s.rank + (w.species === 'arthropleura' ? 34 : 0);
   // The flat part keeps an evolved special from skipping a fresh common's
   // defense. The percentage keeps the larger regional and apex health gaps.
-  return Math.round(base + extraLevels(s, level) * (2 + base * 0.035));
+  const raw = base + extraLevels(s, level) * (2 + base * 0.035);
+  const leg = LEGENDARY_CONFIG[w.species];
+  return Math.round(leg ? raw * leg.hpMult : raw);
 }
 
 function matchPartner(w, partner) {
@@ -441,8 +468,10 @@ function matchPartner(w, partner) {
 }
 
 export class World {
-  constructor(doc, now, bank, sift, ship, shop, payMedic) {
+  constructor(doc, now, bank, sift, ship, shop, payMedic, rewardTrainer) {
     this.payMedic = payMedic;
+    this.rewardTrainer = rewardTrainer;
+    this.trainers = initTrainers();
     this.shop = shop;
     this.ship = ship;
     this.sift = sift;
@@ -461,6 +490,7 @@ export class World {
     this.visitor = new FaunVisit();
     this.slips = new TimeSlips();
     this.dinosaurs = new DinosaurVisits();
+    this.nuisanceDinos = new NuisanceDinosaurManager();
     this.swept = new Set();
     this.walk = (a, b, speed, stop) => walk(a, b, speed, stop, this.sky.sea);
     this.clock();
@@ -536,6 +566,20 @@ export class World {
       doc.version = 6;
       this.dirty = true;
     }
+    if (doc.version < 7) {
+      const known = new Set(doc.wilds.map((w) => w.id));
+      doc.wilds.push(...wildlife().filter((w) => deepStrata.includes(w.species) && !known.has(w.id)));
+      doc.version = 7;
+      this.dirty = true;
+    }
+    if (doc.version < 8) {
+      const known = new Set(doc.wilds.map((w) => w.id));
+      doc.wilds.push(...wildlife().filter((w) => legendaryTitans.includes(w.species) && !known.has(w.id)));
+      ensureLegendaryState(doc, this.t);
+      doc.version = 8;
+      this.dirty = true;
+    }
+    ensureLegendaryState(doc, this.t);
     if (recoverFiber(doc)) this.dirty = true;
     for (let area = 0; area < regions.length; area++) {
       const id = 'acid-' + area;
@@ -648,6 +692,7 @@ export class World {
     const slot = plots[preferred] && free(null, preferred) ? preferred : plots.findIndex(free);
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
+    p.combatFighter = fighter;
     this.dressMiner(p, lockerFor(id, avatar, choices));
     equipPick(p, equipment);
     const h = (d.profiles[id] ??= home());
@@ -713,6 +758,7 @@ export class World {
             lava: 'I CAN STILL SMELL YOUR SOLES MELTING.',
             venom: 'I ASKED WHAT BIT YOU. YOU SAID A COLOR.',
             bug: 'YOUR BUG BIT ME WHEN I TRIED TO BANDAGE YOU. GOOD BUG.',
+          bunkmanji: 'A BOARD GAME DID THIS. I AM NOT WRITING THAT DOWN. FINISH IT.',
             dilophosaurus: 'YOU WERE SUPPOSED TO BRING IT BACK IN A CAN.',
             allosaurus: 'HE KNEW THE SHORTCUT. HE PUT IT IN.',
             herd: 'I HAVE RECEIVED A COMPLAINT FROM THE HERD.',
@@ -820,6 +866,11 @@ export class World {
   }
   retire(w) {
     this.reset(w);
+    if (isLegendaryTitan(w.species)) {
+      retireLegendary(this.doc, w, this.t);
+      this.dirty = true;
+      return;
+    }
     const [lo, hi] = [
       [180, 360],
       [480, 900],
@@ -846,7 +897,7 @@ export class World {
     w.ready = 0;
     w.seals = 0;
     w.jar = null;
-    if (w.county || species[w.species].rank >= 2 || undergrowth.includes(w.species)) {
+    if (w.county || species[w.species].rank >= 2 || undergrowth.includes(w.species) || deepStrata.includes(w.species) || isLegendaryTitan(w.species)) {
       w.phase = w.exposed = w.attack = 0;
       if (w.species === 'gigatitan') w.altitude = undefined;
       w.trail = [];
@@ -905,7 +956,7 @@ export class World {
   contest(p, w) {
     const a = this.players[w.owner],
       t = this.t;
-    if (species[w.species].rank === 3 && !this.profile(p).tuned) return;
+    if (isTunedAnomaly(w.species) && !this.profile(p).tuned) return;
     if (
       !a ||
       a === p ||
@@ -982,6 +1033,106 @@ export class World {
       h = this.profile(p),
       timers = p.timers;
     const note = (text) => say(p, text, t);
+    if (m.act === 'bunkmanjiHold') { // a menu is open in the browser: the curse waits
+      (this.bunkMenus ??= new WeakMap()).set(p, t + 3);
+      return;
+    }
+    if (p.trainerBattle) {
+      const tb = p.trainerBattle;
+      if (m.act === 'trainerBegin' && tb.phase === 'ambush') {
+        tb.phase = 'active';
+        this.dirty = true;
+        return;
+      }
+      if (m.act === 'trainerMove' && tb.phase === 'active') {
+        const res = stepTrainerMove(tb, m.moveId);
+        if (!res) return;
+        if (res.error) return note(res.error);
+        const def = TRAINER_BY_ID[tb.trainerId];
+        if (res.over) {
+          if (res.winner === 0) {
+            // Victory: mark defeated for the current Denver day, pay audited purse + un-faded XP + supplies.
+            (h.trainers ??= {})[tb.trainerId] = mineDay(this.now());
+            const remainRatio = res.S.maxHp[0] > 0 ? Math.max(0.05, res.S.hp[0] / res.S.maxHp[0]) : 1;
+            p.partner.hp = Math.max(1, Math.min(p.partner.maxHp, Math.round(p.partner.maxHp * remainRatio)));
+            const supplies = def.supplies || {};
+            for (const [k, qty] of Object.entries(supplies)) {
+              if (Object.hasOwn(h.stock, k)) h.stock[k] += qty;
+            }
+            const paid = this.rewardTrainer ? this.rewardTrainer(p.id, tb.id, def, p.bornAt) : {
+              purse: def.purse,
+              xp: def.xp,
+              jars: def.jarCount || 0,
+              jar: def.jar || null,
+            };
+            if (paid?.newLevel && paid.newLevel > p.partner.level) {
+              p.partner.level = paid.newLevel;
+              if (p.combatFighter) p.combatFighter.level = paid.newLevel;
+            }
+            tb.rewards = {
+              purse: paid?.purse ?? def.purse,
+              xp: paid?.xp ?? def.xp,
+              jar: paid?.jar ?? def.jar ?? null,
+              jars: paid?.jars ?? 0,
+              supplies,
+              newLevel: paid?.newLevel || p.partner.level,
+            };
+            note(`Defeated ${def.name}! +${tb.rewards.purse.toLocaleString('en-US')} · +${tb.rewards.xp} XP`);
+          } else {
+            // Defeat: partner faints, safely pull miner back to camp with grace cooldown so no soft-lock.
+            p.partner.hp = 0;
+            p.trainerGrace = { ...(p.trainerGrace || {}), [tb.trainerId]: t + LOSS_GRACE_SECONDS };
+            this.drop(p);
+            p.x = 0;
+            p.z = 22;
+            p.yaw = Math.PI;
+            p.heading = Math.PI;
+            p.speed = 0;
+            p.safe = true;
+            p.target = null;
+            p.partner.x = 1.6;
+            p.partner.z = 22;
+            note(`Defeated by ${def.name}. Your partner fainted—pulled back to Camp.`);
+          }
+        }
+        this.dirty = true;
+        return;
+      }
+      if (m.act === 'trainerRelease' && safeTrainerBattleView(tb, t).broken) {
+        p.trainerBattle = null;
+        this.dirty = true;
+        return;
+      }
+      if (m.act === 'trainerDone' && tb.phase === 'resolved') {
+        p.trainerBattle = null;
+        this.dirty = true;
+        return;
+      }
+      // No fleeing, dodging, moving, or escaping while locked in a trainer battle!
+      if (m.act === 'flee' || m.act === 'camp') note('Trainer battle—no escape!');
+      return;
+    }
+    if (p.nuisanceEncounter) {
+      if (m.act === 'campaignNuisanceResolve' && campaignAction(h, p, m, t, this.nuisanceDinos, note)) {
+        this.dirty = true;
+      }
+      return;
+    }
+    if (
+      (typeof m.act === 'string' && m.act.startsWith('campaign')) ||
+      (m.act === 'use' && typeof m.id === 'string' && (m.id.startsWith('rune-') || m.id.startsWith('obj-')))
+    ) {
+      if (campaignAction(h, p, m, t, this.nuisanceDinos, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'bunkmanjiDig') {
+      const { face } = bunkmanjiSpot13();
+      if (!this.bunkmanji || p.safe || p.duel || !p.hp || distance(p, face) > DIG_REACH_13) return;
+      const found = this.bunkmanji.view(p.id).found;
+      this.bunkmanji.discover(p.id, '13');
+      this.dirty = true;
+      return found ? undefined : note('BUNKMANJI has appeared in your Games list. The curse has begun.');
+    }
     if (m.act === 'lessons') {
       this.lessons.enable(p);
       this.lessons.check(p, h, t);
@@ -998,7 +1149,7 @@ export class World {
     if (m.act === 'medic') {
       if (!p.safe || !inCamp(p) || p.duel || p.drill || p.hunt || p.target || !p.hp) return;
       if (p.hp === 100 && b.hp === b.maxHp) return note('Clean bill of health. No charge ♡');
-      if (!this.payMedic?.(p.id)) return note('Treatment costs $' + medic.fee + '.');
+      if (!h.campaign?.masterTimePunch && !this.payMedic?.(p.id)) return note('Treatment costs $' + medic.fee + '.');
       p.hp = 100;
       b.hp = b.maxHp;
       this.dirty = true;
@@ -1090,7 +1241,7 @@ export class World {
     }
     if (m.act === 'inspect') {
       const wild = this.quarry(p, m.id);
-      if (!wild || wild.hidden || !wild.hp || (species[wild.species].rank === 3 && !h.tuned) || !inspectable(p, wild, this.sky.sea)) return;
+      if (!wild || wild.hidden || !wild.hp || (isTunedAnomaly(wild.species) && !h.tuned) || !inspectable(p, wild, this.sky.sea)) return;
       if (rememberSpecimen(h, wild)) this.dirty = true;
       if (!h.seen.includes(wild.species)) {
         h.seen.push(wild.species);
@@ -1107,7 +1258,7 @@ export class World {
       return note(h.route == null ? 'Survey paused.' : 'Survey · ' + regions[m.area]);
     }
     if (m.act === 'pin') {
-      if (m.species !== '' && (!Object.hasOwn(species, m.species) || (species[m.species].rank === 3 && !h.tuned)))
+      if (m.species !== '' && (!Object.hasOwn(species, m.species) || (isTunedAnomaly(m.species) && !h.tuned)))
         return;
       h.followCase = false;
       h.waypoint = h.route = null;
@@ -1169,7 +1320,7 @@ export class World {
         return;
       }
       const a = this.quarry(p, m.id);
-      if (a && species[a.species].rank === 3 && !h.tuned) return;
+      if (a && isTunedAnomaly(a.species) && !h.tuned) return;
       if (a?.altitude && deepWater(a.x, a.z, this.sky.sea)) return note('Wait for it to cross the bank.');
       if (!a || a.hidden || !a.hp || p.safe || distance(p, a) > 21 || !clearLine(p, a, this.sky.sea))
         return note('Move within 21 m with a clear path.');
@@ -1399,6 +1550,29 @@ export class World {
     const b = p.partner,
       t = this.t,
       h = this.profile(p);
+    if (p.trainerBattle && safeTrainerBattleView(p.trainerBattle, this.t).broken) {
+      // Unplayable saved battle: release the miner instead of freezing them.
+      p.trainerBattle = null;
+      this.dirty = true;
+      say(p, 'The trainer lost interest and wandered off.', t);
+    }
+    if (p.nuisanceEncounter) {
+      p.input = null;
+      p.speed = 0;
+      return;
+    }
+    if (p.trainerBattle) {
+      p.input = null;
+      p.speed = 0;
+      p.running = false;
+      p.dodge = 0;
+      b.swing = null;
+      if (p.trainerBattle.phase === 'ambush' && t >= p.trainerBattle.ambushUntil) {
+        p.trainerBattle.phase = 'active';
+        this.dirty = true;
+      }
+      return;
+    }
     if (p.drill && (p.drill.until < t || !p.safe || p.speed > 0.1 || p.duel)) {
       endPractice(p, (text) => say(p, text, t), p.drill.until < t ? 'Too late. Try again at camp.' : 'Practice stopped.');
     }
@@ -1420,7 +1594,7 @@ export class World {
     if (p.lure) beach(p.lure, this.sky.sea);
     const rough = this.sky.surge > 0 || this.skyAt(p).weather === 'storm';
     const chased = this.dinosaurs.hunting(p);
-    stride(p, t, rough, this.sky.sea, chased);
+    stride(p, t, rough, this.sky.sea, chased, stealthStats(h.campaign).sneakSpeedMult);
     diveStep(p, h, STEP);
     burnMiner(p, t);
     if (!p.hp) return this.leave(p, true, 'lava');
@@ -1644,7 +1818,8 @@ export class World {
       }
     }
     if (s.pattern === 'rewind' && w.trail.length) Object.assign(w, ground(aim.returnTo || w.trail[0], this.sky.sea));
-    const hit = 14 + (s.area % 4) * 3 + s.rank * 4 + (s.area >= 4 ? 3 : 0) + (aim.pounce ? 5 : 0);
+    const leg = LEGENDARY_CONFIG[w.species];
+    const hit = Math.round((14 + (s.area % 4) * 3 + s.rank * 4 + (s.area >= 4 ? 3 : 0) + (aim.pounce ? 5 : 0)) * (leg ? leg.dmgMult : 1));
     for (const p of victims) {
       // A miner always has 100 HP. Each partner faces its own difficulty,
       // even before contact or when two different levels contest a hunt.
@@ -1657,12 +1832,16 @@ export class World {
         const damage = a === p ? hit + counter : partnerHit * (1 - (a.armor || 0) * 0.04);
         a.hp = Math.max(0, a.hp - Math.round(damage));
         a.hurt = 0.36;
-        if (s.pattern === 'venom') p.poison = t + 3;
-        if (aim.move === 'clamp' && a !== p && a.hp && w.owner === p.id && !w.contest) {
-          p.timers.clamp = t + 1.45;
-          say(p, 'Partner trapped! Recall before the next snap.', t);
+        if (s.pattern === 'venom') p.poison = t + (w.species === 'goliathscorpio' ? 6 : 3);
+        if (w.species === 'acidpulex') {
+          p.acidSlow = t + 4.5;
+          p.poison = t + 5;
         }
-        if (s.pattern === 'drain') w.hp = Math.min(w.maxHp, w.hp + 10);
+        if ((aim.move === 'clamp' || aim.move === 'pincer_vice') && a !== p && a.hp && w.owner === p.id && !w.contest) {
+          p.timers.clamp = t + 1.45;
+          say(p, aim.move === 'pincer_vice' ? 'Partner caught in the pincer! Recall before the tail strike.' : 'Partner trapped! Recall before the next snap.', t);
+        }
+        if (s.pattern === 'drain') w.hp = Math.min(w.maxHp, w.hp + (w.species === 'acidpulex' ? 26 : 10));
         if (s.pattern === 'flash') p.target = null;
         if (s.pattern === 'pull') move(a, (w.x - a.x) * 0.55, (w.z - a.z) * 0.55, this.sky.sea);
       }
@@ -1690,9 +1869,9 @@ export class World {
         say(p, 'Partner down. Run for camp!', t);
       }
     }
-    const double = s.rank === 2 && w.phase % 2;
-    w.cooldown = t + (double ? 0.42 : 2.6 - 0.23 * (s.area % 4));
-    w.exposed = t + (double ? 0 : openingSeconds(s));
+    const chain = leg ? w.phase % 3 !== 0 : (s.rank === 2 && w.phase % 2);
+    w.cooldown = t + (leg ? (chain ? leg.chainCooldown : leg.restCooldown) : (chain ? 0.42 : 2.6 - 0.23 * (s.area % 4)));
+    w.exposed = t + (chain ? 0 : openingSeconds(s));
     // If the wild bug is already at the 22% defense floor, let the partner strike
     // into the exposed opening immediately instead of stalling on attack cooldown.
     if (w.exposed > t && w.owner && w.hp <= Math.ceil(w.maxHp * 0.22)) {
@@ -1703,6 +1882,13 @@ export class World {
   stepWild(w, players) {
     const t = this.t,
       s = species[w.species];
+    if (isLegendaryTitan(w.species)) {
+      if (!w.owner && this.doc.legendary?.activeId !== w.id) {
+        w.hidden = true;
+        return;
+      }
+      if (!w.home) this.spawn(w);
+    }
     if (w.respawn > t) return;
     if (!w.owner && !available(w.species, this.sky)) {
       w.hidden = true;
@@ -1780,7 +1966,7 @@ export class World {
       } else if (!w.contest || w.contest.start > t) return;
     }
     const nearby = players.filter(
-      (p) => !p.safe && !p.swimming && p.hp > 0 && distance(p, w) < 90 && (s.rank !== 3 || this.profile(p).tuned)
+      (p) => !p.safe && !p.swimming && p.hp > 0 && distance(p, w) < 90 && (!isTunedAnomaly(w.species) || this.profile(p).tuned)
     );
     if (!nearby.length && !owner && !profile) {
       if (w.behavior === 'prowl') w.behavior = null;
@@ -1895,7 +2081,7 @@ export class World {
     if (w.aim) {
       const previous = w.wind;
       w.wind = clamp((t - w.from) / (w.at - w.from), 0.001, 1);
-      if (w.aim.move === 'leap') advanceLeap(w, previous, move, this.sky.sea);
+      if (w.aim.move === 'leap' || w.aim.move === 'acid_lunge') advanceLeap(w, previous, move, this.sky.sea);
       if (w.aim.pounce) advancePounce(w, previous, move, this.sky.sea);
       if (t >= w.at) this.strike(w, owner ? participants : [prey], s);
       return;
@@ -1907,7 +2093,7 @@ export class World {
     const d = distance(w, a);
     if (!anchored(w) && (d > 7 || !clearLine(w, a, this.sky.sea))) {
       const old = point(w);
-      this.walk(w, a, 4 + s.rank * 0.7);
+      this.walk(w, a, LEGENDARY_CONFIG[w.species]?.chaseSpeed || (4 + s.rank * 0.7));
       if (inCamp(w)) Object.assign(w, old);
     } else if (!(w.cooldown > t)) {
       w.yaw = face(w, a);
@@ -1916,6 +2102,47 @@ export class World {
       w.at = t + 1.32 - 0.12 * (s.area % 4) - 0.07 * s.rank;
       w.aim = { ...point(a), r: s.pattern === 'cloud' ? 4.8 : 2.6 + s.rank * 0.35 };
     }
+  }
+  /** What holds the curse off a miner out here: camp, fights, chases, lessons, water, the den and open menus. */
+  bunkmanjiGuards(p) {
+    return {
+      camp: p.safe || inCamp(p),
+      away: !this.online.has(p.id),
+      battle: !!(p.duel || p.hunt || p.target) || this.wilds.some((w) => w.aim && !w.hidden && (w.aggro === p.id || insideStrike(w.aim, p))),
+      chase: !!this.dinosaurs.hunting(p),
+      training: !!(p.drill || this.lessons.page(p) || this.lessons.clearing(this.profile(p), p)),
+      busy: !!(p.swimming || p.diving || p.shark?.at > this.t - 2 || (this.den.view(p, this.profile(p))?.depth || 0) > 0),
+      menu: (this.bunkMenus?.get(p) || 0) > this.t,
+    };
+  }
+  /** The curse, server-run: a haunting is announced, lands STRIKE_MS later, and really hurts. */
+  bunkmanjiStep(p) {
+    if (!this.bunkmanji?.cursed(p.id)) {
+      if (p.bunk) delete p.bunk;
+      return;
+    }
+    const t = this.t, b = (p.bunk ??= { n: 0, nextAt: t + curseDelayMs(0) / 1000 });
+    const blocked = curseBlocked(this.bunkmanjiGuards(p));
+    const e = b.event;
+    if (e) {
+      if (!e.result && blocked) { delete b.event; b.nextAt = t + 8; return; }
+      if (!e.result && t >= e.hitAt) {
+        e.result = curseDamage(p.hp, e.kind, p.partner.hp > 0);
+        p.hp = e.result.hpAfter;
+        p.hurt = 0.4;
+        b.n++;
+        this.bunkmanji.noteEvent(p.id, e.kind);
+        this.dirty = true;
+        if (!p.hp) return this.leave(p, true, 'bunkmanji');
+      }
+      if (t >= e.at + HAZARD_MS / 1000) { delete b.event; b.nextAt = t + curseDelayMs(b.n) / 1000; }
+      return;
+    }
+    if (blocked) { b.nextAt = Math.max(b.nextAt, t + 6); return; }
+    if (t < b.nextAt) return;
+    const kind = nextHazard(b.n, this.bunkmanji.record(p.id).foundAt % 0xffffffff);
+    b.event = { id: p.run + ':' + b.n, kind, at: t, hitAt: t + STRIKE_MS / 1000 };
+    this.dirty = true;
   }
   step() {
     this.frame++;
@@ -1934,11 +2161,14 @@ export class World {
       const before = flyingPet(p.partner) && beforeFlight(p.partner, this.sky.sea);
       this.stepMiner(p);
       if (!this.players[p.id]) continue;
+      this.bunkmanjiStep(p);
+      if (!this.players[p.id]) continue;
       if (before) {
         const target = p.target && (this.players[p.target]?.partner || this.quarry(p, p.target));
         partnerFlight(p, before, target, this.t, STEP);
       }
     }
+    this.nuisanceDinos.step(STEP, this.t, players, (pl) => this.profile(pl), (pl) => this.dinosaurs.hunting(pl));
     if (this.carrionTick !== Math.floor(this.t)) {
       this.carrionTick = Math.floor(this.t);
       this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);
@@ -1950,7 +2180,38 @@ export class World {
       }
       this.ecology.scavenge(this.doc.sites, this.t);
     }
-    const field = players.filter(p => this.players[p.id] === p && !this.lessons.clearing(this.profile(p), p));
+    stepTrainers(this.trainers, this.t, this.sky.sea, this.players);
+    const nowMs = this.now();
+    for (const p of players) {
+      if (this.players[p.id] !== p || !this.online.has(p.id) || p.trainerBattle) continue;
+      if (this.lessons.clearing(this.profile(p), p)) continue;
+      const h = this.profile(p);
+      for (const tr of this.trainers) {
+        if (isTrainerDefeated(h, tr.id, nowMs)) continue;
+        if (p.trainerGrace?.[tr.id] > this.t) continue;
+        if (!trainerSees(tr, p, this.sky.sea)) continue;
+        // Eyes met — freeze movement, drop any wild hunt, and start forced battle!
+        this.drop(p);
+        dropPick(p);
+        p.input = null;
+        p.speed = 0;
+        p.running = false;
+        p.target = null;
+        p.yaw = face(p, tr);
+        p.heading = p.yaw;
+        tr.yaw = face(tr, p);
+        tr.speed = 0;
+        tr.lockedOn = p.id;
+        p.trainerBattle = startTrainerAmbush(p, tr, this.t, nowMs);
+        say(p, `${tr.name} locked eyes with you — no escape!`, this.t);
+        this.dirty = true;
+        break;
+      }
+    }
+    const field = players.filter(p => this.players[p.id] === p && !p.trainerBattle && !this.lessons.clearing(this.profile(p), p));
+    if (stepLegendaries(this.doc, this.wilds, field, this.t, (w) => this.spawn(w), (msg) => {
+      for (const p of field) say(p, msg, this.t);
+    })) this.dirty = true;
     this.ecology.survey(this.wilds, field, this.t, this.sky, this.skyAt);
     for (const w of this.wilds) this.stepWild(w, field);
     for (const p of players) {
@@ -2108,7 +2369,7 @@ export class World {
     const scanning = p.scan > this.t;
     const population = alone ? [] : this.wilds;
     for (const w of p.guardian ? [...population, p.guardian] : population) {
-      if (!w.home || (species[w.species].rank === 3 && !h.tuned)) continue;
+      if (!w.home || (isTunedAnomaly(w.species) && !h.tuned)) continue;
       const nest = w.home;
       if (burrows(w.species) && distance(nest, p) < 71 && !pond(nest.x, nest.z, this.sky.sea)) {
         habitats.push({ kind: 'den', ...point(nest), yaw: w.rhythm });
@@ -2209,6 +2470,7 @@ export class World {
       poisoned: p.poison > this.t || undefined,
       ...this.skyAt(p),
       me: p.id,
+      ...(this.bunkmanji ? { bunkmanji: { ...this.bunkmanji.view(p.id), ...(p.bunk?.event ? { event: { ...p.bunk.event, age: this.t - p.bunk.event.at } } : {}) } } : {}),
       players,
       plots: layouts,
       faun: slip?.kind === 'ford'
@@ -2225,6 +2487,10 @@ export class World {
       })),
       nodes,
       wilds,
+      legendary: alone ? null : activeLegendaryView(this.doc, this.wilds, this.t),
+      trainers: alone ? [] : trainersSnapshot(this.trainers, p, h, this.now()),
+      trainerBattle: safeTrainerBattleView(p.trainerBattle, this.t).view,
+      campaign: campaignView(h, p, this.t, this.nuisanceDinos),
       home: h,
       history: this.history.view(p),
       den: this.den.view(p, h),
@@ -2233,7 +2499,7 @@ export class World {
       miningSeconds: work?.seconds,
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
-      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
+      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || campaignGuide(h) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,
       observation: alone ? null : p.observation,
       lure: p.lure,

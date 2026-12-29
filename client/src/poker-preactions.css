@@ -1,0 +1,231 @@
+/* Poker turn status, then identical pre-action option rows. */
+
+/* Quiet status line: no panel, no border. Countdown sits beside the status, muted. */
+.tp-bottom > .turnbar.pcr-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 0;
+  min-height: 22px;
+  margin: 0;
+  padding: 2px 4px 1px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--mute);
+  font: 400 12.5px/1.3 var(--sans);
+}
+.tp-bottom > .turnbar.pcr-status b {
+  color: var(--paper);
+  font-weight: 600;
+}
+.tp-bottom > .turnbar.pcr-status.mine b { color: var(--gold); font-weight: 650; }
+.tp-bottom > .turnbar.pcr-status .clock {
+  margin-left: 0;
+  color: var(--mute);
+  font: 500 12px/1.3 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+}
+.tp-bottom > .turnbar.pcr-status .clock::before {
+  content: "·";
+  margin: 0 8px;
+  color: var(--mute);
+  font-family: var(--sans);
+  font-weight: 400;
+}
+.tp-bottom > .turnbar.pcr-status .clock.urgent { color: var(--coral); }
+.tp-bottom > .turnbar.pcr-status > span:first-child,
+.tp-bottom > .turnbar.pcr-status > b:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One option row, used by both pre-actions. */
+.tp-bottom > .pcr-opt {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--gold) 26%, transparent);
+  border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink-3) 55%, var(--ink-2)), var(--ink-2));
+  box-shadow: inset 0 1px 0 rgba(255, 244, 234, .05);
+  color: var(--paper);
+  font: 500 13.5px/1.2 var(--sans);
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+
+/* Two option rows join into one card with a single hairline. */
+.tp-bottom > .pcr-opt.pre-check:has(+ .pcr-opt.preactionbar) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-color: transparent;
+}
+.tp-bottom > .pcr-opt.pre-check + .pcr-opt.preactionbar {
+  margin-top: -6px;
+  border-top: 1px solid color-mix(in srgb, var(--gold) 16%, transparent);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+/* Status is its own quiet line; the option card keeps its own top corners. */
+.tp-bottom > .turnbar.pcr-status + .pcr-opt {
+  margin-top: 0;
+}
+
+
+.tp-bottom > .pcr-opt .pcr-opt-label {
+  grid-column: 2;
+  min-width: 0;
+  color: var(--paper);
+  font: 500 13.5px/1.2 var(--sans);
+  letter-spacing: -.005em;
+  white-space: nowrap;
+}
+.tp-bottom > .pcr-opt .pcr-opt-note {
+  grid-column: 3;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mute);
+  font: 400 12px/1.2 var(--sans);
+}
+
+/* The native checkbox covers the whole row, so the whole row is the target. */
+.tp-bottom > .pcr-opt input[type=checkbox] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tp-bottom > .pcr-opt .pcr-box {
+  grid-column: 1;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid color-mix(in srgb, var(--paper-2) 55%, transparent);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, .22);
+  transition: background .16s ease, border-color .16s ease, transform .14s var(--ease);
+}
+.tp-bottom > .pcr-opt .pcr-box svg { width: 14px; height: 14px; overflow: visible; }
+.tp-bottom > .pcr-opt .pcr-box path {
+  fill: none;
+  stroke: #24130b;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: stroke-dashoffset .16s ease, opacity .1s ease;
+}
+
+/* Checked: gold box, same label, faint tint. */
+.tp-bottom > .pcr-opt:is(.on, [aria-pressed=true]) {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--gold) 8%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ink-3) 55%, var(--ink-2)), var(--ink-2));
+}
+.tp-bottom > .pcr-opt:is(.on, [aria-pressed=true]) .pcr-box {
+  border-color: var(--gold);
+  background: var(--gold);
+}
+.tp-bottom > .pcr-opt:is(.on, [aria-pressed=true]) .pcr-box path {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset .22s .03s var(--ease), opacity .1s;
+}
+.tp-bottom > .pcr-opt:is(.on, [aria-pressed=true]) .pcr-box svg { animation: pcr-check-pop .26s var(--ease); }
+@keyframes pcr-check-pop {
+  0% { transform: scale(.7); }
+  65% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+@media (hover: hover) {
+  .tp-bottom > .pcr-opt:hover .pcr-box { border-color: var(--gold); }
+  .tp-bottom > .pcr-opt:hover { border-color: color-mix(in srgb, var(--gold) 45%, transparent); }
+}
+
+.tp-bottom > .pcr-opt:focus-visible,
+.tp-bottom > .pcr-opt:has(input:focus-visible) {
+  outline: 2px solid var(--gold);
+  outline-offset: -3px;
+}
+.tp-bottom > .pcr-opt input:focus { outline: none; }
+.tp-bottom > .pcr-opt:active .pcr-box,
+.tp-bottom > .pcr-opt:has(input:active) .pcr-box { transform: scale(.9); }
+
+@media (pointer: coarse) {
+  .tp-bottom > .pcr-opt { min-height: 44px; touch-action: manipulation; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-bottom > .pcr-opt,
+  .tp-bottom > .pcr-opt *,
+  .tp-bottom > .pcr-opt *::before,
+  .tp-bottom > .pcr-opt *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .tp-bottom > .pcr-opt:active .pcr-box,
+  .tp-bottom > .pcr-opt:has(input:active) .pcr-box { transform: none; }
+}
+
+@media (forced-colors: active) {
+  .tp-bottom > .pcr-opt { border-color: CanvasText; }
+  .tp-bottom > .pcr-opt .pcr-box { border-color: ButtonText; }
+  .tp-bottom > .pcr-opt .pcr-box path { stroke: CanvasText; }
+}
+
+/* Work mode keeps its cream, square, high-contrast look. */
+html.work-mode .tp-bottom > .turnbar.pcr-status { color: #444 !important; background: none !important; border: 0 !important; }
+html.work-mode .tp-bottom > .turnbar.pcr-status .clock::before { color: #444; }
+html.work-mode .tp-bottom > .turnbar.pcr-status b,
+html.work-mode .tp-bottom > .turnbar.pcr-status .clock { color: #161616 !important; }
+html.work-mode .tp-bottom > .pcr-opt {
+  background: #fff !important;
+  color: #161616 !important;
+  border: 1px solid #161616 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html.work-mode .tp-bottom > .pcr-opt .pcr-opt-label { color: #161616; }
+html.work-mode .tp-bottom > .pcr-opt .pcr-box { border-color: #161616; background: #fff; border-radius: 0; }
+html.work-mode .tp-bottom > .pcr-opt:is(.on, [aria-pressed=true]) .pcr-box { background: #161616; }
+html.work-mode .tp-bottom > .pcr-opt .pcr-box path { stroke: #fff; }
+
+/* Portrait phones: the bottom seat hangs into the quiet status line.
+   Drop the stack into the gap above the footer, and ease the status down
+   into the gap above the option card, so the countdown stays readable. */
+@media (pointer: coarse) and (orientation: portrait) {
+  .tp-bottom:has(> .pcr-opt) { transform: translateY(8px); }
+  .tp-bottom > .turnbar.pcr-status { position: relative; top: 8px; }
+}

@@ -379,7 +379,7 @@ export default function MobileLobby({
     };
   };
 
-  const gamesSub = `Blackjack · Slots · ${family ? FAMILY_GAME.scum : 'Scum'} · El Halo · +${partyOk ? 5 : 4}`;
+  const gamesSub = `Blackjack · Slots · ${family ? FAMILY_GAME.scum : 'Scum'} · El Halo · +${(partyOk ? 5 : 4) + (me?.bunkmanji?.found ? 1 : 0)}`;
 
   return (
     <div className="ml-shell" data-test="mobile-lobby">

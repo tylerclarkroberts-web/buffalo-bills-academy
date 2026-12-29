@@ -26,26 +26,81 @@ export const NSKT_MINT = 'FjJhCb5a62rJqrySks8y4YHNsKhLGmUHjhPaM12qpump';
 export const NSKT_BONDING_CURVE = 'F8MJ8J1bANhHhbgyY3Gyiz8zpkpMHvBbCZmAcca1UikV';
 const PUMP_PROGRAM = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P';
 
+const SOLANA_RPCS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
+const PUMPSWAP_PROGRAM = 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA';
+const WSOL_MINT = 'So11111111111111111111111111111111111111112';
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function base58(buf) {
+  let n = BigInt('0x' + (buf.toString('hex') || '0')), s = '';
+  while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
+  for (const b of buf) { if (b === 0) s = '1' + s; else break; }
+  return s;
+}
+
+async function rpc(method, params, f) {
+  let err;
+  for (const url of SOLANA_RPCS) {
+    try {
+      const r = await f(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(6000) });
+      if (!r.ok) throw new Error(`rpc ${r.status}`);
+      const j = await r.json();
+      if (j?.error) throw new Error(`rpc ${j.error.message || 'error'}`);
+      return j?.result;
+    } catch (e) { err = e; }
+  }
+  throw err || new Error('rpc failed');
+}
+async function solUsd(f) {
+  const sol = await getJson('https://api.coinbase.com/v2/prices/SOL-USD/spot', f);
+  const usd = Number(sol?.data?.amount);
+  if (!(usd > 0)) throw new Error('no SOL price');
+  return usd;
+}
+
 /** Decode a pump.fun bonding curve account: price in SOL per token = virtual SOL reserves / virtual token reserves. */
 export function decodePumpCurve(buf) {
   if (buf.length < 49) throw new Error('short curve account');
   const vToken = Number(buf.readBigUInt64LE(8)), vSol = Number(buf.readBigUInt64LE(16));
   const complete = buf[48] === 1;
-  if (!(vToken > 0 && vSol > 0)) throw new Error('empty curve');
+  if (!complete && !(vToken > 0 && vSol > 0)) throw new Error('empty curve');
   return { solPerToken: (vSol / 1e9) / (vToken / 1e6), complete };
 }
+/** Spot price in SOL per token from the curve's current virtual reserves (not from any trade). */
 export async function pumpCurvePrice(curve, f) {
-  const r = await f('https://api.mainnet-beta.solana.com', { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [curve, { encoding: 'base64' }] }), signal: AbortSignal.timeout(6000) });
-  if (!r.ok) throw new Error(`rpc ${r.status}`);
-  const v = (await r.json())?.result?.value;
+  const v = (await rpc('getAccountInfo', [curve, { encoding: 'base64' }], f))?.value;
   if (!v || v.owner !== PUMP_PROGRAM) throw new Error('not a pump.fun curve');
   const { solPerToken, complete } = decodePumpCurve(Buffer.from(v.data[0], 'base64'));
-  if (complete) throw new Error('curve graduated');
-  const sol = await getJson('https://api.coinbase.com/v2/prices/SOL-USD/spot', f);
-  const usd = Number(sol?.data?.amount);
-  if (!(usd > 0)) throw new Error('no SOL price');
-  return solPerToken * usd;
+  if (complete) return { complete: true };
+  return { complete: false, price: solPerToken * (await solUsd(f)) };
+}
+
+/** Decode a PumpSwap pool account: the pool's two token vault addresses. */
+export function decodePumpSwapPool(buf) {
+  if (buf.length < 203) throw new Error('short pool account');
+  return { baseMint: base58(buf.subarray(43, 75)), quoteMint: base58(buf.subarray(75, 107)),
+    baseVault: base58(buf.subarray(139, 171)), quoteVault: base58(buf.subarray(171, 203)) };
+}
+/**
+ * Once the coin graduates, its spot price comes from the PumpSwap pool's live vault balances
+ * (quote SOL in the pool / NSKT in the pool). Pool addresses are looked up on DexScreener, but only
+ * the address is used; the price is computed from the reserves read straight from Solana.
+ */
+export async function graduatedPoolPrice(mint, f) {
+  const pairs = await getJson(`https://api.dexscreener.com/tokens/v1/solana/${encodeURIComponent(mint)}`, f);
+  const pools = (Array.isArray(pairs) ? pairs : []).filter((x) => x?.baseToken?.address === mint && x?.quoteToken?.address === WSOL_MINT
+    && x.dexId === 'pumpswap' && x.pairAddress).sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0));
+  if (!pools.length) throw new Error('no PumpSwap pool found');
+  const poolAddr = pools[0].pairAddress;
+  const pv = (await rpc('getAccountInfo', [poolAddr, { encoding: 'base64' }], f))?.value;
+  if (!pv || pv.owner !== PUMPSWAP_PROGRAM) throw new Error('not a PumpSwap pool');
+  const pool = decodePumpSwapPool(Buffer.from(pv.data[0], 'base64'));
+  if (pool.baseMint !== mint || pool.quoteMint !== WSOL_MINT) throw new Error('pool mints mismatch');
+  const vals = (await rpc('getMultipleAccounts', [[pool.baseVault, pool.quoteVault], { encoding: 'jsonParsed' }], f))?.value || [];
+  const amt = (a) => Number(a?.data?.parsed?.info?.tokenAmount?.uiAmount);
+  const base = amt(vals[0]), quote = amt(vals[1]);
+  if (!(base > 0 && quote > 0)) throw new Error('empty pool reserves');
+  return (quote / base) * (await solUsd(f));
 }
 
 /** Live Dogecoin USD price (CoinGecko, Coinbase fallback). Only used by the one-time DOGE -> NSKT conversion. */
@@ -62,33 +117,25 @@ export async function fetchLiveDogePrice(f) {
 export function defaultSources(nsktMint, bondingCurve) {
   return {
     NSKT: {
-      name: 'Nisket Coin', ticker: 'NSKT', mint: nsktMint || null, source: 'Jupiter → DexScreener → pump.fun bonding curve → GeckoTerminal',
+      name: 'Nisket Coin', ticker: 'NSKT', mint: nsktMint || null, source: 'pump.fun bonding curve reserves (PumpSwap pool reserves after graduation)',
       async fetch(f) {
         if (!nsktMint) throw new Error('NSKT mint not configured');
-        // 1. Jupiter (works once the coin trades on a regular DEX)
-        try {
-          const j = await getJson(`https://lite-api.jup.ag/price/v3?ids=${encodeURIComponent(nsktMint)}`, f);
-          const p = Number(j?.[nsktMint]?.usdPrice); if (p > 0) return p;
-        } catch { /* next */ }
-        // 2. DexScreener
-        try {
-          const pairs = await getJson(`https://api.dexscreener.com/tokens/v1/solana/${encodeURIComponent(nsktMint)}`, f);
-          const best = (Array.isArray(pairs) ? pairs : []).filter((x) => x?.baseToken?.address === nsktMint && Number(x.priceUsd) > 0)
-            .sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
-          if (best) return Number(best.priceUsd);
-        } catch { /* next */ }
-        // 3. pump.fun bonding curve, read straight from Solana (the coin has not graduated to a DEX yet)
+        // The coin's actual spot price from live reserves. Aggregator prices (Jupiter, DexScreener,
+        // GeckoTerminal) can report the last trade's average execution price, which stays high after a
+        // pump-and-dump even though the real price fell back, so they are not used.
+        // 1. Still on the pump.fun bonding curve: virtual SOL reserves / virtual token reserves x SOL-USD.
         const curve = bondingCurve || (nsktMint === NSKT_MINT ? NSKT_BONDING_CURVE : null);
+        let graduated = !curve;
         if (curve) {
-          try {
-            const p = await pumpCurvePrice(curve, f);
-            if (p > 0) return p;
-          } catch { /* next */ }
+          const c = await pumpCurvePrice(curve, f);
+          if (!c.complete && c.price > 0) return c.price;
+          graduated = c.complete;
         }
-        // 4. GeckoTerminal pools
-        const g = await getJson(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${encodeURIComponent(nsktMint)}/pools`, f);
-        const pool = (g?.data || []).find((x) => Number(x?.attributes?.base_token_price_usd) > 0);
-        if (pool) return Number(pool.attributes.base_token_price_usd);
+        // 2. Graduated: PumpSwap pool reserves x SOL-USD.
+        if (graduated) {
+          const p = await graduatedPoolPrice(nsktMint, f);
+          if (p > 0) return p;
+        }
         throw new Error('no NSKT price');
       },
     },

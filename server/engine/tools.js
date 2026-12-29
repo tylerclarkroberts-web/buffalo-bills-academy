@@ -51,6 +51,9 @@ export const SPECIES_TOOL = {
   mongolarachne: 'orehook', gigatitan: 'sledge', mazoscolopendra: 'jackhammer', rhyniella: 'plunger',
   archaea: 'orehook', megamonodontium: 'shovel', douglassarachne: 'scaling', sirenobethylus: 'dolly',
   deinocroton: 'moil', meganeuropsis: 'pollpick', pambdelurion: 'riffle',
+  pterygotus: 'orehook', brontoscorpio: 'moil', hibbertopterus: 'shovel', hurdia: 'goldpan',
+  sanctacaris: 'scaling', clatrotitan: 'doublejack', coxoplectoptera: 'pickaxe',
+  dynastes: 'sledge', goliathscorpio: 'moil', acidpulex: 'jackhammer',
   chrysomallon: 'sledge', polymita: 'goldpan', conus: 'moil', janthina: 'spoon',
   cypraea: 'goldpan', papustyla: 'rocker',
 };

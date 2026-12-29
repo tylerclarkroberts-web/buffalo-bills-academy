@@ -12,7 +12,7 @@ import { species as fieldGuide } from '../server/valley/catalog.js';
 test('the field guide and Barn agree on thirty-eight extinct species and two time anomalies', () => {
   const valley = ROSTER.filter(b => isValleySpecies(b.id));
   assert.deepEqual(valley.map(b => b.id).sort(), Object.keys(fieldGuide).sort());
-  assert.equal(valley.length, 40);
+  assert.equal(valley.length, 50);
   assert.deepEqual(valley.filter(b => !isExtinct(b.id)).map(b => b.id), ['secondhand', 'uniontick']);
   for (const { id, sources } of valley) {
     assert.equal(rarityOf(id), 3);
@@ -131,6 +131,8 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
     'marrella', 'wiwaxia', 'aegirocassis', 'tokummia',
     'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
     'archaea', 'megamonodontium', 'douglassarachne', 'sirenobethylus', 'deinocroton', 'meganeuropsis', 'pambdelurion',
+    'pterygotus', 'brontoscorpio', 'hibbertopterus', 'hurdia', 'sanctacaris', 'clatrotitan', 'coxoplectoptera',
+    'dynastes', 'goliathscorpio', 'acidpulex',
     'chrysomallon', 'polymita', 'conus', 'janthina',
     'cypraea', 'papustyla',
   ]);

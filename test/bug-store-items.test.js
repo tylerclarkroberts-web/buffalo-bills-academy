@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Barn, CARE, BOUT_LEVEL, BOUT_XP, BOUT_WIN_XP, MAX_BOUT_STAKE, idOf } from '../server/barn.js';
+import { Barn, CARE, BOOST_XP, BOUT_LEVEL, BOUT_XP, BOUT_WIN_XP, MAX_BOUT_STAKE, idOf } from '../server/barn.js';
 import { Shop, USE_COOLDOWN_MS, BUG_COPIES } from '../server/shop.js';
 import { BUG_ITEMS } from '../server/catalog/bug.js';
 import { LUNCH_CAP } from '../server/engine/bout.js';
+import { levelFor, xpFor } from '../server/engine/creatures.js';
+import { fadedXp } from '../server/engine/bug-combat.js';
 
 const DAY = 86400e3, HOUR = 3600e3;
 const item = (id) => BUG_ITEMS.find((x) => x.id === id);
@@ -349,4 +351,33 @@ test('food and feeders can target any stalled bug without disturbing the partner
   clock.now += 3 * DAY;
   assert.deepEqual(barn.needs(stalled, clock.now), { hunger: 100, mood: 100 }, 'stalled bug holds full needs on its feeder');
   assert.throws(() => shop.use(player, 'feeder', { bug: 999999 }), (e) => e.status === 404);
+});
+
+test('paid store food gives the full 14 XP at level 9 and 10+, while free Feed and Play still fade', () => {
+  for (const [level, faded] of [[9, 5], [10, 2], [15, 2]]) {
+    const { barn, shop, player, pen, setNeeds, own } = setup();
+    const start = xpFor(level) + 5; // safely inside this level, even after +14
+    pen.xp = start;
+    assert.equal(levelFor(pen.xp, pen.cap), level, `starts at level ${level}`);
+
+    own('food-crickets');
+    setNeeds(10);
+    const r = shop.use(player, 'food-crickets');
+    assert.equal(pen.xp - start, 14, `store food pays the full 14 XP at level ${level}`);
+    assert.equal(r.fed.xp, 14, `the fed summary reports 14 XP at level ${level}`);
+    assert.equal(levelFor(pen.xp, pen.cap), level, 'still the same level after the meal');
+
+    pen.xp = start; setNeeds(10);
+    barn.care(player.id, 'feed');
+    assert.equal(pen.xp - start, faded, `free Feed still fades to ${faded} XP at level ${level}`);
+
+    pen.xp = start; setNeeds(10);
+    barn.care(player.id, 'play');
+    assert.equal(pen.xp - start, faded, `free Play still fades to ${faded} XP at level ${level}`);
+
+    // the retired mister and heat lamp keep their faded mood boost
+    pen.xp = start; setNeeds(10);
+    own('mister'); shop.use(player, 'mister');
+    assert.equal(pen.xp - start, fadedXp(BOOST_XP, level), `the retired mister still fades at level ${level}`);
+  }
 });

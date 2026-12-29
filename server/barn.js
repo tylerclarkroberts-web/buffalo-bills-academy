@@ -3026,8 +3026,9 @@ export class Barn {
   /**
    * A store consumable: bump one need and earn `xp` care XP (food also counts as a feed). Food leaves a `lunch`
    * ({ name, heal }) for the bug's next fight; it carries one, and keeps the bigger. Works on the partner or named stall bug.
+   * `unfade` skips the level fade, so paid store food always gives the full 14 XP (free Feed/Play still fade).
    */
-  boost(playerId, { stat, gain, fed = false, xp = fed ? CARE_XP : 0, lunch = null }, bug) {
+  boost(playerId, { stat, gain, fed = false, xp = fed ? CARE_XP : 0, lunch = null, unfade = false }, bug) {
     const pen = this.refresh(playerId, bug);
     if (!pen || pen.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
     if (isHeesheeHeld(pen) || pen.taken) throw new GameError(`${pen.name} is not here to take it.`, 409);
@@ -3036,7 +3037,8 @@ export class Barn {
     for (const st of STATS) pen.stats[st] = { v: n[st], at: now };
     pen.stats[stat].v = Math.min(100, n[stat] + Math.max(0, Math.min(100, gain)));
     if (fed) pen.fedAt = now;
-    if (xp > 0) pen.xp += fadedXp(xp, levelFor(pen.xp, pen.cap));
+    // Paid store food (`unfade`) pays its full care XP at every level; the retired mister and heat lamp still fade.
+    if (xp > 0) pen.xp += unfade ? xp : fadedXp(xp, levelFor(pen.xp, pen.cap));
     if (lunch?.heal > 0 && lunch.heal >= (pen.lunch?.heal || 0)) pen.lunch = { name: lunch.name, heal: lunch.heal };
     this.save();
     return this.view(playerId);

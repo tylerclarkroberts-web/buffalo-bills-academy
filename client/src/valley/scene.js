@@ -34,6 +34,8 @@ import { minerPortrait } from './minerFace.js';
 import { loadModels, refine } from './models.js';
 import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
+import { makeBunkmanji } from './bunkmanjiScene.js';
+import { createCampaignLayer } from './campaign/campaignScene.js';
 
 const { abs, atan2, cos, exp, hypot, max, min, PI, sin } = Math;
 const V = T.Vector3;
@@ -270,6 +272,8 @@ export function createScene(canvas, { onPickStrike } = {}) {
     fx = effects(scene, floor),
     encounters = makeEncounters(scene, floor, marks, fx);
   const nightField = makeNightField(scene, camera, atlas);
+  const bunkmanji = makeBunkmanji(scene);
+  const campaignLayer = createCampaignLayer(scene, floor);
   const actors = new Map(),
     targets = new Map(),
     carryCatch = fieldJar(scene);
@@ -291,6 +295,20 @@ export function createScene(canvas, { onPickStrike } = {}) {
     })
   );
   scene.add(guidePin, beam);
+  const trainerAlert = new T.Group();
+  const alertBar = new T.Mesh(
+    new T.BoxGeometry(0.18, 0.72, 0.18),
+    new T.MeshBasicMaterial({ color: 0xff3b30, fog: false })
+  );
+  alertBar.position.y = 0.56;
+  const alertDot = new T.Mesh(
+    new T.BoxGeometry(0.18, 0.18, 0.18),
+    new T.MeshBasicMaterial({ color: 0xff3b30, fog: false })
+  );
+  alertDot.position.y = 0.06;
+  trainerAlert.add(alertBar, alertDot);
+  trainerAlert.visible = false;
+  scene.add(trainerAlert);
   const shadow = new T.InstancedMesh(
     new T.CircleGeometry(1, 16).rotateX(-PI / 2),
     new T.MeshBasicMaterial({
@@ -656,6 +674,31 @@ export function createScene(canvas, { onPickStrike } = {}) {
         if (glow.intensity) marks.ring(glow.position.x, glow.position.z, 1.42, 0.072, 0x72fff3);
       } else if (p.partner.hp > 0) targets.get(p.partner.id).owner = p.id;
     }
+    trainerAlert.visible = false;
+    for (const tr of s.trainers || []) {
+      const npc = actor(tr, 'miner', dt, reduced, false);
+      targets.delete(tr.id);
+      if (tr.bug && tr.bug.hp > 0) {
+        actor(tr.bug, 'pet', dt, reduced, false);
+        targets.delete(tr.bug.id);
+      }
+      if (!tr.defeated) {
+        marks.ring(tr.x, tr.z, 1.35, 0.065, tr.alert ? 0xff3b30 : 0xffb703);
+        const lookX = tr.x + sin(tr.yaw) * 4.2;
+        const lookZ = tr.z - cos(tr.yaw) * 4.2;
+        marks.ring(lookX, lookZ, 0.42, 0.045, tr.alert ? 0xff3b30 : 0xffd166);
+      }
+      if (tr.alert) {
+        trainerAlert.visible = true;
+        trainerAlert.position.set(
+          npc.mesh.position.x,
+          npc.mesh.position.y + 2.35 + (reduced ? 0 : 0.12 * sin(time * 9)),
+          npc.mesh.position.z
+        );
+        trainerAlert.rotation.y = reduced ? 0 : time * 2.4;
+      }
+    }
+    campaignLayer.update(s.campaign, time);
     guidePin.visible = beam.visible = false;
     if (!s.home.notebook && distance(me, burrow) < 74) {
       // The sentry is scenery until the miner searches the body.
@@ -917,6 +960,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
     camp.exposePostcard(renderer);
     nightField.update(s, me, time, quality, low, hideActors || !!film || !!death || !!preview, reduced, actors);
     visitDen(s, me, yaw, s.time + sinceSample, dt, reduced, !!(film || death || preview));
+    bunkmanji.update(s, me, yaw);
     renderer.render(scene, camera);
   }
 
@@ -954,6 +998,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
     projectEntity,
     dispose() {
       descent?.dispose();
+      bunkmanji.dispose();
       nightField.dispose();
       fish.dispose();
       visitor.dispose();

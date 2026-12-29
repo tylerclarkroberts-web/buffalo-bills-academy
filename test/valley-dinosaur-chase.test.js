@@ -58,12 +58,12 @@ test('a loud miner gets a private warning, then a marked bite, a rescue and no u
   assert.equal(world.snapshot(p).wilds.length, 0);
   for (const cmd of ['attack', 'contest', 'capture']) act(cmd, { id: a.id });
   assert.ok(!p.hunt && !p.target);
-  tick(55);
+  tick(42);
   assert.equal(a.mode, 'alert');
   assert.equal(p.hp, 100);
   for (let i = 0; i < 52 && !a.aim; i++) tick();
   assert.ok(a.aim && distance(a.aim, p) < 0.1);
-  tick(19);
+  tick(15);
   assert.equal(p.hp, 100);
   tick(6);
   assert.equal(world.players[p.id], undefined);
@@ -94,10 +94,10 @@ test('gold ferns need a crouch. Three quiet seconds shake pursuit even with a do
     assert.equal(v.mode, 'search');
     assert.ok(v.quiet && v.left < 0.75);
     if (!down) {
-      tick(9);
+      tick(6);
       assert.equal(a.mode, 'chase', 'standing up restores sight');
     }
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 75; i++) {
       sneak();
       tick();
     }
@@ -110,7 +110,7 @@ test('gold ferns need a crouch. Three quiet seconds shake pursuit even with a do
 test('a dodge clears the marked spot, camp banks the pack and cancels pursuit before the next bite', () => {
   const { world, p, a, tick, act, place, deposits } = trip();
   p.items.resin = 1;
-  tick(56);
+  tick(42);
   assert.equal(a.mode, 'alert');
   for (let i = 0; i < 60 && !a.aim; i++) tick();
   assert.ok(a.aim);

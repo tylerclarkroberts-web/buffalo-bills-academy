@@ -1,17 +1,48 @@
 // Big Hold'em pots get an unskippable 3D cutscene (client/src/table/bighand). Pure helpers, shared with the client.
-// Thresholds are contested pot ÷ that hand's big blind, from 840 real hands at human tables (Nov 14 – Dec 26 2026):
-// 70th percentile 35.5 BB, 95th percentile 205 BB.
+// Thresholds are dollar amounts of the contested pot: $1,000+ plays a first-tier show (top30, 6 scenes) and
+// $5,000+ plays a top-tier show (top5, 4 scenes), and only at $10/$20 tables and above.
 /**
  * On: live tables record and send big hands, so everyone at the table sees the cutscene. The back office
  * Big Hands preview works either way. Approved by Tyler on Dec 26, 2026 after watching the scenes.
  */
 export const LIVE_TABLE_BIG_HANDS_OPEN = true;
-export const BIG_POT_BB = 35;
-export const MEGA_POT_BB = 200;
+/** First tier (top30): contested pot of $1,000 or more, at $10/$20 and above. */
+export const BIG_POT_DOLLARS = 1000;
+/** Top tier (top5): contested pot of $5,000 or more, at $10/$20 and above. */
+export const MEGA_POT_DOLLARS = 5000;
 /** Live tables only play the cutscene at $10/$20 and above: the hand's big blind must be at least $20. */
 export const MIN_BIG_BLIND = 20;
 /** A table keeps its latest big hand this long, so anyone who opens it soon after still has to watch. */
 export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Off: the six new big-win parodies are preview-only in the back office Big Hands tab. Live fold wins keep
+ * the three retreat scenes from v280, and a fold win over $9,000 does not switch to Power Level.
+ * On: the five new rotation scenes join live fold selection, and a fold win over $9,000 plays Power Level.
+ */
+export const BIG_WIN_PARODIES_LIVE = false;
+
+/**
+ * Hands won because everyone else folded, with a contested pot of $1,000 or more ($1,000 exactly counts, same
+ * threshold as BIG_POT_DOLLARS) and at $10/$20 and up, play one of these fold comedies instead of the
+ * showdown scenes. Showdowns keep the scenes above, untouched.
+ */
+export const FOLD_SCENES = [
+  { id: 'french-retreat', title: 'STRATEGIC WITHDRAWAL', ms: 8000 },
+  { id: 'orc-flight', title: 'THE ORCS HAVE FLED', ms: 8000 },
+  { id: 'saloon-getaway', title: 'YELLOW-BELLIED GETAWAY', ms: 8000 },
+  { id: 'curb-stomp', title: 'CURB STOMP', ms: 8500 },
+  { id: 'wall-giant', title: 'THE WALL GIANT', ms: 8500 },
+  { id: 'haunted-hotel', title: 'HAUNTED HOTEL', ms: 10500 },
+  { id: 'dinner-guest', title: 'DINNER GUEST', ms: 8500 },
+  { id: 'should-have-folded', title: "SHOULD'VE FOLDED", ms: 8500 },
+];
+
+/**
+ * A fold win with a contested pot OVER $9,000 (exactly $9,000 still rotates) plays this power-up instead of the
+ * rotation pick. Showdowns keep their own tier scenes, however big the pot, as they always have.
+ */
+export const POWER_POT_DOLLARS = 9000;
+export const POWER_SCENE = { id: 'power-level', title: 'POWER LEVEL', ms: 8500 };
 
 export const SCENES = {
   top30: [
@@ -42,10 +73,36 @@ export function stakesAllowBigHand(bb) {
   return Number(bb) >= MIN_BIG_BLIND;
 }
 
+/** The three retreat scenes live fold wins used before the new parodies. */
+const RETREAT_FOLD_SCENES = FOLD_SCENES.slice(0, 3);
+
+/** Fold scenes live tables may pick. The back office still lists every entry in FOLD_SCENES. */
+export function liveFoldScenes(live = BIG_WIN_PARODIES_LIVE) {
+  return live ? FOLD_SCENES : RETREAT_FOLD_SCENES;
+}
+
+/** Same table + hand always gives the same fold scene, on every screen. Salted so it is not tied to the showdown pick. */
+export function pickFoldScene(tableCode, handNo, live = BIG_WIN_PARODIES_LIVE) {
+  let h = 2166136261;
+  for (const c of 'fold:' + String(tableCode).toUpperCase() + '#' + handNo) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13;
+  const pool = liveFoldScenes(live);
+  return pool[(h >>> 0) % pool.length];
+}
+
+/** The scene a recorded big hand plays: a fold win gets a retreat comedy, a showdown keeps its tier's scene. */
+export function sceneFor(big, tableCode, live = BIG_WIN_PARODIES_LIVE) {
+  if (big && big.endedBy === 'fold') {
+    if (live && big.pot > POWER_POT_DOLLARS) return POWER_SCENE;
+    return pickFoldScene(tableCode, big.number, live);
+  }
+  return pickScene(big.tier, tableCode, big.number);
+}
+
+/** Tier for a contested pot in dollars, or null. Only $10/$20 tables and above qualify. */
 export function tierFor(pot, bb) {
   if (!(bb > 0) || !stakesAllowBigHand(bb)) return null;
-  const x = pot / bb;
-  return x >= MEGA_POT_BB ? 'top5' : x >= BIG_POT_BB ? 'top30' : null;
+  return pot >= MEGA_POT_DOLLARS ? 'top5' : pot >= BIG_POT_DOLLARS ? 'top30' : null;
 }
 
 /** Same table + hand always gives the same scene, on every screen. */
@@ -63,7 +120,7 @@ export function pickScene(tier, tableCode, handNo) {
  * Winners are whoever took contested chips (an unmatched bet coming back is not a win). Losers are everyone who
  * put chips in and didn't win, showdown players first; if there are none, the rest of the seats take the roast.
  */
-export function bigHandRecord({ number, bb, result, contributed, seats, endedAt }) {
+export function bigHandRecord({ number, bb, result, contributed, seats, endedAt, endedBy = 'showdown' }) {
   const pot = contestedPot(result.winners, contributed);
   const tier = tierFor(pot, bb);
   if (!tier) return null;
@@ -82,5 +139,5 @@ export function bigHandRecord({ number, bb, result, contributed, seats, endedAt 
   // Skipped-preflop blinds are dead money, so a player can lose chips without a "contribution": add anyone who showed.
   for (const id of shownIds) if (id && !won.has(id) && nameOf.has(id) && !losers.some((l) => l.playerId === id)) losers.push({ playerId: id, name: nameOf.get(id) });
   if (!losers.length) losers = [...nameOf].filter(([id]) => !won.has(id)).map(([id, name]) => ({ playerId: id, name }));
-  return { number, endedAt, tier, pot, bb, winners, losers };
+  return { number, endedAt, tier, pot, bb, winners, losers, endedBy: endedBy === 'fold' ? 'fold' : 'showdown' };
 }

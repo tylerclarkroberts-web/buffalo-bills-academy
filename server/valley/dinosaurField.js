@@ -87,18 +87,18 @@ export const isPredator = (species) => !!dinosaurs[species]?.predator;
 
 export function guardChance(d) {
   const curve = [
-    [165, 0.6],
-    [300, 0.6],
-    [500, 0.8],
-    [700, 0.9],
-    [810, 0.95],
+    [165, 0.7],
+    [300, 0.75],
+    [500, 0.88],
+    [700, 0.95],
+    [810, 0.98],
   ];
   for (let i = 1; i < curve.length; i++) {
     const [x, y] = curve[i],
       [a, b] = curve[i - 1];
     if (d <= x) return b + (y - b) * Math.max(0, (d - a) / (x - a));
   }
-  return 0.95;
+  return 0.98;
 }
 
 const GUARD_MULT = {

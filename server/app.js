@@ -9,6 +9,7 @@ import { PokerService } from './service.js';
 import { setupAuth, Sessions, authConfig } from './auth.js';
 import { Expedition } from './valley/index.js';
 import { Mines } from './mines.js';
+import { Bunkmanji } from './bunkmanji.js';
 import { NpcMiners } from './npcMiners.js';
 import { MazodeChase } from './mazodeChase.js';
 import { mineDay, dailyLayout } from './engine/daily-maze.js';
@@ -18,6 +19,7 @@ import { isPhoneRequest } from './foremanTyping.js';
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
 import { migrateFirstChimera } from './chimeraMigration.js';
 import { migrateKrampusPardon } from './krampusPardon.js';
+import { migrateHeesheeQuitPardon } from './heesheeQuitPardon.js';
 import { migrateDec24PromptnessRestore } from './promptnessDec24Restore.js';
 import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
@@ -28,11 +30,13 @@ import { tableNets, earningsOf, gameBoard, bugStats, hasBugActivity } from './ga
 import { Trades } from './trades.js';
 import { Circuit, isCircuitFoe } from './circuit.js';
 import { pacer } from './apiPace.js';
+import { Detention, mountDetention } from './detention.js';
 import { Shop, SMOKE } from './shop.js';
 import { Briefcase } from './briefcase.js';
 import { Calhoun } from './calhoun.js';
 import { ITEM } from './catalog/index.js';
 import { Fawn } from './fawn.js';
+import { Monorail } from './monorail.js';
 import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
 import { HobbitHoleSlots } from './slots/hobbitHole.js';
@@ -70,7 +74,7 @@ import { loadCast } from './party/cast.js';
 import { partyGate } from './party/gate.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
-import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
+import { adminConfig, isAdmin, isAdminPlayer, mountAdmin } from './admin/index.js';
 import { dataFiles } from './admin/report.js';
 import { UsageLog } from './admin/usage.js';
 import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
@@ -125,6 +129,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
   // e2e only (dev login): MINE_TEST_TAMPERER=1|2 sends that tamperer on every shift, 0 never.
   if (barnTest && ['0', '1', '2'].includes(env.MINE_TEST_TAMPERER)) mines.tampererForce = env.MINE_TEST_TAMPERER === '0' ? false : Number(env.MINE_TEST_TAMPERER);
+  const bunkmanji = new Bunkmanji({ store: service.store, now: service.now }); // the board game buried in the mines
+  // Security's Back Room: proof of bots locks play until the player escapes (server/detention.js). Browser-automation checks run
+  // on the live Fly machine only, so tests and local e2e browsers (which are automation) are left alone.
+  const detention = new Detention({ store: service.store, now: service.now, exempt: (p) => isAdminPlayer(p, adminCfg), automation: !config.devLogin && !!env.FLY_APP_NAME });
+  mines.bunkmanji = bunkmanji;
   const avatars = new Avatars({ dir: service.store.dir, store: service.store, now: service.now });
   service.avatars = avatars;
   // v34: the General Store. Avatars carry what you wear; the barn reads bug looks, toy and gear bonuses from it.
@@ -142,6 +151,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const trades = new Trades({ store: service.store, accounts, barn, now: service.now }); // the trading post: bugs and cash between players
   barn.foreman = foreman; // in-game Foreman notes (stall-price credit, etc.) show on the barn and in /me
   const fawn = new Fawn({ store: service.store, accounts, shop, now: service.now });
+  const monorail = new Monorail({ store: service.store, accounts, now: service.now });
   // v71: the shared daily mine. Test hook (dev login + PVP_TEST=1 only): skip the greenhorn rules for the two-browser e2e.
   if (barnTest && env.PVP_TEST === '1') { PVP.minShifts = 0; PVP.minAgeMs = 0; if (env.PVP_TEST_GRACE_MS) PVP.graceMs = Math.max(0, Number(env.PVP_TEST_GRACE_MS) || 0); }
   // e2e only (dev login + GYM_TEST_RAGE=1): a juiced bug's roid rage always goes off, so the screenshot can show it
@@ -212,6 +222,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const krampus = migrateKrampusPardon({ store: service.store, foreman, now: service.now });
     if (!krampus.skipped) console.log('[krampus] kyle pardon', krampus);
   } catch (e) { console.error('[krampus] migrate', e); }
+  try {
+    const heesheeQuit = migrateHeesheeQuitPardon({ store: service.store, foreman, now: service.now });
+    if (!heesheeQuit.skipped) console.log('[heeshee-quit] kyle pardon', heesheeQuit);
+  } catch (e) { console.error('[heeshee-quit] migrate', e); }
   try {
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
@@ -303,6 +317,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
 
   const valley = new Expedition(service, env);
   mines.valley = valley;
+  valley.detention = detention;
+  detention.onDetain = (id) => valley.kick(id);
+  valley.world.bunkmanji = bunkmanji;
   mines.shaft13Open = valley.open && valley.gate.public;
   if (mines.shaft13Open) shop.refundShaft13();
   barn.onExpedition = id => !!valley.world.players[id];
@@ -318,10 +335,14 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     } catch (e) {
       if (e instanceof GameError) res.status(e.status).json({ ...(e.data || {}), error: e.message, ...(e.code ? { code: e.code } : {}) });
       else { console.error(e); res.status(500).json({ error: 'Something went wrong' }); }
+      if (e.status === 429 && /^\/(bj|slots|tables)\//.test(req.path)) detention.paceTrip(req.player);
     }
   };
   api.use(auth);
-  if (apiPacing) api.use(pacer({ now: apiPacing.now }));
+  if (apiPacing) api.use(pacer({ now: apiPacing.now, onLimit: (req) => detention.flood(req.player) }));
+  // Ahead of the "is anyone looking" stamp: this poll must not hold back turn alerts.
+  api.get('/detention/status', needPlayer, wrap((req) => detention.status(req.player)));
+  api.use(detention.guard); // 423 while detained, 428 while a human check is waiting
   api.use((req, res, next) => { if (req.player) alerts.touch(req.player.id); next(); }); // anyone active in the last 3 minutes is looking: no email or push
   api.use((req, res, next) => { try { telemetry.hit(req); } catch { /* never block a request */ } next(); });
   // Page views and foreground time from the browser (client/src/usageBeacon.js). Admin stats only: never fails, never answers with data.
@@ -346,7 +367,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const dying = barn.dyingOf(p.id); // drank the purple acid, not treated yet
     return { id: p.id, name: p.name, kind: p.kind || 'guest', email: p.login?.email || p.google?.email || null, picture: p.google?.picture || null,
       username: p.login?.username || null, hasPassword: !!p.login?.hash, googleLinked: !!p.google && p.kind !== 'dev',
-      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), gold: service.leprechaun?.summary(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}), ...(foreman.visitOf(p.id) ? { visit: foreman.visitOf(p.id) } : {}) };
+      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), gold: service.leprechaun?.summary(p), ...(monorail.summary(p) ? { monorail: monorail.summary(p) } : {}), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}), ...(foreman.visitOf(p.id) ? { visit: foreman.visitOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
@@ -399,7 +420,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     accounts.ensure(legacy); accounts.save();
     return { merged: true, me: meView(legacy) };
   }));
-  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}) })));
+  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}), ...(bunkmanji.view(req.player.id).found ? { bunkmanji: bunkmanji.view(req.player.id) } : {}), ...(detention.isDetained(req.player.id) ? { detention: { id: detention.incident(req.player.id).id, escortSeen: detention.incident(req.player.id).escortSeen } } : {}) })));
   api.get('/promptness', needPlayer, wrap((req) => promptnessBonus.status(req.player)));
   api.post('/promptness/spin', needPlayer, wrap((req) => promptnessBonus.spin(req.player)));
   api.post('/promptness/notice/dismiss', needPlayer, wrap((req) => promptnessBonus.dismissNotice(req.player, req.body?.id)));
@@ -626,6 +647,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // ----- Acid Mines -----
   api.get('/fawn', needPlayer, wrap((req) => fawn.status(accounts.ensure(req.player))));
   api.post('/fawn/claim', needPlayer, wrap((req) => fawn.claim(accounts.ensure(req.player))));
+  api.get('/monorail', needPlayer, wrap((req) => monorail.status(accounts.ensure(req.player))));
+  api.post('/monorail/invest', needPlayer, wrap((req) => monorail.invest(accounts.ensure(req.player), req.body?.amount)));
   const mineOffice = req => ({ ...mines.office(req.player), valley: valley.office(req.player) });
   api.get('/mines/office', needPlayer, wrap(mineOffice));
   api.post('/valley/guide', needPlayer, wrap(req => valley.switchGuide(req.player, req.body)));
@@ -726,6 +749,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/evo-news/ack', needPlayer, wrap((req) => barn.ackEvoNews(req.player.id, req.body?.bug ?? null))); // one-time Stage II recap: stamps evoNewsSeen, charges nothing
   api.post('/barn/foreman-note/ack', needPlayer, wrap((req) => foreman.ackNote(req.player.id, req.body?.id))); // dismiss a Foreman note; no money moves
   api.post('/visit/ack', needPlayer, wrap((req) => foreman.ackVisit(req.player.id, req.body?.id))); // dismiss a character visit (Krampus); no money moves
+  // Bunkmanji: found only by digging it up; its board is 404 for everyone who has not.
+  api.post('/mines/bunkmanji/found', needPlayer, wrap((req) => mines.bunkmanjiFound(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/bunkmanji/hit', needPlayer, wrap((req) => mines.bunkmanjiHit(accounts.ensure(req.player), req.body || {})));
+  api.get('/bunkmanji/state', needPlayer, wrap((req) => bunkmanji.state(req.player.id)));
+  api.post('/bunkmanji/roll', needPlayer, wrap((req) => bunkmanji.roll(req.player.id)));
+  api.post('/bunkmanji/finish', needPlayer, wrap((req) => bunkmanji.finish(req.player.id)));
   api.post('/mines/quit', needPlayer, wrap((req) => { pvp.forfeit(req.player.id); return mines.quit(accounts.ensure(req.player), req.body?.shiftId, req.body); })); // clocking out mid-battle forfeits it
   api.post('/mines/moria/bug-taken', needPlayer, wrap((req) => mines.moriaBugTaken(accounts.ensure(req.player), req.body?.shiftId)));
   api.get('/mines/moria/lost-bug', needPlayer, wrap((req) => mines.moriaLostBug(accounts.ensure(req.player))));
@@ -770,9 +799,18 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   });
   party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
-  api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
+  api.post('/mines/foreman/answer', needPlayer, wrap((req) => {
+    const writtenAt = foreman.doc.pending[req.player.id]?.problemAt;
+    const out = foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer);
+    if (out.correct && writtenAt) detention.answered(req.player, service.now() - writtenAt);
+    return out;
+  }));
   api.post('/mines/foreman/typing/start', needPlayer, wrap((req) => foreman.startTyping(accounts.ensure(req.player), String(req.body?.id || ''), { phone: phoneOf(req) })));
-  api.post('/mines/foreman/typing/submit', needPlayer, wrap((req) => foreman.gradeTyping(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.text, req.body?.trace)));
+  api.post('/mines/foreman/typing/submit', needPlayer, wrap((req) => {
+    const out = foreman.gradeTyping(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.text, req.body?.trace);
+    if (out.fail === 'early' || out.fail === 'keys') detention.pasted(req.player);
+    return out;
+  }));
   api.post('/mines/finish', needPlayer, wrap((req) => mines.finish(accounts.ensure(req.player), req.body?.shiftId, req.body)));
 
   // ----- investing (play money) -----
@@ -796,7 +834,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); foff.forget(p.id);
+    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away
@@ -1067,8 +1105,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, sessions: sessions.doc.sessions,
     battles: barn.battleLog?.doc?.entries || [], tables: service.store.allTables(), tracked: usageLog.days(), trackedSince: usageLog.since }), getCtx: () => ({
     now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, worth: netWorth,
-    docs: { mines: mines.doc, pvp: pvp.doc, fawn: fawn.doc, foff: foff.doc, slots: slots.doc, blackjack: bj.doc, sessions: sessions.doc },
+    docs: { mines: mines.doc, pvp: pvp.doc, fawn: fawn.doc, monorail: monorail.doc, foff: foff.doc, slots: slots.doc, blackjack: bj.doc, sessions: sessions.doc },
     stickDay: mines.stickDayInfo(), files: dataFiles(service.store.dir) }) });
+  mountDetention({ api, wrap, needPlayer, detention, isAdmin: (req) => isAdmin(req, adminCfg), players: () => service.store.players });
   mountConquest({ app, api, conquest, auth, wrap });
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
   // Links in the emails (public, signed tokens, no session). Unsubscribe is one click and has an undo; confirming an
@@ -1174,5 +1213,5 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
   const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); gold.close(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
-  return { app, service, shutdown, leprechaun: gold, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs };
+  return { app, service, shutdown, leprechaun: gold, monorail, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs, detention };
 }

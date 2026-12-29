@@ -9,7 +9,7 @@ export const SOURCE_TYPES = {
   blackjack: ['bj-tip'],           // tips to and from the house
   bugs: ['barn-win', 'barn-stake', 'barn-refund', 'barn-bounty', 'barn-trade', 'pvp', 'circuit'],
   games: ['elhalo', 'colonia_win', 'bichos_tutorial', 'bichos_first_win', 'scum', 'foff',
-    'party-buyin', 'party-bet', 'party-win', 'party-bet-win', 'party-refund', 'risk_stake', 'risk_win', 'risk_refund'],
+    'party-buyin', 'party-bet', 'party-win', 'party-bet-win', 'party-refund', 'risk_stake', 'risk_win', 'risk_refund', 'monorail-invest', 'monorail-payout', 'monorail-rugpull'],
   gifts: ['fawn', 'install-bonus', 'promptness-bonus'],
 };
 

@@ -4,6 +4,7 @@ import { preferences } from './preferences.js';
 import './rescue.css';
 
 const captions = {
+  bunkmanji: 'THE BOARD GAME TOOK YOU',
   allosaurus: 'Run down by Allosaurus',
   dilophosaurus: 'Dissolved by Dilophosaurus',
   herd: 'Flattened by the herd',

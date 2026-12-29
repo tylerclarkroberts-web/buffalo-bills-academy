@@ -28,7 +28,7 @@ test('clean bugs and the old botched shape match the roster with the county fiel
     for (const evo of [1, 2]) { const v = varietyFor(5, b.id); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, false, v))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, true, v))); }
   }
   // Includes the shared eye highlights and Shaft 13 miners’ red notebooks.
-  assert.equal(h.digest('hex'), '397d30162322b6a89b567332218fc63b05b7f0638e9536ac669804c947f3b153');
+  assert.equal(h.digest('hex'), '84eb983e2a303c6860a170eb70736983c3336ce91c3eace9aa49c89b715917e7');
 });
 
 test('every species draws every quirk on every grid, on every beat, inside the frame', () => {

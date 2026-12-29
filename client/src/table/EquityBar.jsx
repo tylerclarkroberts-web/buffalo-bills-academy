@@ -78,7 +78,15 @@ export function EquityBar({ equity }) {
       className="eq-bar"
       data-test="hand-equity"
       style={{ '--eq': pct, '--eq-color': color }}
-      title="Your chance of having the best hand, from only your cards, the board, and how many players are still in"
+      title={
+        equity.exact
+          ? (equity.ranged
+            ? 'Exact equity using only your cards, the board, active players, and public betting actions'
+            : 'Exact equity using only your cards, the board, and active players')
+          : (equity.ranged
+            ? `Equity from ${(equity.trials || 0).toLocaleString()} deals using only your cards, the board, active players, and public betting actions`
+            : `Equity from ${(equity.trials || 0).toLocaleString()} deals using only your cards, the board, and active players`)
+      }
     >
       <span className="eq-track" aria-hidden="true"><span className="eq-fill" /></span>
       <span className="eq-meta">

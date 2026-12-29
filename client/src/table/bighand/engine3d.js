@@ -3,6 +3,9 @@
 // draw the same frame for the same t.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { stageProfile, contextHealthy } from './glPolicy.js';
+
+let activeWordPx = 150, activeAnisotropy = 4;
 
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 /** 0..1 progress of t across [a, b]. */
@@ -19,9 +22,10 @@ export function rng(seed) {
 
 export function canvasTex(w, h, paint) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  paint(c.getContext('2d'), w, h);
+  const ctx = c.getContext('2d');
+  if (ctx) paint(ctx, w, h);
   const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = activeAnisotropy;
   return tex;
 }
 
@@ -57,17 +61,22 @@ const PALETTES = {
   pink: ['#fff0fb', '#ff6ad5', '#7a0f8f', '#ffc2f0', '#d02fd6', '#2c0445'],
 };
 export function word(text, palette = 'chrome') {
-  const P = PALETTES[palette], font = '150px Anton, Impact, "Arial Black", sans-serif';
-  const probe = document.createElement('canvas').getContext('2d'); probe.font = font;
-  const W = Math.ceil(probe.measureText(text).width) + 60, H = 210;
+  const P = PALETTES[palette], px = activeWordPx, font = `${px}px Anton, Impact, "Arial Black", sans-serif`;
+  const probe = document.createElement('canvas').getContext('2d');
+  if (probe) probe.font = font;
+  const pad = Math.round(px * 0.4), H = Math.round(px * 1.4), yOff = Math.round(px * 0.04);
+  const W = Math.ceil((probe?.measureText(text).width || text.length * px * 0.6)) + pad;
+  const outerStroke = Math.max(8, Math.round((px * 22) / 150));
+  const innerStroke = Math.max(3, Math.round((px * 7) / 150));
+  const gradTop = Math.round((H * 30) / 210), gradBot = Math.round((H * 185) / 210);
   const paint = (side) => canvasTex(W, H, (g) => {
     g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    g.strokeStyle = P[5]; g.lineWidth = 22; g.strokeText(text, W / 2, H / 2 + 6);
-    if (side) { g.fillStyle = P[2]; g.fillText(text, W / 2, H / 2 + 6); return; }
-    g.strokeStyle = '#fff'; g.lineWidth = 7; g.strokeText(text, W / 2, H / 2 + 6);
-    const f = g.createLinearGradient(0, 30, 0, 185);
+    g.strokeStyle = P[5]; g.lineWidth = outerStroke; g.strokeText(text, W / 2, H / 2 + yOff);
+    if (side) { g.fillStyle = P[2]; g.fillText(text, W / 2, H / 2 + yOff); return; }
+    g.strokeStyle = '#fff'; g.lineWidth = innerStroke; g.strokeText(text, W / 2, H / 2 + yOff);
+    const f = g.createLinearGradient(0, gradTop, 0, gradBot);
     [[0, 0], [0.34, 1], [0.52, 2], [0.56, 3], [0.8, 4], [1, 0]].forEach(([s, i]) => f.addColorStop(s, P[i]));
-    g.fillStyle = f; g.fillText(text, W / 2, H / 2 + 6);
+    g.fillStyle = f; g.fillText(text, W / 2, H / 2 + yOff);
   });
   const g = new THREE.Group(), h = 1, w = W / H;
   const geo = new THREE.PlaneGeometry(w, h);
@@ -97,40 +106,135 @@ export function tag(text, { bg = 'rgba(8,8,24,.82)', fg = '#fff', edge = '#7fd0f
   return s;
 }
 
-/** The stage itself. Throws when this browser cannot give us a WebGL context. */
-export function makeStage(host) {
+/** The stage itself. Throws when this browser cannot give us a healthy WebGL context. */
+export function makeStage(host, { safe = false, onLost = null } = {}) {
+  let prof = stageProfile({ safe });
+  activeWordPx = prof.wordPx;
+  activeAnisotropy = prof.anisotropy;
   const canvas = document.createElement('canvas');
   canvas.className = 'bh-gl';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  let lostFired = false;
+  let stage = null;
+  const handleLost = (e) => {
+    e?.preventDefault?.();
+    if (lostFired) return;
+    lostFired = true;
+    stage?.onLost?.(new Error(e?.statusMessage || e?.type || 'WebGL context lost'));
+  };
+  canvas.addEventListener('webglcontextlost', handleLost);
+  canvas.addEventListener('webglcontextcreationerror', handleLost);
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: false,
+      antialias: prof.antialias,
+      powerPreference: prof.powerPreference,
+      stencil: false,
+    });
+  } catch (err) {
+    canvas.removeEventListener('webglcontextlost', handleLost);
+    canvas.removeEventListener('webglcontextcreationerror', handleLost);
+    canvas.remove();
+    throw err;
+  }
   host.appendChild(canvas);
   const gl = renderer.getContext();
+  if (lostFired || !gl || gl.isContextLost?.()) {
+    canvas.removeEventListener('webglcontextlost', handleLost);
+    canvas.removeEventListener('webglcontextcreationerror', handleLost);
+    renderer.dispose();
+    canvas.remove();
+    throw new Error('WebGL context unavailable');
+  }
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const software = /swiftshader|llvmpipe|software/i.test(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '');
+  if (software && !prof.safe) {
+    prof = stageProfile({ safe: true, software: true });
+    activeWordPx = prof.wordPx;
+    activeAnisotropy = prof.anisotropy;
+  }
+  let shaderFailed = false;
+  if (renderer.debug) {
+    renderer.debug.checkShaderErrors = true;
+    renderer.debug.onShaderError = () => { shaderFailed = true; };
+  }
+  renderer.setClearColor(0x07040f, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = prof.shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x07040f);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 600);
   scene.add(camera);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const env = pmrem.fromScene(room, 0.04);
-  scene.environment = env.texture; scene.environmentIntensity = 0.55;
-  room.dispose?.(); pmrem.dispose();
+  let env = null;
+  if (prof.pmrem) {
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const room = new RoomEnvironment();
+      env = pmrem.fromScene(room, 0.04);
+      room.dispose?.(); pmrem.dispose();
+      if (!lostFired && !gl.isContextLost?.() && !shaderFailed) {
+        scene.environment = env.texture;
+        scene.environmentIntensity = 0.55;
+      } else {
+        env?.dispose?.();
+        env = null;
+      }
+    } catch {
+      env?.dispose?.();
+      env = null;
+    }
+  }
 
   const sparkTex = spot('rgba(255,255,255,1)');
-  const stage = { THREE, renderer, scene, camera, canvas, aspect: 1, sparkTex, software };
+  stage = {
+    THREE,
+    renderer,
+    scene,
+    camera,
+    canvas,
+    aspect: 1,
+    sparkTex,
+    software,
+    profile: prof,
+    onLost,
+    isHealthy: (expectSized = true) => !lostFired && contextHealthy(gl, { shaderFailed, expectSized }),
+  };
 
   stage.lights = ({ sky = 0xbfd8ff, ground = 0x302028, hemi = 0.9, key = 0xfff2dc, keyI = 2.2, rim = 0x6fd8ff, rimI = 2.4, from = [5, 10, 7] } = {}) => {
-    scene.add(new THREE.HemisphereLight(sky, ground, hemi));
-    const k = new THREE.DirectionalLight(key, keyI); k.position.set(...from); k.castShadow = true;
-    k.shadow.mapSize.set(software ? 768 : 1536, software ? 768 : 1536);
-    Object.assign(k.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 45 });
-    k.shadow.bias = -0.0008; k.shadow.normalBias = 0.03;
+    const hemiScale = scene.environment ? 1 : 1.25;
+    const keyScale = scene.environment ? 1 : 1.15;
+    scene.add(new THREE.HemisphereLight(sky, ground, hemi * hemiScale));
+    const k = new THREE.DirectionalLight(key, keyI * keyScale); k.position.set(...from); k.castShadow = prof.shadows;
+    if (prof.shadows) {
+      k.shadow.mapSize.set(prof.shadowSize, prof.shadowSize);
+      Object.assign(k.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 45 });
+      k.shadow.bias = -0.0008; k.shadow.normalBias = 0.03;
+    }
     scene.add(k);
     const r = new THREE.DirectionalLight(rim, rimI); r.position.set(-6, 5, -8); scene.add(r);
+  };
+
+  /** Soften high-metalness chrome when no PMREM environment map is present so props stay visible. */
+  stage.adaptMaterials = () => {
+    if (scene.environment) return;
+    const seen = new Set();
+    const soften = (o) => {
+      for (const m of [].concat(o.material || [])) {
+        if (!m || seen.has(m)) continue;
+        seen.add(m);
+        if (m.isMeshStandardMaterial && m.metalness > 0.45) {
+          m.metalness = 0.35;
+          m.roughness = Math.max(0.16, m.roughness);
+          m.needsUpdate = true;
+        }
+      }
+    };
+    scene.traverse(soften);
+    camera.traverse(soften);
   };
 
   /** Painted sky dome: vertical gradient, optional soft clouds and stars. */
@@ -279,11 +383,18 @@ export function makeStage(host) {
   let size = '';
   stage.render = () => { layout(); renderer.render(scene, camera); };
   stage.resize = () => {
-    const w = host.clientWidth || 1, h = host.clientHeight || 1, dpr = software ? 1 : Math.min(2, window.devicePixelRatio || 1);
+    const rect = host.getBoundingClientRect?.();
+    const rawW = host.clientWidth || rect?.width || (typeof window !== 'undefined' ? window.innerWidth : 0);
+    const rawH = host.clientHeight || rect?.height || (typeof window !== 'undefined' ? window.innerHeight : 0);
+    const w = Math.max(1, Math.round(rawW || 1)), h = Math.max(1, Math.round(rawH || 1));
+    const dpr = Math.min(prof.maxDpr, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
     stage.aspect = w / h;
     if (size !== `${w}x${h}x${dpr}`) { size = `${w}x${h}x${dpr}`; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); }
   };
   stage.dispose = () => {
+    stage.onLost = null;
+    canvas.removeEventListener('webglcontextlost', handleLost);
+    canvas.removeEventListener('webglcontextcreationerror', handleLost);
     const geos = new Set(), mats = new Set(), texs = new Set([sparkTex]);
     scene.traverse((o) => {
       if (o.geometry && !o.isSprite) geos.add(o.geometry);
@@ -292,7 +403,7 @@ export function makeStage(host) {
       o.shadow?.map?.dispose();
     });
     geos.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose()); texs.forEach((x) => x.dispose());
-    env.dispose(); renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove();
+    env?.dispose?.(); renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove();
   };
   return stage;
 }

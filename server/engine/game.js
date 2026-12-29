@@ -9,7 +9,7 @@ import * as F from './fight.js';
 import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
-import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, pickScene, stakesAllowBigHand } from '../bigHand.js';
+import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, sceneFor, tierFor } from '../bigHand.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -606,7 +606,7 @@ function finishUncontested(t, ctx) {
     replayFrame(t, { finished: { number: h.number, board: h.board, endedAt: ctx.now, ...result } }));
   const hole = h.players[w].hole.slice();
   const fold = { number: h.number, kind: 'fold', endedAt: ctx.now, winner: { seat: w, playerId: h.players[w].playerId, name: t.seats[w].name }, amount }; // v49: no cards
-  wrapUp(t, ctx, result);
+  wrapUp(t, ctx, result, 'fold');
   // Won without a showdown: the cards stay hidden unless the winner chooses to show them (showCards).
   // Kept off lastHand so they are never sent to anyone until then.
   t.lastShowdown = fold;
@@ -707,7 +707,7 @@ export function showdownRecord(t, h, live, evals, pots, ctx) {
   };
 }
 
-function wrapUp(t, ctx, result) {
+function wrapUp(t, ctx, result, endedBy = 'showdown') {
   const h = t.hand;
   // Keep each player's own hole cards for hands still in the replay log (sent only to that player in viewFor).
   const dealt = {};
@@ -725,7 +725,7 @@ function wrapUp(t, ctx, result) {
   t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, contributed, ...result };
   // A big pot gets the cutscene. Kept beside lastHand so a few small hands don't bury it.
   // ctx.bigHandsOpen lets tests force either path.
-  const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now });
+  const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now, endedBy });
   if (big) t.bigHand = big;
   t.hand = null;
   // Last one standing with everyone else's chips: record the sweep while busted seats are still here.
@@ -738,7 +738,7 @@ function wrapUp(t, ctx, result) {
   syncHeadsUp(t); // heads-up over (cup won, someone left, a third player in): back to the base blinds
   maybeScheduleHand(t, ctx);
   // On sub-minute clocks, don't deal the next hand underneath a show nobody can skip.
-  if (big && t.nextHandAt && t.settings.turnSeconds < 60) t.nextHandAt = Math.max(t.nextHandAt, ctx.now + pickScene(big.tier, t.code, big.number).ms + 2000);
+  if (big && t.nextHandAt && t.settings.turnSeconds < 60) t.nextHandAt = Math.max(t.nextHandAt, ctx.now + sceneFor(big, t.code).ms + 2000);
   if (!t.nextHandAt && t.status === 'playing') log(t, ctx, 'Waiting for at least 2 players with chips (rebuy, sit back in, or invite friends)');
 }
 
@@ -926,7 +926,8 @@ export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OP
     fight: fightView(t.fight),
     seats, hand, legal: mySeat >= 0 ? legalActions(t, mySeat) : null,
     lastHand: t.lastHand, standings,
-    bigHand: bigHandsOpen && t.bigHand && stakesAllowBigHand(t.bigHand.bb) && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
+    // Re-check the tier so a record stored before the $1,000 / $5,000 thresholds (or below $10/$20) is not sent.
+    bigHand: bigHandsOpen && t.bigHand && Boolean(tierFor(t.bigHand.pot, t.bigHand.bb)) && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
     sweep: sweepView(t, playerId),
     // v49: last finished hand's showdown (hand is over, so its cards are public); per-player 'seen' for the auto-play
     showdown: t.lastShowdown || null, showdownSeen: !!t.lastShowdown && (t.showdownSeen?.[playerId] ?? -1) >= t.lastShowdown.number, log: t.log.slice(-MAX_LOG), serverNow: now,

@@ -361,6 +361,8 @@ for (let i = 0; i < 10400; i++) {
   const size = 0.74 + fringe() * 1.36;
   if (max(abs(x), abs(z)) > CORE_LIMIT + 3) obstacle(x, z, tree, size);
 }
+// The Bunkmanji outcrop (engine/bunkmanji.js): a knot of rock just past the camp ring with something buried in it.
+export const BUNKMANJI_ROCK = { x: -80, z: 38, r: 1.7, yaw: Math.atan2(80, -38) };
 // A flier or a swimming miner can cross the channel, but never the bank's obstacles.
 export function blocked(x, z, crossWater = false, sea = 0) {
   // The central basin alone covers 558 m minus a maximum 34 m spur.
@@ -370,7 +372,8 @@ export function blocked(x, z, crossWater = false, sea = 0) {
     (x * x + z * z > 510 * 510 && rimDistance(x, z) < 0) ||
     denBlocked(x, z) ||
     (!crossWater && deepWater(x, z, sea)) ||
-    (Math.abs(x) < 5.2 && Math.abs(z - 18) < 2.4)
+    (Math.abs(x) < 5.2 && Math.abs(z - 18) < 2.4) ||
+    (x - BUNKMANJI_ROCK.x) ** 2 + (z - BUNKMANJI_ROCK.z) ** 2 < BUNKMANJI_ROCK.r ** 2
   )
     return true;
   const k = key(x, z);

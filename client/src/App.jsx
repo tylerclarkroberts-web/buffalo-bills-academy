@@ -7,6 +7,7 @@ import { Shell } from './Shell.jsx';
 import { useSession, currentSession } from './api.js';
 import { faceRedirect, safeNext } from './faceGate.js';
 import AdminBoundary, { BoScreen } from './admin/AdminBoundary.jsx';
+import SecurityGate from './security/SecurityGate.jsx';
 
 const TablePage = lazy(() => import('./TablePage.jsx')); // the card table, its bug sprites and fight screen stay out of every other page's download
 const Mines = lazy(() => import('./mines/Mines.jsx'));
@@ -32,6 +33,7 @@ const Tourney = lazy(() => import('./Tourney.jsx'));
 const Worksheet = lazy(() => import('./leprechaun/Worksheet.jsx'));
 const PartyInvite = lazy(() => import('./party/PartyInvite.jsx')); // signed-out visitors on an invite link
 const Throwdown = lazy(() => import('./throwdown/ThrowdownPage.jsx'));
+const Bunkmanji = lazy(() => import('./bunkmanji/Bunkmanji.jsx')); // hidden until you dig it up
 
 export function navigate(path, { replace = false } = {}) {
   if (path === window.location.pathname + window.location.search) return;
@@ -53,6 +55,10 @@ export const lastTable = () => { try { return localStorage.getItem(LAST); } catc
 export const rememberTable = (code) => { try { localStorage.setItem(LAST, code); } catch { /* private mode */ } };
 
 export default function App() {
+  return <SecurityGate home={() => navigate('/')}><Pages /></SecurityGate>;
+}
+
+function Pages() {
   const [loc, setLoc] = useState(window.location.pathname + window.location.search);
   const { me, loading } = useSession();
   useEffect(() => {
@@ -69,6 +75,7 @@ export default function App() {
     if (to) navigate(to, { replace: true });
   }, [me?.id, me?.hasAvatar, path]);
   if (path.startsWith('/mines')) return <Suspense fallback={<div style={{ background: '#020402', minHeight: '100vh' }} />}><Mines /></Suspense>;
+  if (path === '/bunkmanji' && (loading || me?.bunkmanji?.found)) return loading ? <div style={{ background: '#070504', minHeight: '100vh' }} /> : <Suspense fallback={<div style={{ background: '#070504', minHeight: '100vh' }} />}><Bunkmanji /></Suspense>;
   // owner only; the API enforces it. The boundary means a crash or a failed download shows a message, never a blank page.
   if (path === '/admin/bj-preview' || path.startsWith('/admin/bj-preview')) return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the preview…</p></BoScreen>}><PovPreview /></Suspense></AdminBoundary>;
   if (path === '/admin/mine-preview' || path.startsWith('/admin/mine-preview')) return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the preview…</p></BoScreen>}><MinePreview /></Suspense></AdminBoundary>;

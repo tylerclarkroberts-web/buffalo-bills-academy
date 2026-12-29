@@ -34,6 +34,8 @@ import { TableSweep } from './table/TableSweep.jsx';
 import { useHandEquity } from './table/useEquity.js';
 import { EquityBar } from './table/EquityBar.jsx';
 import { Showdown } from './table/Showdown.jsx';
+import { ShowdownPayoff } from './table/ShowdownPayoff.jsx';
+import { PAYOFF_FADE_MS, showdownBeforeBig } from './table/showdownBeforeBig.js';
 import { BigHandShow } from './table/bighand/BigHandShow.jsx';
 import { watched as bigWatched } from './table/bighand/watched.js';
 import { useReplay, ReplayLayer } from './table/Replay.jsx';
@@ -55,6 +57,7 @@ import { Emotes, GeishaTea, FeltConsoles } from './themes/decor.jsx';
 import { ChampionCard } from './TourneyPrize.jsx';
 import { rebuyBar } from './rebuyBar.js';
 import './tourney.css';
+import './poker-preactions.css';
 
 // The cinematic showdown starts once per hand in a browser session; the server remembers it for the player.
 const sdKey = (code, number) => `bba.sd.${code}.${number}`;
@@ -77,6 +80,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const { me } = useSession();
   const { safe: family, work } = useModes();
   const [bigPlay, setBigPlay] = useState(null); // the unskippable big-pot show now on screen (table/bighand)
+  const [sdBefore, setSdBefore] = useState(null); // { sd, track, phase }: the reveal that leads into a big-pot show
+  const fadeTimer = useRef(null);
   const tableName = displayTableName(code, view?.name, family);
   const wide = useWide();
   const land = useShortLand();
@@ -107,6 +112,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   }, [code, since, takeView]);
 
   useEffect(() => { if (!pane) rememberTable(code); }, [code, pane]);
+  useEffect(() => () => clearTimeout(fadeTimer.current), []);
   useEffect(() => (pane ? undefined : music.attach()), [pane]); // saloon piano: starts on your first tap, only on table screens
   const innerRef = useRef(null);
   useEffect(() => { innerRef.current?.toggleAttribute('inert', pane && !focused); });
@@ -139,21 +145,41 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const tableVisible = pane ? focused : wide || land || tab === 'table';
   const sdDue = view?.showdown && !view.showdownSeen && view.me?.seat !== null && view.me?.seat !== undefined && !sdStarted(code, sdNo) ? view.showdown : null;
   const sdHand = (sdPlay || sdDue)?.kind === 'showdown' ? (sdPlay || sdDue).number : null; // the timeline stops here for the cinematic
-  const rp = useReplay(code, view, { shown: tableVisible && !fightMode, busy: !!sdPlay || !!bigPlay || sayOpen, showdown: sdHand });
-  useEffect(() => {
+  const rp = useReplay(code, view, { shown: tableVisible && !fightMode, busy: !!sdPlay || !!sdBefore || !!bigPlay || sayOpen, showdown: sdHand });
+  // A big pot plays once per device for everyone at the table. Work Mode (the boss screen) holds it for later.
+  const bigDue = view?.bigHand && !work && !bigWatched(code, view.bigHand) ? view.bigHand : null;
+  // The bowling show takes the screen as soon as this hand is won, ahead of the showdown cinematic for the same hand.
+  const bigTakesScreen = !!bigDue && rp.visible && !fightMode && (!pane || focused);
+  const sdForBig = !!bigDue && ((sdDue && sdDue.number === bigDue.number) || (sdPlay && sdPlay.number === bigDue.number));
+  useLayoutEffect(() => {
     if (!sdDue || !tableVisible || !rp.visible || rp.pending || fightMode || sdPlay) return;
+    if (bigTakesScreen && sdDue.number === bigDue.number) return; // the show covers this hand; don't open the cards first
+    if (sdBefore) return; // the big-hand sequence has the screen
     try { sessionStorage.setItem(sdKey(code, sdDue.number), '1'); } catch { /* private mode */ }
     if (cinematicPlays(sdDue, view.log, rp.enabled)) setSdPlay(sdDue);
     api('POST', `/tables/${code}/showdown-seen${since()}`, { number: sdDue.number }).catch(() => {});
-  }, [sdNo, !!sdDue, code, tableVisible, rp.visible, rp.pending, rp.enabled, fightMode, sdPlay]);
-  // A big pot plays once per device for everyone at the table, after the cards have been shown. Work Mode (the boss
-  // screen) holds it for later.
-  const bigDue = view?.bigHand && !work && !bigWatched(code, view.bigHand) ? view.bigHand : null;
-  const bigReady = !!bigDue && !bigPlay && !sdPlay && !(sdDue && cinematicPlays(sdDue, view.log, rp.enabled)) && !rp.pending && rp.visible && !fightMode && (!pane || focused);
-  useEffect(() => {
-    if (!bigReady) return undefined;
-    const id = setTimeout(() => setBigPlay(bigDue), 700); // let the result land (and the replay claim the screen) first
-    return () => clearTimeout(id);
+  }, [sdNo, !!sdDue, code, tableVisible, rp.visible, rp.pending, rp.enabled, fightMode, sdPlay, bigTakesScreen, bigDue?.number, sdBefore]);
+  // The show takes the screen as soon as the hand is won (or the table opens on a hand just won): no waiting for the
+  // table replay or the showdown cinematic, and no pause afterwards. Layout effect: it is up before the table can paint.
+  const bigReady = bigTakesScreen && !bigPlay && (!sdPlay || sdPlay.number === bigDue.number);
+  useLayoutEffect(() => {
+    if (!bigReady) return;
+    const before = showdownBeforeBig(bigDue, view.showdown);
+    if (before) {
+      // A showdown hand shows its hands first. It is marked seen only when the whole sequence ends, so a reload
+      // anywhere in the middle plays the reveal again.
+      setSdBefore({ sd: before, track: !!sdForBig || (view.me?.seat != null && !view.showdownSeen), phase: 'reveal' });
+      if (sdPlay) setSdPlay(null);
+    } else {
+      if (sdForBig) {
+        const n = bigDue.number;
+        try { sessionStorage.setItem(sdKey(code, n), '1'); } catch { /* private mode */ }
+        api('POST', `/tables/${code}/showdown-seen${since()}`, { number: n }).catch(() => {});
+        if (sdPlay) setSdPlay(null);
+      }
+    }
+    rp.skip(); // whatever the replay had not shown yet is covered by the show; the table comes back live afterwards
+    setBigPlay(bigDue);
   }, [bigReady, bigDue?.number]);
   const bigBusy = !!bigPlay || !!bigDue;
   const watch = useFightWatchPill(view, myId);
@@ -172,7 +198,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     arrivedWithSweep.current = (view.sweep && !view.sweep.seen) ? view.sweep.id : null;
   }
   const sweepLate = !!(view?.sweep && arrivedWithSweep.current === view.sweep.id);
-  const turnBlocked = rp.pending || !!sdPlay || !!(sdDue && cinematicPlays(sdDue, view?.log, rp.enabled)) || !!fightMode || sweepBusy || bigBusy;
+  const turnBlocked = rp.pending || !!sdPlay || !!sdBefore || !!(sdDue && cinematicPlays(sdDue, view?.log, rp.enabled)) || !!fightMode || sweepBusy || bigBusy;
   const highFive = usePartnerHighFive(view, turnBlocked || !tableVisible || !rp.visible || !!me?.watch?.moment);
   const turnAdvance = useTurnAdvance({ currentPath: `/t/${String(code).toUpperCase()}`, hasAction: myTurn, blocked: turnBlocked, enabled: !pane });
   useEffect(() => { if (myTurn) setTab('table'); }, [myTurn]);
@@ -181,7 +207,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const offerKey = offer ? `${code}.${offer.hand}` : '';
   const [passed, setPassed] = useState(() => new Set());
   const offerOpen = !!offer && !passed.has(offerKey) && !fightMode;
-  const offerUp = offerOpen && offerTurn && !rp.pending && !sdPlay && !bigBusy && tableVisible && rp.visible; // catch-up before prompts
+  const offerUp = offerOpen && offerTurn && !rp.pending && !sdPlay && !sdBefore && !bigBusy && tableVisible && rp.visible; // catch-up before prompts
   useEffect(() => { if (pane && view) onStatus?.(code, { myTurn, deadline: myTurn ? view.hand?.deadline ?? null : null, name: view.name, seated: view.me?.seat !== null && view.me?.seat !== undefined, offer: offerOpen ? offerKey : null }); }, [pane, myTurn, view?.hand?.deadline, view?.name, view?.me?.seat, code, offerOpen, offerKey]);
   // Busted out here with nothing left anywhere: the house has a suggestion.
   const bustBroke = !!view?.me?.broke;
@@ -306,12 +332,12 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} myFoldedCards={myFoldedCards} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
         ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' && !view.me.tourneyBustedOut ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
-        : <TableFelt code={code} highFive={highFive} view={rp.view} now={now} rp={rp} hold={!!sdPlay || !!bigPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' && !view.me.tourneyBustedOut ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
+        : <TableFelt code={code} highFive={highFive} view={rp.view} now={now} rp={rp} hold={!!sdPlay || !!sdBefore || !!bigPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' && !view.me.tourneyBustedOut ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
       {calhounOpen && seated && !family && <CalhounPanel code={code} view={view} onBought={load} onAsked={load} onClose={() => { setCalhounOpen(false); load(); }} />}
       <FightPills view={view} myId={myId} watch={watch} now={now} seen={resultSeen} onSeen={(id) => setResultSeen(new Set([...resultSeen, id]))} onWatch={() => setFightMode('watch')} onForfeit={() => post('fight/forfeit', { id: view.fight.id })} />
       {sayOpen && seated && <SayBox current={view.seats[mySeat]?.say?.text || ''} onClose={() => setSayOpen(false)} onSave={(text) => post('say', { text })} onPractice={() => { setSayOpen(false); setFightMode('practice'); }} />}
       {errBox}
-      {view.tourney?.win && cardGone !== view.tourney.win.id && !sweepWaiting && !sweepBusy && !sdPlay && !bigBusy && !rp.pending && !pane && <ChampionCard win={view.tourney.win} onClose={() => closeCard(view.tourney.win.id)} />}
+      {view.tourney?.win && cardGone !== view.tourney.win.id && !sweepWaiting && !sweepBusy && !sdPlay && !sdBefore && !bigBusy && !rp.pending && !pane && <ChampionCard win={view.tourney.win} onClose={() => closeCard(view.tourney.win.id)} />}
       {!rp.enabled && !pane && <SmokeLayer events={[...(view.smokes || []), ...smokes.filter((e) => !(view.smokes || []).some((x) => x.id === e.id))]} skew={skew.current} off={!!(view.smokeOff || view.noSmoke)} />}
       {!rp.enabled && <GagLayer events={[...(view.gags || []).map((e) => ({ ...e, shownAt: Date.now() - Math.max(0, view.serverNow - e.at) })), ...pushed]} />}
       {toast && <div className="toast">{toast}</div>}
@@ -323,7 +349,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     </>
   );
   const liveDealt = liveHandDealt(view, rp.view);
-  const bar = <Bottom blocked={offerUp || !!sdPlay} replaying={rp.pending} liveDealt={liveDealt} view={view} me={me} seated={seated} myTurn={myTurn} now={now} code={code} inviteUrl={inviteUrl} copyInvite={copyInvite} join={join} post={post} players={players} />;
+  const bar = <Bottom blocked={offerUp || !!sdPlay || !!sdBefore} replaying={rp.pending} liveDealt={liveDealt} view={view} me={me} seated={seated} myTurn={myTurn} now={now} code={code} inviteUrl={inviteUrl} copyInvite={copyInvite} join={join} post={post} players={players} />;
   const bottom = pane ? bar : <>{!turnBlocked && <NextTablePill advance={turnAdvance} />}{bar}</>;
   const panels = {
     players: <Standings view={view} />,
@@ -336,7 +362,35 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     <FightScreen key={`${fightMode}.${fightMode === 'watch' ? view.fight?.id : ''}`} mode={fightMode} code={code} view={view} offer={view.fightOffer} myId={myId} onView={takeView}
       onClose={() => { if (fightMode === 'watch' && view.fight) watch.hide(view.fight.id); setFightMode(null); load(); }} />
   ) : null;
-  const bigShow = bigPlay && <BigHandShow key={`${bigPlay.number}:${bigPlay.endedAt}`} code={code} big={bigPlay} avatars={view.avatars} family={family} onDone={() => setBigPlay(null)} />;
+  // The whole sequence played to the end: mark the showdown seen and go back to the table.
+  const bigDone = () => {
+    clearTimeout(fadeTimer.current);
+    if (sdBefore) {
+      const n = sdBefore.sd.number;
+      try { sessionStorage.setItem(sdKey(code, n), '1'); } catch { /* private mode */ }
+      if (sdBefore.track) api('POST', `/tables/${code}/showdown-seen${since()}`, { number: n }).catch(() => {});
+      setSdBefore(null);
+    }
+    setBigPlay(null);
+  };
+  const revealDone = () => setSdBefore((q) => (q && q.phase === 'reveal' ? { ...q, phase: 'fade' } : q));
+  // The cutscene stays hidden until its first frame, then fades in over the held result.
+  const cutsceneReady = () => {
+    clearTimeout(fadeTimer.current);
+    if (reducedMotion()) { setSdBefore((q) => (q && q.phase === 'fade' ? { ...q, phase: 'cutscene' } : q)); return; }
+    setSdBefore((q) => (q && q.phase === 'fade' ? { ...q, phase: 'exit' } : q));
+    // fallback if the browser never reports the end of the fade
+    fadeTimer.current = setTimeout(() => setSdBefore((q) => (q && q.phase === 'exit' ? { ...q, phase: 'cutscene' } : q)), PAYOFF_FADE_MS + 1000);
+  };
+  const revealGone = () => {
+    clearTimeout(fadeTimer.current);
+    setSdBefore((q) => (q && q.phase === 'exit' ? { ...q, phase: 'cutscene' } : q));
+  };
+  const revealOpen = !!bigPlay && !!sdBefore && sdBefore.phase !== 'cutscene';
+  const bigShow = bigPlay && <>
+    {revealOpen && <ShowdownPayoff key={`before:${sdBefore.sd.number}`} sd={sdBefore.sd} myId={myId} leaving={sdBefore.phase === 'exit'} myFoldedCards={myId && !sdBefore.sd.reveals?.some((r) => r.playerId === myId) ? view.me?.pastCards?.[sdBefore.sd.number] || null : null} onDone={revealDone} onGone={revealGone} />}
+    {(!sdBefore || sdBefore.phase !== 'reveal') && <BigHandShow key={`${bigPlay.number}:${bigPlay.endedAt}`} code={code} big={bigPlay} avatars={view.avatars} family={family} onDone={bigDone} onReady={sdBefore ? cutsceneReady : null} />}
+  </>;
   if (pane) {
     const left = hand?.deadline ? hand.deadline - now : 0;
     return (
@@ -476,15 +530,21 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   const canPre = !!(myP && !view.seats[view.me.seat]?.bot && (!hand || !myP.inHand || (!myP.folded && !myP.allIn)));
   if (view.status === 'playing' && !offerShow) {
     out.push(
-      <div key="t" className={`turnbar ${myTurn ? 'mine' : ''}`} aria-live="polite">
-        {myTurn ? <><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn.'}</b> <span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
-          : hand && toActName && view.seats[toActSeat]?.bot ? <>🤖 <b>{toActName}</b> is thinking…</>
-          : hand && toActName ? <>Waiting for <b>{toActName}</b> <span className="clock">{formatLeft(left)}</span></>
-          : view.nextHandAt ? <>Next hand starting…</>
-          : view.bots ? <>The bots are waiting for you: sit back in or rebuy.</>
-          : <>Waiting for at least 2 players with chips.</>}
-        {canPre && <label className="nt-check pre-check" data-test="my-autocheck" title="Ticked: whenever checking is free this hand, you check automatically. Resets every hand."><input type="checkbox" checked={!!view.me.autoCheck} onChange={(e) => post('autocheck', { on: e.target.checked })} /> Check if free</label>}
+      <div key="t" className={`turnbar pcr-status ${myTurn ? 'mine' : ''}`} aria-live="polite">
+        {myTurn ? <><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn'}</b><span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
+          : hand && toActName && view.seats[toActSeat]?.bot ? <span>🤖 <b>{toActName}</b> is thinking…</span>
+          : hand && toActName ? <><span>Waiting for <b>{toActName}</b></span><span className="clock">{formatLeft(left)}</span></>
+          : view.nextHandAt ? <span>Next hand starting…</span>
+          : view.bots ? <span>The bots are waiting for you: sit back in or rebuy.</span>
+          : <span>Waiting for at least 2 players with chips.</span>}
       </div>,
+    );
+    if (canPre) out.push(
+      <label key="ac" className={`pcr-opt pre-check ${view.me.autoCheck ? 'on' : ''}`} data-test="my-autocheck" title="Ticked: whenever checking is free this hand, you check automatically. Resets every hand.">
+        <input type="checkbox" checked={!!view.me.autoCheck} onChange={(e) => post('autocheck', { on: e.target.checked })} />
+        <PokerPreactionCheck />
+        <span className="pcr-opt-label">Check if free</span>
+      </label>,
     );
   }
   if (myTurn && view.legal && liveDealt) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
@@ -493,19 +553,18 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   if (canCheckFold) {
     const armed = !!view.me.checkFold;
     out.push(
-      <div key="cf" className={`preactionbar ${armed ? 'armed' : ''}`} data-test="preaction-bar">
-        <button
-          type="button"
-          className={`btn preaction-btn ${armed ? 'armed' : ''}`}
-          aria-pressed={armed}
-          data-test="my-checkfold"
-          onClick={() => post('checkfold', { on: !armed, handNumber: hand.number, street: hand.street })}
-        >
-          <span className="pa-box" aria-hidden="true">{armed ? '✓' : ''}</span>
-          <span>{armed ? 'Check / Fold armed' : 'Check / Fold'}</span>
-        </button>
-        <span className="pa-note small muted">{armed ? 'Checks if free, folds to a bet' : 'Auto-check if free, auto-fold to a bet'}</span>
-      </div>,
+      <button
+        key="cf"
+        type="button"
+        className={`pcr-opt preactionbar ${armed ? 'armed' : ''}`}
+        aria-pressed={armed}
+        data-test="my-checkfold"
+        onClick={() => post('checkfold', { on: !armed, handNumber: hand.number, street: hand.street })}
+      >
+        <PokerPreactionCheck />
+        <span className="pcr-opt-label">Check / Fold</span>
+        <span className="pcr-opt-note pa-note">Auto-check if free, auto-fold to a bet</span>
+      </button>,
     );
   }
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
@@ -519,6 +578,10 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   }
   // while the fight prompt is up, the bottom stays readable (the clock keeps ticking) but can't be tapped
   return <div className="tp-bottom" inert={blocked ? '' : undefined} aria-hidden={blocked || undefined}>{out}</div>;
+}
+
+function PokerPreactionCheck() {
+  return <span className="pcr-box" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><path d="M4.8 10.2 8.2 13.5 15.2 6.5" pathLength="1" /></svg></span>;
 }
 
 /** The clock line inside the fight prompt, so the poker clock is never out of sight. */

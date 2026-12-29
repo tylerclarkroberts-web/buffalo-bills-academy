@@ -42,14 +42,15 @@ import { soundscape } from '../valley/audio.js';
 import GuideCare from './GuideCare.jsx';
 import GuideGift from './GuideGift.jsx';
 import GuideEncounter from './GuideEncounter.jsx';
+import BunkmanjiShaft from './BunkmanjiShaft.jsx';
 import { markGuideMoment, planGuideMoment } from './guideTiming.js';
 import BugFriendship from './bugFriendship.jsx';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
-import { Stalker } from './stalker.js';
+import { Stalker, lineOfSight } from './stalker.js';
 import { FaunFollower } from './faunFollower.js';
 import { BugGuide } from './bugGuide.js';
 import { decorateGuide } from './guideAppearance.js';
-import { HeesheeMazode, panOf, proximity } from './heeshee.js';
+import { HeesheeMazode, panOf, proximity, heesheeNoticed } from './heeshee.js';
 import { TampererAmbush } from './tamperer.js';
 import { bondingGuide, defenseLine } from './guideDefense.js';
 import { decoySpot, sabotagedBars, DECOY_RELOCATE_STEPS } from '../../../server/engine/tamperer.js';
@@ -177,7 +178,7 @@ const VISITOR_LINES = [
 const WORM_LINES = ['AN ACID WORM IS ON YOUR GOGGLES. IT IS LOOKING AT YOU.', 'WORM. FACE. KNIFE. IN THAT ORDER.', 'IT IS WARM AND IT IS WIGGLING. CUT IT OFF.', 'THE WORM WOULD LIKE TO BE FRIENDS. CUT IT OFF.'];
 const SUCK_LINE = "IT'S SUCKING YOUR ACID.";
 // Miner health (hurt in server/mines.js): what is taking a piece out of you right now. A cave-in has its own lines.
-const HURT_LINES = { worm: 'THE WORM HAS STARTED ON YOU. CUT IT OFF.', acid: 'YOU ARE STANDING IN THE ACID. IT IS NOT A HOT TUB. STEP BACK.', bug: 'THAT WILD BUG GOT A CHEAP SHOT IN BEFORE IT WENT BACK DOWN.' };
+const HURT_LINES = { worm: 'THE WORM HAS STARTED ON YOU. CUT IT OFF.', acid: 'YOU ARE STANDING IN THE ACID. IT IS NOT A HOT TUB. STEP BACK.', bug: 'THAT WILD BUG GOT A CHEAP SHOT IN BEFORE IT WENT BACK DOWN.', bunkmanji: 'BUNKMANJI DID THAT. FINISH THE GAME.' };
 const CUT_LINES = ['SHLICK. TWO WORMS NOW, BOTH LEAVING.', 'CLEAN CUT. THE FOREMAN WOULD BE PROUD. HE WOULD NOT SAY SO.', 'YOU BOWIE\'D IT.', 'WORM REMOVED. GOGGLES STILL STICKY.'];
 const CAVE_LINE = 'THE ROOF CAME DOWN HERE. GO AROUND.';
 // Horror Night (server/engine/horror.js decides when): once the lights go, the ticker changes its tune.
@@ -1562,15 +1563,25 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const next = decoySpot(maze, { acid: acidTiles(), from, avoid: w.trail, rand: decoyRand });
       if (next) { w.decoy = next; s.setDecoy(next); }
     };
+    // Only a real sighting or hearing counts: the Foreman's heeshee-quit typing test needs this report, and a miner
+    // who never saw or heard the Heeshee should not be locked for clocking out.
+    let heesheeNoticedOnce = false;
+    const heesheeNoticedNow = () => {
+      const sc = sceneRef.current;
+      if (!heeshee?.present || !sc) return false;
+      const los = lineOfSight(maze.grid, sc.pos.x, sc.pos.y, heeshee.x, heeshee.z);
+      return heesheeNoticed(heeshee, { x: sc.pos.x, z: sc.pos.y, yaw: sc.yaw, los, fogFar: sc.scene?.fog?.far });
+    };
     const reportHeesheeSeen = () => {
       if (!shift.heeshee || shift.bugStolen) return;
+      heesheeNoticedOnce = true;
       const body = JSON.stringify({ shiftId: shift.shiftId });
       const headers = { 'content-type': 'application/json' };
       try {
-        if (typeof fetch === 'function') fetch('/api/mines/heeshee/seen', { method: 'POST', credentials: 'same-origin', headers, body, keepalive: true }).catch(() => {});
+        if (typeof fetch === 'function') fetch('/api/mines/heeshee/seen', { method: 'POST', credentials: 'same-origin', headers, body, keepalive: true }).then((r) => { if (!r.ok) heesheeNoticedOnce = false; }).catch(() => { heesheeNoticedOnce = false; });
       } catch { /* leaving the page */ }
     };
-    const onPageHide = () => { if (heeshee?.present || heeshee?.state === 'wandering') reportHeesheeSeen(); };
+    const onPageHide = () => { if (heesheeNoticedOnce || heesheeNoticedNow()) reportHeesheeSeen(); };
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onPageHide);
     // v64: a living hatched Barn bug comes along and pathfinds toward the current glow.
@@ -1677,7 +1688,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (e === 'faun-bleat') audio?.bleat();
         if (e === 'heeshee-appear') {
           setLine('SOMETHING IS MOVING IN THE DARK. IT DOES NOT WALK RIGHT.');
-          api('POST', '/mines/heeshee/seen', { shiftId: shift.shiftId }).catch(() => {});
+          if (!heesheeNoticedOnce && heesheeNoticedNow()) reportHeesheeSeen();
         }
         if (e === 'heeshee-noise') {
           const hm = sceneRef.current?.heeshee; const pos = sceneRef.current?.pos;
@@ -2064,6 +2075,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (heeshee?.present) {
         const d = Math.hypot(scene.pos.x - heeshee.x, scene.pos.y - heeshee.z);
         audio?.heesheeDread(proximity(d));
+        if (!heesheeNoticedOnce && heesheeNoticedNow()) reportHeesheeSeen();
       } else if (heeshee) audio?.heesheeDread(0);
       const dv = scene.doorView(), lv = scene.liftView();
       const l = lv.dist < 2.1 && lv.facing > 0.75 && (dv.dist >= 2.1 || lv.facing >= dv.facing);
@@ -2242,6 +2254,15 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   return (
     <><div className={`m-play${inMoment ? ' is-bonding' : ''}${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
+      <BunkmanjiShaft shift={shift} sceneRef={sceneRef} audio={audio} bug={shift.bug} bugName={shift.bug?.name} still={lowFlash || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches}
+        guards={() => ({ battle: !!(battle || battleRef.current || prey || duelPicker), moria: inMoriaRef.current, hall: doomRef.current || isElHaloActive(), chase: mazodeRef.current?.phase === 'chase' || mazodeRef.current?.phase === 'caught',
+          horror: !!horror, bonding: inMoment, menu: !!(picker || bugMenu || healMenu || mapOpen || dance || wildAsk || stickIntro || duel.invite), training: !!shift.training,
+          away: !!(document.hidden || clockingOut || mineError || done.current || progress >= 1), busy: !!(purple || tamperFx || worms.length) })}
+        onState={(state) => {
+          if (state.result || Object.hasOwn(state, 'pending')) return accept(state);
+          const next = { ...bucketRef.current, hp: state.hp, hurtBy: state.hurtBy };
+          bucketRef.current = next; setBucket(next); setLine(HURT_LINES.bunkmanji);
+        }} />
       {tamperFx && <div className="m-tamper-vignette" data-test="tamper-hold" aria-hidden="true" />}
       {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
@@ -2407,8 +2428,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {scare > 0 && <JumpScare key={scare} calm={lowFlash} />}
       {ambushFlash && <div className={`m-ambush-flash${lowFlash ? ' calm' : ''}`} aria-hidden="true" />}
       {purple && <div className={`m-purple${lowFlash ? ' calm' : ''}`} role="status" data-test="purple"><p>{String(shift.bug?.name || 'Your bug').toUpperCase()} {[, 'IS DRINKING IT.', 'IS COMING BACK. SLOWLY.', 'HAS FALLEN OVER.'][purple]}</p></div>}
-      {mapOpen && <MineMap maze={maze} explored={explored.current} pools={mapPools()} wilds={[...explored.current.wilds].map(id => sceneRef.current?.wilds.get(id)).filter(Boolean)}
-        pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
       {doom === true && <DoorHall elapsedMs={elapsed} onExit={closeDoor} />}
       {doom === 'moria' && <MoriaChamber elapsedMs={elapsed} audio={moriaAudio.current} lowFlash={lowFlash} Pad={MovePad} onExit={leaveMoria} bug={shift.bug && !stolen && !guideOut && !moriaBugGone ? { species: shift.bug.species, style: shift.bug.style || null, name: shift.bug.name || null } : null} onBugTaken={() => moriaBugTaken.current?.()} onFetchLostBug={() => moriaFetchLostBug.current?.()} onRescueBug={(bugId) => moriaRescueBug.current?.(bugId)} onMythrilState={() => api('GET', '/mines/moria/mythril')} onMythrilFound={async () => { await syncMoria(); return api('POST', '/mines/moria/bug-found'); }} onMythrilClaim={async () => { await syncMoria(); return api('POST', '/mines/moria/mythril'); }} onLembasState={() => api('GET', '/mines/moria/lembas')} onLembasEat={async () => { await syncMoria(); return api('POST', '/mines/moria/lembas'); }}
         reduceMotion={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} />}

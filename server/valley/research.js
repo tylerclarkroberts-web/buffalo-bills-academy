@@ -1,6 +1,7 @@
 // The journal and the server use the same permanent checklist. Only field
 // actions can write evidence. The jar is the only consumable on an attempt.
-import { species, available, conditions, undergrowth } from './catalog.js';
+import { species, available, conditions, undergrowth, deepStrata, isLegendaryTitan, isTunedAnomaly } from './catalog.js';
+import { LEGENDARY_CONFIG } from './legendaries.js';
 
 export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
 export const sealsNeeded = (id) => species[id].rank + 1;
@@ -17,14 +18,15 @@ export const clues = {
 export const noteTypes = { feed: 'Feeding', sleep: 'Sleeping', strike: 'Attack' };
 export const studyTicks = 40;
 export const noteBonusMs = 40;
-export const openingSeconds = (s) => (s.id === 'uniontick' ? 3.4 : 2.3 - 0.18 * (s.area % 4));
+export const openingSeconds = (s) => (LEGENDARY_CONFIG[s.id]?.openSeconds ?? (s.id === 'uniontick' ? 3.4 : 2.3 - 0.18 * (s.area % 4)));
 
 // Half-width in seconds. The same 1.6 s pulse drives the server and reticle.
 // Free tagging always uses the ordinary window, regardless of inventory.
 export function sealWidth(id, tier, h, jar) {
   // Keep the first window. Even a fully studied common at tier IV should
   // still have a miss on a Shop-Vac. Only the Velvet Bag bypasses timing.
-  const nominal = 0.365 + (tier - 1) * 0.025 - species[id].rank * 0.089;
+  const base = 0.365 + (tier - 1) * 0.025 - species[id].rank * 0.089;
+  const nominal = isLegendaryTitan(id) ? base * 0.82 : base;
   const multiplier = jar === 'jar-mayo' ? 0.65 : jar === 'jar-shopvac' ? 1.35 : 1;
   return nominal * multiplier + ((h?.notes?.[id]?.length || 0) * noteBonusMs) / 2000;
 }
@@ -116,8 +118,9 @@ export function research(h, id) {
   const s = species[id];
   const steps = [];
   const add = (ok, label) => steps.push({ done: !!ok, label });
+  if (isLegendaryTitan(id)) return steps;
   add(h.tier >= s.need, 'Camp tier ' + s.need);
-  if (s.rank === 3) add(h.tuned, 'Tune the receiver at a blue crystal');
+  if (isTunedAnomaly(id)) add(h.tuned, 'Tune the receiver at a blue crystal');
   // A previously deposited species is proof of study, including older saves.
   if (h.book.includes(id)) return steps;
   if (s.rank) add(h.reports.includes(s.area), 'File this region’s survey');

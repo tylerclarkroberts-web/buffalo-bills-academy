@@ -97,7 +97,7 @@ test('HTTP: spin debits the bet and credits exactly the result, one statement li
     const end = await a.post('/api/slots/end'); assert.equal(end.body.summary.spins, 27); assert.equal((await a.get('/api/slots')).body.session, null);
     // reality check every 100, forced break at 300
     let reality = 0, broke = null;
-    for (let i = 0; i < 300; i++) { s.clock.t += SLOTS.minGapMs; const r = await a.post('/api/slots/spin', { bet: 1 }); assert.equal(r.status, 200); if (r.body.reality) reality++; if (r.body.breakUntil) broke = r.body; }
+    for (let i = 0; i < 300; i++) { s.clock.t += SLOTS.minGapMs + (i % 5) * 40; /* uneven, like a person: a metronome earns a security check */ const r = await a.post('/api/slots/spin', { bet: 1 }); assert.equal(r.status, 200); if (r.body.reality) reality++; if (r.body.breakUntil) broke = r.body; }
     assert.equal(reality, 3); assert.ok(broke && broke.breakUntil === s.clock.t + SLOTS.breakMs);
     s.clock.t += 60e3; assert.equal((await a.post('/api/slots/spin', { bet: 1 })).status, 429);
     s.clock.t += SLOTS.breakMs; assert.equal((await a.post('/api/slots/spin', { bet: 1 })).status, 200);

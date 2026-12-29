@@ -1,7 +1,7 @@
-// Shared Doors of Durin placement (Shaft 7). Pure, zero-I/O so both server reach checks and client rendering agree.
+// Where the Doors of Durin go (client/src/mines/moria.js). On the server side so other hidden things can stay clear of them.
 import { WALK_SPEED } from './mine-movement.js';
 
-export const TILE = 2.2;
+const TILE = 2.2;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /** Seconds of plain walking from the lift to a tile this many tunnel tiles away. */

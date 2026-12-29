@@ -40,7 +40,7 @@ test('version 5 adds only missing hunts once and preserves the original book, ra
   Object.assign(doc.wilds[0], { hidden: true, cycle: 12, shiny: true, respawn: now / 1000 + 999 });
   const original = structuredClone(doc.wilds);
   const world = new World(doc, () => now);
-  assert.equal(doc.version, 6);
+  assert.equal(doc.version, 8);
   assert.ok(world.dirty);
   assert.deepEqual(world.wilds.slice(0, original.length), original);
   const again = new World(structuredClone(doc), () => now);

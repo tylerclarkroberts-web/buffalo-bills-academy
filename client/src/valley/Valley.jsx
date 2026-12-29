@@ -41,6 +41,11 @@ import { insideStrike } from '../../../server/valley/encounters.js';
 import { Details, Radar } from './panels.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
 import FactCard from '../barn/FactCard.jsx';
+import BunkmanjiValley from './BunkmanjiValley.jsx';
+import TrainerBattle from './TrainerBattle.jsx';
+import CampaignDialogue from './campaign/CampaignDialogue.jsx';
+import CampaignJournal from './campaign/CampaignJournal.jsx';
+import NuisanceEncounter from './campaign/NuisanceEncounter.jsx';
 import './valley.css';
 
 const keyMap = {
@@ -63,6 +68,7 @@ const keyMap = {
   Tab: 'next',
   KeyM: 'map',
   KeyJ: 'journal',
+  KeyK: 'campaign',
   KeyB: 'camp',
   Escape: 'menu',
 };
@@ -109,6 +115,9 @@ function info(s, selection) {
     ...s.wilds,
     ...s.players.filter((p) => p !== me),
     ...s.nodes.filter((n) => n.kind !== 'track' && n.kind !== 'bait' && n.kind !== 'nest' && distance(n, me) < 9),
+    ...(s.campaign?.npcs || []).filter((n) => distance(n, me) < 9).map((n) => ({ ...n, kind: 'campaignNpc' })),
+    ...(s.campaign?.worldRunes || []).filter((r) => distance(r, me) < 9).map((r) => ({ ...r, kind: 'campaignRune', name: 'Rune ' + r.numeral + ' · ' + r.name })),
+    ...(s.campaign?.objectives || []).filter((o) => distance(o, me) < 9).map((o) => ({ ...o, kind: 'campaignObj' })),
   ].sort((a, b) => distance(a, me) - distance(b, me));
   const hunt = s.wilds.find((a) => a.id === s.hunt);
   // Miners arrive with their backs to the empty cart. Leave the trail and
@@ -153,6 +162,9 @@ function info(s, selection) {
           card: 'Read',
           relic: 'Tune',
           chair: 'Sit',
+          campaignNpc: 'Talk',
+          campaignRune: 'Collect Rune',
+          campaignObj: 'Retrieve',
         }[target.kind] || 'Gather'
       : main === 'duel'
         ? 'Challenge'
@@ -302,6 +314,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const [preview, place] = useState(null);
   const [autoRun, setAutoRun] = useState(false);
   const [sneak, setSneak] = useState(false);
+  const [campaignModal, setCampaignModal] = useState(null);
+  const [dialogueNpc, setDialogueNpc] = useState(null);
   const [card, setCard] = useState(null);
   const [locker, setLocker] = useState(null);
   const [localNote, setLocalNote] = useState('');
@@ -565,7 +579,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     if (a) cam.yaw = Math.atan2(a.x - me.x, me.z - a.z);
   }
   act.current = (action) => {
-    if (!s || s.lesson) return;
+    if (!s || s.lesson || s.trainerBattle) return;
     if (s.drill) {
       if (action === 'menu' || action === 'stopTraining') send({ act: 'stopTraining' });
       else if (practiceCommands.includes(action) && s.time >= s.drill.at) {
@@ -574,7 +588,18 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       }
       return;
     }
-    if (action === 'skill' && canSneak) action = 'sneak';
+    if (action === 'campaign') {
+      if (dialogueNpc) { setDialogueNpc(null); return; }
+      setCampaignModal((v) => (v ? null : 'quests'));
+      return;
+    }
+    if (action === 'menu' && (campaignModal || dialogueNpc)) {
+      setCampaignModal(null);
+      setDialogueNpc(null);
+      return;
+    }
+    if (campaignModal || dialogueNpc || s.campaign?.nuisanceEncounter) return;
+    if ((action === 'skill' || (action === 'capture' && !caught)) && canSneak) action = 'sneak';
     if (action === 'camp' && !s.safe) action = 'home';
     if (s.clearing && ['bait', 'scan', 'next'].includes(action)) return;
     if (action === 'bait' && (!inField || pursued)) return;
@@ -649,6 +674,19 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (cam.pitch < 0.09) cam.pitch = 0.31;
       cam.yaw = Math.atan2(-me.x, me.z);
       select(null);
+      return;
+    }
+    if (action === 'main' && target?.kind === 'campaignNpc' && !me.duel) {
+      send({ act: 'campaignTalk', npcId: target.id });
+      setDialogueNpc(target.id);
+      return;
+    }
+    if (action === 'main' && target?.kind === 'campaignRune' && !me.duel) {
+      send({ act: 'campaignCollectRune', runeId: target.id });
+      return;
+    }
+    if (action === 'main' && target?.kind === 'campaignObj' && !me.duel) {
+      send({ act: 'campaignInteractObjective', objectiveId: target.id });
       return;
     }
     if (action === 'main' && target?.kind === 'service' && !me.duel) {
@@ -759,7 +797,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       e.preventDefault();
       if (e.repeat) return;
       unlock();
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') setSneak(false);
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (state.current && !state.current.safe) { setAutoRun(false); setSneak((v) => !v); } }
       i.keys.add(e.code);
       if (keyMap[e.code]) act.current(keyMap[e.code]);
     };
@@ -795,15 +833,16 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (state.current && !state.current.lesson && !i.film && !i.death) {
+        const locked = !!(i.panel || state.current.trainerBattle || state.current.campaign?.nuisanceEncounter);
         const k = (a, b) => Number(i.keys.has(a) || i.keys.has(b));
-        if (!i.panel) i.pitch = clamp(i.pitch + dt * (k('PageDown') - k('PageUp')), -1.15, 1.1);
-        if (!i.panel) i.yaw += dt * 2.2 * (Number(i.keys.has('KeyV')) - Number(i.keys.has('KeyZ')));
+        if (!locked) i.pitch = clamp(i.pitch + dt * (k('PageDown') - k('PageUp')), -1.15, 1.1);
+        if (!locked) i.yaw += dt * 2.2 * (Number(i.keys.has('KeyV')) - Number(i.keys.has('KeyZ')));
         const right = i.joy[0] + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
         const forward = -i.joy[1] + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
         if (now - moved >= 50) {
           moved = now;
-          const x = i.panel ? 0 : Math.sin(i.yaw) * forward + Math.cos(i.yaw) * right;
-          const z = i.panel ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
+          const x = locked ? 0 : Math.sin(i.yaw) * forward + Math.cos(i.yaw) * right;
+          const z = locked ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
           // Only repeat idle input on a heartbeat.
           if (
             x ||
@@ -1049,7 +1088,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           : acidStep === 1 && !s.safe && (seep || !!me.mining || (visitor && distance(me, visitor) < 60))
             ? 'acidHide'
             : null;
-  cam.panel = s?.lesson || acidLesson || (card ? 'card' : panel);
+  cam.panel = s?.lesson || acidLesson || (card ? 'card' : dialogueNpc ? 'dialogue' : campaignModal ? 'campaign' : s?.campaign?.nuisanceEncounter ? 'nuisance' : panel);
   const exploring = inField && !pursued && !s.clearing;
   const focusable = exploring && near.filter(a => distance(a, me) <= (a.kind ? 5 : 21)).length > 1;
   const title =
@@ -1374,6 +1413,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </div>
             )}
             {!panel && <>
+            {s.legendary && (
+              <div className={'ev-legendary-banner' + (s.legendary.rarest ? ' ev-legendary-rarest' : '')} role="status">
+                <span className="ev-legendary-tag">{s.legendary.rarest ? 'APEX LEGENDARY' : 'LEGENDARY'}</span>
+                <strong>{s.legendary.name}</strong>
+                <span className="ev-legendary-meta">Lv {s.legendary.level} · {s.legendary.regionName}</span>
+              </div>
+            )}
             <div className="ev-compass">
               <button aria-label="Map" onClick={() => show('map')}>
                 <Radar s={s} me={me} yaw={cam.yaw} />
@@ -1434,6 +1480,16 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               {exploring && (me.sneaking || s.lure || guide?.label === 'Watch quietly') &&
                 button('bait', s.lure ? Math.max(1, Math.ceil(s.lure.until - s.time)) + 's' : 'Bait', 'L')}
               {!fighting && !pursued && button('journal', 'Log', 'J')}
+              {!fighting && !pursued && s.campaign && (
+                <button
+                  type="button"
+                  data-act="campaign"
+                  data-test="open-campaign"
+                  onClick={() => setCampaignModal('quests')}
+                >
+                  <kbd>K</kbd> Campaign{s.campaign.runeCount > 0 ? ' · ' + s.campaign.runeCount + '/13' : ''}
+                </button>
+              )}
               <button data-act="menu" aria-label="Field kit" aria-keyshortcuts="Escape" onClick={() => act.current('menu')}>
                 <kbd>Esc</kbd> Kit
               </button>
@@ -1778,7 +1834,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   {(!!pet.hp || target?.place === 'medic' || target?.place === 'locker') &&
                     !watchingDino &&
                     target &&
-                    (!s.safe || target.partner || target.kind === 'service' || cart) &&
+                    (!s.safe || target.partner || target.kind === 'service' || target.kind === 'campaignNpc' || target.kind === 'campaignRune' || cart) &&
                     !cartAway &&
                     !me.swimming &&
                     (!s.target || caught) &&
@@ -1824,7 +1880,71 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             )}
           </>
         )}
+        {!death && !error && me?.sneaking && <div className="s13-sneak-aura" aria-hidden="true" />}
+        {!death && !error && !panel && !campaignModal && !dialogueNpc && s?.campaign && (
+          <button
+            type="button"
+            className={
+              's13-stealth-hud' +
+              (me?.sneaking ? ' s13-sneaking' : '') +
+              ((s.campaign.nuisanceDinos || []).some((d) => d.state === 'suspicious') ? ' s13-warn' : '')
+            }
+            data-test="stealth-hud"
+            onClick={() => setCampaignModal('gear')}
+            title="Open Stealth Gear & Campaign Journal"
+          >
+            <span>{me?.sneaking ? 'SNEAKING' : 'Stealth ' + (s.campaign.stealth?.rating || 0)}</span>
+            <span>·</span>
+            <span>{Math.round((s.campaign.stealth?.detectionMult || 1) * 100)}% detect</span>
+            <span>·</span>
+            <span>{s.campaign.scrip} Scrip</span>
+          </button>
+        )}
+        {!death && !error && !panel && !campaignModal && !dialogueNpc && canSneak && (
+          <button
+            type="button"
+            className="s13-touch-sneak"
+            data-test="touch-sneak"
+            aria-pressed={sneak}
+            onClick={() => {
+              setAutoRun(false);
+              setSneak((v) => !v);
+            }}
+          >
+            {sneak ? 'Sneaking' : 'Sneak'}
+          </button>
+        )}
+        {!death && !error && campaignModal && s?.campaign && (
+          <CampaignJournal
+            campaign={s.campaign}
+            stock={s.home?.stock}
+            send={send}
+            initialTab={campaignModal}
+            onClose={() => setCampaignModal(null)}
+          />
+        )}
+        {!death && !error && dialogueNpc && (
+          <CampaignDialogue
+            npcId={dialogueNpc}
+            send={send}
+            onClose={() => setDialogueNpc(null)}
+          />
+        )}
+        {!death && !error && s?.campaign?.nuisanceEncounter && (
+          <NuisanceEncounter
+            encounter={s.campaign.nuisanceEncounter}
+            partner={pet}
+            send={send}
+          />
+        )}
+        {!death && !error && s?.trainerBattle && (
+          <TrainerBattle battle={s.trainerBattle} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
+        )}
       </div>
+      {!death && !error && (
+        <BunkmanjiValley s={s} me={me} pet={pet} send={send} audio={audio} yaw={{ get current() { return cam.yaw; } }}
+          menu={!!(panel || card || celebration || cam.film || s?.lesson || s?.trainerBattle)} still={cam.reduced} />
+      )}
       {panel === 'locker' && s?.safe && !me.duel && !error && locker && (
         <MinerLocker id={s.me} locker={locker} onCancel={() => show('')} onUpdate={setLocker}
           onDone={updated => { setLocker(updated); show(''); }} />

@@ -16,8 +16,10 @@ import { validNaturalHistory } from './naturalHistory.js';
 import { validDinosaurLog } from './dinosaurField.js';
 import { validTraces } from './traces.js';
 import { validTraining } from './training.js';
+import { validTrainers, validTrainerBattle } from './trainers.js';
 import { validDiveLog } from './diving.js';
 import { validCase } from './mystery.js';
+import { validCampaign } from './campaign/index.js';
 import { validCollection, validSpecimen } from './expedition.js';
 import { lockerFor, validOutfit } from './locker.js';
 import { World, newWorld } from './world.js';
@@ -50,8 +52,8 @@ function validSave(doc) {
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.acidLessons === undefined || (Number.isInteger(h.acidLessons) && h.acidLessons >= 0 && h.acidLessons <= 3)) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
-    validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
-    validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
+    validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validTrainers(h) && validDiveLog(h.diveLog) &&
+    validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCampaign(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
@@ -61,7 +63,7 @@ function validSave(doc) {
     ));
   return (
     record(doc) &&
-    [1, 2, 3, 4, 5, 6].includes(doc.version) &&
+    [1, 2, 3, 4, 5, 6, 7, 8].includes(doc.version) &&
     (doc.pyramid === undefined || doc.pyramid === 1) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
@@ -78,6 +80,7 @@ function validSave(doc) {
         [p.x, p.z, p.partner.x, p.partner.z, p.partner.level, p.partner.hp].every(Number.isFinite))) &&
       (p.samples == null || areas(p.samples)) &&
       (p.dressing == null || typeof p.dressing === 'boolean') &&
+      validTrainerBattle(p.trainerBattle) &&
       (p.acid == null || (cargo(p.acid) && !doc.profiles[id].acid)) &&
       (!p.guardian || (record(p.guardian) && p.guardian.id === 'county-' + id &&
         p.guardian.species === 'arthropleura' && p.guardian.county === true && doc.profiles[id].notebook &&
@@ -140,6 +143,33 @@ export class Expedition {
         store.commitPlayerDrafts([draft]);
         service.accounts.publish(player, draft.txns.at(-1));
         return true;
+      },
+      (id, battleId, trainer, bornAt) => {
+        // Checkpoint the victory before touching the wallet so a crash cannot mint money twice.
+        this.save();
+        const player = service.accounts.ensure(store.players[id]);
+        if (player.mining?.lastTrainerBattle === battleId) {
+          return { purse: trainer.purse, xp: trainer.xp, jar: trainer.jar || null, jars: 0 };
+        }
+        const draft = { ...player, mining: { ...player.mining, lastTrainerBattle: battleId } };
+        service.accounts.change(draft, trainer.purse, 'valley-trainer', 'Shaft 13 trainer: ' + trainer.name, { save: false, notify: false });
+        store.commitPlayerDrafts([draft]);
+        service.accounts.publish(player, draft.txns.at(-1));
+        let newLevel = null;
+        const pen = barn.doc.pens[id];
+        if (pen && pen.stage === 'creature' && !pen.diedAt && (!bornAt || pen.bornAt === bornAt)) {
+          const updated = { ...pen, xp: (pen.xp || 0) + trainer.xp };
+          barn.commitPen(id, updated);
+          newLevel = levelFor(updated.xp, updated.cap);
+        }
+        let jars = 0;
+        if (trainer.jar && trainer.jarCount > 0 && service.shop?.grantWheelItem) {
+          for (let i = 0; i < trainer.jarCount; i++) {
+            const g = service.shop.grantWheelItem(id, trainer.jar);
+            if (g?.granted) jars++;
+          }
+        }
+        return { purse: trainer.purse, xp: trainer.xp, jar: trainer.jar || null, jars, newLevel };
       }
     );
     if (!this.open) return;
@@ -205,6 +235,11 @@ export class Expedition {
   canEnter() { return this.open; }
   requireAccess(id) {
     if (!this.canEnter(id)) throw new GameError('Shaft 13 is closed for safety.', 403);
+  }
+  /** Security took them: hang up the live socket. Their run, pack and locker are left alone. */
+  kick(id) {
+    for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
+    this.clients.get(id)?.close(4003, 'Security wants a word');
   }
   forget(id) {
     for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
@@ -419,7 +454,7 @@ export class Expedition {
     });
   }
   valid(a) {
-    return this.canEnter(a.id) && this.service.barn.shaftPaid(a.id) &&
+    return this.canEnter(a.id) && !this.detention?.isDetained(a.id) && this.service.barn.shaftPaid(a.id) &&
       (a.sid ? this.service.sessions.lookup(a.sid)?.playerId === a.id : this.gate.public);
   }
   join(ws) {
