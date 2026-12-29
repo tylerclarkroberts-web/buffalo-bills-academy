@@ -20,6 +20,7 @@ import WorkTable from './modes/WorkTable.jsx';
 import { displayTableName, familyHandle, familyMask, familyNotifyTitle, familyShareText, familyTableLabel } from './modes/family.js';
 import { SignIn } from './Home.jsx';
 import { Link } from './Shell.jsx';
+import GeneratedTableTitle from './GeneratedTableTitle.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { SeatBuddy } from './table/TableBug.jsx';
 import { usePartnerHighFive } from './table/HighFive.jsx';
@@ -306,7 +307,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     <div className={`tp-head ${compact ? 'compact' : ''}`}>
       <div className="tp-title">
         <p className="kicker">{view.tourney ? <Link to="/tourney">← Tourney</Link> : <Link to="/?tab=tables">← Tables</Link>} / <span className="mono">{code}</span>{!compact && <>{kind && <span className="tp-botlabel"> · {kind}</span>}{rules}</>}</p>
-        <h1 className="display">{tableName}</h1>
+        {view.generatedName ? <GeneratedTableTitle>{tableName}</GeneratedTableTitle> : <h1 className="display">{tableName}</h1>}
         {!compact && access && <p className="small muted">{access}</p>}
       </div>
       {!compact && <p className="meta hide-s">{stakes}</p>}
