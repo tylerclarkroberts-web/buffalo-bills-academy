@@ -275,107 +275,118 @@ function curbStomp(S) {
 /* ====================================================================================================== */
 
 function walledCity(S) {
-  S.sky(['#1d3f7a', '#4f7fc0', '#9fc3e6', '#f3d9a8', '#ffe9c4'], { clouds: 16 });
-  S.lights({ sky: 0xdfeeff, ground: 0x4a4030, key: 0xfff0d0, keyI: 2.2, rim: 0xffc080, rimI: 1.6, from: [-6, 12, 8] });
+  S.sky(['#180a44', '#601e7e', '#d6446a', '#ff9442', '#ffe29a'], { clouds: 14, stars: 80 });
+  S.lights({ sky: 0xffddb8, ground: 0x4a2438, hemi: 1.0, key: 0xfff0cc, keyI: 2.4, rim: 0x6fd8ff, rimI: 2.2, from: [-6, 13, 8] });
+  // giant glowing anime sunset sun behind the wall
+  const sun = mesh(new THREE.CircleGeometry(14, 48), glow(0xffc850), -8, 17, -65, S.scene);
+  sun.castShadow = false;
+  S.flare(0xffb840, 14, S.scene).position.set(-8, 17, -62);
+  // golden god-rays pouring over the battlements
+  for (const [bx, rot] of [[-5, -0.22], [1, -0.08], [7, 0.14]]) {
+    const ray = S.beam(0xffd080, 0.6, 5.2, 22, 0.12);
+    ray.position.set(bx, 18, -8); ray.rotation.z = rot;
+  }
+  // crisp sunlit cobblestone plaza
   S.ground((g, w, h) => {
-    const R = rng(6); g.fillStyle = '#8d8478'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 24) for (let x = 0; x < w; x += 36) {
-      const o = (y / 24) % 2 ? 18 : 0;
-      g.fillStyle = ['#9a9084', '#847b70', '#a39a8c'][Math.floor(R() * 3)];
-      g.fillRect(x + o + 1, y + 1, 34, 22);
+    const R = rng(31); g.fillStyle = '#c8b494'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 32) for (let x = 0; x < w; x += 48) {
+      const v = 165 + Math.floor(R() * 45);
+      g.fillStyle = 'rgb(' + v + ',' + (v - 16) + ',' + (v - 38) + ')';
+      g.fillRect(x + ((y / 32) % 2 ? 22 : 0) + 2, y + 2, 44, 28);
     }
-  }, { repeat: 12, roughness: 0.9, metalness: 0 });
+  }, { repeat: 12, roughness: 0.45, metalness: 0.08 });
   const stoneTex = canvasTex(256, 256, (g) => {
-    const R = rng(9); g.fillStyle = '#6e675c'; g.fillRect(0, 0, 256, 256);
+    const R = rng(37); g.fillStyle = '#9c8c76'; g.fillRect(0, 0, 256, 256);
     for (let y = 0; y < 256; y += 32) for (let x = -32; x < 256; x += 64) {
       const o = (y / 32) % 2 ? 32 : 0;
-      const v = 120 + Math.floor(R() * 40);
-      g.fillStyle = 'rgb(' + v + ',' + (v - 8) + ',' + (v - 22) + ')';
+      const v = 148 + Math.floor(R() * 42);
+      g.fillStyle = 'rgb(' + v + ',' + (v - 10) + ',' + (v - 24) + ')';
       g.fillRect(x + o + 2, y + 2, 60, 28);
     }
   });
   stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping; stoneTex.repeat.set(10, 2.2);
-  const stone = mat(0xffffff, { map: stoneTex, roughness: 0.95, metalness: 0 });
-  const WALL_H = 11, WALL_Z = -7;
+  const stone = mat(0xffffff, { map: stoneTex, roughness: 0.45, metalness: 0.06 });
+  const WALL_H = 9.5, WALL_Z = -6.5;
   const wall = box(80, WALL_H, 3, stone, 0, WALL_H / 2, WALL_Z, S.scene);
-  // battlements
   for (let i = -16; i <= 16; i++) box(1.4, 1.3, 3.2, stone, i * 2.5, WALL_H + 0.65, WALL_Z, S.scene);
-  box(80, 0.5, 3.8, mat(0x8a8070, { roughness: 0.9 }), 0, WALL_H + 0.1, WALL_Z, S.scene);
-  // town inside: timber houses with steep roofs in front of the wall
-  for (const [x, w, h, c] of [[-9.5, 3.6, 3.2, 0xc9b28a], [-5.8, 2.8, 4.2, 0xb89a72], [6.2, 3.2, 3.8, 0xc4a67e], [10, 3.8, 3.0, 0xb3946c]]) {
-    box(w, h, 3, mat(c, { roughness: 0.85 }), x, h / 2, -3.6, S.scene);
-    const roof = mesh(new THREE.CylinderGeometry(0.01, w * 0.78, 1.8, 4), mat(0x7a3a2a, { roughness: 0.8 }), x, h + 0.9, -3.6, S.scene);
+  box(80, 0.5, 3.8, mat(0xb0a088, { roughness: 0.4 }), 0, WALL_H + 0.1, WALL_Z, S.scene);
+  // vibrant royal banners hanging down the wall
+  for (const bx of [-6.8, -2.4, 2.4, 6.8]) {
+    box(1.1, 4.2, 0.08, mat(0xc81e3a, { roughness: 0.3 }), bx, WALL_H - 2.6, WALL_Z + 1.56, S.scene);
+    box(0.24, 3.6, 0.1, chrome(0xffd23f), bx, WALL_H - 2.5, WALL_Z + 1.58, S.scene);
+  }
+  // colorful glossy timber houses framing the plaza
+  for (const [x, w, h, c, rc] of [[-7.6, 3.2, 3.2, 0xf2dfc0, 0xc83232], [-4.6, 2.5, 3.8, 0xe8cfa4, 0x2a54a8], [4.8, 2.6, 3.6, 0xf0dbb8, 0xc83232], [7.8, 3.2, 3.0, 0xe4c89c, 0x2a54a8]]) {
+    box(w, h, 2.8, mat(c, { roughness: 0.38 }), x, h / 2, -3.2, S.scene);
+    const roof = mesh(new THREE.CylinderGeometry(0.01, w * 0.78, 1.7, 4), mat(rc, { roughness: 0.3 }), x, h + 0.85, -3.2, S.scene);
     roof.rotation.y = Math.PI / 4;
-    for (const dx of [-w * 0.25, w * 0.25]) box(0.6, 0.7, 0.06, glow(0x3a4a6a), x + dx, h * 0.55, -2.08, S.scene);
-    for (let k = 0; k < 3; k++) box(0.12, h, 0.05, mat(0x4a3020), x - w / 2 + (k + 0.5) * w / 3, h / 2, -2.08, S.scene);
+    for (const dx of [-w * 0.25, w * 0.25]) box(0.58, 0.68, 0.06, glow(0xffe088), x + dx, h * 0.55, -1.78, S.scene);
+    for (let k = 0; k < 3; k++) box(0.12, h, 0.05, mat(0x5a341e), x - w / 2 + (k + 0.5) * w / 3, h / 2, -1.78, S.scene);
   }
-  // tall anchor towers the hero's cables hook onto
+  // tall anchor towers with glowing braziers
   const anchors = [];
-  for (const x of [-12.5, 12.5]) {
-    box(2.2, 15, 2.2, stone, x, 7.5, -5.2, S.scene);
-    mesh(new THREE.ConeGeometry(1.9, 2.6, 4), mat(0x3d4f6a, { roughness: 0.7 }), x, 16.3, -5.2, S.scene).rotation.y = Math.PI / 4;
-    anchors.push(new THREE.Vector3(x, 14.2, -4.0));
+  for (const x of [-9.2, 9.2]) {
+    box(2.2, 13.2, 2.2, stone, x, 6.6, -4.8, S.scene);
+    mesh(new THREE.ConeGeometry(1.9, 2.6, 4), mat(0x284888, { roughness: 0.28 }), x, 14.5, -4.8, S.scene).rotation.y = Math.PI / 4;
+    S.flare(0xff9420, 2.6, S.scene).position.set(x, 12.6, -3.5);
+    anchors.push(new THREE.Vector3(x, 12.2, -3.6));
   }
-  S.scene.fog = new THREE.Fog(0xe8d6b0, 40, 120);
+  S.scene.fog = new THREE.Fog(0xd88878, 36, 110);
   return { wall, anchors, WALL_H, WALL_Z };
 }
 
-/** Our giant: round head, big nose, rosy cheeks, handlebar moustache, tall cream cowboy hat with a gold band. */
+/** Original goofy giant oaf: glossy round head, rosy cheeks, handlebar moustache, comically TOO-SMALL cowboy hat. */
 function giantShowman(S) {
-  const g = group(S.scene, 1.5, -16, -12.5);
-  const skin = mat(0xe8b08a, { roughness: 0.6 }), blush = mat(0xd8705a, { roughness: 0.7 });
-  const hair = mat(0x5a3420, { roughness: 0.8 });
-  const head = ball(3.2, skin, 0, 0, 0, g); head.scale.set(1, 1.08, 0.92);
-  // ears
-  for (const s of [-1, 1]) ball(0.7, skin, s * 3.15, -0.2, 0, g).scale.set(0.5, 1, 0.8);
-  // eyes: big whites with dark pupils, heavy brows
+  const g = group(S.scene, 0.6, -15, -11.2);
+  const skin = mat(0xf2b88e, { roughness: 0.28, metalness: 0.08 }), blush = mat(0xf06858, { roughness: 0.35 });
+  const hair = mat(0x5c3018, { roughness: 0.35 });
+  const head = ball(3.5, skin, 0, 0, 0, g); head.scale.set(1.04, 1.08, 0.92);
+  for (const s of [-1, 1]) ball(0.76, skin, s * 3.45, -0.2, 0, g).scale.set(0.5, 1, 0.8);
   for (const s of [-1, 1]) {
-    const white = ball(0.78, mat(0xfbf8f0, { roughness: 0.3 }), s * 1.2, 0.55, 2.62, g); white.scale.z = 0.45;
-    ball(0.36, glow(0x1a120c), s * 1.1, 0.5, 2.95, g).scale.z = 0.4;
-    ball(0.12, glow(0xffffff), s * 1.0, 0.66, 3.08, g);
-    const brow = box(1.7, 0.32, 0.3, hair, s * 1.25, 1.65, 2.75, g); brow.rotation.z = s * 0.18;
-    ball(0.62, blush, s * 2.05, -0.55, 2.45, g).scale.set(1, 0.6, 0.3);
+    const white = ball(0.88, mat(0xffffff, { roughness: 0.15 }), s * 1.28, 0.62, 2.85, g); white.scale.z = 0.45;
+    ball(0.42, glow(0x140d0a), s * 1.18, 0.56, 3.22, g).scale.z = 0.4;
+    ball(0.15, glow(0xffffff), s * 1.06, 0.74, 3.36, g);
+    const brow = box(1.85, 0.36, 0.34, hair, s * 1.32, 1.8, 3.0, g); brow.rotation.z = s * 0.22;
+    ball(0.72, blush, s * 2.25, -0.58, 2.65, g).scale.set(1, 0.6, 0.3);
   }
-  const nose = ball(0.72, mat(0xdc9a74, { roughness: 0.6 }), 0, -0.25, 3.05, g); nose.scale.set(0.85, 1.1, 1);
-  // handlebar moustache
+  const nose = ball(0.82, mat(0xe69c72, { roughness: 0.28 }), 0, -0.25, 3.32, g); nose.scale.set(0.88, 1.1, 1);
   for (const s of [-1, 1]) {
-    const m = ball(0.9, hair, s * 0.95, -1.25, 2.75, g); m.scale.set(1.25, 0.38, 0.4); m.rotation.z = s * 0.25;
-    const curl = mesh(new THREE.TorusGeometry(0.32, 0.13, 8, 16, Math.PI * 1.4), hair, s * 2.05, -1.0, 2.7, g); curl.rotation.z = s > 0 ? -0.6 : Math.PI + 0.6;
+    const m = ball(1.0, hair, s * 1.05, -1.35, 3.0, g); m.scale.set(1.3, 0.4, 0.42); m.rotation.z = s * 0.25;
+    const curl = mesh(new THREE.TorusGeometry(0.36, 0.14, 10, 18, Math.PI * 1.4), hair, s * 2.25, -1.08, 2.95, g); curl.rotation.z = s > 0 ? -0.6 : Math.PI + 0.6;
   }
-  // grin with big square cartoon teeth (a smile, not injury)
-  const mouth = ball(1.35, mat(0x5a1a1a, { roughness: 0.6 }), 0, -2.05, 2.55, g); mouth.scale.set(1.15, 0.55, 0.3);
-  box(2.2, 0.42, 0.12, mat(0xfffbef, { roughness: 0.4 }), 0, -1.82, 2.92, g);
-  // sideburns and the hat
-  for (const s of [-1, 1]) box(0.5, 1.8, 0.5, hair, s * 2.95, 0.3, 1.2, g);
-  const hat = group(g, 0, 3.0, -0.2);
-  const felt = mat(0xe9dcc0, { roughness: 0.75 }), band = mat(0xc89a2a, { metalness: 0.6, roughness: 0.35 });
-  const brim = cyl(5.2, 5.2, 0.22, felt, 0, 0, 0, hat, 40); brim.scale.z = 0.86;
-  for (const s of [-1, 1]) { const edge = cyl(5.2, 5.2, 0.22, felt, 0, 0, 0, hat, 40); edge.scale.set(0.55, 1, 0.86); edge.position.x = s * 3.2; edge.rotation.z = s * -0.18; edge.position.y = 0.35; }
-  cyl(2.3, 2.6, 3.6, felt, 0, 1.9, 0, hat, 32).scale.z = 0.86;
-  cyl(2.62, 2.62, 0.6, band, 0, 0.45, 0, hat, 32).scale.z = 0.87;
-  // shoulders and collar rising behind the wall later
-  const coat = mat(0x5b2a6e, { roughness: 0.6 });
-  const shoulders = ball(4.6, coat, 0, -5.2, -0.6, g); shoulders.scale.set(1.5, 0.7, 0.8);
-  box(2.2, 1.2, 0.3, mat(0xf4efe2), 0, -3.9, 2.4, g);
-  const tie = mesh(new THREE.ConeGeometry(0.45, 1.8, 4), mat(0xb0202a), 0, -5.0, 2.6, g); tie.rotation.x = Math.PI;
-  // arms and huge hands, hidden until the snatch
+  const mouth = ball(1.5, mat(0x6e141a, { roughness: 0.3 }), 0, -2.2, 2.8, g); mouth.scale.set(1.18, 0.58, 0.32);
+  box(2.45, 0.48, 0.14, mat(0xffffff, { roughness: 0.15 }), 0, -1.96, 3.18, g);
+  for (const s of [-1, 1]) box(0.55, 1.9, 0.55, hair, s * 3.25, 0.3, 1.2, g);
+  // comically TOO-SMALL cowboy hat perched on top of his huge round head!
+  const hat = group(g, 0.18, 3.55, -0.1);
+  hat.rotation.z = -0.14;
+  const felt = mat(0xf6e6c2, { roughness: 0.32 }), band = chrome(0xffc933);
+  const brim = cyl(2.6, 2.6, 0.18, felt, 0, 0, 0, hat, 32); brim.scale.z = 0.86;
+  for (const s of [-1, 1]) { const edge = cyl(2.6, 2.6, 0.18, felt, 0, 0, 0, hat, 32); edge.scale.set(0.55, 1, 0.86); edge.position.x = s * 1.55; edge.rotation.z = s * -0.22; edge.position.y = 0.22; }
+  cyl(1.18, 1.35, 2.1, felt, 0, 1.1, 0, hat, 28).scale.z = 0.86;
+  cyl(1.38, 1.38, 0.38, band, 0, 0.3, 0, hat, 28).scale.z = 0.87;
+  // glossy purple coat shoulders and red tie
+  const coat = mat(0x7024a8, { roughness: 0.28, metalness: 0.15 });
+  const shoulders = ball(5.0, coat, 0, -5.4, -0.6, g); shoulders.scale.set(1.5, 0.72, 0.8);
+  box(2.4, 1.3, 0.32, mat(0xffffff), 0, -4.1, 2.6, g);
+  const tie = mesh(new THREE.ConeGeometry(0.5, 1.9, 4), mat(0xe62436, { roughness: 0.25 }), 0, -5.2, 2.8, g); tie.rotation.x = Math.PI;
   const arms = [-1, 1].map((s) => {
-    const sh = group(g, s * 5.6, -5.0, 0.2);
-    const upper = cyl(0.95, 1.1, 5.2, coat, 0, -2.6, 0, sh, 14);
-    const fore = group(sh, 0, -5.2, 0);
-    cyl(0.8, 0.95, 4.6, coat, 0, -2.3, 0, fore, 14);
-    const hand = group(fore, 0, -4.9, 0);
-    ball(1.25, skin, 0, 0, 0, hand).scale.set(1, 0.8, 0.9);
-    for (let f = 0; f < 4; f++) { const fg = cyl(0.26, 0.3, 1.5, skin, (f - 1.5) * 0.55, -0.6, 0.7, hand, 8); fg.rotation.x = 0.9; }
-    ball(0.45, skin, -s * 1.1, -0.2, 0.5, hand);
+    const sh = group(g, s * 5.8, -5.2, 0.2);
+    cyl(1.0, 1.15, 5.4, coat, 0, -2.7, 0, sh, 14);
+    const fore = group(sh, 0, -5.4, 0);
+    cyl(0.85, 1.0, 4.8, coat, 0, -2.4, 0, fore, 14);
+    const hand = group(fore, 0, -5.1, 0);
+    ball(1.35, skin, 0, 0, 0, hand).scale.set(1, 0.82, 0.92);
+    for (let f = 0; f < 4; f++) { const fg = cyl(0.28, 0.32, 1.6, skin, (f - 1.5) * 0.58, -0.62, 0.72, hand, 8); fg.rotation.x = 0.9; }
+    ball(0.48, skin, -s * 1.15, -0.2, 0.52, hand);
     return { sh, fore, hand, s };
   });
-  return { g, arms, head };
+  return { g, arms, head, hat };
 }
 
-/** Cable from a hook point to the hero's hip, drawn as a thin stretched cylinder. */
+/** Cable from a hook point to the hero's hip, drawn as a glowing silver-cyan grapple line. */
 function cable(parent) {
-  const m = mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 6), mat(0x202028, { metalness: 0.6 }), 0, 0, 0, parent);
+  const m = mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), glow(0xb8f0ff), 0, 0, 0, parent);
   const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
   m.to = (a, b) => {
     dir.subVectors(b, a); const len = dir.length();
@@ -389,104 +400,110 @@ function wallGiant(S) {
   const city = walledCity(S);
   const hero = S.win[0];
   const giant = giantShowman(S);
-  // hero's gear: leather harness straps and hip canisters, plain and original (no insignia)
-  const leather = mat(0x4a2e1c, { roughness: 0.6 });
-  for (const s of [-1, 1]) { const st = box(0.1, 0.75, 0.03, leather, s * 0.14, 0.36, 0.21, hero.torso); st.rotation.z = s * 0.35; }
-  box(0.62, 0.08, 0.42, leather, 0, 0.02, 0, hero.hips);
-  for (const s of [-1, 1]) cyl(0.09, 0.09, 0.36, chrome(0xb8bcc4), s * 0.36, -0.05, -0.05, hero.hips, 10);
+  const leather = mat(0x5a321c, { roughness: 0.32 });
+  for (const s of [-1, 1]) { const st = box(0.11, 0.78, 0.04, leather, s * 0.14, 0.36, 0.21, hero.torso); st.rotation.z = s * 0.35; }
+  box(0.64, 0.09, 0.44, leather, 0, 0.02, 0, hero.hips);
+  for (const s of [-1, 1]) cyl(0.1, 0.1, 0.38, chrome(0xd8e4f0), s * 0.36, -0.05, -0.05, hero.hips, 10);
   const cables = [cable(S.scene), cable(S.scene)];
   const hip = new THREE.Vector3();
-  // townsfolk: the losers, plus a few extras
   const folk = S.lose;
-  const pot = group(S.scene, 0.2, 0, 2.2);
-  const cols = [0xd8202a, 0x1f3fa8, 0x1a1a1a, 0xf4f4f4, 0x1f8a3a, 0xffd23f];
-  for (let s = 0; s < 6; s++) for (let k = 0; k < 8; k++) cyl(0.22, 0.22, 0.065, mat(cols[(s + k) % cols.length], { roughness: 0.35 }), Math.cos(s * 1.05) * 0.55, 0.035 + k * 0.067, Math.sin(s * 1.05) * 0.55, pot, 18);
-  const rubble = S.burst({ count: 70, at: [1.5, 10.5, -5.5], speed: 4, up: 2, gravity: 9, size: 0.35, shape: 'rock', colors: [0x8a8070, 0x6e675c, 0xa39884], life: 2.2, seed: 2 });
-  const steam = S.burst({ count: 60, at: [1.5, 11, -9], speed: 2.5, up: 3.5, gravity: -0.5, size: 0.5, shape: 'rock', colors: [0xf0ece4, 0xd8d4cc], life: 2.6, seed: 7 });
-  const chips = S.burst({ count: 80, at: [0.2, 1, 2.2], speed: 3, up: 4, gravity: 6, size: 0.14, colors: cols, life: 1.6 });
-  // speed lines pinned to the camera while the hero zips
-  const lines = group(S.camera);
-  const lineM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false });
-  const R = rng(3);
-  for (let i = 0; i < 36; i++) {
-    const a = (i / 36) * TAU + R() * 0.1, r0 = 0.55 + R() * 0.2;
-    const l = mesh(new THREE.PlaneGeometry(0.012 + R() * 0.012, 0.5 + R() * 0.6), lineM, Math.cos(a) * (r0 + 0.4), Math.sin(a) * (r0 + 0.4) * 0.7, -2, lines);
-    l.rotation.z = a - HALF; l.renderOrder = 60;
-  }
+  // huge glittering pot stack right in foreground center
+  const pot = group(S.scene, 0.2, 0, 1.9);
+  const cols = [0xef4444, 0x2563eb, 0x18181b, 0xf8fafc, 0x22c55e, 0xffd23f];
+  for (let s = 0; s < 7; s++) for (let k = 0; k < 10; k++) cyl(0.26, 0.26, 0.072, mat(cols[(s + k) % cols.length], { roughness: 0.22, metalness: 0.35 }), Math.cos(s * 0.9) * 0.62, 0.036 + k * 0.074, Math.sin(s * 0.9) * 0.62, pot, 18);
+  const rubble = S.burst({ count: 90, at: [0.6, 9.8, -5.0], speed: 5.5, up: 3.5, gravity: 9.5, size: 0.38, shape: 'rock', colors: [0xb4a48c, 0x867864, 0xd8c8ac], life: 2.2, seed: 41 });
+  const steam = S.boom([0.6, 10.5, -8.5], 6.5, [0xfff2c8, 0xffa834, 0xff5a20]);
+  const wave = S.shockwave(0xffd23f, 6.2);
+  wave.position.set(0.2, 0.08, 1.9);
+  const chips = S.burst({ count: 95, at: [0.2, 0.9, 1.9], speed: 6.2, up: 7.4, gravity: 9.5, size: 0.16, shape: 'chip', colors: [0xffd23f, 0xff4040, 0x22c55e, 0x38bdf8, 0xffffff], life: 2.4, seed: 43 });
+  // anime speed lines pinned to the camera while the hero zips
+  const lineTex = canvasTex(512, 512, (g, w, h) => {
+    g.strokeStyle = 'rgba(255,255,255,.78)'; g.lineWidth = 3;
+    for (let i = 0; i < 48; i++) { const a = (i / 48) * TAU; g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 145, h / 2 + Math.sin(a) * 145); g.lineTo(w / 2 + Math.cos(a) * 265, h / 2 + Math.sin(a) * 265); g.stroke(); }
+  });
+  const lineM = new THREE.MeshBasicMaterial({ map: lineTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+  const lines = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.8), lineM);
+  lines.position.set(0, 0, -2.1); S.camera.add(lines);
+
   const words = fx(
-    shout(S, 'THE WALL STANDS!', 'chrome', 0.3, 1.9, { y: 0.35, height: 0.12 }),
-    shout(S, 'SOMETHING IS COMING...', 'chrome', 2.4, 4.0, { y: 0.35, height: 0.1 }),
-    shout(S, 'GUESS WHO CLEARED THE WALL', 'fire', 5.7, 7.0, { y: -0.3, height: 0.16 }),
-    shout(S, 'POT: SNATCHED', 'gold', 7.6, 8.5, { y: 0.34, height: 0.14 }),
+    shout(S, 'THE WALL STANDS!', 'chrome', 0.3, 1.9, { y: 0.35, height: 0.13 }),
+    shout(S, 'SOMETHING IS COMING…', 'chrome', 2.4, 4.1, { y: 0.35, height: 0.12 }),
+    shout(S, 'GUESS WHO CLEARED THE WALL', 'fire', 5.5, 6.9, { y: -0.3, height: 0.17 }),
+    shout(S, 'POT: SNATCHED!', 'gold', 7.1, 8.5, { y: 0.34, height: 0.19 }),
   );
-  const RISE = 3.4, FALL = 5.4, SNATCH = 7.0;
+  const RISE = 3.2, FALL = 5.2, SNATCH = 6.9;
   const heroPath = (t) => {
-    // swings in a wide arc across the town, cables alternating anchors
-    const k = t * 1.35;
-    return [Math.sin(k) * (S.aspect < 1 ? 4.2 : 7.5), 4.2 + Math.cos(k * 2) * 1.6 + 1.2, 0.5 + Math.cos(k) * 2.2];
+    const k = t * 1.45;
+    return [Math.sin(k) * (S.aspect < 1 ? 3.2 : 5.4), 3.6 + Math.cos(k * 2) * 1.4 + 1.1, 0.2 + Math.cos(k) * 1.8];
   };
   return (t) => {
-    // giant rises slowly from behind the wall
-    const rise = smooth(span(t, RISE, FALL + 0.2));
-    giant.g.position.y = lerp(-18, 16.6, rise) - easeIn(span(t, SNATCH + 0.6, 8.5)) * 1.2;
-    giant.g.rotation.y = Math.sin(t * 0.6) * 0.05;
-    giant.g.rotation.x = lerp(0.12, -0.05, rise);
-    // townsfolk panic once the hat shows
-    const scared = t > RISE + 0.6;
+    const rise = smooth(span(t, RISE, FALL + 0.15));
+    giant.g.position.y = lerp(-16, 14.8, rise) - easeIn(span(t, SNATCH + 0.6, 8.5)) * 1.1;
+    giant.g.rotation.y = Math.sin(t * 0.9) * 0.08;
+    giant.g.rotation.x = lerp(0.14, -0.06, rise);
+    giant.hat.rotation.z = -0.14 + Math.sin(t * 5) * 0.06;
+
+    const scared = t > RISE + 0.5;
     folk.forEach((a, i) => {
-      const x0 = (i - (folk.length - 1) / 2) * 1.7 - 1.5;
-      if (!scared) a.set({ ...stand(t, i), headX: -0.35 }).put(x0, 0, 1.2 + (i % 2) * 0.8, Math.PI);
-      else {
-        const k = span(t, RISE + 0.6 + i * 0.1, 8.5);
-        const s = Math.sin(t * 14 + i);
+      const x0 = (i - (folk.length - 1) / 2) * 1.45 - 0.5;
+      if (!scared) a.set({ ...stand(t, i), headX: -0.35 }).put(x0, 0, 1.4 + (i % 2) * 0.6, Math.PI);
+      else if (t < SNATCH + 0.4) {
+        const k = span(t, RISE + 0.5 + i * 0.08, SNATCH + 0.4);
+        const s = Math.sin(t * 16 + i);
         const dir = i % 2 ? 1 : -1;
-        a.set({ lean: 0.3, armL: [s * 1.3, 0.6, 1.5], armR: [-s * 1.3, 0.6, 1.5], legL: [s, 0.1, Math.max(0, -s) * 1.2], legR: [-s, 0.1, Math.max(0, s) * 1.2], hipsY: Math.abs(s) * 0.1 }).put(x0 + dir * k * 6.5, 0, 1.2 + (i % 2) * 0.8 + Math.sin(k * 6 + i) * 0.4, dir * HALF);
+        a.set({ lean: 0.32, armL: [s * 1.4, 0.7, 1.6], armR: [-s * 1.4, 0.7, 1.6], legL: [s, 0.1, Math.max(0, -s) * 1.2], legR: [-s, 0.1, Math.max(0, s) * 1.2], hipsY: Math.abs(s) * 0.12 }).put(x0 + dir * k * 2.8, 0, 1.4 + (i % 2) * 0.6, dir * HALF);
+      } else {
+        // launched by the giant's snatch shockwave!
+        const k = span(t, SNATCH + 0.4, 8.5);
+        const dir = i % 2 ? 1 : -1;
+        a.set(flail(t, i)).put(x0 + dir * (2.8 + k * 3.8), Math.sin(Math.min(1, k * 1.4) * Math.PI) * 3.2, 1.6 + k * 2.0, dir * k * 2.4, (HALF + TAU) * easeOut(k), dir * k);
       }
-      a.label(true, 0.85);
+      a.label(true, 0.88);
     });
-    // hero: zips on cables until the reveal, then lands and stares up
+
     const zip = t < FALL;
     if (zip) {
       const [x, y, z] = heroPath(t);
-      const vx = Math.cos(t * 1.35);
-      hero.set({ lean: 0.5, armL: [2.4, 0.5, 0.4], armR: [2.4, 0.5, 0.4], legL: [-0.6, 0.1, 0.9], legR: [-0.2, 0.1, 0.4] }).put(x, y, z, vx > 0 ? HALF : -HALF, 0, -vx * 0.35);
+      const vx = Math.cos(t * 1.45);
+      hero.set({ lean: 0.55, armL: [2.4, 0.5, 0.4], armR: [2.4, 0.5, 0.4], legL: [-0.6, 0.1, 0.9], legR: [-0.2, 0.1, 0.4] }).put(x, y, z, vx > 0 ? HALF : -HALF, 0, -vx * 0.35);
       hero.hips.getWorldPosition(hip);
-      const anchor = cables.map((_, i) => city.anchors[(Math.floor(t * 1.35 / Math.PI) + i) % 2]);
+      const anchor = cables.map((_, i) => city.anchors[(Math.floor(t * 1.45 / Math.PI) + i) % 2]);
       cables.forEach((c, i) => { c.visible = true; c.to(anchor[i], hip.clone().add(new THREE.Vector3(i ? 0.3 : -0.3, 0, 0))); });
     } else {
       cables.forEach((c) => { c.visible = false; });
-      const k = easeOut(span(t, FALL, FALL + 0.6));
+      const k = easeOut(span(t, FALL, FALL + 0.55));
       const [x, y, z] = heroPath(FALL);
-      hero.set(t < SNATCH ? { ...stand(t), headX: -0.6, armL: [0.2, 0.5, 0.3], armR: [0.2, 0.5, 0.3] } : { ...panic(t * 0.4), headX: -0.4 }).put(lerp(x, -3.2, k), lerp(y, 0, easeIn(k)), lerp(z, 3.0, k), 0.2);
+      hero.set(t < SNATCH ? { ...stand(t), headX: -0.55, armL: [0.3, 0.6, 0.3], armR: [0.3, 0.6, 0.3] } : flex(t)).put(lerp(x, -2.0, k), lerp(y, 0, easeIn(k)), lerp(z, 2.8, k), 0.25);
     }
-    hero.label(true, 0.9);
-    S.win.slice(1).forEach((a, i) => { a.set(scared ? panic(t * 0.5, i) : stand(t, i)).put(4.5 + i * 1.2, 0, 3.4, 0); a.label(true, 0.85); });
-    lineM.opacity = zip && t > 0.6 ? 0.55 * Math.min(1, Math.abs(Math.cos(t * 1.35)) * 1.6) : 0;
-    lines.scale.x = S.aspect < 1 ? 0.7 : 1.4;
+    hero.label(true, 0.95);
+    S.win.slice(1).forEach((a, i) => { a.set(scared ? cheer(t, i) : stand(t, i)).put(2.8 + i * 1.1, 0, 2.8, -0.3); a.label(true, 0.88); });
+    lineM.opacity = zip && t > 0.5 ? 0.6 * Math.min(1, Math.abs(Math.cos(t * 1.45)) * 1.6) : 0;
+    lines.scale.x = S.aspect < 1 ? 0.72 : 1.4;
     rubble.draw(t >= FALL ? t - FALL : -1);
-    steam.draw(t >= RISE + 0.4 ? t - RISE - 0.4 : -1);
-    // the snatch: right arm reaches over the wall and scoops the pot
+    steam.draw(t >= RISE + 0.4 ? t - RISE - 0.4 : -1, 2.2);
+    wave.draw(span(t, SNATCH + 0.4, SNATCH + 1.25));
+
     const [ra, la] = [giant.arms[1], giant.arms[0]];
-    const reach = easeOut(span(t, SNATCH - 0.4, SNATCH + 0.5));
-    const lift = easeIn(span(t, SNATCH + 0.6, 8.5));
-    ra.sh.rotation.set(lerp(0.1, -2.35, reach) + lift * 0.9, 0, -0.25 + reach * 0.1);
+    const reach = easeOut(span(t, SNATCH - 0.4, SNATCH + 0.45));
+    const lift = easeIn(span(t, SNATCH + 0.55, 8.5));
+    ra.sh.rotation.set(lerp(0.1, -2.4, reach) + lift * 0.9, 0, -0.25 + reach * 0.1);
     ra.fore.rotation.x = lerp(-0.2, -0.55, reach) + lift * 0.6;
     la.sh.rotation.set(0.1, 0, 0.35); la.fore.rotation.x = -0.3;
-    if (t > SNATCH + 0.45) {
-      pot.position.set(lerp(0.2, 2.6, lift), lerp(0, 12.5, lift), lerp(2.2, -6.5, lift));
-      pot.rotation.z = lift * 0.4;
+    if (t > SNATCH + 0.4) {
+      pot.position.set(lerp(0.2, 2.2, lift), lerp(0, 12.0, lift), lerp(1.9, -6.0, lift));
+      pot.rotation.z = lift * 0.45;
     }
     pot.visible = t < 8.35;
-    chips.draw(t >= SNATCH + 0.45 && t < SNATCH + 1.2 ? t - SNATCH - 0.45 : -1);
+    chips.draw(t >= SNATCH + 0.4 ? t - SNATCH - 0.4 : -1);
     words(t);
     shoot(S, t, [
-      [0, [0, 3.0, 16], [0, 6.5, -7], [1.5, 3.4, 14.5], [0, 7, -7], 50],
-      [1.9, [-4, 2.2, 9], [0, 5, -4], [3.5, 3.0, 9.5], [0, 6, -5], 52],
-      [RISE, [0, 1.6, 13], [1.5, 9, -9], [0, 2.2, 14], [1.5, 12, -10], 50],
-      [FALL, [-2, 4.0, 17], [1.5, 8.5, -9], [1, 4.4, 18], [1.5, 9, -9], 52],
-      [SNATCH - 0.3, [3.5, 3.6, 14], [1.0, 6.0, -3], [2.0, 4.0, 15], [1.5, 6.5, -3], 50],
-    ], 8.5, [[FALL, 0.45], [SNATCH + 0.45, 0.2]]);
-    return { flash: flash(t, FALL, '#fff4e0', 0.3), still: 6.3, label: '' };
+      [0, [0, 2.6, 10.5], [0, 4.4, -3.5], [1.4, 3.0, 9.6], [0, 4.8, -3.5], 48],
+      [1.9, [-3.4, 2.2, 7.2], [0, 3.8, -2.5], [2.6, 2.8, 7.6], [0, 4.6, -3.5], 50],
+      [RISE, [0, 1.5, 9.5], [0.6, 7.8, -7.5], [0, 2.0, 10.2], [0.6, 10.8, -8.5], 48],
+      [FALL, [-1.4, 2.8, 12.2], [0.6, 7.8, -7.5], [0.8, 3.1, 12.6], [0.6, 8.2, -7.5], 50],
+      [SNATCH - 0.3, [2.8, 2.6, 9.8], [0.4, 4.2, -1.5], [1.6, 3.2, 10.6], [0.6, 5.2, -2.5], 48],
+    ], 8.5, [[FALL, 0.5], [SNATCH + 0.4, 0.35]]);
+    return { flash: flash(t, FALL, '#ffe8b0', 0.32) || flash(t, SNATCH + 0.4, '#ffd23f', 0.22), still: 6.2, label: '' };
   };
 }
 
