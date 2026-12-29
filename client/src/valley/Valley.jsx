@@ -1800,7 +1800,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {!panel && (
               <>
                 <Joystick input={input} />
-                {!me.swimming && !caught && (s.safe || !s.clearing || !!s.haul.length) && (
+                {!burned && !me.swimming && !caught && (s.safe || !s.clearing || !!s.haul.length) && (
                   <button
                     className="ev-run"
                     data-act="run"
