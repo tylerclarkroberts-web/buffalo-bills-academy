@@ -318,6 +318,8 @@ export class NuisanceDinosaurManager {
         p.nuisanceEncounter ||
         huntedByPredator(p) ||
         p.swimming ||
+        p.burned ||
+        (p.inDialogueUntil || 0) > t ||
         (p.nuisanceGraceUntil || 0) > t;
 
       const h = profileOf(p);

@@ -310,6 +310,7 @@ function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const burned = !!p.burned;
   if (burned) p.dodge = 0;
   p.sneaking = !burned && !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
+  if (p.sneaking) p.lastSneakedAt = t;
   const run = !burned && moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
   let pace = burned ? CRAWL_SPEED : p.sneaking ? 2.1 * sneakSpeedMult : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
   if (depth > MAX_WADE) pace = Math.min(burned ? CRAWL_SPEED * 0.85 : Infinity, (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83));
@@ -1234,6 +1235,7 @@ export class World {
     }
     if (m.act === 'move') {
       if (![m.x, m.z, m.yaw].every(Number.isFinite)) return;
+      if (Math.hypot(m.x, m.z) > 0.05) p.inDialogueUntil = 0;
       const len = Math.max(1, Math.hypot(m.x, m.z));
       p.input = {
         sneak: m.sneak === true,
@@ -2627,7 +2629,7 @@ export class World {
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
       drillArm: p.drillArm ? true : undefined,
-      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || campaignGuide(h) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
+      guide: acidMarker(p, h) || h.waypoint || campaignGuide(h) || caseGuide(h) || countyGuide(h, p) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,
       burned: p.burned ? true : undefined,
       healing: p.healing

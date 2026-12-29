@@ -10,8 +10,11 @@ import { MATERIAL_TRADE_COST, MATERIAL_TRADE_SCRIP } from '../../../../server/va
 import { materials } from '../../../../server/valley/catalog.js';
 import './campaign.css';
 
+const isCoarse = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+
 export default function CampaignJournal({ campaign, stock, send, onClose, initialTab = 'quests' }) {
   const [tab, setTab] = useState(initialTab);
+  const [questFilter, setQuestFilter] = useState(() => (isCoarse() ? 'active' : 'all'));
   if (!campaign) return null;
 
   const {
@@ -49,7 +52,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
           <div className="s13-meta">
             <span className="s13-scrip" data-test="valley-scrip">{scrip} Valley Scrip</span>
             <button type="button" className="s13-close" onClick={onClose}>
-              Esc · Close
+              <span className="s13-kbd-hint">Esc · </span>Close
             </button>
           </div>
         </div>
@@ -70,38 +73,67 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
         </div>
 
         <div className="s13-body">
-          {tab === 'quests' && (
-            <div className="s13-grid-2">
-              {QUESTS.map((q) => {
-                const done = completedQuests.includes(q.id);
-                const active = activeQuests.includes(q.id);
-                const tracking = trackedId === q.id;
-                return (
-                  <div key={q.id} className={'s13-item' + (done ? ' s13-done' : '')}>
-                    <div className="s13-item-top">
-                      <strong>{q.title}</strong>
-                      <span className={'s13-badge' + (q.stealth ? ' s13-stealth' : '')}>
-                        {done ? 'Done' : active ? (q.stealth ? 'Stealth' : 'Active') : 'Locked'}
-                      </span>
+          {tab === 'quests' && (() => {
+            const visibleQuests = QUESTS.filter((q) => {
+              if (questFilter === 'active') return activeQuests.includes(q.id);
+              if (questFilter === 'done') return completedQuests.includes(q.id);
+              return true;
+            });
+            return (
+              <>
+                <div className="s13-filter-row">
+                  <button type="button" className={'s13-pill' + (questFilter === 'all' ? ' is-on' : '')} onClick={() => setQuestFilter('all')}>
+                    All ({QUESTS.length})
+                  </button>
+                  <button type="button" className={'s13-pill' + (questFilter === 'active' ? ' is-on' : '')} onClick={() => setQuestFilter('active')}>
+                    Active ({activeQuests.length})
+                  </button>
+                  <button type="button" className={'s13-pill' + (questFilter === 'done' ? ' is-on' : '')} onClick={() => setQuestFilter('done')}>
+                    Done ({completedQuests.length})
+                  </button>
+                </div>
+                <div className="s13-grid-2">
+                  {visibleQuests.map((q) => {
+                    const done = completedQuests.includes(q.id);
+                    const active = activeQuests.includes(q.id);
+                    const tracking = trackedId === q.id;
+                    return (
+                      <div key={q.id} className={'s13-item' + (done ? ' s13-done' : !active ? ' s13-locked' : '')}>
+                        <div className="s13-item-top">
+                          <strong>{q.title}</strong>
+                          <span className={'s13-badge' + (q.stealth ? ' s13-stealth' : '')}>
+                            {done ? 'Done' : active ? (q.stealth ? 'Stealth' : 'Active') : 'Locked'}
+                          </span>
+                        </div>
+                        <small>{q.summary}</small>
+                        <div className="s13-item-top">
+                          <small>Reward: +{q.rewardScrip} Scrip</small>
+                          {done ? (
+                            <small className="s13-done-tag">✓ Complete</small>
+                          ) : active ? (
+                            <button
+                              type="button"
+                              className={'s13-btn' + (tracking ? '' : ' s13-btn-ghost')}
+                              onClick={() => send({ act: 'campaignTrack', id: tracking ? null : q.id })}
+                            >
+                              {tracking ? 'Tracking' : 'Track'}
+                            </button>
+                          ) : (
+                            <small className="s13-muted-tag">Unlocks later</small>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {visibleQuests.length === 0 && (
+                    <div className="s13-item">
+                      <small>No quests in this view yet.</small>
                     </div>
-                    <small>{q.summary}</small>
-                    <div className="s13-item-top">
-                      <small>Reward: +{q.rewardScrip} Scrip</small>
-                      {!done && (
-                        <button
-                          type="button"
-                          className={'s13-btn' + (tracking ? '' : ' s13-btn-ghost')}
-                          onClick={() => send({ act: 'campaignTrack', id: tracking ? null : q.id })}
-                        >
-                          {tracking ? 'Tracking' : 'Track'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  )}
+                </div>
+              </>
+            );
+          })()}
 
           {tab === 'factions' && (
             <div className="s13-grid-2">

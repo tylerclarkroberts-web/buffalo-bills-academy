@@ -1,6 +1,6 @@
 // Core Shaft 13 Campaign Engine & Backwards-Compatible Save State.
 
-import { distance, inCamp } from '../land.js';
+import { distance, inCamp, nearestGround, LIMIT } from '../land.js';
 import { materials } from '../catalog.js';
 import {
   SNEAK_GEAR,
@@ -123,27 +123,42 @@ function addUnique(list, value) {
   if (!list.includes(value)) list.push(value);
 }
 
-function applyEffects(c, effects, note) {
+function advanceTrackedQuest(c, completedId, preferredNext) {
+  if (c.trackedId !== completedId) return;
+  if (preferredNext && c.activeQuests.includes(preferredNext)) {
+    c.trackedId = preferredNext;
+    return;
+  }
+  const nextMain = c.activeQuests.find((id) => id.startsWith('mq-'));
+  c.trackedId = nextMain || null;
+}
+
+function applyEffects(c, effects, note, onceKey = null) {
   if (!effects) return;
+  const alreadyClaimed = !!(onceKey && c.flags[onceKey]);
+  if (onceKey) c.flags[onceKey] = true;
   if (effects.flag) c.flags[effects.flag] = true;
   if (effects.flag2) c.flags[effects.flag2] = true;
-  if (effects.scrip) {
-    c.scrip += effects.scrip;
-    note?.('+' + effects.scrip + ' Valley Scrip');
-  }
-  if (effects.faction) {
-    const [fid, delta] = effects.faction;
-    if (Object.hasOwn(FACTIONS_BY_ID, fid)) c.factions[fid] = (c.factions[fid] || 0) + delta;
-  }
-  if (effects.faction2) {
-    const [fid, delta] = effects.faction2;
-    if (Object.hasOwn(FACTIONS_BY_ID, fid)) c.factions[fid] = (c.factions[fid] || 0) + delta;
+  if (!alreadyClaimed) {
+    if (effects.scrip) {
+      c.scrip += effects.scrip;
+      note?.('+' + effects.scrip + ' Valley Scrip');
+    }
+    if (effects.faction) {
+      const [fid, delta] = effects.faction;
+      if (Object.hasOwn(FACTIONS_BY_ID, fid)) c.factions[fid] = (c.factions[fid] || 0) + delta;
+    }
+    if (effects.faction2) {
+      const [fid, delta] = effects.faction2;
+      if (Object.hasOwn(FACTIONS_BY_ID, fid)) c.factions[fid] = (c.factions[fid] || 0) + delta;
+    }
   }
   if (effects.discoverCamp && Object.hasOwn(FACTIONS_BY_ID, effects.discoverCamp)) {
     addUnique(c.discoveredCamps, effects.discoverCamp);
   }
   if (effects.ally) addUnique(c.allies, effects.ally);
   if (Number.isInteger(effects.setAct) && effects.setAct > c.act) c.act = effects.setAct;
+  let completedId = null;
   if (effects.completeQuest && Object.hasOwn(QUESTS_BY_ID, effects.completeQuest)) {
     const qid = effects.completeQuest;
     if (!c.completedQuests.includes(qid)) {
@@ -151,6 +166,7 @@ function applyEffects(c, effects, note) {
       c.activeQuests = c.activeQuests.filter((id) => id !== qid);
       const q = QUESTS_BY_ID[qid];
       if (q.rewardScrip) c.scrip += q.rewardScrip;
+      completedId = qid;
       note?.('Quest complete: ' + q.title + (q.rewardScrip ? ' · +' + q.rewardScrip + ' Scrip' : ''));
     }
   }
@@ -161,6 +177,7 @@ function applyEffects(c, effects, note) {
       // Keep trackedId opt-in so default valley guide stays intact
     }
   }
+  if (completedId) advanceTrackedQuest(c, completedId, effects.startQuest);
 }
 
 export function campaignGuide(h) {
@@ -207,12 +224,15 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
       }
     } else if (choice === 'flee') {
       p.hp = Math.max(10, p.hp - enc.fleeCostHp);
-      // Nudge player 14m away from the dinosaur (keeping clear of camp)
+      // Nudge player 14m away from the dinosaur, clamped to safe walkable ground
       const dx = p.x - enc.dinoX;
       const dz = p.z - enc.dinoZ;
       const len = Math.hypot(dx, dz) || 1;
-      p.x += (dx / len) * 14;
-      p.z += (dz / len) * 14;
+      const rawX = Math.max(-LIMIT + 12, Math.min(LIMIT - 12, p.x + (dx / len) * 14));
+      const rawZ = Math.max(-LIMIT + 12, Math.min(LIMIT - 12, p.z + (dz / len) * 14));
+      const safeSpot = nearestGround(rawX, rawZ);
+      p.x = safeSpot.x;
+      p.z = safeSpot.z;
       note?.('Quick-fled from ' + enc.name + ' (-' + enc.fleeCostHp + ' HP).');
     } else if (choice === 'shoo') {
       const cost = enc.shooCostPartnerHp;
@@ -232,6 +252,10 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
   }
 
   // 2. Branching Dialogue Choice
+  if (m.act === 'campaignTalkClose') {
+    p.inDialogueUntil = 0;
+    return true;
+  }
   if (m.act === 'campaignTalk') {
     const npc = NPCS_BY_ID[m.npcId];
     const dlg = DIALOGUES[m.npcId];
@@ -242,13 +266,17 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
       note?.('Move closer to speak with ' + npc.name + '.');
       return false;
     }
+    p.inDialogueUntil = t + 25;
     addUnique(c.discoveredCamps, npc.faction);
     if (!m.choiceId) return true; // Just opening dialogue
-    const node = dlg.nodes[m.nodeId || dlg.start];
+    const resolvedNodeId = m.nodeId || dlg.start;
+    const node = dlg.nodes[resolvedNodeId];
     if (!node) return false;
     const choice = node.choices.find((ch) => ch.id === m.choiceId);
     if (!choice) return false;
-    applyEffects(c, choice.effects, note);
+    const onceKey = 'dlg:' + m.npcId + ':' + resolvedNodeId + ':' + choice.id;
+    applyEffects(c, choice.effects, note, onceKey);
+    if (!choice.next) p.inDialogueUntil = 0;
     return true;
   }
 
@@ -325,7 +353,7 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
         c.scrip += QUESTS_BY_ID['sq-thirteen-runes'].rewardScrip;
       }
       note?.(
-        'ALL 13 RUNES COLLECTED! Unlocked "Legal Landlord of Shaft 13" & The Master Time-Punch (+20 Stealth, free Medic forever)!'
+        'ALL 13 RUNES COLLECTED! Unlocked "Legal Landlord of Shaft 13" & The Master Time-Punch (+8 Stealth, free Medic forever)!'
       );
     } else {
       note?.(
@@ -346,7 +374,8 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
       return false;
     }
     c.completedObjectives.push(obj.id);
-    const undetectedBonus = p.sneaking ? obj.stealthBonus : 0;
+    const recentlySneaking = p.sneaking || (t - (p.lastSneakedAt || -999) <= 2.5);
+    const undetectedBonus = recentlySneaking && !p.nuisanceEncounter ? obj.stealthBonus : 0;
     const totalScrip = obj.scripReward + undetectedBonus;
     c.scrip += totalScrip;
     if (obj.faction) c.factions[obj.faction] = (c.factions[obj.faction] || 0) + (obj.factionDelta || 10);
@@ -355,6 +384,7 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
       if (!c.completedQuests.includes(obj.questId)) {
         c.completedQuests.push(obj.questId);
         c.activeQuests = c.activeQuests.filter((id) => id !== obj.questId);
+        advanceTrackedQuest(c, obj.questId, null);
       }
     }
     note?.(
