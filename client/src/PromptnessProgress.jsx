@@ -12,7 +12,7 @@ const FALLBACK = [
 ];
 
 /** Sleek 5-day milestone track toward Day 5+ Promptness Wheel spins, with today's plain-language status. */
-export function PromptnessProgress({ pr, onOpen, compact = false, className = '', todayText }) {
+export function PromptnessProgress({ pr, onOpen, compact = false, className = '', todayText, notice = null, hideSpinsPill = false }) {
   if (!pr) return null;
   const pg = pr.progress || null;
   const steps = pg?.milestones || FALLBACK.map((m) => ({ ...m, done: (pr.streak || 0) >= m.day, next: (pr.streak || 0) + 1 === m.day }));
@@ -25,15 +25,20 @@ export function PromptnessProgress({ pr, onOpen, compact = false, className = ''
   return (
     <Tag
       type={onOpen ? 'button' : undefined}
-      className={'pp-bar tone-' + tone + (compact ? ' compact' : '') + (pg?.unlocked ? ' unlocked' : '') + (className ? ' ' + className : '')}
+      className={'pp-bar tone-' + tone + (compact ? ' compact' : '') + (pg?.unlocked ? ' unlocked' : '') + (notice ? ' has-notice' : '') + (className ? ' ' + className : '')}
       data-test="promptness-progress"
       onClick={onOpen || undefined}
-      aria-label={'Promptness progress: ' + label + '. ' + today}
+      aria-label={'Promptness progress: ' + label + (notice ? '. ' + notice.title : '') + (today ? '. ' + today : '')}
     >
       <div className="pp-top">
         <span className="pp-kicker">Promptness</span>
         <b className="pp-label">{label}</b>
-        {spins > 0 && <span className="pp-spins">{spins} spin{spins === 1 ? '' : 's'} ready</span>}
+        {notice && (
+          <span className={'pp-notice-pill kind-' + notice.kind} data-test="promptness-notice" title={notice.title}>
+            {notice.kind === 'wheel' ? '🎡 Spin unlocked!' : `💰 +$${notice.amount} Day ${notice.streak} bonus`}
+          </span>
+        )}
+        {!hideSpinsPill && spins > 0 && <span className="pp-spins">{spins} spin{spins === 1 ? '' : 's'} ready</span>}
       </div>
       <div className="pp-track" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={pg?.days ?? Math.min(pr.streak || 0, 5)}>
         <div className="pp-fill" style={{ width: pct + '%' }} />
@@ -53,6 +58,39 @@ export function PromptnessProgress({ pr, onOpen, compact = false, className = ''
       </div>
       {today && <p className="pp-today">{today}</p>}
     </Tag>
+  );
+}
+
+/** Single consolidated lobby Promptness bar: folds settlement notices and missed-turn status into the progress strip. */
+export function LobbyPromptness({ me, onOpenWheel, onStatusChange }) {
+  const [st, setSt] = useState(me?.promptness || null);
+  useEffect(() => { setSt(me?.promptness || null); }, [me?.promptness]);
+  useEffect(() => {
+    if (!me?.id) return undefined;
+    let alive = true;
+    const load = () => api('GET', '/promptness').then((s) => { if (alive) setSt(s); }).catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [me?.id]);
+  if (!me || !st) return null;
+  const n = st.notice;
+  const spins = st.unclaimedSpins || 0;
+  const dismiss = async () => {
+    try { const s = await api('POST', '/promptness/notice/dismiss', { id: n.id }); setSt(s); onStatusChange?.(s); } catch { setSt({ ...st, notice: null }); }
+  };
+  return (
+    <div className={'lb-prompt-row' + (n ? ' has-notice' : '')}>
+      <PromptnessProgress pr={st} notice={n} hideSpinsPill={spins > 0} onOpen={onOpenWheel} />
+      {spins > 0 && (
+        <button type="button" className="pw-cta-btn" data-test="lobby-spin-wheel" onClick={onOpenWheel}>
+          Spin Promptness Wheel ({spins})
+        </button>
+      )}
+      {n && (
+        <button type="button" className="btn afk-x pp-notice-x" data-test="promptness-notice-dismiss" onClick={dismiss} aria-label="Dismiss promptness bonus notice">✕</button>
+      )}
+    </div>
   );
 }
 

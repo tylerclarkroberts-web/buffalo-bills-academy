@@ -174,13 +174,13 @@ body:has(.bj-arena):not(:has(.tp)) .turns-next {
 .wt-hl-txt b { color: #fff; }
 .wt-hl-total { flex: none; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; opacity: .55; }
 
-.wt-p { position: relative; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 6px; border: 1px solid var(--line); border-radius: 12px;
+.wt-p { position: relative; min-height: 62px; height: auto; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 6px; border: 1px solid var(--line); border-radius: 12px;
   background: linear-gradient(90deg, rgba(0, 0, 0, .22), rgba(0, 0, 0, .12)); overflow: visible; }
 .wt-p::before { content: ''; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--heat); opacity: .9; }
 .wt-p.you { border-color: rgba(242, 198, 90, .6); background: linear-gradient(90deg, rgba(242, 198, 90, .12), rgba(242, 198, 90, .03)); }
 .wt-p.top:not(.you) { border-color: rgba(242, 198, 90, .35); box-shadow: 0 0 0 1px rgba(242, 198, 90, .08), 0 0 18px -8px rgba(242, 198, 90, .6); }
 .wt-p.flash { animation: wt-flash .9s ease-out; }
-.wt-p-main { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.wt-p-main { flex: 1 1 auto; min-width: 0; min-height: 48px; height: auto; display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .wt-p-main:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 10px; }
 .wt-av { position: relative; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, .05); box-shadow: 0 0 0 2px color-mix(in srgb, var(--heat) 55%, transparent); }
 .wt-av > :first-child { border-radius: 50%; overflow: hidden; }
@@ -222,14 +222,15 @@ body:has(.bj-arena):not(:has(.tp)) .turns-next {
 .wt-clock { position: absolute; right: -4px; top: -4px; width: 15px; height: 15px; border-radius: 50%; background: #1b0d12; border: 1.5px solid var(--amber); }
 .wt-clock i { position: absolute; left: 50%; top: 2px; width: 1.5px; height: 4.5px; margin-left: -.75px; background: var(--amber); transform-origin: 50% 100%; animation: wt-tick 4s steps(8) infinite; }
 
-.wt-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.wt-empty { min-height: 96px; height: auto; padding: 12px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .wt-tumble { font-size: 28px; opacity: .8; animation: wt-sway 3.5s ease-in-out infinite; }
 
 /* one player's tables */
 .wt-d-head { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; }
 .wt-d-head .wt-p-txt { flex: 1 1 auto; }
 .wt-back { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: rgba(0, 0, 0, .2); color: var(--amber); font-size: 20px; line-height: 1; cursor: pointer; }
-.wt-t { width: 100%; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid var(--line); border-left: 3px solid var(--heat); border-radius: 10px; background: rgba(0, 0, 0, .16); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wt-stack { display: flex; flex-direction: column; gap: 6px; }
+.wt-t { width: 100%; min-height: 46px; height: auto; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: 1px solid var(--line); border-left: 3px solid var(--heat); border-radius: 10px; background: rgba(0, 0, 0, .16); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .wt-t:hover { background: rgba(242, 198, 90, .07); }
 .wt-t-name { flex: 1 1 auto; min-width: 0; font-size: 14px; }
 .wt-tag { font-style: normal; font: 600 9px var(--mono); letter-spacing: .1em; margin-right: 6px; padding: 1px 4px; border-radius: 4px; border: 1px solid var(--line); opacity: .8; }
@@ -248,18 +249,16 @@ body:has(.bj-arena):not(:has(.tp)) .turns-next {
   .wt-clock i, .wt-tumble, .wt-av.bonk, .wt-p.flash, .wt-nudge.sent { animation: none; }
 }
 
-.wt-foot { margin-top: auto; }
-.lb-grid > .turn-card .panel-body, .turns-tab { overflow-y: auto; scrollbar-width: thin; }
-:is(.turn-card, .turns-tab) .wt { flex: 3 1 0; min-height: 150px; max-height: calc(80px + 68px * var(--wt-rows, 1)); }
-:is(.turn-card, .turns-tab) .wt-detail { min-height: 194px; max-height: none; }
-.lobby-open-games { display: flex; flex-direction: column; gap: 6px; flex: 2 1 0; min-height: 130px; padding-top: 8px; border-top: 1px solid var(--line); }
-.lobby-open-games:has(.table-load-error) { min-height: 156px; }
-:is(.turn-card, .turns-tab) .wt-list .paged-box { min-height: 62px; }
-:is(.turn-card, .turns-tab) .wt-detail .paged-box, .lobby-open-games .paged-box { min-height: 48px; }
+.wt-foot { margin-top: 8px; }
+.lb-grid > .turn-card .panel-body, .turns-tab { overflow: visible; }
+:is(.turn-card, .turns-tab) .wt { flex: none; min-height: 0; max-height: none; }
+:is(.turn-card, .turns-tab) .wt-detail { min-height: 0; max-height: none; }
+.lobby-open-games { display: flex; flex-direction: column; gap: 6px; flex: none; min-height: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.open-games-list { display: flex; flex-direction: column; gap: 5px; }
 .lobby-open-games h2 { flex: none; margin: 0; color: var(--gold); font-size: 18px; }
 .lobby-open-games > p { margin: 0; }
 .lobby-open-games .table-load-error { margin: 0; }
-.open-game-row { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, .16); color: inherit; text-decoration: none; }
+.open-game-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, .16); color: inherit; text-decoration: none; }
 .open-game-row:hover, .open-game-row:focus-visible { border-color: var(--amber); background: rgba(242, 198, 90, .08); }
 .open-game-row:focus-visible { outline: 2px solid var(--amber); outline-offset: -3px; }
 .open-game-info { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
