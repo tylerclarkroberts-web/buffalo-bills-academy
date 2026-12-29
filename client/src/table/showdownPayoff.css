@@ -42,3 +42,10 @@
 
 @media (prefers-reduced-motion: reduce) { .sdp, .sdp * { animation: none !important; transition: none !important; } .sdp-stamp, .sdp-winner, .sdp-pot, .sdp-pots { opacity: 1; transform: none; } }
 @media (max-height: 600px) { .sdp-result { min-height: 56px; } .sdp-stamp { font-size: clamp(24px, 7vh, 40px); } }
+
+/* The result stays over the cutscene until the cutscene's first frame, then fades away to uncover it. */
+.sd.sdp { z-index: 2147483001; cursor: default; outline: none; touch-action: none; user-select: none; background-color: #050104; }
+.sd.sdp[data-leaving="1"] { animation: sdp-out .4s ease both; }
+@keyframes sdp-out { from { opacity: 1; } to { opacity: 0; } }
+.bighand[data-after-reveal="1"] { opacity: 0; }
+.bighand[data-after-reveal="1"][data-enter="1"] { opacity: 1; }

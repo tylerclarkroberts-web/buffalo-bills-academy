@@ -1,13 +1,13 @@
-// After a big-pot cutscene for a hand that went to showdown, the showdown result follows the animation, so everyone
+// Before a big-pot cutscene for a hand that went to showdown, the showdown result plays first, so everyone
 // still sees the hands that were shown. Pure helpers, shared by the table page and the tests.
 import { evaluate5, compareScores } from '../../../server/engine/evaluator.js';
 
 /**
- * The showdown record to play after a big-pot show, or null.
- * Only a showdown record for the same hand qualifies: a fold win has no shown hands, so nothing follows it.
+ * The showdown record to play before a big-pot show, or null.
+ * Only a showdown record for the same hand qualifies: a fold win has no shown hands, so its cutscene starts at once.
  * The record is returned as the server sent it; its reveals only ever hold seats that reached showdown.
  */
-export function showdownAfterBig(big, showdown) {
+export function showdownBeforeBig(big, showdown) {
   if (!big || big.endedBy === 'fold') return null;
   if (!showdown || showdown.kind !== 'showdown' || showdown.number !== big.number) return null;
   if (!Array.isArray(showdown.reveals) || !showdown.reveals.length) return null;
@@ -37,16 +37,30 @@ export function payoffOrder(sd) {
   return [...losers.map((x) => x.r), ...reveals.filter((r) => win.has(r.seat))];
 }
 
-/** Beat sheet (ms from the start). The whole reveal lands inside ~3.2 s, whatever the number of hands. */
+export const PAYOFF_HOLD_MS = 1000;
+/** Reduced motion shows the whole result at once and holds it still, long enough to read every hand. */
+export const PAYOFF_REDUCED_MS = 3000;
+export const PAYOFF_FADE_MS = 400;
+
+/** Beat sheet (ms from the start). The reveal takes 3.4 s for any number of hands, then holds before the cutscene. */
 export function payoffBeats(n) {
   const count = Math.max(1, n);
-  const start = 250;
-  const stagger = Math.min(420, Math.floor(1500 / count));
-  const lastFlip = start + (count - 1) * stagger;
-  const stamp = lastFlip + 520;
-  const pot = stamp + 380;
-  const end = Math.min(3500, pot + 850);
-  return { start, stagger, stamp, pot, end, flipAt: Array.from({ length: count }, (_, i) => start + i * stagger) };
+  const start0 = 250;
+  const stagger0 = Math.min(500, Math.floor(1700 / count));
+  const last = start0 + (count - 1) * stagger0;
+  const stamp0 = last + 520;
+  const pot0 = stamp0 + 380;
+  const end0 = pot0 + 850;
+  const end = 3400;
+  const k = end / end0;
+  const at = (x) => Math.round(x * k);
+  const flipAt = Array.from({ length: count }, (_, i) => at(start0 + i * stagger0));
+  return { start: flipAt[0], stagger: at(stagger0), stamp: at(stamp0), pot: at(pot0), end, handoff: end + PAYOFF_HOLD_MS, flipAt };
+}
+
+/** Reduced motion: the static result from the first moment, then the cutscene. */
+export function payoffHandoff(beats, reduced) {
+  return reduced ? PAYOFF_REDUCED_MS : beats.handoff;
 }
 
 /** How the payoff feels for this viewer: 'win' if they won the main pot, 'lose' if they showed and lost, else 'watch'. */
