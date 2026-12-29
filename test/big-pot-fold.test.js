@@ -8,8 +8,8 @@ import { makeTable, riggedDeck } from './helpers.js';
 const seats = ['a', 'b', 'c', 'd'].map((id) => ({ playerId: id, name: id.toUpperCase() }));
 const foldResult = (amount) => ({ winners: [{ seat: 0, playerId: 'a', name: 'A', amount }], pots: [{ amount, winners: [0] }], shown: {} });
 
-test('there are exactly three fold retreat scenes, none of them a showdown scene', () => {
-  assert.deepEqual(FOLD_SCENES.map((s) => s.id), ['french-retreat', 'orc-flight', 'saloon-getaway']);
+test('the fold rotation starts with the three retreat scenes, and none of them is a showdown scene', () => {
+  assert.deepEqual(FOLD_SCENES.slice(0, 3).map((s) => s.id), ['french-retreat', 'orc-flight', 'saloon-getaway']);
   const showdown = new Set([...SCENES.top30, ...SCENES.top5].map((s) => s.id));
   for (const s of FOLD_SCENES) assert.ok(!showdown.has(s.id));
 });
@@ -42,7 +42,7 @@ test('a fold win picks one of the three retreat scenes; a showdown keeps its own
     assert.deepEqual(sceneFor({ endedBy: 'showdown', tier: 'top30', number: n }, 'TBL001'), pickScene('top30', 'TBL001', n));
     assert.deepEqual(sceneFor({ tier: 'top5', number: n }, 'TBL001'), pickScene('top5', 'TBL001', n)); // records stored before this change
   }
-  assert.equal(seen.size, 3, 'all three fold scenes come up');
+  assert.equal(seen.size, FOLD_SCENES.length, 'every fold scene comes up');
 });
 
 test('the engine marks a big fold-out as a fold and a big showdown as a showdown', () => {
@@ -76,10 +76,10 @@ test('the engine marks a big fold-out as a fold and a big showdown as a showdown
 
 test('every fold scene has a 3D show and sound cues, and every sound it asks for exists', () => {
   const read = (f) => readFileSync(new URL('../client/src/table/bighand/' + f, import.meta.url), 'utf8');
-  const shows = read('foldScenes.js').split('export const FOLD_SHOWS = {')[1];
+  const shows = read('foldScenes.js').split('export const FOLD_SHOWS = {')[1] + read('bigWinScenes.js').split('export const BIG_WIN_SHOWS = {')[1];
   const ids = FOLD_SCENES.map((s) => s.id);
-  assert.deepEqual([...shows.matchAll(/^  '([a-z0-9-]+)':/gm)].map((m) => m[1]).sort(), [...ids].sort());
-  const cues = read('foldCues.js');
+  assert.deepEqual([...shows.matchAll(/^  '([a-z0-9-]+)':/gm)].map((m) => m[1]).filter((id) => id !== 'power-level').sort(), [...ids].sort());
+  const cues = read('foldCues.js') + read('bigWinCues.js');
   for (const id of ids) assert.ok(cues.includes("'" + id + "':"), id);
   const sounds = new Set([...read('sfx.js').matchAll(/case '(\w+)':/g)].map((m) => m[1]));
   const asked = [...cues.matchAll(/\[[\d.]+, '([a-z]+)'\]/g), ...cues.matchAll(/ramp\([^)]*'(\w+)'\)/g)].map((m) => m[1]);

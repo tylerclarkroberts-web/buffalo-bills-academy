@@ -71,6 +71,25 @@ export function play(name) {
       case 'doors': noise(0, 0.25, 900, 0.16, true); tone(180, 260, 0, 0.3, 'sawtooth', 0.03); noise(0.32, 0.18, 900, 0.12); tone(250, 170, 0.32, 0.25, 'sawtooth', 0.025); break;
       case 'neigh': tone(900, 1300, 0, 0.18, 'sawtooth', 0.05); tone(1300, 600, 0.18, 0.45, 'sawtooth', 0.05); tone(650, 300, 0.5, 0.3, 'square', 0.02); break;
       case 'piano': [523, 659, 784, 659, 880, 784, 659, 523, 587, 494, 392].forEach((n, i) => { tone(n, n, i * 0.11, 0.1, 'triangle', 0.06); if (i % 2 === 0) tone(n / 2, n / 2, i * 0.11, 0.1, 'square', 0.015); }); break;
+      // newer big-pot fold shows
+      case 'noir': [220, 262, 311, 294, 262, 233].forEach((n, i) => tone(n, n * 0.995, i * 0.32, 0.5, 'triangle', 0.05)); tone(55, 52, 0, 2.0, 'sine', 0.12); break;
+      case 'bonk': tone(520, 140, 0, 0.22, 'triangle', 0.22); tone(1040, 300, 0, 0.12, 'sine', 0.08); noise(0, 0.08, 2500, 0.18); break;
+      case 'tweet': tone(2400, 3200, 0, 0.06, 'sine', 0.035); tone(3100, 2300, 0.07, 0.07, 'sine', 0.03); break;
+      case 'zip': noise(0, 0.35, 5000, 0.1, true); tone(1800, 600, 0, 0.3, 'sine', 0.03); break;
+      case 'drone': tone(48, 44, 0, 4.5, 'sawtooth', 0.05); tone(72, 70, 0, 4.5, 'sine', 0.06); tone(48.7, 45, 0, 4.5, 'sawtooth', 0.04); break;
+      case 'breath': noise(0, 1.1, 600, 0.16, true); tone(140, 110, 0, 1.1, 'sine', 0.03); break;
+      case 'ding': tone(1320, 1300, 0, 1.2, 'sine', 0.08); tone(2640, 2600, 0, 0.6, 'sine', 0.03); break;
+      case 'chips': for (let i = 0; i < 14; i++) { noise(i * 0.07, 0.08, 4000, 0.12); tone(1800 + (i % 4) * 300, 900, i * 0.07, 0.06, 'triangle', 0.04); } break;
+      case 'silence': break;
+      case 'sting': for (const f of [1800, 1910, 2400, 2550, 3100]) tone(f, f * 0.92, 0, 1.1, 'sawtooth', 0.05); noise(0, 0.5, 6000, 0.25); tone(60, 30, 0, 0.9, 'sine', 0.3); break;
+      case 'slide': for (let i = 0; i < 6; i++) tone(1400 + i * 80, 800, i * 0.05, 0.05, 'triangle', 0.04); break;
+      case 'cough': noise(0, 0.16, 1200, 0.2); tone(220, 120, 0, 0.16, 'sawtooth', 0.06); break;
+      case 'pop': tone(300, 1200, 0, 0.1, 'sine', 0.16); noise(0.02, 0.12, 3000, 0.16); break;
+      case 'shriek': tone(1400, 2600, 0, 0.18, 'square', 0.04); tone(2600, 1500, 0.18, 0.3, 'square', 0.04); break;
+      case 'static': noise(0, 0.35, 7000, 0.14, true); break;
+      case 'chomp': noise(0, 0.12, 1500, 0.3); tone(160, 50, 0, 0.25, 'triangle', 0.25); noise(0.16, 0.1, 1500, 0.25); tone(140, 45, 0.16, 0.22, 'triangle', 0.2); break;
+      case 'gulp': tone(400, 120, 0, 0.3, 'sine', 0.14); tone(120, 300, 0.3, 0.2, 'sine', 0.1); break;
+      case 'scream': tone(300, 620, 0, 0.5, 'sawtooth', 0.05); tone(620, 540, 0.5, 1.2, 'sawtooth', 0.05); tone(310, 270, 0.5, 1.2, 'square', 0.02); break;
       default: break;
     }
   } catch { /* audio is optional */ }

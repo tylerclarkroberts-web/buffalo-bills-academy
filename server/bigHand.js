@@ -17,14 +17,26 @@ export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Hands won because everyone else folded, with a contested pot of $1,000 or more ($1,000 exactly counts, same
- * threshold as BIG_POT_DOLLARS) and at $10/$20 and up, play one of these three retreat comedies instead of the
+ * threshold as BIG_POT_DOLLARS) and at $10/$20 and up, play one of these fold comedies instead of the
  * showdown scenes. Showdowns keep the scenes above, untouched.
  */
 export const FOLD_SCENES = [
   { id: 'french-retreat', title: 'STRATEGIC WITHDRAWAL', ms: 8000 },
   { id: 'orc-flight', title: 'THE ORCS HAVE FLED', ms: 8000 },
   { id: 'saloon-getaway', title: 'YELLOW-BELLIED GETAWAY', ms: 8000 },
+  { id: 'curb-stomp', title: 'CURB STOMP', ms: 8500 },
+  { id: 'wall-giant', title: 'THE WALL GIANT', ms: 8500 },
+  { id: 'haunted-hotel', title: 'HAUNTED HOTEL', ms: 10500 },
+  { id: 'dinner-guest', title: 'DINNER GUEST', ms: 8500 },
+  { id: 'should-have-folded', title: "SHOULD'VE FOLDED", ms: 8500 },
 ];
+
+/**
+ * A fold win with a contested pot OVER $9,000 (exactly $9,000 still rotates) plays this power-up instead of the
+ * rotation pick. Showdowns keep their own tier scenes, however big the pot, as they always have.
+ */
+export const POWER_POT_DOLLARS = 9000;
+export const POWER_SCENE = { id: 'power-level', title: 'POWER LEVEL', ms: 8500 };
 
 export const SCENES = {
   top30: [
@@ -65,7 +77,8 @@ export function pickFoldScene(tableCode, handNo) {
 
 /** The scene a recorded big hand plays: a fold win gets a retreat comedy, a showdown keeps its tier's scene. */
 export function sceneFor(big, tableCode) {
-  return big && big.endedBy === 'fold' ? pickFoldScene(tableCode, big.number) : pickScene(big.tier, tableCode, big.number);
+  if (big && big.endedBy === 'fold') return big.pot > POWER_POT_DOLLARS ? POWER_SCENE : pickFoldScene(tableCode, big.number);
+  return pickScene(big.tier, tableCode, big.number);
 }
 
 /** Tier for a contested pot in dollars, or null. Only $10/$20 tables and above qualify. */
