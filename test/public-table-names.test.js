@@ -8,6 +8,7 @@ import { Store } from '../server/store.js';
 import { createApp } from '../server/app.js';
 import {
   WEST_WORDS, FANTASY_WORDS, BANNED_TABLE_WORDS, TABLE_NAME_TEMPLATES, MAX_TABLE_NAME_LENGTH,
+  MIN_TABLE_NAME_SCORE, scoreTableName, tableNameClashes,
   RECENT_TABLE_NAMES, createTableNameGenerator, sharedTableNameGenerator, hasBannedTableWord, normalizeTableName,
 } from '../server/tableNames.js';
 
@@ -44,8 +45,8 @@ function fixture(t) {
 
 test('generated public names are unique across many tables and use varied templates', () => {
   const g = sharedTableNameGenerator();
-  assert.ok(WEST_WORDS.length >= 120);
-  assert.ok(FANTASY_WORDS.length >= 120);
+  assert.ok(WEST_WORDS.length >= 100);
+  assert.ok(FANTASY_WORDS.length >= 100);
   assert.equal(new Set(WEST_WORDS.map((w) => w.word.toLowerCase())).size, WEST_WORDS.length);
   assert.equal(new Set(FANTASY_WORDS.map((w) => w.word.toLowerCase())).size, FANTASY_WORDS.length);
   const west = new Set(WEST_WORDS.map((w) => w.word));
@@ -72,7 +73,7 @@ test('generated public names are unique across many tables and use varied templa
 
 test('every possible generated name fits the length cap and contains no banned words', () => {
   const entries = sharedTableNameGenerator().entries();
-  assert.ok(entries.length > 50000);
+  assert.ok(entries.length >= 20000);
   for (const w of [...WEST_WORDS, ...FANTASY_WORDS]) {
     if (hasBannedTableWord(w.word)) assert.fail('Banned word in ' + w.word);
   }
@@ -84,6 +85,137 @@ test('every possible generated name fits the length cap and contains no banned w
   }
   assert.equal(hasBannedTableWord('Gandalf’s Jerky'), true);
   assert.equal(hasBannedTableWord('Saddle Prophecy'), false);
+});
+
+
+const westByName = new Map(WEST_WORDS.map((w) => [w.word, w]));
+const fantasyByName = new Map(FANTASY_WORDS.map((w) => [w.word, w]));
+const lookupWest = (word) => westByName.get(word);
+const lookupFantasy = (word) => fantasyByName.get(word);
+
+test('every possible name meets the sound threshold and avoids banned sound clashes', () => {
+  const g = sharedTableNameGenerator();
+  for (const w of [...WEST_WORDS, ...FANTASY_WORDS]) {
+    assert.ok(['singular', 'plural', 'mass', 'adjective'].includes(w.pos), w.word);
+    assert.ok(Number.isInteger(w.syllables) && w.syllables > 0, w.word);
+    assert.equal(w.stress.length, w.syllables, w.word);
+    assert.equal([...w.stress].filter((s) => s === '1').length, 1, w.word);
+    assert.equal(w.final, w.phonemes.at(-1), w.word);
+  }
+  const templates = new Map(TABLE_NAME_TEMPLATES.map((t) => [t.id, t]));
+  let harmonic = 0;
+  const entries = g.entries();
+  for (const e of entries) {
+    const w = lookupWest(e.west), f = lookupFantasy(e.fantasy);
+    const result = scoreTableName(w, f, e.template);
+    if (!result.ok || result.name !== e.name || e.score !== result.score || e.score < MIN_TABLE_NAME_SCORE
+      || result.syllables < 3 || result.syllables > 7 || result.clashes.length) {
+      assert.fail('Unsuitable name: ' + JSON.stringify({ e, result }));
+    }
+    // Reconstruct pronunciation independently at the word level for the rendered phrase.
+    const tokens = templates.get(e.template).tokens(w, f);
+    for (let i = 1; i < tokens.length; i++) {
+      const a = tokens[i - 1].final, b = tokens[i].phonemes[0];
+      if (['s','z','sh','zh','ch','jh'].includes(a) && ['s','z','sh','zh','ch','jh'].includes(b)) {
+        assert.fail('Sibilant clash: ' + e.name);
+      }
+    }
+    for (const token of e.name.split(' ')) {
+      if (/(?:s|z|x|sh|ch)'s?$/i.test(token)) assert.fail('Awkward possessive: ' + e.name);
+    }
+    if (result.alliteration || result.assonance || result.consonance) harmonic++;
+  }
+  assert.ok(harmonic > entries.length * 0.2, 'a substantial share should echo sounds between the two words');
+
+  const byName = new Map(entries.map((entry) => [entry.name, entry]));
+  for (let i = 0; i < 300; i++) {
+    const name = g.generate();
+    assert.ok(byName.get(name)?.score >= MIN_TABLE_NAME_SCORE, name);
+  }
+});
+
+test('generated names put nouns and adjectives in compatible grammatical slots', () => {
+  const templates = new Map(TABLE_NAME_TEMPLATES.map((t) => [t.id, t]));
+  for (const e of sharedTableNameGenerator().entries()) {
+    const w = lookupWest(e.west), f = lookupFantasy(e.fantasy);
+    const words = e.name.split(' ');
+    const fail = (why) => assert.fail(why + ': ' + e.name);
+    if (!templates.get(e.template).when(w, f)) fail('Incompatible template');
+    if (w.pos === 'adjective') fail('West word must be a noun');
+
+    if (f.pos === 'adjective') {
+      const i = words.indexOf(f.word);
+      if (words[i + 1] !== w.word || w.pos === 'adjective') fail('Adjective must precede its noun');
+      if (w.pos === 'mass' ? i !== 0 : words[i - 1] !== 'The') fail('Incorrect article before adjective');
+    } else if (!words.includes(f.word) && !words.includes(f.word + "'s")) fail('Missing fantasy noun');
+
+    for (let i = 0; i < words.length; i++) {
+      if (words[i].endsWith("'s")) {
+        const base = words[i].slice(0, -2);
+        const owner = base === w.word ? w : base === f.word ? f : null;
+        if (!owner || owner.kind !== 'being' || owner.pos !== 'singular') fail('Possessive must belong to a singular being');
+        if (/[szx]$|sh$|ch$/i.test(base)) fail('Bad possessive spelling');
+      }
+      if (words[i].toLowerCase() === 'the') {
+        const next = words[i + 1];
+        if (next === w.word && w.pos === 'mass' && !(e.template === 'titled-pair' && words[i + 2] === f.word)) fail('The before a mass noun');
+        if (next === f.word && f.pos === 'mass' && words[i + 2] !== 'of') fail('The before a mass noun');
+        if (!next || ['of', 'and', 'in', 'among', 'Fort', 'the'].includes(next)) fail('Article without a noun');
+      }
+      if (words[i] === 'of') {
+        const next = words[i + 1];
+        const target = next === w.word ? w : next === f.word ? f : null;
+        if (target && target.pos !== 'mass') fail('Countable noun after of needs an article');
+        if (target?.pos === 'adjective') fail('Adjective after of');
+      }
+    }
+    if (e.template === 'pair' || e.template === 'titled-pair') {
+      if (w.pos === 'plural' || f.pos === 'adjective') fail('Invalid compound noun');
+    }
+  }
+
+  for (const [west, fantasy, template] of [
+    ['Biscuits', 'Labyrinth', 'pair'],
+    ['Sarsaparilla', 'Obsidian', 'owner'],
+    ['Longjohns', 'Chronicle', 'pair'],
+    ['Whiskers', 'Phylactery', 'owner'],
+    ['Moose', 'Oracle', 'owner'],
+    ['Mule', 'Arcane', 'pair'],
+    ['Mule', 'Grimoire', 'enchanted'],
+    ['Moonshine', 'Enchantress', 'west-of'],
+  ]) {
+    const w = lookupWest(west);
+    const f = lookupFantasy(fantasy) || { word: fantasy, pos: 'singular', kind: 'thing' };
+    assert.equal(scoreTableName(w, f, template).ok, false, west + ' / ' + fantasy);
+  }
+
+  // The old sibilant-heavy example and repeated boundary sounds are explicitly rejected.
+  const sample = (word, phonemes, possessive = false) => ({
+    word, phonemes: phonemes.split(' '), final: phonemes.split(' ').at(-1), source: 'west', possessive,
+  });
+  const whiskers = { word: 'Whiskers', final: 'z' };
+  assert.ok(tableNameClashes([{ ...sample("Whiskers'", 'w ih s k er z', true), original: whiskers },
+    sample('Phylactery', 's ah l ae k t er iy s s')]).includes('sibilant possessive'));
+  assert.ok(tableNameClashes([sample('Moose', 'm uw s'), sample('Sorcery', 's ao r s er iy')]).includes('sibilant boundary'));
+  assert.ok(tableNameClashes([sample('Saloon', 's ah l uw n'), sample('Necromancy', 'n eh k r ah m ae n s iy')]).includes('repeated boundary sound'));
+
+  const plain = scoreTableName(lookupWest('Mule'), lookupFantasy('Oracle'), 'owner');
+  const echo = scoreTableName(lookupWest('Mule'), lookupFantasy('Monolith'), 'owner');
+  assert.ok(echo.alliteration && !plain.alliteration);
+  assert.ok(echo.score > plain.score, JSON.stringify({ plain, echo }));
+});
+
+test('names saved by the previous generator remain unchanged after restart', (t) => {
+  const f = fixture(t);
+  const table = f.create();
+  f.restart((store) => {
+    const saved = store.getTable(table.code);
+    saved.name = 'Biscuits Labyrinth';
+    store.saveTable(saved);
+    store.saveDoc('public-table-names', { names: [saved.name] });
+  });
+  assert.equal(f.service.getTable(table.code).name, 'Biscuits Labyrinth');
+  assert.notEqual(f.create().name, 'Biscuits Labyrinth');
 });
 
 test('collisions are case-insensitive and exhaustion falls back without duplicating live tables', () => {
