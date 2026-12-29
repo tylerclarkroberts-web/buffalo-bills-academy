@@ -40,7 +40,7 @@ function portrait(id, avatar) {
  * A live table passes no `preview`: there is then no way out until the clock runs down. The back office passes
  * preview={{ scene, onExit }} to play one chosen scene, with a Close button and Escape, and nothing marked watched.
  */
-export function BigHandShow({ code, big, avatars, family, onDone, preview = null }) {
+export function BigHandShow({ code, big, avatars, family, onDone, preview = null, onReady = null }) {
   const scene = preview ? preview.scene : sceneFor(big, code);
   const total = scene.ms / 1000;
   const host = useRef(null), box = useRef(null), bar = useRef(null), flash = useRef(null), stamp = useRef(null);
@@ -48,6 +48,8 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   const [card, setCard] = useState(false); // no WebGL: a still title card holds the same time
   const finished = useRef(onDone); finished.current = onDone;
   const exit = useRef(preview?.onExit); exit.current = preview?.onExit;
+  const ready = useRef(onReady); ready.current = onReady;
+  const afterReveal = useRef(!!onReady);
   const name = (n) => (family ? familyHandle(n) : n);
   const winnerNames = big.winners.map((w) => name(w.name)).join(' & ');
 
@@ -74,6 +76,13 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
       color: offset === 0 ? SHIRTS[i % SHIRTS.length] : looks(avatars?.[p.playerId]?.seed ?? p.playerId).shirt || SHIRTS[(i + offset) % SHIRTS.length],
     })));
+    let announced = false;
+    const announce = () => {
+      if (announced || !afterReveal.current || stop) return;
+      announced = true;
+      if (box.current) box.current.dataset.enter = '1';
+      ready.current?.();
+    };
     const giveUp = (e) => {
       console.warn('big-pot show: falling back to a title card', e);
       const cur = show; show = null;
@@ -102,6 +111,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
           else box.current.dataset.t = t.toFixed(2);
         } catch (e) { giveUp(e); }
       }
+      announce();
       while (cue < cues.length && cues[cue][0] <= elapsed) play(cues[cue++][1]);
       bar.current.style.width = `${(t / total) * 100}%`;
       const clock = countdown(total - elapsed);
@@ -127,7 +137,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   const mega = big.tier === 'top5';
   const folded = !preview && big.endedBy === 'fold';
   return createPortal(
-    <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}${scene.id === 'curb-stomp' ? ' noir' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-scene={scene.id} data-tier={big.tier}>
+    <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}${scene.id === 'curb-stomp' ? ' noir' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-after-reveal={afterReveal.current ? '1' : undefined} data-scene={scene.id} data-tier={big.tier}>
       <header className="bh-board">
         <div className="bh-tier">{folded ? 'BIG POT FOLD' : mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT'}</div>
         {preview && <button type="button" className="bh-exit" data-test="bighand-exit" onClick={preview.onExit}>✕ Close preview</button>}
