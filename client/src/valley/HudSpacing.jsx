@@ -147,8 +147,8 @@ export default function HudSpacing() {
         const w = rect(el).width;
         chosen = { y, x: center - w / 2 };
       }
-      el.style.top = Math.round(initialTop + chosen.y - initial) + 'px';
-      el.style.left = Math.round(chosen.x - base.left) + 'px';
+      el.style.top = Math.ceil(initialTop + chosen.y - initial) + 'px';
+      el.style.left = Math.ceil(chosen.x - base.left) + 'px';
     }
 
     function layout() {
@@ -178,6 +178,13 @@ export default function HudSpacing() {
         placeThreat(compact || legendary, header);
         const threat = compact || legendary;
         if (threat) {
+          // A wrapped line on a narrow touch screen can reach the health bars.
+          if (status && horizontal(threat, status)) {
+            const t = rect(threat), st = rect(status);
+            if (t.bottom + 4 > st.top && st.bottom > t.top && t.top <= st.top) {
+              down(status, t.bottom + 6);
+            }
+          }
           for (const target of targets) {
             avoidDown(target, status ? [threat, status] : [threat]);
           }

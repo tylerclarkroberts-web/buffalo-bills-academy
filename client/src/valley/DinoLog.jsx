@@ -56,7 +56,7 @@ export function Warning({ animal, me }) {
 
 export function dinosaurAction(animal) {
   const { species, targeting, mode } = animal;
-  return  targeting
+  return targeting
     ? {
         alert: 'Spotted',
         spit: 'Spitting',
@@ -76,7 +76,7 @@ export function dinosaurAction(animal) {
 }
 
 export function Giant({ animal, me, look, bearing }) {
-  const { species, targeting, mode } = animal;
+  const { species, targeting } = animal;
   const action = dinosaurAction(animal);
   return (
     <button className="ev-target ev-giant" data-act="look" data-danger={!!targeting} onClick={look}>

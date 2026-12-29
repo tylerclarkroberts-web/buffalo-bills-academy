@@ -26,11 +26,18 @@ export default function TouchThreat({ animal, me, look, bearing, legendary, stil
       : 'calm';
 
   let detail = action ? action.toLowerCase() : '';
-  if (warning === 'Searching · Stay out of sight') detail = 'searching · stay out of sight';
+  const concise = {
+    'Run to camp or sneak behind cover!': 'run or take cover!',
+    'Exposed · Find long grass or gold ferns': 'exposed · find cover',
+    'Hidden · Move away from where it saw you': 'hidden · move away',
+    'Bite · Dodge out of the circle!': 'Bite · Dodge!',
+  };
+  if (warning === 'Searching · Stay out of sight') detail = 'searching';
   else if (warning) {
-    if (['bite', 'spit', 'charge', 'sweep'].includes(animal.mode)) detail = warning;
-    else if (animal.mode === 'search') detail = 'searching · ' + warning.charAt(0).toLowerCase() + warning.slice(1);
-    else detail = (action ? action.toLowerCase() + ' · ' : '') + warning.charAt(0).toLowerCase() + warning.slice(1);
+    const text = concise[warning] || warning;
+    if (['bite', 'spit', 'charge', 'sweep'].includes(animal.mode)) detail = text;
+    else if (animal.mode === 'search') detail = 'searching · ' + text.charAt(0).toLowerCase() + text.slice(1);
+    else detail = (action ? action.toLowerCase() + ' · ' : '') + text.charAt(0).toLowerCase() + text.slice(1);
   } else if (action === 'Predator') {
     detail = 'predator · stay quiet';
   }
@@ -70,7 +77,7 @@ export default function TouchThreat({ animal, me, look, bearing, legendary, stil
         {legendary && (
           <span className={'ev-threat-legendary' + (legendary.rarest ? ' ev-threat-rarest' : '')}>
             <span className="ev-threat-star" aria-hidden="true">{legendary.rarest ? '✦ Apex' : '✦'}</span>{' '}
-            {legendary.name} {legendary.level} · {legendary.regionName}
+            {legendary.name} Lv {legendary.level} · {legendary.regionName}
           </span>
         )}
         <span className="ev-threat-animal">
