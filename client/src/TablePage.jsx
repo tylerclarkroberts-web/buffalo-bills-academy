@@ -488,15 +488,21 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   const canPre = !!(myP && !view.seats[view.me.seat]?.bot && (!hand || !myP.inHand || (!myP.folded && !myP.allIn)));
   if (view.status === 'playing' && !offerShow) {
     out.push(
-      <div key="t" className={`turnbar pcr ${myTurn ? 'mine' : ''}`} aria-live="polite">
-        {myTurn ? <><span className="pcr-status"><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn.'}</b></span> <span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
-          : hand && toActName && view.seats[toActSeat]?.bot ? <span className="pcr-status">🤖 <b>{toActName}</b> is thinking…</span>
-          : hand && toActName ? <><span className="pcr-status">Waiting for <b>{toActName}</b></span> <span className="clock">{formatLeft(left)}</span></>
-          : view.nextHandAt ? <span className="pcr-status">Next hand starting…</span>
-          : view.bots ? <span className="pcr-status">The bots are waiting for you: sit back in or rebuy.</span>
-          : <span className="pcr-status">Waiting for at least 2 players with chips.</span>}
-        {canPre && <label className="nt-check pre-check pcr-control" data-test="my-autocheck" title="Ticked: whenever checking is free this hand, you check automatically. Resets every hand."><input type="checkbox" checked={!!view.me.autoCheck} onChange={(e) => post('autocheck', { on: e.target.checked })} /><PokerPreactionCheck /><span>Check if free</span></label>}
+      <div key="t" className={`turnbar pcr-status ${myTurn ? 'mine' : ''}`} aria-live="polite">
+        {myTurn ? <><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn'}</b><span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
+          : hand && toActName && view.seats[toActSeat]?.bot ? <span>🤖 <b>{toActName}</b> is thinking…</span>
+          : hand && toActName ? <><span>Waiting for <b>{toActName}</b></span><span className="clock">{formatLeft(left)}</span></>
+          : view.nextHandAt ? <span>Next hand starting…</span>
+          : view.bots ? <span>The bots are waiting for you: sit back in or rebuy.</span>
+          : <span>Waiting for at least 2 players with chips.</span>}
       </div>,
+    );
+    if (canPre) out.push(
+      <label key="ac" className={`pcr-opt pre-check ${view.me.autoCheck ? 'on' : ''}`} data-test="my-autocheck" title="Ticked: whenever checking is free this hand, you check automatically. Resets every hand.">
+        <input type="checkbox" checked={!!view.me.autoCheck} onChange={(e) => post('autocheck', { on: e.target.checked })} />
+        <PokerPreactionCheck />
+        <span className="pcr-opt-label">Check if free</span>
+      </label>,
     );
   }
   if (myTurn && view.legal && liveDealt) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
@@ -505,19 +511,18 @@ function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn
   if (canCheckFold) {
     const armed = !!view.me.checkFold;
     out.push(
-      <div key="cf" className={`preactionbar pcr ${armed ? 'armed' : ''}`} data-test="preaction-bar">
-        <button
-          type="button"
-          className={`btn preaction-btn pcr-control ${armed ? 'armed' : ''}`}
-          aria-pressed={armed}
-          data-test="my-checkfold"
-          onClick={() => post('checkfold', { on: !armed, handNumber: hand.number, street: hand.street })}
-        >
-          <PokerPreactionCheck />
-          <span>{armed ? 'Check / Fold armed' : 'Check / Fold'}</span>
-        </button>
-        <span className="pa-note small muted">{armed ? 'Checks if free, folds to a bet' : 'Auto-check if free, auto-fold to a bet'}</span>
-      </div>,
+      <button
+        key="cf"
+        type="button"
+        className={`pcr-opt preactionbar ${armed ? 'armed' : ''}`}
+        aria-pressed={armed}
+        data-test="my-checkfold"
+        onClick={() => post('checkfold', { on: !armed, handNumber: hand.number, street: hand.street })}
+      >
+        <PokerPreactionCheck />
+        <span className="pcr-opt-label">Check / Fold</span>
+        <span className="pcr-opt-note pa-note">Auto-check if free, auto-fold to a bet</span>
+      </button>,
     );
   }
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
