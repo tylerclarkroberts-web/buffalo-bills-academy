@@ -120,3 +120,43 @@ test('quick-flee from nuisance dinosaur clamps player inside world bounds and bu
   advance(3.0);
   assert.equal(p.nuisanceEncounter, null);
 });
+
+
+test('friendly camp NPCs provide an 8m sanctuary from nuisance ambushes while runes remain guarded', () => {
+  const { world, p, advance } = makeWorld();
+  p.safe = false;
+  // Stand 2m from Sister Maren (360, 290) where nd-glass-dilo patrols nearby
+  p.x = 361.5;
+  p.z = 291.5;
+  p.nuisanceGraceUntil = 0;
+  p.inDialogueUntil = 0;
+  advance(6.0);
+  assert.ok(!p.nuisanceEncounter, 'Standing next to Sister Maren does not trigger nuisance ambush');
+});
+
+test('collecting a tracked rune advances to the next rune and finishing all 13 clears sq-thirteen-runes tracking', () => {
+  const { world, p, h } = makeWorld();
+  p.safe = false;
+  // Track rune-1 and collect it -> should advance to rune-2
+  world.action(p, { act: 'campaignTrack', id: 'rune-1' });
+  p.x = 4;
+  p.z = 19;
+  world.action(p, { act: 'campaignCollectRune', runeId: 'rune-1' });
+  assert.equal(h.campaign.trackedId, 'rune-2');
+
+  // Track sq-thirteen-runes and collect all remaining runes -> trackedId clears
+  world.action(p, { act: 'campaignTrack', id: 'sq-thirteen-runes' });
+  const coords = [
+    ['rune-2', -146, 146], ['rune-3', -182, -158], ['rune-4', 372, 302],
+    ['rune-5', -358, -348], ['rune-6', 130, 120], ['rune-7', -360, 350],
+    ['rune-8', 382, -396], ['rune-9', 184, -162], ['rune-10', -445, -425],
+    ['rune-11', 470, 230], ['rune-12', 451, -420], ['rune-13', 503, -512],
+  ];
+  for (const [id, x, z] of coords) {
+    p.x = x;
+    p.z = z;
+    world.action(p, { act: 'campaignCollectRune', runeId: id });
+  }
+  assert.equal(h.campaign.landlordUnlocked, true);
+  assert.equal(h.campaign.trackedId, 'mq-prologue', 'Advances from completed 13-runes quest to remaining active main quest');
+});

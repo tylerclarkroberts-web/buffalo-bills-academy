@@ -351,11 +351,17 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
         c.completedQuests.push('sq-thirteen-runes');
         c.activeQuests = c.activeQuests.filter((id) => id !== 'sq-thirteen-runes');
         c.scrip += QUESTS_BY_ID['sq-thirteen-runes'].rewardScrip;
+        advanceTrackedQuest(c, 'sq-thirteen-runes', null);
       }
+      if (c.trackedId === rune.id) c.trackedId = null;
       note?.(
         'ALL 13 RUNES COLLECTED! Unlocked "Legal Landlord of Shaft 13" & The Master Time-Punch (+8 Stealth, free Medic forever)!'
       );
     } else {
+      if (c.trackedId === rune.id) {
+        const nextRune = SCATTERED_RUNES.find((r) => !c.runes.includes(r.id));
+        c.trackedId = nextRune ? nextRune.id : null;
+      }
       note?.(
         'Rune ' + rune.numeral + '/13 (' + rune.name + ') · "' + rune.fragment + '" · +' + RUNE_SCRIP_REWARD + ' Scrip'
       );

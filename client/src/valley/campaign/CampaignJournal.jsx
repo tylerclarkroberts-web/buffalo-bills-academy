@@ -23,6 +23,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
     activeQuests = [],
     completedQuests = [],
     factions = {},
+    discoveredCamps = ['camp-zero'],
     runes = [],
     ownedGear = [],
     equippedGear = [],
@@ -140,15 +141,19 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
               {FACTIONS.map((f) => {
                 const aff = factions[f.id] || 0;
                 const status = aff >= 15 ? 'Allied' : aff >= 5 ? 'Cordial' : aff <= -5 ? 'Wary' : 'Neutral';
+                const visited = discoveredCamps.includes(f.id);
                 return (
-                  <div key={f.id} className="s13-item">
+                  <div key={f.id} className={'s13-item' + (visited ? ' s13-done' : '')}>
                     <div className="s13-item-top">
                       <strong>{f.name}</strong>
                       <span className="s13-badge">{f.era}</span>
                     </div>
                     <small>{f.leader} · {f.regionName}</small>
                     <small>{f.blurb}</small>
-                    <small>Affinity: <strong>{aff >= 0 ? '+' + aff : aff}</strong> ({status})</small>
+                    <div className="s13-item-top">
+                      <small>Affinity: <strong>{aff >= 0 ? '+' + aff : aff}</strong> ({status})</small>
+                      <small className={visited ? 's13-done-tag' : 's13-muted-tag'}>{visited ? '✓ Visited' : 'Undiscovered'}</small>
+                    </div>
                   </div>
                 );
               })}
@@ -201,7 +206,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                   <strong>Stealth Rating: {stealth.rating}</strong> · Detection Radius: <strong>{detectPct}%</strong> · Alert Buildup: <strong>{Math.round((stealth.alertRateMult || 1) * 100)}%</strong> · Sneak Speed: <strong>{Math.round((stealth.sneakSpeedMult || 1) * 100)}%</strong>
                   {masterTimePunch && ' · Master Time-Punch Active'}
                 </div>
-                <span className="s13-badge s13-stealth">Shift / C to Sneak</span>
+                <span className="s13-badge s13-stealth s13-kbd-hint">Shift / C to Sneak</span>
               </div>
 
               <small>Gear helps, but sneaking stays hard. Bonuses stack with diminishing returns. Detection never drops below 52%, and alert buildup never drops below 58% — even with the best kit and The Master Time-Punch.</small>
