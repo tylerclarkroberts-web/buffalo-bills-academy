@@ -1810,3 +1810,42 @@
     top: max(188px, calc(env(safe-area-inset-top) + 180px));
   }
 }
+
+.ev .ev-actions button[data-burn-disabled='true']:disabled {
+  opacity: 0.5;
+  color: #c2c7b9;
+  background: rgba(24, 28, 26, 0.78);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .ev .ev-burn-banner {
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100vw - 20px);
+  }
+  .ev .ev-burn-head {
+    flex-wrap: wrap;
+    justify-content: center;
+    white-space: normal;
+    row-gap: 4px;
+  }
+  .ev .ev-legendary-banner {
+    width: max-content;
+    box-sizing: border-box;
+    max-width: calc(100vw - 20px);
+    flex-wrap: wrap;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    gap: 2px 8px;
+  }
+  .ev .ev-toast:not(:empty) {
+    box-sizing: border-box;
+    max-width: calc(100vw - 20px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    z-index: 11;
+  }
+}

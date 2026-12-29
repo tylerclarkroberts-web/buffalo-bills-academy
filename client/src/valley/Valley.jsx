@@ -46,6 +46,7 @@ import TrainerBattle from './TrainerBattle.jsx';
 import CampaignDialogue from './campaign/CampaignDialogue.jsx';
 import CampaignJournal from './campaign/CampaignJournal.jsx';
 import NuisanceEncounter from './campaign/NuisanceEncounter.jsx';
+import HudSpacing from './HudSpacing.jsx';
 import './valley.css';
 
 const keyMap = {
@@ -1067,9 +1068,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         data-act={a}
         data-target={a === 'main' && target?.kind === 'keepsake' ? target.id : undefined}
         aria-pressed={a === 'sneak' ? sneak : undefined}
+        data-burn-disabled={burned && (a === 'sneak' || a === 'dodge') ? 'true' : undefined}
         aria-label={a === 'bait' && s.lure ? 'Bait · ' + text + ' remaining' : undefined}
         className={primary ? 'ev-bright' : ''}
-        disabled={disabled || wait > 0}
+        disabled={disabled || wait > 0 || (burned && (a === 'sneak' || a === 'dodge'))}
         onClick={() => act.current(a)}
       >
         {hot && <kbd>{hot}</kbd>}
@@ -1276,6 +1278,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   return (
     <>
       <div className="ev" data-test="valley">
+        <HudSpacing />
         <canvas
           ref={canvas}
           aria-label="The Lost Valley"
@@ -1563,7 +1566,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </small>}
             </aside>
             </>}
-            {guide && !(seep && guide.id === target.id) && !(s.clearing && !s.safe && target && remaining <= (target.county ? 12 : 5)) && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
+            {guide && !(burned && guide.kind === 'medic') && !(seep && guide.id === target.id) && !(s.clearing && !s.safe && target && remaining <= (target.county ? 12 : 5)) && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
               <button
                 className={wild && me.sneaking ? 'ev-guide ev-side' : 'ev-guide'}
                 aria-label={guide.label + ' · ' + guideDistance + ' m'}
@@ -1939,20 +1942,6 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             <span>{Math.round((s.campaign.stealth?.detectionMult || 1) * 100)}% detect</span>
             <span>·</span>
             <span>{s.campaign.scrip} Scrip</span>
-          </button>
-        )}
-        {!death && !error && !panel && !campaignModal && !dialogueNpc && canSneak && (
-          <button
-            type="button"
-            className="s13-touch-sneak"
-            data-test="touch-sneak"
-            aria-pressed={sneak}
-            onClick={() => {
-              setAutoRun(false);
-              setSneak((v) => !v);
-            }}
-          >
-            {sneak ? 'Sneaking' : 'Sneak'}
           </button>
         )}
         {!death && !error && campaignModal && s?.campaign && (
