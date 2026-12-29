@@ -15,7 +15,7 @@ import { bestHand, compareScores, describeTieBreak } from './engine/evaluator.js
  * On: live tables show the fold-regret overlay (and the bookshelf parody cutscene for big pots) privately to
  * a player who folded the best hand at a real showdown. Back-office preview always works either way.
  */
-export const FOLD_REGRET_LIVE = false;
+export const FOLD_REGRET_LIVE = true;
 
 /** Minimum contested final pot (in dollars) for a folded winner to trigger the 3D bookshelf parody cutscene. */
 export const FOLD_REGRET_CUTSCENE_POT = BIG_POT_DOLLARS;
