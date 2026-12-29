@@ -775,194 +775,221 @@ function powerLevel(S) {
 /* ====================================================================================================== */
 
 function hotelHall(S) {
-  S.scene.background = new THREE.Color(0x050304);
-  S.lights({ sky: 0x6a5a50, ground: 0x100a08, hemi: 0.35, key: 0xffd8a8, keyI: 0.5, rim: 0x4050a0, rimI: 0.4 });
-  // original carpet: deep oxblood with a gold diamond lattice and teal dots (not a hex pattern)
+  S.scene.background = new THREE.Color(0x070408);
+  S.lights({ sky: 0x8a7468, ground: 0x1a0c0e, hemi: 0.55, key: 0xffddb0, keyI: 0.9, rim: 0x5888e8, rimI: 1.1 });
+  // original carpet: rich oxblood with bright gold diamond lattice and teal accents
   const carpet = canvasTex(256, 256, (g) => {
-    g.fillStyle = '#4a1418'; g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = '#b8893a'; g.lineWidth = 5;
+    g.fillStyle = '#5a141a'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#d8a444'; g.lineWidth = 6;
     for (let i = -256; i < 512; i += 64) {
       g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 256, 256); g.stroke();
       g.beginPath(); g.moveTo(i, 256); g.lineTo(i + 256, 0); g.stroke();
     }
-    g.fillStyle = '#1f5a5a';
-    for (let y = 32; y < 256; y += 64) for (let x = 32; x < 256; x += 64) { g.beginPath(); g.arc(x, y, 7, 0, TAU); g.fill(); }
-    g.strokeStyle = '#2a0a0c'; g.lineWidth = 10; g.strokeRect(0, 0, 256, 256);
+    g.fillStyle = '#247878';
+    for (let y = 32; y < 256; y += 64) for (let x = 32; x < 256; x += 64) { g.beginPath(); g.arc(x, y, 8, 0, TAU); g.fill(); }
+    g.strokeStyle = '#2e080c'; g.lineWidth = 10; g.strokeRect(0, 0, 256, 256);
   });
   carpet.wrapS = carpet.wrapT = THREE.RepeatWrapping; carpet.repeat.set(3, 30);
-  const floor = mesh(new THREE.PlaneGeometry(6.4, 140), mat(0xffffff, { map: carpet, roughness: 0.95 }), 0, 0, -50, S.scene);
+  const floor = mesh(new THREE.PlaneGeometry(6.4, 140), mat(0xffffff, { map: carpet, roughness: 0.65, metalness: 0.08 }), 0, 0, -50, S.scene);
   floor.rotation.x = -HALF;
-  const wallM = mat(0x5a3a2a, { roughness: 0.85 });
   const panel = canvasTex(128, 256, (g) => {
-    g.fillStyle = '#4e3226'; g.fillRect(0, 0, 128, 256);
-    g.fillStyle = '#3a241a'; g.fillRect(0, 200, 128, 56);
-    g.strokeStyle = '#7a5638'; g.lineWidth = 4; g.strokeRect(14, 20, 100, 160);
+    g.fillStyle = '#62382a'; g.fillRect(0, 0, 128, 256);
+    g.fillStyle = '#42241a'; g.fillRect(0, 198, 128, 58);
+    g.strokeStyle = '#a87844'; g.lineWidth = 5; g.strokeRect(14, 20, 100, 160);
     g.strokeRect(24, 30, 80, 140);
   });
   panel.wrapS = THREE.RepeatWrapping; panel.repeat.set(28, 1);
-  const wallMat = mat(0xffffff, { map: panel, roughness: 0.85 });
+  const wallMat = mat(0xffffff, { map: panel, roughness: 0.42, metalness: 0.1 });
   for (const s of [-1, 1]) {
     const w = mesh(new THREE.PlaneGeometry(140, 5.2), wallMat, s * 3.2, 2.6, -50, S.scene);
     w.rotation.y = -s * HALF;
   }
-  const ceil = mesh(new THREE.PlaneGeometry(6.4, 140), mat(0x2a1e1a, { roughness: 1 }), 0, 5.2, -50, S.scene);
+  const ceil = mesh(new THREE.PlaneGeometry(6.4, 140), mat(0x2e1e1a, { roughness: 0.7 }), 0, 5.2, -50, S.scene);
   ceil.rotation.x = HALF;
-  // room doors down both sides, a few ajar into darkness
-  const doorM = mat(0x2e1c14, { roughness: 0.6 }), trim = mat(0x8a6840, { roughness: 0.5 });
+  const doorM = mat(0x3a2016, { roughness: 0.35 }), trim = chrome(0xb88c44, { roughness: 0.35 });
   for (let i = 0; i < 18; i++) for (const s of [-1, 1]) {
     const z = 4 - i * 6.5 - (s > 0 ? 3 : 0);
     const d = group(S.scene, s * 3.15, 0, z);
     box(0.08, 3.3, 1.7, trim, 0, 1.65, 0, d);
     const leaf = box(0.1, 3.1, 1.5, doorM, -s * 0.03, 1.55, 0, d);
-    if ((i * 7 + (s > 0 ? 3 : 0)) % 5 === 0) { leaf.rotation.y = s * 0.35; box(0.06, 3.0, 1.4, glow(0x020202), s * 0.02, 1.55, 0.1, d); }
-    ball(0.06, chrome(0xc8a050), -s * 0.1, 1.5, 0.55, d);
+    if ((i * 7 + (s > 0 ? 3 : 0)) % 5 === 0) { leaf.rotation.y = s * 0.38; box(0.06, 3.0, 1.4, glow(0x020204), s * 0.02, 1.55, 0.1, d); }
+    ball(0.07, chrome(0xe8c060), -s * 0.1, 1.5, 0.55, d);
   }
-  // sconces
   const lamps = [];
   for (let i = 0; i < 14; i++) for (const s of [-1, 1]) {
     const z = 1 - i * 6.5;
     const l = group(S.scene, s * 3.05, 3.3, z);
-    box(0.1, 0.4, 0.12, trim, 0, 0, 0, l);
-    const shade = mesh(new THREE.ConeGeometry(0.22, 0.32, 12, 1, true), mat(0xd8b070, { emissive: 0xffb060, emissiveIntensity: 0.6, side: THREE.DoubleSide }), -s * 0.18, 0.2, 0, l);
-    const light = new THREE.PointLight(0xffc080, 18, 11, 1.6); light.position.set(-s * 0.25, 0.1, 0); l.add(light);
-    lamps.push({ light, shade, i: i * 2 + (s > 0 ? 1 : 0) });
+    box(0.1, 0.42, 0.12, trim, 0, 0, 0, l);
+    const shade = mesh(new THREE.ConeGeometry(0.24, 0.34, 12, 1, true), mat(0xffe098, { emissive: 0xffb858, emissiveIntensity: 0.9, side: THREE.DoubleSide }), -s * 0.18, 0.2, 0, l);
+    const flare = S.sprite(0xffc870, 1.3, l); flare.position.set(-s * 0.2, 0.18, 0);
+    const light = new THREE.PointLight(0xffc880, 22, 12, 1.5); light.position.set(-s * 0.25, 0.1, 0); l.add(light);
+    lamps.push({ light, shade, flare, i: i * 2 + (s > 0 ? 1 : 0) });
   }
-  // elevator at the far end
-  const EZ = -62;
-  box(7, 5.4, 0.4, mat(0x3a261c), 0, 2.7, EZ - 0.3, S.scene);
-  const brass = chrome(0xb08a40, { roughness: 0.35 });
-  box(3.4, 4.2, 0.2, brass, 0, 2.1, EZ, S.scene);
-  box(2.8, 3.7, 0.1, glow(0x030303), 0, 1.85, EZ + 0.08, S.scene);
-  const doors = [-1, 1].map((s) => box(1.3, 3.6, 0.12, chrome(0x8a8068, { roughness: 0.3 }), s * 0.65, 1.8, EZ + 0.16, S.scene));
-  const dial = cyl(0.3, 0.3, 0.05, mat(0xefe6c8), 0, 4.25, EZ + 0.12, S.scene, 24); dial.rotation.x = HALF;
-  S.scene.fog = new THREE.FogExp2(0x060405, 0.035);
-  return { lamps, doors, EZ };
+  // gleaming brass elevator at the far end with eerie cold-blue shaft light
+  const EZ = -54;
+  box(7, 5.4, 0.4, mat(0x462a1e), 0, 2.7, EZ - 0.3, S.scene);
+  const brass = chrome(0xd8a848, { roughness: 0.24 });
+  box(3.6, 4.3, 0.22, brass, 0, 2.15, EZ, S.scene);
+  box(2.9, 3.8, 0.1, glow(0x1a3a66), 0, 1.9, EZ + 0.08, S.scene);
+  const shaftGlow = S.sprite(0x68c0ff, 5.2, S.scene); shaftGlow.position.set(0, 2.0, EZ + 0.35);
+  const doors = [-1, 1].map((s) => box(1.42, 3.7, 0.14, chrome(0xa89878, { roughness: 0.22 }), s * 0.71, 1.85, EZ + 0.18, S.scene));
+  const dial = cyl(0.32, 0.32, 0.06, mat(0xfff2cc), 0, 4.35, EZ + 0.14, S.scene, 24); dial.rotation.x = HALF;
+  S.scene.fog = new THREE.FogExp2(0x090508, 0.028);
+  return { lamps, doors, shaftGlow, EZ };
 }
 
 function longHall(S) {
   const hall = hotelHall(S);
   const hero = S.win[0];
-  // chip wave: a pile of chips that surges down the hall toward the camera
-  const cols = [0xd8202a, 0x1f3fa8, 0xf4f4f4, 0x1a1a1a, 0x1f8a3a, 0xffd23f];
-  const N = 260, wave = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 14), mat(0xffffff, { roughness: 0.35 }), N);
+  // massive glossy chip wave surging down the hall right into the lens
+  const cols = [0xef4444, 0x2563eb, 0xf8fafc, 0x18181b, 0x22c55e, 0xffd23f];
+  const N = 320, wave = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.32, 0.09, 14), mat(0xffffff, { roughness: 0.2, metalness: 0.45, emissive: 0x1a1208 }), N);
   const R = rng(12), bits = [];
-  for (let i = 0; i < N; i++) { bits.push({ x: (R() - 0.5) * 5.6, y: R() * 2.2, z: -R() * 7, r: R() * TAU, sp: 0.6 + R() * 0.8 }); wave.setColorAt(i, new THREE.Color(cols[i % cols.length])); }
+  for (let i = 0; i < N; i++) { bits.push({ x: (R() - 0.5) * 5.8, y: R() * 2.8, z: -R() * 8, r: R() * TAU, sp: 0.65 + R() * 0.85 }); wave.setColorAt(i, new THREE.Color(cols[i % cols.length])); }
   wave.frustumCulled = false; S.scene.add(wave);
   const o = new THREE.Object3D();
-  // blackout plane and the splintered door, staged right in front of the lens
+
+  // blackout plane and high-craft splintered-door jump scare pinned to the camera
   const black = mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false }), 0, 0, -0.6, S.camera);
   black.renderOrder = 40;
   const scare = group(S.camera, 0, 0, -1.6);
-  // Jump scare: a dark wooden door right in front of the lens, split by a jagged vertical crack. Through the
-  // crack, the winner's own avatar face stares out, lit hard from below by a cold light. No weapons, no gore.
+  // Richly painted splintered mahogany door (unlit with baked warm-to-cold contrast so grain & splinters always read!)
   const woodTex = canvasTex(256, 512, (g) => {
-    const R = rng(31); g.fillStyle = '#2a1a12'; g.fillRect(0, 0, 256, 512);
-    for (let x = 0; x < 256; x += 64) { g.fillStyle = '#1a0e08'; g.fillRect(x, 0, 3, 512); }
-    for (let i = 0; i < 900; i++) { const v = 30 + R() * 40; g.strokeStyle = 'rgba(' + v + ',' + (v * 0.65) + ',' + (v * 0.4) + ',.5)'; g.lineWidth = 1; const x = R() * 256, y = R() * 512; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 4, y + 10 + R() * 40); g.stroke(); }
+    const R = rng(31);
+    const gr = g.createLinearGradient(0, 0, 256, 0);
+    gr.addColorStop(0, '#1e100a'); gr.addColorStop(0.5, '#5e3420'); gr.addColorStop(1, '#26140c');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 512);
+    for (let x = 0; x < 256; x += 48) { g.fillStyle = 'rgba(20,8,4,.65)'; g.fillRect(x, 0, 4, 512); }
+    for (let i = 0; i < 900; i++) {
+      const v = 55 + R() * 65;
+      g.strokeStyle = 'rgba(' + v + ',' + (v * 0.62) + ',' + (v * 0.36) + ',.55)';
+      g.lineWidth = 1.5;
+      const x = R() * 256, y = R() * 512;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 4, y + 12 + R() * 44); g.stroke();
+    }
   });
-  const wood = mat(0xffffff, { map: woodTex, roughness: 0.85 });
-  box(8, 7, 0.05, glow(0x000000), 0, 0, -0.5, scare);
+  const wood = new THREE.MeshBasicMaterial({ map: woodTex, toneMapped: false });
+  box(8, 7, 0.05, glow(0x02040a), 0, 0, -0.58, scare);
+  const crackGlow = S.sprite(0x68c4ff, 3.2, scare); crackGlow.position.set(0, 0, -0.46);
+  const under = S.sprite(0xd8f0ff, 1.85, scare); under.position.set(0, -0.18, -0.36);
+
+  // 3D glossy winner head lunging through the jagged crack (not a flat grey oval!)
   const faceMap = hero.face?.material?.map || null;
-  // cold under-light glow behind the face
-  const under = S.sprite(0x6f9fc8, 1.3, scare); under.position.set(0, -0.3, -0.3);
-  const face = mesh(new THREE.PlaneGeometry(1.2, 1.45), new THREE.MeshBasicMaterial({ map: faceMap, toneMapped: false, transparent: true, color: 0x8fa4b8 }), 0, -0.02, -0.22, scare);
-  // jagged crack edges, mirrored: the slabs are shapes whose inner edge zigzags
-  const jag = [[-1.9, 0.05], [-1.4, 0.17], [-1.0, 0.07], [-0.55, 0.2], [-0.15, 0.08], [0.25, 0.21], [0.7, 0.09], [1.1, 0.18], [1.55, 0.06], [1.95, 0.15]];
+  const scareHead = group(scare, 0, -0.02, -0.28);
+  const hBall = ball(0.44, new THREE.MeshBasicMaterial({ color: 0x161218, toneMapped: false }), 0, 0, -0.18, scareHead);
+  hBall.scale.set(1.05, 1.2, 0.35);
+  mesh(new THREE.PlaneGeometry(1.12, 1.35), new THREE.MeshBasicMaterial({ map: faceMap, toneMapped: false, transparent: true, color: 0xcce4ff }), 0, 0.02, 0.18, scareHead);
+
+  // jagged splintered door halves + pale flying wood splinters
+  const jag = [[-4.2, 0.06], [-2.2, 0.14], [-1.5, 0.22], [-1.05, 0.08], [-0.55, 0.24], [-0.15, 0.1], [0.28, 0.25], [0.72, 0.11], [1.18, 0.22], [1.62, 0.08], [2.2, 0.18], [4.2, 0.06]];
   const slabs = [-1, 1].map((sd) => {
     const sh = new THREE.Shape();
-    sh.moveTo(sd * 3.2, -2.6);
+    sh.moveTo(sd * 4.2, -4.2);
     jag.forEach(([y, w]) => sh.lineTo(sd * w, y));
-    sh.lineTo(sd * 3.2, 2.6); sh.closePath();
+    sh.lineTo(sd * 4.2, 4.2); sh.closePath();
     const m = mesh(new THREE.ShapeGeometry(sh), wood, 0, 0, 0, scare);
-    // pale splinters sticking out of the broken edge
-    jag.forEach(([y, w], i) => {
-      if (i % 2) return;
-      const sp = mesh(new THREE.ConeGeometry(0.035, 0.22 + (i % 3) * 0.08, 4), mat(0x9a7650, { roughness: 0.9, flatShading: true }), sd * (w + 0.02), y + 0.15, 0.03, m);
-      sp.rotation.z = sd * (HALF - 0.5 + (i % 3) * 0.3);
-    });
+    for (let i = 0; i < 11; i++) {
+      const sp = box(0.22 + (i % 3) * 0.1, 0.03, 0.03, new THREE.MeshBasicMaterial({ color: 0xe6c490, toneMapped: false }), sd * (0.14 + (i % 2) * 0.08), -1.6 + i * 0.32, 0.025, m);
+      sp.rotation.z = sd * (0.18 + (i % 3) * 0.14);
+    }
     return m;
   });
-  // a cold rim of light along the crack
-  const crackGlow = mesh(new THREE.PlaneGeometry(0.7, 4.2), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), 0, 0, -0.26, scare);
-  // finale set: the winner in a dusty lobby with the pot sliding over
-  const finale = group(S.scene);
-  const pot = group(S.scene);
-  for (let s = 0; s < 6; s++) for (let k = 0; k < 8; k++) cyl(0.22, 0.22, 0.065, mat(cols[(s + k) % cols.length], { roughness: 0.35 }), Math.cos(s * 1.05) * 0.55, 0.035 + k * 0.067, Math.sin(s * 1.05) * 0.55, pot, 18);
+  const shards = Array.from({ length: 10 }, (_, i) => {
+    const sd = i % 2 ? 1 : -1;
+    const sh = box(0.2 + (i % 3) * 0.08, 0.025, 0.02, new THREE.MeshBasicMaterial({ color: 0xf2d4a0, toneMapped: false }), 0, 0, 0, scare);
+    sh.userData = { vx: sd * (0.95 + (i % 4) * 0.35), vy: ((i % 5) - 2) * 0.45, r: sd * (3 + i) };
+    return sh;
+  });
+
+  // finale pot + dramatic overhead spotlight
+  const pot = group(S.scene, 0, 0, 0);
+  for (let s = 0; s < 7; s++) for (let k = 0; k < 10; k++) cyl(0.26, 0.26, 0.072, mat(cols[(s + k) % cols.length], { roughness: 0.22, metalness: 0.4 }), Math.cos(s * 0.9) * 0.62, 0.036 + k * 0.074, Math.sin(s * 0.9) * 0.62, pot, 18);
+  const finale = new THREE.PointLight(0xffdca0, 95, 22, 1.3); finale.position.set(0.5, 4.4, 3.6); S.scene.add(finale);
+  const endBeam = S.beam(0xffd890, 0.5, 3.2, 5.2, 0.18); endBeam.position.set(1.2, 5.2, 0.6);
+
   const words = fx(
-    shout(S, 'FLOOR 13', 'chrome', 0.4, 2.2, { y: 0.36, height: 0.1 }),
-    shout(S, 'DO NOT DISTURB', 'chrome', 3.0, 4.6, { y: 0.36, height: 0.1 }),
-    shout(S, 'HAUNTED HOTEL', 'fire', 9.0, 10.5, { y: 0.36, height: 0.14 }),
+    shout(S, 'FLOOR 13', 'chrome', 0.4, 2.3, { y: 0.35, height: 0.14 }),
+    shout(S, 'CHECKOUT TIME', 'fire', 9.0, 10.5, { y: 0.35, height: 0.18 }),
   );
-  const OPEN = 5.2, WAVE = 6.0, CUT = 7.4, SCARE = 7.9, END = 8.9;
+  const OPEN = 5.0, WAVE = 5.7, CUT = 7.4, SCARE = 7.9, END = 8.9;
   return (t) => {
-    // flicker: mostly on, with nervous dropouts that get worse
-    hall.lamps.forEach(({ light, shade, i }) => {
-      const n = Math.sin(t * 31 + i * 7.3) * Math.sin(t * 17.3 + i * 2.1) * Math.sin(t * 5.1 + i);
-      const on = S.still ? 1 : n > -0.55 + span(t, 2, 6) * 0.35 ? 1 : 0.08;
-      light.intensity = 18 * on; shade.material.emissiveIntensity = 0.6 * on;
+    const glide = lerp(4, -36, easeIn(span(t, 0, CUT)) * 0.45 + span(t, 0, CUT) * 0.55);
+    const bob = S.still ? 0 : Math.sin(t * 2.4) * 0.045;
+    hall.lamps.forEach(({ light, shade, flare, i }) => {
+      const flick = Math.sin(t * 11 + i * 3.1) * Math.sin(t * 23 + i * 1.7);
+      const on = t < CUT ? (flick > -0.68 ? 1 : 0.12) : 0.55;
+      light.intensity = 22 * on;
+      shade.material.emissiveIntensity = 0.95 * on;
+      flare.material.opacity = 0.55 * on;
     });
-    const open = smooth(span(t, OPEN, WAVE + 0.4));
-    hall.doors[0].position.x = -0.65 - open * 1.25; hall.doors[1].position.x = 0.65 + open * 1.25;
-    // camera glides down the hall, slow and steady, then hurries as the wave comes
-    const glide = t < WAVE ? lerp(6, -30, smooth(span(t, 0, WAVE)) * 0.9 + span(t, 0, WAVE) * 0.1) : lerp(-30, -36, span(t, WAVE, CUT));
-    const bob = S.still ? 0 : Math.sin(t * 2.2) * 0.04;
-    // chips surge from the elevator toward the camera
-    const wk = span(t, WAVE, CUT + 0.1);
+    const dk = smooth(span(t, OPEN, OPEN + 0.9));
+    hall.doors[0].position.x = -0.71 - dk * 1.2;
+    hall.doors[1].position.x = 0.71 + dk * 1.2;
+    hall.shaftGlow.material.opacity = dk * 0.9;
+    hall.shaftGlow.scale.setScalar(4.0 + dk * 3.2);
+
+    const wk = span(t, WAVE, CUT + 0.08);
     wave.visible = wk > 0 && t < CUT;
     if (wave.visible) {
-      const front = lerp(hall.EZ + 0.5, glide + 0.6, easeIn(wk));
+      const front = lerp(hall.EZ + 1.5, glide - 1.2, easeIn(wk) * 0.5 + wk * 0.5);
       bits.forEach((b, i) => {
-        o.position.set(b.x * (0.6 + wk * 0.4), 0.05 + b.y * (1 - wk * 0.3) + Math.abs(Math.sin(t * 9 + i)) * 0.3 * wk, front - b.z * b.sp);
-        o.rotation.set(b.r + t * 6 * b.sp, b.r, t * 4);
+        o.position.set(b.x * (0.55 + wk * 0.45), 0.12 + b.y * (1 - wk * 0.2) + Math.abs(Math.sin(t * 10 + i)) * 0.35 * wk, front - b.z * b.sp);
+        o.rotation.set(b.r + t * 7 * b.sp, b.r, t * 5);
         o.updateMatrix(); wave.setMatrixAt(i, o.matrix);
       });
       wave.instanceMatrix.needsUpdate = true;
     }
-    // staging: hallway until CUT, black, scare, finale
+
     const inHall = t < CUT, inBlack = t >= CUT && t < SCARE, inScare = t >= SCARE && t < END && !S.still, inEnd = t >= END || (S.still && t >= CUT);
     black.visible = inBlack || (t >= CUT && S.still && t < END);
     scare.visible = inScare;
-    const hallVisible = inHall || inEnd;
-    S.scene.fog.density = inHall ? 0.035 : 0.0;
+    S.scene.fog.density = inHall ? 0.028 : 0.0;
     wave.visible = wave.visible && inHall;
-    // hide hallway actors: the cast only appears at the end
     const showCast = inEnd;
     hero.root.visible = showCast;
     S.lose.forEach((a) => { a.root.visible = showCast; });
     S.win.slice(1).forEach((a) => { a.root.visible = showCast; });
     pot.visible = showCast;
+    endBeam.visible = showCast;
     if (inEnd) {
-      S.scene.background = new THREE.Color(0x120a10);
-      const k = easeOut(span(t, END, END + 1.2));
-      hero.set(t < END + 1.2 ? { ...stand(t), armL: [0.9, 0.4, 1.2], armR: [0.9, 0.4, 1.2] } : dance(t)).put(2.2, 0, 0.4, -0.6);
+      S.scene.background = new THREE.Color(0x180c14);
+      const k = easeOut(span(t, END, END + 1.0));
+      hero.set(t < END + 1.0 ? flex(t) : dance(t)).put(1.45, 0, 0.8, -0.45);
       hero.label(true, 0.95);
-      pot.position.set(lerp(-4.5, 1.0, k), 0, lerp(1.2, 1.0, k));
+      pot.position.set(lerp(-3.5, 0.2, k), 0, lerp(1.5, 1.3, k));
       pot.rotation.y = (1 - k) * 3;
-      S.lose.forEach((a, i) => { a.set({ ...stand(t, i), crouch: 0.3, headX: 0.4, armL: [0.1, 0.3, 0.3] }).put(-2.6 - i * 1.3, 0, -1.2, 0.6); a.label(true, 0.85); });
-      S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(4.0 + i * 1.1, 0, -0.6, -0.4); a.label(true, 0.9); });
-      S.cam([0, 2.2, 8.2], [0, 1.2, 0], 46);
-      // finale lighting: bring the lobby up
-      hall.lamps.forEach(({ light }) => { light.intensity = 0; });
+      S.lose.forEach((a, i) => { a.set({ ...panic(t * 0.6, i), crouch: 0.32 }).put(-1.55 - i * 1.05, 0, -0.6 - (i % 2) * 0.5, 0.55); a.label(true, 0.85); });
+      S.win.slice(1).forEach((a, i) => { a.set(cheer(t, i)).put(2.9 + i * 1.0, 0, -0.2, -0.4); a.label(true, 0.9); });
+      S.cam([0, 2.0, 6.8], [0, 1.25, 0.2], 46);
+      hall.lamps.forEach(({ light }) => { light.intensity = 6; });
     } else {
       hero.label(false); S.lose.forEach((a) => a.label(false)); S.win.slice(1).forEach((a) => a.label(false));
     }
     finale.visible = inEnd;
     if (inHall) {
-      S.cam([Math.sin(t * 0.7) * 0.15, 1.75 + bob, glide], [0, 1.6, glide - 12], 58, S.still ? 0 : Math.sin(t * 0.9) * 0.012);
+      S.cam([Math.sin(t * 0.7) * 0.14, 1.75 + bob, glide], [0, 1.6, glide - 12], 58, S.still ? 0 : Math.sin(t * 0.9) * 0.014);
     }
     if (inScare) {
-      const k = span(t, SCARE, SCARE + 0.12);
-      const gap = lerp(0.0, 0.34, back(k));
-      slabs[0].position.x = -gap * 1.6; slabs[1].position.x = gap * 1.6;
-      crackGlow.material.opacity = 0.25 + 0.2 * Math.sin(t * 40);
-      under.material.opacity = 0.8;
-      face.position.z = lerp(-0.28, -0.12, easeOut(span(t, SCARE, SCARE + 0.25)));
-      const j = Math.sin(t * 80) * 0.01;
+      const k = span(t, SCARE, SCARE + 0.14);
+      const gap = lerp(0.0, 0.36, back(k));
+      slabs[0].position.x = -gap * 1.7; slabs[1].position.x = gap * 1.7;
+      crackGlow.material.opacity = 0.55 + 0.25 * Math.sin(t * 42);
+      under.material.opacity = 0.9;
+      const lunge = easeOut(span(t, SCARE, SCARE + 0.22));
+      scareHead.position.set(Math.sin(t * 68) * 0.025, -0.02 + Math.cos(t * 54) * 0.02, lerp(-0.42, -0.1, lunge));
+      scareHead.scale.setScalar(lerp(0.85, 1.22, lunge));
+      const sk = span(t, SCARE, SCARE + 0.65);
+      shards.forEach((sh) => {
+        sh.visible = sk < 1;
+        sh.position.set(sh.userData.vx * sk, sh.userData.vy * sk, 0.04 + sk * 0.6);
+        sh.rotation.z = sh.userData.r * sk;
+      });
+      const j = Math.sin(t * 85) * 0.015;
       S.cam([j, 1.6, glide], [0, 1.6, glide - 12], 58);
     }
     if (inBlack) S.cam([0, 1.6, glide], [0, 1.6, glide - 12], 58);
     words(inBlack || inScare ? -1 : t);
-    const fl = t >= SCARE && t < SCARE + 0.18 && !S.still ? ['#ffffff', 0.9] : null;
+    const fl = t >= SCARE && t < SCARE + 0.2 && !S.still ? ['#d8f0ff', 0.92] : null;
     return { flash: fl, still: 9.8, label: '' };
   };
 }
