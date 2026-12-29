@@ -2,54 +2,162 @@
 // Zero external audio files; mute state persisted in localStorage.
 const MUTE_KEY = 'bba.hobbitSlots.muted';
 let ctx = null;
-let muted = (() => {
-  try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
-})();
+let master = null;
+let noiseBuffer = null;
+let memoryMuted = null;
 
-export function isMuted() { return muted; }
+export function isMuted() {
+  if (memoryMuted !== null) return memoryMuted;
+  try {
+    const own = localStorage.getItem(MUTE_KEY);
+    // A first visit follows the other slot machine's choice; an explicit Hobbit Hole choice wins.
+    return (own ?? localStorage.getItem('bba.slots.muted')) === '1';
+  } catch { return false; }
+}
+
+function output(on) {
+  if (!ctx || !master) return;
+  try {
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setValueAtTime(on ? 0.9 : 0, ctx.currentTime);
+  } catch { /* audio is optional */ }
+}
+
+export function silenceHobbit() {
+  // Replace the output bus so already scheduled notes cannot play after muting or leaving.
+  if (!ctx || !master) return;
+  try {
+    master.gain.setValueAtTime(0, ctx.currentTime);
+    master.disconnect();
+    master = ctx.createGain();
+    master.gain.value = isMuted() ? 0 : 0.9;
+    master.connect(ctx.destination);
+  } catch { /* audio is optional */ }
+}
+
 export function setMuted(v) {
-  muted = !!v;
-  try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* ignore */ }
+  const m = !!v;
+  try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); memoryMuted = null; } catch { memoryMuted = m; }
+  if (m) silenceHobbit();
+  else { output(true); unlockHobbit(); }
+}
+
+function resume(c) {
+  if (c.state === 'running' || c.state === 'closed') return;
+  try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch { /* retry on the next gesture */ }
 }
 
 function ac() {
-  if (muted) return null;
-  if (!ctx) {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return null;
-    ctx = new Ctx();
-  }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  return ctx;
+  if (isMuted()) return null;
+  try {
+    if (!ctx || ctx.state === 'closed') {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      ctx = new Ctx();
+      master = ctx.createGain();
+      master.gain.value = 0.9;
+      master.connect(ctx.destination);
+      noiseBuffer = null;
+    }
+    resume(ctx);
+    return ctx;
+  } catch { return null; }
 }
 
-function tone(freq, dur, { type = 'sine', gain = 0.12, delay = 0, slideTo = null } = {}) {
-  const c = ac();
-  if (!c) return;
-  const t0 = c.currentTime + delay;
-  const osc = c.createOscillator();
-  const g = c.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, t0);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.linearRampToValueAtTime(gain, t0 + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(g);
-  g.connect(c.destination);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.02);
+/** Called synchronously inside the spin tap, before any network request (iOS Safari). */
+export function unlockHobbit() {
+  try {
+    const c = ac();
+    if (!c) return false;
+    if (c.state !== 'running' || !c.__bbaPrimed) {
+      const src = c.createBufferSource();
+      src.buffer = c.createBuffer(1, 1, c.sampleRate || 22050);
+      src.connect(c.destination);
+      src.onended = () => { try { src.disconnect(); } catch { /* ignore */ } };
+      src.start(0);
+      c.__bbaPrimed = true;
+    }
+    resume(c);
+    return c.state === 'running';
+  } catch { return false; }
+}
+
+function deferUntilRunning(c, replay) {
+  try {
+    const requested = Date.now();
+    const bus = master;
+    Promise.resolve(c.resume()).then(() => {
+      if (c === ctx && c.state === 'running' && !isMuted() && bus === master && Date.now() - requested < 300) replay();
+    }).catch(() => {});
+  } catch { /* audio is optional */ }
+}
+
+function tone(freq, dur, opts = {}) {
+  const { type = 'sine', gain = 0.12, delay = 0, slideTo = null } = opts;
+  try {
+    const c = ac();
+    if (!c) return;
+    // A resumed context can start a moment later. Drop anything older so no burst plays after returning.
+    if (c.state !== 'running') { deferUntilRunning(c, () => tone(freq, dur, opts)); return; }
+    const t0 = c.currentTime + delay;
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g);
+    g.connect(master);
+    osc.onended = () => { osc.disconnect(); g.disconnect(); };
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  } catch { /* a sound failure must never interrupt a paid spin */ }
+}
+
+function noise(dur, opts = {}) {
+  const { vol = 0.1, at = 0, lp = 1600 } = opts;
+  try {
+    const c = ac();
+    if (!c) return;
+    if (c.state !== 'running') { deferUntilRunning(c, () => noise(dur, opts)); return; }
+    if (!noiseBuffer) {
+      noiseBuffer = c.createBuffer(1, Math.ceil(c.sampleRate * 0.3), c.sampleRate);
+      const d = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t0 = c.currentTime + at;
+    const src = c.createBufferSource();
+    const f = c.createBiquadFilter();
+    const g = c.createGain();
+    src.buffer = noiseBuffer;
+    f.type = 'lowpass'; f.frequency.value = lp;
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.onended = () => { src.disconnect(); f.disconnect(); g.disconnect(); };
+    src.start(t0);
+    src.stop(t0 + dur + 0.01);
+  } catch { /* audio is optional */ }
 }
 
 export const hobbitSfx = {
   spinStart() {
-    tone(140, 0.09, { type: 'sawtooth', gain: 0.08, slideTo: 240 });
-    tone(280, 0.07, { type: 'triangle', gain: 0.06, delay: 0.04, slideTo: 190 });
+    // A short wooden clack followed by a run of reel ticks.
+    noise(0.12, { vol: 0.10, lp: 1600 });
+    tone(320, 0.10, { type: 'triangle', gain: 0.13, slideTo: 520 });
+    for (let i = 0; i < 11; i++) {
+      const at = 0.04 + i * 0.078;
+      noise(0.035, { vol: 0.065, at, lp: 2600 });
+      tone(520 + (i % 4) * 65, 0.055, { type: 'triangle', gain: 0.065, delay: at, slideTo: 430 });
+    }
   },
   reelStop(reelIdx = 0) {
-    const base = 165 + reelIdx * 28;
-    tone(base, 0.075, { type: 'triangle', gain: 0.11, slideTo: base * 0.65 });
-    tone(base * 2.1, 0.03, { type: 'square', gain: 0.035 });
+    const base = 330 + reelIdx * 44;
+    noise(0.065, { vol: 0.13, lp: 2200 });
+    tone(base, 0.11, { type: 'triangle', gain: 0.15, slideTo: base * 0.62 });
+    tone(base * 2, 0.07, { type: 'sine', gain: 0.065, delay: 0.015 });
   },
   scatterLand(count = 1) {
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];

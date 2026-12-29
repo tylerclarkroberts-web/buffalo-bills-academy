@@ -13,6 +13,7 @@ import { Progressive } from './progressive.js';
 export const BETS = [1, 2, 5, 10, 25, 50, 100];
 export const SLOTS = {
   minGapMs: 700,               // fastest allowed spin rate
+  autoMinGapMs: 1200,          // automatic spins: no faster than ordinary manual play
   idleMs: 15 * 60e3,           // a gap this long starts a new session
   realityEvery: 100,           // spins between reality checks
   breakAfterSpins: 300, breakAfterMs: 45 * 60e3, breakMs: 5 * 60e3,
@@ -68,14 +69,14 @@ export class Slots {
     };
   }
 
-  spin(p, betIn) {
+  spin(p, betIn, { auto = false } = {}) {
     this.accounts.ensure(p);
     const t = this.now(); const r = this.rec(p.id);
     const bet = Number(betIn);
     if (!BETS.includes(bet)) throw new GameError(`Pick a bet: ${BETS.map((b) => '$' + b).join(', ')}.`, 400);
     if (r.breakUntil > t) throw Object.assign(new GameError(`Break time: the machine is resting until ${new Date(r.breakUntil).toISOString()}. Stretch your legs!`, 429), { until: r.breakUntil });
     const last = this.lastAt.get(p.id) || 0;
-    if (t - last < SLOTS.minGapMs) throw new GameError('Easy there: one spin at a time.', 429);
+    if (t - last < (auto ? Math.max(SLOTS.minGapMs, SLOTS.autoMinGapMs) : SLOTS.minGapMs)) throw new GameError('Easy there: one spin at a time.', 429);
     const max = maxBetFor(p.bankroll);
     if (!max) throw new GameError(`You need at least $1 to spin (you have $${p.bankroll.toFixed(2)}). Work a shift in the Acid Mines.`, 402);
     if (bet > max) throw new GameError(`Max bet right now is $${max} (a tenth of your balance, capped at $100).`, 402);

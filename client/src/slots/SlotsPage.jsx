@@ -7,7 +7,9 @@ import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
 import { useMedia } from '../ui.jsx';
 import { Sym, KingRat, Cloud } from './art.jsx';
-import { sfx, isMuted, setMuted } from './sfx.js';
+import { sfx, isMuted, setMuted, unlockSfx } from './sfx.js';
+import { useAutoSpin, AutoSpinBar } from './AutoSpin.jsx';
+import { AUTO, markSlotRequest } from './autoSpin.js';
 import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
 import './slots.css';
 
@@ -54,6 +56,8 @@ export default function SlotsPage() {
   const [bonus, setBonus] = useState(null); // the pick-em, while it is open
   const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
+  const spinLock = useRef(false);
+  const autoRef = useRef(null);
   const stageRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => { // the stage only exists once the view has loaded, so observe it then
@@ -72,7 +76,7 @@ export default function SlotsPage() {
   const [, tick] = useState(0);
   useEffect(() => { if (!spinning.length || reduced) return undefined; const i = setInterval(() => tick((x) => x + 1), 70); return () => clearInterval(i); }, [spinning.length, reduced]);
   useEffect(() => {
-    const k = (e) => { if (e.code === 'Space' && !e.target.closest('input,textarea,select,button')) { e.preventDefault(); if (busy) skip.current = true; else doSpin(); } };
+    const k = (e) => { if (autoRef.current?.openRef.current || autoRef.current?.controller.locked) return; if (e.code === 'Space' && !e.target.closest('input,textarea,select,button')) { e.preventDefault(); if (busy) skip.current = true; else doSpin(); } };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   });
 
@@ -104,14 +108,25 @@ export default function SlotsPage() {
     setSpinning([]); setGrid(final); setVals(finalVals);
   }
 
-  async function doSpin() {
-    if (busy || !v || modal) return;
+  async function doSpin(autoRun) {
+    const automatic = !!autoRun && autoRun[AUTO] === true;
+    if (spinLock.current || (!automatic && autoRef.current?.controller.locked)) return;
+    if (!v || (automatic && autoRun.cancelled())) return;
+    if (!automatic && (busy || modal || autoRef.current?.openRef.current)) return;
+    spinLock.current = true;
+    try { return await performSpin(automatic ? autoRun.bet : bet, automatic); }
+    finally { spinLock.current = false; }
+  }
+
+  async function performSpin(bet, automatic) {
     setErr(''); setWin(null); setShownWin(null); setBanner(null); setHud(null); setTrig(new Set()); setHotPot(null);
     let r;
-    try { r = await api('POST', '/slots/spin', { bet }); } catch (e) {
+    unlockSfx();
+    markSlotRequest();
+    try { r = await api('POST', '/slots/spin', automatic ? { bet, auto: true } : { bet }); } catch (e) {
       setErr(e.message);
       if (e.status === 429 || e.status === 402) load().catch(() => {});
-      return;
+      return { error: e.message };
     }
     skip.current = false; setBusy(true); setCash((c) => (c == null ? c : Math.round((c - bet) * 100) / 100));
     const res = r.result; const amt = (x) => Math.round(x * bet * 100) / 100;
@@ -204,7 +219,18 @@ export default function SlotsPage() {
       if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: r.reality } });
       else if (r.reality) setModal({ kind: 'reality', data: r.reality });
     }
+    return r;
   }
+
+  const auto = useAutoSpin({
+    spin: (run) => autoSpinCall.current(run),
+    balance: cash ?? v?.bankroll ?? 0,
+    maxBet: v?.maxBet || 0,
+    bet, playerId: me?.id, unlock: unlockSfx, blocked: !!modal,
+  });
+  const autoSpinCall = useRef(null);
+  autoSpinCall.current = doSpin;
+  autoRef.current = auto;
   // juicy win count-up in the Win readout (display only; the bankroll comes from the server)
   async function countUp(total) {
     if (skip.current || reduced) { setShownWin(total); return; }
@@ -219,7 +245,7 @@ export default function SlotsPage() {
   }
 
   async function endSession() {
-    if (busy) return;
+    if (busy || autoRef.current?.controller.locked) return;
     try { const r = await api('POST', '/slots/end'); setModal({ kind: 'summary', data: r.summary }); setV((x) => ({ ...x, session: null })); } catch (e) { setErr(e.message); }
   }
 
@@ -245,8 +271,8 @@ export default function SlotsPage() {
           <div className="sl-head-r">
             <span className="sl-cash num" data-test="slots-cash" title="Your bankroll (play money)">{money(cash ?? v.bankroll)}</span>
             <button className="btn ghost small" onClick={() => { const m = !muted; setMuted(m); setMute(m); }} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} data-test="slots-mute">{muted ? '🔇' : '🔊'}</button>
-            <button className="btn ghost small" onClick={() => setModal({ kind: 'pays' })} disabled={busy} aria-label="How it pays" data-test="slots-pays">?</button>
-            <button className="btn ghost small sl-end" onClick={endSession} disabled={busy || !s} data-test="slots-end">End session</button>
+            <button className="btn ghost small" onClick={() => setModal({ kind: 'pays' })} disabled={busy || auto.locked} aria-label="How it pays" data-test="slots-pays">?</button>
+            <button className="btn ghost small sl-end" onClick={endSession} disabled={busy || auto.locked || !s} data-test="slots-end">End session</button>
           </div>
         </header>
         <PotBar theme="squatch" jp={jp} hot={hotPot} />
@@ -270,14 +296,16 @@ export default function SlotsPage() {
           </div>
           </div>
         </div>
+        <AutoSpinBar auto={auto} balance={cash ?? v.bankroll} bet={bet} theme="squatch" overlay={!!bonus}
+          disabled={auto.locked ? false : busy || !!modal || !v.maxBet || bet > v.maxBet} />
         <div className="sl-controls">
           <div className="sl-bet" aria-label="Bet">
-            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.max(0, bi - 1)])} disabled={busy || bi <= 0} aria-label="Lower bet" data-test="bet-down">−</button>
+            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.max(0, bi - 1)])} disabled={busy || auto.locked || bi <= 0} aria-label="Lower bet" data-test="bet-down">−</button>
             <span className="sl-betv num" data-test="slots-bet">Bet {money(bet)}</span>
-            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.min(v.bets.length - 1, bi + 1)])} disabled={busy || !allowed.includes(v.bets[bi + 1])} aria-label="Raise bet" data-test="bet-up">+</button>
+            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.min(v.bets.length - 1, bi + 1)])} disabled={busy || auto.locked || !allowed.includes(v.bets[bi + 1])} aria-label="Raise bet" data-test="bet-up">+</button>
           </div>
           {busy ? <button className="btn sl-spin skip" onClick={() => { skip.current = true; }} data-test="slots-skip">Skip ›</button>
-            : <button className="btn sl-spin" onClick={doSpin} disabled={!v.maxBet || bet > v.maxBet || !!modal} data-test="slots-spin">Spin</button>}
+            : <button className="btn sl-spin" onClick={() => doSpin()} disabled={auto.locked || !v.maxBet || bet > v.maxBet || !!modal} data-test="slots-spin">Spin</button>}
           <div className="sl-win" role="status" data-test="slots-win">{err ? <span className="err">{err}</span> : win ? (win.amount > 0 ? <><span className="muted">Win</span> <b className="num" data-test="slots-win-amount">{money(shownWin ?? win.amount)}</b></> : <span className="muted">No win</span>) : <span className="muted">Max bet {money(v.maxBet)}</span>}</div>
           <div className="sl-sess small muted" data-test="slots-session">{s ? <>Session: <span className="num">{s.spins}</span> spins · <span style={{ whiteSpace: 'nowrap' }}>net <span className={`num ${s.net >= 0 ? 'pos' : 'neg'}`}>{s.net >= 0 ? '+' : '−'}{money(Math.abs(s.net))}</span></span></> : 'New session'}</div>
         </div>

@@ -3,7 +3,18 @@ let ac = null;
 const KEY = 'bba.slots.muted';
 export const isMuted = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
 export const setMuted = (m) => { try { localStorage.setItem(KEY, m ? '1' : '0'); } catch { /* private mode */ } };
-const ctx = () => { if (isMuted()) return null; if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); } if (ac.state === 'suspended') ac.resume(); return ac; };
+export function unlockSfx() {
+  try {
+    const a = ctx();
+    if (!a) return;
+    const src = a.createBufferSource();
+    src.buffer = a.createBuffer(1, 1, a.sampleRate || 22050);
+    src.connect(a.destination);
+    src.onended = () => src.disconnect();
+    src.start(0);
+  } catch { /* audio is optional */ }
+}
+const ctx = () => { if (isMuted()) return null; if (!ac || ac.state === 'closed') { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); } if (ac.state !== 'running') { const p = ac.resume(); if (p && p.catch) p.catch(() => {}); } return ac; };
 function tone(f0, f1, dur, { wave = 'sine', vol = 0.1, at = 0 } = {}) {
   const a = ctx(); if (!a) return;
   const t = a.currentTime + at; const o = a.createOscillator(), g = a.createGain();

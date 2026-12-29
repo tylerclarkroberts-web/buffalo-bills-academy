@@ -7,7 +7,9 @@ import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
 import { useMedia } from '../ui.jsx';
 import { HobbitSym, HOBBIT_SYM_META } from './hobbitArt.jsx';
-import { hobbitSfx, isMuted, setMuted } from './hobbitSfx.js';
+import { hobbitSfx, isMuted, setMuted, unlockHobbit, silenceHobbit } from './hobbitSfx.js';
+import { useAutoSpin, AutoSpinBar } from './AutoSpin.jsx';
+import { AUTO, markSlotRequest } from './autoSpin.js';
 import { startCheapRent, leftToPlay, beginFreeSpin, revealRetrigger } from './cheapRentCounter.js';
 import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
 import './hobbitHole.css';
@@ -91,6 +93,9 @@ export default function HobbitHolePage() {
   const [bonus, setBonus] = useState(null); // the pick-em, while it is open
   const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
+  const spinLock = useRef(false);
+  const autoRef = useRef(null);
+  const alive = useRef(true);
   const stageRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [, tick] = useState(0);
@@ -133,6 +138,22 @@ export default function HobbitHolePage() {
   }, [turbo]);
 
   useJackpotPoll((r) => setJp(r['hobbit-hole']), { paused: busy });
+
+  // Unlock on any interaction with this machine, including returning to a previously interrupted iOS audio session.
+  useEffect(() => {
+    alive.current = true;
+    const unlock = () => { if (!isMuted()) unlockHobbit(); };
+    const sync = () => setMute(isMuted());
+    const events = ['pointerdown', 'touchend', 'click', 'keydown'];
+    for (const e of events) window.addEventListener(e, unlock, { capture: true, passive: true });
+    window.addEventListener('storage', sync);
+    return () => {
+      alive.current = false;
+      for (const e of events) window.removeEventListener(e, unlock, true);
+      window.removeEventListener('storage', sync);
+      silenceHobbit();
+    };
+  }, []);
 
   // Reel blur ticker while spinning
   useEffect(() => {
@@ -243,8 +264,18 @@ export default function HobbitHolePage() {
     setBanner(null);
   };
 
-  const doSpin = async () => {
-    if (busy || !v || !v.maxBet || bet > v.maxBet || modal) return;
+  const doSpin = async (autoRun) => {
+    const automatic = !!autoRun && autoRun[AUTO] === true;
+    const betNow = automatic ? autoRun.bet : bet;
+    if (spinLock.current || (!automatic && autoRef.current?.controller.locked)) return;
+    if (!v || (!automatic && (busy || modal)) || !alive.current || (automatic && autoRun.cancelled())) return;
+    if (!automatic && (!v.maxBet || betNow > v.maxBet || autoRef.current?.openRef.current)) return;
+    spinLock.current = true;
+    try { return await performSpin(betNow, automatic); }
+    finally { spinLock.current = false; }
+  };
+
+  const performSpin = async (bet, automatic) => {
     setErr('');
     setBusy(true);
     skip.current = false;
@@ -258,14 +289,16 @@ export default function HobbitHolePage() {
     setCash((c) => (c != null ? Math.max(0, Math.round((c - bet) * 100) / 100) : c));
 
     let resp;
+    unlockHobbit();
+    markSlotRequest();
     try {
-      resp = await api('POST', '/slots/hobbit-hole/spin', { bet });
+      resp = await api('POST', '/slots/hobbit-hole/spin', automatic ? { bet, auto: true } : { bet });
     } catch (e) {
       setBusy(false);
       setErr(e.message || 'Spin failed');
       if (v) setCash(v.bankroll);
       if (e.until) setModal({ kind: 'break', data: { until: e.until, summary: null } });
-      return;
+      return { error: e.message || 'Spin failed' };
     }
 
     const res = resp.result;
@@ -411,7 +444,21 @@ export default function HobbitHolePage() {
     } else if (resp.reality) {
       setModal({ kind: 'reality', data: resp.reality });
     }
+    return resp;
   };
+
+  const auto = useAutoSpin({
+    spin: (run) => autoSpinCall.current(run),
+    balance: cash ?? v?.bankroll ?? 0,
+    maxBet: v?.maxBet || 0,
+    bet,
+    playerId: me?.id,
+    unlock: unlockHobbit,
+    blocked: !!modal,
+  });
+  const autoSpinCall = useRef(null);
+  autoSpinCall.current = doSpin;
+  autoRef.current = auto;
 
   // juicy win count-up in the WIN readout (display only; the bankroll comes from the server)
   const countUp = async (total) => {
@@ -429,6 +476,7 @@ export default function HobbitHolePage() {
   // Spacebar spin shortcut
   useEffect(() => {
     const onKey = (e) => {
+      if (autoRef.current?.openRef.current || autoRef.current?.controller.locked || e.target?.closest?.('input,textarea,select')) return;
       if (e.code === 'Space' && !modal && document.activeElement?.tagName !== 'BUTTON') {
         e.preventDefault();
         if (busy) skip.current = true;
@@ -440,7 +488,7 @@ export default function HobbitHolePage() {
   });
 
   const endSession = async () => {
-    if (busy) return;
+    if (busy || autoRef.current?.controller.locked) return;
     const r = await api('POST', '/slots/hobbit-hole/end');
     setV((prev) => prev ? { ...prev, session: null, bankroll: r.bankroll } : prev);
     if (r.summary) setModal({ kind: 'summary', data: r.summary });
@@ -479,7 +527,7 @@ export default function HobbitHolePage() {
         {/* Header */}
         <header className="hh-head">
           <div className="hh-head-l">
-            <button className="btn ghost small hh-back" onClick={() => navigate('/slots')} disabled={busy} data-test="hh-back">← Room</button>
+            <button className="btn ghost small hh-back" onClick={() => { auto.controller.stop('left'); navigate('/slots'); }} disabled={busy} data-test="hh-back">← Room</button>
             <div className="hh-title">
               <h1>THE HOBBIT HOLE</h1>
               <span className="hh-neon-tag">RENT $225/MO</span>
@@ -501,8 +549,8 @@ export default function HobbitHolePage() {
               aria-label={muted ? 'Unmute' : 'Mute'}
               data-test="hh-mute"
             >{muted ? '🔇' : '🔊'}</button>
-            <button className="btn ghost small" onClick={() => setModal({ kind: 'pays' })} disabled={busy} aria-label="Paytable" data-test="hh-pays">?</button>
-            <button className="btn ghost small hh-end" onClick={endSession} disabled={busy || !s} data-test="hh-end">End</button>
+            <button className="btn ghost small" onClick={() => setModal({ kind: 'pays' })} disabled={busy || auto.locked} aria-label="Paytable" data-test="hh-pays">?</button>
+            <button className="btn ghost small hh-end" onClick={endSession} disabled={busy || auto.locked || !s} data-test="hh-end">End</button>
           </div>
         </header>
 
@@ -599,12 +647,15 @@ export default function HobbitHolePage() {
           </div>
         </div>
 
+        <AutoSpinBar auto={auto} balance={cash ?? v.bankroll} bet={bet} theme="hobbit" overlay={!!bonus}
+          disabled={auto.locked ? false : busy || !!modal || !v.maxBet || bet > v.maxBet} />
+
         {/* Bottom Controls */}
         <div className="hh-controls">
           <div className="hh-bet" aria-label="Bet">
-            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.max(0, bi - 1)])} disabled={busy || bi <= 0} aria-label="Lower bet" data-test="hh-bet-down">−</button>
+            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.max(0, bi - 1)])} disabled={busy || auto.locked || bi <= 0} aria-label="Lower bet" data-test="hh-bet-down">−</button>
             <span className="hh-betv num" data-test="hh-bet">{money(bet)}</span>
-            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.min(v.bets.length - 1, bi + 1)])} disabled={busy || !allowed.includes(v.bets[bi + 1])} aria-label="Raise bet" data-test="hh-bet-up">+</button>
+            <button className="btn ghost small" onClick={() => setBet(v.bets[Math.min(v.bets.length - 1, bi + 1)])} disabled={busy || auto.locked || !allowed.includes(v.bets[bi + 1])} aria-label="Raise bet" data-test="hh-bet-up">+</button>
           </div>
 
           {busy ? (
@@ -612,8 +663,8 @@ export default function HobbitHolePage() {
           ) : (
             <button
               className="btn hh-spin"
-              onClick={doSpin}
-              disabled={!v.maxBet || bet > v.maxBet || !!modal}
+              onClick={() => doSpin()}
+              disabled={auto.locked || !v.maxBet || bet > v.maxBet || !!modal}
               data-test="hh-spin"
             >SPIN</button>
           )}

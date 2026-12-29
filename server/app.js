@@ -918,10 +918,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/scum/tables/:code/royal/seen', needPlayer, wrap((req) => scum.seenRoyal(req.player, req.params.code, req.body || {})));
   api.get('/slots/jackpots', needPlayer, wrap(() => ({ 'tootin-weenies': slots.jackpot.view(), 'hobbit-hole': hobbitSlots.jackpot.view() })));
   api.get('/slots', needPlayer, wrap((req) => slots.view(req.player)));
-  api.post('/slots/spin', needPlayer, wrap((req) => slots.spin(req.player, req.body?.bet)));
+  api.post('/slots/spin', needPlayer, wrap((req) => slots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
   api.post('/slots/end', needPlayer, wrap((req) => slots.end(req.player)));
   api.get('/slots/hobbit-hole', needPlayer, wrap((req) => hobbitSlots.view(req.player)));
-  api.post('/slots/hobbit-hole/spin', needPlayer, wrap((req) => hobbitSlots.spin(req.player, req.body?.bet)));
+  api.post('/slots/hobbit-hole/spin', needPlayer, wrap((req) => hobbitSlots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
   api.post('/slots/hobbit-hole/end', needPlayer, wrap((req) => hobbitSlots.end(req.player)));
   // Horror Night override for local testing and the e2e: {on: true|false|null}. DEV_LOGIN only; never in production.
   if (barnTest) api.post('/dev/horror', needPlayer, wrap((req) => { const v = req.body?.on; mines.horrorForce = v === true || v === false ? v : null; return { force: mines.horrorForce, on: mines.horrorOn() }; }));
