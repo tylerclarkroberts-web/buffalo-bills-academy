@@ -29,7 +29,7 @@
 .bh-board { position: relative; }
 @media (pointer: coarse) { .bh-board:has(.bh-exit) { min-height: 92px; } .bh-board:has(.bh-exit) .bh-tier { min-height: 40px; text-align: left; line-height: 40px; font-size: 16px; letter-spacing: .08em; } .bh-exit { min-height: 44px; padding: 0 12px; top: calc(4px + env(safe-area-inset-top)); } }
 /* CURB STOMP: grainy black-and-white crime-drama grade over the 3D stage only (header and footer keep their colours). */
-.bighand.noir .bh-view { filter: grayscale(1) contrast(1.28) brightness(.92); }
+.bighand.noir .bh-view { filter: grayscale(1) contrast(1.32) brightness(1.06); }
 .bighand.noir .bh-stage::after { content: ""; position: absolute; inset: -20%; z-index: 1; pointer-events: none; opacity: .2; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   animation: bh-grain .5s steps(4, jump-none) infinite; }

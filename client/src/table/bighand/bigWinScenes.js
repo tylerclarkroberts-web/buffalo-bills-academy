@@ -55,236 +55,216 @@ function starGeo(outer, inner, depth = 0.06) {
 /* ====================================================================================================== */
 
 function nightStreet(S) {
-  S.sky(['#020204', '#07070b', '#14141a', '#26262c', '#3a3a40'], { stars: 90, clouds: 4 });
-  S.lights({ sky: 0xbfc4d0, ground: 0x101014, hemi: 0.55, key: 0xdfe4f0, keyI: 0.7, rim: 0x9aa4c0, rimI: 0.9, from: [-6, 9, 4] });
-  // wet asphalt with lane paint, and a paler concrete sidewalk beyond the curb
+  S.sky(['#06060a', '#101018', '#1e1e28', '#343440', '#50505c'], { stars: 140, clouds: 6 });
+  S.lights({ sky: 0xdce4f4, ground: 0x262832, hemi: 1.05, key: 0xffffff, keyI: 2.0, rim: 0xeaf2ff, rimI: 2.8, from: [-4, 11, 6] });
+  // glossy rain-slick asphalt with specular reflections
   S.ground((g, w, h) => {
-    const R = rng(21); g.fillStyle = '#2a2a2e'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2600; i++) { const v = 30 + Math.floor(R() * 40); g.fillStyle = 'rgb(' + v + ',' + v + ',' + (v + 3) + ')'; g.fillRect(R() * w, R() * h, 1 + R() * 3, 1 + R() * 2); }
-  }, { repeat: 16, roughness: 0.35, metalness: 0.1 });
-  const walk = box(90, 0.22, 7, mat(0x8a8a8e, { roughness: 0.9 }), 0, 0.11, -4.6, S.scene);
-  const curb = box(90, 0.26, 0.28, mat(0xb4b4b8, { roughness: 0.85 }), 0, 0.13, -1.0, S.scene);
-  // gutter line
-  box(90, 0.01, 0.5, mat(0x1c1c20, { roughness: 0.3 }), 0, 0.006, -0.7, S.scene);
-  // dashed centre line further down the road
-  for (let i = -8; i <= 8; i++) box(1.4, 0.01, 0.16, mat(0xc8c8c0, { roughness: 0.8 }), i * 3.2, 0.006, 3.6, S.scene);
-  // ranch houses across the sidewalk, dark with a few lit windows
+    const R = rng(21); g.fillStyle = '#2c2c32'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2400; i++) { const v = 36 + Math.floor(R() * 48); g.fillStyle = 'rgb(' + v + ',' + v + ',' + (v + 4) + ')'; g.fillRect(R() * w, R() * h, 1 + R() * 3, 1 + R() * 2); }
+    // wet sheen streaks
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let i = 0; i < 18; i++) g.fillRect(R() * w, R() * h, 24 + R() * 50, 2 + R() * 3);
+  }, { repeat: 14, roughness: 0.16, metalness: 0.42 });
+  const walk = box(90, 0.24, 7, mat(0x9c9ca4, { roughness: 0.42, metalness: 0.1 }), 0, 0.12, -4.6, S.scene);
+  const curb = box(90, 0.28, 0.32, mat(0xd8d8e0, { roughness: 0.35, metalness: 0.12 }), 0, 0.14, -1.0, S.scene);
+  box(90, 0.015, 0.55, mat(0x16161c, { roughness: 0.12, metalness: 0.6 }), 0, 0.008, -0.7, S.scene);
+  for (let i = -8; i <= 8; i++) box(1.5, 0.012, 0.18, mat(0xe6e6ea, { roughness: 0.4 }), i * 3.2, 0.007, 3.2, S.scene);
+  // suburban ranch houses with crisp glowing windows
   const R = rng(4);
   for (let i = -4; i <= 4; i++) {
-    const x = i * 7.5 + (i % 2) * 0.6, w = 5.4, hgt = 2.6 + (Math.abs(i) % 2) * 0.3;
-    box(w, hgt, 4, mat(0x4a4a50, { roughness: 0.9 }), x, hgt / 2, -10.4, S.scene);
-    const roof = mesh(new THREE.CylinderGeometry(0.01, 3.4, 1.5, 4), mat(0x24242a, { roughness: 0.9 }), x, hgt + 0.7, -10.4, S.scene);
+    const x = i * 7.4 + (i % 2) * 0.5, w = 5.4, hgt = 2.7 + (Math.abs(i) % 2) * 0.35;
+    box(w, hgt, 4, mat(0x62626c, { roughness: 0.55 }), x, hgt / 2, -10.2, S.scene);
+    const roof = mesh(new THREE.CylinderGeometry(0.01, 3.5, 1.5, 4), mat(0x282830, { roughness: 0.6 }), x, hgt + 0.72, -10.2, S.scene);
     roof.rotation.y = Math.PI / 4; roof.scale.z = 0.75; roof.scale.x = w / 4.6;
-    box(0.9, 1.7, 0.08, mat(0x1a1a1e), x - 1.6, 0.85, -8.38, S.scene);
+    box(0.95, 1.75, 0.08, mat(0x1a1a20), x - 1.6, 0.88, -8.18, S.scene);
     for (const dx of [0.2, 1.7]) {
-      const lit = R() < 0.45;
-      box(1.0, 0.9, 0.06, lit ? glow(0xbdbdb6) : mat(0x16161a), x + dx, 1.6, -8.38, S.scene);
-      box(0.06, 0.9, 0.07, mat(0x2a2a2e), x + dx, 1.6, -8.36, S.scene); box(1.0, 0.06, 0.07, mat(0x2a2a2e), x + dx, 1.6, -8.36, S.scene);
+      const lit = R() < 0.65;
+      box(1.05, 0.92, 0.06, lit ? glow(0xf2f2ec) : mat(0x1a1a20), x + dx, 1.62, -8.18, S.scene);
+      box(0.06, 0.92, 0.07, mat(0x2a2a30), x + dx, 1.62, -8.16, S.scene); box(1.05, 0.06, 0.07, mat(0x2a2a30), x + dx, 1.62, -8.16, S.scene);
     }
-    // lawn strip and a mailbox
-    box(w + 1.2, 0.04, 1.6, mat(0x3c3c40, { roughness: 1 }), x, 0.24, -7.6, S.scene);
-    if (i % 2 === 0) { cyl(0.04, 0.04, 0.9, mat(0x202024), x + 2.6, 0.67, -7.2, S.scene); box(0.42, 0.26, 0.24, mat(0x303036), x + 2.6, 1.2, -7.2, S.scene); }
+    box(w + 1.2, 0.04, 1.6, mat(0x46464e, { roughness: 0.7 }), x, 0.25, -7.4, S.scene);
+    if (i % 2 === 0) { cyl(0.04, 0.04, 0.9, chrome(0x888894), x + 2.6, 0.68, -7.0, S.scene); box(0.42, 0.26, 0.24, chrome(0xa8a8b2), x + 2.6, 1.2, -7.0, S.scene); }
   }
-  // hedges
-  for (const x of [-11, -3.5, 5, 12]) ball(0.7, mat(0x34343a, { roughness: 1 }), x, 0.7, -8.0, S.scene).scale.set(1.6, 0.8, 0.8);
-  // the streetlight: a tall pole with a curved arm over the curb, and a hard pool of light
-  const poleM = mat(0x1e1e22, { metalness: 0.6, roughness: 0.5 });
-  const lamp = group(S.scene, 2.9, 0, -1.9);
-  cyl(0.09, 0.14, 7.2, poleM, 0, 3.6, 0, lamp, 12);
-  const arm = cyl(0.06, 0.06, 1.8, poleM, -0.8, 7.1, 0.3, lamp, 8); arm.rotation.z = HALF; arm.rotation.y = 0.3;
-  const head = box(0.7, 0.18, 0.36, poleM, -1.65, 7.02, 0.55, lamp);
-  const bulb = box(0.56, 0.04, 0.26, glow(0xffffff), -1.65, 6.92, 0.55, lamp);
-  const flare = S.flare(0xffffff, 2.2, lamp); flare.position.set(-1.65, 6.9, 0.55);
-  const spot = new THREE.SpotLight(0xffffff, 260, 22, 0.62, 0.55, 1.4);
-  spot.position.set(-1.65, 6.9, 0.55); spot.target.position.set(-1.3, 0, 0.4); lamp.add(spot); lamp.add(spot.target);
-  const cone = S.beam(0xffffff, 0.25, 3.4, 6.8, 0.09, lamp); cone.position.set(-1.65, 6.9, 0.55);
-  const pool = mesh(new THREE.CircleGeometry(3.6, 40), new THREE.MeshBasicMaterial({ map: S.sparkTex, color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false }), -1.3, 0.012, 0.4, lamp);
-  pool.rotation.x = -HALF; pool.scale.y = 0.8;
-  // a parked sedan at the curb, far left, and a trash can on the sidewalk
-  const car = group(S.scene, -7.2, 0, -0.1);
-  const body = mat(0x55555c, { roughness: 0.3, metalness: 0.5 });
-  box(4.2, 0.62, 1.8, body, 0, 0.62, 0, car);
-  const cab = box(2.3, 0.6, 1.64, mat(0x1a1a20, { roughness: 0.15, metalness: 0.4 }), -0.2, 1.2, 0, car);
-  for (const [x, z] of [[-1.35, 0.92], [1.35, 0.92], [-1.35, -0.92], [1.35, -0.92]]) { const wh = cyl(0.34, 0.34, 0.22, mat(0x0c0c0e), x, 0.34, z, car, 18); wh.rotation.x = HALF; }
-  cyl(0.36, 0.32, 0.95, mat(0x3a3a40, { metalness: 0.5 }), 6.4, 0.7, -2.2, S.scene, 14);
-  S.scene.fog = new THREE.Fog(0x0a0a0e, 16, 60);
+  for (const x of [-11, -3.5, 5, 12]) ball(0.75, mat(0x3a3a42, { roughness: 0.6 }), x, 0.72, -7.8, S.scene).scale.set(1.6, 0.8, 0.8);
+  // dramatic hero streetlight + secondary background lamp for depth
+  const poleM = chrome(0x60606c, { roughness: 0.35 });
+  const addLamp = (lx, lz, heroLamp) => {
+    const lamp = group(S.scene, lx, 0, lz);
+    cyl(0.09, 0.14, 7.2, poleM, 0, 3.6, 0, lamp, 12);
+    const arm = cyl(0.06, 0.06, 1.8, poleM, -0.8, 7.1, 0.3, lamp, 8); arm.rotation.z = HALF; arm.rotation.y = 0.3;
+    box(0.74, 0.18, 0.38, poleM, -1.65, 7.02, 0.55, lamp);
+    box(0.58, 0.05, 0.28, glow(0xffffff), -1.65, 6.92, 0.55, lamp);
+    const flare = S.flare(0xffffff, heroLamp ? 2.8 : 1.8, lamp); flare.position.set(-1.65, 6.9, 0.55);
+    const cone = S.beam(0xffffff, 0.28, heroLamp ? 3.8 : 2.8, 6.8, heroLamp ? 0.18 : 0.1, lamp); cone.position.set(-1.65, 6.9, 0.55);
+    if (heroLamp) {
+      const spot = new THREE.SpotLight(0xffffff, 190, 22, 0.65, 0.55, 1.4);
+      spot.position.set(-1.65, 6.9, 0.55); spot.target.position.set(-1.3, 0, 0.4); lamp.add(spot); lamp.add(spot.target);
+      const pool = mesh(new THREE.CircleGeometry(4.2, 40), new THREE.MeshBasicMaterial({ map: S.sparkTex, color: 0xffffff, transparent: true, opacity: 0.52, depthWrite: false }), -1.3, 0.015, 0.4, lamp);
+      pool.rotation.x = -HALF; pool.scale.y = 0.82;
+    }
+  };
+  addLamp(2.8, -1.9, true);
+  addLamp(-9.5, -1.9, false);
+  // parked glossy chrome-trimmed sedan
+  const car = group(S.scene, -6.4, 0, -0.1);
+  const body = mat(0x787882, { roughness: 0.2, metalness: 0.55 });
+  box(4.2, 0.64, 1.82, body, 0, 0.64, 0, car);
+  box(2.3, 0.6, 1.64, mat(0x202028, { roughness: 0.12, metalness: 0.5 }), -0.2, 1.22, 0, car);
+  box(0.12, 0.22, 1.86, chrome(0xd8d8e2), 2.12, 0.48, 0, car);
+  for (const dz of [-0.55, 0.55]) { box(0.08, 0.2, 0.3, glow(0xffffff), 2.14, 0.68, dz, car); S.flare(0xffffff, 0.9, car).position.set(2.2, 0.68, dz); }
+  for (const [x, z] of [[-1.35, 0.92], [1.35, 0.92], [-1.35, -0.92], [1.35, -0.92]]) { const wh = cyl(0.35, 0.35, 0.24, mat(0x101014), x, 0.35, z, car, 18); wh.rotation.x = HALF; }
+  cyl(0.36, 0.32, 0.95, chrome(0x686874), 5.6, 0.7, -2.2, S.scene, 14);
+  S.scene.fog = new THREE.Fog(0x121218, 18, 62);
   return { walk, curb };
 }
 
 /** Cartoon bird: two flapping wings and a body, circling. */
 function bird(parent) {
-  const g = group(parent), m = mat(0x18181c, { roughness: 0.8 });
-  ball(0.09, m, 0, 0, 0, g).scale.set(1.6, 0.8, 0.8);
-  const wings = [-1, 1].map((s) => { const w = group(g); const p = box(0.26, 0.02, 0.1, m, s * 0.16, 0, 0, w); return { w, s }; });
-  g.flap = (t) => wings.forEach(({ w }) => { w.rotation.z = Math.sin(t * 22) * 0.8; });
+  const g = group(parent), m = mat(0xe8e8f0, { roughness: 0.25, metalness: 0.15 });
+  ball(0.1, m, 0, 0, 0, g).scale.set(1.6, 0.8, 0.8);
+  const wings = [-1, 1].map((s) => { const w = group(g); box(0.28, 0.03, 0.11, m, s * 0.17, 0, 0, w); return { w, s }; });
+  g.flap = (t) => wings.forEach(({ w }) => { w.rotation.z = Math.sin(t * 22) * 0.85; });
   return g;
 }
 
 function curbStomp(S) {
   nightStreet(S);
   const hero = S.win[0], loser = S.lose[0];
-  // everyone is in plain dark street clothes so the monochrome reads cleanly; faces stay the players' own
-  [hero, ...S.lose, ...S.win.slice(1)].forEach((a, i) => { a.top.color.set([0x3a3a40, 0x5a5a60, 0x2a2a30][i % 3]); a.low.color.set(0x24242a); });
-  const CX = -0.6; // where the loser ends up, at the curb under the light
-  // pancake gag: while flattened, the loser is swapped for a flat cartoon cut-out of himself lying face up,
-  // head toward the camera, limbs splayed, with his own avatar face squashed onto the cut-out.
-  const cake = group(S.scene);
-  {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 640;
-    const g = c.getContext('2d');
-    const shirt = '#' + loser.top.color.getHexString(), pants = '#' + loser.low.color.getHexString();
-    const fill = (col) => { g.fillStyle = col; g.fill(); g.lineWidth = 9; g.strokeStyle = '#0b0b0e'; g.stroke(); };
-    g.lineJoin = 'round'; g.lineCap = 'round';
-    // legs and shoes (toward the bottom of the canvas)
-    for (const sd of [-1, 1]) {
-      g.beginPath(); g.moveTo(256 + sd * 40, 400); g.lineTo(256 + sd * 95, 560); g.lineWidth = 62; g.strokeStyle = '#0b0b0e'; g.stroke();
-      g.lineWidth = 46; g.strokeStyle = pants; g.stroke();
-      g.beginPath(); g.ellipse(256 + sd * 104, 585, 34, 26, sd * 0.3, 0, TAU); fill('#f1f1f4');
-    }
-    // arms flung out to the sides
-    for (const sd of [-1, 1]) {
-      g.beginPath(); g.moveTo(256 + sd * 90, 330); g.lineTo(256 + sd * 215, 290); g.lineWidth = 58; g.strokeStyle = '#0b0b0e'; g.stroke();
-      g.lineWidth = 42; g.strokeStyle = shirt; g.stroke();
-      g.beginPath(); g.arc(256 + sd * 228, 286, 30, 0, TAU); fill('#d9a47c');
-    }
-    // torso and hips
-    g.beginPath(); g.ellipse(256, 360, 128, 118, 0, 0, TAU); fill(shirt);
-    g.beginPath(); g.ellipse(256, 440, 112, 50, 0, 0, TAU); fill(pants);
-    // head with the player's own face, squashed wide like a pancake
-    g.beginPath(); g.ellipse(256, 170, 150, 140, 0, 0, TAU); fill('#d9a47c');
-    const img = loser.person?.img;
-    if (img) {
-      g.save(); g.beginPath(); g.ellipse(256, 170, 142, 132, 0, 0, TAU); g.clip();
-      g.translate(256, 170); g.scale(1.12, 0.86); g.drawImage(img, -136, -160, 272, 336); g.restore();
-    }
-    // cartoon dazed spiral eyes drawn over, so the flatten reads even on a tiny phone
-    g.strokeStyle = '#111'; g.lineWidth = 6;
-    for (const sd of [-1, 1]) {
-      g.beginPath();
-      for (let k = 0; k < 40; k++) { const a = k * 0.45, r = k * 0.55; const x = 256 + sd * 52 + Math.cos(a) * r, y = 160 + Math.sin(a) * r * 0.8; if (k) g.lineTo(x, y); else g.moveTo(x, y); }
-      g.stroke();
-    }
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    const m = mesh(new THREE.PlaneGeometry(3.0, 3.75), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthWrite: false }), 0, 0.03, 0, cake);
-    m.rotation.x = -HALF; m.rotation.z = Math.PI; m.renderOrder = 3; // head toward the camera
-    cake.userData.cut = m;
-  }
-  cake.visible = false;
+  // high-contrast monochrome bowling wardrobe so faces & silhouettes pop under the streetlamp
+  hero.top.color.set(0xf0f0f6); hero.low.color.set(0x1a1a22);
+  // glossy noir shades on the winner (bowling-alley prop signature)
+  const shades = group(hero.head, 0, 0.04, 0.39);
+  box(0.22, 0.11, 0.05, mat(0x0c0c10, { roughness: 0.1, metalness: 0.6 }), -0.14, 0, 0, shades);
+  box(0.22, 0.11, 0.05, mat(0x0c0c10, { roughness: 0.1, metalness: 0.6 }), 0.14, 0, 0, shades);
+  box(0.12, 0.04, 0.04, chrome(0xffffff), 0, 0.02, 0, shades);
+  loser.top.color.set(0xa4a4b0); loser.low.color.set(0x282830);
+  S.lose.slice(1).forEach((a, i) => { a.top.color.set(i % 2 ? 0xc8c8d2 : 0x72727c); a.low.color.set(0x202028); });
+  S.win.slice(1).forEach((a) => { a.top.color.set(0xdcdce4); a.low.color.set(0x1e1e26); });
+
+  const CX = -0.35;
+  // floating bowling-style comic callout popups
+  const pop1 = tag('FLATLINED!', { bg: '#ffffff', fg: '#0d0d12', edge: '#0d0d12', height: 0.3 });
+  const pop2 = tag('+100 RESPECT', { bg: '#111118', fg: '#ffffff', edge: '#ffffff', height: 0.28 });
+  S.scene.add(pop1, pop2);
+  pop1.visible = pop2.visible = false;
+
   const stars = group(S.scene);
   const starM = glow(0xffffff);
-  const starList = Array.from({ length: 5 }, (_, i) => { const s = mesh(starGeo(0.17, 0.075), starM, 0, 0, 0, stars); s.userData.i = i; return s; });
+  const starList = Array.from({ length: 6 }, (_, i) => { const s = mesh(starGeo(0.22, 0.095, 0.08), starM, 0, 0, 0, stars); s.userData.i = i; return s; });
   const birds = Array.from({ length: 3 }, () => bird(S.scene));
-  const dust = S.burst({ count: 22, at: [CX, 0.15, 0.9], speed: 2.2, up: 1.1, gravity: 2.6, size: 0.07, shape: 'rock', colors: [0xbdbdbd, 0x8e8e8e, 0xd6d6d6], life: 0.8, seed: 9 });
-  const ring = S.shockwave(0xffffff, 1.6);
-  ring.position.set(CX, 0, 0.2);
+  const chips = S.burst({ count: 75, at: [CX, 0.25, 0.1], speed: 5.2, up: 6.4, gravity: 11, size: 0.14, shape: 'chip', colors: [0xffffff, 0xc8c8d0, 0x808088], life: 2.2, seed: 9 });
+  const sparks = S.burst({ count: 48, at: [CX, 0.2, 0.1], speed: 6.8, up: 4.5, gravity: 7, size: 0.11, shape: 'spark', colors: [0xffffff, 0xd8d8e4], life: 0.9, seed: 14 });
+  const dust = S.burst({ count: 32, at: [CX, 0.18, 0.1], speed: 3.4, up: 1.8, gravity: 2.6, size: 0.1, shape: 'rock', colors: [0xdcdce2, 0xa8a8b2, 0xffffff], life: 1.0, seed: 29 });
+  const ring = S.shockwave(0xffffff, 4.4);
+  ring.position.set(CX, 0.04, 0.05);
   const words = fx(
-    shout(S, 'NOWHERE TO FOLD', 'chrome', 0.4, 2.2, { y: 0.34, height: 0.11 }),
-    shout(S, 'CURBSIDE SERVICE', 'chrome', 2.6, 4.2, { y: 0.34, height: 0.11 }),
-    shout(S, 'BONK!', 'gold', 5.05, 6.2, { y: 0.36, height: 0.22, tilt: -0.12 }),
-    shout(S, 'CURB STOMP', 'chrome', 7.0, 8.5, { y: 0.34, height: 0.15 }),
+    shout(S, 'NOWHERE TO FOLD', 'chrome', 0.3, 2.0, { y: 0.36, height: 0.13 }),
+    shout(S, 'CURBSIDE SERVICE', 'chrome', 2.4, 4.1, { y: 0.36, height: 0.13 }),
+    shout(S, 'BONK!', 'gold', 5.02, 6.4, { y: 0.36, height: 0.25, tilt: -0.11 }),
+    shout(S, 'CURB STOMP', 'chrome', 6.8, 8.5, { y: 0.35, height: 0.17 }),
   );
-  const TRIP = 1.6, LAND = 2.9, STEP = 3.3, RAISE = 4.3, BONK = 5.0, PEEL = 6.5;
-  // slow-motion clock for the fall: the action crawls between TRIP and LAND
+  const TRIP = 1.5, LAND = 2.8, STEP = 3.1, RAISE = 4.1, BONK = 5.0, PEEL = 6.5;
   return (t) => {
-    // loser: backs toward the curb, trips, falls face-down in slow motion
     if (t < TRIP) {
       const k = span(t, 0, TRIP);
-      loser.set({ ...stand(t), lean: -0.12, armL: [0.6, 0.7, 0.6], armR: [-0.6, 0.7, 0.6], headY: Math.sin(t * 4) * 0.5 }).put(lerp(1.2, CX + 0.2, k), 0, lerp(1.4, -0.2, k), Math.PI);
+      loser.set({ ...stand(t), lean: -0.14, armL: [0.6, 0.9, 0.7], armR: [-0.6, 0.9, 0.7], headY: Math.sin(t * 5) * 0.45 }).put(lerp(1.0, CX + 0.15, k), 0, lerp(1.1, -0.15, k), Math.PI);
+      loser.root.scale.set(1, 1, 1);
     } else if (t < LAND) {
       const k = smooth(span(t, TRIP, LAND));
-      loser.set({ ...flail(t * 0.35), lean: 0.2 }).put(CX, 0, lerp(-0.2, -0.55, k), Math.PI, k * HALF * 0.98);
+      loser.set({ ...flail(t * 0.4), lean: 0.2 }).put(CX, Math.sin(k * Math.PI) * 0.35, lerp(-0.15, -0.4, k), Math.PI, k * HALF * 0.98);
+      loser.root.scale.set(1, 1, 1);
+    } else if (t < BONK) {
+      loser.set({ armL: [0, 1.6, 0.1], armR: [0, 1.6, 0.1] }).put(CX, 0.05, -0.4, Math.PI, HALF * 0.98);
+      loser.root.scale.set(1, 1, 1);
+    } else if (t < PEEL) {
+      // glossy 3D bowling-style flattened pancake: splayed face-up right under the streetlamp!
+      const flat = easeOut(span(t, BONK, BONK + 0.16));
+      const wob = Math.sin((t - BONK) * 24) * 0.08 * (1 - span(t, BONK, PEEL));
+      loser.set({ armL: [0, 1.5, 0.05], armR: [0, 1.5, 0.05], legL: [0, 0.45, 0], legR: [0, 0.45, 0], headX: 0 }).put(CX, 0.1, 0.2, 0, -HALF * 0.96);
+      loser.root.scale.set(lerp(1, 1.68, flat) * (1 + wob), lerp(1, 0.14, flat), lerp(1, 1.48, flat) * (1 - wob));
     } else {
-      // face-down along the curb, head toward the sidewalk
-      const flat = t >= BONK ? easeOut(span(t, BONK, BONK + 0.18)) : 0;
-      const peel = easeOut(span(t, PEEL, PEEL + 1.0));
-      const wob = t >= BONK && t < PEEL ? Math.sin((t - BONK) * 26) * 0.05 * (1 - span(t, BONK, PEEL)) : 0;
-      if (peel < 1) {
-        // lying face-down along the curb; from the BONK on, the pancake cut-out stands in for him and peels back up
-        const up = peel;
-        loser.set({ armL: [0, 1.5 * (1 - up), 0.1], armR: [0, 1.5 * (1 - up), 0.1], headX: -0.2 * up }).put(CX, 0.0, -0.55 + up * 0.25, Math.PI, HALF * 0.98 * (1 - smooth(up)));
+      const up = smooth(span(t, PEEL, PEEL + 0.9));
+      if (up < 1) {
+        loser.set({ armL: [0, 1.5 * (1 - up), 0.2], armR: [0, 1.5 * (1 - up), 0.2] }).put(CX, lerp(0.1, 0, up), lerp(0.2, -0.15, up), 0.2 * up, -HALF * 0.96 * (1 - up));
+        loser.root.scale.set(lerp(1.68, 1, up), lerp(0.14, 1, up), lerp(1.48, 1, up));
       } else {
-        loser.body.scale.set(1, 1, 1);
+        const d = t - (PEEL + 0.9);
+        loser.set({ ...stand(t), crouch: 0.24, lean: 0.12, armL: [0.2, 0.3, 1.9], armR: [-0.2, 0.3, 1.9], headZ: Math.sin(d * 6) * 0.38, headX: 0.12 }).put(CX, 0, -0.15, 0.25);
         loser.root.scale.set(1, 1, 1);
       }
-      const pancaked = t >= BONK + 0.05 && peel < 1;
-      cake.visible = pancaked;
-      loser.root.visible = !pancaked;
-      if (pancaked) {
-        const pop = back(span(t, BONK + 0.05, BONK + 0.3));
-        cake.position.set(CX, 0.0, 0.9);
-        cake.scale.set(1.25 * pop * (1 + wob), 1, 1.25 * pop * (1 - wob));
-      }
-      if (peel >= 1) {
-        const d = t - (PEEL + 1.0);
-        loser.set({ ...stand(t), crouch: 0.25, lean: 0.1, armL: [0.2, 0.3, 1.9], armR: [-0.2, 0.3, 1.9], headZ: Math.sin(d * 5) * 0.35, headX: 0.1 }).put(CX, 0, -0.3, 0.3);
-        loser.body.scale.set(1, 1, 1);
-      }
     }
-    loser.label(true, cake.visible ? 0.3 : 0.85);
-    if (cake.visible) loser.plate && loser.plate.position.set(CX, 0.55, 1.2);
+    loser.label(true, t >= BONK && t < PEEL ? 0.85 : 0.9);
 
-    // winner: strolls in from the right, stops beside the loser, raises a boot, one comedic stomp
-    let hx = 4.6, hz = 0.9;
+    // winner: confident stride, huge wind-up stomp, flexing victory
+    let hx = 3.6, hz = 0.8;
     if (t < STEP) {
-      hero.set(stand(t)).put(hx, 0, hz, -1.2);
+      hero.set(stand(t)).put(hx, 0, hz, -1.1);
     } else if (t < RAISE) {
       const k = smooth(span(t, STEP, RAISE));
-      const s = Math.sin(t * 5);
-      hero.set({ lean: 0.08, armL: [s * 0.4, 0.15, 0.2], armR: [-s * 0.4, 0.15, 0.2], legL: [s * 0.5, 0.05, Math.max(0, -s) * 0.5], legR: [-s * 0.5, 0.05, Math.max(0, s) * 0.5] }).put(lerp(hx, CX + 1.05, k), 0, lerp(hz, -0.1, k), lerp(-1.2, -HALF, k));
+      const s = Math.sin(t * 6);
+      hero.set({ lean: 0.1, armL: [s * 0.45, 0.2, 0.25], armR: [-s * 0.45, 0.2, 0.25], legL: [s * 0.55, 0.05, Math.max(0, -s) * 0.55], legR: [-s * 0.55, 0.05, Math.max(0, s) * 0.55] }).put(lerp(hx, CX + 0.95, k), 0, lerp(hz, 0.05, k), lerp(-1.1, -HALF, k));
     } else if (t < BONK) {
       const k = smooth(span(t, RAISE, BONK));
-      hero.set({ lean: -0.1, crouch: 0.05, armL: [0.3, 1.2, 0.3], armR: [-0.3, 1.2, 0.3], legR: [-0.2, 0.1, 0], legL: [-1.9 * k, 0.2, 1.6 * k], headX: 0.25 }).put(CX + 1.05, 0, -0.1, -HALF);
-    } else if (t < BONK + 0.5) {
-      const k = span(t, BONK, BONK + 0.5);
-      hero.set({ lean: 0.25, armL: [0.6, 0.9, 0.3], armR: [-0.4, 0.9, 0.3], legL: [-1.9 + 1.2 * easeIn(k), 0.2, 1.6 - 1.4 * k], legR: [0, 0.1, 0.2], headX: 0.3 }).put(CX + 1.05, 0, -0.1, -HALF);
+      hero.set({ lean: -0.18 * k, crouch: 0.08, armL: [0.4, 1.5 * k, 0.4], armR: [-0.4, 1.5 * k, 0.4], legR: [-0.2, 0.1, 0], legL: [-2.1 * k, 0.2, 1.8 * k], headX: 0.28 }).put(CX + 0.95, 0, 0.05, -HALF);
+    } else if (t < BONK + 0.45) {
+      const k = span(t, BONK, BONK + 0.45);
+      hero.set({ lean: 0.3, armL: [0.7, 1.0, 0.3], armR: [-0.5, 1.0, 0.3], legL: [-2.1 + 1.5 * easeIn(k), 0.2, 1.8 - 1.6 * k], legR: [0, 0.1, 0.25], headX: 0.32 }).put(CX + 0.95, 0, 0.05, -HALF);
     } else {
-      const k = span(t, BONK + 0.5, 6.4);
-      hero.set(t < 7.2 ? { ...stand(t), armL: [0.2, 0.25, 0.3], armR: [0.2, 0.25, 0.3], headX: 0.2 } : dance(t)).put(lerp(CX + 1.05, CX + 1.6, k), 0, lerp(-0.1, 0.6, k), lerp(-HALF, -0.4, k));
+      const k = span(t, BONK + 0.45, 6.4);
+      hero.set(t < 6.8 ? flex(t) : dance(t)).put(lerp(CX + 0.95, CX + 1.45, k), 0, lerp(0.05, 0.55, k), lerp(-HALF, -0.35, k));
     }
     hero.label(true, 0.95);
 
-    // other losers watch from the sidewalk, hands on heads; co-winners stay back by the car
     S.lose.slice(1).forEach((a, i) => {
-      a.set(t > BONK ? { ...panic(t * 0.5, i), armL: [0.2, 2.4, 2.4], armR: [0.2, 2.4, 2.4] } : { ...stand(t, i), armL: [0.1, 0.4, 0.4] }).put(-3.6 - i * 1.3, 0.22, -1.9 - (i % 2) * 0.4, 0.35);
+      a.set(t > BONK ? { ...panic(t * 0.7, i), armL: [0.2, 2.4, 2.4], armR: [0.2, 2.4, 2.4] } : { ...stand(t, i), armL: [0.1, 0.4, 0.4] }).put(-2.8 - i * 1.15, 0.24, -1.85 - (i % 2) * 0.35, 0.38);
       a.label(true, 0.85);
     });
-    S.win.slice(1).forEach((a, i) => { a.set(t > BONK + 0.4 ? cheer(t, i) : stand(t, i)).put(-5.2 - i * 1.1, 0, 2.2, 0.6); a.label(true, 0.9); });
+    S.win.slice(1).forEach((a, i) => { a.set(t > BONK + 0.3 ? cheer(t, i) : stand(t, i)).put(-4.4 - i * 1.1, 0, 1.8, 0.6); a.label(true, 0.9); });
 
-    // impact: dust puff, ring, stars and birds circling the dazed head
+    // impact effects: poker chips, sparks, dust, shockwave, comic callouts, dizzy stars & birds
+    chips.draw(t >= BONK ? t - BONK : -1);
+    sparks.draw(t >= BONK ? t - BONK : -1);
     dust.draw(t >= BONK ? t - BONK : -1);
-    ring.draw(span(t, BONK, BONK + 0.7));
-    const dizzy = t >= BONK + 0.1 && t < PEEL + 1.0;
+    ring.draw(span(t, BONK, BONK + 0.75));
+    const pk1 = span(t, BONK + 0.1, BONK + 1.3);
+    pop1.visible = pk1 > 0 && pk1 < 1;
+    if (pop1.visible) pop1.position.set(CX - 0.55, 1.15 + easeOut(pk1) * 0.9, 0.5);
+    const pk2 = span(t, BONK + 0.35, BONK + 1.6);
+    pop2.visible = pk2 > 0 && pk2 < 1;
+    if (pop2.visible) pop2.position.set(CX + 0.65, 1.85 + easeOut(pk2) * 0.8, 0.4);
+
+    const dizzy = t >= BONK + 0.08 && t < PEEL + 1.0;
     stars.visible = dizzy;
     if (dizzy) {
-      const headY = t < PEEL ? 0.45 : lerp(0.45, 2.25, span(t, PEEL, PEEL + 1.0));
-      const headZ = t < PEEL ? -1.25 : -0.3;
+      const headY = t < PEEL ? 0.55 : lerp(0.55, 2.25, span(t, PEEL, PEEL + 1.0));
+      const headZ = t < PEEL ? 0.75 : -0.15;
       starList.forEach((s, i) => {
-        const a = t * 3.2 + (i / starList.length) * TAU;
-        s.position.set(CX + Math.cos(a) * 0.62, headY + 0.25 + Math.sin(a * 2) * 0.06, headZ + Math.sin(a) * 0.4);
-        s.rotation.set(0, -a, t * 4 + i);
-        const pop = back(span(t, BONK + 0.1, BONK + 0.4));
+        const a = t * 3.6 + (i / starList.length) * TAU;
+        s.position.set(CX + Math.cos(a) * 0.72, headY + 0.25 + Math.sin(a * 2) * 0.08, headZ + Math.sin(a) * 0.48);
+        s.rotation.set(0, -a, t * 5 + i);
+        const pop = back(span(t, BONK + 0.08, BONK + 0.35));
         s.scale.setScalar(pop * (1 - span(t, PEEL + 0.6, PEEL + 1.0)));
       });
     }
     birds.forEach((b, i) => {
-      const on = t >= BONK + 0.3 && t < PEEL + 0.9;
+      const on = t >= BONK + 0.25 && t < PEEL + 0.9;
       b.visible = on;
       if (!on) return;
-      const a = t * 2.6 + (i / 3) * TAU;
-      const hy = t < PEEL ? 0.9 : lerp(0.9, 2.6, span(t, PEEL, PEEL + 1.0));
-      b.position.set(CX + Math.cos(a) * 1.0, hy + Math.sin(t * 3 + i) * 0.1, (t < PEEL ? -1.25 : -0.3) + Math.sin(a) * 0.6);
+      const a = t * 2.8 + (i / 3) * TAU;
+      const hy = t < PEEL ? 1.05 : lerp(1.05, 2.65, span(t, PEEL, PEEL + 1.0));
+      b.position.set(CX + Math.cos(a) * 1.05, hy + Math.sin(t * 3 + i) * 0.12, (t < PEEL ? 0.75 : -0.15) + Math.sin(a) * 0.65);
       b.rotation.y = -a; b.flap(t + i);
     });
     words(t);
     shoot(S, t, [
-      [0, [5.5, 2.2, 8.5], [0, 1.3, -1.5], [4.2, 1.9, 7.6], [-0.2, 1.2, -1.2], 46],
-      [TRIP, [2.6, 0.9, 5.2], [CX, 0.9, -0.4], [1.8, 0.7, 4.6], [CX, 0.5, -0.6], 44, 0.04],
-      [STEP, [-3.8, 1.4, 6.2], [0.4, 1.2, -0.4], [-2.6, 1.2, 5.4], [0.2, 1.1, -0.5], 46],
-      [RAISE, [1.9, 0.55, 4.4], [CX + 0.2, 1.0, -0.4], [1.5, 0.5, 4.0], [CX + 0.2, 0.8, -0.5], 42],
-      [BONK + 0.35, [-1.0, 5.6, 4.6], [CX, 0.0, -0.2], [-0.7, 5.9, 4.9], [CX, 0.0, -0.2], 46],
-      [PEEL + 0.6, [2.2, 1.8, 6.0], [CX + 0.4, 1.3, -0.3], [1.2, 2.0, 6.6], [CX + 0.4, 1.3, -0.3], 46],
-    ], 8.5, [[BONK, 0.32]]);
-    return { flash: flash(t, BONK, '#ffffff', 0.22), still: 5.9, label: '' };
+      [0, [4.2, 2.0, 6.2], [0.2, 1.35, -0.6], [3.2, 1.75, 5.4], [0.0, 1.25, -0.5], 45],
+      [TRIP, [2.2, 0.85, 4.0], [CX, 0.9, -0.2], [1.6, 0.7, 3.6], [CX, 0.55, -0.3], 43, 0.05],
+      [STEP, [-2.8, 1.35, 4.8], [0.3, 1.25, -0.2], [-2.0, 1.15, 4.2], [0.2, 1.1, -0.2], 44],
+      [RAISE, [1.6, 0.65, 3.2], [CX + 0.3, 1.15, -0.1], [1.2, 0.58, 2.9], [CX + 0.3, 1.0, -0.1], 42, -0.04],
+      [BONK + 0.25, [-0.5, 4.2, 3.8], [CX + 0.1, 0.45, 0.2], [-0.2, 4.6, 4.1], [CX + 0.1, 0.45, 0.2], 46],
+      [PEEL + 0.5, [1.9, 1.65, 4.6], [CX + 0.45, 1.3, 0.0], [1.1, 1.85, 5.2], [CX + 0.45, 1.3, 0.0], 45],
+    ], 8.5, [[BONK, 0.45]]);
+    return { flash: flash(t, BONK, '#ffffff', 0.28), still: 5.5, label: '' };
   };
 }
 
