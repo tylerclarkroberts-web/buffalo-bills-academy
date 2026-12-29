@@ -7,62 +7,6 @@ export const REGION_NAMES = [
   'Basalt Shelf', 'Glasswood', 'Salt Flats', 'Cinder Ridge',
 ];
 
-// Tactical Trap / Trick cards available in Shaft 13 trainer duels.
-// Executed natively by server/engine/bout.js so replay from seed + choices stays
-// 100% deterministic and server-authoritative without altering Barn bouts.
-export const DUEL_TRICK_CARDS = [
-  {
-    id: 'trick:guard',
-    name: 'Iron Ward',
-    kind: 'trap',
-    effect: 'clam',
-    moveType: 'shell',
-    type: 'shell',
-    power: 0,
-    parry: 0.55,
-    back: 0.1,
-    priority: 3,
-    still: true,
-    uses: 2,
-    tier: 1,
-    unlocked: true,
-    description: 'Trap Card: Absorbs 55% of the rival’s strike and deflects 10%.',
-  },
-  {
-    id: 'trick:counter',
-    name: 'Snap Counter',
-    kind: 'trap',
-    effect: 'clam',
-    moveType: 'ambush',
-    type: 'ambush',
-    power: 0,
-    parry: 0.4,
-    back: 0.65,
-    priority: 3,
-    still: true,
-    uses: 1,
-    tier: 2,
-    unlocked: true,
-    description: 'Trap Card: Blocks 40% of an incoming blow and snaps 65% back.',
-  },
-  {
-    id: 'trick:taunt',
-    name: 'Rival Taunt',
-    kind: 'trick',
-    effect: 'weaken',
-    moveType: 'dazzle',
-    type: 'dazzle',
-    power: 18,
-    weaken: 0.72,
-    priority: 1,
-    still: false,
-    uses: 1,
-    tier: 1,
-    unlocked: true,
-    description: 'Trick Card: Quick feint that rattles the rival (-28% attack).',
-  },
-];
-
 // Eight trainers — one guarding a key corridor in each Shaft 13 region.
 // Inner-ring (regions 0–3) field a single high-level evolved signature bug.
 // Outer-valley bosses (regions 4–7) field multi-bug championship squads.

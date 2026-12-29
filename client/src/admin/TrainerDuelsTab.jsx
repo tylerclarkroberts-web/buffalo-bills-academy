@@ -1,7 +1,7 @@
-// Back office → Trainer Duels: play or watch a full Shaft 13 card duel before flipping TRAINER_DUELS_LIVE.
+// Back office → Trainer Duels: play or watch a Shaft 13 GBA-style trainer battle before flipping TRAINER_DUELS_LIVE.
 // Runs purely in the browser against server/engine/bout.js — no chips move, no saves are touched.
 import React, { useMemo, useState } from 'react';
-import { TRAINERS, DUEL_TRICK_CARDS, TRAINER_DUELS_LIVE, REGION_NAMES } from '../../../server/valley/trainerRoster.js';
+import { TRAINERS, TRAINER_DUELS_LIVE, REGION_NAMES } from '../../../server/valley/trainerRoster.js';
 import { startBout, stepBout, moveStates, GRIT_MAX } from '../../../server/engine/bout.js';
 import { battleFor } from '../../../server/engine/bug-combat.js';
 import { typeOf } from '../../../server/engine/bug-types.js';
@@ -15,17 +15,6 @@ const SAMPLE_PARTNERS = [
   { species: 'pulmonoscorpius', name: 'Stingray', level: 18, evo: 1 },
   { species: 'meganeura', name: 'Dartwing', level: 20, evo: 1 },
 ];
-
-const TRICK_ID_SET = new Set(DUEL_TRICK_CARDS.map((c) => c.id));
-
-function attachTricks(S) {
-  for (const card of DUEL_TRICK_CARDS) {
-    if (!S.side[0].moves.some((m) => m.id === card.id)) {
-      S.side[0].moves.push({ ...card });
-    }
-  }
-  return S;
-}
 
 function pickTrainerChoice(S) {
   const s = S.side[1];
@@ -88,7 +77,7 @@ function buildPreviewBattle(trainer, partner, seed) {
 
 function buildPreviewView(b) {
   const def = b.trainer;
-  const S = attachTricks(startBout(b.playerFighter, b.trainerFighter, b.seed));
+  const S = startBout(b.playerFighter, b.trainerFighter, b.seed);
   for (const c0 of b.choices) {
     if (S.over) break;
     stepBout(S, c0, pickTrainerChoice(S));
@@ -107,6 +96,7 @@ function buildPreviewView(b) {
     back: r.back || 0,
     hit: r.hit !== false,
     critical: !!r.critical,
+    eff: r.eff ?? 1,
     parried: !!r.parried,
     shattered: !!r.shattered,
     surged: !!r.surged,
@@ -196,8 +186,7 @@ function buildPreviewView(b) {
         fainted: (idx === S.active[1] ? S.hp[1] : slot.hp) <= 0,
       })),
     },
-    moves: b.phase === 'active' ? pSide.moves.filter((m) => m.unlocked && !TRICK_ID_SET.has(m.id)).map(fmt) : [],
-    tricks: b.phase === 'active' ? pSide.moves.filter((m) => m.unlocked && TRICK_ID_SET.has(m.id)).map(fmt) : [],
+    moves: b.phase === 'active' ? pSide.moves.filter((m) => m.unlocked).map(fmt) : [],
     logs: S.rounds.slice(-4).map(mapLog),
     lastRoundEvents: S.round > 0 ? S.rounds.filter((r) => r.round === S.round).map(mapLog) : [],
   };
@@ -234,7 +223,7 @@ export default function TrainerDuelsTab({ players = [] }) {
         return null;
       }
       if (msg.act === 'trainerMove' && prev.phase === 'active') {
-        const S = attachTricks(startBout(prev.playerFighter, prev.trainerFighter, prev.seed));
+        const S = startBout(prev.playerFighter, prev.trainerFighter, prev.seed);
         for (const c0 of prev.choices) {
           if (S.over) break;
           stepBout(S, c0, pickTrainerChoice(S));
@@ -272,7 +261,7 @@ export default function TrainerDuelsTab({ players = [] }) {
   return (
     <div className="bo-tab" data-test="bo-duels">
       <Panel
-        title="Shaft 13 Trainer Duels · Preview"
+        title="Shaft 13 Trainer Battles · GBA-Style Preview"
         right={
           <small className="muted">
             Live gate: <b>TRAINER_DUELS_LIVE = {String(TRAINER_DUELS_LIVE)}</b> (preview only, no chips move)
@@ -297,7 +286,7 @@ export default function TrainerDuelsTab({ players = [] }) {
         </div>
       </Panel>
 
-      <Panel title="Pick any of the 8 Shaft 13 Trainers to duel">
+      <Panel title="Pick any of the 8 Shaft 13 Trainers to battle">
         <div className="bo-scenes">
           {TRAINERS.map((tr) => (
             <button
@@ -311,7 +300,7 @@ export default function TrainerDuelsTab({ players = [] }) {
               <b>{tr.name}</b>
               <span>
                 {tr.title} · {tr.squad.length}-bug · ${tr.purse.toLocaleString('en-US')}
-                <em>▶ Duel</em>
+                <em>▶ Battle</em>
               </span>
             </button>
           ))}
@@ -322,7 +311,6 @@ export default function TrainerDuelsTab({ players = [] }) {
         <TrainerDuel
           battle={view}
           me={{ id: chosenPlayer.id, name: chosenPlayer.name }}
-          playerAvatar={chosenPlayer.avatar || null}
           send={handleSend}
           preview
           onExitPreview={() => setActive(null)}

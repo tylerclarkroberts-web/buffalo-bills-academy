@@ -6,7 +6,6 @@ import path from 'node:path';
 import {
   TRAINERS,
   TRAINER_DUELS_LIVE,
-  DUEL_TRICK_CARDS,
   TRAINER_BY_ID,
   AMBUSH_SECONDS,
   initTrainers,
@@ -377,7 +376,7 @@ test('invalid trainer battle phase is treated as broken and cleared', async () =
 });
 
 
-test('TRAINER_DUELS_LIVE defaults to false and trainerBattleView exposes duel metadata + tricks', () => {
+test('TRAINER_DUELS_LIVE defaults to false and trainerBattleView exposes GBA battle metadata + effectiveness', () => {
   assert.equal(TRAINER_DUELS_LIVE, false);
   const tr = TRAINERS[0];
   const player = { id: 'p-duel', combatFighter: baseFighter(20), partner: { hp: 100, maxHp: 100, level: 20, species: 'arthropleura', name: 'Localis' } };
@@ -385,45 +384,22 @@ test('TRAINER_DUELS_LIVE defaults to false and trainerBattleView exposes duel me
   battle.phase = 'active';
   const view = trainerBattleView(battle, 12);
   assert.equal(view.duelMode, false);
-  assert.ok(view.trainer.colors && view.trainer.face && view.trainer.outfit, 'trainer portrait fields present');
+  assert.ok(view.trainer.colors && view.trainer.face && view.trainer.outfit, 'trainer sprite fields present');
   assert.ok(Number.isFinite(view.player.atk) && view.player.atk > 0, 'player ATK stat derived');
   assert.ok(Number.isFinite(view.player.def) && view.player.def > 0, 'player DEF stat derived');
-  assert.ok(Number.isFinite(view.enemy.atk) && view.enemy.atk > 0, 'enemy ATK stat derived');
-  assert.equal(view.tricks.length, DUEL_TRICK_CARDS.length, 'all 3 trick/trap cards exposed');
-  assert.ok(view.moves.every((m) => !m.id.startsWith('trick:')), 'tricks separated from primary move hand');
-});
+  assert.ok(view.moves.length >= 1, 'unlocked partner moves present');
+  assert.equal(view.tricks, undefined, 'no Yu-Gi-Oh trap/trick cards exposed');
 
-test('trick/trap cards resolve deterministically on server and respect uses limits', () => {
-  const tr = TRAINERS[0];
-  const player = { id: 'p-trick', combatFighter: baseFighter(22), partner: { hp: 100, maxHp: 100, level: 22, species: 'arthropleura', name: 'Localis' } };
-  const battle = startTrainerAmbush(player, tr, 5, Date.UTC(2026, 11, 29, 22, 5, 0));
-  battle.phase = 'active';
-
-  // Play Snap Counter (1 use)
-  const r1 = stepTrainerMove(battle, 'trick:counter');
-  assert.ok(r1 && !r1.error, 'trick:counter should succeed');
-  const v1 = trainerBattleView(battle, 6);
+  const r1 = stepTrainerMove(battle, view.moves[0].id);
+  assert.ok(r1 && !r1.error, 'standard move resolves cleanly');
+  const v1 = trainerBattleView(battle, 13);
   assert.equal(v1.round, 1);
   assert.ok(v1.lastRoundEvents.length >= 1, 'lastRoundEvents populated');
-  const counterCard = v1.tricks.find((c) => c.id === 'trick:counter');
-  assert.equal(counterCard.left, 0);
-  assert.ok(counterCard.blocked, 'Snap Counter blocked after 1 use');
+  assert.ok(typeof v1.lastRoundEvents[0].eff === 'number', 'effectiveness exposed for battle messages');
 
-  // Re-playing Snap Counter must be rejected by server
-  const rDup = stepTrainerMove(battle, 'trick:counter');
-  assert.ok(rDup?.error, 'second Snap Counter must be rejected');
-
-  // Play Iron Ward + Rival Taunt
-  const r2 = stepTrainerMove(battle, 'trick:guard');
-  assert.ok(r2 && !r2.error, 'trick:guard should succeed');
-  const r3 = stepTrainerMove(battle, 'trick:taunt');
-  assert.ok(r3 && !r3.error, 'trick:taunt should succeed');
-
-  // Replay from seed + choices produces identical HP & round
   const replayed = replayTrainerBout(battle);
-  const vAfter = trainerBattleView(battle, 7);
-  assert.equal(vAfter.player.hp, Math.max(0, replayed.hp[0]));
-  assert.equal(vAfter.enemy.hp, Math.max(0, replayed.hp[1]));
+  assert.equal(v1.player.hp, Math.max(0, replayed.hp[0]));
+  assert.equal(v1.enemy.hp, Math.max(0, replayed.hp[1]));
 });
 
 test('burned miners are ignored by trainer line-of-sight', () => {
@@ -465,10 +441,10 @@ test('Shaft 13 end-to-end: reload mid-duel preserves state, loss returns to camp
   assert.ok(p.trainerBattle, 'boss should ambush player');
   assert.equal(p.trainerBattle.phase, 'ambush');
 
-  // Begin duel and play 1 Trap card (Iron Ward)
+  // Begin battle and play 1 move
   world.action(p, { act: 'trainerBegin' });
   assert.equal(p.trainerBattle.phase, 'active');
-  world.action(p, { act: 'trainerMove', moveId: 'trick:guard' });
+  world.action(p, { act: 'trainerMove', moveId: 'basic' });
   assert.equal(p.trainerBattle.choices.length, 1);
 
   // Simulate disconnect + reconnect (reload mid-duel)

@@ -12,25 +12,14 @@ import { blocked, clearLine, distance, inCamp, deepWater, regions } from './land
 export const AMBUSH_SECONDS = 2.1;
 export const LOSS_GRACE_SECONDS = 25;
 
-import { TRAINER_DUELS_LIVE, DUEL_TRICK_CARDS, TRAINERS, TRAINER_BY_ID } from './trainerRoster.js';
-export { TRAINER_DUELS_LIVE, DUEL_TRICK_CARDS, TRAINERS, TRAINER_BY_ID };
+import { TRAINER_DUELS_LIVE, TRAINERS, TRAINER_BY_ID } from './trainerRoster.js';
+export { TRAINER_DUELS_LIVE, TRAINERS, TRAINER_BY_ID };
 
 export function isTrainerDuelsLive() {
   return TRAINER_DUELS_LIVE || process.env.BBA_FORCE_TRAINER_DUELS === '1';
 }
 
-const TRICK_ID_SET = new Set(DUEL_TRICK_CARDS.map((c) => c.id));
 
-function attachDuelTricks(S) {
-  const s0 = S?.side?.[0];
-  if (!s0 || !Array.isArray(s0.moves)) return S;
-  for (const card of DUEL_TRICK_CARDS) {
-    if (!s0.moves.some((m) => m.id === card.id)) {
-      s0.moves.push({ ...card });
-    }
-  }
-  return S;
-}
 
 export function validTrainers(h) {
   if (h?.trainers == null) return true;
@@ -234,7 +223,7 @@ function pickTrainerChoice(S) {
 }
 
 export function replayTrainerBout(battle) {
-  const S = attachDuelTricks(startBout(battle.playerFighter, battle.trainerFighter, battle.seed));
+  const S = startBout(battle.playerFighter, battle.trainerFighter, battle.seed);
   for (const choice0 of battle.choices || []) {
     if (S.over) break;
     const choice1 = pickTrainerChoice(S);
@@ -315,6 +304,7 @@ export function trainerBattleView(battle, t) {
     back: r.back || 0,
     hit: r.hit !== false,
     critical: !!r.critical,
+    eff: r.eff ?? 1,
     parried: !!r.parried,
     shattered: !!r.shattered,
     surged: !!r.surged,
@@ -416,10 +406,7 @@ export function trainerBattleView(battle, t) {
       squad: enemySquad,
     },
     moves: battle.phase === 'active'
-      ? pSide.moves.filter((m) => m.unlocked && !TRICK_ID_SET.has(m.id)).map(formatMove)
-      : [],
-    tricks: battle.phase === 'active'
-      ? pSide.moves.filter((m) => m.unlocked && TRICK_ID_SET.has(m.id)).map(formatMove)
+      ? pSide.moves.filter((m) => m.unlocked).map(formatMove)
       : [],
     logs: recentLogs,
     lastRoundEvents,
