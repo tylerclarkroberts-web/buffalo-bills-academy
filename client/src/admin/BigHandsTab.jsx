@@ -1,7 +1,7 @@
 // Back office → Big Hands: watch every big-pot cutscene with real faces before a table ever sees it.
 // Nothing here is a hand: no chips move, nothing is written, and no show is marked watched.
 import React, { useState } from 'react';
-import { BIG_POT_DOLLARS, MEGA_POT_DOLLARS, MIN_BIG_BLIND, SCENES } from '../../../server/bigHand.js';
+import { BIG_POT_DOLLARS, MEGA_POT_DOLLARS, MIN_BIG_BLIND, SCENES, FOLD_SCENES, POWER_SCENE, POWER_POT_DOLLARS } from '../../../server/bigHand.js';
 import { avatarSrc } from '../avatar/Bust.jsx';
 import { useModes } from '../modes/Modes.jsx';
 import { reducedMotion } from '../themes/store.js';
@@ -78,6 +78,18 @@ export default function BigHandsTab({ players }) {
           </div>
         </Panel>
       ))}
+      <Panel title={`Big-pot fold wins: ${money(BIG_POT_DOLLARS)}+ contested pot (${FOLD_SCENES.length} scenes, rotating)`}>
+        <div className="bo-scenes">
+          {FOLD_SCENES.map((scene) => (
+            <button key={scene.id} type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={scene.id} onClick={() => play(scene, 'top30', 2400)}>
+              <b>{scene.title}</b><span>{scene.ms / 1000}s<em>▶ Play</em></span>
+            </button>
+          ))}
+          <button type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={POWER_SCENE.id} onClick={() => play(POWER_SCENE, 'top5', 12400)}>
+            <b>{POWER_SCENE.title}</b><span>{POWER_SCENE.ms / 1000}s · over {money(POWER_POT_DOLLARS)}<em>▶ Play</em></span>
+          </button>
+        </div>
+      </Panel>
       {playing && (
         <BigHandShow code="PREVIEW" big={playing.big} family={family} avatars={Object.fromEntries(cast.map((p) => [p.id, p.avatar]))}
           preview={{ scene: playing.scene, onExit: () => setPlaying(null) }} onDone={() => setPlaying(null)} />

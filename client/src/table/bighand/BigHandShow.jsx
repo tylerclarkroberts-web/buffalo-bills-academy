@@ -11,6 +11,7 @@ import { chips } from '../../util.js';
 import { sceneFor } from '../../../../server/bigHand.js';
 import { CUES } from './cues.js';
 import { FOLD_CUES } from './foldCues.js';
+import { BIG_WIN_CUES } from './bigWinCues.js';
 import { play, unlock } from './sfx.js';
 import { countdown, finishShow, showKey } from './watched.js';
 import './bighand.css';
@@ -68,7 +69,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   useEffect(() => {
     let raf = 0, stop = false, elapsed = 0, last = null, cue = 0, shown = '', show = null, drawn = '';
     const still = reducedMotion();
-    const cues = CUES[scene.id] || FOLD_CUES[scene.id] || [];
+    const cues = CUES[scene.id] || FOLD_CUES[scene.id] || BIG_WIN_CUES[scene.id] || [];
     const actors = (list, offset) => Promise.all(list.slice(0, 5).map(async (p, i) => ({
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
       color: offset === 0 ? SHIRTS[i % SHIRTS.length] : looks(avatars?.[p.playerId]?.seed ?? p.playerId).shirt || SHIRTS[(i + offset) % SHIRTS.length],
@@ -126,7 +127,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
   const mega = big.tier === 'top5';
   const folded = !preview && big.endedBy === 'fold';
   return createPortal(
-    <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-scene={scene.id} data-tier={big.tier}>
+    <div ref={box} tabIndex={-1} className={`bighand ${mega ? 'mega' : ''}${scene.id === 'curb-stomp' ? ' noir' : ''}`} role="dialog" aria-modal="true" aria-label={`${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-scene={scene.id} data-tier={big.tier}>
       <header className="bh-board">
         <div className="bh-tier">{folded ? 'BIG POT FOLD' : mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT'}</div>
         {preview && <button type="button" className="bh-exit" data-test="bighand-exit" onClick={preview.onExit}>✕ Close preview</button>}
