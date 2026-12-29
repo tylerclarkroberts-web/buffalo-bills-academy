@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { BIG_POT_DOLLARS, FOLD_SCENES, SCENES, bigHandRecord, pickFoldScene, pickScene, sceneFor } from '../server/bigHand.js';
+import { BIG_POT_DOLLARS, BIG_WIN_PARODIES_LIVE, FOLD_SCENES, SCENES, bigHandRecord, pickFoldScene, pickScene, sceneFor } from '../server/bigHand.js';
 import * as G from '../server/engine/game.js';
 import { makeTable, riggedDeck } from './helpers.js';
 
@@ -42,7 +42,9 @@ test('a fold win picks one of the three retreat scenes; a showdown keeps its own
     assert.deepEqual(sceneFor({ endedBy: 'showdown', tier: 'top30', number: n }, 'TBL001'), pickScene('top30', 'TBL001', n));
     assert.deepEqual(sceneFor({ tier: 'top5', number: n }, 'TBL001'), pickScene('top5', 'TBL001', n)); // records stored before this change
   }
-  assert.equal(seen.size, FOLD_SCENES.length, 'every fold scene comes up');
+  assert.equal(BIG_WIN_PARODIES_LIVE, false);
+  assert.equal(seen.size, 3, 'while the parodies are preview-only, live fold wins stay on the three retreat scenes');
+  assert.deepEqual([...seen].sort(), ['french-retreat', 'orc-flight', 'saloon-getaway']);
 });
 
 test('the engine marks a big fold-out as a fold and a big showdown as a showdown', () => {

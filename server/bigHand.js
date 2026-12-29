@@ -14,6 +14,12 @@ export const MEGA_POT_DOLLARS = 5000;
 export const MIN_BIG_BLIND = 20;
 /** A table keeps its latest big hand this long, so anyone who opens it soon after still has to watch. */
 export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * Off: the six new big-win parodies are preview-only in the back office Big Hands tab. Live fold wins keep
+ * the three retreat scenes from v280, and a fold win over $9,000 does not switch to Power Level.
+ * On: the five new rotation scenes join live fold selection, and a fold win over $9,000 plays Power Level.
+ */
+export const BIG_WIN_PARODIES_LIVE = false;
 
 /**
  * Hands won because everyone else folded, with a contested pot of $1,000 or more ($1,000 exactly counts, same
@@ -67,17 +73,29 @@ export function stakesAllowBigHand(bb) {
   return Number(bb) >= MIN_BIG_BLIND;
 }
 
+/** The three retreat scenes live fold wins used before the new parodies. */
+const RETREAT_FOLD_SCENES = FOLD_SCENES.slice(0, 3);
+
+/** Fold scenes live tables may pick. The back office still lists every entry in FOLD_SCENES. */
+export function liveFoldScenes(live = BIG_WIN_PARODIES_LIVE) {
+  return live ? FOLD_SCENES : RETREAT_FOLD_SCENES;
+}
+
 /** Same table + hand always gives the same fold scene, on every screen. Salted so it is not tied to the showdown pick. */
-export function pickFoldScene(tableCode, handNo) {
+export function pickFoldScene(tableCode, handNo, live = BIG_WIN_PARODIES_LIVE) {
   let h = 2166136261;
   for (const c of 'fold:' + String(tableCode).toUpperCase() + '#' + handNo) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13;
-  return FOLD_SCENES[(h >>> 0) % FOLD_SCENES.length];
+  const pool = liveFoldScenes(live);
+  return pool[(h >>> 0) % pool.length];
 }
 
 /** The scene a recorded big hand plays: a fold win gets a retreat comedy, a showdown keeps its tier's scene. */
-export function sceneFor(big, tableCode) {
-  if (big && big.endedBy === 'fold') return big.pot > POWER_POT_DOLLARS ? POWER_SCENE : pickFoldScene(tableCode, big.number);
+export function sceneFor(big, tableCode, live = BIG_WIN_PARODIES_LIVE) {
+  if (big && big.endedBy === 'fold') {
+    if (live && big.pot > POWER_POT_DOLLARS) return POWER_SCENE;
+    return pickFoldScene(tableCode, big.number, live);
+  }
   return pickScene(big.tier, tableCode, big.number);
 }
 
