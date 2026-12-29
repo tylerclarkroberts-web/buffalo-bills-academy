@@ -441,3 +441,66 @@ test('burned miners are ignored by trainer line-of-sight', () => {
   };
   assert.equal(trainerSees(tr, burnedPlayer, 0), false);
 });
+
+
+test('Shaft 13 end-to-end: reload mid-duel preserves state, loss returns to camp, and Find acid still works (#620)', () => {
+  let nowMs = Date.UTC(2026, 11, 29, 23, 0, 0);
+  const world = new World(newWorld(null), () => nowMs, () => 'Banked.', () => ({}), () => ({}), null, () => true);
+  // Weak Lv 10 partner against Lv 29 Cinder Ridge boss guarantees a loss path
+  const p = world.connect('p-e2e', 'Kyle', baseFighter(10, 'arthropleura'));
+  const h = world.profile(p);
+  h.countyCatch = 'first';
+  h.notebook = true;
+  const boss = world.trainers.find((t) => t.id === 'cinder-ridge-harlan');
+  boss.sweepArc = 0;
+  boss.baseYaw = 0;
+  p.safe = false;
+  p.x = boss.x;
+  p.z = boss.z - 8;
+  p.partner.x = p.x + 1;
+  p.partner.z = p.z;
+
+  // Trigger ambush
+  world.step();
+  assert.ok(p.trainerBattle, 'boss should ambush player');
+  assert.equal(p.trainerBattle.phase, 'ambush');
+
+  // Begin duel and play 1 Trap card (Iron Ward)
+  world.action(p, { act: 'trainerBegin' });
+  assert.equal(p.trainerBattle.phase, 'active');
+  world.action(p, { act: 'trainerMove', moveId: 'trick:guard' });
+  assert.equal(p.trainerBattle.choices.length, 1);
+
+  // Simulate disconnect + reconnect (reload mid-duel)
+  world.disconnect('p-e2e');
+  const pReloaded = world.connect('p-e2e', 'Kyle', baseFighter(10, 'arthropleura'));
+  assert.ok(pReloaded.trainerBattle, 'battle must persist across reload');
+  assert.equal(pReloaded.trainerBattle.phase, 'active');
+  assert.equal(pReloaded.trainerBattle.choices.length, 1);
+
+  // Play to completion (loss path against Cinder Ridge Apex squad)
+  let guard = 0;
+  while (pReloaded.trainerBattle?.phase === 'active' && guard++ < 40) {
+    const view = world.snapshot(pReloaded).trainerBattle;
+    const mv = (view?.moves || []).find((m) => !m.blocked);
+    if (!mv) break;
+    world.action(pReloaded, { act: 'trainerMove', moveId: mv.id });
+  }
+  assert.equal(pReloaded.trainerBattle.phase, 'resolved');
+  assert.equal(pReloaded.trainerBattle.outcome, 'loss');
+  assert.equal(pReloaded.safe, true, 'loss must pull miner safely back to camp');
+  assert.equal(pReloaded.partner.hp, 0, 'partner faints on loss');
+
+  // Dismiss result screen
+  world.action(pReloaded, { act: 'trainerDone' });
+  assert.equal(pReloaded.trainerBattle, null);
+
+  // After healing & leaving camp, Find acid (#620 bug) must still work cleanly
+  pReloaded.partner.hp = pReloaded.partner.maxHp;
+  pReloaded.safe = false;
+  pReloaded.x = 20;
+  pReloaded.z = 55;
+  world.action(pReloaded, { act: 'findAcid' });
+  const snap = world.snapshot(pReloaded);
+  assert.equal(snap.findingAcid, true, 'Find acid must still work after trainer battle');
+});

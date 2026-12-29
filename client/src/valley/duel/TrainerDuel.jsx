@@ -295,7 +295,8 @@ export default function TrainerDuel({
 
   if (!battle) return null;
 
-  const { phase, trainer, player, enemy, moves = [], tricks = [], logs = [], outcome, rewards } = battle;
+  const { phase, trainer, player, enemy, moves: rawMoves = [], tricks = [], logs = [], outcome, rewards } = battle;
+  const moves = rawMoves.length > 4 ? [rawMoves[0], ...rawMoves.slice(1).sort((a, b) => (b.power || 0) - (a.power || 0)).slice(0, 3)] : rawMoves;
   const canSurge = (player?.grit ?? 0) >= (player?.gritMax ?? 3);
   const cardsLocked = busy || animating || summoning || finalBlow;
 
