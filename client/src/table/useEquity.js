@@ -5,6 +5,27 @@ let worker = null;
 let workerOk = true;
 let seq = 0;
 
+// Bounded LRU cache so re-renders or returning to the same hand state are instant (0ms)
+const CACHE_MAX = 64;
+const cache = new Map();
+
+function cacheGet(key) {
+  if (!cache.has(key)) return null;
+  const val = cache.get(key);
+  cache.delete(key);
+  cache.set(key, val);
+  return val;
+}
+
+function cacheSet(key, val) {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, val);
+  if (cache.size > CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    cache.delete(oldest);
+  }
+}
+
 function getWorker() {
   if (worker || !workerOk) return worker;
   if (typeof Worker === 'undefined') { workerOk = false; return null; }
@@ -35,25 +56,45 @@ function runEquity(input) {
 }
 
 function factKey(f) {
-  return f ? `${f.hole.join(' ')}|${f.board.join(' ')}|${f.opponents}` : '';
+  if (!f) return '';
+  return `${f.hole.join(' ')}|${f.board.join(' ')}|${f.opponents}|${f.rangeKey || ''}`;
+}
+
+function holeKey(f) {
+  return f ? f.hole.join(' ') : '';
 }
 
 /** Live equity bar for the viewing player only. Hidden when folded, not in a hand, or during showdown. */
 export function useHandEquity(view, { paused = false } = {}) {
   const facts = paused ? null : equityFacts(view);
   const key = factKey(facts);
-  const [eq, setEq] = useState(null);
-  const [shownFor, setShownFor] = useState('');
+  const hKey = holeKey(facts);
+  const cached = key ? cacheGet(key) : null;
+  const [state, setState] = useState(() => (cached ? { key, hKey, eq: cached } : { key: '', hKey: '', eq: null }));
+
   useEffect(() => {
-    if (!facts) { setEq(null); setShownFor(''); return; }
+    if (!facts) {
+      setState({ key: '', hKey: '', eq: null });
+      return;
+    }
+    const hit = cacheGet(key);
+    if (hit) {
+      setState({ key, hKey, eq: hit });
+      return;
+    }
     let cancelled = false;
     runEquity(facts).then((r) => {
       if (cancelled) return;
-      setEq(r);
-      setShownFor(key);
-    }).catch(() => { if (!cancelled) { setEq(null); setShownFor(''); } });
+      cacheSet(key, r);
+      setState({ key, hKey, eq: r });
+    }).catch(() => {
+      if (!cancelled) setState({ key: '', hKey: '', eq: null });
+    });
     return () => { cancelled = true; };
   }, [key]);
-  if (!facts || shownFor !== key || !eq) return null;
-  return { ...formatEquity(eq), made: madeHandName(facts.hole, facts.board) };
+
+  if (!facts) return null;
+  const activeEq = cached || (state.key === key ? state.eq : (state.hKey === hKey ? state.eq : null));
+  if (!activeEq) return null;
+  return { ...formatEquity(activeEq), made: madeHandName(facts.hole, facts.board) };
 }
