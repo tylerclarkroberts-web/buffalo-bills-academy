@@ -20,23 +20,23 @@ const RETRY_MS = 10 * 60e3;
 const MAX_TIMER = 2 ** 31 - 1;
 
 export const GRANT_PUSH = {
-  title: 'Guntrad: $15,000 in Leprechaun Gold',
-  body: 'It\u2019s on your bankroll. Gone 9:00 AM MT tomorrow. Most Texas Hold\u2019em winnings keeps it, 2nd keeps $7,500, the rest is smoke. Go negative and the Foreman gives you 5 minutes of 9th grade math.',
+  title: '+$15,000 Leprechaun Gold',
+  body: 'Top Hold’em winner keeps it · 9 AM MT',
   url: '/?gold=1', tag: 'leprechaun-gold', icon: ICON,
 };
 
 export function vanishPush({ rank, clawback, bankroll }) {
-  const base = { title: 'Guntrad: the gold is gone', url: '/?gold=1', tag: 'leprechaun-vanish', icon: ICON };
-  if (bankroll < 0) return { ...base, url: '/worksheet', body: `9:00 sharp. I took back $${fmt(clawback)} and you\u2019re $${fmt(-bankroll)} in the hole. The Foreman has a math worksheet with your name on it.` };
-  if (rank === 1) return { ...base, body: 'Most Texas Hold\u2019em winnings. The whole $15,000 stays with you. Don\u2019t make it weird.' };
-  if (rank === 2) return { ...base, body: 'Second place. You keep $7,500. I kept the other half. House rules.' };
-  return { ...base, body: `Poof. $${fmt(clawback)} of Leprechaun Gold went back where it came from. You\u2019re still in the black. Barely noir.` };
+  const base = { title: 'Leprechaun Gold settled', url: '/?gold=1', tag: 'leprechaun-vanish', icon: ICON };
+  if (bankroll < 0) return { ...base, title: 'Foreman’s math time', url: '/worksheet', body: `−$${fmt(clawback)} gold · $${fmt(-bankroll)} in debt` };
+  if (rank === 1) return { ...base, title: 'You kept $15,000', body: 'Top Hold’em winnings. Don’t get cocky.' };
+  if (rank === 2) return { ...base, title: '2nd place · keep $7,500', body: 'Gold settled at 9 AM. I kept the rest.' };
+  return { ...base, title: 'Leprechaun Gold vanished', body: `Poof: −$${fmt(clawback)} gold · still in the black` };
 }
 
 // The pardon: Tyler called off the clawback after 9:00. Everyone keeps their $15,000.
 export const PARDON_PUSH = {
-  title: 'Guntrad: the leprechaun got busted',
-  body: 'The leprechaun was apprehended by the Heeshee Mazode. Everybody keeps their $15,000. Foreman’s math is cancelled. Stay at the tables.',
+  title: 'Everyone keeps $15,000',
+  body: 'Heeshee Mazode got him. No more math.',
   url: '/?gold=1', tag: 'leprechaun-pardon', icon: ICON,
 };
 

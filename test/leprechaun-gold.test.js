@@ -57,8 +57,8 @@ test('no notifications, no gold; turning them on pays $15,000 once, with Guntrad
     assert.equal(s.who('Ann').bankroll, 1000 + GOLD);
     assert.equal(s.ledger('leprechaun-gold').length, 1);
     assert.equal(gold(s.pushes).length, 1);
-    assert.match(gold(s.pushes)[0].payload.title, /Guntrad/);
-    assert.match(gold(s.pushes)[0].payload.body, /9:00 AM MT/);
+    assert.equal(gold(s.pushes)[0].payload.title, '+$15,000 Leprechaun Gold');
+    assert.match(gold(s.pushes)[0].payload.body, /9 AM MT/);
     assert.equal(gold(s.pushes)[0].payload.icon, '/icons/guntrad-192.png');
     assert.equal((await s.call(ann, 'GET', '/api/me')).body.gold.claimed, true);
   } finally { await s.stop(); }
@@ -131,9 +131,9 @@ test('9:00 AM MT: first keeps it, second keeps half, the rest give it back into 
   assert.equal(s.ledger('leprechaun-vanish').find((r) => r.p === s.who('Dee').id).bal, -14500);
   const told = () => s.pushes.filter((x) => x.payload.tag === 'leprechaun-vanish');
   assert.equal(told().length, 4);
-  assert.match(told().find((x) => x.endpoint === sub(4).endpoint).payload.body, /in the hole/);
-  assert.match(told().find((x) => x.endpoint === sub(2).endpoint).payload.body, /Most Texas Hold’em winnings/);
-  assert.match(told().find((x) => x.endpoint === sub(3).endpoint).payload.body, /Second place/);
+  assert.match(told().find((x) => x.endpoint === sub(4).endpoint).payload.body, /in debt/);
+  assert.match(told().find((x) => x.endpoint === sub(2).endpoint).payload.body, /Top Hold’em winnings/);
+  assert.match(told().find((x) => x.endpoint === sub(3).endpoint).payload.title, /2nd place/);
   s.leprechaun.settle(); assert.deepEqual(bank(), want);
   await s.close();
   s = await boot({ dir, at: ENDS_AT + 3600e3 });
@@ -329,7 +329,7 @@ test('ties on Hold\u2019em winnings go to whoever claimed first, then player id'
   const won = new Map([['a', 10], ['b', 10], ['c', 10], ['d', 50]]);
   const order = rankByHoldem([mk('c', 5), mk('b', 3), mk('a', 3), mk('d', 9)], won).map((x) => x.p.id);
   assert.deepEqual(order, ['d', 'a', 'b', 'c']);
-  assert.match(GRANT_PUSH.body, /Most Texas Hold\u2019em winnings keeps it/);
+  assert.match(GRANT_PUSH.body, /Top Hold’em winner keeps it/);
 });
 
 test('bot practice tables and tables with no economy never count as Hold\u2019em winnings', () => {
@@ -417,7 +417,7 @@ test('pardon: restarts never refund twice or push twice, even with the event fil
   const after = banks(s);
   assert.equal(s.ledger('leprechaun-pardon').length, 4);
   assert.equal(pardons(s).length, 5, 'one pardon push per claimant');
-  for (const x of pardons(s)) { assert.match(x.payload.body, /apprehended by the Heeshee Mazode/); assert.match(x.payload.body, /keeps their \$15,000/); assert.equal(x.payload.title, PARDON_PUSH.title); }
+  for (const x of pardons(s)) { assert.match(x.payload.body, /Heeshee Mazode/); assert.match(x.payload.title, /Everyone keeps \$15,000/); assert.equal(x.payload.title, PARDON_PUSH.title); }
   s.leprechaun.pardon(); await s.leprechaun.idle();
   assert.deepEqual(banks(s), after); assert.equal(pardons(s).length, 5);
   await s.close();

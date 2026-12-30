@@ -227,7 +227,7 @@ test('push: a turn sends one notification to each device after the short grace, 
   await act(s, c, 'ann', code, 'call'); await s.alerts.drain(); assert.equal(s.pushes.length, 0, 'inside the grace wait and Bob is online');
   await later(s);
   assert.equal(s.pushes.length, 2, 'Bob has two devices');
-  const p = s.pushes[0].payload; assert.equal(p.title, 'Your turn at Porch <Game>'); assert.equal(p.url, `/t/${code}`); assert.equal(p.tag, `holdem:${code}`); assert.match(p.body, /Hand #1/);
+  const p = s.pushes[0].payload; assert.equal(p.title, 'Your move · Porch <Game>'); assert.equal(p.url, `/t/${code}`); assert.equal(p.tag, `holdem:${code}`); assert.match(p.body, /^(Check|Call \$[\d,.]+) · \$[\d,.]+ pot/); assert.doesNotMatch(p.body, /Promptness:/);
   assert.equal(JSON.stringify(s.pushes).includes('"ack"'), false, 'turn pushes never carry a bonus nonce');
   // push off: nothing; both off: nothing
   s.pushes.length = 0; await s.call(c.cat, 'POST', '/api/me/notify/prefs', { push: false });
