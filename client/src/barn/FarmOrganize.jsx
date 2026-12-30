@@ -52,66 +52,18 @@ export function FarmControls({ farm, org }) {
   </div>;
 }
 
-/** Fit as many whole rows as the available space allows; no scrolling inside the farm list. */
-export function useFarmPages(items, resetKey, hasFarm) {
+export function useFarmScroll(resetKey) {
   const ref = useRef(null);
-  const learned = useRef({ key: '', row: 0 });
-  const [capacity, setCapacity] = useState(1);
-  const [position, setPosition] = useState({ key: resetKey, page: 0 });
-  if (position.key !== resetKey) setPosition({ key: resetKey, page: 0 });
-  const pages = Math.max(1, Math.ceil(items.length / capacity));
-  const page = position.key === resetKey ? Math.min(position.page, pages - 1) : 0;
-  if (position.key === resetKey && position.page !== page) setPosition({ key: resetKey, page });
-
-  const measure = () => {
-    const wrap = ref.current;
-    if (!wrap) return;
-    const list = wrap.querySelector('.farm-list');
-    if (!list) return;
-    const cs = getComputedStyle(list);
-    const cols = Math.max(1, cs.gridTemplateColumns.split(' ').filter(Boolean).length);
-    const gap = parseFloat(cs.rowGap) || 0;
-    const width = wrap.clientWidth, height = wrap.clientHeight;
-    if (!width || !height) return;
-    const key = width + ':' + cols;
-    if (learned.current.key !== key) learned.current = { key, row: 0 };
-    for (const row of list.children) {
-      learned.current.row = Math.max(learned.current.row, Math.ceil(row.getBoundingClientRect().height));
-    }
-    const row = learned.current.row;
-    if (!row) return;
-    const count = cols * Math.max(1, Math.floor((height + gap) / (row + gap)));
-    setCapacity((old) => old === count ? old : count);
-  };
-
-  const measureRef = useRef(measure);
-  measureRef.current = measure;
   useLayoutEffect(() => {
-    const wrap = ref.current;
-    if (!wrap) return undefined;
-    const ro = new ResizeObserver(() => measureRef.current());
-    ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [hasFarm]);
-  useLayoutEffect(() => { measure(); });
-
-  return {
-    ref, page, pages, capacity,
-    visible: items.slice(page * capacity, (page + 1) * capacity),
-    setPage: (next) => setPosition({ key: resetKey, page: Math.max(0, Math.min(pages - 1, next)) }),
-  };
+    if (ref.current) ref.current.scrollTop = 0;
+  }, [resetKey]);
+  return ref;
 }
 
-export function FarmPagination({ org, pager, total }) {
-  const { page, pages, setPage } = pager;
+export function FarmResultsSummary({ org, total }) {
   const n = org.items.length;
-  return <nav className="farm-pagination" aria-label="GFR Farms pages" data-test="farm-pagination">
+  return <div className="farm-results-summary" data-test="farm-results-summary">
     <span className="farm-result-count" aria-live="polite" data-test="farm-count">{n === total ? n + (n === 1 ? ' bug' : ' bugs') : n + ' of ' + total}</span>
     {org.filtered && <button type="button" className="linklike farm-clear" onClick={org.clear} data-test="farm-clear">Clear filters</button>}
-    <span className="farm-page-buttons">
-      <button type="button" className="farm-control" onClick={() => setPage(page - 1)} disabled={page === 0} aria-label="Previous farm page" data-test="farm-prev">‹</button>
-      <span className="num" data-test="farm-page">{page + 1} / {pages}</span>
-      <button type="button" className="farm-control" onClick={() => setPage(page + 1)} disabled={page >= pages - 1} aria-label="Next farm page" data-test="farm-next">›</button>
-    </span>
-  </nav>;
+  </div>;
 }
