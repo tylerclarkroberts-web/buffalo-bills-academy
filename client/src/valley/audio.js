@@ -497,6 +497,23 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       case 'tap':
         stamp(at, 0.38);
         break;
+      case 'treeClimb':
+        // Bark grip + rustling branches
+        tone(at, 148, 220, 0.14, 0.08, 'triangle');
+        noise(at + 0.03, 1850, 720, 0.28, 0.09);
+        tone(at + 0.14, 180, 260, 0.12, 0.06, 'triangle');
+        break;
+      case 'rockThrow':
+        // Quick airy whoosh
+        noise(at, 1400, 620, 0.14, 0.07);
+        tone(at, 320, 210, 0.11, 0.04, 'sine');
+        break;
+      case 'rockThunk':
+        // Crisp pebble/stone thunk on dirt + brief rattle
+        tone(at, 250, 88, 0.14, 0.15, 'triangle');
+        noise(at, 980, 320, 0.12, 0.13);
+        tone(at + 0.065, 340, 190, 0.06, 0.05, 'sine');
+        break;
       case 'rail':
       case 'step':
       case 'run':

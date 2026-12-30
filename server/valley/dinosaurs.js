@@ -5,6 +5,14 @@ import { lavaDistance } from './lava.js';
 import { cutting } from './acid.js';
 import { dinosaurs, guardChance, isPredator, lampReaches, nearbyHide, predator, crossings, seepGuard, seepGuardPack, sightLine } from './dinosaurField.js';
 import { dinosaurTrails, riverTrails } from './dinosaurTrails.js';
+import {
+  isPerched,
+  TREE_WAIT_MIN,
+  TREE_WAIT_MAX,
+  ROCK_GUARD_MAX_PULL,
+  ROCK_PURSUIT_BASE_CHANCE,
+  clampPullPoint,
+} from './treeRocks.js';
 
 export { guardChance };
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
@@ -64,7 +72,7 @@ const group = (a) => [a, ...(a.wings || a.herd || [])];
 const towards = (point, yaw, length) => ({ x: point.x + sin(yaw) * length, z: point.z - cos(yaw) * length });
 
 export function sees(a, p, sea) {
-  if ((hidden(p) && bodyGap(a, p.x, p.z) > 1.1) || (p.swimming && a.species !== spino) || p.dive > 0.85) return false;
+  if (isPerched(p) || (hidden(p) && bodyGap(a, p.x, p.z) > 1.1) || (p.swimming && a.species !== spino) || p.dive > 0.85) return false;
   return sightLine(a, p, sea);
 }
 
@@ -173,11 +181,11 @@ function notice(a, animals, players, sea, night, busy) {
     const acidBoost = a.guard || p.acid ? 16 : 0;
     const range = (loud ? (p.acid ? 105 : p.haul?.length ? 76 : 60) : night ? 60 : 48) + (p.acid ? 0 : acidBoost);
     const gap = distance(a, p);
-    if (gap < heard && (loud || p.partner?.swing || p.attack > 0 || p.partner?.attack > 0)) {
+    if (!isPerched(p) && gap < heard && (loud || p.partner?.swing || p.attack > 0 || p.partner?.attack > 0)) {
       sound = p;
       heard = gap;
     }
-    if (!free(p) || busy(p)) continue;
+    if (!free(p) || isPerched(p) || busy(p)) continue;
     for (const hunter of animals) {
       const d = distance(hunter, p);
       if (d >= nearest) continue;
@@ -365,6 +373,48 @@ function pursue(a, animals, t, dt, sea, players, rescue, note) {
     );
     depart(a, t);
   };
+  if (isPerched(p)) {
+    // Player climbed a sturdy tree: cancel any mid-strike windup and pace at the base for 8-15s.
+    a.aim = null;
+    a.wind = 0;
+    a.mode = 'treeWait';
+    if (!a.treeWaitUntil) {
+      const wait = TREE_WAIT_MIN + Math.random() * (TREE_WAIT_MAX - TREE_WAIT_MIN);
+      a.treeWaitUntil = t + wait;
+      a.deadline = max(a.deadline || 0, a.treeWaitUntil + 6);
+    }
+    if (t >= a.treeWaitUntil) {
+      a.treeWaitUntil = null;
+      const name = a.wings ? 'The pack' : a.species === predator ? 'T. rex' : dinosaurs[a.species].name;
+      note(p, name + ' lost interest and wandered off.');
+      if (a.guard) {
+        a.target = null;
+        a.mode = 'walk';
+        a.rest = t + 12;
+        return;
+      }
+      depart(a, t);
+      return;
+    }
+    const trunk = p.tree;
+    const orbitR = (trunk?.r || 1.2) + (a.species === dilo ? 4.8 : 3.4);
+    const angle = (t * 0.55 + (a.id?.length || 1)) % (Math.PI * 2);
+    const goal = {
+      x: (trunk?.x ?? p.x) + sin(angle) * orbitR,
+      z: (trunk?.z ?? p.z) - cos(angle) * orbitR,
+    };
+    if (distance(a, goal) > 1.2 && !blocked(goal.x, goal.z, false, sea)) {
+      move(a, goal, a.wings ? 5.6 : 3.6, dt, sea, 0.8);
+    } else {
+      turnTo(a, face(a, trunk || p), dt);
+    }
+    a.last = { x: trunk?.x ?? p.x, z: trunk?.z ?? p.z };
+    return;
+  }
+  if (a.treeWaitUntil) {
+    a.treeWaitUntil = null;
+    if (a.mode === 'treeWait') a.mode = 'chase';
+  }
   if (t > a.deadline || d > (a.guard || p.acid ? 120 : 92)) return lose();
   if (a.mode === 'spit') {
     turnTo(animals[a.striker], face(animals[a.striker], a.aim), dt);
@@ -829,7 +879,7 @@ export class DinosaurVisits {
     this.shots = this.shots.filter((s) => !(t > s.until));
     for (const s of this.shots) {
       const p = s.target;
-      const vulnerable = players.includes(p) && free(p) && !p.dodge && !p.dive;
+      const vulnerable = players.includes(p) && free(p) && !isPerched(p) && !p.dodge && !p.dive;
       let damage = 0;
       if (!s.until) {
         const step = min(distance(s, s.dest), 20 * dt);
@@ -1019,7 +1069,7 @@ export class DinosaurVisits {
           else if (a.guard && t < a.rest) patrol(a, t, dt, sea);
           else {
             const { prey, sound } = notice(a, animals, players, sea, night, (p) => this.hunting(p));
-            if (prey && !(a.mode === 'feed' && t < a.until && prey.d > 18)) stalk(a, prey, t, dt, sea, night);
+            if (prey && !(a.mode === 'feed' && t < a.until && prey.d > 18) && !(a.mode === 'investigate' && a.interest?.rock && t < a.until && prey.d > 8 && !noise(prey.p))) stalk(a, prey, t, dt, sea, night);
             else {
               forage(a, t, dt, sea, sound, kills, takePrey, this.visits);
               yieldCarcass(a, t, sea, this.visits);
@@ -1062,6 +1112,10 @@ export class DinosaurVisits {
     this.acid(players, t, dt, sea, rescue);
     const bodies = Array.from(this.visits.values()).flatMap(group);
     for (const p of players) {
+      if (isPerched(p)) {
+        contacts.set(p, []);
+        continue;
+      }
       const near = bodies.filter((m) => distance(m, p) < 17);
       contacts.set(p, near);
       if (!hitsBody(near, p.x, p.z)) continue;
@@ -1082,11 +1136,61 @@ export class DinosaurVisits {
     }
   }
 
+  // React to a landed thrown rock: pull patrolling/stalking predators to investigate;
+  // guards stay leashed within ROCK_GUARD_MAX_PULL of their seep post; pursuing dinos rarely peel off.
+  hearRock(rock, radius, t, sea, testRoll) {
+    const distracted = [];
+    const resisted = [];
+    const targetPt = { x: rock.toX, z: rock.toZ };
+    for (const a of this.visits.values()) {
+      if (!isPredator(a.species) || a.mode === 'leave') continue;
+      if (distance(a, targetPt) > radius) continue;
+      const name = a.wings ? 'Velociraptor pack' : a.species === predator ? 'T. rex' : dinosaurs[a.species].name;
+      let dest = targetPt;
+      if (a.guard && a.route?.[0]) {
+        dest = clampPullPoint(a.route[0], targetPt, ROCK_GUARD_MAX_PULL);
+      }
+      if (!a.target) {
+        a.watching = null;
+        a.shadowStart = null;
+        a.interest = { x: dest.x, z: dest.z, rock: true };
+        a.mode = 'investigate';
+        a.until = t + (a.guard ? 7.5 : 10.5);
+        distracted.push(name);
+      } else {
+        if (a.mode === 'bite' || a.mode === 'spit') {
+          resisted.push(name);
+          continue;
+        }
+        const chance = min(0.35, ROCK_PURSUIT_BASE_CHANCE + (rock.distractionBonus || 0) * 0.45);
+        const roll = typeof testRoll === 'number' ? testRoll : Math.random();
+        if (roll < chance) {
+          a.target = null;
+          a.treeWaitUntil = null;
+          a.aim = null;
+          a.wind = 0;
+          a.watching = null;
+          a.interest = { x: dest.x, z: dest.z, rock: true };
+          a.mode = 'investigate';
+          a.until = t + (a.guard ? 7.5 : 10.5);
+          distracted.push(name);
+        } else {
+          resisted.push(name);
+        }
+      }
+    }
+    return { distracted, resisted };
+  }
+
   view(p, t) {
     const seen = [];
     for (const a of this.visits.values()) {
       const targeting = a.target === p;
-      const left = targeting && a.mode === 'search' ? a.until - t : undefined;
+      const left = targeting && a.mode === 'search'
+        ? a.until - t
+        : targeting && a.mode === 'treeWait' && a.treeWaitUntil
+          ? max(0, a.treeWaitUntil - t)
+          : undefined;
       for (const [i, member] of group(a).entries()) {
         const d = distance(member, p);
         if (d > 190) continue;

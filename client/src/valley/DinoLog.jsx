@@ -34,6 +34,7 @@ export function Warning({ animal, me }) {
         ? 'Tail swing · Back off!'
         : 'Charge · Step aside!'
       : 'Too close · Back away!';
+  if (animal.mode === 'treeWait') return 'Up a tree · Waiting below (' + Math.max(1, Math.ceil(animal.left || 8)) + 's)';
   if (animal.mode === 'bite') return animal.pack ? 'Pounce · Dodge sideways!' : 'Bite · Dodge out of the circle!';
   if (animal.mode === 'search') {
     if (me.sneaking && !nearbyHide(me)) return 'Exposed · Stay out of sight';
@@ -54,9 +55,9 @@ export function Warning({ animal, me }) {
   return 'Run to camp or sneak behind cover!';
 }
 
-export function Giant({ animal, me, look, bearing }) {
+export function dinosaurAction(animal) {
   const { species, targeting, mode } = animal;
-  const action = targeting
+  return targeting
     ? {
         alert: 'Spotted',
         spit: 'Spitting',
@@ -65,14 +66,22 @@ export function Giant({ animal, me, look, bearing }) {
         chase: 'Pursuing',
         bite: animal.pack ? 'Pouncing' : 'Biting',
         search: 'Searching',
+        treeWait: 'Waiting below',
       }[mode]
     : isPredator(species)
       ? mode === 'leave'
         ? 'Leaving'
-        : 'Predator'
+        : mode === 'investigate'
+          ? 'Distracted'
+          : 'Predator'
       : mode === 'graze'
         ? 'Grazing'
         : 'Herbivore';
+}
+
+export function Giant({ animal, me, look, bearing }) {
+  const { species, targeting } = animal;
+  const action = dinosaurAction(animal);
   return (
     <button className="ev-target ev-giant" data-act="look" data-danger={!!targeting} onClick={look}>
       <strong>{animal.pack ? 'Velociraptor ×3' : dinosaurs[species].name}</strong>

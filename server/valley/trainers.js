@@ -12,270 +12,14 @@ import { blocked, clearLine, distance, inCamp, deepWater, regions } from './land
 export const AMBUSH_SECONDS = 2.1;
 export const LOSS_GRACE_SECONDS = 25;
 
-// Eight trainers — one guarding a key corridor in each Shaft 13 region.
-// Inner-ring (regions 0–3) field a single high-level evolved signature bug.
-// Outer-valley bosses (regions 4–7) field multi-bug championship squads.
-export const TRAINERS = [
-  {
-    id: 'boot-marsh-voss',
-    name: 'Scout Mara Voss',
-    title: 'Marsh Wrangler',
-    region: 0,
-    x: 6,
-    z: 115,
-    baseYaw: 0,
-    mode: 'scan',
-    sweepArc: 1.15,
-    sweepRate: 0.55,
-    sightRange: 22,
-    sightHalfAngle: 0.66,
-    baseLevel: 14,
-    levelBoost: 1,
-    purse: 400,
-    xp: 80,
-    jar: 'jar',
-    jarCount: 1,
-    supplies: { resin: 2, fiber: 2 },
-    colors: { skin: '#d8a47f', jacket: '#2f6f5e' },
-    outfit: { helmet: '#d99b26', style: 'bun', hair: '#2c1e16', beard: 'none', glasses: 'none' },
-    face: { gen: 11041 },
-    challenge: 'Hold it right there! Nobody crosses Boot Marsh without testing their bug against mine.',
-    defeatLine: 'Clean work—Kirkton barely got its tail up. Take the purse and watch the bog.',
-    victoryLine: 'Too slow for the marsh. Patch up with Hikari and come back sharper.',
-    stance: 'aggressive',
-    squad: [
-      { species: 'pulmonoscorpius', name: 'Kirkton', evo: 1, gear: 0.05, defense: 0.05 },
-    ],
-  },
-  {
-    id: 'amberwood-keller',
-    name: 'Dr. Hollis Keller',
-    title: 'Amber Archivist',
-    region: 1,
-    x: 125,
-    z: 20,
-    baseYaw: -Math.PI * 0.5,
-    mode: 'patrol',
-    patrolDx: 0,
-    patrolDz: 12,
-    patrolRate: 0.38,
-    sightRange: 23,
-    sightHalfAngle: 0.66,
-    baseLevel: 16,
-    levelBoost: 2,
-    purse: 550,
-    xp: 100,
-    jar: 'jar-mayo',
-    jarCount: 1,
-    supplies: { resin: 3, fiber: 2 },
-    colors: { skin: '#e8c1a0', jacket: '#9a5b1f' },
-    outfit: { helmet: '#e7c14b', style: 'short', hair: '#4a3525', beard: 'goatee', glasses: 'round' },
-    face: { gen: 22087 },
-    challenge: 'Eyes met! Field protocol demands a live specimen comparison—no backing out now.',
-    defeatLine: 'Remarkable mandible pressure. You earned every dollar of my grant stipend.',
-    victoryLine: 'Textbook resin lock. Study your matchups and return when your bug is ready.',
-    stance: 'balanced',
-    squad: [
-      { species: 'ceratomyrmex', name: 'Vicejaw', evo: 1, gear: 0.06, defense: 0.05 },
-    ],
-  },
-  {
-    id: 'dead-sea-briggs',
-    name: 'Skipper Oren Briggs',
-    title: 'Tide Runner',
-    region: 2,
-    x: -126,
-    z: -18,
-    baseYaw: Math.PI * 0.45,
-    mode: 'scan',
-    sweepArc: 1.25,
-    sweepRate: 0.6,
-    sightRange: 24,
-    sightHalfAngle: 0.68,
-    baseLevel: 18,
-    levelBoost: 2,
-    purse: 700,
-    xp: 120,
-    jar: 'jar-mayo',
-    jarCount: 1,
-    supplies: { resin: 3, fiber: 3 },
-    colors: { skin: '#c68b63', jacket: '#234b76' },
-    outfit: { helmet: '#7ec8e3', style: 'buzz', hair: '#1f2329', beard: 'full', glasses: 'none' },
-    face: { gen: 33119 },
-    challenge: 'Caught you on the flats! Out here, if I spot you, our bugs settle the right-of-way.',
-    defeatLine: 'Cracked Slab’s shell right down the seam. Fair wind to you—take the stake.',
-    victoryLine: 'The tide takes everyone who gets careless. Back to camp with you.',
-    stance: 'defensive',
-    squad: [
-      { species: 'isotelus', name: 'Slab', evo: 1, gear: 0.06, defense: 0.06 },
-    ],
-  },
-  {
-    id: 'red-gorge-takahashi',
-    name: 'Foreman Ren Takahashi',
-    title: 'Gorge Enforcer',
-    region: 3,
-    x: 160,
-    z: -155,
-    baseYaw: -Math.PI * 0.5,
-    mode: 'patrol',
-    patrolDx: 10,
-    patrolDz: 0,
-    patrolRate: 0.42,
-    sightRange: 25,
-    sightHalfAngle: 0.68,
-    baseLevel: 20,
-    levelBoost: 3,
-    purse: 900,
-    xp: 150,
-    jar: 'jar-mayo',
-    jarCount: 1,
-    supplies: { resin: 4, fiber: 3 },
-    colors: { skin: '#e4b892', jacket: '#8f2626' },
-    outfit: { helmet: '#f05a28', style: 'short', hair: '#151519', beard: 'none', glasses: 'shades' },
-    face: { gen: 44193 },
-    challenge: 'Red Gorge is my beat. You walked into my sightline—drop your pack and battle!',
-    defeatLine: 'Alright, alright—you’ve got real grit. Here’s your cut from the gorge ledger.',
-    victoryLine: 'Not even close. Red Gorge chews up soft partners.',
-    stance: 'aggressive',
-    squad: [
-      { species: 'anomalocaris', name: 'Peytoia', evo: 1, gear: 0.06, defense: 0.06 },
-    ],
-  },
-  {
-    id: 'fern-hollow-calloway',
-    name: 'Warden Cleo Calloway',
-    title: 'Hollow Stalker',
-    region: 4,
-    x: 24,
-    z: 479,
-    baseYaw: Math.PI,
-    mode: 'patrol',
-    patrolDx: 12,
-    patrolDz: 0,
-    patrolRate: 0.44,
-    sightRange: 26,
-    sightHalfAngle: 0.7,
-    baseLevel: 23,
-    levelBoost: 3,
-    purse: 1150,
-    xp: 200,
-    jar: 'jar-shopvac',
-    jarCount: 1,
-    supplies: { resin: 4, fiber: 4 },
-    colors: { skin: '#8d5534', jacket: '#2d5a27' },
-    outfit: { helmet: '#92c951', style: 'long', hair: '#1b1411', beard: 'none', glasses: 'none' },
-    face: { gen: 55241 },
-    challenge: 'You made it past the inner ring—impressive. Now face a two-bug Hollow squad!',
-    defeatLine: 'Both of mine down. You’ve earned safe passage through Fern Hollow.',
-    victoryLine: 'Outer-valley trainers don’t fight one-on-one. Train harder and try again.',
-    stance: 'aggressive',
-    squad: [
-      { species: 'arthropleura', name: 'Howick', evo: 2, gear: 0.06, defense: 0.06 },
-      { species: 'chimerarachne', name: 'Amberfang', evo: 1, gear: 0.06, defense: 0.06 },
-    ],
-  },
-  {
-    id: 'glasswood-mercer',
-    name: 'Prospector Jude Mercer',
-    title: 'Glasswood Ace',
-    region: 5,
-    x: 486,
-    z: 78,
-    baseYaw: -Math.PI * 0.6,
-    mode: 'scan',
-    sweepArc: 1.3,
-    sweepRate: 0.65,
-    sightRange: 27,
-    sightHalfAngle: 0.7,
-    baseLevel: 25,
-    levelBoost: 4,
-    purse: 1350,
-    xp: 240,
-    jar: 'jar-shopvac',
-    jarCount: 1,
-    supplies: { resin: 5, fiber: 4 },
-    colors: { skin: '#f0ccb0', jacket: '#4d3b78' },
-    outfit: { helmet: '#d6b4ff', style: 'short', hair: '#6b4e2e', beard: 'mustache', glasses: 'shades' },
-    face: { gen: 66307 },
-    challenge: 'I spotted your headlamp a ridge ago. My Glasswood duo never lets a challenger pass!',
-    defeatLine: 'Shattered my ironclad wall—that was championship-caliber commanding.',
-    victoryLine: 'Glasswood eats ambition for breakfast. Nurse Hikari’s waiting.',
-    stance: 'balanced',
-    squad: [
-      { species: 'titanomyrma', name: 'Empress', evo: 2, gear: 0.06, defense: 0.06 },
-      { species: 'phloeodes', name: 'Ironclad', evo: 2, gear: 0.06, defense: 0.06 },
-    ],
-  },
-  {
-    id: 'salt-flats-delgado',
-    name: 'Captain Inez Delgado',
-    title: 'Salt Flats Duelist',
-    region: 6,
-    x: -523,
-    z: -73,
-    baseYaw: Math.PI * 0.35,
-    mode: 'patrol',
-    patrolDx: 0,
-    patrolDz: 12,
-    patrolRate: 0.48,
-    sightRange: 27,
-    sightHalfAngle: 0.72,
-    baseLevel: 27,
-    levelBoost: 4,
-    purse: 1600,
-    xp: 280,
-    jar: 'jar-shopvac',
-    jarCount: 1,
-    supplies: { resin: 5, fiber: 5 },
-    colors: { skin: '#c98e6b', jacket: '#1c6b75' },
-    outfit: { helmet: '#f4d35e', style: 'bun', hair: '#1d1816', beard: 'none', glasses: 'shades' },
-    face: { gen: 77419 },
-    challenge: 'Nowhere to hide on the Salt Flats! Our eyes met—send out your partner!',
-    defeatLine: 'You outlasted Willwerath and Ball’s Pyramid both. Respect—take the bounty.',
-    victoryLine: 'Outclassed on open salt. Regroup at camp and bring everything you’ve got.',
-    stance: 'aggressive',
-    squad: [
-      { species: 'jaekelopterus', name: 'Willwerath', evo: 2, gear: 0.06, defense: 0.06 },
-      { species: 'dryococelus', name: "Ball's Pyramid", evo: 2, gear: 0.06, defense: 0.06 },
-    ],
-  },
-  {
-    id: 'cinder-ridge-harlan',
-    name: 'Chief Vance Harlan',
-    title: 'Apex Surveyor',
-    region: 7,
-    x: 4,
-    z: -480,
-    baseYaw: 0,
-    mode: 'scan',
-    sweepArc: 1.4,
-    sweepRate: 0.72,
-    sightRange: 28,
-    sightHalfAngle: 0.74,
-    baseLevel: 29,
-    levelBoost: 5,
-    purse: 2200,
-    xp: 360,
-    jar: 'jar-shopvac',
-    jarCount: 2,
-    supplies: { resin: 6, fiber: 6 },
-    colors: { skin: '#b37a52', jacket: '#22242a' },
-    outfit: { helmet: '#ffb703', style: 'buzz', hair: '#8d9299', beard: 'full', glasses: 'shades' },
-    face: { gen: 88513 },
-    challenge: 'You climbed all the way to Cinder Ridge? Good. Survive my three-bug Apex team—no escape!',
-    defeatLine: 'Unbelievable. You beat the strongest squad in Shaft 13. The apex purse is yours.',
-    victoryLine: 'Cinder Ridge belongs to the best. Come back when your partner can weather the fire.',
-    stance: 'aggressive',
-    squad: [
-      { species: 'anomalocaris', name: 'Apex', evo: 2, shiny: true, gear: 0.06, defense: 0.06 },
-      { species: 'megachile', name: 'Bacan', evo: 2, gear: 0.06, defense: 0.06 },
-      { species: 'jaekelopterus', name: 'Deepclaw', evo: 2, gear: 0.06, defense: 0.06 },
-    ],
-  },
-];
+import { TRAINER_DUELS_LIVE, TRAINERS, TRAINER_BY_ID } from './trainerRoster.js';
+export { TRAINER_DUELS_LIVE, TRAINERS, TRAINER_BY_ID };
 
-export const TRAINER_BY_ID = Object.fromEntries(TRAINERS.map((t) => [t.id, t]));
+export function isTrainerDuelsLive() {
+  return TRAINER_DUELS_LIVE || process.env.BBA_FORCE_TRAINER_DUELS === '1';
+}
+
+
 
 export function validTrainers(h) {
   if (h?.trainers == null) return true;
@@ -372,7 +116,7 @@ export function stepTrainers(list, t, sea, players = {}) {
  * Never triggers inside camp, while swimming/diving, or when partner is fainted.
  */
 export function trainerSees(tr, p, sea) {
-  if (!p || p.safe || inCamp(p) || p.swimming || p.diving) return false;
+  if (!p || p.safe || inCamp(p) || p.swimming || p.diving || p.burned) return false;
   if (!p.hp || !p.partner?.hp) return false;
   if (p.trainerBattle || p.duel || p.drill) return false;
   const d = distance(tr, p);
@@ -548,17 +292,57 @@ export function trainerBattleView(battle, t) {
     active: idx === S.active[1],
     fainted: (idx === S.active[1] ? S.hp[1] : slot.hp) <= 0,
   }));
-  const recentLogs = S.rounds.slice(-4).map((r) => ({
+  const mapLog = (r) => ({
     round: r.round,
     by: r.by,
     move: r.ability || r.moveId || '',
+    moveId: r.moveId || '',
+    moveType: r.moveType || null,
+    effect: r.effect || null,
     damage: r.dmg || 0,
     heal: r.healed || 0,
+    back: r.back || 0,
+    hit: r.hit !== false,
+    critical: !!r.critical,
+    eff: r.eff ?? 1,
+    parried: !!r.parried,
+    shattered: !!r.shattered,
+    surged: !!r.surged,
+    swapTo: r.swapTo ?? null,
+    hp: Array.isArray(r.hp) ? [...r.hp] : null,
     text: r.line || '',
-  }));
+  });
+  const recentLogs = S.rounds.slice(-4).map(mapLog);
+  const lastRoundEvents = S.round > 0 ? S.rounds.filter((r) => r.round === S.round).map(mapLog) : [];
+  const cardStatsOf = (side) => {
+    const scale = side.stats?.statScale || 1;
+    return {
+      atk: Math.round((side.st?.atk || 5) * scale * 100),
+      def: Math.round((side.st?.def || 5) * scale * 100),
+      spd: Math.round((side.st?.spd || 5) * scale * 100),
+    };
+  };
+  const pCardStats = cardStatsOf(pSide);
+  const eCardStats = cardStatsOf(eSide);
+  const st0 = battle.phase === 'active' ? moveStates(S, 0) : null;
+  const formatMove = (m) => ({
+    id: m.id,
+    name: m.name,
+    kind: m.kind || (m.still ? 'skill' : 'attack'),
+    type: m.moveType || m.type || typeOf(pSide.c.species),
+    power: m.power || 0,
+    effect: m.effect || null,
+    still: !!m.still,
+    uses: m.uses || null,
+    left: st0?.[m.id]?.left ?? null,
+    blocked: st0?.[m.id]?.blocked || null,
+    readyIn: st0?.[m.id]?.readyIn || 0,
+    summary: m.description || m.summary || '',
+  });
   return {
     id: battle.id,
     trainerId: def.id,
+    duelMode: isTrainerDuelsLive(),
     phase: battle.phase,
     ambushLeft: battle.phase === 'ambush' ? Math.max(0, +(battle.ambushUntil - t).toFixed(2)) : 0,
     canFlee: false,
@@ -575,6 +359,9 @@ export function trainerBattleView(battle, t) {
       victoryLine: def.victoryLine,
       purse: def.purse,
       xp: def.xp,
+      colors: def.colors,
+      outfit: def.outfit,
+      face: def.face,
     },
     player: {
       species: pSide.c.species,
@@ -587,6 +374,15 @@ export function trainerBattleView(battle, t) {
       gritMax: GRIT_MAX,
       evo: pSide.c.evo || 0,
       shiny: !!pSide.c.shiny,
+      style: pSide.c.style || null,
+      donorSpecies: pSide.c.donorSpecies || null,
+      ...pCardStats,
+      status: {
+        guard: pSide.guard > 0,
+        parry: pSide.parry > 0,
+        venom: !!pSide.venom,
+        weaken: pSide.weaken < 1,
+      },
     },
     enemy: {
       species: eSide.c.species,
@@ -599,27 +395,21 @@ export function trainerBattleView(battle, t) {
       gritMax: GRIT_MAX,
       evo: eSide.c.evo || 0,
       shiny: !!eSide.c.shiny,
+      style: eSide.c.style || null,
+      ...eCardStats,
+      status: {
+        guard: eSide.guard > 0,
+        parry: eSide.parry > 0,
+        venom: !!eSide.venom,
+        weaken: eSide.weaken < 1,
+      },
       squad: enemySquad,
     },
     moves: battle.phase === 'active'
-      ? (() => {
-          const st = moveStates(S, 0);
-          return pSide.moves.filter((m) => m.unlocked).map((m) => ({
-            id: m.id,
-            name: m.name,
-            type: m.type || typeOf(pSide.c.species),
-            power: m.power || 0,
-            effect: m.effect || null,
-            still: !!m.still,
-            uses: m.uses || null,
-            left: st[m.id]?.left ?? null,
-            blocked: st[m.id]?.blocked || null,
-            readyIn: st[m.id]?.readyIn || 0,
-            summary: m.description || m.summary || '',
-          }));
-        })()
+      ? pSide.moves.filter((m) => m.unlocked).map(formatMove)
       : [],
     logs: recentLogs,
+    lastRoundEvents,
   };
 }
 

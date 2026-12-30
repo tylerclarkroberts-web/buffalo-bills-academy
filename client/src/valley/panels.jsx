@@ -48,6 +48,7 @@ import {
   missing,
   available,
   conditions,
+  drillArmValue,
 } from '../../../server/valley/catalog.js';
 
 import {
@@ -1100,7 +1101,7 @@ export function Details({
                 )}
               </details>
               <details className="ev-fold" open={!!s.acid || !!h.acid || !!h.lastShipment}>
-                <summary>First Acid · {!(h.acid || s.acid) && 'from '}${(h.acid?.value ?? s.acid?.value ?? firstAcidValue(me.partner)).toLocaleString('en-US')} per canister</summary>
+                <summary>First Acid · {!(h.acid || s.acid) && 'from '}${(h.acid ? drillArmValue(h.acid.value, h.acid.drill) : s.acid ? drillArmValue(s.acid.value, s.acid.drill) : drillArmValue(firstAcidValue(me.partner), s.drillArm && !!me.partner?.hp)).toLocaleString('en-US')} per canister</summary>
                 {h.acid ? (
                   <p>
                     {h.acid.loaded
@@ -1238,7 +1239,7 @@ export function Details({
                   <>
                     <h3>Unsecured pack</h3>
                     <p>{supplies(s.items) || 'No loose supplies'}</p>
-                    {s.acid && <p>First Acid · ${s.acid.value.toLocaleString('en-US')} at the cart</p>}
+                    {s.acid && <p>First Acid · ${drillArmValue(s.acid.value, s.acid.drill).toLocaleString('en-US')} at the cart</p>}
                     {!!s.samples?.length && <p>Samples · {s.samples.map(a => regions[a]).join(', ')}</p>}
                     {s.haul.map(a => <p key={a.id}>{a.shiny ? '✦ ' : ''}{species[a.species].name} · Lv {a.level}</p>)}
                   </>
@@ -1257,12 +1258,12 @@ export function Details({
                 </div>
                 <div className="ev-kit-exit">
                   {s.safe && s.acid ? (
-                    <button onClick={() => face(acidCart)}>Face cart to secure First Acid (${s.acid.value.toLocaleString('en-US')})</button>
+                    <button onClick={() => face(acidCart)}>Face cart to secure First Acid (${drillArmValue(s.acid.value, s.acid.drill).toLocaleString('en-US')})</button>
                   ) : s.safe ? (
                     <>
                       {s.home.acid && (
                         <button className="ev-bright" onClick={() => face(acidCart)}>
-                          Face cart · Load &amp; send (${s.home.acid.value.toLocaleString('en-US')})
+                          Face cart · Load &amp; send (${drillArmValue(s.home.acid.value, s.home.acid.drill).toLocaleString('en-US')})
                         </button>
                       )}
                       <button
@@ -1271,7 +1272,7 @@ export function Details({
                             s.home.acid &&
                             !window.confirm(
                               'You still have $' +
-                                s.home.acid.value.toLocaleString('en-US') +
+                                drillArmValue(s.home.acid.value, s.home.acid.drill).toLocaleString('en-US') +
                                 ' of First Acid waiting at the Mine Cart. Return to the office without shipping it? (It stays safe at the cart until you send it.)'
                             )
                           )

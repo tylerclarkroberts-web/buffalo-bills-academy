@@ -74,7 +74,7 @@ test('change course or time a burst to avoid the attack, including with a KO par
     } else step(37, 1, 0);
     assert.equal(p.hp, 100);
     assert.ok(distance(p, p.partner) === 0 && p.partner.hp === 0);
-    for (let i = 0; i < 260 && p.depth; i++) step();
+    for (let i = 0; i < 520 && p.depth; i++) step(); // a full canister slows the haul (0.58x)
     assert.ok(!p.swimming && p.z < -165);
     assert.equal(p.acid.value, 1300);
     assert.equal(world.profile(p).acid, undefined);

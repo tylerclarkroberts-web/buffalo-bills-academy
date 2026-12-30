@@ -31,6 +31,7 @@ import {
   SEEP_MIN_DIST_OUTER,
   acidValueTier,
   firstAcidValue,
+  drillArmValue,
   medic,
   upgrades,
   missing,
@@ -63,7 +64,7 @@ import {
 } from './land.js';
 
 import { anchors, surveySite, spots, observe, record, fileReports, nextSign, guideFor } from './fieldwork.js';
-import { issueClearance, requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds, PULSE_PERIOD, PULSE_CENTER, resolveSealPhase } from './research.js';
+import { learning, issueClearance, requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds, PULSE_PERIOD, PULSE_CENTER, resolveSealPhase } from './research.js';
 import { sharkPass } from './swim.js';
 import { diveAction, diveStep } from './diving.js';
 import { NaturalHistory } from './naturalHistory.js';
@@ -76,6 +77,18 @@ import { haunts } from './haunts.js';
 import { lampSeconds, switchLamp, drainLamp, restoreSites, leaveSite, preyFor, carrion, TimeSlips } from './nightShift.js';
 import { FaunVisit } from './visitor.js';
 import { burnMiner, lavaDistance } from './lava.js';
+import {
+  climbDown,
+  computeRockNoiseRadius,
+  ensureRockState,
+  inTree,
+  pickupRockPile,
+  rockView,
+  startClimb,
+  stepPlayerTree,
+  throwRock,
+  treeView,
+} from './treeRocks.js';
 import { duration as sightingDuration } from './sightings.js';
 import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } from './encounters.js';
 import { advancePounce, burrows, instinct, tip, temperament, watching } from './instinct.js';
@@ -301,6 +314,13 @@ function beach(a, sea) {
 function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const intent = p.input?.until >= t ? p.input : null;
   if (intent) p.yaw = intent.yaw;
+  if (inTree(p)) {
+    p.vx = p.vz = p.speed = 0;
+    p.sneaking = false;
+    p.running = false;
+    p.dodge = 0;
+    return;
+  }
   const input = p.dodge > 0 ? p.dash : intent;
   const { x, z } = p;
   const depth = waterDepth(x, z, sea);
@@ -309,6 +329,7 @@ function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const burned = !!p.burned;
   if (burned) p.dodge = 0;
   p.sneaking = !burned && !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
+  if (p.sneaking) p.lastSneakedAt = t;
   const run = !burned && moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
   let pace = burned ? CRAWL_SPEED : p.sneaking ? 2.1 * sneakSpeedMult : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
   if (depth > MAX_WADE) pace = Math.min(burned ? CRAWL_SPEED * 0.85 : Infinity, (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83));
@@ -498,6 +519,38 @@ function matchPartner(w, partner) {
   w.maxHp = maxHp;
 }
 
+function compassGuide(h, p, fieldGuide) {
+  const c = h.campaign;
+  const campaign = campaignGuide(h);
+  // A quest or rune the miner explicitly picked still leads the compass.
+  if (c?.trackedId && campaign) return campaign;
+  const county = caseGuide(h) || countyGuide(h, p);
+  const started = !!(
+    c &&
+    (c.act > 0 ||
+      c.completedQuests?.length ||
+      c.completedObjectives?.length ||
+      c.runes?.length ||
+      Object.keys(c.flags || {}).some((k) => k !== 'compassCleared'))
+  );
+  const untouched = !h.notebook && !h.book.length && !h.tagged.length && !h.reports.length;
+  // The whole valley is Shaft 13. A new miner's Prologue replaces only the
+  // initial, passive Inspector hint; active county and case guides still win.
+  const freshPrologue = campaign?.id === 'mq-prologue' && untouched;
+  if (county && !(freshPrologue && county.id === 'inspector')) return county;
+  if (!campaign || !(freshPrologue || started)) return county || fieldGuide();
+  const activeField =
+    h.pin ||
+    h.route != null ||
+    h.clearance?.guiding ||
+    (!untouched && learning(h));
+  if (activeField) {
+    const field = fieldGuide();
+    if (field) return field;
+  }
+  return campaign;
+}
+
 export class World {
   constructor(doc, now, bank, sift, ship, shop, payMedic, rewardTrainer) {
     this.payMedic = payMedic;
@@ -513,6 +566,8 @@ export class World {
     this.lessons = new CountyLessons();
     this.minerLooks = new WeakMap();
     this.geysers = [];
+  this.thrownRocks = [];
+  this.rockSerial = { value: 0 };
     this.geyserRng = null;
     this.dirty = false;
     this.epoch = '';
@@ -727,7 +782,8 @@ export class World {
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
     p.combatFighter = fighter;
     this.dressMiner(p, lockerFor(id, avatar, choices));
-    equipPick(p, equipment);
+    p.pickEquipment = equipment || p.pickEquipment || {};
+    equipPick(p, p.pickEquipment);
     const h = (d.profiles[id] ??= home());
     // Restore the handoff for earlier journals that already filed three
     // reports but never brought an ordinary specimen across the ring.
@@ -752,7 +808,7 @@ export class World {
       say(p, 'Still burned from the acid geyser. Crawl back to Nurse Hikari at camp to heal.', this.t);
     } else if (p.acid) say(p, 'First Acid in your pack. Take it to the Mine Cart by the lift to get paid.', this.t);
     else if (p.safe && h.acid) {
-      say(p, 'First Acid at the cart ($' + h.acid.value.toLocaleString('en-US') + '). Press E to load & send.', this.t);
+      say(p, 'First Acid at the cart ($' + drillArmValue(h.acid.value, h.acid.drill).toLocaleString('en-US') + '). Press E to load & send.', this.t);
     } else if (p.safe && !h.waypoint && !h.followCase && countyGuide(h, p)) {
       say(p, h.notebook ? 'The millipede is still guarding the survey stake.' : '63 million years earlier. The portal goes both ways. Follow the rails to the county lamp.', this.t);
     } else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
@@ -777,6 +833,10 @@ export class World {
     w.shiny = false;
     return w;
   }
+  /** A trainer ambush drops the pick session; restore it so Find acid keeps working without rejoining. */
+  ensurePick(p) {
+    if (!acidWork(p)) equipPick(p, p.pickEquipment || {});
+  }
   quarry(p, id) {
     return p.guardian && p.guardian.id === id ? p.guardian : this.wilds.find((a) => a.id === id);
   }
@@ -786,6 +846,13 @@ export class World {
     if (!p) return;
     this.lessons.disconnect(p);
     dropPick(p);
+    if (p.tree) {
+      const spot = nearestGround(p.tree.returnX, p.tree.returnZ, this.sky.sea);
+      p.x = spot.x;
+      p.z = spot.z;
+      p.tree = null;
+      p.altitude = 0;
+    }
     p.input = p.observation = null;
     if (p.burned) {
       const h = this.profile(p);
@@ -798,6 +865,10 @@ export class World {
   }
   leave(p, dead = false, cause = 'fall', attacker) {
     dropPick(p);
+    if (p.tree) {
+      p.tree = null;
+      p.altitude = 0;
+    }
     if (p.burned) {
       const h = this.profile(p);
       if (h) h.burned = { at: p.burned.at, x: p.x, z: p.z };
@@ -1228,6 +1299,7 @@ export class World {
     }
     if (m.act === 'move') {
       if (![m.x, m.z, m.yaw].every(Number.isFinite)) return;
+      if (Math.hypot(m.x, m.z) > 0.05) p.inDialogueUntil = 0;
       const len = Math.max(1, Math.hypot(m.x, m.z));
       p.input = {
         sneak: m.sneak === true,
@@ -1242,11 +1314,45 @@ export class World {
     if (m.act === 'exit' && p.safe && p.acid) return note('Take your canister to the cart by the lift first.');
     if ((m.act === 'exit' && p.safe) || m.act === 'evacuate') return this.leave(p);
     if (p.burned) {
+      if (m.act === 'climbTree') return note('Too burned to climb — crawl back to Nurse Hikari at camp.');
+      if (m.act === 'throwRock') return note('Too burned to throw rocks — crawl back to Nurse Hikari at camp.');
       if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'load' || m.act === 'ship' || m.act === 'use') {
         return note('You’re burned — crawl back to Nurse Hikari at camp first.');
       }
       return;
     }
+    if (m.act === 'climbTree') {
+      if (p.tree) return climbDown(p, t, this.sky.sea, note);
+      dropPick(p);
+      if (startClimb(p, t, this.sky.sea, note)) {
+        delete acidWork(p)?.target;
+        this.dirty = true;
+      }
+      return;
+    }
+    if (m.act === 'climbDown') {
+      if (climbDown(p, t, this.sky.sea, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'pickupRocks') {
+      if (pickupRockPile(p, h, t, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'throwRock') {
+      const rock = throwRock(p, h, m, t, this.sky.sea, stealthStats(h?.campaign), this.thrownRocks, note, this.rockSerial);
+      if (rock) {
+        if (typeof m._testRoll === 'number') rock._testRoll = m._testRoll;
+        this.dirty = true;
+      }
+      return;
+    }
+    if (inTree(p)) {
+      if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'use' || m.act === 'load' || m.act === 'ship') {
+        return note('Climb down before mining or interacting.');
+      }
+      return;
+    }
+    if (m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'mine') this.ensurePick(p);
     if (m.act === 'findAcid') return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
     if (m.act === 'nextAcid') return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
     if (m.act === 'acidLesson') {
@@ -1667,7 +1773,9 @@ export class World {
     if (p.lure) beach(p.lure, this.sky.sea);
     const rough = this.sky.surge > 0 || this.skyAt(p).weather === 'storm';
     const chased = this.dinosaurs.hunting(p);
+    ensureRockState(h, t);
     stride(p, t, rough, this.sky.sea, chased, stealthStats(h.campaign).sneakSpeedMult);
+    stepPlayerTree(p, t, this.sky.sea, (text) => say(p, text, t));
     diveStep(p, h, STEP);
     burnMiner(p, t);
     if (!p.hp) return this.leave(p, true, 'lava');
@@ -1716,7 +1824,7 @@ export class World {
       }
       if (p.acid && !h.acid && atCart(p)) {
         const { suppliesAt, ...cargo } = p.acid;
-        const receipt = 'First Acid at the cart. Press E to load & send ($' + cargo.value.toLocaleString('en-US') + ').';
+        const receipt = 'First Acid at the cart. Press E to load & send ($' + drillArmValue(cargo.value, cargo.drill).toLocaleString('en-US') + ').';
         if (suppliesAt != null && h.lastTrip?.at === suppliesAt) {
           h.lastTrip.supplies = [h.lastTrip.supplies, 'First Acid'].filter(Boolean).join(' · ');
           h.lastTrip.receipt += ' ' + receipt;
@@ -1792,7 +1900,7 @@ export class World {
         this.geysers.push({ id: 'geyser-' + mined.id + '-' + Math.round(t * 10), x: originX, z: originZ, at: t, until: t + 5.5 });
         say(p, 'ACID GEYSER! You’re burned — crawl back to Nurse Hikari at camp to heal.', t);
       } else {
-        say(p, 'First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Heavy canister — predators will hear you.', t);
+        say(p, 'First Acid · $' + drillArmValue(p.acid.value, p.acid.drill).toLocaleString('en-US') + ' at risk. Heavy canister — predators will hear you.', t);
       }
     }
     if (!b.hp) {
@@ -1820,6 +1928,18 @@ export class World {
       } else if (!a.ready) target = a;
     }
     b.behavior = undefined;
+    if (inTree(p)) {
+      // Partner tucks into the branches right beside the perched miner.
+      const side = (p.yaw || 0) + Math.PI / 2;
+      b.x = p.x + Math.sin(side) * 0.85;
+      b.z = p.z - Math.cos(side) * 0.85;
+      b.yaw = p.yaw;
+      b.altitude = Math.max(0, (p.altitude || 0) - 0.35);
+      b.swing = null;
+      b.swimming = false;
+      return;
+    }
+    if (b.altitude && b.type !== 'flier') b.altitude = 0;
     if (!target) {
       b.swing = null;
       const heading = p.heading ?? p.yaw;
@@ -2281,6 +2401,27 @@ export class World {
       }
     }
     this.nuisanceDinos.step(STEP, this.t, players.filter((pl) => !pl.burned), (pl) => this.profile(pl), (pl) => this.dinosaurs.hunting(pl));
+    // Process thrown rocks: emit noise on landing and prune expired rocks.
+    if (this.thrownRocks.length) {
+      for (const rock of this.thrownRocks) {
+        if (!rock.landed && this.t >= rock.landAt) {
+          rock.landed = true;
+          const radius = computeRockNoiseRadius(rock);
+          const wildRes = this.dinosaurs.hearRock(rock, radius, this.t, this.sky.sea, rock._testRoll);
+          const nuisanceRes = this.nuisanceDinos.hearRock(rock, radius, this.t);
+          const allDistracted = [...wildRes.distracted, ...nuisanceRes];
+          const owner = this.players[rock.owner];
+          if (owner && this.active(owner)) {
+            if (allDistracted.length) {
+              say(owner, 'Rock distracted ' + allDistracted[0] + '!', this.t);
+            } else if (wildRes.resisted.length) {
+              say(owner, wildRes.resisted[0] + ' ignored the rock — rocks work best while sneaking.', this.t);
+            }
+          }
+        }
+      }
+      this.thrownRocks = this.thrownRocks.filter((r) => this.t < r.expireAt);
+    }
     if (this.carrionTick !== Math.floor(this.t)) {
       this.carrionTick = Math.floor(this.t);
       this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);
@@ -2429,6 +2570,8 @@ export class World {
           lamp: q.lamp || undefined,
           battery: q === p ? Math.ceil(q.battery ?? lampSeconds) : undefined,
           depth: q.depth,
+          altitude: q.altitude || undefined,
+          treeState: q.tree?.phase || undefined,
           swimming: q.swimming || undefined,
           diving: q.diving || undefined,
           dive: q.dive,
@@ -2601,6 +2744,21 @@ export class World {
       remains: this.doc.sites.filter((v) => v.until > this.t && distance(v, p) < 75),
       dinosaurs: this.dinosaurs.view(p, this.t),
       spit: this.dinosaurs.effects(p,this.t),
+      tree: treeView(p, this.t),
+      rocks: rockView(p, h, this.t),
+      thrownRocks: this.thrownRocks
+        .filter((r) => distance({ x: r.toX, z: r.toZ }, p) < 95)
+        .map(({ id, fromX, fromZ, fromY, toX, toZ, start, landAt, landed }) => ({
+          id,
+          fromX,
+          fromZ,
+          fromY,
+          toX,
+          toZ,
+          flight: Math.max(0, Math.min(1, (this.t - start) / Math.max(0.1, landAt - start))),
+          landed,
+          sinceLand: landed ? Math.max(0, Number((this.t - landAt).toFixed(2))) : 0,
+        })),
       habitats,
       broods: this.ecology.sightings.broods.filter(near).map(({ x, z, start }) => ({
         kind: 'eggs', x, z, progress: (this.t - start) / sightingDuration.eggs,
@@ -2619,7 +2777,8 @@ export class World {
       miningSeconds: work?.seconds,
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
-      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || campaignGuide(h) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
+      drillArm: p.drillArm ? true : undefined,
+      guide: acidMarker(p, h) || h.waypoint || compassGuide(h, p, () => guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea)),
       acid: p.acid,
       burned: p.burned ? true : undefined,
       healing: p.healing
