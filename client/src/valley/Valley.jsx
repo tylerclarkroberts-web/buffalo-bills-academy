@@ -49,6 +49,8 @@ import NuisanceEncounter from './campaign/NuisanceEncounter.jsx';
 import HudSpacing from './HudSpacing.jsx';
 import { TreeRocksActions, TreeRocksTooltip } from './TreeRocksHud.jsx';
 import { GoatActions } from './GoatHud.jsx';
+import { GrappleAction, GrappleReticle, GrappleTooltip } from './GrappleHud.jsx';
+import { bestGrappleTree } from '../../../server/valley/grapple.js';
 import TouchThreat, { useCoarsePointer } from './TouchThreat.jsx';
 import './valley.css';
 
@@ -75,6 +77,7 @@ const keyMap = {
   KeyK: 'campaign',
   KeyB: 'camp',
   KeyV: 'climbTree',
+  KeyO: 'grapple',
   KeyZ: 'throwRock',
   Escape: 'menu',
 };
@@ -679,6 +682,22 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       }
       return;
     }
+    if (action === 'grapple') {
+      if (!s.grapple?.owned || s.tree?.state) return;
+      if (s.grapple.blocked && ['cooldown', 'burned', 'bitten'].includes(s.grapple.blocked)) {
+        send({ act: 'grapple', yaw: cam.yaw });
+        return;
+      }
+      if (s.grapple.blocked) return;
+      const aimYaw = cam.yaw;
+      const tgt = me && bestGrappleTree(me, aimYaw, s.sea);
+      if (!tgt) return;
+      setSneak(false);
+      setAutoRun(false);
+      audio.cue('grappleFire');
+      send({ act: 'grapple', yaw: aimYaw });
+      return;
+    }
     if (action === 'pickupRocks') {
       send({ act: 'pickupRocks' });
       return;
@@ -982,6 +1001,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           if (i.film && (!next.safe || next.invite || p.duel)) finishArrival();
           if (i.panel === 'locker' && (!next.safe || p.duel || next.drill)) show('');
           const prev = state.current;
+          if (next.tree?.grapple && next.tree.state === 'perched' && prev?.tree?.grapple && prev.tree.state === 'climbing')
+            audio.cue('grappleLand');
           if (next.lesson && next.lesson !== prev?.lesson) {
             stop();
             i.moving = false;
@@ -1138,6 +1159,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   }
   const wild = target?.species && species[target.species];
   const fighting = !!(hunt || s?.target || me?.duel);
+  // Grapple reticle follows the camera: same targeting rules the server applies to the fired yaw.
+  const grappleTarget =
+    s?.grapple?.owned && me && !s.tree?.state && !s.safe && !burned && !me.swimming && !me.diving && !fighting &&
+    (!s.grapple.blocked || s.grapple.blocked === 'cooldown')
+      ? bestGrappleTree(me, cam.yaw, s.sea)
+      : null;
   const acidStep = Math.max(s?.home?.acidLessons || 0, acidDismissed);
   const acidLesson =
     !s || s.lesson || s.drill || panel || playing || pursued || incoming || fighting || me?.swimming || s.clearing
@@ -1206,7 +1233,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     s.haul.length ? s.haul.length + '/' + (s.home.book.length ? capacity(s.home.tier) : 1) + ' caught' : null,
     s.acid ? 'First Acid · $' + drillArmValue(s.acid.value, s.acid.drill).toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
     !s.safe && (s.haul.length || s.acid) && 'At risk',
-    burned ? (s.healing ? 'Healing at Nurse' : 'Burned · Crawling') : me.treeState === 'perched' ? 'Up a tree' : me.treeState === 'climbing' ? 'Climbing…' : me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
+    burned ? (s.healing ? 'Healing at Nurse' : 'Burned · Crawling') : me.treeState === 'perched' ? 'Up a tree' : me.treeState === 'climbing' ? (s.tree?.grapple ? 'Grappling…' : 'Climbing…') : me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
       me.running ? 'Running' : me.depth > .05 ? 'Wading' : null,
   ].filter(Boolean).join(' · ');
   const lampKey = s?.target || hunt || me?.duel || incoming ? 'P' : 'F';
@@ -1877,6 +1904,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {!panel && (
               <>
                 <TreeRocksTooltip s={s} me={me} burned={burned} />
+                <GrappleTooltip s={s} target={grappleTarget} burned={burned} coarse={touchHud} />
                 <Joystick input={input} />
                 {!burned && !me.swimming && !caught && (s.safe || !s.clearing || !!s.haul.length) && (
                   <button
@@ -1897,6 +1925,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   </div>
                 )}
                 <div className="ev-actions">
+                <GrappleReticle s={s} target={grappleTarget} burned={burned} fighting={fighting} coarse={touchHud} />
                   {canSearch && !me.treeState && !seep && !incoming && (
                     <button data-act="findAcid" aria-pressed={!!s.findingAcid} onClick={() => act.current('findAcid')}
                       aria-label={pet.name + (s.findingAcid ? ', stop searching for acid' : ', find acid')}>
@@ -1916,6 +1945,15 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   )}
                   {canSneak && !me.treeState &&
                     button('sneak', shelter && !me.sneaking ? 'Hide' : me.sneaking && (pursued || shelter) ? 'Stand' : 'Sneak', 'Q')}
+                  <GrappleAction
+                    s={s}
+                    me={me}
+                    burned={burned}
+                    fighting={fighting}
+                    coarse={touchHud}
+                    target={grappleTarget}
+                    onGrapple={() => act.current('grapple')}
+                  />
                   <TreeRocksActions
                     s={s}
                     me={me}

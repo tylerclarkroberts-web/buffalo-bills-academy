@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { FARM_DEFAULTS, FARM_PREFS_KEY, FARM_SORTS, changeFarmSort, farmFacts, loadFarmPrefs, organizeFarm, saveFarmPrefs } from '../client/src/barn/farmOrganize.js';
 import { BY_ID } from '../server/engine/creatures.js';
 import { RARITY, TYPES, typeOf } from '../server/engine/bug-types.js';
@@ -96,4 +97,85 @@ test('farm preferences persist locally and tolerate missing, corrupt or blocked 
   const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
   assert.deepEqual(loadFarmPrefs(blocked), FARM_DEFAULTS);
   assert.doesNotThrow(() => saveFarmPrefs(prefs, blocked));
+});
+
+const source = (name) => fs.readFileSync(new URL('../client/src/barn/' + name, import.meta.url), 'utf8');
+const barnSource = source('Barn.jsx');
+test('farm renders every matching bug in one scrolling list below the fixed toolbar', () => {
+  const start = barnSource.indexOf('function Farm({');
+  const panelStart = barnSource.indexOf('<div className={farm.length ? "farm-panel farm-organized"', start);
+  const panelEnd = barnSource.indexOf('{showing && <dialog', panelStart);
+  assert.ok(start >= 0 && panelStart > start && panelEnd > panelStart);
+  const panel = barnSource.slice(panelStart, panelEnd);
+  const organize = source('FarmOrganize.jsx');
+  const css = source('farmOrganize.css');
+
+  const many = Array.from({ length: 62 }, (_, i) => ({ ...bugs[i % bugs.length], id: 100 + i }));
+  assert.deepEqual(ids(organizeFarm(many, FARM_DEFAULTS)), ids(many));
+  assert.match(panel, /<ul className="farm-list">\s*\{org\.items\.map\(\(bug\) => \{/);
+  for (const text of [barnSource.slice(start, panelEnd), organize, css]) {
+    assert.doesNotMatch(text, /FarmPagination|useFarmPages|farm-pagination|farm-prev|farm-next|Previous farm page|Next farm page|ResizeObserver/);
+  }
+  const controls = panel.indexOf('<FarmControls ');
+  const results = panel.indexOf('<div className="farm-results"');
+  assert.ok(controls >= 0 && results > controls);
+  assert.match(panel, /<FarmResultsSummary org=\{org\} total=\{farm\.length\} \/>/);
+  assert.match(organize, /data-test="farm-count"/);
+  assert.match(organize, /onClick=\{org\.clear\} data-test="farm-clear"/);
+
+  const scroll = css.match(/\.farm-panel\.farm-organized > \.farm-results \{([^}]+)\}/)?.[1] ?? '';
+  assert.match(scroll, /overflow-y:\s*auto/);
+  assert.match(scroll, /overflow-x:\s*hidden/);
+  assert.match(scroll, /-webkit-overflow-scrolling:\s*touch/);
+  assert.match(scroll, /min-height:\s*0/);
+  assert.match(scroll, /scrollbar-color:/);
+  assert.match(css, /\.farm-panel\.farm-organized > \* \{ flex-shrink: 0; \}/);
+  assert.match(css, /\.farm-panel\.farm-organized \.farm-list \{[^}]*grid-auto-rows: max-content;[^}]*overflow: visible;/);
+  const media = [...css.matchAll(/@media\s*([^{}]+)\{/g)].map((m) => m[1].trim());
+  assert.deepEqual(media, ['(pointer: coarse)']);
+});
+
+test('farm scroll resets to the top only when search, sorting or filters change', () => {
+  const organize = source('FarmOrganize.jsx');
+  assert.match(barnSource, /const resultsRef = useFarmScroll\(JSON\.stringify\(\[org\.prefs, org\.query\]\)\);/);
+  const hook = organize.match(/export function useFarmScroll\(resetKey\) \{([\s\S]*?)\n\}/)?.[1];
+  assert.ok(hook);
+  const refs = [];
+  let index = 0, previous;
+  const useRef = (current) => {
+    const i = index++;
+    return refs[i] ??= { current };
+  };
+  const useLayoutEffect = (effect, deps) => {
+    if (!previous || deps.some((d, i) => !Object.is(d, previous[i]))) {
+      previous = deps;
+      effect();
+    }
+  };
+  const run = new Function('useRef', 'useLayoutEffect', 'resetKey', hook);
+  const render = (prefs, query) => {
+    index = 0;
+    return run(useRef, useLayoutEffect, JSON.stringify([prefs, query]));
+  };
+  const ref = render(FARM_DEFAULTS, '');
+  ref.current = { scrollTop: 0 };
+  let prefs = { ...FARM_DEFAULTS }, query = '';
+  for (const change of [
+    () => { query = 'dot'; },
+    () => { prefs = changeFarmSort(prefs, 'level'); },
+    () => { prefs = { ...prefs, dir: 'asc' }; },
+    () => { prefs = { ...prefs, rarity: '3' }; },
+    () => { prefs = { ...prefs, type: 'fire' }; },
+    () => { prefs = { ...prefs, shinyOnly: true }; },
+    () => { query = ''; prefs = { ...FARM_DEFAULTS }; },
+  ]) {
+    ref.current.scrollTop = 240;
+    render(prefs, query);
+    assert.equal(ref.current.scrollTop, 240);
+    change();
+    render(prefs, query);
+    assert.equal(ref.current.scrollTop, 0);
+  }
+  ref.current = null;
+  assert.doesNotThrow(() => render(prefs, 'empty farm'));
 });

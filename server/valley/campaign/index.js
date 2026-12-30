@@ -10,6 +10,7 @@ import {
   STARTING_SCRIP,
   stealthStats,
 } from './stealthGear.js';
+import { GRAPPLE_GUN_ID, GRAPPLE_GUN_COST } from '../grapple.js';
 import { SCATTERED_RUNES, RUNES_BY_ID, RUNE_SCRIP_REWARD, FULL_COSMIC_LEASE_TEXT } from './runes.js';
 import {
   FACTIONS,
@@ -54,6 +55,7 @@ export function defaultCampaign() {
     allies: [],
     ownedGear: [],
     equippedGear: [],
+    grappleGun: false,
     trackedId: null,
     landlordUnlocked: false,
     masterTimePunch: false,
@@ -81,6 +83,7 @@ export function ensureCampaign(h) {
   if (!Array.isArray(c.allies)) c.allies = [];
   if (!Array.isArray(c.ownedGear)) c.ownedGear = [];
   if (!Array.isArray(c.equippedGear)) c.equippedGear = [];
+  if (typeof c.grappleGun !== 'boolean') c.grappleGun = false;
   if (typeof c.landlordUnlocked !== 'boolean') c.landlordUnlocked = c.runes.length >= SCATTERED_RUNES.length;
   if (typeof c.masterTimePunch !== 'boolean') c.masterTimePunch = c.landlordUnlocked;
   // The Prologue only completes through Foreman Heeshee at Camp Zero, who
@@ -116,6 +119,7 @@ export function validCampaign(h) {
   if (!Array.isArray(c.allies) || !c.allies.every((a) => typeof a === 'string')) return false;
   if (!Array.isArray(c.ownedGear) || !c.ownedGear.every((id) => Object.hasOwn(SNEAK_GEAR_BY_ID, id))) return false;
   if (!Array.isArray(c.equippedGear) || !c.equippedGear.every((id) => Object.hasOwn(SNEAK_GEAR_BY_ID, id))) return false;
+  if (c.grappleGun !== undefined && typeof c.grappleGun !== 'boolean') return false; // Legacy saves omit it
   return true;
 }
 
@@ -290,6 +294,21 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
   }
 
   // 3. Buy Sneak Gear (Valley Scrip ONLY — never poker bankroll!)
+  if (m.act === 'campaignBuyGear' && m.gearId === GRAPPLE_GUN_ID) {
+    // Grapple Gun: one-time purchase, owned permanently. A repeat tap finds it already owned and charges nothing.
+    if (c.grappleGun) {
+      note?.('Already own the Grapple Gun.');
+      return false;
+    }
+    if (c.scrip < GRAPPLE_GUN_COST) {
+      note?.('Need ' + GRAPPLE_GUN_COST.toLocaleString('en-US') + ' Valley Scrip (you have ' + c.scrip + ').');
+      return false;
+    }
+    c.scrip -= GRAPPLE_GUN_COST;
+    c.grappleGun = true;
+    note?.('Bought the Grapple Gun! Press O (or tap Grapple) facing a sturdy tree up to 25 m away.');
+    return true;
+  }
   if (m.act === 'campaignBuyGear') {
     const item = SNEAK_GEAR_BY_ID[m.gearId];
     if (!item) return false;
@@ -456,6 +475,7 @@ export function campaignView(h, p, t, nuisanceDinos) {
     allies: c.allies,
     ownedGear: c.ownedGear,
     equippedGear: c.equippedGear,
+    grappleGun: c.grappleGun === true,
     trackedId: c.trackedId,
     landlordUnlocked: c.landlordUnlocked,
     masterTimePunch: c.masterTimePunch,

@@ -20,6 +20,7 @@
 //   - Wheel spins lock synchronously per player and mark spunAt on disk BEFORE granting prizes,
 //     preventing concurrent double-claims.
 //   - Bots and hidden accounts are never paid.
+import { promptnessPush } from './pushCopy.js';
 import crypto from 'node:crypto';
 import { cents } from './accounts.js';
 import { GameError } from './engine/game.js';
@@ -810,7 +811,7 @@ export class PromptnessBonus {
       this.doc.notices[playerId] = { id: day + ':' + kind, day, kind, streak, amount: amount || 0, title, body, progress, at: now, dismissed: false };
       const p = this.store.players?.[playerId];
       if (p && this.alerts?.wants?.(p, 'push', 'holdem')) {
-        Promise.resolve(this.alerts.pushTo(p, { title, body, url: '/?wheel=1', tag: 'promptness-reward:' + day }))
+        Promise.resolve(this.alerts.pushTo(p, { ...promptnessPush({ kind, streak, amount, unclaimed }, WHEEL_START_DAY), url: '/?wheel=1', tag: 'promptness-reward:' + day }))
           .catch((e) => this.log?.warn?.('[promptness-bonus] reward push:', e?.message || e));
       }
     };
