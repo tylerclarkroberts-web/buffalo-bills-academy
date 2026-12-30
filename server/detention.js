@@ -212,7 +212,10 @@ export class Detention {
     if (this.isDetained(p.id)) return res.status(423).json({ error: 'detained', detention: this.view(p.id) });
     if (this.exempt(p) || path === '/auth/claim-legacy') return next(); // a held claim would make the browser forget its old player
     if (this.automation && SCRIPT_AGENT.test(req.get('user-agent') || '')) this.signal(p, 'automation', 'scripted browser');
-    if (TAPS.test(path)) {
+    // Built-in auto-spin is intentionally regular and uses a stricter server interval.
+    // All other security checks still apply to these requests.
+    const slotAuto = req.body?.auto === true && /^\/slots(\/hobbit-hole)?\/spin\/?$/.test(path);
+    if (TAPS.test(path) && !slotAuto) {
       const key = `taps:${p.id}`, times = [...(this.counts.get(key) || []), this.now()].slice(-this.rules.cadenceSamples - 1);
       this.counts.set(key, times);
       const c = robotic(times, this.rules);

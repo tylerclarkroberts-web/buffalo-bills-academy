@@ -122,7 +122,7 @@ export class HobbitHoleSlots {
     };
   }
 
-  spin(p, betIn) {
+  spin(p, betIn, { auto = false } = {}) {
     this.accounts.ensure(p);
     const t = this.now();
     const r = this.rec(p.id);
@@ -137,7 +137,7 @@ export class HobbitHoleSlots {
       );
     }
     const last = this.lastAt.get(p.id) || 0;
-    if (t - last < SLOTS.minGapMs) {
+    if (t - last < (auto ? Math.max(SLOTS.minGapMs, SLOTS.autoMinGapMs) : SLOTS.minGapMs)) {
       throw new GameError('Easy there: one spin at a time.', 429);
     }
     const max = maxBetFor(p.bankroll);
