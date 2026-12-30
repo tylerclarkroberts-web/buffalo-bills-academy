@@ -13,6 +13,73 @@ import {
   ROCK_PURSUIT_BASE_CHANCE,
   clampPullPoint,
 } from './treeRocks.js';
+import {
+  MEAT_FEED_SECONDS,
+  MEAT_TRAVEL_TIMEOUT,
+  MEAT_PURSUIT_CHANCE,
+  MEAT_GUARD_MAX_PULL,
+  MEAT_SMELL_RADIUS,
+  MEAT_GUARD_COOLDOWN,
+} from './goats.js';
+
+
+// Goat-meat bait. A predator lured by meat walks to it and feeds for ~20 s,
+// ignoring miners who keep their distance. Seep guards may leave their leash for meat.
+function stepMeatBait(a, t, dt, sea, players, note) {
+  const bait = a.meatBait;
+  if (!bait) return false;
+  const name = a.wings ? 'The raptor pack' : a.species === predator ? 'T. rex' : dinosaurs[a.species].name;
+  const finish = (msg) => {
+    if (a.guard) a.meatIgnoreUntil = t + MEAT_GUARD_COOLDOWN;
+    a.meatBait = null;
+    a.interest = null;
+    a.mode = 'walk';
+    if (a.guard) a.rest = t + 3;
+    if (msg && bait.owner) note?.(bait.owner, msg);
+  };
+  if (bait.piece.eaten || t > bait.piece.expireAt + 1) {
+    finish();
+    return true;
+  }
+  // A miner who walks right up to a feeding predator still gets noticed.
+  const close = players.find((p) => !p.safe && p.hp > 0 && !isPerched(p) && distance(p, a) < 3.4 && !p.sneaking);
+  if (close) {
+    if (a.guard) a.meatIgnoreUntil = t + MEAT_GUARD_COOLDOWN;
+    a.meatBait = null;
+    return false;
+  }
+  a.target = null;
+  if (!bait.eating) {
+    if (t > bait.giveUpAt) {
+      finish();
+      return true;
+    }
+    a.mode = 'investigate';
+    a.interest = { x: bait.x, z: bait.z, meat: true };
+    a.until = bait.giveUpAt;
+    move(a, bait, a.wings ? 6.2 : 4.4, dt, sea, 2.2);
+    if (distance(a, bait) <= 2.8) {
+      bait.eating = true;
+      bait.eatUntil = t + MEAT_FEED_SECONDS;
+      // A predator that found the meat late still gets its full meal.
+      bait.piece.expireAt = Math.max(bait.piece.expireAt, bait.eatUntil + 1);
+      bait.piece.feeding = true;
+      a.mode = 'feed';
+      a.until = bait.eatUntil;
+      if (bait.owner) note?.(bait.owner, name + ' is eating the Goat Meat · slip past now.');
+    }
+    return true;
+  }
+  a.mode = 'feed';
+  a.interest = { x: bait.x, z: bait.z, meat: true };
+  a.until = bait.eatUntil;
+  turnTo(a, face(a, bait), dt);
+  if (t >= bait.eatUntil) {
+    bait.piece.eaten = true;
+    finish(a.guard ? name + ' finished the meat and heads back to its seep.' : null);
+  }
+  return true;
+}
 
 export { guardChance };
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
@@ -1043,7 +1110,7 @@ export class DinosaurVisits {
     this.schedule(players, t);
     for (const p of players) this.trail(p, players, t, dt, sea, night);
     for (const [area, a] of this.visits) {
-      if (!a.guard && !a.target && t - a.start > 240 && a.mode !== 'leave') depart(a, t);
+      if (!a.guard && !a.target && !a.meatBait && t - a.start > 240 && a.mode !== 'leave') depart(a, t);
       if (a.mode === 'leave' && t >= a.until && !players.some((p) => group(a).some((m) => distance(m, p) <= 190))) {
         this.visits.delete(area);
         continue;
@@ -1061,6 +1128,11 @@ export class DinosaurVisits {
         move(a, a.exit, a.repelled ? 7.5 : 2.6, dt, sea);
       } else if (!isPredator(a.species) && t > a.start + 4) {
         if (!defend(a, animals, players, t, dt, sea, rescue, (p) => this.hunting(p))) patrol(a, t, dt, sea);
+      } else if (a.meatBait && stepMeatBait(a, t, dt, sea, players, (owner, msg) => {
+        const who = players.find((q) => q.id === owner);
+        if (who) note(who, msg);
+      })) {
+        // Busy with the Goat Meat.
       } else if (t <= a.start + 4) {
         patrol(a, t, dt, sea);
       } else {
@@ -1182,6 +1254,60 @@ export class DinosaurVisits {
     return { distracted, resisted };
   }
 
+  // Goat meat: strong scent. Idle predators reliably go eat; pursuing predators usually break off.
+  // Guards may stray up to MEAT_GUARD_MAX_PULL from their seep post.
+  smellMeat(piece, t, sea, testRoll) {
+    const lured = [];
+    const resisted = [];
+    const targetPt = { x: piece.toX, z: piece.toZ };
+    for (const a of this.visits.values()) {
+      if (!isPredator(a.species) || a.mode === 'leave') continue;
+      if (a.meatBait?.piece === piece) continue;
+      piece.judged ??= new Set();
+      if (piece.judged.has(a.id)) continue;
+      if (a.guard && t < (a.meatIgnoreUntil || 0)) continue;
+      const reach = MEAT_SMELL_RADIUS + (a.guard ? 6 : 0);
+      if (distance(a, targetPt) > reach) continue;
+      const name = a.wings ? 'Velociraptor pack' : a.species === predator ? 'T. rex' : dinosaurs[a.species].name;
+      let dest = targetPt;
+      if (a.guard && a.route?.[0] && distance(a.route[0], targetPt) > MEAT_GUARD_MAX_PULL) continue;
+      piece.judged.add(a.id);
+      const pursuing = !!a.target;
+      if (pursuing) {
+        if (a.mode === 'bite' || a.mode === 'spit') {
+          resisted.push(name);
+          continue;
+        }
+        const roll = typeof testRoll === 'number' ? testRoll : Math.random();
+        if (roll >= MEAT_PURSUIT_CHANCE) {
+          resisted.push(name);
+          continue;
+        }
+      }
+      a.target = null;
+      a.treeWaitUntil = null;
+      a.aim = null;
+      a.wind = 0;
+      a.watching = null;
+      a.shadowStart = null;
+      a.inspect = null;
+      a.meatBait = {
+        piece,
+        x: dest.x,
+        z: dest.z,
+        owner: piece.owner,
+        giveUpAt: t + MEAT_TRAVEL_TIMEOUT,
+        eating: false,
+        pursuing,
+      };
+      a.interest = { x: dest.x, z: dest.z, meat: true };
+      a.mode = 'investigate';
+      a.until = t + MEAT_TRAVEL_TIMEOUT;
+      lured.push({ name, pursuing, guard: !!a.guard });
+    }
+    return { lured, resisted };
+  }
+
   view(p, t) {
     const seen = [];
     for (const a of this.visits.values()) {
@@ -1221,7 +1347,8 @@ export class DinosaurVisits {
           submerged: a.submerged || undefined,
           wounded: a.wounded,
           stalking: a.watching === p || undefined,
-          meal: !i && a.mode === 'feed' ? a.interest.meal.id : undefined,
+          meal: !i && a.mode === 'feed' ? a.interest?.meal?.id : undefined,
+          meat: a.meatBait ? (a.meatBait.eating ? 'eating' : 'going') : undefined,
           targeting: targeting && (isPredator(a.species) || i === a.striker),
           fade,
           left,

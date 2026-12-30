@@ -521,6 +521,20 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
         noise(at, 1400, 620, 0.14, 0.07);
         tone(at, 320, 210, 0.11, 0.04, 'sine');
         break;
+      case 'goatBleat':
+        // Soft two-note bleat, far and friendly
+        tone(at, 520, 470, 0.16, 0.035, 'sawtooth');
+        tone(at + 0.15, 470, 390, 0.22, 0.03, 'sawtooth');
+        break;
+      case 'goatPoof':
+        // Gentle puff of wool
+        noise(at, 900, 260, 0.32, 0.09);
+        tone(at, 420, 640, 0.18, 0.035, 'sine');
+        break;
+      case 'meatThrow':
+        noise(at, 1100, 480, 0.16, 0.06);
+        tone(at, 260, 180, 0.12, 0.035, 'sine');
+        break;
       case 'rockThunk':
         // Crisp pebble/stone thunk on dirt + brief rattle
         tone(at, 250, 88, 0.14, 0.15, 'triangle');

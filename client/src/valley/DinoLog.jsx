@@ -71,9 +71,11 @@ export function dinosaurAction(animal) {
     : isPredator(species)
       ? mode === 'leave'
         ? 'Leaving'
-        : mode === 'investigate'
-          ? 'Distracted'
-          : 'Predator'
+        : animal.meat
+          ? 'Feeding'
+          : mode === 'investigate'
+            ? 'Distracted'
+            : 'Predator'
       : mode === 'graze'
         ? 'Grazing'
         : 'Herbivore';
@@ -128,6 +130,10 @@ export function DinoLog({ h, send, onClose }) {
         won’t fool them. A deep dive can shake a Spinosaurus.
       </p>
       <p>Running with jars of bugs or First Acid attracts predators, especially at night. Walk your haul home.</p>
+      <p>
+        Goats graze the meadows in little herds. Sneak up to one and tap Take goat for Goat Meat (carry 2); goats bolt from anyone walking or running. Throw it (G) and
+        predators come to eat, often even mid-chase, and seep guards will leave their post for it.
+      </p>
       {Object.entries(dinosaurs).map(
         ([id, d]) =>
           h.dinosaurLog?.includes(id) && (

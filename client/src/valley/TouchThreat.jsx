@@ -25,7 +25,7 @@ export default function TouchThreat({ animal, me, look, bearing, legendary, stil
       ? 'alert'
       : 'calm';
 
-  let detail = action === 'Distracted' || action === 'Waiting below' ? action : (action ? action.toLowerCase() : '');
+  let detail = action === 'Distracted' || action === 'Waiting below' || action === 'Feeding' ? action : (action ? action.toLowerCase() : '');
   const concise = {
     'Run to camp or sneak behind cover!': 'run or take cover!',
     'Exposed · Find long grass or gold ferns': 'exposed · find cover',

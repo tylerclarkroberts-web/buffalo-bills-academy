@@ -1,0 +1,44 @@
+/* Shaft 13 goats & Goat Meat — matches the cozy tree/rock controls */
+.ev-actions button.s13-goat-btn {
+  border-color: rgba(243, 217, 164, 0.55);
+}
+.ev-actions button.s13-meat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  touch-action: none;
+  border-color: rgba(214, 122, 108, 0.55);
+}
+.s13-meat-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 700;
+  background: rgba(214, 122, 108, 0.22);
+  color: #f6d2c8;
+}
+@media (pointer: coarse) {
+  .ev-actions button.s13-goat-btn,
+  .ev-actions button.s13-meat-btn {
+    min-height: 40px;
+    padding: 6px 11px;
+  }
+}
+/* Desktop: a small count chip; throwing is the G key. The touch throw button only exists on coarse pointers. */
+.ev-actions .s13-meat-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(214, 122, 108, 0.45);
+  background: rgba(28, 24, 20, 0.62);
+  color: #f6d2c8;
+  font-size: 0.86em;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: none;
+}

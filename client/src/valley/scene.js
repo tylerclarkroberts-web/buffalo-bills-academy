@@ -24,6 +24,7 @@ import { makeArrival } from './arrival.js';
 import { drawRescue, feedingPose } from './rescue.js';
 import { hitsBody } from '../../../server/valley/dinosaurBodies.js';
 import { makeVisitors } from './dinosaurs.js';
+import { makeGoats } from './goats.js';
 import { makeDeepTime } from './deepTime.js';
 import { denBlocked, den, inDen, keepsakes } from '../../../server/valley/den.js';
 import { makeVisitorDen } from './visitorDen.js';
@@ -247,7 +248,7 @@ function effects(scene, floor) {
   };
 }
 
-export function createScene(canvas, { onPickStrike, onRockLand } = {}) {
+export function createScene(canvas, { onPickStrike, onRockLand, onGoatBleat } = {}) {
   const small = matchMedia('(pointer:coarse)').matches || canvas.clientWidth < 820;
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -401,6 +402,7 @@ export function createScene(canvas, { onPickStrike, onRockLand } = {}) {
   const transform = new T.Object3D(),
     minerPoint = new V();
   const drawDinosaurs = makeVisitors(scene, shadow, minerPoint);
+  const drawGoats = makeGoats(scene);
   let arrival, descent;
   let inspection = 0,
     miningView = 0,
@@ -1048,6 +1050,10 @@ export function createScene(canvas, { onPickStrike, onRockLand } = {}) {
     const hunter = drawDinosaurs(s, me, dt, s.time + sinceSample, reduced, !!(hideVisitors || preview), marks, meal);
     const sharkTime = death?.cause === 'shark' && me.shark ? me.shark.at + death.t - 0.15 : s.time + sinceSample;
     sharks.draw(s.players, me, sharkTime, sea, reduced, marks, fx);
+    drawGoats(s, sea, dt, time, reduced, onGoatBleat);
+    if (s.goatMeat?.goat && !s.tree?.state) {
+      marks.ring(s.goatMeat.goat.x, s.goatMeat.goat.z, 0.95, 0.07, 0xf3d9a4, 0.8);
+    }
     carryCatch(s, actors, time, reduced || !!death);
     for (const [id, a] of actors)
       if (a.frame !== frame) {

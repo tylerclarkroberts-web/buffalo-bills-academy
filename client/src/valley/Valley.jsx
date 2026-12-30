@@ -48,6 +48,7 @@ import CampaignJournal from './campaign/CampaignJournal.jsx';
 import NuisanceEncounter from './campaign/NuisanceEncounter.jsx';
 import HudSpacing from './HudSpacing.jsx';
 import { TreeRocksActions, TreeRocksTooltip } from './TreeRocksHud.jsx';
+import { GoatActions } from './GoatHud.jsx';
 import { GrappleAction, GrappleReticle, GrappleTooltip } from './GrappleHud.jsx';
 import { bestGrappleTree } from '../../../server/valley/grapple.js';
 import TouchThreat, { useCoarsePointer } from './TouchThreat.jsx';
@@ -615,6 +616,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       return;
     }
     if (campaignModal || dialogueNpc || s.campaign?.nuisanceEncounter) return;
+    if (action === 'tag' && s.goatMeat?.count > 0 && !s.hunt && !me?.duel && !s.clearing && !s.safe) action = 'throwMeat';
     if ((action === 'skill' || (action === 'capture' && !caught)) && canSneak) action = 'sneak';
     if (action === 'camp' && !s.safe) action = 'home';
     if (s.clearing && ['bait', 'scan', 'next'].includes(action)) return;
@@ -708,6 +710,21 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       }
       audio.cue('rockThrow');
       send(pt ? { act: 'throwRock', x: pt.x, z: pt.z } : { act: 'throwRock' });
+      return;
+    }
+    if (action === 'takeGoat') {
+      audio.cue('goatPoof');
+      send({ act: 'takeGoat' });
+      return;
+    }
+    if (action === 'throwMeat') {
+      if (!s.goatMeat || s.goatMeat.count <= 0 || s.goatMeat.cooldown > 0) return;
+      let pt = null;
+      if (pointerPos.current && !window.matchMedia?.('(pointer: coarse)').matches) {
+        pt = view.current?.pickGround?.(pointerPos.current.x, pointerPos.current.y, 0);
+      }
+      audio.cue('meatThrow');
+      send(pt ? { act: 'throwMeat', x: pt.x, z: pt.z } : { act: 'throwMeat' });
       return;
     }
     if (action === 'inspect') {
@@ -942,6 +959,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         view.current = createScene(el, {
           onPickStrike: (chimera) => audio.cue(chimera ? 'chimeraCut' : 'pickCut'),
           onRockLand: () => audio.cue('rockThunk'),
+          onGoatBleat: () => audio.cue('goatBleat'),
         });
         const r = await api('POST', '/valley/enter', {});
         if (!live) return;
@@ -1949,6 +1967,22 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         send({ act: 'throwRock', x: pt.x, z: pt.z });
                       } else {
                         act.current('throwRock');
+                      }
+                    }}
+                    yawRef={{ get current() { return cam.yaw; } }}
+                  />
+                  <GoatActions
+                    s={s}
+                    me={me}
+                    burned={burned}
+                    fighting={fighting}
+                    onTakeGoat={() => act.current('takeGoat')}
+                    onThrowMeat={(pt) => {
+                      if (pt) {
+                        audio.cue('meatThrow');
+                        send({ act: 'throwMeat', x: pt.x, z: pt.z });
+                      } else {
+                        act.current('throwMeat');
                       }
                     }}
                     yawRef={{ get current() { return cam.yaw; } }}
