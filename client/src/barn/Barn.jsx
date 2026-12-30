@@ -42,6 +42,8 @@ import { foodEffect, fedMessage, lunchLabel } from '../store/foodCopy.js';
 import BarnThought, { careThought } from './BarnThought.jsx';
 import { waryCareLine } from './waryCare.js';
 import './barn.css';
+import { FarmControls, FarmPagination, useFarmOrganize, useFarmPages } from './FarmOrganize.jsx';
+import { farmFacts } from './farmOrganize.js';
 
 const BugCenter = lazy(() => import('../bugcenter/BugCenter.jsx'));
 
@@ -233,8 +235,11 @@ function RelicLabel({ species }) {
 /** GFR Farms: every bug you keep beyond your stalls, frozen in time. Bring one back to a free stall, or swap it for a stall (or same-species) bug. */
 function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade, setDrag }) {
   const [preview, setPreview] = useState(null);
+  const [farmInfo, setFarmInfo] = useState(false);
   const dialog = useRef(null), cancel = useRef(null), heading = useRef(null);
   const farm = stable.farm || [], full = !stable.room, out = stable.bugs.filter((bug) => bug.farmable);
+  const org = useFarmOrganize(farm);
+  const pager = useFarmPages(org.items, JSON.stringify([org.prefs, org.query]), farm.length > 0);
   const canSwapPartner = (b) => b && b.partner && !b.fainted && !b.sick && !b.taken && !b.heesheeHeld && !b.inValley;
   const sameActiveFor = (b) => sameActiveOf(stable, b);
   const showing = preview !== null, incoming = farm.find((bug) => bug.id === preview?.id);
@@ -266,12 +271,15 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade,
   const spareSellable = farm.some((bug) => bug.stage !== 'egg' && !isValleySpecies(bug.species) && !bug.evo && bug.species !== 'steeze' && rarityOf(bug.species) >= 1 && rarityOf(bug.species) <= 3);
   const hasSpares = farm.some((bug) => bug.stage !== 'egg');
   const line = FARM_LINES[farm.length % FARM_LINES.length];
-  return <div className="farm-panel" data-test="farm">
-    <p ref={heading} tabIndex={-1} className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span></p>
-    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. Active stalls keep one per species.<span className="drag-hint"> Drag a bug onto a stall to swap it in.</span>{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}{hasSpares && <> The specialist behind the curtain at the <button type="button" className="linklike" onClick={() => navigate('/barn/center?tonic=1')} data-test="farm-tonic-link">Bug Center</button> whisks spare bugs into XP tonic (for good).</>}</p>
+  return <div className={farm.length ? "farm-panel farm-organized" : "farm-panel"} data-test="farm">
+    <p ref={heading} tabIndex={-1} className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span>{farm.length > 0 && <button type="button" className="linklike farm-info" aria-expanded={farmInfo} aria-controls="farm-rules" onClick={() => setFarmInfo((v) => !v)} data-test="farm-info">Farm rules</button>}</p>
+    <p id="farm-rules" className={farm.length ? "small farm-rule" + (farmInfo ? " farm-rule-open" : "") : "small farm-rule"}><span className="farm-rule-line">{line} </span>Bugs here keep forever: no XP, no hunger, no harm, no fights. Active stalls keep one per species.<span className="drag-hint"> Drag a bug onto a stall to swap it in.</span>{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}{hasSpares && <> The specialist behind the curtain at the <button type="button" className="linklike" onClick={() => navigate('/barn/center?tonic=1')} data-test="farm-tonic-link">Bug Center</button> whisks spare bugs into XP tonic (for good).</>}</p>
     {full && farm.length > 0 && !out.length && !farm.some((b) => canSwapPartner(sameActiveFor(b))) && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
-    {farm.length ? <ul className="farm-list">
-      {farm.map((bug) => {
+    {farm.length ? <>
+    <FarmControls farm={farm} org={org} />
+    <div className="farm-results" ref={pager.ref}>
+    {org.items.length ? <ul className="farm-list">
+      {pager.visible.map((bug) => {
         const same = sameActiveFor(bug);
         const rowSwap = !!same || full;
         const moveLabel = rowSwap ? 'Swap in' : 'Bring back';
@@ -283,7 +291,7 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade,
             <BugThumb bug={bug} />
             <span className="farm-name">
               <BugName bug={bug}>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}</BugName>
-              {bug.stage === 'egg' ? <span className="small muted farm-details">Cold storage · {coldStorageTime(bug)}</span> : <><RealName bug={bug} /><BugFacts bug={bug} /></>}
+              {bug.stage === 'egg' ? <span className="small muted farm-details">Cold storage · {coldStorageTime(bug)}</span> : <><RealName bug={bug} /><BugFacts bug={bug}>{bug.species && BY_ID[bug.species] && <>{!isValleySpecies(bug.species) && <small className="farm-rarity" data-test="farm-bug-rarity">{RARITY[collectionRarity(bug.species)]?.name}</small>}<small className="num" data-test="farm-bug-strength" title="Strength (Attack)">{farmFacts(bug).strength} ATK</small></>}</BugFacts></>}
               {bug.species && <span className="farm-badges">{bug.stage !== 'egg' && <RelicLabel species={bug.species} />}{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>}
             </span>
           </button>
@@ -293,7 +301,10 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade,
           </div>
         </li>;
       })}
-    </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken or a wild species is already in your barn, extra bugs come here.</p>}
+    </ul> : <p className="small muted farm-empty" data-test="farm-no-match">No bugs match your search or filters.</p>}
+    </div>
+    <FarmPagination org={org} pager={pager} total={farm.length} />
+    </> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken or a wild species is already in your barn, extra bugs come here.</p>}
     {showing && <dialog ref={dialog} className={`farm-preview${swapping ? ' comparing' : ''}`} aria-label={title}
       onClose={() => setPreview(null)} data-test="farm-preview">
       {moving && <header className="farm-preview-head">
