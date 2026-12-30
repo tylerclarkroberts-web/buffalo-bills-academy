@@ -1,16 +1,16 @@
 // Bunkmeister FM playlist. The recordings are a private overlay (client/public/bunkmeister-fm/, never committed);
-// none of them carried a title or artist tag, so the names come from their lyrics.
+// titles match the owner's original file names.
 export const STATION = 'Bunkmeister FM';
 export const BASE = '/bunkmeister-fm/';
 export const TRACKS = [
   { file: '01-columbus-day.m4a', title: 'Columbus Day', duration: 236 },
-  { file: '02-cranking-our-hogs.m4a', title: 'Cranking Our Hogs', duration: 240 },
-  { file: '03-cranking-our-hogs-orcs.m4a', title: "Cranking Our Hogs (Let's Pork Some Orcs)", duration: 240 },
-  { file: '04-stay-away-from-the-island.m4a', title: "Geoffrey Epstein, What's Your Problem?", duration: 76.3 },
-  { file: '05-keetchs-kingdom.m4a', title: "Let Keetch's Kingdom Burn", duration: 239 },
-  { file: '06-tooting-on-the-weenie.m4a', title: 'Tooting on the Weenie', duration: 120 },
-  { file: '07-punch-my-penis-please.m4a', title: 'Punch My Penis Please', duration: 159.9 },
-  { file: '08-a-punch-in-the-penis.m4a', title: 'A Punch in the Penis', duration: 240 },
+  { file: '02-cranking-our-hogs.m4a', title: 'Cranking Hogs 2', duration: 240 },
+  { file: '03-cranking-our-hogs-orcs.m4a', title: 'Cranking Hogs', duration: 240 },
+  { file: '04-stay-away-from-the-island.m4a', title: 'Geoffrey E Original', duration: 76.3 },
+  { file: '05-keetchs-kingdom.m4a', title: 'Kashilton', duration: 239 },
+  { file: '06-tooting-on-the-weenie.m4a', title: 'Ratjar and Sasquatch', duration: 120 },
+  { file: '07-punch-my-penis-please.m4a', title: 'The Betrayal Cover', duration: 159.9 },
+  { file: '08-a-punch-in-the-penis.m4a', title: 'The Betrayal', duration: 240 },
 ].map((t) => ({ ...t, src: BASE + t.file }));
 
 export const clampIndex = (i, n = TRACKS.length) => (Number.isInteger(i) && i >= 0 && i < n ? i : 0);
