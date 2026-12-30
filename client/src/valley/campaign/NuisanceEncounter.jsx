@@ -46,7 +46,7 @@ export default function NuisanceEncounter({ encounter, partner, send }) {
               disabled={!canShoo}
               onClick={() => send({ act: 'campaignNuisanceResolve', choice: 'shoo' })}
             >
-              <strong>Shoo with {partner?.name || 'Partner'}</strong> — Clears this patrol for 20s (-{encounter.shooCostPartnerHp} partner HP)
+              <strong>Shoo with {partner?.name || 'Partner'}</strong> — Clears this patrol for 20s (-{encounter.shooCostPartnerHp} partner HP{!canShoo ? ` · needs >${encounter.shooCostPartnerHp} partner HP` : ''})
             </button>
           </div>
         </div>

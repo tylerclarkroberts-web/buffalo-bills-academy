@@ -118,12 +118,20 @@ test('a private lead survives a busy marsh and explicit surveys skip claimed bug
   const spare = w.wilds.find((v) => v.species === bug.species && !v.boot);
   w.doc.wilds = [bug, spare];
   const fresh = join('fresh');
+  // New miners start the Shaft 13 Prologue; clearing that compass restores the Inspector.
+  assert.equal(w.snapshot(fresh).guide.label, 'Foreman Heeshee (Camp Zero)');
+  w.action(fresh, { act: 'campaignTrack', id: null });
   assert.equal(w.snapshot(fresh).guide.label, 'Inspector');
+  delete w.profile(fresh).campaign.flags.compassCleared;
   w.action(fresh, { act: 'survey', area: 0 });
   assert.deepEqual(w.snapshot(fresh).guide, { x: spare.x, z: spare.z, label: 'Tag a local', species: spare.species });
   spare.owner = 'another';
   const waiting = join('waiting');
+  // New miners start the Shaft 13 Prologue; clearing that compass restores the Inspector.
+  assert.equal(w.snapshot(waiting).guide.label, 'Foreman Heeshee (Camp Zero)');
+  w.action(waiting, { act: 'campaignTrack', id: null });
   assert.equal(w.snapshot(waiting).guide.label, 'Inspector');
+  delete w.profile(waiting).campaign.flags.compassCleared;
   w.action(waiting, { act: 'survey', area: 0 });
   assert.equal(w.snapshot(waiting).guide.label, 'Timecard', 'switch to a survey task when every target is busy');
   w.leave(owner, true);

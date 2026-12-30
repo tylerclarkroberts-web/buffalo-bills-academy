@@ -136,7 +136,11 @@ test('one region report opens the lift once. Research survives a lost catch and 
   const { w, p, h, join } = fixture();
   const id = 'hallucinochrysa';
   const guide = () => w.snapshot(p).guide;
+  // New miners start the Shaft 13 Prologue; clearing that compass restores the Inspector.
+  assert.equal(guide().label, 'Foreman Heeshee (Camp Zero)');
+  w.action(p, { act: 'campaignTrack', id: null });
   assert.equal(guide().label, 'Inspector');
+  delete h.campaign.flags.compassCleared;
   w.action(p, { act: 'survey', area: 0 });
   assert.equal(guide().label, 'Tag a local');
   w.action(p, { act: 'survey', area: 0 });

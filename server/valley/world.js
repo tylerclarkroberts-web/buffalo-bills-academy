@@ -64,7 +64,7 @@ import {
 } from './land.js';
 
 import { anchors, surveySite, spots, observe, record, fileReports, nextSign, guideFor } from './fieldwork.js';
-import { issueClearance, requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds, PULSE_PERIOD, PULSE_CENTER, resolveSealPhase } from './research.js';
+import { learning, issueClearance, requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds, PULSE_PERIOD, PULSE_CENTER, resolveSealPhase } from './research.js';
 import { sharkPass } from './swim.js';
 import { diveAction, diveStep } from './diving.js';
 import { NaturalHistory } from './naturalHistory.js';
@@ -310,6 +310,7 @@ function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const burned = !!p.burned;
   if (burned) p.dodge = 0;
   p.sneaking = !burned && !!(intent?.sneak && depth <= MAX_WADE && !dash && (p.partner.hp || chased) && !p.duel && !p.hunt && !p.target && !p.safe);
+  if (p.sneaking) p.lastSneakedAt = t;
   const run = !burned && moving && !p.sneaking && !dash && input.run === true && depth <= MAX_WADE;
   let pace = burned ? CRAWL_SPEED : p.sneaking ? 2.1 * sneakSpeedMult : run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
   if (depth > MAX_WADE) pace = Math.min(burned ? CRAWL_SPEED * 0.85 : Infinity, (rough ? 3 : 3.6) * (p.partner.hp ? 1 : 0.83));
@@ -497,6 +498,38 @@ function matchPartner(w, partner) {
   if (maxHp === w.maxHp) return;
   w.hp = Math.ceil((w.hp * maxHp) / w.maxHp);
   w.maxHp = maxHp;
+}
+
+function compassGuide(h, p, fieldGuide) {
+  const c = h.campaign;
+  const campaign = campaignGuide(h);
+  // A quest or rune the miner explicitly picked still leads the compass.
+  if (c?.trackedId && campaign) return campaign;
+  const county = caseGuide(h) || countyGuide(h, p);
+  const started = !!(
+    c &&
+    (c.act > 0 ||
+      c.completedQuests?.length ||
+      c.completedObjectives?.length ||
+      c.runes?.length ||
+      Object.keys(c.flags || {}).some((k) => k !== 'compassCleared'))
+  );
+  const untouched = !h.notebook && !h.book.length && !h.tagged.length && !h.reports.length;
+  // The whole valley is Shaft 13. A new miner's Prologue replaces only the
+  // initial, passive Inspector hint; active county and case guides still win.
+  const freshPrologue = campaign?.id === 'mq-prologue' && untouched;
+  if (county && !(freshPrologue && county.id === 'inspector')) return county;
+  if (!campaign || !(freshPrologue || started)) return county || fieldGuide();
+  const activeField =
+    h.pin ||
+    h.route != null ||
+    h.clearance?.guiding ||
+    (!untouched && learning(h));
+  if (activeField) {
+    const field = fieldGuide();
+    if (field) return field;
+  }
+  return campaign;
 }
 
 export class World {
@@ -1234,6 +1267,7 @@ export class World {
     }
     if (m.act === 'move') {
       if (![m.x, m.z, m.yaw].every(Number.isFinite)) return;
+      if (Math.hypot(m.x, m.z) > 0.05) p.inDialogueUntil = 0;
       const len = Math.max(1, Math.hypot(m.x, m.z));
       p.input = {
         sneak: m.sneak === true,
@@ -2627,7 +2661,7 @@ export class World {
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
       drillArm: p.drillArm ? true : undefined,
-      guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || campaignGuide(h) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
+      guide: acidMarker(p, h) || h.waypoint || compassGuide(h, p, () => guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea)),
       acid: p.acid,
       burned: p.burned ? true : undefined,
       healing: p.healing

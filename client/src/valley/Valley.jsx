@@ -149,10 +149,10 @@ function info(s, selection) {
         (!station || station.place === 'pen' || distance(a, me) < distance(station, me))
     ) ||
     station ||
-    // Camp NPCs, runes and objectives from the campaign script were never
-    // auto-targeted while safe, and camp hides Focus, so the Prologue could
-    // not be talked through. Pick the nearest one in reach.
-    (s.safe && near.find((a) => CAMPAIGN_KINDS.has(a.kind) && distance(a, me) <= 6)) ||
+    // Campaign NPCs, runes and objectives within reach take priority over
+    // distant wild bugs both in camp and in the field so Talk / Collect Rune /
+    // Retrieve reliably appear when standing next to them.
+    near.find((a) => CAMPAIGN_KINDS.has(a.kind) && distance(a, me) <= 6.5) ||
     near.find((a) => (s.safe ? !!a.partner || a.inspectable : !a.partner) && distance(a, me) < (a.kind ? 5 : 20));
   const canContest = target?.owner && target.owner !== s.me && !target.spent && !hunt;
   const main = target?.kind ? 'use' : target?.partner ? 'duel' : canContest ? 'contest' : 'attack';
@@ -1900,10 +1900,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     )}
                   {(!s.safe || me.duel) && (!caught || danger) && (!s.clearing || fighting) &&
                     button('dodge', 'Dodge', 'Space', (!!incoming && insideStrike(incoming.aim, me)) || dinoStrike)}
-                  {(!!pet.hp || target?.place === 'medic' || target?.place === 'locker') &&
-                    !watchingDino &&
+                  {(!!pet.hp || target?.place === 'medic' || target?.place === 'locker' || CAMPAIGN_KINDS.has(target?.kind)) &&
+                    (!watchingDino || (CAMPAIGN_KINDS.has(target?.kind) && !pursued)) &&
                     target &&
-                    (!s.safe || target.partner || target.kind === 'service' || target.kind === 'campaignNpc' || target.kind === 'campaignRune' || target.kind === 'campaignObj' || cart) &&
+                    (!s.safe || target.partner || target.kind === 'service' || CAMPAIGN_KINDS.has(target.kind) || cart) &&
                     !cartAway &&
                     !me.swimming &&
                     (!s.target || caught) &&
@@ -1922,7 +1922,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                           'E',
                           true,
                           (main === 'duel' && !s.safe) ||
-                            (main === 'use' && !target.display && (remaining > 5 || full)) ||
+                            (main === 'use' && !target.display && (CAMPAIGN_KINDS.has(target.kind) ? remaining > 7 : (remaining > 5 || full))) ||
                             !!target.overWater ||
                             (!hunt && !!wild && ((target.county && !!needs) || remaining > 21 || (target.owner && !canClaim(target))))
                         ))}
@@ -1963,8 +1963,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             title="Open Stealth Gear & Campaign Journal"
           >
             <span>{me?.sneaking ? 'SNEAKING' : 'Stealth ' + (s.campaign.stealth?.rating || 0)}</span>
-            <span>·</span>
-            <span>{Math.round((s.campaign.stealth?.detectionMult || 1) * 100)}% detect</span>
+            <span className="s13-desktop-only">·</span>
+            <span className="s13-desktop-only">{Math.round((s.campaign.stealth?.detectionMult || 1) * 100)}% detect</span>
             <span>·</span>
             <span>{s.campaign.scrip} Scrip</span>
           </button>
@@ -1981,8 +1981,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         {!death && !error && dialogueNpc && (
           <CampaignDialogue
             npcId={dialogueNpc}
+            campaign={s?.campaign}
+            burned={burned}
             send={send}
-            onClose={() => setDialogueNpc(null)}
+            onClose={() => {
+              send({ act: 'campaignTalkClose' });
+              setDialogueNpc(null);
+            }}
           />
         )}
         {!death && !error && s?.campaign?.nuisanceEncounter && (
@@ -1993,7 +1998,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           />
         )}
         {!death && !error && s?.trainerBattle && (
-          <TrainerBattle battle={s.trainerBattle} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
+          <TrainerBattle battle={s.trainerBattle} me={me} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
         )}
       </div>
       {!death && !error && (

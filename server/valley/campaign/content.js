@@ -382,7 +382,7 @@ export const DIALOGUES = {
       payReply: {
         speaker: 'Foreman Heeshee Mazode',
         tag: 'Camp Zero · 1994',
-        text: 'Hazard pay? Fine—here’s an extra 25 Valley Scrip out of petty cash. Don’t spend it yet. Soft-Soled Moccasins cost 750 Valley Scrip, and the good sneak gear costs a fortune. Start at Camp Chrono-9 in Boot Marsh, and crouch past the raptors.',
+        text: 'Hazard pay? Fine—here’s an extra 25 Valley Scrip out of petty cash. Don’t spend it yet. Soft-Soled Moccasins cost 300 Valley Scrip, and the full sneak kit runs about 5,900. Start at Camp Chrono-9 in Boot Marsh, and crouch past the raptors.',
         choices: [
           {
             id: 'startAct1',

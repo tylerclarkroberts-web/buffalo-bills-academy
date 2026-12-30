@@ -147,7 +147,7 @@ export default function Multi({ wanted = [] }) {
       <div className="mt-panes" onTouchStart={pager ? onTouchStart : undefined} onTouchEnd={pager ? onTouchEnd : undefined}>
         {open.map((c) => (
           <div key={c} className={`mt-cell ${c === focus ? 'focus' : ''} ${turns[c] ? 'turn' : ''} ${status[c]?.offer ? 'offer' : ''}`} data-offer={status[c]?.offer ? (activeOffer === c ? 'up' : 'queued') : undefined} hidden={pager && c !== focus}>
-            <TablePage code={c} pane focused={c === focus || open.length === 1} onFocus={() => setFocus(c)} onStatus={onStatus} offerTurn={activeOffer === c} />
+            <TablePage code={c} pane focused={c === focus || open.length === 1} onFocus={() => setFocus(c)} onStatus={onStatus} offerTurn={activeOffer === c} otherTurns={open.filter((o) => o !== c && status[o]?.myTurn).map((o) => ({ code: o, path: `/t/` + o, deadline: status[o].deadline }))} />
           </div>
         ))}
       </div>
