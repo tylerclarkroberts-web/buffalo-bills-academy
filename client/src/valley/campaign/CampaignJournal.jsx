@@ -7,6 +7,7 @@ import {
   SNEAK_GEAR,
 } from '../../../../server/valley/campaign/index.js';
 import { MATERIAL_TRADE_COST, MATERIAL_TRADE_SCRIP } from '../../../../server/valley/campaign/stealthGear.js';
+import { GRAPPLE_GUN } from '../../../../server/valley/grapple.js';
 import { materials } from '../../../../server/valley/catalog.js';
 import './campaign.css';
 
@@ -193,6 +194,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
     runes = [],
     ownedGear = [],
     equippedGear = [],
+    grappleGun = false,
     trackedId: savedTrackedId,
     flags = {},
     landlordUnlocked,
@@ -422,7 +424,31 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                       </div>
                     </div>
                   );
-                })}
+                }).flatMap((item, index) => index === 0 ? [
+                  item,
+                  <div key="grapple-gun" className={'s13-item' + (grappleGun ? ' s13-done' : '')} data-gear={GRAPPLE_GUN.id}>
+                    <div className="s13-item-top">
+                      <strong>{GRAPPLE_GUN.name}</strong>
+                      <span className="s13-badge">Tool · traversal</span>
+                    </div>
+                    <small>{GRAPPLE_GUN.summary}</small>
+                    <div className="s13-item-top">
+                      <small>{GRAPPLE_GUN.origin}</small>
+                      {grappleGun ? (
+                        <span className="s13-badge">Owned</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="s13-btn"
+                          disabled={scrip < GRAPPLE_GUN.cost}
+                          onClick={() => send({ act: 'campaignBuyGear', gearId: GRAPPLE_GUN.id })}
+                        >
+                          Buy · {GRAPPLE_GUN.cost.toLocaleString('en-US')} Scrip
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ] : [item])}
               extra={stock ?
                 <div className="s13-item">
                   <div className="s13-item-top">

@@ -242,10 +242,18 @@ export function startClimb(p, t, sea, note) {
   return true;
 }
 
+// Once perched after a grapple, come down beneath the destination tree.
+// An unfinished zip returns to its starting point, as an interrupted climb does.
+export function treeDescent(p, sea) {
+  const tr = p.tree;
+  if (tr.grapple && tr.phase === 'perched' && Number.isFinite(tr.landX) && Number.isFinite(tr.landZ))
+    return nearestGround(tr.landX, tr.landZ, sea);
+  return nearestGround(tr.returnX, tr.returnZ, sea);
+}
+
 export function climbDown(p, t, sea, note) {
   if (!p?.tree) return false;
-  const { returnX, returnZ } = p.tree;
-  const spot = nearestGround(returnX, returnZ, sea);
+  const spot = treeDescent(p, sea);
   p.x = spot.x;
   p.z = spot.z;
   p.tree = null;
@@ -264,7 +272,7 @@ export function stepPlayerTree(p, t, sea, note) {
     return;
   }
   if (p.hp <= 0 || p.burned) {
-    const spot = nearestGround(p.tree.returnX, p.tree.returnZ, sea);
+    const spot = treeDescent(p, sea);
     p.x = spot.x;
     p.z = spot.z;
     p.tree = null;
@@ -285,9 +293,19 @@ export function stepPlayerTree(p, t, sea, note) {
     }
     const dur = Math.max(0.1, p.tree.ready - p.tree.start);
     const u = Math.max(0, Math.min(1, (t - p.tree.start) / dur));
-    p.x = p.tree.returnX + (p.tree.perchX - p.tree.returnX) * u;
-    p.z = p.tree.returnZ + (p.tree.perchZ - p.tree.returnZ) * u;
-    p.altitude = treeAltitude(p, t);
+    if (p.tree.grapple) {
+      // Grapple zip: smooth ease-in-out glide along the line, lifted into a gentle arc.
+      const e = u * u * (3 - 2 * u);
+      p.x = p.tree.returnX + (p.tree.perchX - p.tree.returnX) * e;
+      p.z = p.tree.returnZ + (p.tree.perchZ - p.tree.returnZ) * e;
+      const span = Math.hypot(p.tree.perchX - p.tree.returnX, p.tree.perchZ - p.tree.returnZ);
+      const arc = Math.min(2.2, 0.6 + span * 0.07);
+      p.altitude = Number((p.tree.perchY * e + 4 * arc * e * (1 - e)).toFixed(3));
+    } else {
+      p.x = p.tree.returnX + (p.tree.perchX - p.tree.returnX) * u;
+      p.z = p.tree.returnZ + (p.tree.perchZ - p.tree.returnZ) * u;
+      p.altitude = treeAltitude(p, t);
+    }
     if (t >= p.tree.ready) {
       p.tree.phase = 'perched';
       p.x = p.tree.perchX;
@@ -432,6 +450,9 @@ export function treeView(p, t) {
       progress: Number(progress.toFixed(2)),
       cooldown: 0,
       nearby: null,
+      ...(p.tree.grapple
+        ? { grapple: true, fromX: p.tree.returnX, fromZ: p.tree.returnZ }
+        : {}),
     };
   }
   const near = !p.safe && !p.burned && !p.swimming && !p.diving && !p.duel && !p.hunt && !p.target

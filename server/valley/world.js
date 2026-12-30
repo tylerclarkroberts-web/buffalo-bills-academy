@@ -87,8 +87,10 @@ import {
   startClimb,
   stepPlayerTree,
   throwRock,
+  treeDescent,
   treeView,
 } from './treeRocks.js';
+import { grappleView, startGrapple } from './grapple.js';
 import { duration as sightingDuration } from './sightings.js';
 import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } from './encounters.js';
 import { advancePounce, burrows, instinct, tip, temperament, watching } from './instinct.js';
@@ -847,7 +849,7 @@ export class World {
     this.lessons.disconnect(p);
     dropPick(p);
     if (p.tree) {
-      const spot = nearestGround(p.tree.returnX, p.tree.returnZ, this.sky.sea);
+      const spot = treeDescent(p, this.sky.sea);
       p.x = spot.x;
       p.z = spot.z;
       p.tree = null;
@@ -1155,6 +1157,12 @@ export class World {
     const next = [p.jarChoice, 'jar', 'jar-mayo', 'jar-shopvac'].find((id) => stock[id] > 0);
     return { jarStock: stock, nextJar: next || null, jars: JAR_IDS.reduce((n, id) => n + (stock[id] || 0), 0) };
   }
+  grappleMidBite(p) {
+    for (const a of this.dinosaurs.visits.values()) {
+      if (a.target === p && a.mode === 'bite') return true;
+    }
+    return false;
+  }
   action(p, m) {
     if (!p || !m || typeof m !== 'object' || typeof m.act !== 'string') return;
     if ([m.id, m.kind, m.species].some((x) => x != null && typeof x !== 'string')) return;
@@ -1316,6 +1324,7 @@ export class World {
     if (p.burned) {
       if (m.act === 'climbTree') return note('Too burned to climb — crawl back to Nurse Hikari at camp.');
       if (m.act === 'throwRock') return note('Too burned to throw rocks — crawl back to Nurse Hikari at camp.');
+      if (m.act === 'grapple') return note('Too burned to grapple — crawl back to Nurse Hikari at camp.');
       if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'load' || m.act === 'ship' || m.act === 'use') {
         return note('You’re burned — crawl back to Nurse Hikari at camp first.');
       }
@@ -1332,6 +1341,14 @@ export class World {
     }
     if (m.act === 'climbDown') {
       if (climbDown(p, t, this.sky.sea, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'grapple') {
+      if (startGrapple(p, h, m, t, this.sky.sea, note, this.grappleMidBite(p))) {
+        dropPick(p);
+        delete acidWork(p)?.target;
+        this.dirty = true;
+      }
       return;
     }
     if (m.act === 'pickupRocks') {
@@ -2746,6 +2763,7 @@ export class World {
       spit: this.dinosaurs.effects(p,this.t),
       tree: treeView(p, this.t),
       rocks: rockView(p, h, this.t),
+      grapple: grappleView(p, h, this.t, this.sky.sea, this.grappleMidBite(p)),
       thrownRocks: this.thrownRocks
         .filter((r) => distance({ x: r.toX, z: r.toZ }, p) < 95)
         .map(({ id, fromX, fromZ, fromY, toX, toZ, start, landAt, landed }) => ({
