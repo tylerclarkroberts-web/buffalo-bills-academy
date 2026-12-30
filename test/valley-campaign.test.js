@@ -214,15 +214,15 @@ test('purchasing sneak gear uses Valley Scrip only (zero poker bankroll touch) a
   const { world, p, h, getBankCalls } = makeWorld();
   const c = ensureCampaign(h);
   assert.equal(c.scrip, 25);
-  assert.deepEqual(SNEAK_GEAR.map((g) => g.cost), [750, 2000, 4500, 9000, 18000]);
+  assert.deepEqual(SNEAK_GEAR.map((g) => g.cost), [300, 600, 1000, 1500, 2500]);
 
   // Starting stipend cannot buy even Tier 1.
   world.action(p, { act: 'campaignBuyGear', gearId: 'soft-moccasins' });
   assert.ok(!c.ownedGear.includes('soft-moccasins'));
   assert.equal(c.scrip, 25);
 
-  // Buy Soft-Soled Moccasins (750 Scrip)
-  c.scrip = 750;
+  // Buy Soft-Soled Moccasins (300 Scrip)
+  c.scrip = 300;
   world.action(p, { act: 'campaignBuyGear', gearId: 'soft-moccasins' });
   assert.equal(c.scrip, 0);
   assert.ok(c.ownedGear.includes('soft-moccasins'));
@@ -242,7 +242,7 @@ test('purchasing sneak gear uses Valley Scrip only (zero poker bankroll touch) a
   assert.equal(getBankCalls(), 0);
 
   // Equipping Chrono-Muffle Boots replaces boots slot and boosts sneak speed
-  c.scrip = 9000;
+  c.scrip = 1500;
   world.action(p, { act: 'campaignBuyGear', gearId: 'chrono-boots' });
   assert.ok(c.equippedGear.includes('chrono-boots'));
   assert.ok(!c.equippedGear.includes('soft-moccasins'), 'Same slot auto-swaps cleanly');

@@ -38,6 +38,8 @@ import { Showdown } from './table/Showdown.jsx';
 import { ShowdownPayoff } from './table/ShowdownPayoff.jsx';
 import { PAYOFF_FADE_MS, showdownBeforeBig } from './table/showdownBeforeBig.js';
 import { BigHandShow } from './table/bighand/BigHandShow.jsx';
+import { FoldRegretOverlay } from './table/FoldRegretOverlay.jsx';
+import { beginRegret, enterRegretCutscene, markRegretWatched, nextRegret, regretMustYield, regretWatched } from './table/bighand/watched.js';
 import { watched as bigWatched } from './table/bighand/watched.js';
 import { useReplay, ReplayLayer } from './table/Replay.jsx';
 import { cinematicPlays, liveHandDealt, logCursor, mergeLog } from './table/replay.js';
@@ -67,7 +69,7 @@ const sdStarted = (code, number) => { try { return !!sessionStorage.getItem(sdKe
 // pane = one of several tables in the multi-table view (/multi): a compact layout, no side panels, and the page-level
 // bits (music, tab title, "last table") are left to the multi view. Only the focused pane takes taps; tapping an
 // unfocused pane just focuses it, so a stray tap can never fold the wrong hand.
-export default function TablePage({ code, pane = false, focused = true, onFocus, onStatus, offerTurn = true }) {
+export default function TablePage({ code, pane = false, focused = true, onFocus, onStatus, offerTurn = true, otherTurns = null }) {
   const [view, setView] = useState(null);
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
@@ -142,6 +144,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   // v49: the cinematic showdown plays once per finished hand for each seated player (the server tracks 'seen', so
   // it also plays the next time they open the table after an async hand), and Replay is always there.
   const [sdPlay, setSdPlay] = useState(null);
+  const [regretPlay, setRegretPlay] = useState(null); // { regret, phase: 'overlay' | 'cutscene', progress }
+  const [regretTick, setRegretTick] = useState(0);
   const sdNo = view?.showdown?.number ?? null;
   const tableVisible = pane ? focused : wide || land || tab === 'table';
   const sdDue = view?.showdown && !view.showdownSeen && view.me?.seat !== null && view.me?.seat !== undefined && !sdStarted(code, sdNo) ? view.showdown : null;
@@ -183,6 +187,14 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     setBigPlay(bigDue);
   }, [bigReady, bigDue?.number]);
   const bigBusy = !!bigPlay || !!bigDue;
+  // Private fold-regret reveal: after the showdown and any big-win show, only for the player who folded the best hand.
+  const regretDue = view && !work ? nextRegret(code, view) : null;
+  const [regretHidden, setRegretHidden] = useState(() => typeof document !== 'undefined' && document.hidden);
+  useEffect(() => {
+    const sync = () => setRegretHidden(document.hidden);
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, []);
   const watch = useFightWatchPill(view, myId);
   // The Roly Polyex changed hands at this table: have the shell fetch the full-screen moment now, not on its next poll.
   const watchAt = useRef(null);
@@ -202,6 +214,28 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const turnBlocked = rp.pending || !!sdPlay || !!sdBefore || !!(sdDue && cinematicPlays(sdDue, view?.log, rp.enabled)) || !!fightMode || sweepBusy || bigBusy;
   const highFive = usePartnerHighFive(view, turnBlocked || !tableVisible || !rp.visible || !!me?.watch?.moment);
   const turnAdvance = useTurnAdvance({ currentPath: `/t/${String(code).toUpperCase()}`, hasAction: myTurn, blocked: turnBlocked, enabled: !pane });
+  const regretYield = regretMustYield(code, view, { fightMode, turns: otherTurns ? [...turnAdvance.turns, ...otherTurns] : turnAdvance.turns, now: Date.now() + skew.current });
+  useEffect(() => {
+    if (!regretDue || regretPlay || regretYield || regretHidden) return;
+    if (!tableVisible || !rp.visible || rp.pending || fightMode || (pane && !focused)) return;
+    if (sdPlay || sdDue || sdBefore || bigPlay || bigDue) return;
+    const started = beginRegret(code, regretDue);
+    if (!started) { setRegretTick((n) => n + 1); return; }
+    setRegretPlay({ regret: regretDue, phase: started.phase, progress: { overlay: 0, scene: 0 } });
+  }, [regretDue?.handNumber, regretDue?.endedAt, !!regretPlay, regretTick, code, regretYield, regretHidden, tableVisible, rp.visible, rp.pending, fightMode, pane, focused, !!sdPlay, !!sdDue, !!sdBefore, !!bigPlay, !!bigDue]);
+  // While a private regret is pending, check other tables' clocks more often so a short turn elsewhere is not missed.
+  const regretPending = !!regretPlay || !!regretDue;
+  const refreshRegretTurns = turnAdvance.refresh;
+  useEffect(() => {
+    if (!regretPending || regretHidden) return undefined;
+    refreshRegretTurns();
+    const id = setInterval(() => { if (!document.hidden) refreshRegretTurns(); }, 2000);
+    return () => clearInterval(id);
+  }, [regretPending, regretHidden, refreshRegretTurns]);
+  // A finished small reveal waiting for its Continue button gives way for good when the player must act.
+  useEffect(() => {
+    if (regretPlay && regretYield && regretWatched(code, regretPlay.regret)) setRegretPlay(null);
+  }, [regretPlay, regretYield, code]);
   useEffect(() => { if (myTurn) setTab('table'); }, [myTurn]);
   // The big blind's fight offer: a centered prompt (FightOffer). Decline is remembered per hand.
   const offer = view?.fightOffer || null;
@@ -392,6 +426,43 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     {revealOpen && <ShowdownPayoff key={`before:${sdBefore.sd.number}`} sd={sdBefore.sd} myId={myId} leaving={sdBefore.phase === 'exit'} myFoldedCards={myId && !sdBefore.sd.reveals?.some((r) => r.playerId === myId) ? view.me?.pastCards?.[sdBefore.sd.number] || null : null} onDone={revealDone} onGone={revealGone} />}
     {(!sdBefore || sdBefore.phase !== 'reveal') && <BigHandShow key={`${bigPlay.number}:${bigPlay.endedAt}`} code={code} big={bigPlay} avatars={view.avatars} family={family} onDone={bigDone} onReady={sdBefore ? cutsceneReady : null} />}
   </>;
+  const closeRegret = () => {
+    if (regretPlay?.regret) markRegretWatched(code, regretPlay.regret);
+    setRegretPlay(null);
+  };
+  // Unmount while the player is on the clock, restoring the table underneath. Progress is kept and the show resumes.
+  const regretPaused = !!regretPlay && (!!regretYield || !!sdPlay || !!sdBefore || !!bigPlay || (pane && !focused) || work);
+  const regretShow = regretPlay && !regretPaused && (regretPlay.phase === 'overlay' ? (
+    <FoldRegretOverlay
+      key={`regret-ov:${regretPlay.regret.handNumber}:${regretPlay.regret.endedAt}`}
+      regret={regretPlay.regret}
+      progress={regretPlay.progress}
+      onRevealed={() => markRegretWatched(code, regretPlay.regret)}
+      onWatch={() => {
+        enterRegretCutscene(code, regretPlay.regret);
+        setRegretPlay((q) => (q && q.regret.cutscene ? { ...q, phase: 'cutscene' } : null));
+      }}
+      onDismiss={closeRegret}
+    />
+  ) : (
+    <BigHandShow
+      key={`regret-3d:${regretPlay.regret.handNumber}:${regretPlay.regret.endedAt}`}
+      code={code}
+      big={{
+        number: regretPlay.regret.handNumber,
+        endedAt: regretPlay.regret.endedAt,
+        bb: view?.settings?.bigBlind || 20,
+        pot: regretPlay.regret.pot,
+        tier: 'top30',
+        winners: [{ playerId: myId, name: view?.seats?.find((s) => s?.playerId === myId)?.name || me?.name || 'You' }],
+        losers: [],
+      }}
+      avatars={view.avatars}
+      family={family}
+      regret={{ handName: regretPlay.regret.handName, why: regretPlay.regret.why, progress: regretPlay.progress }}
+      onDone={closeRegret}
+    />
+  ));
   if (pane) {
     const left = hand?.deadline ? hand.deadline - now : 0;
     return (
@@ -412,7 +483,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
         {!focused && <button className="pane-cover" onClick={onFocus} aria-label={`Play at ${tableName}${myTurn ? ' (your turn)' : ''}`}><span>{myTurn ? 'Your turn · tap to play' : 'Tap to play here'}</span></button>}
         {fightLayer}
       </div>
-      {bigShow}
+      {bigShow}{regretShow}
       </>
     );
   }
@@ -429,7 +500,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
         </div>
         {fightLayer}
       </div>
-      {bigShow}
+      {bigShow}{regretShow}
       </>
     );
   }
@@ -444,7 +515,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
         </aside>
         {fightLayer}
       </div>
-      {bigShow}
+      {bigShow}{regretShow}
       </>
     );
   }
@@ -456,7 +527,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       {tab === 'table' ? <>{stage}{bottom}</> : <div className="tp-pane">{panels[tab]}</div>}
       {fightLayer}
     </div>
-    {bigShow}
+    {bigShow}{regretShow}
     </>
   );
 }

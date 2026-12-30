@@ -182,9 +182,18 @@ function applyEffects(c, effects, note, onceKey = null) {
 
 export function campaignGuide(h) {
   const c = h?.campaign && typeof h.campaign === 'object' ? h.campaign : defaultCampaign();
-  if (!c.trackedId) return null;
-  if (Object.hasOwn(QUESTS_BY_ID, c.trackedId)) {
-    const q = QUESTS_BY_ID[c.trackedId];
+  // Until the miner picks (or clears) a track, the compass follows the current
+  // main quest instead of the County Inspector intro, so new miners are pointed
+  // at Foreman Heeshee and then along Act I. Read-only: nothing is saved.
+  let trackedId = c.trackedId;
+  if (!trackedId && !c.flags?.compassCleared) {
+    trackedId =
+      (c.activeQuests || []).find((id) => id.startsWith('mq-') && !(c.completedQuests || []).includes(id)) ||
+      ((c.activeQuests || []).includes('sq-thirteen-runes') ? 'sq-thirteen-runes' : null);
+  }
+  if (!trackedId) return null;
+  if (Object.hasOwn(QUESTS_BY_ID, trackedId)) {
+    const q = QUESTS_BY_ID[trackedId];
     if (c.completedQuests.includes(q.id)) return null;
     if (q.id === 'sq-thirteen-runes') {
       const nextRune = SCATTERED_RUNES.find((r) => !c.runes.includes(r.id));
@@ -193,8 +202,8 @@ export function campaignGuide(h) {
     }
     return { id: q.id, x: q.target.x, z: q.target.z, label: q.target.label };
   }
-  if (Object.hasOwn(RUNES_BY_ID, c.trackedId)) {
-    const r = RUNES_BY_ID[c.trackedId];
+  if (Object.hasOwn(RUNES_BY_ID, trackedId)) {
+    const r = RUNES_BY_ID[trackedId];
     if (c.runes.includes(r.id)) return null;
     return { id: r.id, x: r.x, z: r.z, label: 'Rune ' + r.numeral + ' · ' + r.name };
   }
@@ -398,7 +407,11 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
         ' +' +
         totalScrip +
         ' Scrip' +
-        (undetectedBonus ? ' (includes +' + undetectedBonus + ' Stealth Bonus!)' : '')
+        (undetectedBonus
+          ? ' (includes +' + undetectedBonus + ' Stealth Bonus!)'
+          : obj.stealthBonus
+            ? ' (sneak up next time for +' + obj.stealthBonus + ' Stealth Bonus)'
+            : '')
     );
     return true;
   }
@@ -408,6 +421,9 @@ export function campaignAction(h, p, m, t, nuisanceDinos, note) {
     const id = m.id || null;
     if (id && !Object.hasOwn(QUESTS_BY_ID, id) && !Object.hasOwn(RUNES_BY_ID, id)) return false;
     c.trackedId = id;
+    // Clearing the compass is remembered so the default campaign guide stays off.
+    if (id) delete c.flags.compassCleared;
+    else c.flags.compassCleared = true;
     note?.(id ? 'Campaign compass updated.' : 'Campaign tracking cleared.');
     return true;
   }

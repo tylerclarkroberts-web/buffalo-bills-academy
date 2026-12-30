@@ -48,6 +48,7 @@ import CampaignJournal from './campaign/CampaignJournal.jsx';
 import NuisanceEncounter from './campaign/NuisanceEncounter.jsx';
 import HudSpacing from './HudSpacing.jsx';
 import { TreeRocksActions, TreeRocksTooltip } from './TreeRocksHud.jsx';
+import TouchThreat, { useCoarsePointer } from './TouchThreat.jsx';
 import './valley.css';
 
 const keyMap = {
@@ -320,6 +321,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     [error, fail] = useState(''),
     [attempt, retry] = useState(0);
   const silent = !sound;
+  const touchHud = useCoarsePointer();
   const [preview, place] = useState(null);
   const [autoRun, setAutoRun] = useState(false);
   const [sneak, setSneak] = useState(false);
@@ -1640,7 +1642,18 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   );
                 })}
             {!panel && watchingDino && (
-              <Giant animal={visitor} me={me} look={() => act.current('look')} bearing={bearing(me, visitor)} />
+              touchHud ? (
+                <TouchThreat
+                  animal={visitor}
+                  me={me}
+                  look={() => act.current('look')}
+                  bearing={bearing(me, visitor)}
+                  legendary={s.legendary}
+                  still={cam.reduced}
+                />
+              ) : (
+                <Giant animal={visitor} me={me} look={() => act.current('look')} bearing={bearing(me, visitor)} />
+              )
             )}
             {!panel && !watchingDino && !me.swimming && target && !cartAway && (!s.clearing || (target.county && !s.safe)) && (
               <section className={wild && !s.hunt && !s.target ? 'ev-target ev-watching' : 'ev-target'}>
@@ -1773,7 +1786,11 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 ) : lava <= 0 ? (
                   'Lava · Get off the glowing rock!'
                 ) : pursued ? (
-                  <Warning animal={pursued} me={me} />
+                  touchHud && watchingDino ? (
+                    <span className="ev-folded-threat"><Warning animal={pursued} me={me} /></span>
+                  ) : (
+                    <Warning animal={pursued} me={me} />
+                  )
                 ) : !pet.hp ? (
                   s.safe ? 'Partner down · Camp → Medic tent' : 'Partner down · Carry it to camp'
                 ) : incoming && options.alerts ? (
@@ -1798,7 +1815,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                       <>63 million years earlier. The portal leads back to Shaft 13.<br />Follow the rails north to the Inspector.</>
                     )) ||
                   (instinctHint && instinctHint + ' · ' + bearing(me, sensed)) ||
-                  (isPredator(visitor?.species) && visitor.mode !== 'leave' && 'Predator nearby · Stay quiet') ||
+                  (isPredator(visitor?.species) && visitor.mode !== 'leave' &&
+                    (touchHud && watchingDino
+                      ? <span className="ev-folded-threat">Predator nearby · Stay quiet</span>
+                      : 'Predator nearby · Stay quiet')) ||
                   (me.running && (s.acid || s.haul.length > 0) && 'Your pack rattles · Walk to avoid predators') ||
                   (watchingDino &&
                     !s.home.dinosaurLog?.includes(visitor.species) &&
@@ -2030,7 +2050,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           />
         )}
         {!death && !error && s?.trainerBattle && (
-          <TrainerBattle battle={s.trainerBattle} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
+          <TrainerBattle battle={s.trainerBattle} me={me} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
         )}
       </div>
       {!death && !error && (

@@ -36,3 +36,11 @@
 .bighand.noir .bh-stage::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, transparent 45%, rgba(0,0,0,.62) 100%); }
 @keyframes bh-grain { 0% { transform: translate(0, 0); } 25% { transform: translate(-3%, 2%); } 50% { transform: translate(2%, -3%); } 75% { transform: translate(-2%, -2%); } 100% { transform: translate(0, 0); } }
 @media (prefers-reduced-motion: reduce) { .bighand.noir .bh-stage::after { animation: none; } }
+
+/* FOLD REGRET: cosmic amber-gold trim for the bookshelf parody. */
+.bighand.regret .bh-board { background: linear-gradient(#2e1e10, #160e08 60%, #090604); border-bottom-color: #c88b3a; }
+.bighand.regret .bh-tier { color: #ffd47a; text-shadow: 0 0 10px rgba(255, 176, 64, .7); }
+.bighand.regret .bh-bar span { background: linear-gradient(90deg, #ff9933, #ffd875, #ff4d4d); }
+.bighand.regret .bh-stamp { color: #ffe7a8; text-shadow: 2px 2px 0 #000, 0 0 12px rgba(255, 152, 48, .8); }
+.bighand.regret .bh-foot { background: linear-gradient(#0b0806, #1f140a); border-top-color: #c88b3a; }
+.bighand.regret .bh-losers { color: #e2b878; }
