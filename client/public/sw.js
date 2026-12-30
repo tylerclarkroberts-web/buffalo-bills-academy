@@ -28,7 +28,7 @@ self.addEventListener('push', (event) => {
       try {
         const r = await fetch('/api/push/ack', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nonce: d.ack, standalone: await installed() }) });
         const j = await r.json().catch(() => ({}));
-        if (j && j.granted) await self.registration.showNotification('Banked, partner', { body: 'You got $1,000 and 10 smokes. Remember who tipped you.', tag: 'bonus', icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: '/profile?tab=notify' } });
+        if (j && j.granted) await self.registration.showNotification('Banked, partner', { body: '$1,000 + 10 smokes. You owe me one.', tag: 'bonus', icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: '/profile?tab=notify' } });
       } catch { /* offline: the nonce simply expires */ }
     }
   })());
