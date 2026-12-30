@@ -371,3 +371,56 @@ test('live gate on: a player who folded the winner is sent their private fold re
     assert.ok(!JSON.stringify(v.me).includes('4d'));
   }
 });
+
+test('returning during a later hand does not reveal a showdown from before fold regret went live', () => {
+  const { t, players, ctx } = makeTable(['Alice', 'Bob', 'Charlie'], { smallBlind: 25, bigBlind: 50, buyIn: 2000, turnSeconds: 86400, nextHandDelaySeconds: 5 }, 1700000000000);
+  ctx.bigHandsOpen = false;
+  G.startGame(t, players[0].id, ctx);
+  const h = t.hand;
+  const cards = { p0: ['Ad', 'Tc'], p1: ['As', 'Td'], p2: ['9d', '3d'] };
+  h.players.forEach((p) => { if (p) p.hole = cards[p.playerId]; });
+  h.deck = ['6c', '8c', '3c', '7c', '4s', '8d', '4d', '3h', 'Ac', '2c'];
+  let folded = false;
+  for (let i = 0; t.hand && i < 40; i++) {
+    const seat = t.hand.toAct, p = t.hand.players[seat];
+    if (p.playerId === 'p2') {
+      folded = true;
+      G.act(t, p.playerId, { type: 'fold' }, ctx);
+    } else G.act(t, p.playerId, { type: t.hand.currentBet > p.bet ? 'call' : 'check' }, ctx);
+  }
+  assert.ok(folded);
+  assert.equal(t.lastShowdown.kind, 'showdown');
+  assert.deepEqual(t.lastShowdown.board, ['Ac', '3h', '4d', '4s', '3c']);
+  ctx.now = t.nextHandAt;
+  G.tick(t, ctx);
+  const current = t.hand.number;
+  const later = ctx.now + 5 * 60 * 60 * 1000;
+
+  // A result actually recorded after launch remains available, privately, after reload.
+  const recorded = G.viewFor(JSON.parse(JSON.stringify(t)), 'p2', later);
+  assert.equal(recorded.me.foldRegret?.outcome, 'win');
+  assert.equal(recorded.me.foldRegret?.handName, 'Full House, Threes full of Fours');
+  assert.deepEqual(recorded.me.foldRegret, recorded.me.foldRegrets[0]);
+  assert.equal(nextRegret('LEGACY', recorded, storage()).handNumber, t.lastShowdown.number);
+
+  // Old saves have the showdown and the player's cards, but no recorded regret.
+  const old = JSON.parse(JSON.stringify(t));
+  delete old.foldRegrets;
+  const before = JSON.stringify(old);
+  for (const id of ['p0', 'p1', 'p2', null]) {
+    const v = G.viewFor(old, id, later);
+    assert.equal(v.me.foldRegret, null);
+    assert.deepEqual(v.me.foldRegrets, []);
+    assert.equal(nextRegret('LEGACY', v, storage()), null);
+    assert.equal(v.hand.number, current);
+  }
+  const replay = G.viewFor(old, 'p2', later);
+  assert.deepEqual(replay.me.pastCards[old.lastShowdown.number], ['9d', '3d'], 'own replay cards remain available');
+  assert.equal(JSON.stringify(old), before, 'reading an old save changes nothing');
+
+  // Both fields obey the same 24-hour expiry.
+  const expired = G.viewFor(t, 'p2', t.lastShowdown.endedAt + FOLD_REGRET_TTL_MS);
+  assert.equal(expired.me.foldRegret, null);
+  assert.deepEqual(expired.me.foldRegrets, []);
+  assert.equal(nextRegret('LEGACY', expired, storage()), null);
+});

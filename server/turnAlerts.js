@@ -20,6 +20,7 @@ import { bichosTurns } from './bichos/index.js';
 import { coloniaTurns } from './colonia/index.js';
 import { partyTurns } from './party/index.js';
 import { describeTurn, GAMES } from './turnCopy.js';
+import { pushTurn } from './pushCopy.js';
 import { turnEmail, confirmEmail, testEmail } from './emailTemplate.js';
 import { cleanSubscription, endpointId, MAX_SUBS } from './push.js';
 
@@ -233,8 +234,8 @@ export class TurnAlerts {
   }
   async sendPush(p, f) {
     const d = describeTurn(f);
-    const note = this.promptnessLine(p, f);
-    return this.pushTo(p, { title: d.title, body: [d.lines.join(' · '), note].filter(Boolean).join(' · '), url: d.path, tag: d.tag, game: d.game });
+    const copy = pushTurn(f);
+    return this.pushTo(p, { title: copy.title, body: copy.body, url: d.path, tag: d.tag, game: d.game });
   }
   /** Push to all of a player's devices; devices whose subscription the browser says is gone are dropped. */
   /** The recipient's open-turn count for the Home Screen icon badge (a non-negative integer), or null when it can't be
@@ -330,7 +331,7 @@ export class TurnAlerts {
       if (!this.pusher.enabled) throw new GameError('Push alerts are not switched on yet.', 503);
       if (!this.subs(p).length) throw new GameError('Tap Notify me on this device first.');
       this.throttle(p, 'test', 6);
-      const r = await this.pushTo(p, { title: 'Calhoun here', body: 'Push is working. I\u2019ll tip you off when it\u2019s your turn.', url: '/', tag: 'test' });
+      const r = await this.pushTo(p, { title: 'Calhoun here', body: 'Alerts work. I\u2019ll holler on your turn.', url: '/', tag: 'test' });
       if (!r.ok) throw new GameError("Couldn't reach your device just now.", 502);
       return { sent: true };
     }
@@ -359,7 +360,7 @@ export class TurnAlerts {
     if (now - last > 60e3) {
       this.welcomed.set(wk, now);
       const nonce = this.bonus?.issue(p, id, mine.standalone) || null;
-      const payload = { title: 'Calhoun here', body: nonce ? 'You\u2019re on the list, partner. Hang on, something\u2019s coming your way.' : 'Push is live, partner. I\u2019ll tip you off when it\u2019s your turn.', url: '/', tag: 'welcome', ...(nonce ? { ack: nonce } : {}) };
+      const payload = { title: 'Calhoun here', body: nonce ? 'Saddle up, partner. Surprise incoming.' : 'Alerts on. I\u2019ll holler on your turn.', url: '/', tag: 'welcome', ...(nonce ? { ack: nonce } : {}) };
       await this.pusher.send(mine, this.withBadge(p, payload)).then((r) => { if (r.gone) { n.subs = n.subs.filter((s) => s.id !== id); this.service.store.savePlayers(); } });
     }
     return this.status(p);

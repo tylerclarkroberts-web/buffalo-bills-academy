@@ -42,7 +42,7 @@ import { foodEffect, fedMessage, lunchLabel } from '../store/foodCopy.js';
 import BarnThought, { careThought } from './BarnThought.jsx';
 import { waryCareLine } from './waryCare.js';
 import './barn.css';
-import { FarmControls, FarmPagination, useFarmOrganize, useFarmPages } from './FarmOrganize.jsx';
+import { FarmControls, FarmResultsSummary, useFarmOrganize, useFarmScroll } from './FarmOrganize.jsx';
 import { farmFacts } from './farmOrganize.js';
 
 const BugCenter = lazy(() => import('../bugcenter/BugCenter.jsx'));
@@ -239,7 +239,7 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade,
   const dialog = useRef(null), cancel = useRef(null), heading = useRef(null);
   const farm = stable.farm || [], full = !stable.room, out = stable.bugs.filter((bug) => bug.farmable);
   const org = useFarmOrganize(farm);
-  const pager = useFarmPages(org.items, JSON.stringify([org.prefs, org.query]), farm.length > 0);
+  const resultsRef = useFarmScroll(JSON.stringify([org.prefs, org.query]));
   const canSwapPartner = (b) => b && b.partner && !b.fainted && !b.sick && !b.taken && !b.heesheeHeld && !b.inValley;
   const sameActiveFor = (b) => sameActiveOf(stable, b);
   const showing = preview !== null, incoming = farm.find((bug) => bug.id === preview?.id);
@@ -277,9 +277,9 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade,
     {full && farm.length > 0 && !out.length && !farm.some((b) => canSwapPartner(sameActiveFor(b))) && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
     {farm.length ? <>
     <FarmControls farm={farm} org={org} />
-    <div className="farm-results" ref={pager.ref}>
+    <div className="farm-results" ref={resultsRef} data-test="farm-results">
     {org.items.length ? <ul className="farm-list">
-      {pager.visible.map((bug) => {
+      {org.items.map((bug) => {
         const same = sameActiveFor(bug);
         const rowSwap = !!same || full;
         const moveLabel = rowSwap ? 'Swap in' : 'Bring back';
@@ -303,7 +303,7 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade,
       })}
     </ul> : <p className="small muted farm-empty" data-test="farm-no-match">No bugs match your search or filters.</p>}
     </div>
-    <FarmPagination org={org} pager={pager} total={farm.length} />
+    <FarmResultsSummary org={org} total={farm.length} />
     </> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken or a wild species is already in your barn, extra bugs come here.</p>}
     {showing && <dialog ref={dialog} className={`farm-preview${swapping ? ' comparing' : ''}`} aria-label={title}
       onClose={() => setPreview(null)} data-test="farm-preview">
