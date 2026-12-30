@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   FACTIONS,
   QUESTS,
@@ -12,9 +12,175 @@ import './campaign.css';
 
 const isCoarse = () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 
+function journalOverflows(body) {
+  if (!body) return false;
+  if (body.scrollHeight > body.clientHeight + 1) return true;
+  const bounds = body.getBoundingClientRect();
+  return [...body.children].some((child) => {
+    const r = child.getBoundingClientRect();
+    return r.bottom > bounds.bottom + 1 ||
+      [...child.children].some((inner) => inner.getBoundingClientRect().bottom > r.bottom + 1);
+  });
+}
+
+// Original layout stays when everything fits. Otherwise measure all entries once
+// and divide them into stable pages that fit the available height.
+function JournalPages({ bodyRef, gridClass, items, lead = null, extra = null, firstPage = null }) {
+  const all = extra ? [...items, extra] : items;
+  const [pages, setPages] = useState(null);
+  const [page, setPage] = useState(0);
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+
+    if (pages) {
+      const current = Math.min(page, pages.length - 1);
+      const p = pages[current];
+      if (p && !p.first && p.end - p.start > 1 && journalOverflows(body)) {
+        const next = pages.map((entry) => ({ ...entry }));
+        next[current].end--;
+        const following = next[current + 1];
+        if (following && !following.first && following.start === p.end) {
+          following.start--;
+        } else {
+          next.splice(current + 1, 0, { start: p.end - 1, end: p.end });
+        }
+        setPages(next);
+      }
+      return;
+    }
+
+    const children = [...body.children];
+    const previous = children.map((c) => c.style.flexShrink);
+    children.forEach((c) => { c.style.flexShrink = '0'; });
+
+    const card = body.parentElement;
+    const cardStyle = getComputedStyle(card);
+    const bodyStyle = getComputedStyle(body);
+    const gap = parseFloat(bodyStyle.rowGap) || 0;
+    const maxCard = parseFloat(cardStyle.maxHeight) || window.innerHeight * 0.88;
+    let available = maxCard - (parseFloat(cardStyle.borderTopWidth) || 0) - (parseFloat(cardStyle.borderBottomWidth) || 0);
+    for (const c of card.children) {
+      if (c !== body) available -= c.getBoundingClientRect().height;
+    }
+    available -= (parseFloat(bodyStyle.paddingTop) || 0) + (parseFloat(bodyStyle.paddingBottom) || 0);
+
+    const grid = children.find((c) => c.classList.contains(gridClass));
+    const gridIndex = children.indexOf(grid);
+    const leading = children.slice(0, gridIndex).filter((c) => !c.classList.contains('s13-lease-box'));
+    const leadHeight = leading.reduce((sum, c) => sum + c.getBoundingClientRect().height + gap, 0);
+    const heights = [...grid.children].map((c) => c.getBoundingClientRect().height);
+    if (extra) heights.push(children[gridIndex + 1].getBoundingClientRect().height);
+
+    const minWidth = gridClass === 's13-grid-3' ? 205 : 260;
+    const gridGap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+    const cols = Math.max(1, Math.floor((grid.clientWidth + gridGap) / (minWidth + gridGap)));
+    const coarse = isCoarse();
+    const pagerHeight = coarse ? 30 : 31;
+    const limit = available - leadHeight - pagerHeight - gap - 2;
+
+    children.forEach((c, i) => { c.style.flexShrink = previous[i]; });
+
+    const gridHeight = (start, end) => {
+      let height = 0;
+      let rows = 0;
+      let col = 0;
+      let rowHeight = 0;
+      const flush = () => {
+        if (!col) return;
+        height += rowHeight + (rows ? gridGap : 0);
+        rows++;
+        col = 0;
+        rowHeight = 0;
+      };
+      for (let i = start; i < end; i++) {
+        if (extra && i === items.length) {
+          flush();
+          rowHeight = heights[i];
+          col = 1;
+          flush();
+        } else {
+          rowHeight = Math.max(rowHeight, heights[i]);
+          col++;
+          if (col === cols) flush();
+        }
+      }
+      flush();
+      return height;
+    };
+
+    const firstHeight = firstPage ? children.find((c) => c.classList.contains('s13-lease-box')).getBoundingClientRect().height + gap : 0;
+    const extraHeight = extra ? gap + heights[items.length] : 0;
+    const fullHeight = leadHeight + firstHeight + gridHeight(0, items.length) + extraHeight;
+    if (!journalOverflows(body) && fullHeight <= available + 1) return;
+
+
+    const result = firstPage ? [{ first: true }] : [];
+    let start = 0;
+    while (start < all.length) {
+      let end = start + 1;
+      while (end < all.length && gridHeight(start, end + 1) <= limit) end++;
+      result.push({ start, end });
+      start = end;
+    }
+    setPages(result);
+  }, [bodyRef, pages, page, gridClass, extra, firstPage, items.length, all.length]);
+
+  useEffect(() => {
+    const reset = () => {
+      setPages(null);
+      setPage(0);
+    };
+    window.addEventListener('resize', reset);
+    return () => window.removeEventListener('resize', reset);
+  }, []);
+
+  const paged = !!pages;
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    body?.classList.toggle('s13-paged', paged);
+    return () => body?.classList.remove('s13-paged');
+  }, [bodyRef, paged]);
+
+  if (!pages) {
+    return (
+      <>
+        {lead}
+        {firstPage}
+        <div className={gridClass}>{items}</div>
+        {extra}
+      </>
+    );
+  }
+
+  const current = Math.min(page, pages.length - 1);
+  const p = pages[current];
+  return (
+    <>
+      {lead}
+      {p.first ? firstPage : (
+        <div className={gridClass}>
+          {all.slice(p.start, p.end).map((item, i) =>
+            extra && p.start + i === items.length
+              ? <div className="s13-page-wide" key="journal-extra">{item}</div>
+              : item
+          )}
+        </div>
+      )}
+      <div className="s13-pager" data-test="journal-pager">
+        <button type="button" className="s13-btn s13-btn-ghost" data-test="journal-prev" aria-label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)}>‹</button>
+        <span aria-live="polite">{current + 1}/{pages.length}</span>
+        <button type="button" className="s13-btn s13-btn-ghost" data-test="journal-next" aria-label="Next page" disabled={current === pages.length - 1} onClick={() => setPage(current + 1)}>›</button>
+      </div>
+    </>
+  );
+}
+
 export default function CampaignJournal({ campaign, stock, send, onClose, initialTab = 'quests' }) {
   const [tab, setTab] = useState(initialTab);
   const [questFilter, setQuestFilter] = useState(() => (isCoarse() ? 'active' : 'all'));
+  const bodyRef = useRef(null);
   if (!campaign) return null;
 
   const {
@@ -45,7 +211,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
 
   return (
     <div className="s13-modal-backdrop" role="dialog" aria-modal="true" aria-label="Shaft 13 Campaign Journal" data-test="campaign-journal">
-      <div className="s13-card">
+      <div className={'s13-card' + (tab !== 'quests' ? ' s13-pageable-card' : '')}>
         <div className="s13-header">
           <div>
             <h2>Shaft 13 · The Permanent Problem</h2>
@@ -81,7 +247,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
           </button>
         </div>
 
-        <div className="s13-body">
+        <div className="s13-body" ref={bodyRef}>
           {tab === 'quests' && (() => {
             const visibleQuests = QUESTS.filter((q) => {
               if (questFilter === 'active') return activeQuests.includes(q.id);
@@ -145,8 +311,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
           })()}
 
           {tab === 'factions' && (
-            <div className="s13-grid-2">
-              {FACTIONS.map((f) => {
+            <JournalPages key="factions" bodyRef={bodyRef} gridClass="s13-grid-2" items={FACTIONS.map((f) => {
                 const aff = factions[f.id] || 0;
                 const status = aff >= 15 ? 'Allied' : aff >= 5 ? 'Cordial' : aff <= -5 ? 'Wary' : 'Neutral';
                 const visited = discoveredCamps.includes(f.id);
@@ -165,20 +330,22 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                   </div>
                 );
               })}
-            </div>
+            />
           )}
 
           {tab === 'runes' && (
-            <>
-              {landlordUnlocked && (
+            <JournalPages
+              key={'runes-' + !!landlordUnlocked}
+              bodyRef={bodyRef}
+              gridClass="s13-grid-3"
+              firstPage={landlordUnlocked ?
                 <div className="s13-lease-box" data-test="grand-payoff">
                   <strong>GRAND PAYOFF UNLOCKED · LEGAL LANDLORD OF SHAFT 13</strong>
                   <div>Relic: <em>The Master Time-Punch</em> (+8 Stealth Rating, −7% dino detection, −6% alert buildup, still capped by the 52% / 58% stealth floor, lifetime free Medic at Nurse Hikari’s tent).</div>
                   <div style={{ marginTop: 6 }}>{FULL_COSMIC_LEASE_TEXT}</div>
                 </div>
-              )}
-              <div className="s13-grid-3">
-                {SCATTERED_RUNES.map((r) => {
+               : null}
+              items={SCATTERED_RUNES.map((r) => {
                   const found = runes.includes(r.id);
                   const tracking = trackedId === r.id;
                   return (
@@ -203,13 +370,16 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                     </div>
                   );
                 })}
-              </div>
-            </>
+            />
           )}
 
           {tab === 'gear' && (
-            <>
-              <div className="s13-stealth-bar">
+            <JournalPages
+              key="gear"
+              bodyRef={bodyRef}
+              gridClass="s13-grid-2"
+              lead={<>
+                <div className="s13-stealth-bar">
                 <div>
                   <strong>Stealth Rating: {stealth.rating}</strong> · Detection Radius: <strong>{detectPct}%</strong> · Alert Buildup: <strong>{Math.round((stealth.alertRateMult || 1) * 100)}%</strong> · Sneak Speed: <strong>{Math.round((stealth.sneakSpeedMult || 1) * 100)}%</strong>
                   {masterTimePunch && ' · Master Time-Punch Active'}
@@ -218,8 +388,8 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
               </div>
 
               <small>Gear helps, but sneaking stays hard. Bonuses stack with diminishing returns. Detection never drops below 52%, and alert buildup never drops below 58% — even with the best kit and The Master Time-Punch.</small>
-              <div className="s13-grid-2">
-                {SNEAK_GEAR.map((g) => {
+              </>}
+              items={SNEAK_GEAR.map((g) => {
                   const owned = ownedGear.includes(g.id);
                   const equipped = equippedGear.includes(g.id);
                   return (
@@ -253,9 +423,7 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                     </div>
                   );
                 })}
-              </div>
-
-              {stock && (
+              extra={stock ?
                 <div className="s13-item">
                   <div className="s13-item-top">
                     <strong>Valley Quartermaster Exchange (Camp Stock → Valley Scrip)</strong>
@@ -275,8 +443,8 @@ export default function CampaignJournal({ campaign, stock, send, onClose, initia
                     ))}
                   </div>
                 </div>
-              )}
-            </>
+               : null}
+            />
           )}
         </div>
       </div>
