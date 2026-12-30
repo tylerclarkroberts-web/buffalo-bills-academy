@@ -1,3 +1,4 @@
+import { musicDuck } from '../audio/fmBus.js';
 import { createDrums, playCue } from '../bunkmanji/sounds.js';
 // Optional ambience for the mines: a low industrial hum and the odd drip (its own of each for every shaft), a geiger click, and, while the visitor
 // is following you, a slow crossfade from the hum to synthesized strings (a tremolo violin cluster over a dissonant
@@ -99,7 +100,8 @@ export class MineAudio {
     if (!this.dripBus) {
       const bus = (this.dripBus = c.createGain()), delay = (this.dripDelay = c.createDelay(1)), back = (this.dripBack = c.createGain());
       const damp = c.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 1800;
-      bus.connect(this.master); bus.connect(delay); delay.connect(damp); damp.connect(back); back.connect(delay); back.connect(this.master);
+      const fmAmb = musicDuck(c, this.master); // drips are ambience: quiet while Bunkmeister FM plays
+      bus.connect(fmAmb); bus.connect(delay); delay.connect(damp); damp.connect(back); back.connect(delay); back.connect(fmAmb);
     }
     this.dripDelay.delayTime.value = p.echo; this.dripBack.gain.value = p.tail;
     for (let k = 0, n = Math.random() < p.twice ? 2 : 1; k < n; k++) {
@@ -138,7 +140,7 @@ export class MineAudio {
       if (!AC) return false;
       const ctx = (this.ctx = new AC());
       this.master = ctx.createGain(); this.master.gain.value = 0; this.master.connect(ctx.destination);
-      this.humBus = ctx.createGain(); this.humBus.gain.value = 1; this.humBus.connect(this.master);
+      this.humBus = ctx.createGain(); this.humBus.gain.value = 1; this.humBus.connect(musicDuck(ctx, this.master)); // FM quiets the hum, not the sound effects
       this.buildHum();
     }
     this.ctx.resume();
@@ -201,7 +203,7 @@ export class MineAudio {
   }
   buildStrings() {
     const c = this.ctx;
-    const bus = c.createGain(); bus.gain.value = 0; bus.connect(this.master);
+    const bus = c.createGain(); bus.gain.value = 0; bus.connect(musicDuck(c, this.master)); // the visitor's strings are music
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7; lp.connect(bus);
     // violins: a close cluster (D5, Eb5, E5, F5) of slightly detuned saws with a fast tremolo on their level
     const cluster = c.createGain(); cluster.gain.value = 0.5; cluster.connect(lp);
@@ -269,13 +271,13 @@ export class MineAudio {
     lfo.start(t); lfo.stop(t + 0.8);
   }
   /** v79: noise through a filter sweep, the building block for the knife and the worm. */
-  noise(len, from, to, vol, type = 'bandpass') {
+  noise(len, from, to, vol, type = 'bandpass', dest = this.master) {
     if (!this.on || !this.ctx) return;
     const c = this.ctx, t = c.currentTime, buf = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 1.5;
     const s = c.createBufferSource(); s.buffer = buf;
     const f = c.createBiquadFilter(); f.type = type; f.Q.value = 2.5; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
-    const g = c.createGain(); g.gain.value = vol; s.connect(f); f.connect(g); g.connect(this.master); s.start(t);
+    const g = c.createGain(); g.gain.value = vol; s.connect(f); f.connect(g); g.connect(dest); s.start(t);
   }
   /** The pickaxe meets an old-timer: a dull thump and a little tin clank off his hard hat. */
   bonk() {
@@ -354,11 +356,11 @@ export class MineAudio {
         const o = c.createOscillator(), g = c.createGain(); o.type = type;
         o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
         g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-        o.connect(g); g.connect(this.master); o.start(t); o.stop(t + len + 0.02);
+        o.connect(g); g.connect(this.danceBus || (this.danceBus = musicDuck(c, this.master))); o.start(t); o.stop(t + len + 0.02); // the dance beat is music
       };
       if (s % 2 === 0) tone('sine', 120, 40, 0.18, 0.5);         // thump
-      else this.noise(0.04, 7000, 9000, 0.12, 'highpass');       // tick
-      if (s === 2 || s === 6) this.noise(0.12, 1800, 900, 0.3);  // clap
+      else this.noise(0.04, 7000, 9000, 0.12, 'highpass', this.danceBus || (this.danceBus = musicDuck(c, this.master)));       // tick
+      if (s === 2 || s === 6) this.noise(0.12, 1800, 900, 0.3, 'bandpass', this.danceBus || (this.danceBus = musicDuck(c, this.master)));  // clap
       if (bass[s]) tone('triangle', bass[s], bass[s] * 0.98, 0.22, 0.18);
     };
     count(); this.danceTimer = setInterval(count, 60000 / 116 / 2);
@@ -539,7 +541,7 @@ export class MineAudio {
       return;
     }
     if (!this._heeDrone) {
-      const gain = c.createGain(); gain.gain.value = 0; gain.connect(this.master);
+      const gain = c.createGain(); gain.gain.value = 0; gain.connect(musicDuck(c, this.master)); // the Heeshee dread drone is ambience
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 180; lp.connect(gain);
       const oscs = [41, 46, 61].map((f, i) => {
         const o = c.createOscillator(); o.type = i ? 'sine' : 'sawtooth'; o.frequency.value = f;

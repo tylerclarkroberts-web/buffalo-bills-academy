@@ -1,3 +1,4 @@
+import { musicDuck } from '../audio/fmBus.js';
 import { shaftSound } from './shaftSound.js';
 import { gateCatch, guideCall } from './shaftEffects.js';
 // v45: the Foreman's sound. A happy, annoying 8-bit loop (square lead + triangle bass + noise hat, scheduled ahead on
@@ -14,6 +15,7 @@ export class ForemanAudio {
     if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
     this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = 0.35; this.master.connect(this.ctx.destination);
+    this.musicBus = this.ctx.createGain(); this.musicBus.connect(musicDuck(this.ctx, this.master)); // the 8-bit loop goes quiet while Bunkmeister FM plays; grunts don't
     const len = this.ctx.sampleRate * 0.05; this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     return this.ctx;
@@ -21,7 +23,7 @@ export class ForemanAudio {
   blip(type, f, t, dur, vol) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.02);
+    o.connect(g); g.connect(this.musicBus); o.start(t); o.stop(t + dur + 0.02);
   }
   music(on) {
     if (!on) { clearInterval(this.timer); this.timer = null; return; }
@@ -32,7 +34,7 @@ export class ForemanAudio {
         const k = i % LEAD.length;
         if (LEAD[k]) this.blip('square', N(LEAD[k]), next, step * 0.8, 0.07);
         if (BASS[k]) this.blip('triangle', N(BASS[k]), next, step * 1.8, 0.16);
-        if (k % 2 === 1) { const s = c.createBufferSource(), g = c.createGain(); s.buffer = this.noise; g.gain.value = 0.05; s.connect(g); g.connect(this.master); s.start(next); }
+        if (k % 2 === 1) { const s = c.createBufferSource(), g = c.createGain(); s.buffer = this.noise; g.gain.value = 0.05; s.connect(g); g.connect(this.musicBus); s.start(next); }
         next += step; i++;
       }
     };
@@ -64,7 +66,9 @@ export function foremanStoryAudio(shared, levels) {
     return node;
   };
   const effects = channel(levels.effects);
-  const track = shaftSound(ctx, channel(levels.music), effects);
+  const musicCh = ctx.createGain(); musicCh.gain.value = levels.music / 100;
+  musicCh.connect(musicDuck(ctx, master));
+  const track = shaftSound(ctx, musicCh, effects); // the story's song goes quiet while Bunkmeister FM plays
   function visibility() { master.gain.setTargetAtTime(document.hidden ? 0 : 1,ctx.currentTime,.04); }
   document.addEventListener('visibilitychange',visibility);
   visibility();

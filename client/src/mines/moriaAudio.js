@@ -1,3 +1,4 @@
+import { musicDuck } from '../audio/fmBus.js';
 // The Doors and the Chamber, out loud. All synthesised, like the rest of the mine's sound: grinding stone, moonlit
 // chimes, a bucket and chain banging all the way down a very deep well, the crash at the bottom echoing back up,
 // a long silence, the drums in the deep and the goblins. Deliberately LOUD; a compressor keeps it from clipping.
@@ -79,7 +80,7 @@ export class MoriaAudio {
     const c = this.ensure(); if (!c || this.wind) return;
     const s = this.noise(4); s.loop = true; const f = c.createBiquadFilter(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
     f.type = 'bandpass'; f.frequency.value = 220; f.Q.value = 0.7; g.gain.value = 0.05; lfo.frequency.value = 0.07; lg.gain.value = 0.035; lfo.connect(lg); lg.connect(g.gain);
-    s.connect(f); f.connect(g); g.connect(this.out(1, { wet: 0.3 })); s.start(); lfo.start(); this.wind = { s, lfo, g };
+    s.connect(f); f.connect(g); g.connect(musicDuck(c, this.out(1, { wet: 0.3 }))); s.start(); lfo.start(); this.wind = { s, lfo, g };
     const drip = () => { if (!this.ctx || !this.wind) return; const t = this.ctx.currentTime; this.tone(t, { freq: 1300 + Math.random() * 700, to: 500, gain: 0.05, decay: 0.12, wet: 0.9, pan: Math.random() * 1.6 - 0.8 }); this.dripT = setTimeout(drip, 1400 + Math.random() * 3000); };
     this.dripT = setTimeout(drip, 900);
   }
