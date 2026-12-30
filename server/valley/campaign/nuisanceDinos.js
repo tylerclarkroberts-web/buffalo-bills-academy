@@ -4,6 +4,12 @@
 import { distance, inCamp } from '../land.js';
 import { nearbyHide } from '../dinosaurField.js';
 import { stealthStats } from './stealthGear.js';
+import { CAMPAIGN_NPCS } from './content.js';
+
+const NPC_SANCTUARY_RADIUS = 8;
+function nearFriendlyCampNpc(p) {
+  return CAMPAIGN_NPCS.some((npc) => distance(p, npc) <= NPC_SANCTUARY_RADIUS);
+}
 
 const { sin, cos, atan2, min, max, PI } = Math;
 
@@ -318,6 +324,9 @@ export class NuisanceDinosaurManager {
         p.nuisanceEncounter ||
         huntedByPredator(p) ||
         p.swimming ||
+        p.burned ||
+        nearFriendlyCampNpc(p) ||
+        (p.inDialogueUntil || 0) > t ||
         (p.nuisanceGraceUntil || 0) > t;
 
       const h = profileOf(p);
