@@ -10,6 +10,7 @@ import { useCoarsePointer, useMedia } from '../ui.jsx';
 import { money } from '../util.js';
 import { CabinetPots, useJackpotPoll } from './Progressive.jsx';
 import { DailySpinPill, EngagementModal } from './Engagement.jsx';
+import { TonightBanner } from './FunLayer.jsx';
 import './slotsRoom.css';
 
 const MACHINES_DESKTOP = [
@@ -110,6 +111,8 @@ export default function SlotsRoom() {
   useJackpotPoll(setJackpots, { paused: !me, every: 10000 });
   const [eng, setEng] = useState(null);
   const [engTab, setEngTab] = useState(null);
+  const [tonight, setTonight] = useState(null); // biggest hit tonight (server, read-only)
+  useEffect(() => { if (me?.id) api('GET', '/slots/fun').then((r) => setTonight(r.tonight || null)).catch(() => {}); }, [me?.id]);
   useEffect(() => {
     if (!me) return;
     api('GET', '/slots/engagement').then(setEng).catch(() => {});
@@ -268,6 +271,7 @@ export default function SlotsRoom() {
                 <button className="btn ghost small se-icon-btn" onClick={() => setEngTab('collections')} data-test="sr-col-btn">✦ {eng.collections?.totalCollected ?? 0}/{eng.collections?.totalItems ?? 12}</button>
               </>
             )}
+            <TonightBanner tonight={tonight} theme="room" />
             <span className="sr-bank num" data-test="sr-bankroll">{money(me.bankroll)}</span>
           </div>
         </header>

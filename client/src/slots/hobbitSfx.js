@@ -221,6 +221,13 @@ export const hobbitSfx = {
     [392, 523.25, 659.25, 783.99, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => tone(f, 0.26, { type: 'triangle', gain: 0.12, delay: i * 0.11 }));
     for (let i = 0; i < 14; i++) tone(1760 + (i % 4) * 220, 0.06, { type: 'sine', gain: 0.05, delay: 0.5 + i * 0.07 });
   },
+  // tiered win celebrations: warm triangle/sine stingers in the basement's key, fuller as the tier rises
+  celebrate(tier = 'nice') {
+    if (tier === 'nice') { [659.25, 783.99, 987.77].forEach((f, i) => tone(f, 0.22, { type: 'triangle', gain: 0.08, delay: i * 0.09 })); return; }
+    if (tier === 'big') { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => { tone(f, 0.3, { type: 'triangle', gain: 0.085, delay: i * 0.1 }); tone(f * 2, 0.16, { type: 'sine', gain: 0.025, delay: i * 0.1 }); }); return; }
+    [392, 493.88, 587.33, 783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => { tone(f, 0.42, { type: 'triangle', gain: 0.085, delay: i * 0.11 }); tone(f / 2, 0.5, { type: 'sine', gain: 0.04, delay: i * 0.11 }); });
+    [1567.98, 1975.53, 2349.32].forEach((f, i) => tone(f, 0.9, { type: 'sine', gain: 0.03, delay: 0.8 + i * 0.05 }));
+  },
   winTick(step = 0) {
     tone(680 + (step % 8) * 45, 0.04, { type: 'sine', gain: 0.06 });
   },

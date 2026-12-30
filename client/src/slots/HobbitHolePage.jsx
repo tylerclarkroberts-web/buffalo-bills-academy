@@ -13,6 +13,7 @@ import { AUTO, markSlotRequest } from './autoSpin.js';
 import { startCheapRent, leftToPlay, beginFreeSpin, revealRetrigger } from './cheapRentCounter.js';
 import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
 import { DailySpinPill, EngagementModal, FindToast, SecretOverlay } from './Engagement.jsx';
+import { celebrationTier, runCelebration, WinCelebration, TonightBanner, watchSlotsLeave } from './FunLayer.jsx';
 import './hobbitHole.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -93,7 +94,11 @@ export default function HobbitHolePage() {
   const [modal, setModal] = useState(null); // { kind: 'pays'|'summary'|'reality'|'break', data }
   const [now, setNow] = useState(Date.now());
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  useEffect(() => { watchSlotsLeave(); }, []);
   const [jp, setJp] = useState(null); // progressive pots
+  const [celebration, setCelebration] = useState(null); // tiered win celebration { tier, ms }
+  const [tonight, setTonight] = useState(null); // biggest hit tonight (server)
+  const [celebX, setCelebX] = useState(0);
   const [bonus, setBonus] = useState(null); // the pick-em, while it is open
   const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
@@ -125,6 +130,7 @@ export default function HobbitHolePage() {
     setV(r);
     setCash(r.bankroll);
     setJp(r.progressive);
+    setTonight(r.tonight || null);
     if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: null } });
   };
 
@@ -433,7 +439,13 @@ export default function HobbitHolePage() {
     const tier = winTier(resp.x);
     setWin({ amount: resp.win, x: resp.x });
     if (resp.win > 0) await countUp(resp.win);
-    if (tier) {
+    // 5x+ gets a tiered celebration (it replaces the old 5x+ tier banners); under 5x stays exactly as before.
+    const celeb = celebrationTier(resp.x, resp.win, bet);
+    if (celeb) {
+      setCelebX(resp.x);
+      if (resp.tonight) setTonight(resp.tonight);
+      await runCelebration({ tier: celeb, setCelebration, skipRef: skip, turbo, reduced, sound: (t) => hobbitSfx.celebrate(t) });
+    } else if (tier) {
       setCoins((c) => c + 1);
       if (resp.x >= 8) hobbitSfx.winBig();
       setBanner({ kind: tier.cls, title: tier.label, sub: `${money(resp.win)} (${resp.x.toFixed(1)}×)` });
@@ -472,6 +484,8 @@ export default function HobbitHolePage() {
     }
 
     setCash(resp.bankroll);
+    setCelebration(null);
+    if (resp.tonight) setTonight(resp.tonight);
     setV((prev) => prev ? {
       ...prev,
       bankroll: resp.bankroll,
@@ -647,6 +661,7 @@ export default function HobbitHolePage() {
 
         {/* Reel Stage */}
         <div className="hh-stage" ref={stageRef}>
+          <TonightBanner tonight={tonight} theme="hobbit" />
           <div
             className="hh-reels"
             style={{ '--hh-cell': `${cell}px`, visibility: cell ? 'visible' : 'hidden' }}
@@ -697,6 +712,7 @@ export default function HobbitHolePage() {
               </div>
             )}
 
+            <WinCelebration celebration={celebration} amount={win?.amount ?? 0} x={celebX} theme="hobbit" onSkip={() => { skip.current = true; }} />
             {/* Feature & Win Tier Banner */}
             {banner && (
               <div className={`hh-banner b-${banner.kind}`} role="status" data-test="hh-banner">

@@ -41,6 +41,7 @@ import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
 import { HobbitHoleSlots } from './slots/hobbitHole.js';
 import { SlotsEngagement } from './slots/engagement.js';
+import { SlotsFun } from './slots/fun.js';
 import { Blackjack } from './blackjack/index.js';
 import { Scum, LIMITS as LIMITS_SCUM } from './scum/index.js';
 import { Avatars } from './avatars.js';
@@ -187,9 +188,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Progressive jackpots: SLOTS_TEST_JACKPOT=mini|major|grand forces a win every spin (off: never), dev login only.
   const jackpotForce = barnTest && ['mini', 'major', 'grand', 'off'].includes(env.SLOTS_TEST_JACKPOT) ? env.SLOTS_TEST_JACKPOT : null;
   // v39 slots. SLOTS_TEST_FORCE (toot|stash|free) is honoured only with dev login, for the e2e recording.
-  const slots = new Slots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['toot', 'stash', 'free'].includes(env.SLOTS_TEST_FORCE) ? env.SLOTS_TEST_FORCE : null });
+  // Display-only slots bookkeeping (biggest hit tonight + session recap). Never moves money.
+  const slotsFun = new SlotsFun({ store: service.store, now: service.now });
+  service.slotsFun = slotsFun;
+  // SLOTS_TEST_WIN_X / HOBBIT_SLOTS_WIN_X (small|nice|big|huge|mega|none or a number/range) draw real spins until one
+  // lands in that win band, for local QA of the win celebrations. Dev login only; never in production.
+  const slotsForceX = barnTest && env.SLOTS_TEST_WIN_X ? String(env.SLOTS_TEST_WIN_X) : null;
+  const hobbitForceX = barnTest && env.HOBBIT_SLOTS_WIN_X ? String(env.HOBBIT_SLOTS_WIN_X) : null;
+  const slots = new Slots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['toot', 'stash', 'free'].includes(env.SLOTS_TEST_FORCE) ? env.SLOTS_TEST_FORCE : null, fun: slotsFun, forceX: slotsForceX });
   service.slots = slots;
-  const hobbitSlots = new HobbitHoleSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['cheapRent', 'fiveInOneBed', 'fiveFull'].includes(env.HOBBIT_SLOTS_FORCE) ? env.HOBBIT_SLOTS_FORCE : null });
+  const hobbitSlots = new HobbitHoleSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['cheapRent', 'fiveInOneBed', 'fiveFull'].includes(env.HOBBIT_SLOTS_FORCE) ? env.HOBBIT_SLOTS_FORCE : null, fun: slotsFun, forceX: hobbitForceX });
   service.hobbitSlots = hobbitSlots;
   // v44 blackjack (play money). BJ_TICK_MS=0 disables the clock (tests drive it).
   const bj = new Blackjack({ store: service.store, accounts, getPlayer: (id) => service.getPlayer(id), now: service.now, tickMs: env.BJ_TICK_MS !== undefined ? Number(env.BJ_TICK_MS) : 1000, avatars, barn });
@@ -847,7 +855,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); slotsEngagement.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
+    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); slotsEngagement.forget(p.id); slotsFun.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away
@@ -943,6 +951,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     if (!target) throw new GameError('Pick a valid slot machine.', 400);
     return slotsEngagement.claimDailySpin(req.player, machine, (effectiveBet, meta) => target.freeSpin(req.player, effectiveBet, meta));
   }));
+  // Read-only: biggest hit tonight and the current visit's totals (never changes anything).
+  api.get('/slots/fun', needPlayer, wrap((req) => slotsFun.peek(req.player.id)));
+  // The player left a machine: returns the visit recap once (10+ spins), then starts a fresh visit. No money moves.
+  api.post('/slots/recap', needPlayer, wrap((req) => slotsFun.takeRecap(req.player.id)));
   api.post('/slots/title', needPlayer, wrap((req) => slotsEngagement.setTitle(req.player, req.body?.titleId ?? null)));
   // Horror Night override for local testing and the e2e: {on: true|false|null}. DEV_LOGIN only; never in production.
   if (barnTest) api.post('/dev/horror', needPlayer, wrap((req) => { const v = req.body?.on; mines.horrorForce = v === true || v === false ? v : null; return { force: mines.horrorForce, on: mines.horrorOn() }; }));

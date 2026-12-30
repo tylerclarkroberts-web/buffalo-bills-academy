@@ -12,6 +12,7 @@ import { useAutoSpin, AutoSpinBar } from './AutoSpin.jsx';
 import { AUTO, markSlotRequest } from './autoSpin.js';
 import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
 import { DailySpinPill, EngagementModal, FindToast, SecretOverlay } from './Engagement.jsx';
+import { celebrationTier, runCelebration, WinCelebration, TonightBanner, watchSlotsLeave } from './FunLayer.jsx';
 import './slots.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -57,7 +58,11 @@ export default function SlotsPage() {
   const [modal, setModal] = useState(null); // { kind: 'summary'|'reality'|'break'|'pays', data }
   const [now, setNow] = useState(Date.now());
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  useEffect(() => { watchSlotsLeave(); }, []);
   const [jp, setJp] = useState(null); // progressive pots
+  const [celebration, setCelebration] = useState(null); // tiered win celebration { tier, ms }
+  const [tonight, setTonight] = useState(null); // biggest hit tonight (server)
+  const [celebX, setCelebX] = useState(0);
   const [bonus, setBonus] = useState(null); // the pick-em, while it is open
   const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
@@ -78,7 +83,7 @@ export default function SlotsPage() {
     ro.observe(el); setSize({ w: el.clientWidth, h: el.clientHeight }); return () => ro.disconnect();
   }, [!!v, !!me]);
 
-  const load = async () => { const r = await api('GET', '/slots'); setV(r); setCash(r.bankroll); setJp(r.progressive); if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: null } }); };
+  const load = async () => { const r = await api('GET', '/slots'); setV(r); setCash(r.bankroll); setJp(r.progressive); setTonight(r.tonight || null); if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: null } }); };
   useEffect(() => { document.title = "Three Lil' Squatches · Buffalo Bill's Academy"; if (me) load().catch((e) => setErr(e.message)); }, [me?.id]);
   useEffect(() => { if (v && bet > v.maxBet && v.maxBet) setBet(v.bets.filter((b) => b <= v.maxBet).at(-1)); }, [v?.maxBet]);
   useEffect(() => { localStorage.setItem('bba.slots.bet', String(bet)); }, [bet]);
@@ -232,7 +237,13 @@ export default function SlotsPage() {
       const total = r.win; const label = bigLabel(r.x);
       setWin({ amount: total, label });
       if (total > 0) await countUp(total);
-      if (label) { play(sfx.big); setBanner({ title: label, sub: `${money(total)} · ${Math.round(r.x * 10) / 10}x your bet`, kind: 'big' }); skip.current = false; await W(2200); setBanner(null); }
+      // 5x+ gets a tiered celebration (it replaces the old 10x+ banner); under 5x stays exactly as before.
+      const tier = celebrationTier(r.x, total, bet);
+      if (tier) {
+        setCelebX(r.x);
+        if (r.tonight) setTonight(r.tonight);
+        await runCelebration({ tier, setCelebration, skipRef: skip, reduced, sound: (t) => sfx.celebrate(t) });
+      } else if (label) { play(sfx.big); setBanner({ title: label, sub: `${money(total)} · ${Math.round(r.x * 10) / 10}x your bet`, kind: 'big' }); skip.current = false; await W(2200); setBanner(null); }
       if (r.secretSymbol) {
         setSecretHit(r.secretSymbol);
         play(sfx.secret);
@@ -247,8 +258,9 @@ export default function SlotsPage() {
         setBonus(null); setJp(r.progressive); setHotPot(hit.tier);
       }
     } finally {
-      skip.current = false; setBusy(false); setCloud(false); setRat(null); setHud(null); setTrig(new Set()); setShownWin(null); setAnticipateReel(-1);
+      skip.current = false; setBusy(false); setCelebration(null); setCloud(false); setRat(null); setHud(null); setTrig(new Set()); setShownWin(null); setAnticipateReel(-1);
       setCash(r.bankroll);
+      if (r.tonight) setTonight(r.tonight);
       setV((x) => ({
         ...x,
         bankroll: r.bankroll,
@@ -333,6 +345,7 @@ export default function SlotsPage() {
         </header>
         <PotBar theme="squatch" jp={jp} hot={hotPot} />
         <div className="sl-stage" ref={stageRef}>
+          <TonightBanner tonight={tonight} theme="squatch" />
           <div className="sl-stack">
           {banner && RIBBON.has(banner.kind) && <div className={`sl-ribbon b-${banner.kind}`} role="status" data-test="slots-banner"><b className="western">{banner.title}</b>{banner.sub && <span className={banner.short ? 'sl-ribbon-long' : ''}>{banner.sub}</span>}{banner.short && <span className="sl-ribbon-short">{banner.short}</span>}</div>}
           <div className={`sl-machine ${hud?.kind === 'free' ? 'free' : ''}`} style={{ '--cell': `${cell}px`, visibility: cell ? 'visible' : 'hidden' }} data-test="slots-machine">
@@ -348,6 +361,7 @@ export default function SlotsPage() {
             {cloud && <div className="toot-cloud" data-test="toot-cloud"><Cloud /></div>}
             {rat && <div className={`big-rat ${rat}`} data-test="king-rat"><svg viewBox="0 0 100 100"><KingRat pose={rat} /></svg></div>}
             {banner && !RIBBON.has(banner.kind) && <div className={`sl-banner b-${banner.kind}`} role="status" data-test="slots-banner"><b className="western">{banner.title}</b>{banner.sub && <span className={banner.short ? 'sl-ribbon-long' : ''}>{banner.sub}</span>}{banner.short && <span className="sl-ribbon-short">{banner.short}</span>}</div>}
+            <WinCelebration celebration={celebration} amount={win?.amount ?? 0} x={celebX} theme="squatch" onSkip={() => { skip.current = true; }} />
             {hud && <div className="sl-hud" data-test="slots-hud">{hud.kind === 'stash' ? <>Respins <b className="num">{hud.left}</b> · Stash <b className="num">{money(Math.round(hud.total * bet * 100) / 100)}</b></> : <>Free spins <b className="num">{hud.left}</b> · {LEVEL_NAME[hud.level]} <span className="meter"><i style={{ width: `${Math.min(100, (hud.meter / 24) * 100)}%` }} /></span> · <b className="num">{money(Math.round(hud.total * bet * 100) / 100)}</b></>}</div>}
           </div>
           </div>
