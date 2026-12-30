@@ -2,7 +2,7 @@
 // handoff or restart keeps the pack, never the held input or a partial cut.
 import { randomInt } from 'node:crypto';
 import { CHIMERA_MINE_MULT } from '../engine/chimera.js';
-import { acidCart, firstAcidSeconds, firstAcidValue, GEYSER_CHANCE, medic, SEEP_REACH } from './catalog.js';
+import { acidCart, drillArmValue, firstAcidSeconds, firstAcidValue, GEYSER_CHANCE, medic, SEEP_REACH } from './catalog.js';
 import { clearLine, blocked, distance, inCamp, LIMIT, rimDistance } from './land.js';
 import { lavaDistance } from './lava.js';
 
@@ -105,7 +105,7 @@ export function acidMarker(p, h) {
   return { kind: n.kind, id: n.id, x: n.x, z: n.z, distance: Math.round(distance(p, n)),
     label: n === acidCart ? 'Mine cart' : 'First Acid',
     ...(n !== acidCart && n.tier ? { tier: n.tier } : {}),
-    value: p.acid?.value ?? h.acid?.value ?? firstAcidValue(p.partner, n) };
+    value: p.acid ? drillArmValue(p.acid.value, p.acid.drill) : h.acid ? drillArmValue(h.acid.value, h.acid.drill) : drillArmValue(firstAcidValue(p.partner, n), p.drillArm && p.partner.hp) };
 }
 
 // Keep the scout a few paces ahead. Round nearby rocks, prefer dry
@@ -188,6 +188,7 @@ export function stepCut(p, h, t, sea, dt, chased, note, geyserRng = null) {
     return { node: n, geyser: true };
   }
   p.acid = { origin: { x: n.x, z: n.z }, value: firstAcidValue(p.partner, n),
+    ...(p.drillArm && p.partner.hp ? { drill: true } : {}),
     ...(n.dangerMult > 1 ? { dangerMult: n.dangerMult } : {}),
     ...(p.partner.lifetimePartner ? { lifetimePartner: true } : {}) };
   return { node: n, geyser: false };

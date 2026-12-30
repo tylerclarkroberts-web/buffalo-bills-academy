@@ -726,6 +726,13 @@ export function createScene(canvas, { onPickStrike } = {}) {
       }
     }
     campaignLayer.update(s.campaign, time);
+    // Campaign NPCs, runes and objectives can be tapped to target them.
+    if (s.campaign) {
+      for (const n of [...(s.campaign.npcs || []), ...(s.campaign.worldRunes || []), ...(s.campaign.objectives || [])]) {
+        if (distance(me, n) > 40) continue;
+        targets.set(n.id, { point: new V(n.x, floor(n.x, n.z), n.z), radius: 1.1, height: 2.2, kind: 'campaign' });
+      }
+    }
     guidePin.visible = beam.visible = false;
     if (!s.home.notebook && distance(me, burrow) < 74) {
       // The sentry is scenery until the miner searches the body.

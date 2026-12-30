@@ -31,6 +31,7 @@ import {
   SEEP_MIN_DIST_OUTER,
   acidValueTier,
   firstAcidValue,
+  drillArmValue,
   medic,
   upgrades,
   missing,
@@ -727,7 +728,8 @@ export class World {
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
     p.combatFighter = fighter;
     this.dressMiner(p, lockerFor(id, avatar, choices));
-    equipPick(p, equipment);
+    p.pickEquipment = equipment || p.pickEquipment || {};
+    equipPick(p, p.pickEquipment);
     const h = (d.profiles[id] ??= home());
     // Restore the handoff for earlier journals that already filed three
     // reports but never brought an ordinary specimen across the ring.
@@ -752,7 +754,7 @@ export class World {
       say(p, 'Still burned from the acid geyser. Crawl back to Nurse Hikari at camp to heal.', this.t);
     } else if (p.acid) say(p, 'First Acid in your pack. Take it to the Mine Cart by the lift to get paid.', this.t);
     else if (p.safe && h.acid) {
-      say(p, 'First Acid at the cart ($' + h.acid.value.toLocaleString('en-US') + '). Press E to load & send.', this.t);
+      say(p, 'First Acid at the cart ($' + drillArmValue(h.acid.value, h.acid.drill).toLocaleString('en-US') + '). Press E to load & send.', this.t);
     } else if (p.safe && !h.waypoint && !h.followCase && countyGuide(h, p)) {
       say(p, h.notebook ? 'The millipede is still guarding the survey stake.' : '63 million years earlier. The portal goes both ways. Follow the rails to the county lamp.', this.t);
     } else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
@@ -776,6 +778,10 @@ export class World {
     w.yaw = Math.PI;
     w.shiny = false;
     return w;
+  }
+  /** A trainer ambush drops the pick session; restore it so Find acid keeps working without rejoining. */
+  ensurePick(p) {
+    if (!acidWork(p)) equipPick(p, p.pickEquipment || {});
   }
   quarry(p, id) {
     return p.guardian && p.guardian.id === id ? p.guardian : this.wilds.find((a) => a.id === id);
@@ -1247,6 +1253,7 @@ export class World {
       }
       return;
     }
+    if (m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'mine') this.ensurePick(p);
     if (m.act === 'findAcid') return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
     if (m.act === 'nextAcid') return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
     if (m.act === 'acidLesson') {
@@ -1716,7 +1723,7 @@ export class World {
       }
       if (p.acid && !h.acid && atCart(p)) {
         const { suppliesAt, ...cargo } = p.acid;
-        const receipt = 'First Acid at the cart. Press E to load & send ($' + cargo.value.toLocaleString('en-US') + ').';
+        const receipt = 'First Acid at the cart. Press E to load & send ($' + drillArmValue(cargo.value, cargo.drill).toLocaleString('en-US') + ').';
         if (suppliesAt != null && h.lastTrip?.at === suppliesAt) {
           h.lastTrip.supplies = [h.lastTrip.supplies, 'First Acid'].filter(Boolean).join(' · ');
           h.lastTrip.receipt += ' ' + receipt;
@@ -1792,7 +1799,7 @@ export class World {
         this.geysers.push({ id: 'geyser-' + mined.id + '-' + Math.round(t * 10), x: originX, z: originZ, at: t, until: t + 5.5 });
         say(p, 'ACID GEYSER! You’re burned — crawl back to Nurse Hikari at camp to heal.', t);
       } else {
-        say(p, 'First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Heavy canister — predators will hear you.', t);
+        say(p, 'First Acid · $' + drillArmValue(p.acid.value, p.acid.drill).toLocaleString('en-US') + ' at risk. Heavy canister — predators will hear you.', t);
       }
     }
     if (!b.hp) {
@@ -2619,6 +2626,7 @@ export class World {
       miningSeconds: work?.seconds,
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
+      drillArm: p.drillArm ? true : undefined,
       guide: acidMarker(p, h) || h.waypoint || caseGuide(h) || countyGuide(h, p) || campaignGuide(h) || guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,
       burned: p.burned ? true : undefined,
