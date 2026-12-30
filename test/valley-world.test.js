@@ -443,7 +443,11 @@ test('a Velvet Bag requires an explicit choice and covers timing for just one at
 test('tagging releases a living bug, records it once and guides the first survey back to camp', () => {
   const { w, p, at, act, opening, bug, step, deposits } = fixture();
   const h = w.profile(p);
+  // New miners start the Shaft 13 Prologue; clearing that compass restores the Inspector.
+  assert.equal(w.snapshot(p).guide.label, 'Foreman Heeshee (Camp Zero)');
+  w.action(p, { act: 'campaignTrack', id: null });
   assert.equal(w.snapshot(p).guide.label, 'Inspector');
+  delete h.campaign.flags.compassCleared;
   opening(bug);
   act('capture');
   assert.match(p.notice, /0\/1 survey/);
@@ -512,7 +516,11 @@ test('only valid pins reveal a trail, and anomaly tracking needs a tuned receive
   assert.equal(w.snapshot(p).guide.speciesId, 'uniontick');
   pin('');
   assert.equal(h.pin, null);
+  // New miners start the Shaft 13 Prologue; clearing that compass restores the Inspector.
+  assert.equal(w.snapshot(p).guide.label, 'Foreman Heeshee (Camp Zero)');
+  w.action(p, { act: 'campaignTrack', id: null });
   assert.equal(w.snapshot(p).guide.label, 'Inspector');
+  delete h.campaign.flags.compassCleared;
 });
 
 test('an uncommon hunt needs three personal trail signs, a counterattack and two distinct seals', () => {

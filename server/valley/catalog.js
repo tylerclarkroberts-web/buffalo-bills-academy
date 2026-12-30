@@ -111,6 +111,10 @@ export function firstAcidValue(source, origin) {
   return Math.round((acidCart.value + bands * 60) * danger * lifetimeRate(source));
 }
 
+// Drill Arm mech part on an evolved partner: every First Acid shipment pays a tenth more.
+export const DRILL_ARM_BONUS = 0.1;
+export const drillArmValue = (value, drill) => (drill ? Math.round(value * (1 + DRILL_ARM_BONUS)) : value);
+
 export const acidValueTier = (value) => (value >= 2100 ? 'high' : value >= 1300 ? 'medium' : 'low');
 
 export const shipmentValue = cargo => cargo.origin

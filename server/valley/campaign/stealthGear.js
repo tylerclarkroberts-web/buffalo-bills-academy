@@ -1,5 +1,6 @@
 // Buyable Sneak Gear for Shaft 13 Campaign (Valley Scrip only — zero poker bankroll touch).
-// Prices are intentionally steep: every tier is a long grind, and top tiers stay aspirational.
+// Prices are tuned so a Phase 1 playthrough (about 1,620 Scrip) can afford the first few tiers,
+// and the full set is a reachable goal with a little extra play or material trading.
 // Bonuses are modest and stack with diminishing returns. A hard floor keeps sneaking difficult
 // even with the best loadout plus The Master Time-Punch.
 
@@ -9,7 +10,7 @@ export const SNEAK_GEAR = [
     name: 'Soft-Soled Moccasins',
     tier: 1,
     slot: 'boots',
-    cost: 750,
+    cost: 300,
     origin: 'Camp Zero Surplus',
     rating: 8,
     detectionCut: 0.08,
@@ -23,7 +24,7 @@ export const SNEAK_GEAR = [
     name: 'Fern-Smear Camo Cloak',
     tier: 2,
     slot: 'cloak',
-    cost: 2000,
+    cost: 600,
     origin: 'Boot Marsh Fieldcraft',
     rating: 11,
     detectionCut: 0.11,
@@ -37,7 +38,7 @@ export const SNEAK_GEAR = [
     name: 'Dino-Musk Decoy Spray',
     tier: 3,
     slot: 'utility',
-    cost: 4500,
+    cost: 1000,
     origin: 'Nurse Hikari Lab Blend',
     rating: 10,
     detectionCut: 0.10,
@@ -51,7 +52,7 @@ export const SNEAK_GEAR = [
     name: 'Chrono-Muffle Boots',
     tier: 4,
     slot: 'boots',
-    cost: 9000,
+    cost: 1500,
     origin: '2847 Camp Chrono-9 Tech',
     rating: 10,
     detectionCut: 0.10,
@@ -65,7 +66,7 @@ export const SNEAK_GEAR = [
     name: 'Thermal Dampener Poncho',
     tier: 5,
     slot: 'cloak',
-    cost: 18000,
+    cost: 2500,
     origin: 'Chrome Harvester Surplus',
     rating: 14,
     detectionCut: 0.14,
