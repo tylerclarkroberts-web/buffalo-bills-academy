@@ -10,7 +10,7 @@ import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
 import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, sceneFor, tierFor } from '../bigHand.js';
-import { FOLD_REGRET_LIVE, evaluateFoldRegret, recordFoldRegrets, foldRegretsFor } from '../foldRegret.js';
+import { recordFoldRegrets, foldRegretsFor } from '../foldRegret.js';
 export { markSweepSeen };
 
 export class GameError extends Error {
@@ -921,8 +921,9 @@ export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OP
       afkMoved: mySeat < 0 && t.status !== 'closed' ? t.afkMoved?.[playerId] || null : null,
       tourneyBustedOut: mySeat < 0 && tourneyBustedOut(t, playerId),
       pastCards,
-      foldRegret: t.lastShowdown && playerId && pastCards[t.lastShowdown.number]
-        ? evaluateFoldRegret({ showdown: t.lastShowdown, foldedCards: pastCards[t.lastShowdown.number], playerId, live: FOLD_REGRET_LIVE })
+      // Only showdowns recorded while the feature was live qualify; never reconstruct one from an old save.
+      foldRegret: t.lastShowdown
+        ? foldRegretsFor(t, playerId, now).find((r) => r.handNumber === t.lastShowdown.number && r.endedAt === t.lastShowdown.endedAt) || null
         : null,
       foldRegrets: foldRegretsFor(t, playerId, now),
       canShow: t.muck && t.muck.playerId === playerId && t.lastHand?.number === t.muck.number
