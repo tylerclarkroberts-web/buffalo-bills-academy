@@ -11,6 +11,7 @@ import { sfx, isMuted, setMuted, unlockSfx } from './sfx.js';
 import { useAutoSpin, AutoSpinBar } from './AutoSpin.jsx';
 import { AUTO, markSlotRequest } from './autoSpin.js';
 import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
+import { DailySpinPill, EngagementModal, FindToast, SecretOverlay } from './Engagement.jsx';
 import './slots.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -37,6 +38,10 @@ export default function SlotsPage() {
   const [grid, setGrid] = useState(START);
   const [vals, setVals] = useState(Array(15).fill(null));
   const [spinning, setSpinning] = useState([]); // reels still spinning
+  const [anticipateReel, setAnticipateReel] = useState(-1);
+  const [secretHit, setSecretHit] = useState(null);
+  const [engTab, setEngTab] = useState(null); // null | 'leaderboard' | 'collections' | 'daily'
+  const [findToast, setFindToast] = useState('');
   const [busy, setBusy] = useState(false);
   const [glow, setGlow] = useState(new Set());
   const [fx, setFx] = useState({}); // per-cell classes: drop | broken | reveal | held | new | up
@@ -57,6 +62,13 @@ export default function SlotsPage() {
   const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
   const spinLock = useRef(false);
+  const toastTimer = useRef(null);
+  function showToast(msg) {
+    if (!msg) return;
+    setFindToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setFindToast(''), 3500);
+  }
   const autoRef = useRef(null);
   const stageRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -93,15 +105,18 @@ export default function SlotsPage() {
     await W(feature ? 620 : fast ? 260 : 520);
     let teased = 0;
     for (let r = 0; r < 5; r++) {
-      // spinning into a feature: once the trigger is nearly there, the last reels slow down with rising anticipation
-      if (tease && r >= 2 && tease(r) && !skip.current) {
+      // honest near-miss drama: when 2 deeds or 4-5 golden acorns have landed and this reel can still complete it,
+      // slow down with rising pitch & golden glow — identical whether the reel hits or misses
+      const isTease = !!(tease && r >= 2 && tease(r) && !skip.current && !reduced);
+      if (isTease) {
         teased++;
+        setAnticipateReel(r);
         play(sfx.tease, teased);
-        await W(520 + teased * 160);
+        await W(560 + teased * 140);
       } else if (feature) await W(r === 0 ? 160 : 190);
       setGrid((g) => g.map((s, i) => (Math.floor(i / 3) === r ? final[i] : s)));
       setVals((vv) => vv.map((s, i) => (Math.floor(i / 3) === r ? finalVals[i] : s)));
-      setSpinning((sp) => sp.filter((x) => x !== r)); play(sfx.stop, r);
+      setSpinning((sp) => sp.filter((x) => x !== r)); setAnticipateReel(-1); play(sfx.stop, r);
       if (feature) await W(140);
       else if (!(tease && r >= 2 && tease(r))) await W(fast ? 70 : 150);
     }
@@ -118,17 +133,30 @@ export default function SlotsPage() {
     finally { spinLock.current = false; }
   }
 
-  async function performSpin(bet, automatic) {
-    setErr(''); setWin(null); setShownWin(null); setBanner(null); setHud(null); setTrig(new Set()); setHotPot(null);
+  async function doDailyFreeSpin() {
+    if (spinLock.current || autoRef.current?.controller.locked || busy || modal || engTab) return;
+    spinLock.current = true;
+    try { return await performSpin(v?.engagement?.daily?.effectiveBet || 1, false, { dailyFree: true }); }
+    finally { spinLock.current = false; }
+  }
+
+  async function performSpin(betIn, automatic, { dailyFree = false } = {}) {
+    setErr(''); setWin(null); setShownWin(null); setBanner(null); setHud(null); setTrig(new Set()); setHotPot(null); setSecretHit(null);
     let r;
     unlockSfx();
     markSlotRequest();
-    try { r = await api('POST', '/slots/spin', automatic ? { bet, auto: true } : { bet }); } catch (e) {
+    try {
+      r = dailyFree
+        ? await api('POST', '/slots/daily-spin', { machine: 'tootin-weenies' })
+        : await api('POST', '/slots/spin', automatic ? { bet: betIn, auto: true } : { bet: betIn });
+    } catch (e) {
       setErr(e.message);
-      if (e.status === 429 || e.status === 402) load().catch(() => {});
+      if (e.status === 429 || e.status === 402 || e.status === 409) load().catch(() => {});
       return { error: e.message };
     }
-    skip.current = false; setBusy(true); setCash((c) => (c == null ? c : Math.round((c - bet) * 100) / 100));
+    const bet = r.bet || betIn;
+    skip.current = false; setBusy(true);
+    if (!dailyFree) setCash((c) => (c == null ? c : Math.round((c - bet) * 100) / 100));
     const res = r.result; const amt = (x) => Math.round(x * bet * 100) / 100;
     // already paid by the server; the meter keeps showing the won amount until the pick-em reveals it
     const hit = r.progressiveWin;
@@ -139,7 +167,7 @@ export default function SlotsPage() {
       const goldsOn = (reel) => res.grid.slice(0, reel * 3).filter((x) => x === 'G').length;
       const deedsOn = (reel) => res.grid.slice(0, reel * 3).filter((x) => x === 'S').length;
       await spinReels(res.grid, res.vals, {
-        tease: res.stash ? (r) => goldsOn(r) >= 4 : res.free ? (r) => deedsOn(r) >= 2 : res.toot ? (r) => r >= 3 : null,
+        tease: (r) => deedsOn(r) === 2 || (r >= 3 && goldsOn(r) >= 4 && goldsOn(r) <= 5),
       });
       if (featureHit) {
         // punchy reveal beat: light up what triggered, hold so the player sees it before the feature starts
@@ -205,6 +233,13 @@ export default function SlotsPage() {
       setWin({ amount: total, label });
       if (total > 0) await countUp(total);
       if (label) { play(sfx.big); setBanner({ title: label, sub: `${money(total)} · ${Math.round(r.x * 10) / 10}x your bet`, kind: 'big' }); skip.current = false; await W(2200); setBanner(null); }
+      if (r.secretSymbol) {
+        setSecretHit(r.secretSymbol);
+        play(sfx.secret);
+        setBanner({ title: `✦ ${r.secretSymbol.name.toUpperCase()}!`, sub: `Ultra-rare secret symbol · +${money(r.secretSymbol.prize)}`, kind: 'big' });
+        await W(1800);
+        setBanner(null);
+      }
       if (hit) {
         skip.current = false; sfx.jackpotTrigger();
         setBanner({ title: 'PROGRESSIVE BONUS!', sub: 'Match 3 to win a pot', kind: 'big' }); await wait(1500); setBanner(null);
@@ -212,9 +247,23 @@ export default function SlotsPage() {
         setBonus(null); setJp(r.progressive); setHotPot(hit.tier);
       }
     } finally {
-      skip.current = false; setBusy(false); setCloud(false); setRat(null); setHud(null); setTrig(new Set()); setShownWin(null);
-      setCash(r.bankroll); setV((x) => ({ ...x, bankroll: r.bankroll, maxBet: r.maxBet, session: r.session, breakUntil: r.breakUntil }));
-      setWin({ amount: Math.round((r.win + (hit?.amount || 0)) * 100) / 100, label: bigLabel(r.x) });
+      skip.current = false; setBusy(false); setCloud(false); setRat(null); setHud(null); setTrig(new Set()); setShownWin(null); setAnticipateReel(-1);
+      setCash(r.bankroll);
+      setV((x) => ({
+        ...x,
+        bankroll: r.bankroll,
+        maxBet: r.maxBet,
+        session: r.session,
+        breakUntil: r.breakUntil,
+        engagement: r.engagement ? { ...x.engagement, daily: r.engagement.daily || x.engagement?.daily, equippedTitle: r.engagement.equippedTitle ?? x.engagement?.equippedTitle } : x.engagement,
+      }));
+      if (r.engagement?.newTitles?.length) {
+        const nt = r.engagement.newTitles[0];
+        showToast(`${nt.badge} Title Unlocked: ${nt.title}!`);
+      } else if (r.engagement?.newFinds?.length) {
+        showToast(`✦ New Collection Find: ${r.engagement.newFinds[0].name}`);
+      }
+      setWin({ amount: Math.round((r.win + (hit?.amount || 0) + (r.secretSymbol?.prize || 0)) * 100) / 100, label: r.secretSymbol ? 'SECRET FIND' : bigLabel(r.x) });
       refreshSession();
       if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: r.reality } });
       else if (r.reality) setModal({ kind: 'reality', data: r.reality });
@@ -269,6 +318,13 @@ export default function SlotsPage() {
         <header className="sl-head">
           <div className="sl-title"><h1 className="western">Three Lil' Squatches</h1><span className="sl-sub">&amp; the King Rat</span></div>
           <div className="sl-head-r">
+            {v.engagement?.enabled && (
+              <>
+                <DailySpinPill daily={v.engagement.daily} disabled={busy || auto.locked} onClaim={doDailyFreeSpin} onOpenInfo={() => setEngTab('daily')} />
+                <button className="btn ghost small se-icon-btn" onClick={() => setEngTab('leaderboard')} disabled={busy || auto.locked} aria-label="Weekly leaderboard" title="Weekly leaderboard" data-test="slots-board-btn">🏆</button>
+                <button className="btn ghost small se-icon-btn" onClick={() => setEngTab('collections')} disabled={busy || auto.locked} aria-label="Symbol collections" title="Symbol collections" data-test="slots-col-btn">✦</button>
+              </>
+            )}
             <span className="sl-cash num" data-test="slots-cash" title="Your bankroll (play money)">{money(cash ?? v.bankroll)}</span>
             <button className="btn ghost small" onClick={() => { const m = !muted; setMuted(m); setMute(m); }} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} data-test="slots-mute">{muted ? '🔇' : '🔊'}</button>
             <button className="btn ghost small" onClick={() => setModal({ kind: 'pays' })} disabled={busy || auto.locked} aria-label="How it pays" data-test="slots-pays">?</button>
@@ -281,11 +337,11 @@ export default function SlotsPage() {
           {banner && RIBBON.has(banner.kind) && <div className={`sl-ribbon b-${banner.kind}`} role="status" data-test="slots-banner"><b className="western">{banner.title}</b>{banner.sub && <span className={banner.short ? 'sl-ribbon-long' : ''}>{banner.sub}</span>}{banner.short && <span className="sl-ribbon-short">{banner.short}</span>}</div>}
           <div className={`sl-machine ${hud?.kind === 'free' ? 'free' : ''}`} style={{ '--cell': `${cell}px`, visibility: cell ? 'visible' : 'hidden' }} data-test="slots-machine">
             {[0, 1, 2, 3, 4].map((r) => (
-              <div key={r} className={`sl-reel ${spinning.includes(r) ? 'spin' : ''}`}>
+              <div key={r} className={`sl-reel ${spinning.includes(r) ? 'spin' : ''} ${anticipateReel === r ? 'anticipate' : ''}`} data-anticipate={anticipateReel === r ? '1' : undefined}>
                 {[0, 1, 2].map((k) => {
                   const i = r * 3 + k; const spinNow = spinning.includes(r) && fx[i] !== 'held';
                   const sym = spinNow ? (reduced ? grid[i] : rand()) : grid[i];
-                  return <div key={k} className={`sl-cell ${glow.has(i) ? 'glow' : ''} ${trig.has(i) && !spinNow ? 'trig' : ''} ${fx[i] || ''} s-${sym}`} data-sym={sym} data-cell={i}><Sym s={sym} v={spinNow ? null : vals[i]} broken={fx[i] === 'broken'} /></div>;
+                  return <div key={k} className={`sl-cell ${glow.has(i) ? 'glow' : ''} ${trig.has(i) && !spinNow ? 'trig' : ''} ${fx[i] || ''} s-${sym}`} data-sym={sym} data-cell={i}><Sym s={sym} v={spinNow ? null : vals[i]} broken={fx[i] === 'broken'} />{secretHit && secretHit.cell === i && !spinNow && <SecretOverlay secret={secretHit} />}</div>;
                 })}
               </div>
             ))}
@@ -330,6 +386,8 @@ export default function SlotsPage() {
         </div>
       )}
       {modal?.kind === 'pays' && <Pays v={v} close={() => setModal(null)} />}
+      <FindToast toast={findToast} />
+      {engTab && <EngagementModal initialTab={engTab} onClose={() => setEngTab(null)} />}
       {bonus && <PickEm theme="squatch" win={bonus} sfx={sfx} onDone={bonus.done} />}
     </div>
   );

@@ -10,7 +10,7 @@ import { M, CFG, OCCUPANTS, RENT_LADDER, SCATTER_PAYS, FREE_SPINS_BY_SCAT, spin 
 import { Progressive } from './progressive.js';
 
 export class HobbitHoleSlots {
-  constructor({ store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null }) {
+  constructor({ store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null, engagement = null }) {
     this.store = store;
     this.accounts = accounts;
     this.now = now;
@@ -19,6 +19,7 @@ export class HobbitHoleSlots {
     this.doc = store.loadDoc('slots-hobbit-hole', { players: {} });
     this.doc.players ||= {};
     this.jackpot = new Progressive({ doc: this.doc, now, rng: jackpotRng, force: jackpotForce });
+    this.engagement = engagement;
     this.lastAt = new Map();
   }
 
@@ -119,6 +120,7 @@ export class HobbitHoleSlots {
       occupants: OCCUPANTS,
       maxWinX: CFG.maxWin,
       progressive: this.jackpot.view(),
+      engagement: this.engagement?.machineView(p) || null,
     };
   }
 
@@ -161,11 +163,15 @@ export class HobbitHoleSlots {
     const jp = this.jackpot.spin(p, bet);
     const jpWin = jp?.amount || 0;
     if (jp) this.accounts.change(p, jpWin, 'slots', `${jp.tier.toUpperCase()} progressive jackpot · The Hobbit Hole`, { save: false });
+    const secret = this.engagement?.rollSecretSymbol('hobbit-hole', { paid: true }) || null;
+    const secretWin = secret?.prize || 0;
+    if (secret) this.accounts.change(p, secretWin, 'slots', `Secret symbol · ${secret.name}`, { save: false });
+    const totalWin = cents(win + jpWin + secretWin);
 
     s.lastAt = t;
     s.spins++;
     s.wagered = cents(s.wagered + bet);
-    s.won = cents(s.won + win + jpWin);
+    s.won = cents(s.won + totalWin);
     if (win > s.biggest) {
       s.biggest = win;
       s.biggestX = Math.round(res.x * 100) / 100;
@@ -182,8 +188,8 @@ export class HobbitHoleSlots {
 
     r.life.spins++;
     r.life.wagered = cents(r.life.wagered + bet);
-    r.life.won = cents(r.life.won + win + jpWin);
-    r.life.biggest = Math.max(r.life.biggest, win, jpWin);
+    r.life.won = cents(r.life.won + totalWin);
+    r.life.biggest = Math.max(r.life.biggest, win, jpWin, secretWin);
 
     const feature = res.cheapRent ? 'cheapRent' : res.fiveInOneBed ? 'fiveInOneBed' : null;
     r.recent = [...r.recent, { t, bet, win, x: Math.round(res.x * 100) / 100, feature }].slice(-SLOTS.keep);
@@ -197,6 +203,11 @@ export class HobbitHoleSlots {
       r.lastSummary = reality;
       r.session = null;
     }
+
+    const eng = this.engagement?.recordSpin(p, {
+      machine: 'hobbit-hole', bet, win: totalWin, x: res.x,
+      grid: res.grid, finalGrid: res.finalGrid, feature, progressiveWin: jp, secretSymbol: secret, freeSpin: false,
+    }) || null;
 
     this.accounts.save();
     this.save();
@@ -215,6 +226,62 @@ export class HobbitHoleSlots {
       bigWin: res.x >= 10,
       progressive: this.jackpot.view(),
       progressiveWin: jp,
+      secretSymbol: secret,
+      engagement: eng,
+    };
+  }
+
+  /** Daily free spin ($0 wager, pays from normal paytable at effectiveBet, does not touch progressive jackpot). */
+  freeSpin(p, effectiveBet, { streak = 1 } = {}) {
+    this.accounts.ensure(p);
+    const t = this.now();
+    const r = this.rec(p.id);
+    const bet = Math.max(1, Number(effectiveBet) || 1);
+    const res = this.forced() || runSpin(this.rng, M);
+    const win = cents(res.x * bet);
+    const s = this.session(r, t, p.bankroll);
+    if (win > 0) this.accounts.change(p, win, 'slots', `Daily free spin (Day ${streak} · ${bet}) · The Hobbit Hole`, { save: false });
+    s.lastAt = t;
+    s.spins++;
+    s.won = cents(s.won + win);
+    if (win > s.biggest) {
+      s.biggest = win;
+      s.biggestX = Math.round(res.x * 100) / 100;
+    }
+    if (res.cheapRent) s.features.cheapRent++;
+    if (res.fiveInOneBed) {
+      s.features.fiveInOneBed++;
+      if (res.fiveInOneBed.occupants === 5) s.features.fiveFull++;
+    }
+    r.life.spins++;
+    r.life.won = cents(r.life.won + win);
+    r.life.biggest = Math.max(r.life.biggest, win);
+    const feature = res.cheapRent ? 'cheapRent' : res.fiveInOneBed ? 'fiveInOneBed' : null;
+    r.recent = [...r.recent, { t, bet: 0, effectiveBet: bet, freeSpin: true, win, x: Math.round(res.x * 100) / 100, feature }].slice(-SLOTS.keep);
+    const eng = this.engagement?.recordSpin(p, {
+      machine: 'hobbit-hole', bet, win, x: res.x,
+      grid: res.grid, finalGrid: res.finalGrid, feature, progressiveWin: null, secretSymbol: null, freeSpin: true,
+    }) || null;
+    this.accounts.save();
+    this.save();
+    return {
+      bet,
+      cost: 0,
+      freeSpin: true,
+      win,
+      x: res.x,
+      result: res,
+      bankroll: p.bankroll,
+      maxBet: maxBetFor(p.bankroll),
+      session: this.summary(r.session, p.bankroll),
+      reality: null,
+      breakUntil: 0,
+      feature,
+      bigWin: res.x >= 10,
+      progressive: this.jackpot.view(),
+      progressiveWin: null,
+      secretSymbol: null,
+      engagement: eng,
     };
   }
 

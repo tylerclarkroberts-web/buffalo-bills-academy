@@ -165,10 +165,16 @@ export const hobbitSfx = {
     tone(f, 0.18, { type: 'triangle', gain: 0.14 });
     tone(f * 1.5, 0.22, { type: 'sine', gain: 0.09, delay: 0.05 });
   },
-  anticipation() {
+  anticipation(step = 1) {
+    const base = 220 * 2 ** ((Math.max(1, step) - 1) * 2 / 12);
     for (let i = 0; i < 6; i++) {
-      tone(220 + i * 55, 0.08, { type: 'sawtooth', gain: 0.045, delay: i * 0.065 });
+      tone(base + i * 55, 0.085, { type: 'sawtooth', gain: 0.045, delay: i * 0.07 });
     }
+  },
+  secret() {
+    [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+      tone(f, 0.22, { type: 'triangle', gain: 0.11, delay: i * 0.065 });
+    });
   },
   bunkCreak(step = 1) {
     // Creaky 2x4 wood groan + escalating chord tone

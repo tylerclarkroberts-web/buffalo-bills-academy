@@ -12,6 +12,7 @@ import { useAutoSpin, AutoSpinBar } from './AutoSpin.jsx';
 import { AUTO, markSlotRequest } from './autoSpin.js';
 import { startCheapRent, leftToPlay, beginFreeSpin, revealRetrigger } from './cheapRentCounter.js';
 import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
+import { DailySpinPill, EngagementModal, FindToast, SecretOverlay } from './Engagement.jsx';
 import './hobbitHole.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -71,6 +72,9 @@ export default function HobbitHolePage() {
   const [grid, setGrid] = useState(INITIAL_GRID);
   const [spinning, setSpinning] = useState([]);
   const [anticipateReel, setAnticipateReel] = useState(-1);
+  const [secretHit, setSecretHit] = useState(null);
+  const [engTab, setEngTab] = useState(null);
+  const [findToast, setFindToast] = useState('');
   const [busy, setBusy] = useState(false);
   const [glow, setGlow] = useState(new Set());
   const [expandedReels, setExpandedReels] = useState([]);
@@ -94,6 +98,13 @@ export default function HobbitHolePage() {
   const [hotPot, setHotPot] = useState(null); // the pot just won
   const skip = useRef(false);
   const spinLock = useRef(false);
+  const toastTimer = useRef(null);
+  const showToast = (msg) => {
+    if (!msg) return;
+    setFindToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setFindToast(''), 3500);
+  };
   const autoRef = useRef(null);
   const alive = useRef(true);
   const stageRef = useRef(null);
@@ -197,13 +208,15 @@ export default function HobbitHolePage() {
     await wait(feature ? 420 : 240);
 
     let scattersSeen = 0;
-    const totalScat = targetGrid.filter((x) => x === 'door_tie').length;
+    let teaseStep = 0;
     for (let r = 0; r < 5; r++) {
-      if (scattersSeen >= 2 && r >= 2 && !skip.current && !reduced) {
+      // Honest near-miss drama: when exactly 2 door_tie scatters have landed and this reel can complete the 3rd,
+      // slow down with rising pitch & amber glow — identical timing whether it hits or misses.
+      if (scattersSeen === 2 && r >= 2 && !skip.current && !reduced) {
+        teaseStep++;
         setAnticipateReel(r);
-        hobbitSfx.anticipation();
-        // spinning into CHEAP RENT: stretch the anticipation so the trigger lands with a punch
-        await wait(!feature && totalScat >= 3 ? 560 + (r - 2) * 160 : 360);
+        hobbitSfx.anticipation(teaseStep);
+        await wait(600 + teaseStep * 130);
       } else {
         await wait(feature ? (r === 0 ? 170 : 190) : r === 0 ? 110 : 120);
       }
@@ -275,7 +288,14 @@ export default function HobbitHolePage() {
     finally { spinLock.current = false; }
   };
 
-  const performSpin = async (bet, automatic) => {
+  const doDailyFreeSpin = async () => {
+    if (spinLock.current || autoRef.current?.controller.locked || busy || modal || engTab || !alive.current) return;
+    spinLock.current = true;
+    try { return await performSpin(v?.engagement?.daily?.effectiveBet || 1, false, { dailyFree: true }); }
+    finally { spinLock.current = false; }
+  };
+
+  const performSpin = async (betIn, automatic, { dailyFree = false } = {}) => {
     setErr('');
     setBusy(true);
     skip.current = false;
@@ -286,13 +306,16 @@ export default function HobbitHolePage() {
     featurePace.current = false;
     setBunkLevel(0);
     setHotPot(null);
-    setCash((c) => (c != null ? Math.max(0, Math.round((c - bet) * 100) / 100) : c));
+    setSecretHit(null);
+    if (!dailyFree) setCash((c) => (c != null ? Math.max(0, Math.round((c - betIn) * 100) / 100) : c));
 
     let resp;
     unlockHobbit();
     markSlotRequest();
     try {
-      resp = await api('POST', '/slots/hobbit-hole/spin', automatic ? { bet, auto: true } : { bet });
+      resp = dailyFree
+        ? await api('POST', '/slots/daily-spin', { machine: 'hobbit-hole' })
+        : await api('POST', '/slots/hobbit-hole/spin', automatic ? { bet: betIn, auto: true } : { bet: betIn });
     } catch (e) {
       setBusy(false);
       setErr(e.message || 'Spin failed');
@@ -300,6 +323,7 @@ export default function HobbitHolePage() {
       if (e.until) setModal({ kind: 'break', data: { until: e.until, summary: null } });
       return { error: e.message || 'Spin failed' };
     }
+    const bet = resp.bet || betIn;
 
     const res = resp.result;
     // already paid by the server; the meter keeps showing the won amount until the pick-em reveals it
@@ -419,6 +443,19 @@ export default function HobbitHolePage() {
       hobbitSfx.winSmall();
     }
 
+    if (resp.secretSymbol) {
+      setSecretHit(resp.secretSymbol);
+      hobbitSfx.secret();
+      setCoins((c) => c + 1);
+      setBanner({
+        kind: 'tier-jackpot',
+        title: `✦ ${resp.secretSymbol.name.toUpperCase()}!`,
+        sub: `Ultra-rare secret symbol · +${money(resp.secretSymbol.prize)}`,
+      });
+      await wait(1600);
+      setBanner(null);
+    }
+
     if (hit) {
       skip.current = false;
       featurePace.current = true;
@@ -435,7 +472,22 @@ export default function HobbitHolePage() {
     }
 
     setCash(resp.bankroll);
-    setV((prev) => prev ? { ...prev, bankroll: resp.bankroll, maxBet: resp.maxBet, session: resp.session } : prev);
+    setV((prev) => prev ? {
+      ...prev,
+      bankroll: resp.bankroll,
+      maxBet: resp.maxBet,
+      session: resp.session,
+      engagement: resp.engagement ? { ...prev.engagement, daily: resp.engagement.daily || prev.engagement?.daily, equippedTitle: resp.engagement.equippedTitle ?? prev.engagement?.equippedTitle } : prev.engagement,
+    } : prev);
+    if (resp.engagement?.newTitles?.length) {
+      const nt = resp.engagement.newTitles[0];
+      showToast(`${nt.badge} Title Unlocked: ${nt.title}!`);
+    } else if (resp.engagement?.newFinds?.length) {
+      showToast(`✦ New Collection Find: ${resp.engagement.newFinds[0].name}`);
+    }
+    if (resp.secretSymbol) {
+      setWin({ amount: Math.round((resp.win + (hit?.amount || 0) + resp.secretSymbol.prize) * 100) / 100, x: resp.x });
+    }
     setBusy(false);
     refreshSession();
 
@@ -534,6 +586,13 @@ export default function HobbitHolePage() {
             </div>
           </div>
           <div className="hh-head-r">
+            {v.engagement?.enabled && (
+              <>
+                <DailySpinPill daily={v.engagement.daily} disabled={busy || auto.locked} onClaim={doDailyFreeSpin} onOpenInfo={() => setEngTab('daily')} />
+                <button className="btn ghost small se-icon-btn" onClick={() => setEngTab('leaderboard')} disabled={busy || auto.locked} aria-label="Weekly leaderboard" title="Weekly leaderboard" data-test="hh-board-btn">🏆</button>
+                <button className="btn ghost small se-icon-btn" onClick={() => setEngTab('collections')} disabled={busy || auto.locked} aria-label="Symbol collections" title="Symbol collections" data-test="hh-col-btn">✦</button>
+              </>
+            )}
             <span className="hh-cash num" data-test="hh-cash">{money(cash ?? v.bankroll)}</span>
             <button
               className={`btn ghost small hh-turbo ${turbo ? 'on' : ''}`}
@@ -613,6 +672,7 @@ export default function HobbitHolePage() {
                         data-cell={i}
                       >
                         <HobbitSym s={sym} />
+                        {secretHit && secretHit.cell === i && !isSpinning && <SecretOverlay secret={secretHit} />}
                       </div>
                     );
                   })}
@@ -681,6 +741,8 @@ export default function HobbitHolePage() {
         </div>
       </div>
 
+      <FindToast toast={findToast} />
+      {engTab && <EngagementModal initialTab={engTab} onClose={() => setEngTab(null)} />}
       {bonus && <PickEm theme="hobbit" win={bonus} sfx={hobbitSfx} onDone={bonus.done} />}
 
       {/* Modals: Paytable / Session Summary / Reality / Break */}

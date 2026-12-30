@@ -18,6 +18,7 @@
 .sl-cell { position: relative; width: var(--cell); height: var(--cell); border-radius: 10px; background: radial-gradient(circle at 50% 40%, #f6ecd2, #d9c69b); overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .sl-cell .sym-svg { width: 88%; height: 88%; overflow: visible; }
 .sl-reel.spin .sl-cell:not(.held) .sym-svg { filter: blur(1.5px); transform: translateY(6%); opacity: .85; }
+.sl-reel.anticipate { border-radius: 12px; box-shadow: 0 0 0 2px #f2c65a, 0 0 22px rgba(242, 198, 90, .75); animation: sl-pulse .45s ease-in-out infinite alternate; }
 .sl-cell.glow { box-shadow: 0 0 0 3px #f2c65a, 0 0 16px rgba(242, 198, 90, .9); animation: sl-pulse .7s ease-in-out infinite alternate; }
 .sl-cell.s-W { background: radial-gradient(circle at 50% 40%, #ffe9a0, #d1a03a); }
 .sl-cell.s-G, .sl-cell.held { background: radial-gradient(circle at 50% 40%, #fff2b0, #e0a920); }

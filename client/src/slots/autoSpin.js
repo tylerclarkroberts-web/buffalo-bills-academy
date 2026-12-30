@@ -34,7 +34,7 @@ export function validateAutoSettings(s) {
 
 export function isBonus(r) {
   const x = r?.result || {};
-  return !!(r?.feature || r?.progressiveWin || x.cheapRent || x.fiveInOneBed || x.toot || x.stash || x.free || x.freeSpins);
+  return !!(r?.feature || r?.progressiveWin || r?.secretSymbol || x.cheapRent || x.fiveInOneBed || x.toot || x.stash || x.free || x.freeSpins);
 }
 
 function limits(s, st) {
@@ -55,7 +55,7 @@ export function afterSpin(s, st, r) {
   if (r.breakUntil) return 'break';
   if (r.reality) return 'reality';
   if (s.bonus && isBonus(r)) return 'bonus';
-  const win = Number(r.win || 0) + Number(r.progressiveWin?.amount || 0);
+  const win = Number(r.win || 0) + Number(r.progressiveWin?.amount || 0) + Number(r.secretSymbol?.prize || 0);
   if (s.bigWin && win >= Number(s.bigWinX) * Number(r.bet)) return 'bigWin';
   const hit = limits(s, st);
   if (hit) return hit;
@@ -137,7 +137,7 @@ export class AutoSpin {
         if (!r) { reason = run.stopped ? null : 'error'; break; }
         if (r.error) { reason = 'error'; this.emit({ error: r.error }); break; }
 
-        const win = Number(r.win || 0) + Number(r.progressiveWin?.amount || 0);
+        const win = Number(r.win || 0) + Number(r.progressiveWin?.amount || 0) + Number(r.secretSymbol?.prize || 0);
         if (!Number.isFinite(r.bankroll) || !Number.isFinite(r.bet) || !Number.isFinite(win)) { reason = 'error'; break; }
         st.played += 1;
         st.net = cents(st.net + win - r.bet);
