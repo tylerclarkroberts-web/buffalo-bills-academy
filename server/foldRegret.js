@@ -6,7 +6,7 @@
 //   legitimately shown at showdown (showdown.reveals).
 // - Evaluates ONLY the viewing player's own 2 hole cards + the public 5-card board against the public shown
 //   hands in showdown.reveals. Mucked or unshown cards are NEVER read, used, or revealed.
-// - Computed per-player inside viewFor() and returned only on me.foldRegret: private to that folder.
+// - Recorded when a live showdown ends and returned per-player by viewFor(): private to that folder.
 // - Zero effect on money, pots, stacks, stats, or hand timing.
 import { BIG_POT_DOLLARS } from './bigHand.js';
 import { bestHand, compareScores, describeTieBreak } from './engine/evaluator.js';
