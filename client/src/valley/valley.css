@@ -1849,3 +1849,8 @@
     z-index: 11;
   }
 }
+
+/* Drill Arm: the bug drilling a seep on its own. */
+.ev-status > div.ev-bug-drill { display: flex; flex-direction: column; gap: 3px; margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid #f3e3bf40; color: #f3e3bf; font-size: 11px; line-height: 1.25; white-space: normal; overflow: visible; }
+.ev-status > div.ev-bug-drill span { flex-shrink: 1; }
+.ev-bug-drill progress { width: 100%; height: 6px; accent-color: #d9a441; }

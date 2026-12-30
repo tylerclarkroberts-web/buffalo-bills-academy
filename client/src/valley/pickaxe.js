@@ -78,7 +78,7 @@ export function miningGear(f, { root, torso, pack, neck, limbs }, chimera) {
       grip.scale.setScalar(0.0001);
     },
     pose(state, dt, reduced, swim, lead, grade) {
-      const cut = state.mining?.paused ? null : state.mining;
+      const cut = state.mining?.paused || state.mining?.bug ? null : state.mining;
       cargo.scale.setScalar(state.hauling && state.partner?.hp !== 0 ? 1 : 0.0001);
       grip.scale.setScalar(swim || state.gesture || state.dodge > 0 ? 0.0001 : 1);
       // Count strokes from acknowledged progress, with at most one packet

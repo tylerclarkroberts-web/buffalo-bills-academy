@@ -247,7 +247,9 @@ export class Pvp {
       ? (this.mines.checkCaveAmbush?.(player.id, shiftId, pr.x, pr.y, now) || null)
       : null;
     if (ambushBug && this.barn?.saw?.(player.id, ambushBug.species)) this.barn.save();
-    return { ...this.view(player, { snap, have: body.have }), ...worms, ...(mazode ? { mazode } : {}), ...(ambushBug ? { ambushBug } : {}) };
+    // Drill Arm: the bug keeps drilling the pool the miner started while the miner is elsewhere in the shift.
+    const drill = this.mines.autoDrillTick?.(player) || null;
+    return { ...this.view(player, { snap, have: body.have }), ...worms, ...(mazode ? { mazode } : {}), ...(ambushBug ? { ambushBug } : {}), ...(drill?.drillDone ? { drillDone: drill.drillDone } : drill ? { drill } : {}) };
   }
 
   /**

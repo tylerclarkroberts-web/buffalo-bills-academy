@@ -139,6 +139,11 @@ export function swingPick(p, h, n, t, sea) {
   } else if (!cut.active || cut.until < t) cut.last = t;
   work.cut.active = true;
   work.cut.until = t + HOLD;
+  if (work.cut.auto) {
+    // Back at the seep with the pick down: you and the bug drill together again.
+    delete work.cut.auto;
+    delete work.cut.threatened;
+  }
 }
 
 export function lowerPick(p, t) {
@@ -152,7 +157,56 @@ export function lowerPick(p, t) {
 // Only simulation ticks advance work. Requests can sustain a hold, never
 // add time or reserve a shared seep against another miner. Partial progress
 // stays saved per active seep until that seep is harvested or relocated.
-export function stepCut(p, h, t, sea, dt, chased, note, geyserRng = null) {
+// Drill Arm ("It does not stop when you do."): once the miner has started a seep, the bug with the Drill Arm
+// stays at it and keeps drilling after the miner lets go, walks off or is chased off. The bug works at
+// BUG_DRILL_RATE of the miner's own pace. A seep guard still posted near its seep threatens the lone bug, so
+// the bug waits (progress kept) until the guards are lured or drawn away. Nothing runs while the miner is offline:
+// the pick session is dropped on disconnect.
+export const BUG_DRILL_RATE = 0.75;
+export const GUARD_THREAT_M = 24;
+const bugCanDrill = (p, h) => !!p.drillArm && !!p.partner?.hp && !!p.hp && !p.acid && !h.acid && !p.burned && !p.safe && !p.duel && !p.drill;
+
+function finishCut(p, work, n, geyserRng, byBug) {
+  work.progress.delete(seepKey(n));
+  work.skipped.clear();
+  delete work.cut;
+  delete work.target;
+  if (rollGeyser(geyserRng)) {
+    return { node: n, geyser: true, byBug };
+  }
+  p.acid = { origin: { x: n.x, z: n.z }, value: firstAcidValue(p.partner, n),
+    ...(p.drillArm && p.partner.hp ? { drill: true } : {}),
+    ...(n.dangerMult > 1 ? { dangerMult: n.dangerMult } : {}),
+    ...(p.partner.lifetimePartner ? { lifetimePartner: true } : {}) };
+  return { node: n, geyser: false, byBug };
+}
+
+function stepBugCut(p, h, work, cut, n, t, sea, dt, guardNear, note, geyserRng) {
+  if (!bugCanDrill(p, h) || !available(n, t, sea)) {
+    // Bug knocked out, canister already in hand, burned, back in camp: the bug stops; progress stays saved.
+    work.progress.set(cut.key, cut.elapsed);
+    delete work.cut;
+    if (!p.partner?.hp) note(p.partner.name + ' was knocked out and stopped drilling.');
+    return;
+  }
+  const threatened = !!guardNear?.(n);
+  if (threatened !== !!cut.threatened) {
+    cut.threatened = threatened;
+    note(threatened
+      ? 'A seep guard is prowling near ' + p.partner.name + '. Your bug stops drilling until it is lured away.'
+      : 'The guards are gone. ' + p.partner.name + ' goes back to drilling.');
+  }
+  if (threatened) {
+    cut.last = t;
+    return;
+  }
+  cut.elapsed += Math.min(dt, Math.max(0, t - cut.last)) * BUG_DRILL_RATE;
+  cut.last = t;
+  work.progress.set(cut.key, cut.elapsed);
+  if (cut.elapsed + 1e-6 < work.seconds) return;
+  return finishCut(p, work, n, geyserRng, true);
+}
+export function stepCut(p, h, t, sea, dt, chased, note, geyserRng = null, guardNear = null) {
   const work = acidWork(p);
   if (!work) return;
   if (work.target && (!p.partner.hp || !available(work.target, t, sea))) {
@@ -169,7 +223,20 @@ export function stepCut(p, h, t, sea, dt, chased, note, geyserRng = null) {
     delete work.cut;
     return;
   }
-  if (chased || h.acid || t > cut.until + GRACE || !near(p, n, t, sea, .4)) {
+  const minerHere = !chased && !h.acid && t <= cut.until + GRACE && near(p, n, t, sea, .4);
+  if (cut.auto) {
+    // The miner came back and is holding the pick again: swingPick cleared `auto`. Otherwise the bug carries on.
+    if (minerHere && cut.active && t <= cut.until && p.speed <= .45) delete cut.auto;
+    else return stepBugCut(p, h, work, cut, n, t, sea, dt, guardNear, note, geyserRng);
+  }
+  if (!minerHere) {
+    if (cut.elapsed > 0 && bugCanDrill(p, h) && !h.acid) {
+      cut.auto = true;
+      cut.active = true;
+      cut.last = t;
+      note(p.partner.name + ' stays at the seep and keeps drilling with the Drill Arm.');
+      return stepBugCut(p, h, work, cut, n, t, sea, dt, guardNear, note, geyserRng);
+    }
     delete work.cut;
     return;
   }
@@ -180,18 +247,7 @@ export function stepCut(p, h, t, sea, dt, chased, note, geyserRng = null) {
   cut.last = t;
   work.progress.set(cut.key, cut.elapsed);
   if (cut.elapsed + 1e-6 < work.seconds) return;
-  work.progress.delete(cut.key);
-  work.skipped.clear();
-  delete work.cut;
-  delete work.target;
-  if (rollGeyser(geyserRng)) {
-    return { node: n, geyser: true };
-  }
-  p.acid = { origin: { x: n.x, z: n.z }, value: firstAcidValue(p.partner, n),
-    ...(p.drillArm && p.partner.hp ? { drill: true } : {}),
-    ...(n.dangerMult > 1 ? { dangerMult: n.dangerMult } : {}),
-    ...(p.partner.lifetimePartner ? { lifetimePartner: true } : {}) };
-  return { node: n, geyser: false };
+  return finishCut(p, work, n, geyserRng, false);
 }
 
 export function miningView(p, nodes, t, sea, chased = false) {
@@ -199,8 +255,9 @@ export function miningView(p, nodes, t, sea, chased = false) {
   if (!work) return;
   const cut = work.cut;
   if (cut) {
-    return { id: cut.node.id, x: cut.x, z: cut.z, seconds: work.seconds, progress: cut.elapsed / work.seconds,
-      ...(!cut.active ? { paused: true } : {}) };
+    return { id: cut.node.id, x: cut.x, z: cut.z, seconds: work.seconds, progress: Math.min(0.999, cut.elapsed / work.seconds),
+      ...(!cut.active ? { paused: true } : {}),
+      ...(cut.auto ? { bug: true, ...(cut.threatened ? { paused: true, threatened: true } : {}) } : {}) };
   }
   if (!nodes || chased || busy(p) || p.hurt || p.dodge || p.swimming || p.acid || p.safe || !work.progress.size) return;
   for (const n of nodes) {
