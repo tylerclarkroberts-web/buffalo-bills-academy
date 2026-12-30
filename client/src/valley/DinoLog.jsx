@@ -54,9 +54,9 @@ export function Warning({ animal, me }) {
   return 'Run to camp or sneak behind cover!';
 }
 
-export function Giant({ animal, me, look, bearing }) {
+export function dinosaurAction(animal) {
   const { species, targeting, mode } = animal;
-  const action = targeting
+  return targeting
     ? {
         alert: 'Spotted',
         spit: 'Spitting',
@@ -73,6 +73,11 @@ export function Giant({ animal, me, look, bearing }) {
       : mode === 'graze'
         ? 'Grazing'
         : 'Herbivore';
+}
+
+export function Giant({ animal, me, look, bearing }) {
+  const { species, targeting } = animal;
+  const action = dinosaurAction(animal);
   return (
     <button className="ev-target ev-giant" data-act="look" data-danger={!!targeting} onClick={look}>
       <strong>{animal.pack ? 'Velociraptor ×3' : dinosaurs[species].name}</strong>
