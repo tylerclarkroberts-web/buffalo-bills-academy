@@ -737,6 +737,7 @@ body.in-mines { background: #020402; }
 
 /* Rich acid from far out: the bucket readout says what the haul is worth. */
 .m-rich { color: #c8ff5a; }
+.m-drill-auto { margin-top: 3px; font-size: 10px; letter-spacing: 0.06em; color: #f0c86a; }
 
 /* Heeshee Mazode: tight, no-scroll notice that the guide is gone; a twitchy "he's back" line on the report. */
 .m-stolen { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 28; pointer-events: none;

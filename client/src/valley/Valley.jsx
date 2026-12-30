@@ -143,7 +143,7 @@ function info(s, selection) {
     ? hunt || s.wilds.find(a => a.county) || s.nodes.find(a => a.kind === 'inspector')
     : hunt ||
     (s.observation && near.find((a) => a.id === s.observation.id)) ||
-    (me.mining && near.find(a => a.id === me.mining.id)) ||
+    (me.mining && (!me.mining.bug || distance(me, me.mining) <= 6) && near.find(a => a.id === me.mining.id)) ||
     near.find((a) => a.id === (me.duel || selection)) ||
     near.find((a) => (a.kind === 'inspector' && distance(a, me) <= 5) || (a.county && !s.safe && distance(a, me) < 12)) ||
     freight ||
@@ -372,7 +372,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const burned = !!(s?.burned || me?.burned);
   const canSearch = !burned && !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
     !me.swimming && !pursued && !me.duel && !hunt && !s.target;
-  const canMine = canSearch && seep && (me.mining?.id === target.id || distance(me, target) <= SEEP_REACH);
+  const canMine = canSearch && seep && ((me.mining?.id === target.id && !me.mining.bug) || distance(me, target) <= SEEP_REACH);
   const track = s?.nodes
     .filter((n) => n.kind === 'track' && (!s.home.pin || !n.species || n.species === s.home.pin))
     .sort((a, b) => distance(a, me) - distance(b, me))[0];
@@ -1134,7 +1134,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         }}
         onBlur={() => releasePick()}
       >
-        <kbd>E</kbd>{cut ? (cut.paused ? 'Resume' : 'Mining') + ' · ' + percent + '%' : 'Hold to mine'}
+        <kbd>E</kbd>{cut ? (cut.bug ? 'Bug drilling' : cut.paused ? 'Resume' : 'Mining') + ' · ' + percent + '%' : 'Hold to mine'}
       </button>
     );
   }
@@ -1624,6 +1624,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </button>
             </nav>
             <aside className="ev-status">
+              {me?.mining?.bug && (
+                <div className="ev-bug-drill" data-test="bug-drill">
+                  <span>🛠️ {pet?.name || 'Your bug'} {me.mining.threatened ? 'paused · seep guard' : me.mining.paused ? 'paused drilling' : 'is drilling'} · {Math.floor((me.mining.progress || 0) * 100)}%</span>
+                  <progress aria-label="Your bug's drilling progress" value={me.mining.progress || 0} max="1" />
+                </div>
+              )}
               <div>
                 You <span>{me.hp}</span>
               </div>

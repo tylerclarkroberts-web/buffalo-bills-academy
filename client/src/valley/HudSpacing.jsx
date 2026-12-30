@@ -197,7 +197,7 @@ export default function HudSpacing() {
           save(burn, 'top');
           burn.style.top = Math.ceil(top + floor - r.top) + 'px';
         }
-        if (guide && (burn || anyLegendary)) {
+        if (guide && (burn || anyLegendary || status?.querySelector('.ev-bug-drill'))) {
           avoidDown(guide, [...header, ...all('.ev-threat-line, .ev-legendary-banner, .ev-status, .ev-target, .ev-burn-banner')]);
         }
         const stealth = one('.s13-stealth-hud');
