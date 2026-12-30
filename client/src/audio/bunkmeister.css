@@ -1,0 +1,86 @@
+/* Bunkmeister FM: a small pill that opens a compact radio panel. Fixed, never in the page flow. */
+.bmfm {
+  position: fixed; z-index: 70;
+  left: auto; right: auto; top: auto; bottom: auto;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  font-family: Inter, system-ui, sans-serif; color: #f3ead6;
+  pointer-events: none;
+}
+.bmfm > * { pointer-events: auto; }
+.bmfm-pill {
+  appearance: none; display: inline-flex; align-items: center; gap: 8px;
+  max-width: 220px; height: 32px; padding: 0 12px 0 10px;
+  border-radius: 999px; border: 1px solid rgba(199, 154, 70, .55);
+  background: rgba(20, 15, 11, .88); color: #f3ead6;
+  font: 600 11px/1 Inter, system-ui, sans-serif; letter-spacing: .06em;
+  cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.bmfm-pill:hover, .bmfm-pill:focus-visible { border-color: #e2bd6a; outline: none; }
+.bmfm-pill-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bmfm:not(.playing) .bmfm-pill-txt { text-transform: uppercase; letter-spacing: .12em; font-size: 10px; }
+
+.bmfm-bars { display: inline-flex; align-items: flex-end; gap: 2px; width: 12px; height: 12px; flex: none; }
+.bmfm-bars i { display: block; width: 2.5px; background: #c79a46; border-radius: 1px; height: 35%; }
+.bmfm-bars i:nth-child(2) { height: 60%; }
+.bmfm-bars i:nth-child(3) { height: 45%; }
+.bmfm-bars.on i { animation: bmfm-eq 1s ease-in-out infinite alternate; background: #f2c65a; }
+.bmfm-bars.on i:nth-child(2) { animation-delay: -.35s; }
+.bmfm-bars.on i:nth-child(3) { animation-delay: -.7s; }
+@keyframes bmfm-eq { from { height: 25%; } to { height: 100%; } }
+@media (prefers-reduced-motion: reduce) { .bmfm-bars.on i { animation: none; } }
+
+.bmfm-panel {
+  width: 264px; max-width: calc(100vw - 24px);
+  padding: 12px 14px 12px;
+  border-radius: 12px; border: 1px solid rgba(199, 154, 70, .5);
+  background: rgba(18, 13, 10, .96); box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.bmfm-head { display: flex; align-items: center; justify-content: space-between; }
+.bmfm-station { display: inline-flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #e2bd6a; }
+.bmfm-ico {
+  appearance: none; border: 0; background: transparent; color: #f3ead6; cursor: pointer;
+  width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}
+.bmfm-ico:hover, .bmfm-ico:focus-visible { background: rgba(242, 198, 90, .14); outline: none; }
+.bmfm-play { background: #e2bd6a; color: #1a120b; width: 40px; height: 40px; }
+.bmfm-play:hover, .bmfm-play:focus-visible { background: #f2d28a; }
+.bmfm-now { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.bmfm-kicker { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: rgba(243, 234, 214, .6); }
+.bmfm-now b { font-family: Georgia, 'Times New Roman', serif; font-weight: 600; font-size: 16px; line-height: 1.2; }
+.bmfm-progress { height: 3px; border-radius: 2px; background: rgba(243, 234, 214, .16); overflow: hidden; }
+.bmfm-progress span { display: block; height: 100%; background: #e2bd6a; }
+.bmfm-times { display: flex; justify-content: space-between; font-size: 10px; color: rgba(243, 234, 214, .55); margin-top: -4px; font-variant-numeric: tabular-nums; }
+.bmfm-controls { display: flex; align-items: center; gap: 4px; }
+.bmfm-vol { flex: 1; display: flex; align-items: center; margin-left: 6px; }
+.bmfm-vol input { width: 100%; accent-color: #e2bd6a !important; height: 20px; margin: 0; cursor: pointer; -webkit-appearance: none; appearance: none; background: transparent; padding: 0; }
+.bmfm-vol input::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: rgba(243, 234, 214, .25); }
+.bmfm-vol input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50%; background: #e2bd6a; border: 0; box-shadow: none; }
+.bmfm-vol input::-moz-range-track { height: 3px; border-radius: 3px; background: rgba(243, 234, 214, .25); }
+.bmfm-vol input::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #e2bd6a; border: 0; }
+.bmfm-err { margin: 0; font-size: 11px; color: #f0a58a; }
+.bmfm-list { display: none; }
+
+/* Collapsed: a small round radio button, so it fits the gaps beside headers and banners.
+   The script picks the spot (data-spot); it never sits on a control, text or a floating widget. */
+.bmfm-pill {
+  width: 36px; height: 36px; padding: 0; justify-content: center; gap: 0;
+  max-width: none;
+}
+.bmfm-pill-txt { display: none; }
+.bmfm.playing .bmfm-pill { border-color: #e2bd6a; }
+.bmfm .bmfm-panel { max-height: calc(100dvh - 70px); }
+
+/* Touch screens (coarse pointer only, never viewport width): a finger-sized button. */
+@media (pointer: coarse) {
+  .bmfm-pill { width: 40px; height: 40px; }
+  .bmfm-ico { width: 40px; height: 40px; }
+}
+
+/* Shaft 13's valley is itself a high full-screen layer (230). Sit just above it, below global modals (300+). */
+body:has(.ev) .bmfm { z-index: 231; }
+/* Tuck the radio away during the arrival film, cinematics and valley dialogs. The music keeps playing. */
+body:has(.ev :is(.ev-arrival, .ev-screen, .ev-homecoming, .s13-modal-backdrop, .tb-backdrop, .gb-backdrop, [role="dialog"], [role="alertdialog"], dialog[open])) .bmfm {
+  visibility: hidden !important;
+}

@@ -1,3 +1,4 @@
+import { musicDuck } from '../audio/fmBus.js';
 // The Barn (v30+): synthesized Web Audio (including per-move Stadium signatures), plus the ring announcer's clips.
 import { LINES } from './announcer.js';
 let ac = null, on = false, clip = null;
@@ -60,7 +61,7 @@ let band = null;
 export const music = {
   start() {
     const a = on && ctx(); if (!a || band) return;
-    const out = a.createGain(); out.gain.setValueAtTime(0.0001, a.currentTime); out.gain.exponentialRampToValueAtTime(1, a.currentTime + 0.3); out.connect(a.destination);
+    const out = a.createGain(); out.gain.setValueAtTime(0.0001, a.currentTime); out.gain.exponentialRampToValueAtTime(1, a.currentTime + 0.3); out.connect(musicDuck(a, a.destination)); // Bunkmeister FM quiets the barn band
     const hiss = a.createBuffer(1, Math.ceil(a.sampleRate * 0.2), a.sampleRate), d = hiss.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const note = (f0, f1, t, dur, wave, vol) => {

@@ -1,3 +1,4 @@
+import { musicDuck } from '../audio/fmBus.js';
 import { createDrums, playCue } from '../bunkmanji/sounds.js';
 import { biomeAmbience, fieldSounds, forestSound } from './fieldSounds.js';
 import { nearestPass, traces } from '../../../server/valley/traces.js';
@@ -152,9 +153,14 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     depthFilter = ac.createBiquadFilter();
     depthFilter.frequency.value = 19000;
     scoreLevel = ac.createGain();
-    scoreLevel.connect(depthFilter).connect(bus);
+    // Bunkmeister FM: music, ambience, the den room tone and its motif go quiet while the station plays; effects don't.
+    const fmScore = musicDuck(ac), fmAmb = musicDuck(ac), fmRoom = musicDuck(ac), fmMotif = musicDuck(ac);
+    scoreLevel.connect(fmScore).connect(depthFilter).connect(bus);
+    fmAmb.connect(depthFilter);
+    fmRoom.connect(bus);
+    fmMotif.connect(bus);
     for (const [name, node] of Object.entries(channels)) {
-      node.connect(name === 'music' ? scoreLevel : name === 'ambient' ? depthFilter : bus);
+      node.connect(name === 'music' ? scoreLevel : name === 'ambient' ? fmAmb : name === 'room' ? fmRoom : name === 'motif' ? fmMotif : bus);
     }
     // A single quiet reflection on pitched tones. Dry transients stay crisp.
     echo = ac.createDelay(1);

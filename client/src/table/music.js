@@ -3,6 +3,7 @@
 // rules), pauses while the tab is hidden, and remembers on/off + volume in localStorage.
 import { TUNES, compile, hz, shuffleOrder } from './tunes.js';
 import { JP_TUNES, compileJP } from './tunes-jp.js';
+import { musicDuck } from '../audio/fmBus.js';
 // Which tune list plays follows the look: the anime theme gets 8-bit Japanese tunes, every other theme the piano.
 // Each theme can also be muted on its own ("per-theme mute"), on top of the main on/off switch.
 let theme = 'saloon', set = 'saloon';
@@ -31,7 +32,7 @@ function ensureCtx() {
   ctx = new AC();
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
   master = ctx.createGain(); master.gain.value = level();
-  master.connect(lp).connect(ctx.destination);
+  master.connect(musicDuck(ctx, lp)).connect(ctx.destination); // Bunkmeister FM: the piano goes quiet while the station plays
   // 25% pulse wave: the classic NES-ish lead
   const N = 32, re = new Float32Array(N), im = new Float32Array(N);
   for (let k = 1; k < N; k++) im[k] = (2 / (k * Math.PI)) * Math.sin(k * Math.PI * 0.25);

@@ -1,3 +1,4 @@
+import { musicDuck } from '../audio/fmBus.js';
 import { shaftSound } from './shaftSound.js';
 import { interceptAt, strikes } from './guideTiming.js';
 import { gateCatch, guideCall, movingGate } from './shaftEffects.js';
@@ -25,10 +26,10 @@ export function ritualAudio(ctx, options, still) {
   const main = bus(master, 1);
   // Leave the bug audible when the rest of the room goes silent.
   const voice = bus(master, options.effects / 100);
-  const music = bus(main, options.music / 100), effects = bus(main, options.effects / 100);
+  const music = bus(musicDuck(ctx, main), options.music / 100), effects = bus(main, options.effects / 100); // Bunkmeister FM quiets the score
   const pyramidGate = movingGate(ctx, effects, foley);
   const cage = movingGate(ctx, effects, foley);
-  const air = bus(main, options.ambient / 100);
+  const air = bus(musicDuck(ctx, main), options.ambient / 100); // ...and the room's ambience
   const track = shaftSound(ctx, music, effects);
   let distance = 0;
   const echo = ctx.createDelay();

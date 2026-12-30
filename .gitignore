@@ -31,3 +31,6 @@ client/public/throwdown/joe/
 
 # Supplied Christmas recording for the local El Halo build.
 client/public/elhalo/feliz-navidad.mp3
+
+# Bunkmeister FM songs are a private overlay, never committed.
+client/public/bunkmeister-fm/
