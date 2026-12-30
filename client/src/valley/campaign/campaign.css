@@ -482,3 +482,15 @@
     padding: 4px 5px;
   }
 }
+
+/* Desktop Journal Quests: trim a little vertical spacing so the default list fits. */
+@media (min-width: 901px) and (pointer: fine) {
+  .s13-card:has(> .s13-body > .s13-filter-row) > .s13-body .s13-item {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    gap: 2px;
+  }
+  .s13-card:has(> .s13-body > .s13-filter-row) > .s13-body > .s13-grid-2 {
+    gap: 6px;
+  }
+}
