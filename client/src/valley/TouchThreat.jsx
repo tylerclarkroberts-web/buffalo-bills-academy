@@ -25,7 +25,7 @@ export default function TouchThreat({ animal, me, look, bearing, legendary, stil
       ? 'alert'
       : 'calm';
 
-  let detail = action ? action.toLowerCase() : '';
+  let detail = action === 'Distracted' || action === 'Waiting below' ? action : (action ? action.toLowerCase() : '');
   const concise = {
     'Run to camp or sneak behind cover!': 'run or take cover!',
     'Exposed · Find long grass or gold ferns': 'exposed · find cover',
@@ -35,7 +35,8 @@ export default function TouchThreat({ animal, me, look, bearing, legendary, stil
   if (warning === 'Searching · Stay out of sight') detail = 'searching';
   else if (warning) {
     const text = concise[warning] || warning;
-    if (['bite', 'spit', 'charge', 'sweep'].includes(animal.mode)) detail = text;
+    if (animal.mode === 'treeWait') detail = 'Waiting below (' + Math.max(1, Math.ceil(animal.left || 8)) + 's)';
+    else if (['bite', 'spit', 'charge', 'sweep'].includes(animal.mode)) detail = text;
     else if (animal.mode === 'search') detail = 'searching · ' + text.charAt(0).toLowerCase() + text.slice(1);
     else detail = (action ? action.toLowerCase() + ' · ' : '') + text.charAt(0).toLowerCase() + text.slice(1);
   } else if (action === 'Predator') {

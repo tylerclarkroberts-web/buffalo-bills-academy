@@ -77,6 +77,18 @@ import { haunts } from './haunts.js';
 import { lampSeconds, switchLamp, drainLamp, restoreSites, leaveSite, preyFor, carrion, TimeSlips } from './nightShift.js';
 import { FaunVisit } from './visitor.js';
 import { burnMiner, lavaDistance } from './lava.js';
+import {
+  climbDown,
+  computeRockNoiseRadius,
+  ensureRockState,
+  inTree,
+  pickupRockPile,
+  rockView,
+  startClimb,
+  stepPlayerTree,
+  throwRock,
+  treeView,
+} from './treeRocks.js';
 import { duration as sightingDuration } from './sightings.js';
 import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } from './encounters.js';
 import { advancePounce, burrows, instinct, tip, temperament, watching } from './instinct.js';
@@ -302,6 +314,13 @@ function beach(a, sea) {
 function stride(p, t, rough, sea, chased, sneakSpeedMult = 1) {
   const intent = p.input?.until >= t ? p.input : null;
   if (intent) p.yaw = intent.yaw;
+  if (inTree(p)) {
+    p.vx = p.vz = p.speed = 0;
+    p.sneaking = false;
+    p.running = false;
+    p.dodge = 0;
+    return;
+  }
   const input = p.dodge > 0 ? p.dash : intent;
   const { x, z } = p;
   const depth = waterDepth(x, z, sea);
@@ -547,6 +566,8 @@ export class World {
     this.lessons = new CountyLessons();
     this.minerLooks = new WeakMap();
     this.geysers = [];
+  this.thrownRocks = [];
+  this.rockSerial = { value: 0 };
     this.geyserRng = null;
     this.dirty = false;
     this.epoch = '';
@@ -825,6 +846,13 @@ export class World {
     if (!p) return;
     this.lessons.disconnect(p);
     dropPick(p);
+    if (p.tree) {
+      const spot = nearestGround(p.tree.returnX, p.tree.returnZ, this.sky.sea);
+      p.x = spot.x;
+      p.z = spot.z;
+      p.tree = null;
+      p.altitude = 0;
+    }
     p.input = p.observation = null;
     if (p.burned) {
       const h = this.profile(p);
@@ -837,6 +865,10 @@ export class World {
   }
   leave(p, dead = false, cause = 'fall', attacker) {
     dropPick(p);
+    if (p.tree) {
+      p.tree = null;
+      p.altitude = 0;
+    }
     if (p.burned) {
       const h = this.profile(p);
       if (h) h.burned = { at: p.burned.at, x: p.x, z: p.z };
@@ -1282,8 +1314,41 @@ export class World {
     if (m.act === 'exit' && p.safe && p.acid) return note('Take your canister to the cart by the lift first.');
     if ((m.act === 'exit' && p.safe) || m.act === 'evacuate') return this.leave(p);
     if (p.burned) {
+      if (m.act === 'climbTree') return note('Too burned to climb — crawl back to Nurse Hikari at camp.');
+      if (m.act === 'throwRock') return note('Too burned to throw rocks — crawl back to Nurse Hikari at camp.');
       if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'load' || m.act === 'ship' || m.act === 'use') {
         return note('You’re burned — crawl back to Nurse Hikari at camp first.');
+      }
+      return;
+    }
+    if (m.act === 'climbTree') {
+      if (p.tree) return climbDown(p, t, this.sky.sea, note);
+      dropPick(p);
+      if (startClimb(p, t, this.sky.sea, note)) {
+        delete acidWork(p)?.target;
+        this.dirty = true;
+      }
+      return;
+    }
+    if (m.act === 'climbDown') {
+      if (climbDown(p, t, this.sky.sea, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'pickupRocks') {
+      if (pickupRockPile(p, h, t, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'throwRock') {
+      const rock = throwRock(p, h, m, t, this.sky.sea, stealthStats(h?.campaign), this.thrownRocks, note, this.rockSerial);
+      if (rock) {
+        if (typeof m._testRoll === 'number') rock._testRoll = m._testRoll;
+        this.dirty = true;
+      }
+      return;
+    }
+    if (inTree(p)) {
+      if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'use' || m.act === 'load' || m.act === 'ship') {
+        return note('Climb down before mining or interacting.');
       }
       return;
     }
@@ -1708,7 +1773,9 @@ export class World {
     if (p.lure) beach(p.lure, this.sky.sea);
     const rough = this.sky.surge > 0 || this.skyAt(p).weather === 'storm';
     const chased = this.dinosaurs.hunting(p);
+    ensureRockState(h, t);
     stride(p, t, rough, this.sky.sea, chased, stealthStats(h.campaign).sneakSpeedMult);
+    stepPlayerTree(p, t, this.sky.sea, (text) => say(p, text, t));
     diveStep(p, h, STEP);
     burnMiner(p, t);
     if (!p.hp) return this.leave(p, true, 'lava');
@@ -1861,6 +1928,18 @@ export class World {
       } else if (!a.ready) target = a;
     }
     b.behavior = undefined;
+    if (inTree(p)) {
+      // Partner tucks into the branches right beside the perched miner.
+      const side = (p.yaw || 0) + Math.PI / 2;
+      b.x = p.x + Math.sin(side) * 0.85;
+      b.z = p.z - Math.cos(side) * 0.85;
+      b.yaw = p.yaw;
+      b.altitude = Math.max(0, (p.altitude || 0) - 0.35);
+      b.swing = null;
+      b.swimming = false;
+      return;
+    }
+    if (b.altitude && b.type !== 'flier') b.altitude = 0;
     if (!target) {
       b.swing = null;
       const heading = p.heading ?? p.yaw;
@@ -2322,6 +2401,27 @@ export class World {
       }
     }
     this.nuisanceDinos.step(STEP, this.t, players.filter((pl) => !pl.burned), (pl) => this.profile(pl), (pl) => this.dinosaurs.hunting(pl));
+    // Process thrown rocks: emit noise on landing and prune expired rocks.
+    if (this.thrownRocks.length) {
+      for (const rock of this.thrownRocks) {
+        if (!rock.landed && this.t >= rock.landAt) {
+          rock.landed = true;
+          const radius = computeRockNoiseRadius(rock);
+          const wildRes = this.dinosaurs.hearRock(rock, radius, this.t, this.sky.sea, rock._testRoll);
+          const nuisanceRes = this.nuisanceDinos.hearRock(rock, radius, this.t);
+          const allDistracted = [...wildRes.distracted, ...nuisanceRes];
+          const owner = this.players[rock.owner];
+          if (owner && this.active(owner)) {
+            if (allDistracted.length) {
+              say(owner, 'Rock distracted ' + allDistracted[0] + '!', this.t);
+            } else if (wildRes.resisted.length) {
+              say(owner, wildRes.resisted[0] + ' ignored the rock — rocks work best while sneaking.', this.t);
+            }
+          }
+        }
+      }
+      this.thrownRocks = this.thrownRocks.filter((r) => this.t < r.expireAt);
+    }
     if (this.carrionTick !== Math.floor(this.t)) {
       this.carrionTick = Math.floor(this.t);
       this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);
@@ -2470,6 +2570,8 @@ export class World {
           lamp: q.lamp || undefined,
           battery: q === p ? Math.ceil(q.battery ?? lampSeconds) : undefined,
           depth: q.depth,
+          altitude: q.altitude || undefined,
+          treeState: q.tree?.phase || undefined,
           swimming: q.swimming || undefined,
           diving: q.diving || undefined,
           dive: q.dive,
@@ -2642,6 +2744,21 @@ export class World {
       remains: this.doc.sites.filter((v) => v.until > this.t && distance(v, p) < 75),
       dinosaurs: this.dinosaurs.view(p, this.t),
       spit: this.dinosaurs.effects(p,this.t),
+      tree: treeView(p, this.t),
+      rocks: rockView(p, h, this.t),
+      thrownRocks: this.thrownRocks
+        .filter((r) => distance({ x: r.toX, z: r.toZ }, p) < 95)
+        .map(({ id, fromX, fromZ, fromY, toX, toZ, start, landAt, landed }) => ({
+          id,
+          fromX,
+          fromZ,
+          fromY,
+          toX,
+          toZ,
+          flight: Math.max(0, Math.min(1, (this.t - start) / Math.max(0.1, landAt - start))),
+          landed,
+          sinceLand: landed ? Math.max(0, Number((this.t - landAt).toFixed(2))) : 0,
+        })),
       habitats,
       broods: this.ecology.sightings.broods.filter(near).map(({ x, z, start }) => ({
         kind: 'eggs', x, z, progress: (this.t - start) / sightingDuration.eggs,

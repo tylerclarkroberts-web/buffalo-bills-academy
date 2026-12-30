@@ -47,6 +47,7 @@ import CampaignDialogue from './campaign/CampaignDialogue.jsx';
 import CampaignJournal from './campaign/CampaignJournal.jsx';
 import NuisanceEncounter from './campaign/NuisanceEncounter.jsx';
 import HudSpacing from './HudSpacing.jsx';
+import { TreeRocksActions, TreeRocksTooltip } from './TreeRocksHud.jsx';
 import TouchThreat, { useCoarsePointer } from './TouchThreat.jsx';
 import './valley.css';
 
@@ -72,6 +73,8 @@ const keyMap = {
   KeyJ: 'journal',
   KeyK: 'campaign',
   KeyB: 'camp',
+  KeyV: 'climbTree',
+  KeyZ: 'throwRock',
   Escape: 'menu',
 };
 const walkKeys = [
@@ -322,6 +325,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const [preview, place] = useState(null);
   const [autoRun, setAutoRun] = useState(false);
   const [sneak, setSneak] = useState(false);
+  const pointerPos = useRef(null);
   const [campaignModal, setCampaignModal] = useState(null);
   const [dialogueNpc, setDialogueNpc] = useState(null);
   const [card, setCard] = useState(null);
@@ -662,6 +666,31 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       setSneak((v) => !v);
       return;
     }
+    if (action === 'climbTree') {
+      if (s.tree?.state) {
+        send({ act: 'climbDown' });
+      } else {
+        setSneak(false);
+        setAutoRun(false);
+        audio.cue('treeClimb');
+        send({ act: 'climbTree' });
+      }
+      return;
+    }
+    if (action === 'pickupRocks') {
+      send({ act: 'pickupRocks' });
+      return;
+    }
+    if (action === 'throwRock') {
+      if (!s.rocks || s.rocks.count <= 0 || s.rocks.cooldown > 0) return;
+      let pt = null;
+      if (pointerPos.current && !window.matchMedia?.('(pointer: coarse)').matches) {
+        pt = view.current?.pickGround?.(pointerPos.current.x, pointerPos.current.y, 0);
+      }
+      audio.cue('rockThrow');
+      send(pt ? { act: 'throwRock', x: pt.x, z: pt.z } : { act: 'throwRock' });
+      return;
+    }
     if (action === 'inspect') {
       if (canInspect) inspect(target);
       return;
@@ -891,7 +920,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     }
     async function connect() {
       try {
-        view.current = createScene(el, { onPickStrike: chimera => audio.cue(chimera ? 'chimeraCut' : 'pickCut') });
+        view.current = createScene(el, {
+          onPickStrike: (chimera) => audio.cue(chimera ? 'chimeraCut' : 'pickCut'),
+          onRockLand: () => audio.cue('rockThunk'),
+        });
         const r = await api('POST', '/valley/enter', {});
         if (!live) return;
         setLocker(r.locker);
@@ -1156,7 +1188,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     s.haul.length ? s.haul.length + '/' + (s.home.book.length ? capacity(s.home.tier) : 1) + ' caught' : null,
     s.acid ? 'First Acid · $' + drillArmValue(s.acid.value, s.acid.drill).toLocaleString('en-US') : s.safe && s.home.acid && 'First Acid',
     !s.safe && (s.haul.length || s.acid) && 'At risk',
-    burned ? (s.healing ? 'Healing at Nurse' : 'Burned · Crawling') : me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
+    burned ? (s.healing ? 'Healing at Nurse' : 'Burned · Crawling') : me.treeState === 'perched' ? 'Up a tree' : me.treeState === 'climbing' ? 'Climbing…' : me.diving ? 'Diving' : me.swimming ? 'Swimming' : me.sneaking ? (concealed ? 'Hidden' : pursued ? 'Exposed' : 'Quiet') :
       me.running ? 'Running' : me.depth > .05 ? 'Wading' : null,
   ].filter(Boolean).join(' · ');
   const lampKey = s?.target || hunt || me?.duel || incoming ? 'P' : 'F';
@@ -1287,6 +1319,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       <div className="ev" data-test="valley">
         <HudSpacing />
         <canvas
+        onMouseMove={(e) => { pointerPos.current = { x: e.clientX, y: e.clientY }; }}
           ref={canvas}
           aria-label="The Lost Valley"
           onContextMenu={(e) => e.preventDefault()}
@@ -1793,6 +1826,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (recordable && 'Glowing fossil · ' + pool.name) ||
                   (me.diving && (me.air <= 5 ? 'Low air · Surfacing soon' : pool?.habitat || 'Underwater')) ||
                   (canDive && newFossil && 'Dive and follow the glow') ||
+                  (me.treeState === 'perched' && 'Up a tree · Safe in the branches') ||
                   (me.swimming && 'Swimming · Reach shore to hunt') ||
                   (s.slip?.line && s.slip.kind !== 'ford' && s.slip.line) ||
                   (me.lamp && battery <= 5 && 'Lamp fading · Recharge at camp') ||
@@ -1824,6 +1858,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             )}
             {!panel && (
               <>
+                <TreeRocksTooltip s={s} me={me} burned={burned} />
                 <Joystick input={input} />
                 {!burned && !me.swimming && !caught && (s.safe || !s.clearing || !!s.haul.length) && (
                   <button
@@ -1844,7 +1879,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   </div>
                 )}
                 <div className="ev-actions">
-                  {canSearch && !seep && !incoming && (
+                  {canSearch && !me.treeState && !seep && !incoming && (
                     <button data-act="findAcid" aria-pressed={!!s.findingAcid} onClick={() => act.current('findAcid')}
                       aria-label={pet.name + (s.findingAcid ? ', stop searching for acid' : ', find acid')}>
                       <kbd>U</kbd>
@@ -1861,8 +1896,25 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                       Other seep
                     </button>
                   )}
-                  {canSneak &&
+                  {canSneak && !me.treeState &&
                     button('sneak', shelter && !me.sneaking ? 'Hide' : me.sneaking && (pursued || shelter) ? 'Stand' : 'Sneak', 'Q')}
+                  <TreeRocksActions
+                    s={s}
+                    me={me}
+                    burned={burned}
+                    fighting={fighting}
+                    onClimb={() => act.current('climbTree')}
+                    onPickupRocks={() => act.current('pickupRocks')}
+                    onThrowRock={(pt) => {
+                      if (pt) {
+                        audio.cue('rockThrow');
+                        send({ act: 'throwRock', x: pt.x, z: pt.z });
+                      } else {
+                        act.current('throwRock');
+                      }
+                    }}
+                    yawRef={{ get current() { return cam.yaw; } }}
+                  />
                   {canDive && button('dive', me.diving ? 'Surface' : 'Dive', 'N', false, !me.diving && me.air != null)}
                   {recordable && button('recordDive', 'Record', 'E', true)}
                   {focusable && button('next', 'Focus', 'Tab')}

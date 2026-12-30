@@ -4,6 +4,7 @@
 import { distance, inCamp } from '../land.js';
 import { nearbyHide } from '../dinosaurField.js';
 import { stealthStats } from './stealthGear.js';
+import { isPerched, ROCK_NUISANCE_MAX_PULL, clampPullPoint } from '../treeRocks.js';
 import { CAMPAIGN_NPCS } from './content.js';
 
 const NPC_SANCTUARY_RADIUS = 8;
@@ -293,13 +294,26 @@ export class NuisanceDinosaurManager {
   }
 
   step(dt, t, players, profileOf, huntedByPredator = () => false) {
-    // 1. Advance patrol positions
+    // 1. Advance patrol positions (or walk toward a thrown-rock lure)
     for (const d of this.dinos) {
       const spec = NUISANCE_SPECIES[d.species];
-      const target = d.waypoints[d.wpIndex];
+      if (d.lured && t >= d.lured.until) d.lured = null;
+      const target = d.lured || d.waypoints[d.wpIndex];
       const dist = distance(d, target);
-      const speed = d.shooUntil > t ? spec.speed * 0.45 : spec.speed;
-      if (dist <= 0.8) {
+      const speed = d.shooUntil > t ? spec.speed * 0.45 : d.lured ? spec.speed * 1.15 : spec.speed;
+      if (d.lured) {
+        if (dist > 1.3) {
+          const bearing = atan2(target.x - d.x, d.z - target.z);
+          const turn = atan2(sin(bearing - d.yaw), cos(bearing - d.yaw));
+          d.yaw += max(-dt * 4.2, min(dt * 4.2, turn));
+          const step = min(dist, speed * dt);
+          d.x += sin(bearing) * step;
+          d.z -= cos(bearing) * step;
+        } else {
+          // Pause and sniff around the landed rock.
+          d.yaw += sin(t * 2.1) * dt * 0.9;
+        }
+      } else if (dist <= 0.8) {
         d.wpIndex = (d.wpIndex + 1) % d.waypoints.length;
       } else {
         const bearing = atan2(target.x - d.x, d.z - target.z);
@@ -325,6 +339,7 @@ export class NuisanceDinosaurManager {
         huntedByPredator(p) ||
         p.swimming ||
         p.burned ||
+        isPerched(p) ||
         nearFriendlyCampNpc(p) ||
         (p.inDialogueUntil || 0) > t ||
         (p.nuisanceGraceUntil || 0) > t;
@@ -371,6 +386,28 @@ export class NuisanceDinosaurManager {
         }
       }
     }
+  }
+
+  hearRock(rock, radius, t) {
+    const distracted = [];
+    const targetPt = { x: rock.toX, z: rock.toZ };
+    for (const d of this.dinos) {
+      if (d.shooUntil > t) continue;
+      if (distance(d, targetPt) > radius) continue;
+      const dest = clampPullPoint(d.waypoints[0], targetPt, ROCK_NUISANCE_MAX_PULL);
+      d.lured = { x: dest.x, z: dest.z, until: t + 8.5 };
+      for (const pid of Object.keys(d.awareness)) {
+        const prev = d.awareness[pid];
+        if (!prev) continue;
+        const nextAlert = max(0, prev.alert * 0.4);
+        d.awareness[pid] = {
+          alert: nextAlert,
+          state: nextAlert >= 25 ? 'suspicious' : 'patrol',
+        };
+      }
+      distracted.push(NUISANCE_SPECIES[d.species]?.name || d.species);
+    }
+    return distracted;
   }
 
   shoo(dinoId, t) {

@@ -246,7 +246,7 @@ function effects(scene, floor) {
   };
 }
 
-export function createScene(canvas, { onPickStrike } = {}) {
+export function createScene(canvas, { onPickStrike, onRockLand } = {}) {
   const small = matchMedia('(pointer:coarse)').matches || canvas.clientWidth < 820;
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -283,6 +283,11 @@ export function createScene(canvas, { onPickStrike } = {}) {
   beacon.position.set(0, 4, 15.36);
   scene.add(glow, beacon);
   const visitDen = makeVisitorDen(scene, beacon, glow);
+  // Reusable thrown-rock pebbles for distraction arcs
+  const rockGeo = new T.DodecahedronGeometry(0.18, 0);
+  const rockMat = new T.MeshStandardMaterial({ color: 0x8e877b, roughness: 0.92, metalness: 0.05 });
+  const rockMeshes = new Map();
+  const landedRocks = new Set();
   const guidePin = new T.Mesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xffd137, fog: false }));
   const beam = new T.Mesh(
     new T.CylinderGeometry(0.39, 0.08, 1, 7),
@@ -494,7 +499,7 @@ export function createScene(canvas, { onPickStrike } = {}) {
       // Interpolate the actual world elevation with X/Z at packet cadence.
       // New arrivals and teleports appear at their correct height immediately.
       a.left = !a.frame || distance(point, p) > 6 ? 0 : 0.105;
-      const aloft = a.airborne || p.aim?.move === 'leap';
+      const aloft = a.airborne || p.aim?.move === 'leap' || (Number.isFinite(p.altitude) && p.altitude > 0.05);
       a.y = aloft && !carrier && Number.isFinite(p.altitude) ? floor(p.x, p.z) + p.altitude : null;
       a.x = p.x;
       a.z = p.z;
@@ -726,6 +731,58 @@ export function createScene(canvas, { onPickStrike } = {}) {
       }
     }
     campaignLayer.update(s.campaign, time);
+    // Highlight climbable tree trunk when within reach & rock pickup pile when nearby
+    if (s.tree?.nearby && !s.tree?.state) {
+      const tr = s.tree.nearby;
+      marks.ring(tr.x, tr.z, (tr.r || 1.1) + 0.52, 0.11, 0x8ef5a2, 0.85);
+    }
+    if (s.rocks?.pile && !s.tree?.state) {
+      const pile = s.rocks.pile;
+      marks.ring(pile.x, pile.z, 0.92, 0.08, 0xe8d5a8, 0.8);
+    }
+    // Render thrown rocks (parabolic flight arc + landing dust puff + expanding acoustic ripple)
+    const activeRockIds = new Set();
+    for (const r of s.thrownRocks || []) {
+      activeRockIds.add(r.id);
+      let mesh = rockMeshes.get(r.id);
+      if (!mesh) {
+        mesh = new T.Mesh(rockGeo, rockMat);
+        mesh.castShadow = true;
+        scene.add(mesh);
+        rockMeshes.set(r.id, mesh);
+      }
+      const u = r.landed ? 1 : r.flight;
+      const rx = r.fromX + (r.toX - r.fromX) * u;
+      const rz = r.fromZ + (r.toZ - r.fromZ) * u;
+      const startY = floor(r.fromX, r.fromZ) + (r.fromY || 0) + 1.25;
+      const endY = floor(r.toX, r.toZ) + 0.16;
+      const span = hypot(r.toX - r.fromX, r.toZ - r.fromZ);
+      const peak = min(4.8, 1.35 + span * 0.13);
+      const ry = startY + (endY - startY) * u + 4 * peak * u * (1 - u);
+      mesh.position.set(rx, ry, rz);
+      if (!r.landed && !reduced) {
+        mesh.rotation.x += dt * 11;
+        mesh.rotation.z += dt * 8;
+      }
+      if (r.landed) {
+        if (!landedRocks.has(r.id)) {
+          landedRocks.add(r.id);
+          if (!reduced) fx.burst(new V(r.toX, endY, r.toZ), 9, 0xd8cdb8, 2.4);
+          onRockLand?.(r);
+        }
+        if (r.sinceLand < 1.8) {
+          const alpha = max(0, 0.72 - r.sinceLand * 0.39);
+          marks.ring(r.toX, r.toZ, 0.65 + r.sinceLand * 5.2, 0.065, 0xffe49c, alpha);
+        }
+      }
+    }
+    for (const [rid, mesh] of rockMeshes) {
+      if (!activeRockIds.has(rid)) {
+        scene.remove(mesh);
+        rockMeshes.delete(rid);
+        landedRocks.delete(rid);
+      }
+    }
     // Campaign NPCs, runes and objectives can be tapped to target them.
     if (s.campaign) {
       for (const n of [...(s.campaign.npcs || []), ...(s.campaign.worldRunes || []), ...(s.campaign.objectives || [])]) {
@@ -1076,9 +1133,22 @@ export function createScene(canvas, { onPickStrike } = {}) {
     return id;
   }
 
+  function pickGround(x, y, baseY = 0) {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera({ x: (2 * (x - r.left)) / r.width - 1, y: 1 - (2 * (y - r.top)) / r.height }, camera);
+    const dy = ray.ray.direction.y;
+    if (dy >= -0.02) return null;
+    const tPlane = (baseY - ray.ray.origin.y) / dy;
+    if (tPlane <= 0 || tPlane > 60) return null;
+    const px = ray.ray.origin.x + ray.ray.direction.x * tPlane;
+    const pz = ray.ray.origin.z + ray.ray.direction.z * tPlane;
+    return { x: px, z: pz };
+  }
+
   return {
     draw,
     pick,
+    pickGround,
     project,
     projectEntity,
     dispose() {
