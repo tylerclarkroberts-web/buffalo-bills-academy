@@ -1973,7 +1973,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           />
         )}
         {!death && !error && s?.trainerBattle && (
-          <TrainerBattle battle={s.trainerBattle} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
+          <TrainerBattle battle={s.trainerBattle} me={me} send={send} onRelease={() => send({ act: 'trainerRelease' })} />
         )}
       </div>
       {!death && !error && (
