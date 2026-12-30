@@ -14,22 +14,11 @@ import './slotsRoom.css';
 
 const MACHINES_DESKTOP = [
   {
-    id: 'coming-1',
-    name: 'Coming Soon',
-    subtitle: 'High-Limit #3',
-    img: '/slots-assets/cabinet-coming-soon.webp',
-    x: 13,
-    y: 46,
-    standY: 64,
-    playable: false,
-    kind: 'coming',
-  },
-  {
     id: 'tootin-weenies',
     name: "Tootin' Weenies",
     subtitle: 'Classic · $1–$100',
     img: '/slots-assets/cabinet-tootin.webp',
-    x: 37,
+    x: 16,
     y: 45,
     standY: 64,
     playable: true,
@@ -41,12 +30,24 @@ const MACHINES_DESKTOP = [
     name: 'The Hobbit Hole',
     subtitle: 'Rent $225/mo · 5 In One Bed',
     img: '/slots-assets/cabinet-hobbit.webp',
-    x: 63,
+    x: 40,
     y: 45,
     standY: 64,
     playable: true,
     route: '/slots/hobbit-hole',
     kind: 'hobbit',
+  },
+  {
+    id: 'kyle-the-lamanite',
+    name: 'Kyle the Lamanite',
+    subtitle: '243 Ways · NEW',
+    img: '/slots-assets/kyle-lamanite/cabinet.webp',
+    x: 64,
+    y: 45,
+    standY: 64,
+    playable: true,
+    route: '/slots/kyle-the-lamanite',
+    kind: 'kyle',
   },
   {
     id: 'coming-2',
@@ -67,9 +68,9 @@ const MACHINES_MOBILE = [
     name: "Tootin' Weenies",
     subtitle: 'Classic · $1–$100',
     img: '/slots-assets/cabinet-tootin.webp',
-    x: 27,
+    x: 18,
     y: 42,
-    standY: 61,
+    standY: 62,
     playable: true,
     route: '/slots/tootin-weenies',
     kind: 'tootin',
@@ -77,14 +78,26 @@ const MACHINES_MOBILE = [
   {
     id: 'hobbit-hole',
     name: 'The Hobbit Hole',
-    subtitle: 'Rent $225/mo · NEW',
+    subtitle: 'Rent $225/mo',
     img: '/slots-assets/cabinet-hobbit.webp',
-    x: 73,
+    x: 50,
     y: 42,
-    standY: 61,
+    standY: 62,
     playable: true,
     route: '/slots/hobbit-hole',
     kind: 'hobbit',
+  },
+  {
+    id: 'kyle-the-lamanite',
+    name: 'Kyle the Lamanite',
+    subtitle: '243 Ways · NEW',
+    img: '/slots-assets/kyle-lamanite/cabinet.webp',
+    x: 82,
+    y: 42,
+    standY: 62,
+    playable: true,
+    route: '/slots/kyle-the-lamanite',
+    kind: 'kyle',
   },
 ];
 
@@ -370,6 +383,7 @@ export default function SlotsRoom() {
               <div className="sr-quick">
                 <button className="btn ghost small sr-tw-quick" onClick={() => walkToMachine(machines.find((m) => m.id === 'tootin-weenies'))} data-test="sr-quick-tootin">Tootin' Weenies</button>
                 <button className="btn small sr-hh-quick" onClick={() => walkToMachine(machines.find((m) => m.id === 'hobbit-hole'))} data-test="sr-quick-hobbit">The Hobbit Hole</button>
+                <button className="btn ghost small sr-tw-quick" onClick={() => walkToMachine(machines.find((m) => m.id === 'kyle-the-lamanite'))} data-test="sr-quick-kyle">{compact ? 'Kyle' : 'Kyle the Lamanite'}</button>
               </div>
             </div>
           )}
@@ -379,7 +393,7 @@ export default function SlotsRoom() {
         <EngagementModal
           initialTab={engTab}
           onClose={() => setEngTab(null)}
-          onClaimMachine={(m) => { setEngTab(null); navigate(m === 'hobbit-hole' ? '/slots/hobbit-hole' : '/slots/tootin-weenies'); }}
+          onClaimMachine={(m) => { setEngTab(null); navigate(m === 'hobbit-hole' ? '/slots/hobbit-hole' : m === 'kyle-the-lamanite' ? '/slots/kyle-the-lamanite' : '/slots/tootin-weenies'); }}
         />
       )}
     </div>

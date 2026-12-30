@@ -6,6 +6,7 @@ import SlotsRoom from './SlotsRoom.jsx';
 
 const TootinWeenies = lazy(() => import('./SlotsPage.jsx'));
 const HobbitHole = lazy(() => import('./HobbitHolePage.jsx'));
+const KyleLamanite = lazy(() => import('./KyleLamanitePage.jsx'));
 
 export default function SlotsRouter({ path = '/slots' }) {
   const sub = path.replace(/^\/slots\/?/, '').split('/')[0].toLowerCase();
@@ -14,6 +15,14 @@ export default function SlotsRouter({ path = '/slots' }) {
     return (
       <Suspense fallback={<div className="screen" />}>
         <HobbitHole />
+      </Suspense>
+    );
+  }
+
+  if (sub === 'kyle-the-lamanite') {
+    return (
+      <Suspense fallback={<div className="screen" />}>
+        <KyleLamanite />
       </Suspense>
     );
   }

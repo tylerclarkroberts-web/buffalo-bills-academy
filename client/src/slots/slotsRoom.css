@@ -465,3 +465,25 @@
   .sr-bank { flex: none; white-space: nowrap; font-size: 13px; padding: 3px 8px; }
   .sr-hud-r { flex: none; }
 }
+
+.sr-cab.cab-kyle.playable:hover, .sr-cab.cab-kyle.near {
+  filter: drop-shadow(0 0 22px rgba(96, 198, 224, 0.72));
+}
+.cab-kyle .sr-pool {
+  background: radial-gradient(ellipse, rgba(72, 168, 196, 0.45), transparent 70%);
+}
+.cab-kyle .sr-cab-plate {
+  border-color: #e4b45c;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.85), 0 0 12px rgba(72, 168, 196, 0.35);
+}
+.cab-kyle .sr-cab-plate small {
+  color: #8fd8ec;
+}
+@media (max-width: 720px) {
+  .sr-cab-img { width: clamp(88px, 24vw, 114px); }
+  .sr-cab-plate { padding: 2px 6px; }
+  .sr-cab-plate b { font-size: 10px; letter-spacing: 0.2px; }
+  .sr-cab-plate small { font-size: 8px; }
+  .sr-cab .jp-cab { min-width: 0 !important; max-width: 112px; padding: 3px 5px !important; font-size: 8.5px !important; }
+  .sr-cab .jp-cab-grand b { font-size: 11px !important; }
+}
