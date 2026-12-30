@@ -484,9 +484,9 @@ export class Expedition {
         const { mines } = this.service;
         const pick = { rate: mines.gear(id).rate, chimera: mines.chimera(id) };
         const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player), player.mining?.locker, pick);
+        if (!p) return ws.close(4004, 'All eight bunks are occupied');
         // Drill Arm on the evolved partner: same rule the Acid Mines use at clock-in.
         p.drillArm = mines.part(id) === 'drill';
-        if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');
         this.clients.set(id, ws);
