@@ -168,7 +168,7 @@ function blockers(root, areas) {
   return out;
 }
 
-function useFmSpot(root, open) {
+function useFmSpot(root, open, hidden) {
   const [spot, setSpot] = useState(null);
   const current = useRef(null);
   const openRef = useRef(open);
@@ -236,7 +236,7 @@ function useFmSpot(root, open) {
       window.removeEventListener('resize', schedule); window.removeEventListener('popstate', schedule); window.removeEventListener('scroll', schedule, true);
       mq?.removeEventListener?.('change', schedule);
     };
-  }, [root]);
+  }, [root, hidden]);
   return spot;
 }
 
@@ -256,7 +256,7 @@ export default function BunkmeisterPlayer() {
   const root = useRef(null);
   useEffect(() => { bootFm(); }, []);
   // Where to tuck the pill on each screen, so it never sits on a HUD or a touch control.
-  const spot = useFmSpot(root, s.open);
+  const spot = useFmSpot(root, s.open, s.inMine);
   useEffect(() => {
     if (!s.open) return undefined;
     const off = (e) => { if (root.current && !root.current.contains(e.target) && !(e.target.closest && e.target.closest('[data-test^="bunkmeister-"]'))) fm.setOpen(false); };
@@ -267,6 +267,7 @@ export default function BunkmeisterPlayer() {
   }, [s.open]);
 
   const label = s.playing ? s.title : s.blocked ? 'Tap to resume' : STATION;
+  if (s.inMine) return null;
   return (
     <div ref={root} className={'bmfm' + (spot && spot.coarse ? ' coarse' : '') + (s.open ? ' open' : '') + (s.playing ? ' playing' : '')} style={spotStyle(spot)} data-fm-player data-test="bunkmeister-player" data-playing={s.playing ? '1' : '0'} data-track={s.track}>
       {s.open && (

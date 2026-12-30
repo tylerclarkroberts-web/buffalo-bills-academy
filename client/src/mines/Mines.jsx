@@ -69,6 +69,7 @@ import { DANCES, DANCE_BY_ID } from '../../../server/engine/dances.js';
 import { Crew, CREW, Flicker, ScareGate } from './horror.js';
 import JumpScare from './JumpScare.jsx';
 import './mines.css';
+import { fm } from '../audio/fmEngine.js';
 import { MINE_LORE } from '../../../server/engine/lore.js';
 import { GET_UP, HITS_TO_DROP, HIT_FORGET_MS } from '../../../server/engine/npc-miners.js';
 import { MazodeChase } from './MazodeChase.jsx';
@@ -332,6 +333,12 @@ export default function Mines() {
     if (talking) audio.current.stop();
     else if (phase === 'intro' && sound) audio.current.start();
   }, [talking, phase, sound]);
+  // Bunkmeister FM stays on the surface: the shift office, not the mines themselves.
+  const insideMine = ['boarding', 'ritual', 'descent', 'valley', 'play'].includes(phase);
+  React.useLayoutEffect(() => {
+    fm.setInMine(insideMine);
+  }, [insideMine]);
+  React.useLayoutEffect(() => () => fm.setInMine(false), []);
   const score = useRef(null);
   if (!score.current) score.current = soundscape();
   const officeSound = useRef(false);

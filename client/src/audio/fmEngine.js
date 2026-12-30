@@ -12,6 +12,9 @@ let playing = false; // actually making sound
 let wantOn = false; // the player wants to play (remembered "on"), possibly waiting for a tap
 let blocked = false; // waiting for a user gesture
 let error = '';
+let inMine = false;
+let pendingPlay = false;
+let resumeAfterMine = false;
 let open = false;
 let armed = false;
 let lastSave = 0;
@@ -30,7 +33,7 @@ export function state() {
   init();
   const t = TRACKS[prefs.track];
   return {
-    playing, wantOn, blocked, error, open, vol: prefs.vol, track: prefs.track, title: t.title,
+    playing, wantOn, blocked, inMine, error, open, vol: prefs.vol, track: prefs.track, title: t.title,
     time: audio ? audio.currentTime : prefs.pos, duration: audio && Number.isFinite(audio.duration) ? audio.duration : t.duration,
     count: TRACKS.length,
   };
@@ -51,8 +54,8 @@ function el() {
   audio.volume = prefs.vol;
   audio.src = TRACKS[prefs.track].src;
   if (prefs.pos > 0) { const p = prefs.pos; audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = p; } catch { /* */ } }, { once: true }); }
-  audio.addEventListener('ended', () => { step(1, { auto: true }); });
-  audio.addEventListener('play', () => { playing = true; blocked = false; error = ''; setFmPlaying(true); mediaState(); emit(); });
+  audio.addEventListener('ended', () => { if (inMine) return; step(1, { auto: true }); });
+  audio.addEventListener('play', () => { if (inMine) { audio.pause(); return; } playing = true; blocked = false; error = ''; setFmPlaying(true); mediaState(); emit(); });
   audio.addEventListener('pause', () => { playing = false; setFmPlaying(false); mediaState(); persist(); emit(); });
   audio.addEventListener('error', () => { error = 'This track did not load.'; playing = false; setFmPlaying(false); emit(); });
   audio.addEventListener('timeupdate', () => {
@@ -76,12 +79,19 @@ function load(i, pos = 0) {
 }
 
 async function start() {
+  if (inMine) return;
   const a = el();
+  // Mark the intent immediately so entering a mine before playback starts still remembers it.
+  pendingPlay = true;
   wantOn = true;
   try {
     await a.play();
+    if (inMine) { a.pause(); return; }
+    pendingPlay = false;
     blocked = false;
   } catch (e) {
+    if (inMine) return;
+    pendingPlay = false;
     // NotAllowedError: needs a tap first. Anything else (missing file) surfaces as an error.
     if (e && e.name === 'NotAllowedError') blocked = true;
     else if (e && e.name !== 'AbortError') error = 'This track did not load.';
@@ -92,6 +102,7 @@ async function start() {
 
 function step(dir, { auto = false } = {}) {
   init();
+  if (inMine) return;
   const i = dir > 0 ? nextIndex(prefs.track) : prevIndex(prefs.track);
   const wasPlaying = playing || auto || wantOn;
   load(i, 0);
@@ -101,11 +112,12 @@ function step(dir, { auto = false } = {}) {
 
 export const fm = {
   play() { init(); arm(); return start(); },
-  pause() { init(); wantOn = false; blocked = false; if (audio) audio.pause(); persist(); emit(); },
+  pause() { init(); if (inMine) resumeAfterMine = false; pendingPlay = false; wantOn = false; blocked = false; if (audio) audio.pause(); persist(); emit(); },
   toggle() { init(); if (playing) fm.pause(); else fm.play(); },
   next() { init(); arm(); step(1); },
   prev() {
     init(); arm();
+    if (inMine) return;
     if (audio && audio.currentTime > 4) { audio.currentTime = 0; persist({ pos: 0 }); emit(); return; }
     step(-1);
   },
@@ -118,6 +130,30 @@ export const fm = {
   setOpen(v) { init(); open = !!v; persist(); emit(); },
   /** Lobby entry: open the player and start the station (called from a tap). */
   openAndPlay() { init(); open = true; arm(); return start(); },
+  /** The mines have their own sound. Suspend the station without losing the listener's track or position. */
+  setInMine(on) {
+    init();
+    on = !!on;
+    if (on === inMine) return;
+    inMine = on;
+    if (on) {
+      resumeAfterMine = wantOn && (blocked || (!!audio && (playing || pendingPlay || !audio.paused)));
+      if (audio) {
+        audio.pause();
+        playing = false;
+        pendingPlay = false;
+        persist();
+      }
+      setFmPlaying(false);
+      mediaState();
+      emit();
+      return;
+    }
+    const resume = resumeAfterMine;
+    resumeAfterMine = false;
+    emit();
+    if (resume && wantOn) start();
+  },
   /** Test hook. */
   _audio() { return audio; },
 };
@@ -145,11 +181,11 @@ function mediaSession() {
   if (!ms) return;
   const on = (name, fn) => { try { ms.setActionHandler(name, fn); } catch { /* unsupported action */ } };
   on('play', () => fm.play());
-  on('pause', () => fm.pause());
+  on('pause', () => { if (!inMine) fm.pause(); });
   on('nexttrack', () => fm.next());
   on('previoustrack', () => fm.prev());
-  on('seekto', (d) => { if (audio && d && Number.isFinite(d.seekTime)) { audio.currentTime = d.seekTime; position(); } });
-  on('stop', () => fm.pause());
+  on('seekto', (d) => { if (!inMine && audio && d && Number.isFinite(d.seekTime)) { audio.currentTime = d.seekTime; position(); } });
+  on('stop', () => { if (!inMine) fm.pause(); });
   metadata();
 }
 function metadata() {

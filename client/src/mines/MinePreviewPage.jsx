@@ -1,6 +1,7 @@
 // Admin/dev-only harness: a lit mid-tunnel with the camera already facing the stick insect or STEEZE,
 // or a frozen battle / intro, so screenshots do not depend on maze walking.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { fm } from '../audio/fmEngine.js';
 import { api, useSession, signInUrl } from '../api.js';
 import { navigate } from '../App.jsx';
 import { BoScreen, BO_BUTTON } from '../admin/AdminBoundary.jsx';
@@ -25,6 +26,12 @@ export default function MinePreviewPage() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => { document.title = `Preview mines · Buffalo Bill's Academy`; }, []);
+  const previewVisible = !!gate.data?.preview;
+  useLayoutEffect(() => {
+    if (!previewVisible) return undefined;
+    fm.setInMine(true);
+    return () => fm.setInMine(false);
+  }, [previewVisible]);
   useEffect(() => {
     let stop = false;
     setGate((g) => ({ ...g, loading: true }));
