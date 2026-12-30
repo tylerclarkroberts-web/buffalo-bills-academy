@@ -89,6 +89,8 @@ import {
   throwRock,
   treeView,
 } from './treeRocks.js';
+import { Goats, takeGoat, throwMeat, meatView, ensureMeat } from './goats.js';
+import { isPredator } from './dinosaurField.js';
 import { duration as sightingDuration } from './sightings.js';
 import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } from './encounters.js';
 import { advancePounce, burrows, instinct, tip, temperament, watching } from './instinct.js';
@@ -568,6 +570,9 @@ export class World {
     this.geysers = [];
   this.thrownRocks = [];
   this.rockSerial = { value: 0 };
+  this.goats = new Goats();
+  this.meatSerial = { value: 0 };
+  this.goatHuntAt = 0;
     this.geyserRng = null;
     this.dirty = false;
     this.epoch = '';
@@ -1316,6 +1321,7 @@ export class World {
     if (p.burned) {
       if (m.act === 'climbTree') return note('Too burned to climb — crawl back to Nurse Hikari at camp.');
       if (m.act === 'throwRock') return note('Too burned to throw rocks — crawl back to Nurse Hikari at camp.');
+      if (m.act === 'throwMeat' || m.act === 'takeGoat') return note('Too burned to bother goats — crawl back to Nurse Hikari at camp.');
       if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'load' || m.act === 'ship' || m.act === 'use') {
         return note('You’re burned — crawl back to Nurse Hikari at camp first.');
       }
@@ -1336,6 +1342,17 @@ export class World {
     }
     if (m.act === 'pickupRocks') {
       if (pickupRockPile(p, h, t, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'takeGoat') {
+      if (takeGoat(p, h, this.goats, t, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'throwMeat') {
+      const piece = throwMeat(p, h, m, t, this.sky.sea, this.goats.meat, note, this.meatSerial);
+      if (piece) {
+        this.dirty = true;
+      }
       return;
     }
     if (m.act === 'throwRock') {
@@ -2422,6 +2439,54 @@ export class World {
       }
       this.thrownRocks = this.thrownRocks.filter((r) => this.t < r.expireAt);
     }
+    // Goats: simulate nearby herds, land thrown Goat Meat and let predators smell it.
+    {
+      const predators = [];
+      for (const a of this.dinosaurs.visits.values()) {
+        if (isPredator(a.species) && a.mode !== 'leave') predators.push(a);
+      }
+      this.goats.step(players, predators, this.t, STEP, this.sky.sea);
+      for (const piece of this.goats.meat) {
+        // Keep sniffing while the meat is appetising so predators that wander into range later notice it;
+        // each predator judges a given piece only once.
+        if (piece.landed && this.t >= (piece.smellAt || 0)) {
+          piece.smellAt = this.t + 0.5;
+          const res = this.dinosaurs.smellMeat(piece, this.t, this.sky.sea, piece._testRoll);
+          const owner = this.players[piece.owner];
+          if (owner && this.active(owner)) {
+            if (res.lured.length) {
+              const first = res.lured[0];
+              say(
+                owner,
+                first.guard
+                  ? first.name + ' caught the scent of Goat Meat and left its seep!'
+                  : first.name + ' caught the scent of Goat Meat!'
+              , this.t);
+            } else if (res.resisted.length) {
+              say(owner, res.resisted[0] + ' ignored the Goat Meat.', this.t);
+            }
+          }
+        }
+      }
+      // Ambient life: an idle predator occasionally hunts a nearby goat.
+      if (this.t >= this.goatHuntAt) {
+        this.goatHuntAt = this.t + 4;
+        for (const a of predators) {
+          if (a.target || a.meatBait || a.guard || a.mode === 'feed' || Math.random() > 0.12) continue;
+          const goat = this.goats.all().find((g) => distance(g, a) < 26);
+          if (!goat) continue;
+          this.goats.removeGoat(goat, this.t, 'hunted');
+          a.interest = { x: goat.x, z: goat.z, meat: true };
+          a.mode = 'feed';
+          a.until = this.t + 7;
+          break;
+        }
+      }
+      for (const p of players) {
+        const h = this.profile(p);
+        if (h && ensureMeat(h, this.t) < 0) say(p, 'Your Goat Meat spoiled.', this.t);
+      }
+    }
     if (this.carrionTick !== Math.floor(this.t)) {
       this.carrionTick = Math.floor(this.t);
       this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);
@@ -2746,6 +2811,8 @@ export class World {
       spit: this.dinosaurs.effects(p,this.t),
       tree: treeView(p, this.t),
       rocks: rockView(p, h, this.t),
+      goatMeat: meatView(p, h, this.goats, this.t),
+      ...this.goats.view(p, this.t),
       thrownRocks: this.thrownRocks
         .filter((r) => distance({ x: r.toX, z: r.toZ }, p) < 95)
         .map(({ id, fromX, fromZ, fromY, toX, toZ, start, landAt, landed }) => ({
