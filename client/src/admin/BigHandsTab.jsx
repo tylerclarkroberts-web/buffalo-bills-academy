@@ -2,6 +2,7 @@
 // Nothing here is a hand: no chips move, nothing is written, and no show is marked watched.
 import React, { useState } from 'react';
 import { BIG_POT_DOLLARS, MEGA_POT_DOLLARS, MIN_BIG_BLIND, SCENES, FOLD_SCENES, POWER_SCENE, POWER_POT_DOLLARS } from '../../../server/bigHand.js';
+import { FOLD_REGRET_CUTSCENE_POT, FOLD_REGRET_LIVE, FOLD_REGRET_SCENE } from '../../../server/foldRegret.js';
 import { avatarSrc } from '../avatar/Bust.jsx';
 import { useModes } from '../modes/Modes.jsx';
 import { reducedMotion } from '../themes/store.js';
@@ -87,6 +88,13 @@ export default function BigHandsTab({ players }) {
           ))}
           <button type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={POWER_SCENE.id} onClick={() => play(POWER_SCENE, 'top5', 12400)}>
             <b>{POWER_SCENE.title}</b><span>{POWER_SCENE.ms / 1000}s · over {money(POWER_POT_DOLLARS)}<em>▶ Play</em></span>
+          </button>
+        </div>
+      </Panel>
+      <Panel title={`Fold regret: folded the best hand at showdown (${money(FOLD_REGRET_CUTSCENE_POT)}+ pot, private to folder · ${FOLD_REGRET_LIVE ? 'live' : 'preview-only'})`}>
+        <div className="bo-scenes">
+          <button type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={FOLD_REGRET_SCENE.id} onClick={() => play(FOLD_REGRET_SCENE, 'top30', 1850)}>
+            <b>{FOLD_REGRET_SCENE.title}</b><span>{FOLD_REGRET_SCENE.ms / 1000}s · private parody<em>▶ Play</em></span>
           </button>
         </div>
       </Panel>
