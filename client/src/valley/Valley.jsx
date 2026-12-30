@@ -1859,7 +1859,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   </div>
                 )}
                 <div className="ev-actions">
-                  {canSearch && !seep && !incoming && (
+                  {canSearch && !me.treeState && !seep && !incoming && (
                     <button data-act="findAcid" aria-pressed={!!s.findingAcid} onClick={() => act.current('findAcid')}
                       aria-label={pet.name + (s.findingAcid ? ', stop searching for acid' : ', find acid')}>
                       <kbd>U</kbd>
@@ -1876,7 +1876,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                       Other seep
                     </button>
                   )}
-                  {canSneak &&
+                  {canSneak && !me.treeState &&
                     button('sneak', shelter && !me.sneaking ? 'Hide' : me.sneaking && (pursued || shelter) ? 'Stand' : 'Sneak', 'Q')}
                   <TreeRocksActions
                     s={s}

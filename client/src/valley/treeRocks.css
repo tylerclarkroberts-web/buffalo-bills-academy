@@ -34,7 +34,7 @@
 .s13-tr-tip {
   position: fixed;
   left: 50%;
-  bottom: 92px;
+  bottom: 146px;
   transform: translateX(-50%);
   z-index: 65;
   max-width: min(92vw, 440px);
@@ -59,7 +59,8 @@
     padding: 6px 11px;
   }
   .s13-tr-tip {
-    bottom: 76px;
+    top: 58px;
+    bottom: auto;
     font-size: 12px;
     padding: 6px 12px;
   }
