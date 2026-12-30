@@ -517,6 +517,8 @@ export class Expedition {
             // Checkpoint the spent jar and its outcome before another message
             // or inventory read can settle the pending shop debit.
             if (msg?.act === 'capture' && world.dirty) this.save();
+            // Keep the one-time Scrip debit and Grapple Gun ownership in the same checkpoint.
+            if (msg?.act === 'campaignBuyGear' && msg.gearId === 'grapple-gun' && world.dirty) this.save();
           } catch (e) {
             console.error('Expedition action failed', e);
             ws.close(1011, 'Action interrupted. Rejoin to check your pack.');

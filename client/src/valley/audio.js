@@ -503,6 +503,19 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
         noise(at + 0.03, 1850, 720, 0.28, 0.09);
         tone(at + 0.14, 180, 260, 0.12, 0.06, 'triangle');
         break;
+      case 'grappleFire':
+        // Spring clack, rope whir rising as the line pays out, soft wooden tock as the hook bites bark
+        tone(at, 520, 180, 0.05, 0.09, 'square');
+        noise(at + 0.01, 900, 2600, 0.42, 0.055);
+        tone(at + 0.05, 240, 620, 0.38, 0.035, 'triangle');
+        tone(at + 0.46, 210, 120, 0.12, 0.11, 'triangle');
+        noise(at + 0.46, 1500, 500, 0.1, 0.07);
+        break;
+      case 'grappleLand':
+        // Settling into the branches: leafy rustle and a gentle creak
+        noise(at, 2400, 900, 0.26, 0.06);
+        tone(at + 0.02, 170, 140, 0.22, 0.05, 'sine');
+        break;
       case 'rockThrow':
         // Quick airy whoosh
         noise(at, 1400, 620, 0.14, 0.07);

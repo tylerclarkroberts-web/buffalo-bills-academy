@@ -1,4 +1,5 @@
 import { travelFraction, turnRate } from './motion.js';
+import { bestGrappleTree } from '../../../server/valley/grapple.js';
 import * as T from 'three';
 import { height, blocked, clearLine, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
@@ -288,6 +289,38 @@ export function createScene(canvas, { onPickStrike, onRockLand } = {}) {
   const rockMat = new T.MeshStandardMaterial({ color: 0x8e877b, roughness: 0.92, metalness: 0.05 });
   const rockMeshes = new Map();
   const landedRocks = new Set();
+  // Grapple Gun rope and hook (hidden unless a zip is in flight)
+  // A narrow reusable tube stays readable as a rope at a distance (WebGL lines are only one pixel wide).
+  const ropeSegments = 16, ropeSides = 5;
+  const ropeGeometry = new T.BufferGeometry();
+  const ropePositions = new T.BufferAttribute(new Float32Array((ropeSegments + 1) * ropeSides * 3), 3);
+  ropeGeometry.setAttribute('position', ropePositions);
+  const ropeIndices = [];
+  for (let i = 0; i < ropeSegments; i++) for (let j = 0; j < ropeSides; j++) {
+    const a = i * ropeSides + j, b = i * ropeSides + (j + 1) % ropeSides;
+    ropeIndices.push(a, a + ropeSides, b, b, a + ropeSides, b + ropeSides);
+  }
+  ropeGeometry.setIndex(ropeIndices);
+  const grappleRope = new T.Mesh(
+    ropeGeometry,
+    new T.MeshBasicMaterial({ color: 0xf1dfb8, transparent: true, opacity: 0.95, fog: false, toneMapped: false, side: T.DoubleSide })
+  );
+  grappleRope.frustumCulled = false;
+  grappleRope.visible = false;
+  scene.add(grappleRope);
+  const grappleHook = new T.Mesh(
+    new T.OctahedronGeometry(0.16),
+    new T.MeshStandardMaterial({ color: 0xb9b1a2, roughness: 0.45, metalness: 0.6 })
+  );
+  grappleHook.visible = false;
+  scene.add(grappleHook);
+  const grappleSight = new T.Mesh(
+    new T.TorusGeometry(0.42, 0.055, 8, 28),
+    new T.MeshBasicMaterial({ color: 0xffd68c, transparent: true, opacity: 0.85, fog: false, toneMapped: false, depthWrite: false })
+  );
+  grappleSight.visible = false;
+  grappleSight.renderOrder = 4;
+  scene.add(grappleSight);
   const guidePin = new T.Mesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xffd137, fog: false }));
   const beam = new T.Mesh(
     new T.CylinderGeometry(0.39, 0.08, 1, 7),
@@ -735,6 +768,69 @@ export function createScene(canvas, { onPickStrike, onRockLand } = {}) {
     if (s.tree?.nearby && !s.tree?.state) {
       const tr = s.tree.nearby;
       marks.ring(tr.x, tr.z, (tr.r || 1.1) + 0.52, 0.11, 0x8ef5a2, 0.85);
+    }
+    // Grapple Gun: subtle warm reticle around the tree the hook would catch.
+    const grappleTarget =
+      s.grapple?.owned && !s.tree?.state && !s.safe && !me.swimming && !me.diving &&
+      (!s.grapple.blocked || s.grapple.blocked === 'cooldown')
+        ? bestGrappleTree(me, yaw, sea)
+        : null;
+    if (grappleTarget && s.grapple?.owned && !s.tree?.state) {
+      const tr = grappleTarget;
+      const pulse = reduced ? 0 : 0.08 * sin(time * 3.2);
+      marks.ring(tr.x, tr.z, (tr.r || 1.1) + 0.95 + pulse, 0.07, 0xffd68c, s.grapple.blocked ? 0.35 : 0.8);
+      marks.ring(tr.x, tr.z, (tr.r || 1.1) + 0.5, 0.045, 0xfff1cf, s.grapple.blocked ? 0.2 : 0.45);
+      // Small warm hook-sight on the trunk at branch height, so the target reads even through undergrowth.
+      grappleSight.visible = true;
+      // Place the sight on the side of the trunk facing the miner so the trunk doesn't hide it.
+      const toward = Math.atan2(me.x - tr.x, me.z - tr.z);
+      const front = (tr.r || 1.1) + 0.15;
+      grappleSight.position.set(
+        tr.x + Math.sin(toward) * front,
+        floor(tr.x, tr.z) + (tr.perchY || 3.6) + 0.15 + pulse * 1.5,
+        tr.z + Math.cos(toward) * front
+      );
+      grappleSight.rotation.set(0, toward, 0);
+      grappleSight.material.opacity = s.grapple.blocked ? 0.35 : 0.85;
+    } else {
+      grappleSight.visible = false;
+    }
+    // Grapple rope: a gently curved line from the miner up to the branches while zipping.
+    if (s.tree?.grapple && s.tree.state === 'climbing' && me) {
+      const prog = Math.max(0, Math.min(1, s.tree.progress || 0));
+      const a = new V(me.x, floor(me.x, me.z) + (me.altitude || 0) + 1.25, me.z);
+      const toward = Math.atan2(s.tree.fromX - s.tree.x, s.tree.fromZ - s.tree.z);
+      const end = new V(
+        s.tree.x + Math.sin(toward) * 0.65,
+        floor(s.tree.x, s.tree.z) + (s.tree.perchY || 3.6) + 0.6,
+        s.tree.z + Math.cos(toward) * 0.65
+      );
+      const b = a.clone().lerp(end, Math.min(1, 0.35 + prog * 4));
+      const control = a.clone().lerp(b, 0.5);
+      control.y += Math.min(1.1, a.distanceTo(b) * 0.06);
+      const curve = new T.QuadraticBezierCurve3(a, control, b);
+      const side = new V(b.z - a.z, 0, a.x - b.x);
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      side.normalize();
+      const tangent = new V(), normal = new V();
+      for (let i = 0; i <= ropeSegments; i++) {
+        const u = i / ropeSegments;
+        const c = curve.getPoint(u);
+        curve.getTangent(u, tangent);
+        normal.crossVectors(tangent, side).normalize();
+        for (let j = 0; j < ropeSides; j++) {
+          const angle = (j / ropeSides) * Math.PI * 2;
+          const x = Math.cos(angle) * 0.035, y = Math.sin(angle) * 0.035;
+          ropePositions.setXYZ(i * ropeSides + j, c.x + side.x * x + normal.x * y, c.y + side.y * x + normal.y * y, c.z + side.z * x + normal.z * y);
+        }
+      }
+      ropePositions.needsUpdate = true;
+      grappleRope.visible = true;
+      grappleHook.visible = true;
+      grappleHook.position.copy(b);
+    } else {
+      grappleRope.visible = false;
+      grappleHook.visible = false;
     }
     if (s.rocks?.pile && !s.tree?.state) {
       const pile = s.rocks.pile;

@@ -1,0 +1,68 @@
+/* Shaft 13 Grapple Gun — matches the tree/rock buttons; touch button only on coarse pointers */
+.ev-actions button.s13-grapple-btn {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  border-color: rgba(214, 184, 132, 0.5);
+}
+
+.ev-actions button.s13-grapple-btn.s13-grapple-ready {
+  border-color: rgba(255, 214, 140, 0.85);
+  color: #ffe9bf;
+}
+
+.ev-actions button.s13-grapple-btn:disabled {
+  opacity: 0.48;
+}
+
+.s13-grapple-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+@media (pointer: coarse) {
+  .ev-actions button.s13-grapple-btn {
+    display: inline-flex;
+    min-height: 40px;
+    padding: 6px 11px;
+  }
+}
+
+/* Desktop has one keyboard control and a small, non-interactive sight. */
+.s13-grapple-reticle {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 7px);
+  white-space: nowrap;
+
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(16, 22, 18, 0.72);
+  color: #f1dfb8;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.48;
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 0.15s;
+}
+.s13-grapple-reticle svg { width: 18px; height: 18px; }
+.s13-grapple-reticle.s13-grapple-ready { opacity: 1; color: #ffe9bf; }
+
+.s13-grapple-tip {
+  max-width: min(78vw, 400px);
+  border-radius: 14px;
+  text-wrap: balance;
+}
+@media (pointer: coarse) {
+  .s13-grapple-reticle { display: none; }
+  .s13-grapple-tip {
+    left: 50%;
+    top: auto;
+    bottom: 210px;
+  }
+}
