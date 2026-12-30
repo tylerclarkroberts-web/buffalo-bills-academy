@@ -283,53 +283,25 @@ test('Rare secret symbol probability matches 1/SECRET_SYMBOL_ODDS and pays fixed
   }
 });
 
-test('Slack win posts fire on big hits/bonuses/secrets and obey per-player & global rate limits', () => {
+test('Slack win posts are off for big hits, bonuses, jackpots and secrets', () => {
   const posted = [];
-  const fakeSlack = {
-    postChannel: (channel, payload) => {
-      posted.push({ channel, ...payload });
-      return Promise.resolve({ ok: true });
-    },
-  };
+  const fakeSlack = { postChannel: (channel, payload) => { posted.push({ channel, ...payload }); return Promise.resolve({ ok: true }); } };
   const h = makeHarness({ slackClient: fakeSlack });
   try {
-    const p1 = h.makePlayer('s1', 'PlayerOne');
-    const p2 = h.makePlayer('s2', 'PlayerTwo');
-
-    // Small win -> no post
-    h.eng.recordSpin(p1, { machine: 'tootin-weenies', bet: 1, win: 5, x: 5, grid: [] });
-    assert.equal(posted.length, 0);
-
-    // Big win (>=25x and >=$50) -> posts
-    h.eng.recordSpin(p1, { machine: 'tootin-weenies', bet: 5, win: 150, x: 30, grid: [] });
-    assert.equal(posted.length, 1);
-    assert.equal(posted[0].channel, '#test-academy');
-    assert.match(posted[0].text, /PlayerOne/);
-
-    // Same player 1 minute later -> blocked by 10-min per-player cooldown
-    h.advance(60e3);
-    h.eng.recordSpin(p1, { machine: 'hobbit-hole', bet: 5, win: 200, x: 40, grid: [] });
-    assert.equal(posted.length, 1);
-
-    // Different player 1 minute later -> blocked by 2-min global gap
-    h.eng.recordSpin(p2, { machine: 'hobbit-hole', bet: 5, win: 200, x: 40, grid: [] });
-    assert.equal(posted.length, 1);
-
-    // After global gap passes -> p2 can post
-    h.advance(SLACK_RATE_LIMITS.globalGapMs);
-    h.eng.recordSpin(p2, { machine: 'hobbit-hole', bet: 5, win: 200, x: 40, grid: [], feature: 'cheapRent' });
-    assert.equal(posted.length, 2);
-
-    // Global hourly cap (6 posts/hour) stops the 7th post
-    for (let i = 3; i <= 8; i++) {
-      h.advance(SLACK_RATE_LIMITS.globalGapMs + 1000);
-      const px = h.makePlayer(`sp${i}`, `Player${i}`);
-      h.eng.recordSpin(px, { machine: 'tootin-weenies', bet: 5, win: 250, x: 50, grid: [] });
+    const p = h.makePlayer('s1', 'PlayerOne');
+    const spins = [
+      { machine: 'tootin-weenies', bet: 5, win: 150, x: 30, grid: [] },
+      { machine: 'hobbit-hole', bet: 5, win: 200, x: 40, grid: [], feature: 'cheapRent' },
+      { machine: 'tootin-weenies', bet: 5, win: 5000, x: 1000, grid: [], progressiveWin: { tier: 'grand', amount: 5000 } },
+      { machine: 'tootin-weenies', bet: 5, win: 25, x: 5, grid: [], secretSymbol: { name: 'Secret', prize: 25 } },
+    ];
+    for (const spin of spins) {
+      assert.equal(h.eng.recordSpin(p, spin).slackPosted, false);
+      h.advance(SLACK_RATE_LIMITS.globalWindowMs + 1000);
     }
-    assert.equal(posted.length, SLACK_RATE_LIMITS.globalMaxPosts);
-  } finally {
-    h.cleanup();
-  }
+    assert.deepEqual(posted, []);
+    assert.deepEqual(h.eng.doc.slack.recentPosts, []);
+  } finally { h.cleanup(); }
 });
 
 test('Feature gate disabled turns off daily spin, secret symbol, and engagement views cleanly', () => {

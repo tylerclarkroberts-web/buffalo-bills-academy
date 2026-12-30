@@ -8,7 +8,7 @@ import { GameError } from '../engine/game.js';
 import { isPasswordGreenhorn } from '../greenhorn.js';
 import { cents } from '../accounts.js';
 import { DEFAULT_ACADEMY_CHANNEL, DEFAULT_PUBLIC_URL } from '../wanted.js';
-import { isBotPlayerId } from '../slack.js';
+import { isBotPlayerId, SLACK_ALLOWED_POSTS } from '../slack.js';
 import crypto from 'node:crypto';
 const cryptoRng = (n) => crypto.randomInt(n);
 
@@ -512,6 +512,7 @@ export class SlotsEngagement {
   }
 
   maybePostSlack(player, { machine, bet, win, x, feature, progressiveWin, secretSymbol, freeSpin, t }) {
+    if (!SLACK_ALLOWED_POSTS.has('slots')) return false;
     if (!this.enabled || !this.slackClient) return false;
     if (!isRealPlayer(player) || isPasswordGreenhorn(player, t)) return false;
 

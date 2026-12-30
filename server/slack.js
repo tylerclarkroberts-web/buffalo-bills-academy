@@ -1,4 +1,6 @@
-// Slack turn alerts: a Slack bot ("Guntrad the Pit Boss") DMs a player when it is their turn, plus one
+// The only Slack post is a rare Hold'em hand winning a big pot (server/slackRareHands.js). The turn-alert helpers
+// below are kept, but SlackClient blocks every other post.
+// Former Slack turn alerts: a Slack bot ("Guntrad the Pit Boss") DMs a player when it is their turn, plus one
 // gentle reminder when about 4 hours are left on their clock. Off unless SLACK_BOT_TOKEN is set.
 // It also nudges the host of a table that has 2+ players seated but was never started (10 min, then every 6 h, max 3).
 // Tables with any bot (computer) player never get these messages: no turn ping, reminder, or start nudge.
@@ -14,11 +16,18 @@ import { GameError } from './engine/game.js';
 import { fmt, cents } from './accounts.js';
 import { bichosTurns } from './bichos/index.js';
 import { coloniaTurns, coloniaHasFriends } from './colonia/index.js';
+import { SLACK_RARE_HAND_KIND, qualifyingSlackHand } from './slackRareHands.js';
 
 const SLACK_API = 'https://slack.com/api';
 const RETRYABLE = new Set(['ratelimited', 'internal_error', 'fatal_error', 'service_unavailable', 'request_timeout', 'network_error', 'http_error']);
 export const REMIND_BEFORE_MS = 4 * 3600 * 1000;
 const MAX_TIMER = 2 ** 31 - 1;
+
+/** The only messages the server may post to Slack. Anything else, including new kinds, is dropped. */
+export const SLACK_ALLOWED_POSTS = new Set([SLACK_RARE_HAND_KIND]);
+/** Read-only lookups (the settings page checks which Slack user matches an email). */
+const SLACK_READ_METHODS = new Set(['users.lookupByEmail', 'conversations.list']);
+const slackDisabled = () => ({ ok: false, error: 'slack_post_disabled' });
 
 export class SlackClient {
   constructor({ token, fetchImpl = globalThis.fetch, baseUrl = SLACK_API, retryDelayMs = 1500 } = {}) {
@@ -27,8 +36,11 @@ export class SlackClient {
   }
   get enabled() { return !!this.token; }
   /** One Slack Web API call. Returns the parsed body; `ok:false` is returned, not thrown. Retries once on transient failures. */
-  async call(method, params = {}, { get = false, form = false } = {}) {
+  async call(method, params = {}, { get = false, form = false, kind, poker } = {}) {
     if (!this.enabled) return { ok: false, error: 'not_configured' };
+    if (!SLACK_READ_METHODS.has(method)) {
+      if (method !== 'chat.postMessage' || !SLACK_ALLOWED_POSTS.has(kind) || !qualifyingSlackHand(poker).length) return slackDisabled();
+    }
     for (let attempt = 0; ; attempt++) {
       let body;
       try {
@@ -53,14 +65,17 @@ export class SlackClient {
   lookupByEmail(email) { return this.call('users.lookupByEmail', { email }, { get: true }); }
   /** DM a Slack user: open (or reuse) the bot's IM with them, then post. */
   async dm(userId, { text, blocks }) {
+    if (!this.enabled) return { ok: false, error: 'not_configured' };
+    if (!SLACK_ALLOWED_POSTS.has('dm')) return slackDisabled();
     const open = await this.call('conversations.open', { users: userId });
     if (!open.ok) return open;
     return this.call('chat.postMessage', { channel: open.channel.id, text, ...(blocks ? { blocks } : {}), unfurl_links: false, unfurl_media: false });
   }
   /** Post to a public channel the bot is in. `channel` is a channel id (C…) or #name. */
-  postChannel(channel, { text, blocks } = {}) {
+  postChannel(channel, { text, blocks } = {}, policy = {}) {
+    if (!SLACK_ALLOWED_POSTS.has(policy?.kind)) return Promise.resolve(this.enabled ? slackDisabled() : { ok: false, error: 'not_configured' });
     if (!channel) return Promise.resolve({ ok: false, error: 'no_channel' });
-    return this.call('chat.postMessage', { channel, text, ...(blocks ? { blocks } : {}), unfurl_links: false, unfurl_media: false });
+    return this.call('chat.postMessage', { channel, text, ...(blocks ? { blocks } : {}), unfurl_links: false, unfurl_media: false }, { kind: policy.kind, poker: policy.poker });
   }
   /**
    * Turn a #name or C-ID into a channel id. files.completeUploadExternal wants a C-ID.
@@ -97,6 +112,8 @@ export class SlackClient {
    * Resolves #name to a C-ID first (completeUploadExternal does not accept #name).
    */
   async uploadImage({ channel, filename, buffer, title, comment } = {}) {
+    if (!this.enabled) return { ok: false, error: 'not_configured' };
+    if (!SLACK_ALLOWED_POSTS.has('upload')) return { ...slackDisabled(), method: 'uploadImage' };
     if (!channel) return { ok: false, error: 'no_channel', method: 'uploadImage' };
     const channelId = await this.resolveChannelId(channel);
     if (!channelId) return { ok: false, error: 'channel_not_resolved', method: 'conversations.list' };
@@ -442,7 +459,8 @@ export class SlackAlerts {
     const u = r.user || {};
     if (u.deleted || u.is_bot) throw new GameError("That Slack account can't get messages.", 400);
     this.state.lookups[email] = { id: u.id, team: u.team_id || null, at: this.service.now() }; this.save();
-    const welcome = await this.client.dm(u.id, { text: `Howdy ${p.name}. Guntrad the Pit Boss will message you here when it's your turn at a table, with a link straight to it. Turn this off any time on your profile.` });
+    // Connecting still saves the Slack email; no welcome DM is sent.
+    const welcome = !SLACK_ALLOWED_POSTS.has('welcome') ? { ok: true } : await this.client.dm(u.id, { text: `Howdy ${p.name}. Guntrad the Pit Boss will message you here when it's your turn at a table, with a link straight to it. Turn this off any time on your profile.` });
     if (!welcome.ok) { this.warn('welcome', welcome.error); throw new GameError("Found you on Slack, but couldn't send you a message. Try again in a minute.", 502); }
     p.slack = { email, connectedAt: this.service.now() }; // switched on, with this override
     this.service.store.savePlayers();
@@ -468,6 +486,7 @@ export class SlackAlerts {
     return this.status(p);
   }
   async test(p) {
+    if (this.enabled && !SLACK_ALLOWED_POSTS.has('test')) throw new GameError('Slack test messages are off. Guntrad only posts rare poker hands that win a big pot.');
     if (!this.enabled) throw new GameError('Slack alerts are not switched on yet.', 503);
     if (!this.isOn(p)) throw new GameError('Turn Slack alerts on first.');
     const r0 = await this.resolve(p);
@@ -686,6 +705,7 @@ export class SlackAlerts {
     return !!f && f.key === ctx.key && f.playerId === p.id && this.isOn(p);
   }
   send(p, msg, kind, ctx, attempt = 0) {
+    if (!SLACK_ALLOWED_POSTS.has(kind)) return Promise.resolve(slackDisabled());
     const job = (async () => {
       const r0 = await this.resolve(p);
       if (r0.miss) return { ok: false, error: 'no_slack_user' }; // not in the workspace: skipped silently
