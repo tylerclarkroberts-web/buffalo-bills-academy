@@ -65,7 +65,7 @@ export const GAMES = [
 
 const since = (t) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
 
-function Watch({ art, kicker, who, since: heldSince, me, handle, vacant, test, className = '' }) {
+function Watch({ art, kicker, who, since: heldSince, me, handle, vacant, test, className = '', stipend = null }) {
   return (
     <section className={`pb-hero ${className}`} data-test={test} aria-label={`${kicker} holder`}>
       {art}
@@ -79,19 +79,21 @@ function Watch({ art, kicker, who, since: heldSince, me, handle, vacant, test, c
           <span className="pb-holder-n"><b className={signed(who.net)}>{money(who.net, { sign: true })}</b> won · {who.handsWon} hands{heldSince ? ` · since ${since(heldSince)}` : ''}</span>
         </> : <span className="pb-holder-n" data-test={`${test}-vacant`}>{vacant}</span>}
       </div>
+      {stipend && <span className="pb-stipend" data-test="stipend-note">{stipend.split(" · ").map((t, i) => <span key={i} className="pb-stipend-bit">{i ? "· " : ""}{t}</span>)}</span>}
     </section>
   );
 }
 
 /** The three watches, as they have always been shown: who is up, who is second, who is last. */
 function PokerWatches({ status, me, handle, wide }) {
+  const pay = status.stipends || {};
   return (
     <div className="pb-heroes">
-      <Watch art={<RolyPolyex size={wide ? 88 : 58} strap={false} />} kicker="Roly Polyex · Hold'em" who={status.holder} since={status.since} me={me} handle={handle} test="pb-hero"
+      <Watch art={<RolyPolyex size={wide ? 88 : 58} strap={false} />} kicker="Roly Polyex · Hold'em" who={status.holder} since={status.since} me={me} handle={handle} test="pb-hero" stipend={pay.roly?.note}
         vacant="Nobody wears it yet. Finish up on real money at Hold'em to take it." />
-      <Watch art={<GrandCicada size={wide ? 76 : 52} strap={false} />} kicker="Grand Cicada · second" who={status.second} since={status.secondSince} me={me} handle={handle} test="pb-hero-cicada" className="pb-hero-cicada"
+      <Watch art={<GrandCicada size={wide ? 76 : 52} strap={false} />} kicker="Grand Cicada · second" who={status.second} since={status.secondSince} me={me} handle={handle} test="pb-hero-cicada" className="pb-hero-cicada" stipend={pay.cicada?.note}
         vacant="Second place, same rule. Finish up on real money, just behind the leader, to wear it." />
-      <Watch art={<CasiRoach size={wide ? 70 : 48} strap={false} />} kicker="Casi-roach · last" who={status.last} since={status.lastSince} me={me} handle={handle} test="pb-hero-roach" className="pb-hero-roach"
+      <Watch art={<CasiRoach size={wide ? 70 : 48} strap={false} />} kicker="Casi-roach · last" who={status.last} since={status.lastSince} me={me} handle={handle} test="pb-hero-roach" className="pb-hero-roach" stipend={pay.roach?.note}
         vacant="Last place on the money board, among anyone with a bankroll-backed hand. Never first or second." />
     </div>
   );
