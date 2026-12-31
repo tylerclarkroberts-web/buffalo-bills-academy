@@ -1,6 +1,12 @@
 // "Kyle the Lamanite" slot machine (play money only).
-// Reuses Tootin' Weenies' exact 243-ways math & features with Kyle portrait symbols and the Friberg hero art.
+// Bespoke feature-heavy 5x3 / 243-ways machine with 5 themed features:
+//   1. Wild-Eyed Kyle Charge (expanding wild reels + 1.5x)
+//   2. "Rebuke!" Mystery Transform (Friberg hero transforms low relics to top Kyles)
+//   3. Lamanite Hoard Pick Bonus (pick bracers, cimeters & slings for prizes + finale mult)
+//   4. Upside-Down Kyle Hold & Spin (3 resetting respins + Mini/Minor/Major/Grand)
+//   5. The Great Rebuke Free Spins (climbing mult up to 5x, mid-Kyle upgrades, retriggers)
 // Zero scrolling at any viewport size; touch controls gated strictly on (pointer: coarse).
+// Multi-step features resume cleanly after reload via server-stored pendingReplay.
 import React, { useEffect, useRef, useState } from 'react';
 import { api, useSession, refreshSession } from '../api.js';
 import { navigate } from '../App.jsx';
@@ -29,12 +35,12 @@ const START = [
   'cimeter', 'kyle_shades', 'kyle_rebuke',
   'bow', 'kyle_coin', 'kyle_prom',
 ];
-const LEVEL_NAME = ['', 'Camp', 'Captain Kyle', "Murmurin' Kyle", 'RED-SHADES KYLE'];
 const PAY_ORDER = [
   'kyle_shades', 'kyle_buzz', 'kyle_whitecap',
   'kyle_boat', 'kyle_bolo', 'kyle_prom',
   'cimeter', 'bracer', 'sling', 'bow',
 ];
+const RELIC_DECK = ['bracer', 'cimeter', 'sling', 'cimeter', 'bracer', 'sling', 'bracer', 'sling', 'cimeter'];
 
 function winCells(grid, wins) {
   const on = new Set();
@@ -49,9 +55,15 @@ function winCells(grid, wins) {
   return on;
 }
 
-const RIBBON = new Set(['rebuke', 'stash', 'free']);
-function bigLabel(x) {
-  return x >= 100 ? 'EPIC WIN' : x >= 50 ? 'MEGA WIN' : x >= 25 ? 'HUGE WIN' : x >= 10 ? 'BIG WIN' : null;
+const RIBBON = new Set(['charge', 'rebuke', 'pick', 'stash', 'free']);
+
+/** Structured win-tier helper — kept clean so PR #637 celebration/recap hooks drop in directly. */
+function winTierFor(x) {
+  if (x >= 100) return { tier: 'epic', label: 'EPIC WIN' };
+  if (x >= 50) return { tier: 'mega', label: 'MEGA WIN' };
+  if (x >= 25) return { tier: 'huge', label: 'HUGE WIN' };
+  if (x >= 10) return { tier: 'big', label: 'BIG WIN' };
+  return { tier: x > 0 ? 'standard' : 'none', label: null };
 }
 
 export default function KyleLamanitePage() {
@@ -62,6 +74,9 @@ export default function KyleLamanitePage() {
   const [grid, setGrid] = useState(START);
   const [vals, setVals] = useState(Array(15).fill(null));
   const [spinning, setSpinning] = useState([]);
+  const [chargedReels, setChargedReels] = useState([]);
+  const [rebukeHero, setRebukeHero] = useState(null);
+  const [hoardState, setHoardState] = useState(null);
   const [anticipateReel, setAnticipateReel] = useState(-1);
   const [secretHit, setSecretHit] = useState(null);
   const [engTab, setEngTab] = useState(null);
@@ -87,6 +102,7 @@ export default function KyleLamanitePage() {
   const alive = useRef(true);
   const autoRef = useRef(null);
   const stageRef = useRef(null);
+  const resumedId = useRef(null);
   const [cell, setCell] = useState(0);
 
   useEffect(() => {
@@ -107,6 +123,10 @@ export default function KyleLamanitePage() {
         setCash(d.bankroll);
         setJp(d.progressive || null);
         if (d.maxBet && bet > d.maxBet) setBet(d.maxBet);
+        if (d.pendingReplay && resumedId.current !== d.pendingReplay.id) {
+          resumedId.current = d.pendingReplay.id;
+          resumePendingReplay(d);
+        }
       })
       .catch((e) => setErr(e.message));
   }, [me?.id]);
@@ -124,7 +144,7 @@ export default function KyleLamanitePage() {
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (!w || !h) return;
-      const c = Math.floor(Math.min((w - 48) / 5, (h - 54) / 3));
+      const c = Math.floor(Math.min((w - 48) / 5, (h - 74) / 3));
       setCell(Math.max(40, Math.min(114, c)));
     };
     fit();
@@ -142,7 +162,7 @@ export default function KyleLamanitePage() {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.code === 'Space' && !modal && !engTab && document.activeElement?.tagName !== 'BUTTON') {
+      if (e.code === 'Space' && !modal && !engTab && !hoardState && document.activeElement?.tagName !== 'BUTTON') {
         e.preventDefault();
         if (busy) skip.current = true;
         else doSpin();
@@ -180,14 +200,20 @@ export default function KyleLamanitePage() {
     localStorage.setItem('bba.kyleSlots.bet', String(next));
   }
 
+  function saveReplayProgress(id, step, done = false) {
+    if (!id) return;
+    api('POST', '/slots/kyle-the-lamanite/ack', { id, step, done }).catch(() => {});
+  }
+
   async function spinReels(finalGrid, finalVals, { feature = false } = {}) {
     setGlow(new Set());
     setTrig(new Set());
     setFx({});
+    setChargedReels([]);
     setSpinning([0, 1, 2, 3, 4]);
     play(sfx.spin);
     const fast = skip.current || reduced || autoRef.current?.turbo;
-    const baseMs = fast ? 60 : feature ? 240 : 300;
+    const baseMs = fast ? 55 : feature ? 210 : 270;
     let scatterCount = 0;
     for (let r = 0; r < 5; r++) {
       const wantAntic = !fast && !feature && r >= 2 && scatterCount >= 2;
@@ -195,7 +221,7 @@ export default function KyleLamanitePage() {
         setAnticipateReel(r);
         play(sfx.tease, r);
       }
-      await wait(wantAntic ? 640 : baseMs + r * (fast ? 15 : 85));
+      await wait(wantAntic ? 580 : baseMs + r * (fast ? 14 : 75));
       setAnticipateReel(-1);
       setGrid((prev) => {
         const next = [...prev];
@@ -223,84 +249,278 @@ export default function KyleLamanitePage() {
       if (skip.current) break;
       setShownWin(Math.round((total * i) / steps * 100) / 100);
       if (i % 2 === 0) play(sfx.tick, i);
-      await wait(i < steps ? 42 : 0);
+      await wait(i < steps ? 40 : 0);
     }
     setShownWin(total);
   }
 
-  async function replayResult(r, effectiveBet) {
+  /** Clean celebration presentation hook (structured for PR #637 integration). */
+  async function presentWinCelebration({ total, x, feature }) {
+    const { label } = winTierFor(x);
+    setWin({ amount: total, label, feature });
+    if (total > 0) await countUp(total);
+    if (label) {
+      play(sfx.big);
+      setBanner({ title: label, sub: `${money(total)} · ${Math.round(x * 10) / 10}× your bet`, kind: 'big' });
+      skip.current = false;
+      await wait(1750);
+      setBanner(null);
+    }
+  }
+
+  /** Interactive Lamanite Hoard Pick Bonus — reveals server-determined picks one by one. */
+  function runHoardPick(hp, effectiveBet, replayId, startStep = 0) {
+    const amt = (x) => Math.round(x * effectiveBet * 100) / 100;
+    const isAuto = !!autoRef.current?.running;
+    return new Promise((done) => {
+      const picks = (hp.picks || []).filter((p) => !p.collect);
+      const initialRevealed = {};
+      let initialStep = Math.min(startStep, picks.length);
+      for (let k = 0; k < initialStep; k++) {
+        initialRevealed[k] = { type: 'prize', val: picks[k].prize, relic: RELIC_DECK[k % RELIC_DECK.length] };
+      }
+
+      const state = {
+        picks,
+        mult: hp.mult || 1,
+        totalX: hp.x,
+        bet: effectiveBet,
+        revealed: initialRevealed,
+        nextIdx: initialStep,
+        finished: false,
+        choose(slotIdx) {
+          setHoardState((cur) => {
+            if (!cur || cur.finished || cur.revealed[slotIdx]) return cur;
+            const rev = { ...cur.revealed };
+            if (cur.nextIdx < cur.picks.length) {
+              const p = cur.picks[cur.nextIdx];
+              rev[slotIdx] = { type: 'prize', val: p.prize, relic: RELIC_DECK[slotIdx] };
+              const nextIdx = cur.nextIdx + 1;
+              play(sfx.acorn);
+              saveReplayProgress(replayId, nextIdx, false);
+              return { ...cur, revealed: rev, nextIdx };
+            }
+            // Final click reveals COLLECT + finale multiplier
+            rev[slotIdx] = { type: 'collect', mult: cur.mult, relic: RELIC_DECK[slotIdx] };
+            play(sfx.win, cur.totalX);
+            setTimeout(() => {
+              setHoardState(null);
+              done();
+            }, reduced ? 200 : 1100);
+            return { ...cur, revealed: rev, finished: true };
+          });
+        },
+        revealAll() {
+          setHoardState((cur) => {
+            if (!cur || cur.finished) return cur;
+            const rev = { ...cur.revealed };
+            let idx = cur.nextIdx;
+            for (let s = 0; s < 9; s++) {
+              if (rev[s]) continue;
+              if (idx < cur.picks.length) {
+                rev[s] = { type: 'prize', val: cur.picks[idx].prize, relic: RELIC_DECK[s] };
+                idx++;
+              } else {
+                rev[s] = { type: 'collect', mult: cur.mult, relic: RELIC_DECK[s] };
+                break;
+              }
+            }
+            play(sfx.win, cur.totalX);
+            setTimeout(() => {
+              setHoardState(null);
+              done();
+            }, reduced || isAuto ? 280 : 950);
+            return { ...cur, revealed: rev, nextIdx: cur.picks.length, finished: true };
+          });
+        },
+      };
+      setHoardState(state);
+      if (isAuto || skip.current) {
+        setTimeout(() => state.revealAll(), 350);
+      }
+      void amt;
+    });
+  }
+
+  async function resumePendingReplay(d) {
+    const pr = d.pendingReplay;
+    if (!pr) return;
+    setBusy(true);
+    skip.current = false;
+    setBanner({ title: 'RESUMING FEATURE', sub: 'Your server-settled feature is picking up where you left off', kind: 'free', short: 'Resuming…' });
+    await wait(700);
+    setBanner(null);
+    await replayResult(
+      {
+        bet: pr.bet,
+        win: pr.win,
+        x: pr.x,
+        result: pr.result,
+        feature: pr.feature,
+        pendingReplay: pr,
+        bankroll: d.bankroll,
+        maxBet: d.maxBet,
+        session: d.session,
+        breakUntil: d.breakUntil,
+        progressive: d.progressive,
+      },
+      pr.bet,
+      { resume: true, startStep: pr.step || 0 },
+    );
+  }
+
+  async function replayResult(r, effectiveBet, { resume = false, startStep = 0 } = {}) {
     const res = r.result;
     const hit = r.progressiveWin;
     const pots = r.progressive;
+    const replayId = r.pendingReplay?.id || null;
     const amt = (x) => Math.round(x * effectiveBet * 100) / 100;
     let running = 0;
     setHotPot(null);
     setSecretHit(null);
     setWin(null);
     setShownWin(null);
+    setChargedReels([]);
+    setRebukeHero(null);
+    setHoardState(null);
     try {
-      await spinReels(res.grid, res.vals);
-      if (res.baseX > 0) {
-        running += res.baseX;
-        setGlow(winCells(res.grid, res.wins));
-        setWin({ amount: amt(running) });
-        play(sfx.win, res.baseX);
-        await wait(650);
+      if (!resume) {
+        await spinReels(res.grid, res.vals);
+        if (res.baseX > 0) {
+          running += res.baseX;
+          setGlow(winCells(res.grid, res.wins));
+          setWin({ amount: amt(running) });
+          play(sfx.win, res.baseX);
+          await wait(550);
+        }
+      } else {
+        setGrid(res.grid);
+        setVals(res.vals || Array(15).fill(null));
       }
 
-      // Feature 1: The Great Rebuke
-      if (res.toot) {
-        const t = res.toot;
-        setBanner({ title: 'THE GREAT REBUKE!', sub: 'Kyle gets rebuked — mid-tier Kyles upgrade to top-tier!', kind: 'rebuke', short: 'Rebuke!' });
-        play(sfx.drop);
-        await wait(450);
-        const dropFx = {};
-        for (const i of t.dropped) dropFx[i] = 'drop';
-        setGrid(t.withHouses);
-        setFx(dropFx);
-        await wait(520);
+      // Feature 1: Wild-Eyed Kyle Charge (Expanding Wild Reels + 1.5x)
+      if (!resume && res.wildCharge) {
+        const wc = res.wildCharge;
+        setBanner({
+          title: 'WILD-EYED KYLE CHARGE!',
+          sub: `${wc.reels.length === 2 ? '2 Reels' : 'Reel ' + (wc.reels[0] + 1)} burst into Stacked Wilds · ${wc.mult}× Win!`,
+          kind: 'charge',
+          short: `Wild Charge ${wc.mult}×!`,
+        });
+        setChargedReels(wc.reels);
         setWave(true);
         play(sfx.toot);
-        const brokeFx = {};
-        for (const i of t.blown) brokeFx[i] = 'broken';
-        setFx(brokeFx);
-        await wait(460);
+        const wFx = {};
+        for (const reelIdx of wc.reels) {
+          for (let k = 0; k < 3; k++) wFx[reelIdx * 3 + k] = 'reveal wild-expand';
+        }
+        setGrid(wc.grid);
+        setFx(wFx);
+        await wait(680);
         setWave(false);
-        const revFx = {};
-        for (const i of t.blown) revFx[i] = 'reveal';
-        setGrid(t.grid);
-        setFx(revFx);
-        setGlow(winCells(t.grid, t.wins));
-        running += t.x;
+        setGlow(winCells(wc.grid, wc.wins));
+        running += wc.x;
         setWin({ amount: amt(running) });
-        if (t.x > 0) play(sfx.win, t.x);
+        if (wc.x > 0) play(sfx.win, wc.x);
         await wait(1100);
+        setBanner(null);
+        setChargedReels([]);
+        setFx({});
+      }
+
+      // Feature 2: "Rebuke!" Mystery Transform (Friberg Hero transforms low relics)
+      if (!resume && res.rebukeMystery) {
+        const rm = res.rebukeMystery;
+        const targetName = KYLE_NAMES[rm.target] || 'Top Kyle';
+        setBanner({
+          title: 'REBUKE!',
+          sub: `Hero transforms ${rm.cells.length} relics into ${targetName}!`,
+          kind: 'rebuke',
+          short: `Rebuke → ${targetName}!`,
+        });
+        setRebukeHero({ count: rm.cells.length, target: rm.target, targetName });
+        play(sfx.drop);
+        const markFx = {};
+        for (const c of rm.cells) markFx[c] = 'broken';
+        setFx(markFx);
+        await wait(650);
+        setWave(true);
+        play(sfx.level);
+        const revFx = {};
+        for (const c of rm.cells) revFx[c] = 'reveal';
+        setGrid(rm.grid);
+        setFx(revFx);
+        await wait(520);
+        setWave(false);
+        setRebukeHero(null);
+        setGlow(winCells(rm.grid, rm.wins));
+        running += rm.x;
+        setWin({ amount: amt(running) });
+        if (rm.x > 0) play(sfx.win, rm.x);
+        await wait(1050);
         setBanner(null);
         setFx({});
       }
 
-      // Feature 2: Lamanite Hoard (Hold & Spin)
-      if (res.stash) {
-        const st = res.stash;
+      // Feature 3: Lamanite Hoard Pick Bonus
+      if (res.hoardPick) {
+        const hp = res.hoardPick;
         const trigCells = new Set();
         res.grid.forEach((s, i) => { if (s === 'kyle_coin') trigCells.add(i); });
         setTrig(trigCells);
-        setBanner({ title: 'LAMANITE HOARD!', sub: '3 respins · Every Upside-Down Kyle sticks & resets', kind: 'stash', short: 'Hoard!' });
+        setBanner({
+          title: 'LAMANITE HOARD PICK!',
+          sub: 'Pick bracers, cimeters & slings to reveal prizes + finale multiplier',
+          kind: 'pick',
+          short: 'Pick Bonus!',
+        });
         play(sfx.trigger);
-        await wait(1100);
+        await wait(850);
         setTrig(new Set());
-        let curGrid = res.grid.map((s, i) => (st.start[i] !== null ? 'kyle_coin' : s));
-        let curVals = [...st.start];
+        await runHoardPick(hp, effectiveBet, replayId, resume ? startStep : 0);
+        running += hp.x;
+        setWin({ amount: amt(running) });
+        setBanner(null);
+      }
+
+      // Feature 4: Upside-Down Kyle Hold & Spin
+      if (res.holdSpin) {
+        const hs = res.holdSpin;
+        const trigCells = new Set();
+        res.grid.forEach((s, i) => { if (s === 'kyle_coin') trigCells.add(i); });
+        setTrig(trigCells);
+        setBanner({
+          title: 'UPSIDE-DOWN KYLE HOLD & SPIN!',
+          sub: '3 respins · Coins stick & reset · Fill all 15 for GRAND 1000×',
+          kind: 'stash',
+          short: 'Hold & Spin!',
+        });
+        play(sfx.trigger);
+        await wait(950);
+        setTrig(new Set());
+        let curGrid = res.grid.map((s, i) => (hs.start[i] !== null ? 'kyle_coin' : s));
+        let curVals = [...hs.start];
         const heldFx = {};
         curVals.forEach((val, i) => { if (val !== null) heldFx[i] = 'held'; });
+
+        const fromStep = resume ? Math.min(startStep, hs.steps.length) : 0;
+        for (let idx = 0; idx < fromStep; idx++) {
+          for (const a of hs.steps[idx].add) {
+            curGrid[a.cell] = 'kyle_coin';
+            curVals[a.cell] = a.v;
+            heldFx[a.cell] = 'held';
+          }
+        }
         setGrid(curGrid);
         setVals(curVals);
-        setFx(heldFx);
-        setHud({ kind: 'stash', left: 3, count: curVals.filter((x) => x !== null).length });
-        for (const step of st.steps) {
+        setFx({ ...heldFx });
+        setHud({ kind: 'stash', left: fromStep > 0 ? hs.steps[fromStep - 1].left : 3, count: curVals.filter((x) => x !== null).length });
+
+        for (let idx = fromStep; idx < hs.steps.length; idx++) {
+          const step = hs.steps[idx];
           setSpinning([0, 1, 2, 3, 4]);
           play(sfx.spin);
-          await wait(340);
+          await wait(300);
           const nextGrid = [...curGrid];
           const nextVals = [...curVals];
           const stepFx = { ...heldFx };
@@ -318,84 +538,89 @@ export default function KyleLamanitePage() {
           setFx(stepFx);
           if (step.add.length) play(sfx.acorn);
           setHud({ kind: 'stash', left: step.left, count: curVals.filter((x) => x !== null).length });
-          await wait(step.add.length ? 560 : 340);
+          saveReplayProgress(replayId, idx + 1, false);
+          await wait(step.add.length ? 520 : 300);
         }
-        running += st.x;
+        running += hs.x;
         setWin({ amount: amt(running) });
-        if (st.full) {
-          setBanner({ title: 'FULL HOARD · GRAND 1000×!', sub: money(amt(st.x)), kind: 'big' });
+        if (hs.full) {
+          setBanner({ title: 'FULL BOARD · GRAND 1000×!', sub: money(amt(hs.x)), kind: 'big' });
           play(sfx.big);
-          await wait(1600);
+          await wait(1500);
         }
         setBanner(null);
         setHud(null);
         setFx({});
       }
 
-      // Feature 3: Wilderness Upgrade Free Spins
-      if (res.free) {
-        const f = res.free;
+      // Feature 5: The Great Rebuke Free Spins (climbing multiplier + upgrades + retriggers)
+      if (res.freeSpins) {
+        const fs = res.freeSpins;
         const trigCells = new Set();
         res.grid.forEach((s, i) => { if (s === 'kyle_rebuke') trigCells.add(i); });
         setTrig(trigCells);
-        setBanner({ title: 'WILDERNESS FREE SPINS!', sub: `${f.spins.length} free spins · Mid Kyles upgrade your symbols`, kind: 'free', short: 'Free Spins!' });
+        setBanner({
+          title: 'THE GREAT REBUKE FREE SPINS!',
+          sub: `${fs.initial} free spins · Climbing multiplier up to 5× + Mid-Kyle upgrades`,
+          kind: 'free',
+          short: `${fs.initial} Free Spins!`,
+        });
         play(sfx.trigger);
-        await wait(1200);
+        await wait(1050);
         setBanner(null);
         setTrig(new Set());
-        let level = 1;
+
+        const fromStep = resume ? Math.min(startStep, fs.spins.length) : 0;
         let tot = 0;
-        for (const s of f.spins) {
-          setHud({ kind: 'free', left: s.left + 1, level, meter: s.meter, total: tot });
+        for (let idx = 0; idx < fromStep; idx++) tot += fs.spins[idx].x;
+
+        for (let idx = fromStep; idx < fs.spins.length; idx++) {
+          const s = fs.spins[idx];
+          const upLabel = s.upgradeLevel >= 2 ? 'Boat & Buzz → Shades' : s.upgradeLevel === 1 ? 'Boat → Shades' : 'Climbing Mult';
+          setHud({ kind: 'free', left: s.left + 1, mult: s.mult, upLabel, total: tot });
           await spinReels(s.shown, Array(15).fill(null), { feature: true });
-          tot += s.x;
+          tot = Math.round((tot + s.x) * 100) / 100;
           setGlow(winCells(s.shown, s.wins));
           if (s.x > 0) play(sfx.win, s.x);
-          setHud({ kind: 'free', left: s.left, level, meter: s.meter, total: tot });
-          await wait(s.x > 0 ? 740 : 420);
-          if (s.up) {
-            level = s.level;
+          setHud({ kind: 'free', left: s.left, mult: s.mult, upLabel, total: tot });
+          saveReplayProgress(replayId, idx + 1, false);
+          if (s.retrigger > 0) {
             setWave(true);
             play(sfx.level);
             setBanner({
-              title: `Level ${level}: ${LEVEL_NAME[level]}!`,
-              sub: level === 4 ? 'Every mid Kyle becomes Red-Shades Kyle (Wild on middle reel)!' : `All mid Kyles upgraded · +${2 * s.up} spins`,
+              title: `RETRIGGER · +${s.retrigger} FREE SPINS!`,
+              sub: `Multiplier climbs to ${s.mult}×`,
               kind: 'free',
-              short: `+${2 * s.up} spins!`,
+              short: `+${s.retrigger} Spins!`,
             });
-            await wait(1150);
+            await wait(950);
             setWave(false);
             setBanner(null);
+          } else {
+            await wait(s.x > 0 ? 680 : 380);
           }
         }
-        running += f.x;
+        running += fs.x;
         setWin({ amount: amt(running) });
-        await wait(450);
+        await wait(400);
       }
 
-      const total = r.win;
-      const label = bigLabel(r.x);
-      setWin({ amount: total, label });
-      if (total > 0) await countUp(total);
-      if (label) {
-        play(sfx.big);
-        setBanner({ title: label, sub: `${money(total)} · ${Math.round(r.x * 10) / 10}× your bet`, kind: 'big' });
-        skip.current = false;
-        await wait(1900);
-        setBanner(null);
-      }
+      if (replayId) saveReplayProgress(replayId, 0, true);
+
+      await presentWinCelebration({ total: r.win, x: r.x, feature: r.feature });
+
       if (r.secretSymbol) {
         setSecretHit({ ...r.secretSymbol, cell: 7 });
         play(sfx.secret);
         setBanner({ title: `✦ ${r.secretSymbol.name.toUpperCase()}!`, sub: `Ultra-rare secret symbol · +${money(r.secretSymbol.prize)}`, kind: 'big' });
-        await wait(1700);
+        await wait(1600);
         setBanner(null);
       }
       if (hit) {
         skip.current = false;
         sfx.jackpotTrigger();
         setBanner({ title: 'PROGRESSIVE BONUS!', sub: 'Match 3 to win a pot', kind: 'big' });
-        await wait(1400);
+        await wait(1350);
         setBanner(null);
         await new Promise((done) => setBonus({ ...hit, bankroll: r.bankroll, pots, done }));
         setBonus(null);
@@ -407,16 +632,20 @@ export default function KyleLamanitePage() {
       setBusy(false);
       setWave(false);
       setHud(null);
+      setChargedReels([]);
+      setRebukeHero(null);
+      setHoardState(null);
       setTrig(new Set());
       setShownWin(null);
       setAnticipateReel(-1);
       setCash(r.bankroll);
-      setV((x) => ({
+      setV((x) => (x ? {
         ...x,
         bankroll: r.bankroll,
         maxBet: r.maxBet,
         session: r.session,
         breakUntil: r.breakUntil,
+        pendingReplay: null,
         engagement: r.engagement
           ? {
               ...x.engagement,
@@ -424,7 +653,7 @@ export default function KyleLamanitePage() {
               equippedTitle: r.engagement.equippedTitle ?? x.engagement?.equippedTitle,
             }
           : x.engagement,
-      }));
+      } : x));
       if (r.engagement?.newTitles?.length) {
         const nt = r.engagement.newTitles[0];
         showToast(`${nt.badge} Title Unlocked: ${nt.title}!`);
@@ -433,7 +662,7 @@ export default function KyleLamanitePage() {
       }
       setWin({
         amount: Math.round((r.win + (hit?.amount || 0) + (r.secretSymbol?.prize || 0)) * 100) / 100,
-        label: r.secretSymbol ? 'SECRET FIND' : bigLabel(r.x),
+        label: r.secretSymbol ? 'SECRET FIND' : winTierFor(r.x).label,
       });
       refreshSession();
       if (r.breakUntil) setModal({ kind: 'break', data: { until: r.breakUntil, summary: r.reality } });
@@ -499,7 +728,7 @@ export default function KyleLamanitePage() {
     bet,
     playerId: me?.id,
     unlock: unlockSfx,
-    blocked: !!modal || !!engTab,
+    blocked: !!modal || !!engTab || !!hoardState,
   });
   const autoSpinCall = useRef(null);
   autoSpinCall.current = doSpin;
@@ -528,7 +757,7 @@ export default function KyleLamanitePage() {
             </button>
             <div className="kl-title-block">
               <h1 className="kl-title">Kyle the Lamanite</h1>
-              <span className="kl-sub">243 Ways · $1–$100</span>
+              <span className="kl-sub">243 Ways · 5 Features · $1–$100</span>
             </div>
           </div>
           <div className="kl-head-r">
@@ -550,12 +779,12 @@ export default function KyleLamanitePage() {
         <div className="kl-marquee" data-test="kyle-marquee">
           <div className="kl-marquee-copy">
             <b>KYLE THE LAMANITE</b>
-            <span>The Great Rebuke · Lamanite Hoard · Wilderness Free Spins</span>
+            <span>Wild Charge · Rebuke! · Hoard Pick · Hold &amp; Spin · Great Rebuke Spins</span>
           </div>
           <div className="kl-marquee-art">
             <img src={KYLE_ASSETS.hero} alt="Kyle the Lamanite — Hero Artwork" className="kl-marquee-img" draggable={false} />
           </div>
-          <span className="kl-marquee-pill">243 WAYS</span>
+          <span className="kl-marquee-pill">5 FEATURES</span>
         </div>
 
         <PotBar theme="squatch" jp={jp} hot={hotPot} />
@@ -572,14 +801,14 @@ export default function KyleLamanitePage() {
               </div>
             )}
             <div
-              className={`kl-machine ${hud?.kind === 'free' ? 'free' : ''}`}
+              className={`kl-machine ${hud?.kind === 'free' ? 'free' : ''} ${chargedReels.length ? 'charged' : ''}`}
               style={{ '--cell': `${cell}px`, visibility: cell ? 'visible' : 'hidden' }}
               data-test="slots-machine"
             >
               {[0, 1, 2, 3, 4].map((r) => (
                 <div
                   key={r}
-                  className={`kl-reel ${spinning.includes(r) ? 'spin' : ''} ${anticipateReel === r ? 'anticipate' : ''}`}
+                  className={`kl-reel ${spinning.includes(r) ? 'spin' : ''} ${anticipateReel === r ? 'anticipate' : ''} ${chargedReels.includes(r) ? 'charged' : ''}`}
                   data-anticipate={anticipateReel === r ? '1' : undefined}
                 >
                   {[0, 1, 2].map((k) => {
@@ -601,6 +830,49 @@ export default function KyleLamanitePage() {
                 </div>
               ))}
               {wave && <RebukeWave />}
+              {rebukeHero && (
+                <div className="kl-rebuke-hero" data-test="kyle-rebuke-hero">
+                  <img src={KYLE_ASSETS.hero} alt="Rebuke!" className="kl-rebuke-hero-img" draggable={false} />
+                  <div className="kl-rebuke-hero-cap">
+                    <b>REBUKE!</b>
+                    <span>{rebukeHero.count} relics → {rebukeHero.targetName}</span>
+                  </div>
+                </div>
+              )}
+              {hoardState && (
+                <div className="kl-hoard-overlay" data-test="kyle-hoard-pick">
+                  <div className="kl-hoard-head">
+                    <b>LAMANITE HOARD</b>
+                    <span>Pick relics until COLLECT{hoardState.mult > 1 ? ` · Finale ${hoardState.mult}×` : ''}</span>
+                    <button type="button" className="btn ghost small" onClick={() => hoardState.revealAll()} data-test="hoard-reveal-all">
+                      Reveal All
+                    </button>
+                  </div>
+                  <div className="kl-hoard-grid">
+                    {RELIC_DECK.map((relic, idx) => {
+                      const rev = hoardState.revealed[idx];
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          className={`kl-hoard-tile ${rev ? `is-rev is-${rev.type}` : ''}`}
+                          onClick={() => hoardState.choose(idx)}
+                          disabled={!!rev || hoardState.finished}
+                          data-test={`hoard-tile-${idx}`}
+                        >
+                          {rev ? (
+                            rev.type === 'prize'
+                              ? <><b className="num">+{rev.val}×</b><small>{money(Math.round(rev.val * hoardState.bet * 100) / 100)}</small></>
+                              : <><b>COLLECT</b><small>{rev.mult > 1 ? `${rev.mult}× FINALE!` : 'TOTAL WON'}</small></>
+                          ) : (
+                            <KyleSym s={relic} compact />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {banner && !RIBBON.has(banner.kind) && (
                 <div className={`kl-banner b-${banner.kind}`} role="status" data-test="slots-banner">
                   <b>{banner.title}</b>
@@ -611,8 +883,8 @@ export default function KyleLamanitePage() {
             {hud && (
               <div className="kl-hud" data-test="slots-hud">
                 {hud.kind === 'stash'
-                  ? <><span>Respins: {hud.left}</span><span>Hoard: {hud.count}/15</span></>
-                  : <><span>Free Spins: {hud.left}</span><span>Lv.{hud.level} {LEVEL_NAME[hud.level]}</span><span>Total: {Math.round(hud.total * 10) / 10}×</span></>}
+                  ? <><span>Respins: {hud.left}</span><span>Coins: {hud.count}/15</span><span>Full Board = GRAND 1000×</span></>
+                  : <><span>Free Spins: {hud.left}</span><span>Mult: {hud.mult}×</span><span>{hud.upLabel}</span><span>Total: {Math.round(hud.total * 10) / 10}×</span></>}
               </div>
             )}
           </div>
@@ -638,7 +910,7 @@ export default function KyleLamanitePage() {
             type="button"
             className={`kl-spin ${busy ? 'skip' : ''}`}
             onClick={() => (busy ? (skip.current = true) : doSpin())}
-            disabled={(!busy && (auto.locked || onBreak || !v.maxBet))}
+            disabled={(!busy && (auto.locked || onBreak || !v.maxBet)) || !!hoardState}
             data-test="slots-spin"
           >
             {busy ? 'SKIP' : onBreak ? 'ON BREAK' : 'SPIN'}
@@ -665,10 +937,14 @@ export default function KyleLamanitePage() {
           <div className="modal" onClick={(e) => e.stopPropagation()} data-test="slots-modal">
             {modal.kind === 'pays' && (
               <>
-                <h2 style={{ marginTop: 0 }}>Kyle the Lamanite — Paytable</h2>
-                <p style={{ fontSize: 12.5, opacity: 0.85, margin: '4px 0 8px' }}>
-                  243 ways to win (left to right). Exact same math &amp; RTP as Tootin&apos; Weenies.
-                  3+ <strong>The Rebuke</strong> scatters trigger Wilderness Free Spins; 6+ <strong>Upside-Down Kyle</strong> medallions trigger Lamanite Hoard Hold &amp; Spin; random <strong>Great Rebuke</strong> upgrades all mid-tier Kyles.
+                <h2 style={{ marginTop: 0 }}>Kyle the Lamanite — Paytable &amp; Features</h2>
+                <p style={{ fontSize: 12.5, opacity: 0.88, margin: '4px 0 8px', lineHeight: 1.45 }}>
+                  <strong>243 ways</strong> left to right · <strong>{v.rtp || '~96.6%'} RTP</strong> (incl. shared progressives) · <strong>Max win 2,500×</strong>.
+                  <br />• <strong>Wild-Eyed Kyle Charge:</strong> 1–2 middle reels expand into full stacked Wilds with a <strong>1.5×</strong> multiplier.
+                  <br />• <strong>&ldquo;Rebuke!&rdquo; Mystery Transform:</strong> The hero painting transforms 4–6 low relics into a matching Top-Pay Kyle.
+                  <br />• <strong>Lamanite Hoard Pick Bonus:</strong> 5 Upside-Down Kyle coins trigger a relic pick game with a finale multiplier.
+                  <br />• <strong>Upside-Down Kyle Hold &amp; Spin:</strong> 6+ coins stick for 3 resetting respins with MINI (20×), MINOR (50×), MAJOR (200×) &amp; GRAND (1000×) full board.
+                  <br />• <strong>The Great Rebuke Free Spins:</strong> 3+ Friberg scatters award 7+ free spins with a climbing multiplier (up to 5×), mid-Kyle upgrades &amp; retriggers.
                 </p>
                 <div className="kl-pays-grid">
                   {PAY_ORDER.map((sym) => {
@@ -677,7 +953,7 @@ export default function KyleLamanitePage() {
                       <div key={sym} className="kl-pay-row">
                         <div className="kl-pay-ico"><KyleSym s={sym} compact /></div>
                         <div className="kl-pay-txt">
-                          <b>{KYLE_NAMES[sym]}</b>
+                          <b>{KYLE_NAMES[sym] || sym}</b>
                           <small>3: {p[0]}× · 4: {p[1]}× · 5: {p[2]}×</small>
                         </div>
                       </div>
@@ -685,15 +961,15 @@ export default function KyleLamanitePage() {
                   })}
                   <div className="kl-pay-row">
                     <div className="kl-pay-ico"><KyleSym s="kyle_wild" compact /></div>
-                    <div className="kl-pay-txt"><b>Wild-Eyed Kyle</b><small>WILD on reels 2–4</small></div>
+                    <div className="kl-pay-txt"><b>Wild-Eyed Kyle</b><small>WILD + Expanding Charge (1.5×)</small></div>
                   </div>
                   <div className="kl-pay-row">
                     <div className="kl-pay-ico"><KyleSym s="kyle_rebuke" compact /></div>
-                    <div className="kl-pay-txt"><b>The Rebuke</b><small>3+ triggers 8+ Free Spins</small></div>
+                    <div className="kl-pay-txt"><b>The Rebuke</b><small>3+ triggers 7+ Free Spins</small></div>
                   </div>
                   <div className="kl-pay-row">
                     <div className="kl-pay-ico"><KyleSym s="kyle_coin" v={5} compact /></div>
-                    <div className="kl-pay-txt"><b>Upside-Down Kyle</b><small>6+ triggers Lamanite Hoard</small></div>
+                    <div className="kl-pay-txt"><b>Upside-Down Kyle</b><small>5 = Pick · 6+ = Hold &amp; Spin</small></div>
                   </div>
                 </div>
                 <button type="button" className="btn" onClick={() => setModal(null)}>Close</button>

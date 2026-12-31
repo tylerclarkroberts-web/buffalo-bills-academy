@@ -227,6 +227,11 @@ const FEATURE_LABELS = {
   free: 'Mansion Upgrade Free Spins',
   cheapRent: 'Cheap Rent Free Spins',
   fiveInOneBed: '5 People in One Bed',
+  wildCharge: 'Wild-Eyed Kyle Charge',
+  rebukeMystery: 'Rebuke! Mystery Transform',
+  hoardPick: 'Lamanite Hoard Pick Bonus',
+  holdSpin: 'Upside-Down Kyle Hold & Spin',
+  freeSpins: 'The Great Rebuke Free Spins',
 };
 
 export class SlotsEngagement {

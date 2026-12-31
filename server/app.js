@@ -192,7 +192,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.slots = slots;
   const hobbitSlots = new HobbitHoleSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['cheapRent', 'fiveInOneBed', 'fiveFull'].includes(env.HOBBIT_SLOTS_FORCE) ? env.HOBBIT_SLOTS_FORCE : null });
   service.hobbitSlots = hobbitSlots;
-  const kyleSlots = new KyleLamaniteSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['toot', 'stash', 'free'].includes(env.KYLE_SLOTS_FORCE) ? env.KYLE_SLOTS_FORCE : null });
+  const kyleSlots = new KyleLamaniteSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['wildCharge', 'rebukeMystery', 'hoardPick', 'holdSpin', 'freeSpins'].includes(env.KYLE_SLOTS_FORCE) ? env.KYLE_SLOTS_FORCE : null });
   service.kyleSlots = kyleSlots;
   // v44 blackjack (play money). BJ_TICK_MS=0 disables the clock (tests drive it).
   const bj = new Blackjack({ store: service.store, accounts, getPlayer: (id) => service.getPlayer(id), now: service.now, tickMs: env.BJ_TICK_MS !== undefined ? Number(env.BJ_TICK_MS) : 1000, avatars, barn });
@@ -943,6 +943,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/slots/kyle-the-lamanite', needPlayer, wrap((req) => kyleSlots.view(req.player)));
   api.post('/slots/kyle-the-lamanite/spin', needPlayer, wrap((req) => kyleSlots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
   api.post('/slots/kyle-the-lamanite/end', needPlayer, wrap((req) => kyleSlots.end(req.player)));
+  api.post('/slots/kyle-the-lamanite/ack', needPlayer, wrap((req) => kyleSlots.ackReplay(req.player, req.body || {})));
   api.get('/slots/engagement', needPlayer, wrap((req) => slotsEngagement.fullView(req.player)));
   api.post('/slots/daily-spin', needPlayer, wrap((req) => {
     const machine = req.body?.machine === 'hobbit-hole' ? 'hobbit-hole' : req.body?.machine === 'tootin-weenies' ? 'tootin-weenies' : req.body?.machine === 'kyle-the-lamanite' ? 'kyle-the-lamanite' : '';
@@ -952,6 +953,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   }));
   api.post('/slots/title', needPlayer, wrap((req) => slotsEngagement.setTitle(req.player, req.body?.titleId ?? null)));
   // Horror Night override for local testing and the e2e: {on: true|false|null}. DEV_LOGIN only; never in production.
+  if (barnTest) api.post('/dev/kyle-force', needPlayer, wrap((req) => { const f = req.body?.feature; kyleSlots.force = ['wildCharge', 'rebukeMystery', 'hoardPick', 'holdSpin', 'freeSpins'].includes(f) ? f : null; return { force: kyleSlots.force }; }));
   if (barnTest) api.post('/dev/horror', needPlayer, wrap((req) => { const v = req.body?.on; mines.horrorForce = v === true || v === false ? v : null; return { force: mines.horrorForce, on: mines.horrorOn() }; }));
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
   if (barnTest) api.post('/dev/legend', needPlayer, wrap((req) => mines.forceStick(req.player.id, req.body?.on)));
