@@ -440,4 +440,91 @@ export function meatView(p, h, goats, t) {
   };
 }
 
+// Find goats: the partner bug leads the miner to the nearest live goat, the same way Find acid
+// leads to a seep. The lead lives only for this connection (never saved) and ends when the miner
+// reaches the goat, asks for something else, or the goat is gone.
+const goatLeads = new WeakMap();
+export const GOAT_LEAD_ARRIVE = 10; // metres: just before a walking miner (9 m) spooks the goat
+export const goatLead = (p) => goatLeads.get(p);
+export const dropGoatLead = (p) => goatLeads.delete(p);
+
+const goatBusy = (p) => !p.hp || !p.partner?.hp || p.hunt || p.target || p.duel || p.drill || !!p.burned;
+
+function leadableGoats(p, goats) {
+  return goats.all().sort((a, b) => distance(p, a) - distance(p, b));
+}
+
+export function findGoats(p, goats, note, { next = false } = {}) {
+  const lead = goatLeads.get(p);
+  if (!next && lead) {
+    goatLeads.delete(p);
+    return note(p.partner.name + ' comes back to your side.');
+  }
+  if (goatBusy(p)) return note('Your guide needs a breather.');
+  const open = leadableGoats(p, goats);
+  if (!open.length) return note('No goats out grazing right now.');
+  let pick;
+  if (next && lead) {
+    const i = open.findIndex((g) => g.id === lead.id);
+    if (open.length === 1 && i === 0) return note('Only one goat out right now.');
+    pick = open[(i + 1) % open.length];
+    if (pick.id === lead.id) pick = open.find((g) => g.id !== lead.id);
+  } else {
+    pick = open[0];
+  }
+  goatLeads.set(p, { id: pick.id, side: lead?.side || 1 });
+  note(next
+    ? `${p.partner.name} catches another scent · ${Math.round(distance(p, pick))} m away.`
+    : p.partner.name + ' has the scent. Follow along.');
+}
+
+// Called every simulation tick. Ends the lead cleanly.
+export function stepGoatLead(p, goats, note) {
+  const lead = goatLeads.get(p);
+  if (!lead) return;
+  const g = goats.all().find((q) => q.id === lead.id);
+  if (!g) {
+    goatLeads.delete(p);
+    if (p.partner?.hp) note('That goat is gone. Ask ' + p.partner.name + ' for another.');
+    return;
+  }
+  if (!p.partner?.hp || p.burned) {
+    goatLeads.delete(p);
+    return;
+  }
+  if (distance(p, g) <= GOAT_LEAD_ARRIVE) {
+    goatLeads.delete(p);
+    note('There. A goat. Sneak in close and take it gently.');
+  }
+}
+
+export function goatMarker(p, goats) {
+  const lead = goatLeads.get(p);
+  if (!lead) return;
+  const g = goats.all().find((q) => q.id === lead.id);
+  if (!g) return;
+  return { kind: 'goat', id: g.id, x: g.x, z: g.z, distance: Math.round(distance(p, g)), label: 'Goat' };
+}
+
+// Same scouting walk as leadToAcid: a few paces ahead, around rocks, waiting beside the goat.
+export function leadToGoat(p, goats, sea) {
+  const lead = goatLeads.get(p);
+  if (!lead || p.swimming || goatBusy(p)) return;
+  const n = goats.all().find((q) => q.id === lead.id);
+  if (!n) return;
+  const gap = distance(p, n);
+  if (gap < 4) {
+    const side = Math.atan2(p.x - n.x, p.z - n.z) + 1.6;
+    return { x: n.x + 1.8 * Math.sin(side), z: n.z + 1.8 * Math.cos(side), look: p };
+  }
+  const heading = Math.atan2(n.x - p.x, n.z - p.z), reach = Math.min(5.5, gap);
+  for (const bend of [0, .42, -.42, .88, -.88, 1.35, -1.35, 1.7, -1.7]) {
+    const yaw = heading + bend * (lead.side || 1);
+    const dest = { x: p.x + Math.sin(yaw) * reach, z: p.z + Math.cos(yaw) * reach, look: n };
+    if (blocked(dest.x, dest.z, false, sea) || lavaDistance(dest.x, dest.z) < 1 || !clearLine(p, dest, sea)) continue;
+    if (bend < 0) lead.side = -(lead.side || 1);
+    return dest;
+  }
+}
+
 export { clearLine };

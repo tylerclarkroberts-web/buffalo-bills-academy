@@ -899,7 +899,7 @@ export function createScene(canvas, { onPickStrike, onRockLand, onGoatBleat } = 
       targets.delete(id);
     }
     const lead = s.guide;
-    if (s.findingAcid && lead?.kind === 'acid' && me.partner.hp && !me.mining) {
+    if (((s.findingAcid && lead?.kind === 'acid') || (s.findingGoats && lead?.kind === 'goat')) && me.partner.hp && !me.mining) {
       // Follow the partner's actual route around water and cliffs. Keep the
       // floating marker on the scout until they deliver us to the vein.
       const scout = actors.get(me.partner.id), at = scout.mesh.position;

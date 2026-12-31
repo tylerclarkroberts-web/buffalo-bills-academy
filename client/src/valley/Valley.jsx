@@ -192,7 +192,7 @@ function info(s, selection) {
 
 // Keep the first crossing to one instruction. The Log has the full checklist.
 function fieldHint(s, guide, jar, outOfJars) {
-  if (s.findingAcid || s.acid || guide?.label === 'Inspector') return null;
+  if (s.findingAcid || s.findingGoats || s.acid || guide?.label === 'Inspector') return null;
   if (guide?.label === 'Arthropleura') return 'Engage the millipede · Your partner will fight';
   if (guide?.label === 'Bank specimen') return 'Cross the camp ring to keep the millipede';
   if (guide?.label === 'Bank catch') return 'Cross the camp ring to keep your catch';
@@ -633,6 +633,14 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (canSearch && !seep) {
         select(null);
         send({ act: 'findAcid' });
+        audio.cue('tap');
+      }
+      return;
+    }
+    if (action === 'findGoats' || action === 'nextGoat') {
+      if (canSearch) {
+        select(null);
+        send({ act: action });
         audio.cue('tap');
       }
       return;
@@ -1286,7 +1294,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     Math.hypot(pursued.aim.x - me.x, pursued.aim.z - me.z) <= pursued.aim.r + 1.5;
   const guide = pursued
     ? !shelter && !me.swimming && escapePoint(me)
-    : s?.findingAcid || s?.acid ? s.guide
+    : s?.findingAcid || s?.findingGoats || s?.acid ? s.guide
     : newFossil && (me.diving || !s.home.waypoint || (s.home.waypoint.x === pool.x && s.home.waypoint.z === pool.z))
       ? { ...pool, label: me.diving ? 'Fossil' : pool.habitat }
       : s?.guide;
@@ -1941,6 +1949,19 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         <path fill="currentColor" d="M5 6a3 3 0 0 1 6 0zm-1 1h3.4v8C4 14 3 11 4 7m8 0H8.6v8C12 14 13 11 12 7"/>
                       </svg>
                       {s.findingAcid ? 'Stop search' : 'Find acid'}
+                    </button>
+                  )}
+                  {canSearch && !me.treeState && !seep && !incoming && (
+                    <button data-act="findGoats" aria-pressed={!!s.findingGoats} onClick={() => act.current('findGoats')}
+                      aria-label={pet.name + (s.findingGoats ? ', stop looking for goats' : ', find goats')}>
+                      <span aria-hidden="true" className="ev-bug-order">🐐</span>
+                      {s.findingGoats ? 'Stop search' : 'Find goats'}
+                    </button>
+                  )}
+                  {canSearch && s.findingGoats && !s.findingAcid && !incoming && (
+                    <button data-act="nextGoat" onClick={() => act.current('nextGoat')}
+                      aria-label={pet.name + ', find a different goat'}>
+                      Other goat
                     </button>
                   )}
                   {canSearch && (s.findingAcid || seep) && !incoming && (
