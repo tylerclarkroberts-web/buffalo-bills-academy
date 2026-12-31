@@ -17,9 +17,9 @@ export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * Off: the six new big-win parodies are preview-only in the back office Big Hands tab. Live fold wins keep
  * the three retreat scenes from v280, and a fold win over $9,000 does not switch to Power Level.
- * On: the five new rotation scenes join live fold selection, and a fold win over $9,000 plays Power Level.
+ * On (since v296, approved by Tyler on Dec 31, 2026): the five new rotation scenes join live fold selection, and a fold win over $9,000 plays Power Level.
  */
-export const BIG_WIN_PARODIES_LIVE = false;
+export const BIG_WIN_PARODIES_LIVE = true;
 /**
  * On: live tables play a bowling-alley split-pot parody cutscene when a showdown pot bigger than $1,000
  * splits between exactly 2 or exactly 3 winners, at any stakes and on every poker table type (cash, private,
