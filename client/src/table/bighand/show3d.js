@@ -6,6 +6,7 @@ import { SHOWS } from './scenes3d.js';
 import { FOLD_SHOWS } from './foldScenes.js';
 import { BIG_WIN_SHOWS } from './bigWinScenes.js';
 import { FOLD_REGRET_SHOWS } from './foldRegretScene.js';
+import { SPLIT_SHOWS } from './splitScenes.js';
 
 /** How many faces fit on stage; the footer still names everyone. */
 const ON_STAGE = { winners: 3, losers: 5 };
@@ -17,7 +18,7 @@ function mountShow(host, { sceneId, winners, losers, pot, family, still = false,
     stage.family = family; stage.pot = pot; stage.still = still;
     stage.win = winners.slice(0, ON_STAGE.winners).map((p) => actor(stage.scene, p, { win: true }));
     stage.lose = losers.slice(0, ON_STAGE.losers).map((p) => actor(stage.scene, p));
-    const frame = (SHOWS[sceneId] || FOLD_SHOWS[sceneId] || BIG_WIN_SHOWS[sceneId] || FOLD_REGRET_SHOWS[sceneId])(stage);
+    const frame = (SHOWS[sceneId] || FOLD_SHOWS[sceneId] || BIG_WIN_SHOWS[sceneId] || FOLD_REGRET_SHOWS[sceneId] || SPLIT_SHOWS[sceneId])(stage);
     stage.adaptMaterials();
     // Warm-up render forces shader compile, texture upload, and FBO allocation while we can still retry safely.
     const init = frame(0);

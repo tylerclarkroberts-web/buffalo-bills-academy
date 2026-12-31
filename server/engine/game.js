@@ -9,7 +9,7 @@ import * as F from './fight.js';
 import { pickFatality, pickGag, FINALE_MS } from './fatality.js';
 import { maybeRecordSweep, markSweepSeen, sweepView } from './sweep.js';
 import { blindsForNewHand, syncHeadsUp, handBlinds, headsUpView, HU_HANDS_PER_LEVEL } from './headsupBlinds.js';
-import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, sceneFor, tierFor } from '../bigHand.js';
+import { BIG_HAND_TTL_MS, LIVE_TABLE_BIG_HANDS_OPEN, bigHandRecord, bigHandVisible, sceneFor } from '../bigHand.js';
 import { recordFoldRegrets, foldRegretsFor } from '../foldRegret.js';
 export { markSweepSeen };
 
@@ -727,8 +727,11 @@ function wrapUp(t, ctx, result, endedBy = 'showdown') {
   t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, contributed, ...result };
   // A big pot gets the cutscene. Kept beside lastHand so a few small hands don't bury it.
   // ctx.bigHandsOpen lets tests force either path.
-  const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now, endedBy });
-  if (big) t.bigHand = big;
+  const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now, endedBy, tableCode: t.code, lastSplitSceneId: t.lastSplitSceneId || null });
+  if (big) {
+    t.bigHand = big;
+    if (big.splitSceneId) t.lastSplitSceneId = big.splitSceneId;
+  }
   t.hand = null;
   // Last one standing with everyone else's chips: record the sweep while busted seats are still here.
   maybeRecordSweep(t, ctx);
@@ -934,7 +937,7 @@ export function viewFor(t, playerId, now, bigHandsOpen = LIVE_TABLE_BIG_HANDS_OP
     seats, hand, legal: mySeat >= 0 ? legalActions(t, mySeat) : null,
     lastHand: t.lastHand, standings,
     // Re-check the tier so a record stored before the $1,000 / $5,000 thresholds (or below $10/$20) is not sent.
-    bigHand: bigHandsOpen && t.bigHand && Boolean(tierFor(t.bigHand.pot, t.bigHand.bb)) && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
+    bigHand: bigHandsOpen && t.bigHand && bigHandVisible(t.bigHand) && now - t.bigHand.endedAt < BIG_HAND_TTL_MS ? t.bigHand : null,
     sweep: sweepView(t, playerId),
     // v49: last finished hand's showdown (hand is over, so its cards are public); per-player 'seen' for the auto-play
     showdown: t.lastShowdown || null, showdownSeen: !!t.lastShowdown && (t.showdownSeen?.[playerId] ?? -1) >= t.lastShowdown.number, log: t.log.slice(-MAX_LOG), serverNow: now,
