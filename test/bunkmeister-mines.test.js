@@ -21,6 +21,7 @@ test('Bunkmeister FM is silent underground and resumes the same track and positi
   };
   const { fm, state, bootFm } = await import('../client/src/audio/fmEngine.js');
   const { fmPlaying } = await import('../client/src/audio/fmBus.js');
+  fm.setAccess(true);
   bootFm();
 
   await fm.play();
