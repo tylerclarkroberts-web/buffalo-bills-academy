@@ -8,11 +8,12 @@ import { avatarSrc } from '../../avatar/Bust.jsx';
 import { reducedMotion } from '../../themes/store.js';
 import { familyHandle } from '../../modes/family.js';
 import { chips } from '../../util.js';
-import { sceneFor } from '../../../../server/bigHand.js';
+import { isSplitScene, sceneFor } from '../../../../server/bigHand.js';
 import { CUES } from './cues.js';
 import { FOLD_CUES } from './foldCues.js';
 import { BIG_WIN_CUES } from './bigWinCues.js';
 import { FOLD_REGRET_CUES } from './foldRegretScene.js';
+import { SPLIT_CUES } from './splitCues.js';
 import { FOLD_REGRET_SCENE } from '../../../../server/foldRegret.js';
 import { play, unlock } from './sfx.js';
 import { countdown, finishShow, showKey } from './watched.js';
@@ -73,10 +74,12 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
 
   useEffect(() => {
     const progress = regret?.progress || null;
-    let raf = 0, stop = false, elapsed = progress?.scene || 0, last = null, cue = 0, shown = '', show = null, drawn = '';
+    let raf = 0, stop = false, done = false, elapsed = progress?.scene || 0, last = null, cue = 0, shown = '', show = null, drawn = '';
+    const complete = () => { if (done || stop) return; done = true; finishShow(code, big, !!preview || !!regret); finished.current(); };
+    const failsafe = setTimeout(complete, Math.max(2000, (total - elapsed + 1.5) * 1000));
     const still = reducedMotion();
     const resumedFrom = elapsed;
-    const cues = CUES[scene.id] || FOLD_CUES[scene.id] || BIG_WIN_CUES[scene.id] || FOLD_REGRET_CUES[scene.id] || [];
+    const cues = CUES[scene.id] || FOLD_CUES[scene.id] || BIG_WIN_CUES[scene.id] || FOLD_REGRET_CUES[scene.id] || SPLIT_CUES[scene.id] || [];
     const actors = (list, offset) => Promise.all(list.slice(0, 5).map(async (p, i) => ({
       name: name(p.name), img: await portrait(p.playerId, avatars?.[p.playerId]),
       color: offset === 0 ? SHIRTS[i % SHIRTS.length] : looks(avatars?.[p.playerId]?.seed ?? p.playerId).shirt || SHIRTS[(i + offset) % SHIRTS.length],
@@ -128,7 +131,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       bar.current.style.width = `${(t / total) * 100}%`;
       const clock = countdown(total - elapsed);
       if (clock !== shown) { shown = clock; setLeft(total - elapsed); }
-      if (elapsed >= total + 0.35) { finishShow(code, big, !!preview || !!regret); finished.current(); return; }
+      if (elapsed >= total + 0.35) { complete(); return; }
       raf = requestAnimationFrame(frame);
     };
     unlock();
@@ -143,15 +146,20 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
       } catch (e) { giveUp(e); }
       raf = requestAnimationFrame(frame);
     });
-    return () => { stop = true; cancelAnimationFrame(raf); const cur = show; show = null; cur?.dispose(); };
+    return () => { stop = true; clearTimeout(failsafe); cancelAnimationFrame(raf); const cur = show; show = null; cur?.dispose(); };
   }, []);
 
   const mega = big.tier === 'top5';
   const folded = !preview && !regret && big.endedBy === 'fold';
   const isRegret = !!regret || scene.id === FOLD_REGRET_SCENE.id;
-  const tierLabel = isRegret ? 'FOLD REGRET' : folded ? 'BIG POT FOLD' : mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT';
+  const isSplit = !isRegret && isSplitScene(scene.id);
+  const splitWays = scene.ways || big.winners.length;
+  const tierLabel = isRegret ? 'FOLD REGRET' : isSplit ? `${splitWays}-WAY SPLIT POT` : folded ? 'BIG POT FOLD' : mega ? 'TOP 5% MEGA POT' : 'TOP 30% BIG POT';
+  const splitSummary = isSplit && big.winners.every((w) => typeof w.amount === 'number' && w.amount > 0)
+    ? big.winners.map((w) => `${name(w.name)} (${chips(w.amount)})`).join(' & ')
+    : winnerNames;
   return createPortal(
-    <div ref={box} tabIndex={-1} className={`bighand ${mega && !isRegret ? 'mega' : ''}${scene.id === 'curb-stomp' ? ' noir' : ''}${isRegret ? ' regret' : ''}`} role="dialog" aria-modal="true" aria-label={isRegret ? `Fold regret cutscene: ${scene.title}` : `${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-after-reveal={afterReveal.current ? '1' : undefined} data-scene={scene.id} data-tier={isRegret ? 'regret' : big.tier}>
+    <div ref={box} tabIndex={-1} className={`bighand ${mega && !isRegret ? 'mega' : ''}${scene.id === 'curb-stomp' ? ' noir' : ''}${isRegret ? ' regret' : ''}`} role="dialog" aria-modal="true" aria-label={isRegret ? `Fold regret cutscene: ${scene.title}` : `${winnerNames} won a big pot. ${scene.title}`} onPointerDown={unlock} data-test="bighand" data-after-reveal={afterReveal.current ? '1' : undefined} data-scene={scene.id} data-tier={isRegret ? 'regret' : isSplit ? `split${splitWays}` : big.tier}>
       <header className="bh-board">
         <div className="bh-tier">{tierLabel}</div>
         {preview && <button type="button" className="bh-exit" data-test="bighand-exit" onClick={preview.onExit}>✕ Close preview</button>}
@@ -175,7 +183,7 @@ export function BigHandShow({ code, big, avatars, family, onDone, preview = null
           </>
         ) : (
           <>
-            <div className="bh-winner"><b>{winnerNames}</b> {big.winners.length > 1 ? 'split' : 'takes'} <em>{chips(big.pot)}</em><span> · {Math.round(big.pot / big.bb)} BB pot</span></div>
+            <div className="bh-winner"><b>{isSplit ? splitSummary : winnerNames}</b> {big.winners.length > 1 || isSplit ? 'split' : 'takes'} <em>{chips(big.pot)}</em><span> · {Math.round(big.pot / big.bb)} BB pot</span></div>
             <div className="bh-losers">{folded ? 'Folded:' : 'Roasted:'} {big.losers.map((l) => name(l.name)).join(', ') || 'the house'}</div>
           </>
         )}

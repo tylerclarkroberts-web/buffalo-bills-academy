@@ -1,7 +1,7 @@
 // Back office → Big Hands: watch every big-pot cutscene with real faces before a table ever sees it.
 // Nothing here is a hand: no chips move, nothing is written, and no show is marked watched.
 import React, { useState } from 'react';
-import { BIG_POT_DOLLARS, MEGA_POT_DOLLARS, MIN_BIG_BLIND, SCENES, FOLD_SCENES, POWER_SCENE, POWER_POT_DOLLARS } from '../../../server/bigHand.js';
+import { BIG_POT_DOLLARS, MEGA_POT_DOLLARS, MIN_BIG_BLIND, SCENES, FOLD_SCENES, POWER_SCENE, POWER_POT_DOLLARS, SPLIT2_SCENES, SPLIT3_SCENES, SPLIT_POT_PARODIES_LIVE } from '../../../server/bigHand.js';
 import { FOLD_REGRET_CUTSCENE_POT, FOLD_REGRET_LIVE, FOLD_REGRET_SCENE } from '../../../server/foldRegret.js';
 import { avatarSrc } from '../avatar/Bust.jsx';
 import { useModes } from '../modes/Modes.jsx';
@@ -39,10 +39,15 @@ export default function BigHandsTab({ players }) {
   const losers = (loserIds || cast.filter((p) => p.id !== winner?.id).slice(0, 3).map((p) => p.id)).filter((id) => byId[id] && id !== winner?.id);
   const toggle = (id) => setLoserIds(losers.includes(id) ? losers.filter((x) => x !== id) : [...losers, id]);
 
-  const play = (scene, tier, pot) => {
+  const play = (scene, tier, pot, ways = 1) => {
     unlock(); // inside the tap, so the browser lets the sound start
-    const who = (id) => ({ playerId: id, name: byId[id].name });
-    setPlaying({ scene, big: { tier, number: 0, endedAt: 0, bb: BB, pot, winners: winner ? [who(winner.id)] : [{ playerId: 'preview', name: 'You' }], losers: losers.map(who) } });
+    const who = (id, amount) => (amount != null ? { playerId: id, name: byId[id].name, amount } : { playerId: id, name: byId[id].name });
+    const winIds = [winner?.id, ...cast.map((p) => p.id).filter((id) => id !== winner?.id)].filter(Boolean).slice(0, ways);
+    const share = Math.round(pot / Math.max(1, winIds.length));
+    const winList = winIds.length ? winIds.map((id) => who(id, share)) : [{ playerId: 'preview', name: 'You', amount: pot }];
+    const winSet = new Set(winIds);
+    const loseList = losers.filter((id) => !winSet.has(id)).map((id) => who(id));
+    setPlaying({ scene, big: { tier, number: 0, endedAt: 0, bb: BB, pot, winners: winList, losers: loseList, endedBy: 'showdown' } });
   };
 
   return (
@@ -89,6 +94,20 @@ export default function BigHandsTab({ players }) {
           <button type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={POWER_SCENE.id} onClick={() => play(POWER_SCENE, 'top5', 12400)}>
             <b>{POWER_SCENE.title}</b><span>{POWER_SCENE.ms / 1000}s · over {money(POWER_POT_DOLLARS)}<em>▶ Play</em></span>
           </button>
+        </div>
+      </Panel>
+      <Panel title={`Split-pot parodies: 2-way & 3-way (${money(BIG_POT_DOLLARS)}+ contested pot · ${SPLIT_POT_PARODIES_LIVE ? 'live' : 'preview-only'})`}>
+        <div className="bo-scenes">
+          {SPLIT2_SCENES.map((scene) => (
+            <button key={scene.id} type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={scene.id} onClick={() => play(scene, 'top30', 2400, 2)}>
+              <b>{scene.title}</b><span>{scene.ms / 1000}s · 2-way<em>▶ Play</em></span>
+            </button>
+          ))}
+          {SPLIT3_SCENES.map((scene) => (
+            <button key={scene.id} type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={scene.id} onClick={() => play(scene, 'top30', 3600, 3)}>
+              <b>{scene.title}</b><span>{scene.ms / 1000}s · 3-way<em>▶ Play</em></span>
+            </button>
+          ))}
         </div>
       </Panel>
       <Panel title={`Fold regret: folded the best hand at showdown (${money(FOLD_REGRET_CUTSCENE_POT)}+ pot, private to folder · ${FOLD_REGRET_LIVE ? 'live' : 'preview-only'})`}>

@@ -727,8 +727,11 @@ function wrapUp(t, ctx, result, endedBy = 'showdown') {
   t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, contributed, ...result };
   // A big pot gets the cutscene. Kept beside lastHand so a few small hands don't bury it.
   // ctx.bigHandsOpen lets tests force either path.
-  const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now, endedBy });
-  if (big) t.bigHand = big;
+  const big = !(ctx.bigHandsOpen ?? LIVE_TABLE_BIG_HANDS_OPEN) ? null : bigHandRecord({ number: h.number, bb: h.bigBlind || t.settings.bigBlind, result, contributed, seats: t.seats, endedAt: ctx.now, endedBy, tableCode: t.code, lastSplitSceneId: t.lastSplitSceneId || null });
+  if (big) {
+    t.bigHand = big;
+    if (big.splitSceneId) t.lastSplitSceneId = big.splitSceneId;
+  }
   t.hand = null;
   // Last one standing with everyone else's chips: record the sweep while busted seats are still here.
   maybeRecordSweep(t, ctx);

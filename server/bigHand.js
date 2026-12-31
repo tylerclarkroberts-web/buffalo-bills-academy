@@ -20,6 +20,11 @@ export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
  * On: the five new rotation scenes join live fold selection, and a fold win over $9,000 plays Power Level.
  */
 export const BIG_WIN_PARODIES_LIVE = false;
+/**
+ * On: live tables play a bowling-alley split-pot parody cutscene when a big showdown pot ($1,000+ at $10/$20+)
+ * splits between exactly 2 or exactly 3 winners. Splits of 4+ ways get no animation for now.
+ */
+export const SPLIT_POT_PARODIES_LIVE = true;
 
 /**
  * Hands won because everyone else folded, with a contested pot of $1,000 or more ($1,000 exactly counts, same
@@ -43,6 +48,27 @@ export const FOLD_SCENES = [
  */
 export const POWER_POT_DOLLARS = 9000;
 export const POWER_SCENE = { id: 'power-level', title: 'POWER LEVEL', ms: 8500 };
+
+/** 2-way split-pot bowling-alley parodies (7 scenes, 3–5s each, unskippable). */
+export const SPLIT2_SCENES = [
+  { id: 'mib-split', title: 'MEN IN BLACK', ms: 4600, ways: 2 },
+  { id: 'dumb-dumber-split', title: 'DUMB & DUMBER', ms: 4800, ways: 2 },
+  { id: 'step-brothers-split', title: 'STEP BROTHERS', ms: 4800, ways: 2 },
+  { id: 'waynes-world-split', title: "WAYNE'S WORLD", ms: 4800, ways: 2 },
+  { id: 'thelma-louise-split', title: 'THELMA & LOUISE', ms: 4600, ways: 2 },
+  { id: 'lethal-weapon-split', title: 'LETHAL WEAPON', ms: 4600, ways: 2 },
+  { id: 'cheech-chong-split', title: 'VAN SPLIT', ms: 4800, ways: 2 },
+];
+
+/** 3-way split-pot bowling-alley parodies (3 scenes, 3–5s each, unskippable). */
+export const SPLIT3_SCENES = [
+  { id: 'three-amigos-split', title: 'THREE AMIGOS', ms: 4800, ways: 3 },
+  { id: 'three-stooges-split', title: 'THREE STOOGES', ms: 4800, ways: 3 },
+  { id: 'ghostbusters-split', title: 'GHOSTBUSTERS', ms: 5000, ways: 3 },
+];
+
+/** All 10 split-pot parodies. */
+export const SPLIT_SCENES = [...SPLIT2_SCENES, ...SPLIT3_SCENES];
 
 export const SCENES = {
   top30: [
@@ -73,6 +99,49 @@ export function stakesAllowBigHand(bb) {
   return Number(bb) >= MIN_BIG_BLIND;
 }
 
+/** True if sceneId is one of the 10 split-pot parody scenes. */
+export function isSplitScene(sceneId) {
+  return SPLIT_SCENES.some((s) => s.id === sceneId);
+}
+
+/** Split-pot parody pool for an exact winner count (2 or 3), or null when gated off or 4+ ways. */
+export function splitPoolFor(ways, live = SPLIT_POT_PARODIES_LIVE) {
+  if (!live) return null;
+  if (ways === 2) return SPLIT2_SCENES;
+  if (ways === 3) return SPLIT3_SCENES;
+  return null;
+}
+
+/** Pick a random split-pot parody for 2 or 3 winners, avoiding repeating the last one shown at that table. */
+export function pickSplitScene(ways, tableCode, handNo, { live = SPLIT_POT_PARODIES_LIVE, lastSceneId = null, random = Math.random } = {}) {
+  const pool = splitPoolFor(ways, live);
+  if (!pool) return null;
+  const choices = lastSceneId && pool.length > 1 ? pool.filter((s) => s.id !== lastSceneId) : pool;
+  const r = Math.min(0.999999999, Math.max(0, Number(random())));
+  return choices[Math.floor(r * choices.length)];
+}
+
+/** Resolve the split-pot parody scene for a recorded big hand, or null if it does not qualify. */
+export function splitSceneFor(big, tableCode = '', { live = SPLIT_POT_PARODIES_LIVE, lastSceneId = null, random = null } = {}) {
+  if (!live || !big || big.endedBy === 'fold') return null;
+  if (big.pot != null && big.pot < BIG_POT_DOLLARS) return null;
+  if (big.bb != null && !stakesAllowBigHand(big.bb)) return null;
+  const ways = Array.isArray(big.winners) ? big.winners.length : 0;
+  const pool = splitPoolFor(ways, live);
+  if (!pool) return null;
+  if (big.splitSceneId) {
+    const chosen = pool.find((s) => s.id === big.splitSceneId);
+    if (chosen) return chosen;
+  }
+  const avoid = lastSceneId ?? big.lastSplitSceneId ?? null;
+  if (random) return pickSplitScene(ways, tableCode, big.number, { live, lastSceneId: avoid, random });
+  const choices = avoid && pool.length > 1 ? pool.filter((s) => s.id !== avoid) : pool;
+  let h = 2166136261;
+  for (const c of `split:${ways}:${String(tableCode).toUpperCase()}#${big.number}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13;
+  return choices[(h >>> 0) % choices.length];
+}
+
 /** The three retreat scenes live fold wins used before the new parodies. */
 const RETREAT_FOLD_SCENES = FOLD_SCENES.slice(0, 3);
 
@@ -90,11 +159,15 @@ export function pickFoldScene(tableCode, handNo, live = BIG_WIN_PARODIES_LIVE) {
   return pool[(h >>> 0) % pool.length];
 }
 
-/** The scene a recorded big hand plays: a fold win gets a retreat comedy, a showdown keeps its tier's scene. */
-export function sceneFor(big, tableCode, live = BIG_WIN_PARODIES_LIVE) {
+/** The scene a recorded big hand plays: fold wins get a retreat comedy, 2/3-way splits get a split parody, other showdowns keep their tier scene. */
+export function sceneFor(big, tableCode, live = BIG_WIN_PARODIES_LIVE, splitLive = SPLIT_POT_PARODIES_LIVE) {
   if (big && big.endedBy === 'fold') {
     if (live && big.pot > POWER_POT_DOLLARS) return POWER_SCENE;
     return pickFoldScene(tableCode, big.number, live);
+  }
+  if (big && splitLive && Array.isArray(big.winners) && (big.winners.length === 2 || big.winners.length === 3)) {
+    const split = splitSceneFor(big, tableCode, { live: splitLive });
+    if (split) return split;
   }
   return pickScene(big.tier, tableCode, big.number);
 }
@@ -120,7 +193,10 @@ export function pickScene(tier, tableCode, handNo) {
  * Winners are whoever took contested chips (an unmatched bet coming back is not a win). Losers are everyone who
  * put chips in and didn't win, showdown players first; if there are none, the rest of the seats take the roast.
  */
-export function bigHandRecord({ number, bb, result, contributed, seats, endedAt, endedBy = 'showdown' }) {
+export function bigHandRecord({
+  number, bb, result, contributed, seats, endedAt, endedBy = 'showdown',
+  tableCode = '', lastSplitSceneId = null, splitLive = SPLIT_POT_PARODIES_LIVE, random = Math.random,
+}) {
   const pot = contestedPot(result.winners, contributed);
   const tier = tierFor(pot, bb);
   if (!tier) return null;
@@ -130,6 +206,9 @@ export function bigHandRecord({ number, bb, result, contributed, seats, endedAt,
     const back = contributed?.[w.playerId] === top ? top - next : 0; // their unmatched bet coming home
     return { playerId: w.playerId, name: w.name, amount: Math.max(0, w.amount - back) };
   });
+  const mode = endedBy === 'fold' ? 'fold' : 'showdown';
+  // Splits of 4 or more ways get no animation for now.
+  if (mode === 'showdown' && winners.length >= 4) return null;
   const won = new Set(winners.map((w) => w.playerId));
   const nameOf = new Map((seats || []).filter(Boolean).map((s) => [s.playerId, s.name]));
   const shownIds = new Set(Object.entries(result.shown || {}).map(([seat, s]) => s.playerId || seats?.[seat]?.playerId));
@@ -139,5 +218,10 @@ export function bigHandRecord({ number, bb, result, contributed, seats, endedAt,
   // Skipped-preflop blinds are dead money, so a player can lose chips without a "contribution": add anyone who showed.
   for (const id of shownIds) if (id && !won.has(id) && nameOf.has(id) && !losers.some((l) => l.playerId === id)) losers.push({ playerId: id, name: nameOf.get(id) });
   if (!losers.length) losers = [...nameOf].filter(([id]) => !won.has(id)).map(([id, name]) => ({ playerId: id, name }));
-  return { number, endedAt, tier, pot, bb, winners, losers, endedBy: endedBy === 'fold' ? 'fold' : 'showdown' };
+  const splitScene = mode === 'showdown' && (winners.length === 2 || winners.length === 3) && splitLive
+    ? pickSplitScene(winners.length, tableCode, number, { live: splitLive, lastSceneId: lastSplitSceneId, random })
+    : null;
+  const rec = { number, endedAt, tier, pot, bb, winners, losers, endedBy: mode };
+  if (splitScene) rec.splitSceneId = splitScene.id;
+  return rec;
 }
