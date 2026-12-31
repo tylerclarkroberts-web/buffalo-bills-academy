@@ -1,3 +1,4 @@
+import { celebrationTier, runCelebration, WinCelebration, TonightBanner, watchSlotsLeave } from './FunLayer.jsx';
 // "Kyle the Lamanite" slot machine (play money only).
 // Bespoke feature-heavy 5x3 / 243-ways machine with 5 themed features:
 //   1. Wild-Eyed Kyle Charge (expanding wild reels + 1.5x)

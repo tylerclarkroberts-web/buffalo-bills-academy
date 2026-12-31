@@ -5,9 +5,15 @@ import { fm, state, subscribe, bootFm } from './fmEngine.js';
 import { TRACKS, STATION, fmtTime } from './fmPlaylist.js';
 import './bunkmeister.css';
 
-let snap = null;
-const getSnap = () => { const s = state(); if (!snap || Object.keys(s).some((k) => s[k] !== snap[k])) snap = s; return snap; };
-export function useFm() { return useSyncExternalStore(subscribe, getSnap, getSnap); }
+export function useFm() { return useSyncExternalStore(subscribe, state, state); }
+
+/** Isolates Bunkmeister FM so an audio/UI error can never unmount or blank out the app. */
+class FmErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(err) { try { console.error('[Bunkmeister FM]', err); } catch { /* */ } }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 /** Lobby / games-list entry: opens the player and starts the station. */
 export function BunkmeisterEntry({ variant = 'card' }) {
@@ -62,6 +68,44 @@ const Icon = ({ k }) => {
   }[k];
   return <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">{p}</svg>;
 };
+
+function useCoarse() {
+  const [coarse, setCoarse] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    if (!mq) return undefined;
+    const on = () => setCoarse(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, []);
+  return coarse;
+}
+
+/** Mobile-only header pill (pointer: coarse). Sits in the app header row beside the balance pill. */
+function BunkmeisterHeaderPillInner() {
+  const coarse = useCoarse();
+  const s = useFm();
+  useEffect(() => { bootFm(); }, []);
+  if (!coarse || s.inMine) return null;
+  return (
+    <button
+      type="button"
+      className={'bmfm-hdr-pill' + (s.playing ? ' playing' : '') + (s.open ? ' open' : '')}
+      onClick={() => fm.setOpen(!s.open)}
+      aria-expanded={s.open}
+      aria-label={STATION + (s.playing ? ', playing ' + s.title : '')}
+      data-test="bunkmeister-pill"
+      data-playing={s.playing ? '1' : '0'}
+    >
+      <Bars on={s.playing} />
+      <span>FM</span>
+    </button>
+  );
+}
+
+export function BunkmeisterHeaderPill() {
+  return <FmErrorBoundary><BunkmeisterHeaderPillInner /></FmErrorBoundary>;
+}
 
 function Bars({ on }) {
   return <span className={'bmfm-bars' + (on ? ' on' : '')} aria-hidden="true"><i /><i /><i /></span>;
@@ -251,12 +295,13 @@ function spotStyle(spot) {
   return st;
 }
 
-export default function BunkmeisterPlayer() {
+function BunkmeisterPlayerInner() {
+  const coarse = useCoarse();
   const s = useFm();
   const root = useRef(null);
   useEffect(() => { bootFm(); }, []);
-  // Where to tuck the pill on each screen, so it never sits on a HUD or a touch control.
-  const spot = useFmSpot(root, s.open, s.inMine);
+  // Desktop only: tuck the floating pill on each screen. Mobile uses the header pill + bottom sheet.
+  const spot = useFmSpot(root, s.open, s.inMine || coarse);
   useEffect(() => {
     if (!s.open) return undefined;
     const off = (e) => { if (root.current && !root.current.contains(e.target) && !(e.target.closest && e.target.closest('[data-test^="bunkmeister-"]'))) fm.setOpen(false); };
@@ -268,6 +313,60 @@ export default function BunkmeisterPlayer() {
 
   const label = s.playing ? s.title : s.blocked ? 'Tap to resume' : STATION;
   if (s.inMine) return null;
+  if (coarse) {
+    if (!s.open) return null;
+    return (
+      <div
+        ref={root}
+        className="bmfm-sheet-backdrop"
+        onClick={(e) => { if (e.target === e.currentTarget) fm.setOpen(false); }}
+        data-fm-player
+        data-test="bunkmeister-player"
+        data-playing={s.playing ? '1' : '0'}
+        data-track={s.track}
+      >
+        <div className="bmfm-sheet" role="dialog" aria-modal="true" aria-label={STATION} data-test="bunkmeister-panel">
+          <div className="bmfm-sheet-grip" aria-hidden="true" />
+          <div className="bmfm-head">
+            <span className="bmfm-station"><Bars on={s.playing} /> {STATION}</span>
+            <button type="button" className="bmfm-ico bmfm-sheet-close" onClick={() => fm.setOpen(false)} aria-label="Close the player" data-test="bunkmeister-close"><Icon k="close" /></button>
+          </div>
+          <div className="bmfm-now" data-test="bunkmeister-title">
+            <span className="bmfm-kicker">{s.playing ? 'Now playing' : s.blocked ? 'Tap play to resume' : 'Paused'} · {s.track + 1} of {s.count}</span>
+            <b>{s.title}</b>
+          </div>
+          <div className="bmfm-progress" aria-hidden="true"><span style={{ width: (s.duration ? Math.min(100, (s.time / s.duration) * 100) : 0) + '%' }} /></div>
+          <div className="bmfm-times"><span>{fmtTime(s.time)}</span><span>{fmtTime(s.duration)}</span></div>
+          <div className="bmfm-controls bmfm-sheet-controls">
+            <button type="button" className="bmfm-ico" onClick={() => fm.prev()} aria-label="Previous song" data-test="bunkmeister-prev"><Icon k="prev" /></button>
+            <button type="button" className="bmfm-ico bmfm-play" onClick={() => fm.toggle()} aria-label={s.playing ? 'Pause' : 'Play'} data-test="bunkmeister-toggle"><Icon k={s.playing ? 'pause' : 'play'} /></button>
+            <button type="button" className="bmfm-ico" onClick={() => fm.next()} aria-label="Next song" data-test="bunkmeister-next"><Icon k="next" /></button>
+            <label className="bmfm-vol">
+              <span className="sr-only">Volume</span>
+              <input type="range" min="0" max="1" step="0.05" value={s.vol} onChange={(e) => fm.setVolume(e.target.value)} aria-label="Volume" data-test="bunkmeister-volume" />
+            </label>
+          </div>
+          {s.error && <p className="bmfm-err" role="status">{s.error}</p>}
+          <ol className="bmfm-sheet-list" aria-label="Playlist" data-test="bunkmeister-list">
+            {TRACKS.map((t, i) => (
+              <li key={t.file}>
+                <button
+                  type="button"
+                  className={'bmfm-track-btn' + (i === s.track ? ' on' : '')}
+                  onClick={() => fm.playTrack(i)}
+                  data-test={'bunkmeister-track-' + i}
+                >
+                  <span className="bmfm-track-num">{i + 1}</span>
+                  <span className="bmfm-track-name">{t.title}</span>
+                  <span className="bmfm-track-dur">{fmtTime(t.duration)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    );
+  }
   return (
     <div ref={root} className={'bmfm' + (spot && spot.coarse ? ' coarse' : '') + (s.open ? ' open' : '') + (s.playing ? ' playing' : '')} style={spotStyle(spot)} data-fm-player data-test="bunkmeister-player" data-playing={s.playing ? '1' : '0'} data-track={s.track}>
       {s.open && (
@@ -305,4 +404,8 @@ export default function BunkmeisterPlayer() {
       </button>
     </div>
   );
+}
+
+export default function BunkmeisterPlayer() {
+  return <FmErrorBoundary><BunkmeisterPlayerInner /></FmErrorBoundary>;
 }

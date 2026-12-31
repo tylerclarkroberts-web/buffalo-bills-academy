@@ -84,3 +84,184 @@ body:has(.ev) .bmfm { z-index: 231; }
 body:has(.ev :is(.ev-arrival, .ev-screen, .ev-homecoming, .s13-modal-backdrop, .tb-backdrop, .gb-backdrop, [role="dialog"], [role="alertdialog"], dialog[open])) .bmfm {
   visibility: hidden !important;
 }
+
+/* Mobile-only header pill & bottom sheet (strictly gated on pointer: coarse; desktop stays untouched). */
+.bmfm-hdr-pill { display: none; }
+@media (pointer: coarse) {
+  .bmfm-hdr-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 40px;
+    min-width: 54px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(242, 198, 90, 0.5);
+    background: rgba(36, 9, 26, 0.78);
+    color: #f2c65a;
+    font: 700 11px/1 var(--mono, Inter, system-ui, sans-serif);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    flex: none;
+    position: relative;
+    z-index: 2;
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  }
+  .bmfm-hdr-pill.playing {
+    border-color: rgba(255, 61, 139, 0.78);
+    background: linear-gradient(180deg, rgba(58, 16, 39, 0.92), rgba(36, 9, 26, 0.92));
+    color: #ffd0de;
+    box-shadow: 0 0 10px rgba(255, 61, 139, 0.25);
+  }
+  .bmfm-hdr-pill.playing .bmfm-bars.on i { background: #ff3d8b; }
+  .bmfm-hdr-pill.open,
+  .bmfm-hdr-pill:active {
+    border-color: #f2c65a;
+    background: rgba(58, 16, 39, 0.95);
+  }
+  .topbar .bmfm-hdr-pill {
+    min-width: 46px;
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .ml-top:has(.bmfm-hdr-pill) .ml-wm {
+    overflow: hidden;
+    flex: 1 1 auto;
+  }
+  .ml-top:has(.bmfm-hdr-pill) .ml-wm span {
+    display: none;
+  }
+  .ml-top-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .ml-top .bmfm-hdr-pill {
+    min-width: 48px;
+    padding: 0 9px;
+    gap: 5px;
+  }
+
+  .bmfm-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 320;
+    background: rgba(10, 4, 9, 0.68);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    font-family: Inter, system-ui, sans-serif;
+    color: #fbf4ea;
+  }
+  .bmfm-sheet {
+    width: 100%;
+    max-width: 480px;
+    max-height: calc(100dvh - max(16px, env(safe-area-inset-top, 0px)));
+    padding: 8px 16px max(14px, env(safe-area-inset-bottom, 0px));
+    border-radius: 20px 20px 0 0;
+    border: 1px solid rgba(242, 198, 90, 0.42);
+    border-bottom: 0;
+    background:
+      radial-gradient(110% 50% at 85% 0%, rgba(255, 61, 139, 0.14), transparent 60%),
+      #1b0a15;
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    overflow: hidden;
+  }
+  .bmfm-sheet-grip {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(242, 198, 90, 0.35);
+    margin: 0 auto 2px;
+    flex: none;
+  }
+  .bmfm-sheet-close {
+    width: 40px;
+    height: 40px;
+    border: 1px solid rgba(242, 198, 90, 0.25);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .bmfm-sheet-controls {
+    gap: 8px;
+    padding: 2px 0;
+  }
+  .bmfm-sheet-controls .bmfm-ico {
+    width: 44px;
+    height: 44px;
+    border: 1px solid rgba(242, 198, 90, 0.22);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .bmfm-sheet-controls .bmfm-play {
+    width: 46px;
+    height: 46px;
+    border: 0;
+    background: #f2c65a;
+    color: #1b0a15;
+  }
+  .bmfm-sheet-list {
+    list-style: none;
+    margin: 2px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .bmfm-track-btn {
+    appearance: none;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.03);
+    color: rgba(251, 244, 234, 0.86);
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    font: 500 13px/1.2 Inter, system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .bmfm-track-btn:active { background: rgba(242, 198, 90, 0.12); }
+  .bmfm-track-btn.on {
+    border-color: rgba(255, 61, 139, 0.55);
+    background: linear-gradient(90deg, rgba(255, 61, 139, 0.16), rgba(242, 198, 90, 0.1));
+    color: #ffd0de;
+    font-weight: 600;
+  }
+  .bmfm-track-num {
+    font: 600 11px/1 var(--mono, monospace);
+    color: rgba(242, 198, 90, 0.72);
+    font-variant-numeric: tabular-nums;
+  }
+  .bmfm-track-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bmfm-track-dur {
+    font: 500 11px/1 var(--mono, monospace);
+    color: rgba(251, 244, 234, 0.5);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (pointer: coarse) {
+  .bmfm-sheet-backdrop { animation: bmfm-fade-in 180ms ease-out both; }
+  .bmfm-sheet { animation: bmfm-sheet-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  @keyframes bmfm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes bmfm-sheet-in { from { transform: translateY(28px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .bmfm-sheet-backdrop, .bmfm-sheet { animation: none; }
+  }
+}

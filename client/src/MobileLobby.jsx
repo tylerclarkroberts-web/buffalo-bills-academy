@@ -14,6 +14,7 @@ import { PokerStatusBar } from './PokerStatusBar.jsx';
 import { PokerPlinkoModal } from './PokerPlinkoModal.jsx';
 import { InviteGate } from './NotifyCard.jsx';
 import './mobile-lobby.css';
+import { BunkmeisterHeaderPill } from './audio/BunkmeisterPlayer.jsx';
 
 function fmtWait(ms) {
   if (!Number.isFinite(ms) || ms < 60_000) return 'now';
@@ -390,7 +391,10 @@ export default function MobileLobby({
           <b>{VENUE.short}</b>
           <span>Academy</span>
         </button>
-        <MobileAccountMenu me={me} onGo={(to) => navigate(to)} />
+        <div className="ml-top-right">
+          <BunkmeisterHeaderPill />
+          <MobileAccountMenu me={me} onGo={(to) => navigate(to)} />
+        </div>
       </header>
 
       {/* Razor-thin 1-line Promptness Progress Bar */}
