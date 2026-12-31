@@ -91,7 +91,7 @@ import {
   treeDescent,
   treeView,
 } from './treeRocks.js';
-import { Goats, takeGoat, throwMeat, meatView, ensureMeat } from './goats.js';
+import { Goats, takeGoat, throwMeat, meatView, ensureMeat, findGoats, stepGoatLead, goatMarker, leadToGoat, goatLead, dropGoatLead } from './goats.js';
 import { isPredator } from './dinosaurField.js';
 import { grappleView, startGrapple } from './grapple.js';
 import { duration as sightingDuration } from './sightings.js';
@@ -861,6 +861,7 @@ export class World {
     if (!p) return;
     this.lessons.disconnect(p);
     dropPick(p);
+    dropGoatLead(p);
     if (p.tree) {
       const spot = treeDescent(p, this.sky.sea);
       p.x = spot.x;
@@ -1348,7 +1349,7 @@ export class World {
     if (p.burned) {
       if (m.act === 'climbTree') return note('Too burned to climb — crawl back to Nurse Hikari at camp.');
       if (m.act === 'throwRock') return note('Too burned to throw rocks — crawl back to Nurse Hikari at camp.');
-      if (m.act === 'throwMeat' || m.act === 'takeGoat') return note('Too burned to bother goats — crawl back to Nurse Hikari at camp.');
+      if (m.act === 'throwMeat' || m.act === 'takeGoat' || m.act === 'findGoats' || m.act === 'nextGoat') return note('Too burned to bother goats — crawl back to Nurse Hikari at camp.');
       if (m.act === 'grapple') return note('Too burned to grapple — crawl back to Nurse Hikari at camp.');
       if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'load' || m.act === 'ship' || m.act === 'use') {
         return note('You’re burned — crawl back to Nurse Hikari at camp first.');
@@ -1359,7 +1360,7 @@ export class World {
       if (p.tree) return climbDown(p, t, this.sky.sea, note);
       dropPick(p);
       if (startClimb(p, t, this.sky.sea, note)) {
-        delete acidWork(p)?.target;
+        delete acidWork(p)?.target; dropGoatLead(p);
         this.dirty = true;
       }
       return;
@@ -1371,13 +1372,19 @@ export class World {
     if (m.act === 'grapple') {
       if (startGrapple(p, h, m, t, this.sky.sea, note, this.grappleMidBite(p))) {
         dropPick(p);
-        delete acidWork(p)?.target;
+        delete acidWork(p)?.target; dropGoatLead(p);
         this.dirty = true;
       }
       return;
     }
     if (m.act === 'pickupRocks') {
       if (pickupRockPile(p, h, t, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'findGoats' || m.act === 'nextGoat') {
+      // Asking the bug for goats calls off an acid search, and the other way round.
+      if (m.act === 'findGoats' || goatLead(p)) delete acidWork(p)?.target;
+      findGoats(p, this.goats, note, { next: m.act === 'nextGoat' });
       return;
     }
     if (m.act === 'takeGoat') {
@@ -1406,8 +1413,14 @@ export class World {
       return;
     }
     if (m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'mine') this.ensurePick(p);
-    if (m.act === 'findAcid') return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
-    if (m.act === 'nextAcid') return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    if (m.act === 'findAcid') {
+      dropGoatLead(p);
+      return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    }
+    if (m.act === 'nextAcid') {
+      dropGoatLead(p);
+      return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    }
     if (m.act === 'acidLesson') {
       const next = m.skip === true ? 3 : Number.isInteger(m.step) ? Math.max(0, Math.min(3, m.step)) : null;
       if (next != null && next > (h.acidLessons || 0)) {
@@ -1422,7 +1435,7 @@ export class World {
       return swingPick(p, h, node, t, this.sky.sea);
     }
     if (m.act === 'stopMining') return lowerPick(p, t);
-    if (['waypoint', 'casefile', 'pin', 'survey', 'recall'].includes(m.act)) delete acidWork(p)?.target;
+    if (['waypoint', 'casefile', 'pin', 'survey', 'recall'].includes(m.act)) { delete acidWork(p)?.target; dropGoatLead(p); }
     // A second tap can arrive while the previous prompt is still on screen.
     if (m.cueAt != null && m.cueAt !== p.drill?.at) return;
     if (practiceAction(h, p, m, t, note) || dressingAction(h, p, m, t, note)) {
@@ -2011,7 +2024,7 @@ export class World {
         x: p.x + 2.8 * Math.sin(p.yaw) + 1.2 * Math.cos(p.yaw),
         z: p.z - 2.8 * Math.cos(p.yaw) + 1.2 * Math.sin(p.yaw),
         look: p,
-      } : leadToAcid(p, this.sky.sea) || !p.swimming && !this.lessons.clearing(h, p) && companion(p, h, this.wilds, t, () => {
+      } : leadToGoat(p, this.goats, this.sky.sea) || leadToAcid(p, this.sky.sea) || !p.swimming && !this.lessons.clearing(h, p) && companion(p, h, this.wilds, t, () => {
         const site = caseSites(h)[0];
         return site && distance(p, site) < 15 ? site : nextSign(h, p, this.wilds, this.sky.sea);
       }) || {
@@ -2490,6 +2503,7 @@ export class World {
         if (isPredator(a.species) && a.mode !== 'leave') predators.push(a);
       }
       this.goats.step(players, predators, this.t, STEP, this.sky.sea);
+      for (const p of players) stepGoatLead(p, this.goats, (text) => say(p, text, this.t));
       for (const piece of this.goats.meat) {
         // Keep sniffing while the meat is appetising so predators that wander into range later notice it;
         // each predator judges a given piece only once.
@@ -2889,8 +2903,9 @@ export class World {
       miningSeconds: work?.seconds,
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
+      findingGoats: !!goatLead(p),
       drillArm: p.drillArm ? true : undefined,
-      guide: acidMarker(p, h) || h.waypoint || compassGuide(h, p, () => guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea)),
+      guide: acidMarker(p, h) || goatMarker(p, this.goats) || h.waypoint || compassGuide(h, p, () => guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea)),
       acid: p.acid,
       burned: p.burned ? true : undefined,
       healing: p.healing
