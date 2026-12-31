@@ -18,6 +18,7 @@ export const SLOTS_ENGAGEMENT_LIVE = true;
 export const MACHINES = {
   'tootin-weenies': { id: 'tootin-weenies', name: "Three Lil' Squatches", short: 'Squatches', path: '/slots/tootin-weenies' },
   'hobbit-hole': { id: 'hobbit-hole', name: 'The Hobbit Hole', short: 'Hobbit Hole', path: '/slots/hobbit-hole' },
+  'kyle-the-lamanite': { id: 'kyle-the-lamanite', name: 'Kyle the Lamanite', short: 'Kyle', path: '/slots/kyle-the-lamanite' },
 };
 
 /** Daily free spin effective bet ($) by consecutive America/Denver day streak. */
@@ -78,6 +79,13 @@ export const SECRET_SYMBOLS = {
     prize: SECRET_SYMBOL_PRIZE,
     machine: 'hobbit-hole',
   },
+  'kyle-the-lamanite': {
+    id: 'golden_cimeter',
+    name: 'The Golden Cimeter',
+    desc: 'A legendary blade uncovered by the sea. Spotted roughly once a week.',
+    prize: SECRET_SYMBOL_PRIZE,
+    machine: 'kyle-the-lamanite',
+  },
 };
 
 export const COLLECTION_SETS = [
@@ -96,10 +104,17 @@ export const COLLECTION_SETS = [
     reward: { id: 'five_in_a_bed_legend', title: 'Five-in-a-Bed Legend', badge: '🛏️' },
   },
   {
+    id: 'kyle-the-lamanite',
+    name: 'Kyle the Lamanite',
+    machine: 'kyle-the-lamanite',
+    symbols: ['kyle_shades', 'kyle_buzz', 'kyle_wild', 'kyle_rebuke', 'kyle_coin'],
+    reward: { id: 'chief_lamanite', title: 'Chief Lamanite', badge: '🏹' },
+  },
+  {
     id: 'secrets',
     name: 'Parlor Myths',
     machine: 'any',
-    symbols: ['golden_rat', 'lease_waiver'],
+    symbols: ['golden_rat', 'lease_waiver', 'golden_cimeter'],
     reward: { id: 'parlor_myth', title: 'Parlor Myth', badge: '✦' },
   },
 ];
@@ -115,8 +130,14 @@ export const COLLECTION_META = {
   french_toast: { id: 'french_toast', name: 'French Toast', machine: 'hobbit-hole' },
   bunk_bed: { id: 'bunk_bed', name: 'Bunk Bed Wild', machine: 'hobbit-hole' },
   door_tie: { id: 'door_tie', name: 'Door Tie', machine: 'hobbit-hole' },
+  kyle_shades: { id: 'kyle_shades', name: 'Red-Shades Kyle', machine: 'kyle-the-lamanite' },
+  kyle_buzz: { id: 'kyle_buzz', name: "Murmurin' Kyle", machine: 'kyle-the-lamanite' },
+  kyle_wild: { id: 'kyle_wild', name: 'Wild-Eyed Kyle', machine: 'kyle-the-lamanite' },
+  kyle_rebuke: { id: 'kyle_rebuke', name: 'The Rebuke', machine: 'kyle-the-lamanite' },
+  kyle_coin: { id: 'kyle_coin', name: 'Upside-Down Kyle', machine: 'kyle-the-lamanite' },
   golden_rat: { id: 'golden_rat', name: 'The Gilded Rat', machine: 'tootin-weenies', secret: true },
   lease_waiver: { id: 'lease_waiver', name: 'The Free Lease', machine: 'hobbit-hole', secret: true },
+  golden_cimeter: { id: 'golden_cimeter', name: 'The Golden Cimeter', machine: 'kyle-the-lamanite', secret: true },
 };
 
 const COLLECTIBLE_SET = new Set(Object.keys(COLLECTION_META));
@@ -206,6 +227,11 @@ const FEATURE_LABELS = {
   free: 'Mansion Upgrade Free Spins',
   cheapRent: 'Cheap Rent Free Spins',
   fiveInOneBed: '5 People in One Bed',
+  wildCharge: 'Wild-Eyed Kyle Charge',
+  rebukeMystery: 'Rebuke! Mystery Transform',
+  hoardPick: 'Lamanite Hoard Pick Bonus',
+  holdSpin: 'Upside-Down Kyle Hold & Spin',
+  freeSpins: 'The Great Rebuke Free Spins',
 };
 
 export class SlotsEngagement {

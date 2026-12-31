@@ -160,6 +160,7 @@ const GUIDE_MEDICINE = 500, VIGIL_MS = 18_000;
 export const BUCKET_CAPACITY = 100;
 export const EXTRACTION_RATE = 5;
 export const PULSE_GAP_MS = 1000;
+export const AUTO_DRILL_MAX_GAP_MS = 1500; // Drill Arm: a late heartbeat bills at most this much bug drilling
 const CAPACITY = BUCKET_CAPACITY * 1000; // Integer thousandths keep pulse frequency from changing the yield.
 // Gear is fixed on the shift at clock-in; shifts started before gear existed fall back to the plain bucket.
 const cap = (s) => s.capacity ?? CAPACITY;
@@ -276,6 +277,8 @@ export class Mines {
     this.pose = null; // (playerId, shiftId) -> { x, y } in tiles from the checked PvP heartbeat (wired in app.js)
     this.doc = store.loadDoc('mines', { active: {} });
     this.holds = new Map(); // Never resume a held button after a disconnect or restart.
+    this.autoDrills = new Map(); // Drill Arm: the bug keeps working the pool after the miner lets go.
+    this.autoDrillEnded = new Set();
     this.wormInt = wormInt || ((n) => crypto.randomInt(n)); // worms have their own source: they never see the payout roll
     this.fossilInt = fossilInt;
     this.forceFossil = forceFossil;
@@ -1057,13 +1060,14 @@ export class Mines {
       bug.guards = { heeshee: guards('heeshee'), tamperer: guards('tamperer') };
     }
     const part = this.livePart(s, playerId);
+    const drillAuto = playerId && this.autoDrills?.get(playerId)?.shiftId === s.id ? { poolId: this.autoDrills.get(playerId).poolId } : null;
 
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
     return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), ...(trainingTripOf(s) ? { training: s.training, trainingOf: TRAINING_TRIPS } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(s.tamperer ? { tamperer: { who: s.tamperer.who, afterTiles: s.tamperer.afterTiles, ...(s.tamperer.at ? { tampered: true } : {}) } } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
       ...(trip ? { guideTripNumber: trip.trips } : {}),
       ...(this.bunkmanji ? { bunkmanji: this.bunkmanji.view(playerId) } : {}),
-      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(s.chimera ? { chimera: s.chimera } : {}), ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
+      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(s.chimera ? { chimera: s.chimera } : {}), ...(part ? { part } : {}), ...(drillAuto ? { drillAuto } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
         ...(this.npcs ? { npcs: this.npcs.view(s, playerId), smokes: this.npcs.smokes(playerId) } : {}) } : {}) }; // the old-timers (server/npcMiners.js)
@@ -1146,6 +1150,9 @@ export class Mines {
     if (!['start', 'continue', 'stop'].includes(request.action)) throw new GameError('Choose a valid mining action.', 400);
     const completed = this.completed(player, shiftId, request); if (completed) return completed;
     this.tickWorms(player, { hold: true }); // already-latched worms keep drinking while you mine; new ones still wait
+    // Drill Arm: whatever the bug drilled alone since the last beat is in the bucket before this pulse is judged.
+    const drilled = this.advanceAutoDrill(player);
+    if (drilled && (drilled.result || Object.hasOwn(drilled, 'pending'))) return drilled;
     const cur = this.current(player, shiftId);
     if (cur.rulesVersion !== 2) throw reloadRequired();
     const now = this.now();
@@ -1153,18 +1160,27 @@ export class Mines {
     const i = this.target(cur, request.poolId);
     if (i < cur.index) return this.publicShift(cur, true, player.id);
     if (cur.pools[i].remaining === null) throw new GameError('Inspect the pool before mining.', 425);
-    if (request.action === 'start' || request.action === 'continue') this.requireNearPool(player, cur, cur.pools[i]);
+    if (request.action === 'start' || request.action === 'continue') {
+      try { this.requireNearPool(player, cur, cur.pools[i]); }
+      catch (e) {
+        // Walked off while still holding: the Drill Arm bug stays and keeps drilling this pool.
+        if (request.action === 'continue') this.beginAutoDrill(player, cur, request.poolId);
+        throw e;
+      }
+    }
     if (this.busy(player.id)) { this.holds.delete(player.id); throw new GameError('Your bug is mid-battle. Mining can wait.', 409); }
     const hold = this.holds.get(player.id);
     const live = hold?.shiftId === shiftId && hold.poolId === request.poolId && now >= hold.at && now - hold.at <= PULSE_GAP_MS;
     if (request.action === 'start') {
+      // Taking the pick back up: the bug hands the pool back to you (its work so far is already counted).
+      this.autoDrills.delete(player.id);
       if (!live) this.holds.set(player.id, { shiftId, poolId: request.poolId, at: now });
       return this.publicShift(cur, true, player.id);
     }
     if (!live) {
       this.holds.delete(player.id);
       if (request.action === 'continue') throw new GameError('Mining stopped. Hold Mine again.', 409);
-      return this.publicShift(cur, true, player.id);
+      return { ...this.publicShift(cur, true, player.id), ...this.autoDrillField(player.id) };
     }
     let next = cur;
     if (now > hold.at) {
@@ -1176,7 +1192,89 @@ export class Mines {
     if (request.action === 'stop' || next.index !== i || next.collected >= cap(next)) this.holds.delete(player.id);
     else this.holds.set(player.id, { shiftId, poolId: request.poolId, at: now });
     if (next.collected >= cap(next)) return this.settle(player, next, { wormsBilled: true });
-    return this.publicShift(next, true, player.id);
+    // Drill Arm: "It does not stop when you do." Letting go hands the pool to the bug.
+    if (request.action === 'stop' && next.index === i) this.beginAutoDrill(player, next, request.poolId);
+    return { ...this.publicShift(next, true, player.id), ...this.autoDrillField(player.id) };
+  }
+
+  /** Drill Arm on a standing guide that came down with the shift. */
+  drillArmLive(s, playerId) { return this.livePart(s, playerId) === 'drill'; }
+
+  beginAutoDrill(player, shift, poolId) {
+    if (!shift || shift.rulesVersion !== 2 || !this.drillArmLive(shift, player.id)) return false;
+    if (this.busy(player.id) || spent(shift, this.now())) return false;
+    const i = shift.pools.findIndex((q) => q.id === poolId);
+    if (i < 0 || i !== shift.index) return false;
+    const pool = shift.pools[i];
+    // Only a pool the miner has already opened and started on; the bug never opens a pool by itself.
+    if (pool.remaining === null || !(pool.remaining > 0) || shift.collected >= cap(shift)) return false;
+    if (!(pool.quantity > pool.remaining)) return false;
+    this.holds.delete(player.id);
+    const now = this.now();
+    this.autoDrills.set(player.id, { shiftId: shift.id, poolId, at: now, startedAt: now });
+    return true;
+  }
+
+  autoDrillField(playerId) {
+    const a = this.autoDrills.get(playerId);
+    return a ? { drillAuto: { poolId: a.poolId } } : {};
+  }
+
+  /**
+   * Drill Arm, Shaft 7: while the miner is still in the shift (heartbeats arriving), the bug keeps drilling the pool
+   * the miner started, at the shift's own rate, until that pool runs dry or the bucket is full. Each beat bills at most
+   * AUTO_DRILL_MAX_GAP_MS, so time away from the game (tab hidden, offline) is never credited.
+   */
+  advanceAutoDrill(player) {
+    const a = this.autoDrills.get(player.id);
+    if (!a) return null;
+    const cur = this.doc.active[player.id];
+    const now = this.now();
+    if (!cur || cur.id !== a.shiftId || cur.rulesVersion !== 2 || spent(cur, now) || !this.drillArmLive(cur, player.id) || this.busy(player.id)) {
+      this.autoDrills.delete(player.id);
+      if (cur && cur.id === a.shiftId) this.autoDrillEnded.add(player.id);
+      return null;
+    }
+    const i = cur.pools.findIndex((q) => q.id === a.poolId);
+    if (i < 0 || i !== cur.index || cur.pools[i].remaining === null || cur.pools[i].remaining <= 0) {
+      this.autoDrills.delete(player.id);
+      return null;
+    }
+    const gap = now - a.at;
+    if (gap <= 0) return null;
+    a.at = now;
+    const ms = Math.min(gap, AUTO_DRILL_MAX_GAP_MS);
+    const next = structuredClone(cur);
+    const amount = Math.min(ms * rate(next), next.pools[i].remaining, cap(next) - next.collected);
+    if (!(amount > 0)) return null;
+    next.worth = worthOf(next) + amount * (next.pools[i].rich || 1000) / 1000 * (1 + DRILL);
+    next.collected += amount;
+    next.pools[i].remaining -= amount;
+    this.advance(next);
+    this.commit(player.id, next);
+    if (next.index !== i || next.pools[i].remaining <= 0) { this.autoDrills.delete(player.id); this.autoDrillEnded.add(player.id); }
+    if (next.collected >= cap(next)) { this.autoDrills.delete(player.id); return this.settle(player, next); }
+    return null;
+  }
+
+  /** Called by the mine heartbeat (server/pvp.js): advance the bug's drilling and report the bucket. */
+  autoDrillTick(player) {
+    if (!this.autoDrills.has(player.id)) {
+      // One last report after the bug stops on its own, so the bucket and the label catch up.
+      if (this.autoDrillEnded?.delete(player.id)) {
+        const cur = this.doc.active[player.id];
+        if (!cur || cur.rulesVersion !== 2) return null;
+        const view = this.publicShift(cur, true, player.id);
+        return { collected: view.collected, rich: view.rich, pools: view.pools, currentPoolId: view.currentPoolId, ended: true };
+      }
+      return null;
+    }
+    const done = this.advanceAutoDrill(player);
+    if (done) return { drillDone: done };
+    const cur = this.doc.active[player.id];
+    if (!cur || cur.rulesVersion !== 2) { this.autoDrills.delete(player.id); return null; }
+    const view = this.publicShift(cur, true, player.id);
+    return { collected: view.collected, rich: view.rich, pools: view.pools, currentPoolId: view.currentPoolId, ...this.autoDrillField(player.id) };
   }
 
   /** All shafts share the roster of the day's 6-hour window (WILD_WINDOW_HOURS). Catches retire a bug for everyone; other encounters end for this shift. */
@@ -1345,6 +1443,7 @@ export class Mines {
 
   settle(player, shift, { manualQuit = false, wormsBilled = false } = {}) {
     this.holds.delete(player.id);
+    this.autoDrills.delete(player.id);
     // A full extraction already billed this pulse. A second bite while
     // saving that pulse could turn an automatic 100/100 into a partial.
     if (!wormsBilled) this.tickWorms(player, { hold: true });

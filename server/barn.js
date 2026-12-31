@@ -16,7 +16,7 @@ import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
 import { rarityOf, typeOf, LEGENDARY, RARE_RARITY, LIVE_TYPES, BOUNTY_TYPES, isValleySpecies, fossilKindOf, EXTINCT_IDS, isRarePlus } from './engine/bug-types.js';
 import { mineDay } from './engine/daily-maze.js';
-import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
+import { isSteeze, isSteezeEvolved, STEEZE_EVO_LEVEL, STEEZE_EVO_NAME, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
 import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, workoutXp, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
@@ -82,7 +82,8 @@ const STRAYS_KEPT = 50;                         // released bugs loose in the mi
 /** What names one bug among its owner's: when its egg was picked up (rows from before stalls: when it hatched). */
 export const idOf = (pen) => pen.eggAt || pen.bornAt;
 /** The Bugdex entries a kept bug stands for: itself as hatched and every stage it has evolved through. An egg is still a secret. */
-const formsOf = (pen) => (pen.stage === 'egg' ? [] : isSteeze(pen.species) ? [pen.species] : Array.from({ length: (pen.evo || 0) + 1 }, (_, evo) => formOf(pen.species, evo)));
+const formsOf = (pen) => (pen.stage === 'egg' ? [] : isSteeze(pen.species) ? Array.from({ length: Math.min(2, (pen.evo || 0) + 1) }, (_, evo) => formOf(pen.species, evo)) : Array.from({ length: (pen.evo || 0) + 1 }, (_, evo) => formOf(pen.species, evo)));
+export const KILL_PROMPT_TTL_MS = 5 * 60e3;
 const idOk = (v) => v === undefined || Number.isFinite(v);
 export const DEFAULT_INCUBATE_MS = 3 * 24 * 3600e3;
 export const AMBER_INCUBATE_MS = 5 * 24 * 3600e3;
@@ -245,7 +246,7 @@ export function strengthOf(pen) {
   const xp = Math.max(0, Number(pen.xp) || 0);
   const rec = pen.record || {};
   return {
-    name: givenName(pen.species, pen.name),
+    name: givenName(pen.species, pen.name, pen.evo),
     species: pen.species || '',
     speciesName: BY_ID[pen.species]?.name || pen.species || '',
     level: levelFor(xp, pen.cap),
@@ -290,7 +291,7 @@ export class Barn {
     this.shinyInt = shinyInt;
     this.doc = store.loadDoc('barn', { pens: {}, names: {}, count: {} });
     this.doc.pens ||= {}; this.doc.names ||= {}; this.doc.count ||= {}; this.doc.graves ||= {};
-    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {}; this.doc.chimera ||= {};
+    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {}; this.doc.chimera ||= {}; this.doc.pendingKills ||= {}; this.doc.killNotices ||= {};
     this.fights = fights || new Fights({ now }); // the mine shares this one (server/app.js)
     this.fights.onWaiting = (fight, side) => this.waitingOn(fight, side);
     let dirty = this.migrate() > 0;
@@ -771,7 +772,17 @@ export class Barn {
     if (bench.some(same) && !(partner && same(partner))) return { bench: { ...this.doc.bench, [playerId]: bench.map((other) => (same(other) ? pen : other)) } };
     return { pens: { ...this.doc.pens, [playerId]: pen } };
   }
-  commitPen(playerId, pen) { this.commitDoc(this.slot(playerId, pen)); }
+  evolveSteezePen(pen, now = this.now()) {
+    if (!pen || pen.stage !== 'creature' || !isSteeze(pen.species) || (pen.evo || 0) >= 1) return { pen, evolved: false };
+    if (levelFor(pen.xp || 0, pen.cap || LEVEL_CAP) < STEEZE_EVO_LEVEL) return { pen, evolved: false };
+    const { sick: _s, taken: _t, holdForm: _hf, ...rest } = pen;
+    return { evolved: true, pen: { ...rest, evo: 1, name: STEEZE_EVO_NAME, evolvedAt: now, evoLevelBefore: STEEZE_EVO_LEVEL - 1 } };
+  }
+  commitPen(playerId, pen) {
+    const { pen: next, evolved } = this.evolveSteezePen(pen);
+    this.commitDoc(this.slot(playerId, next));
+    if (evolved && this.saw(playerId, formsOf(next))) this.save();
+  }
   /**
    * The goblins in the Chamber of Mazarbul dragged this player's partner bug down the well. It leaves the barn and
    * the mine, and the whole record is kept in goblinTaken (additive; nothing else in the barn changes) so it can be
@@ -1440,7 +1451,7 @@ export class Barn {
     let pen = this.doc.pens[playerId];
     if (pen?.stage === 'egg' && this.now() >= pen.hatchAt) pen = this.refresh(playerId);
     if (!pen || pen.stage !== 'creature' || isHeesheeHeld(pen) || this.now() >= this.deathAt(pen) || !BY_ID[pen.species]) return null;
-    return { stage: 'creature', species: pen.species, speciesName: BY_ID[pen.species].name, name: givenName(pen.species, pen.name),
+    return { stage: 'creature', species: pen.species, speciesName: BY_ID[pen.species].name, name: givenName(pen.species, pen.name, pen.evo),
       level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, fainted: !!pen.faintedAt };
   }
   /** Bring one bug up to date (the partner, or the one named) and hand it back. */
@@ -1463,6 +1474,12 @@ export class Barn {
       // Stall healing is brought up to date in memory on every look but saved with the next real change: from the stored
       // healthAt it works out the same after a restart, and a read no longer rewrites barn.json while a bug heals.
       this.recoverInStall(playerId, pen, now);
+      if (isSteeze(pen.species) && !(pen.evo >= 1) && levelFor(pen.xp || 0, pen.cap || LEVEL_CAP) >= STEEZE_EVO_LEVEL) {
+        pen.evo = 1; pen.name = STEEZE_EVO_NAME; pen.evolvedAt = now; pen.evoLevelBefore = STEEZE_EVO_LEVEL - 1;
+        delete pen.sick; delete pen.taken; delete pen.holdForm;
+        this.saw(playerId, formsOf(pen));
+        dirty = true;
+      }
       if (pen.diedAt && !isSteeze(pen.species)) { pen.stage = 'dead'; dirty = true; }
     }
     if (dirty) this.save();
@@ -1488,7 +1505,9 @@ export class Barn {
     return { pen: stable.bugs.find((bug) => bug.partner) || null, serverNow: this.now(), stable, lastBout: stable.bugs.map((bug) => bug.lastBout).filter(Boolean).sort((a, b) => b.at - a.at)[0] || null,
       ...this.board(playerId), ...this.ring(playerId), unseenBout, live: this.fights.fightOf(playerId)?.id || null, dex: Object.keys(this.doc.dex[playerId] || {}), tradeWaiting: this.trades?.count(playerId) || 0, ...(evoNews ? { evoNews } : {}), ...(this.foreman?.noteOf?.(playerId) ? { foremanNote: this.foreman.noteOf(playerId) } : {}),
       ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}),
-      ...(this.chimeraOf(playerId) ? { chimera: chimeraPublic(this.chimeraOf(playerId)) } : {}) };
+      ...(this.chimeraOf(playerId) ? { chimera: chimeraPublic(this.chimeraOf(playerId)) } : {}),
+      ...(this.pendingKillOf(playerId) ? { pendingKill: this.pendingKillOf(playerId) } : {}),
+      ...(this.killNoticeOf(playerId) ? { killNotice: this.killNoticeOf(playerId) } : {}) };
   }
   guideHistory(playerId, pen) {
     const trips = this.store.players?.[playerId]?.mining?.guideTrips?.[idOf(pen)];
@@ -1519,7 +1538,7 @@ export class Barn {
           };
         }
         const lvl = levelFor(pen.xp, pen.cap);
-        return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
+        return { id: idOf(pen), name: givenName(pen.species, pen.name, pen.evo), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
           ...this.guideHistory(playerId, pen),
           xp: pen.xp || 0, ...(pen.caughtXp != null ? { caughtXp: pen.caughtXp } : {}), ...(pen.caughtAt ? { caughtAt: pen.caughtAt } : {}), ...(pen.valley ? { valley: true } : {}),
           ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}),
@@ -1596,7 +1615,7 @@ export class Barn {
     const which = { id: idOf(pen), partner: pen === this.doc.pens[playerId] };
     if (pen.stage === 'egg') return { pen: { ...which, stage: 'egg', eggAt: pen.eggAt, hatchAt: pen.hatchAt, warmCoolMs: Math.max(0, (pen.warmedAt || 0) + CARE.play.cooldownMs - now), ...(pen.fossil ? { fossil: pen.fossil, totalMs: pen.totalMs || Math.max(1, pen.hatchAt - pen.eggAt), atFloor: !!(pen.hatchFloorAt && pen.hatchAt <= pen.hatchFloorAt) } : {}) }, serverNow: now };
     const c = BY_ID[pen.species];
-    if (pen.stage === 'dead') return { pen: { ...which, stage: 'dead', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt, diedAt: pen.diedAt, level: levelFor(pen.xp, pen.cap), record: pen.record || { w: 0, l: 0, d: 0 } }, serverNow: now };
+    if (pen.stage === 'dead') return { pen: { ...which, stage: 'dead', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name, pen.evo), bornAt: pen.bornAt, diedAt: pen.diedAt, ...(pen.killedBy ? { killedBy: pen.killedBy } : {}), level: levelFor(pen.xp, pen.cap), record: pen.record || { w: 0, l: 0, d: 0 } }, serverNow: now };
     const level = levelFor(pen.xp, pen.cap);
     const needs = this.needs(pen, now);
     const cool = {
@@ -1605,7 +1624,7 @@ export class Barn {
     };
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
-    return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
+    return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name, pen.evo), bornAt: pen.bornAt,
       ...this.guideHistory(playerId, pen),
       ...(pen.specimen ? { specimen: pen.specimen } : {}),
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, ...(kitInfo.mythril ? { mythril: true } : {}), toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
@@ -1880,7 +1899,7 @@ export class Barn {
 
   fighter(playerId, pen) {
     const level = levelFor(pen.xp, pen.cap), evo = pen.evo || 0;
-    return { species: pen.species, name: givenName(pen.species, pen.name), level, health: healthOf(pen),
+    return { species: pen.species, name: givenName(pen.species, pen.name, evo), level, health: healthOf(pen),
       ...(pen.lifetimePartner ? { lifetimePartner: true } : {}),
       mood: Math.round(Math.min(...Object.values(this.needs(pen, this.now())))),
       gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, ...(this.styleOf?.(playerId, idOf(pen)).mythril ? { mythril: true } : {}), lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
@@ -2382,6 +2401,163 @@ export class Barn {
         sides: entrants.map((e, side) => ({ pid: e.id, name: this.store.players[e.id]?.name || 'A former member', bug: { name: fighters[side].name, species: fighters[side].species, level: fighters[side].level },
           ...(receipt(e.id) ? { xp: receipt(e.id).xpEarned, cash: receipt(e.id).net } : {}) })) });
     }
+    if (!earlyForfeit && (winner === 0 || winner === 1) && entrants.length === 2) {
+      const killer = entrants[winner], victim = entrants[1 - winner];
+      const killerFighter = fight.fighters?.[winner] || fighters[winner];
+      const victimBornAt = fight.bugs?.[1 - winner] ?? victim.bornAt;
+      this.offerKillPrompt({ fightId: id, kind: 'barn', killerId: killer.id, victimId: victim.id, killerFighter, victimBornAt });
+    }
+  }
+
+  /** Lazily expire any overdue pending STEEZE kill prompts as Spare. */
+  expirePendingKills(now = this.now()) {
+    const map = this.doc.pendingKills;
+    if (!map) return;
+    let changed = false;
+    const next = { ...map };
+    for (const [fid, p] of Object.entries(next)) {
+      if (p?.status === 'pending' && now >= p.expiresAt) {
+        next[fid] = { ...p, status: 'expired', decidedAt: now };
+        changed = true;
+      }
+    }
+    if (changed) this.commitDoc({ pendingKills: next });
+  }
+
+  /** Offer a server-authoritative one-time Kill/Spare prompt when a Lv 11+ STEEZE defeats another player's bug in PvP. */
+  offerKillPrompt({ fightId, kind, killerId, victimId, killerFighter, victimBornAt }) {
+    if (!fightId || !killerId || !victimId || killerId === victimId) return null;
+    if (!this.store.players?.[killerId] || !this.store.players?.[victimId]) return null;
+    if (!isSteezeEvolved(killerFighter)) return null;
+    const existing = this.doc.pendingKills?.[fightId];
+    if (existing) return existing;
+    const allVictimBugs = [...this.bugs(victimId), ...this.farmBugs(victimId)];
+    const victimPen = allVictimBugs.find((b) => b && b.stage === 'creature' && !b.diedAt && b.bornAt === victimBornAt);
+    if (!victimPen) return null;
+    const now = this.now();
+    const prompt = {
+      id: fightId,
+      fightId,
+      kind: kind || 'barn',
+      killerId,
+      killerName: this.store.players[killerId]?.name || 'A member',
+      killerBugName: givenName(killerFighter.species, killerFighter.name, killerFighter.evo ?? killerFighter.style?.evo ?? 1),
+      victimId,
+      victimName: this.store.players[victimId]?.name || 'A member',
+      victimBugBornAt: victimPen.bornAt,
+      victimBugId: idOf(victimPen),
+      victimBugName: givenName(victimPen.species, victimPen.name, victimPen.evo),
+      victimBugSpecies: victimPen.species,
+      createdAt: now,
+      expiresAt: now + KILL_PROMPT_TTL_MS,
+      status: 'pending',
+      decidedAt: null,
+    };
+    this.commitDoc({ pendingKills: { ...(this.doc.pendingKills || {}), [fightId]: prompt } });
+    return prompt;
+  }
+
+  pendingKillOf(playerId) {
+    this.expirePendingKills();
+    const all = Object.values(this.doc.pendingKills || {})
+      .filter((p) => p && p.killerId === playerId && p.status === 'pending')
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return all[0] || null;
+  }
+
+  killPromptFor(fightId, playerId) {
+    if (!fightId || !playerId) return null;
+    this.expirePendingKills();
+    const p = this.doc.pendingKills?.[fightId];
+    if (!p || p.killerId !== playerId) return null;
+    return p;
+  }
+
+  /** Execute Kill or Spare for a pending STEEZE PvP kill prompt. Idempotent, server-authoritative, zero money moves. */
+  decideKill(playerId, { fightId, decision } = {}) {
+    if (decision !== 'kill' && decision !== 'spare') throw new GameError('Choose kill or spare.', 400);
+    const fid = String(fightId || '');
+    const prompt = this.doc.pendingKills?.[fid];
+    if (!prompt) throw new GameError('No kill decision found for that fight.', 404);
+    if (prompt.killerId !== playerId) throw new GameError('Only the STEEZE owner can make that call.', 403);
+    const now = this.now();
+    if (prompt.status !== 'pending') {
+      return { ok: true, fightId: fid, decision: prompt.status, alreadyDecided: true, victimBugName: prompt.victimBugName };
+    }
+    if (now >= prompt.expiresAt) {
+      const updated = { ...prompt, status: 'expired', decidedAt: now };
+      this.commitDoc({ pendingKills: { ...this.doc.pendingKills, [fid]: updated } });
+      return { ok: true, fightId: fid, decision: 'expired', expired: true, victimBugName: prompt.victimBugName };
+    }
+    if (decision === 'spare') {
+      const updated = { ...prompt, status: 'spared', decidedAt: now };
+      this.commitDoc({ pendingKills: { ...this.doc.pendingKills, [fid]: updated } });
+      return { ok: true, fightId: fid, decision: 'spared', victimBugName: prompt.victimBugName };
+    }
+    // Kill: mark the victim's bug dead through the existing stage='dead' + diedAt death state and notify its owner.
+    const vid = prompt.victimId;
+    const match = (b) => b && b.bornAt === prompt.victimBugBornAt;
+    const partner = this.doc.pens[vid];
+    const bench = this.doc.bench[vid] || [];
+    const farm = this.doc.farm[vid] || [];
+    const killPen = (pen) => {
+      if (!pen || pen.stage === 'dead' || pen.diedAt) return pen;
+      const { faintedAt: _f, faintedBy: _fb, faintedIn: _fi, sick: _s, taken: _t, ...rest } = pen;
+      return {
+        ...rest,
+        stage: 'dead',
+        diedAt: now,
+        killedBy: { playerId: prompt.killerId, playerName: prompt.killerName, bugName: prompt.killerBugName, fightId: fid, at: now },
+      };
+    };
+    const changes = { pendingKills: { ...this.doc.pendingKills, [fid]: { ...prompt, status: 'killed', decidedAt: now } } };
+    let killed = false;
+    if (match(partner)) {
+      const next = killPen(partner);
+      killed = next !== partner;
+      changes.pens = { ...this.doc.pens, [vid]: next };
+    } else if (bench.some(match)) {
+      changes.bench = { ...this.doc.bench, [vid]: bench.map((b) => { if (!match(b)) return b; const next = killPen(b); killed = next !== b; return next; }) };
+    } else if (farm.some(match)) {
+      changes.farm = { ...this.doc.farm, [vid]: farm.map((b) => { if (!match(b)) return b; const next = killPen(b); killed = next !== b; return next; }) };
+    }
+    if (killed) {
+      const notice = {
+        id: fid,
+        at: now,
+        killerName: prompt.killerName,
+        killerBugName: prompt.killerBugName,
+        bugName: prompt.victimBugName,
+        bugSpecies: prompt.victimBugSpecies,
+        bugId: prompt.victimBugId,
+        seen: false,
+      };
+      const prev = Array.isArray(this.doc.killNotices?.[vid]) ? this.doc.killNotices[vid] : [];
+      changes.killNotices = { ...(this.doc.killNotices || {}), [vid]: [...prev, notice].slice(-10) };
+    }
+    this.commitDoc(changes);
+    if (killed) {
+      this.expireBouts();
+      try { this.trades?.reconcile(); } catch { /* best effort */ }
+    }
+    return { ok: true, fightId: fid, decision: 'killed', killed, victimBugName: prompt.victimBugName };
+  }
+
+  killNoticeOf(playerId) {
+    const list = this.doc.killNotices?.[playerId];
+    if (!Array.isArray(list)) return null;
+    const unseen = list.filter((n) => n && !n.seen).sort((a, b) => b.at - a.at);
+    return unseen[0] || null;
+  }
+
+  ackKillNotice(playerId, id = null) {
+    const list = this.doc.killNotices?.[playerId];
+    if (!Array.isArray(list) || !list.length) return this.view(playerId);
+    const targetId = id ? String(id) : this.killNoticeOf(playerId)?.id;
+    if (!targetId) return this.view(playerId);
+    const next = list.map((n) => (n && n.id === targetId ? { ...n, seen: true } : n));
+    this.commitDoc({ killNotices: { ...this.doc.killNotices, [playerId]: next } });
+    return this.view(playerId);
   }
 
   /** A held stake whose fight is gone (the server restarted mid-fight): nobody won, so it goes back. */
@@ -2402,7 +2578,8 @@ export class Barn {
   /** The fight from your corner, plus the name of whoever is steering the other one ("Waiting for Ada"). */
   ringView(fight, playerId, have, opts) {
     const view = this.fights.view(fight, playerId, have, opts), other = fight.players[1 - this.fights.sideOf(fight, playerId)];
-    return other && this.store.players[other] ? { ...view, foeOwner: this.store.players[other].name } : view;
+    const killPrompt = fight.over ? this.killPromptFor(fight.id, playerId) : null;
+    return { ...view, ...(other && this.store.players[other] ? { foeOwner: this.store.players[other].name } : {}), ...(killPrompt ? { killPrompt } : {}) };
   }
   /** Line up your bug's next moves, swap squad members, or eat a snack. It picks for itself whenever the list is empty or a move is not ready. */
   lineUp(playerId, id, body) {

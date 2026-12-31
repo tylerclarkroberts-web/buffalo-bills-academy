@@ -2,6 +2,16 @@
 // The portrait is served from server/assets/steeze.png (private overlay, not in git).
 export const STEEZE_ID = 'steeze';
 export const STEEZE_LEVEL = 5;
+export const STEEZE_EVO_LEVEL = 11;
+export const STEEZE_EVO_NAME = 'CLUBHOUSE STEEZE';
+export const isSteezeEvolved = (x) => isSteeze(x?.species ?? x?.id) && ((Number(x?.evo ?? x?.style?.evo) || 0) >= 1 || (Number(x?.level) || 0) >= STEEZE_EVO_LEVEL);
+export const steezeDisplayName = (evo = 0) => (Number(evo) >= 1 ? STEEZE_EVO_NAME : 'STEEZE');
+export const STEEZE_EVO_LORE = [
+  'At Level 11 STEEZE changed out of the Jerusalem tee into a collared golf polo, stopped pretending to be polite, and started taking rings personally.',
+  'His calves have doubled in diameter. He will mention them before you do, then immediately ask you to run over his head.',
+  'Still self-deprecating, still ordering chicken fingers after the round, and now swinging a $600 tour driver through the ring with zero mercy.',
+  'After he defeats another player\'s bug in PvP, he looks back at his owner and asks if they want him to finish the job.',
+];
 /** One Mountain-time day in five, any tier, own seed — not coupled to payouts or the stick roll. */
 export const STEEZE_DAYS = 5;
 export const STEEZE_JAR_CHANCE = 0.9;

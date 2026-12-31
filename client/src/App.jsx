@@ -8,6 +8,7 @@ import { useSession, currentSession } from './api.js';
 import { faceRedirect, safeNext } from './faceGate.js';
 import AdminBoundary, { BoScreen } from './admin/AdminBoundary.jsx';
 import SecurityGate from './security/SecurityGate.jsx';
+import BunkmeisterPlayer from './audio/BunkmeisterPlayer.jsx';
 
 const TablePage = lazy(() => import('./TablePage.jsx')); // the card table, its bug sprites and fight screen stay out of every other page's download
 const Mines = lazy(() => import('./mines/Mines.jsx'));
@@ -55,7 +56,8 @@ export const lastTable = () => { try { return localStorage.getItem(LAST); } catc
 export const rememberTable = (code) => { try { localStorage.setItem(LAST, code); } catch { /* private mode */ } };
 
 export default function App() {
-  return <SecurityGate home={() => navigate('/')}><Pages /></SecurityGate>;
+  // Bunkmeister FM sits beside the pages, so it keeps playing while the page underneath changes.
+  return <><SecurityGate home={() => navigate('/')}><Pages /></SecurityGate><BunkmeisterPlayer /></>;
 }
 
 function Pages() {

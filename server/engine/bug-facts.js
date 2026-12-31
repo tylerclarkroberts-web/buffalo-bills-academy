@@ -705,6 +705,13 @@ export function factCard(id, { evo = 0, botched = null } = {}) {
   if (!f) return null;
   const lore = [];
   if (f.lore) lore.push({ key: 'note', text: f.lore, label: 'Academy lore' });
+  if (id === 'steeze' && evo >= 1) {
+    lore.push({
+      key: 'stage2',
+      text: 'At Level 11 STEEZE evolves into CLUBHOUSE STEEZE: collared golf polo, double-wide calves, $600 tour driver, still asking you to run over his head — and now the strongest bug in PvP, with a choice to kill defeated rivals.',
+      label: 'Academy lore',
+    });
+  }
   const stage = evo >= 1 && STAGE_II_NAME[id] && id !== 'steeze';
   if (stage) {
     const who = BUG_BY_ID[id]?.name || f.name;

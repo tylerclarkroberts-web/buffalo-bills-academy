@@ -910,3 +910,65 @@ button.bs-gym { border: 0; cursor: pointer; }
 .bout-log-earlier ol { max-height: 9em; overflow: auto; margin-top: 3px; }
 @media (max-width: 760px) { .bout-ask { font-size: 14px; } .bout-log { font-size: 12px; } .bout-move small { -webkit-line-clamp: 4; } }
 @media (max-height: 500px) { .bout-move small { -webkit-line-clamp: 1; } .bout-clock-text { display: none; } .bout-ask { font-size: 13px; } }
+
+/* STEEZE Lv 11+ PvP Kill Prompt & Victim Notice */
+.steeze-kill-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: rgba(120, 24, 24, 0.28);
+  border: 1px solid #c9483b;
+  color: #ffe8e0;
+}
+.steeze-kill-prompt.bout-kill-prompt {
+  width: 100%;
+  margin: 0 0 6px;
+}
+.steeze-kill-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.steeze-kill-copy strong {
+  font-size: 13.5px;
+  letter-spacing: 0.01em;
+}
+.steeze-kill-acts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.steeze-kill-btn {
+  background: #b82920;
+  border-color: #e05246;
+  color: #fff;
+}
+.steeze-kill-btn:hover:not(:disabled) {
+  background: #cf342a;
+}
+.steeze-kill-result {
+  width: 100%;
+  margin: 0 0 4px;
+  color: #ffd8b0;
+  font-weight: 600;
+}
+.kill-notice-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+@media (pointer: coarse) {
+  .steeze-kill-acts .btn,
+  .kill-notice-banner .btn {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+}

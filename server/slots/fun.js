@@ -6,7 +6,7 @@ import { denverDay } from './engagement.js';
 
 export const VISIT_IDLE_MS = 15 * 60e3; // same idle gap the machines use to start a new session
 export const RECAP_MIN_SPINS = 10;
-export const GAME_NAMES = { 'tootin-weenies': "Tootin' Weenies", 'hobbit-hole': 'The Hobbit Hole' };
+export const GAME_NAMES = { 'tootin-weenies': "Tootin' Weenies", 'hobbit-hole': 'The Hobbit Hole', 'kyle-lamanite': 'Kyle the Lamanite' };
 const KEEP_SPINS = 1000;
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;

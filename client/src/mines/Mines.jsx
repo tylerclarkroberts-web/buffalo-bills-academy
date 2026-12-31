@@ -69,6 +69,7 @@ import { DANCES, DANCE_BY_ID } from '../../../server/engine/dances.js';
 import { Crew, CREW, Flicker, ScareGate } from './horror.js';
 import JumpScare from './JumpScare.jsx';
 import './mines.css';
+import { fm } from '../audio/fmEngine.js';
 import { MINE_LORE } from '../../../server/engine/lore.js';
 import { GET_UP, HITS_TO_DROP, HIT_FORGET_MS } from '../../../server/engine/npc-miners.js';
 import { MazodeChase } from './MazodeChase.jsx';
@@ -332,6 +333,12 @@ export default function Mines() {
     if (talking) audio.current.stop();
     else if (phase === 'intro' && sound) audio.current.start();
   }, [talking, phase, sound]);
+  // Bunkmeister FM stays on the surface: the shift office, not the mines themselves.
+  const insideMine = ['boarding', 'ritual', 'descent', 'valley', 'play'].includes(phase);
+  React.useLayoutEffect(() => {
+    fm.setInMine(insideMine);
+  }, [insideMine]);
+  React.useLayoutEffect(() => () => fm.setInMine(false), []);
   const score = useRef(null);
   if (!score.current) score.current = soundscape();
   const officeSound = useRef(false);
@@ -921,6 +928,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const progress = bucketShift ? bucket.collected / bucket.capacity : legacyProgress;
   const [holding, setHolding] = useState(false);
   const holdingRef = useRef(false);
+  const drillSaid = useRef(false);
   const [mapOpen, setMapOpen] = useState(false);
   const mapRef = useRef(false), mapButton = useRef(null);
   const hold = value => { if (value && tamperHeld.current) return; if (value) stopDance(); holdingRef.current = value; setHolding(value); };
@@ -1272,6 +1280,22 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const n = v.notice;
       setLine(n.kind === 'ambush' ? `YOU GOT ${n.loser.toUpperCase()} FROM BEHIND. +$${n.cash}, +${Math.floor(n.gained)} ACID${n.fossilStolen ? `, AND THEIR ${n.fossilStolen === 'amber' ? 'AMBER' : 'FOSSIL'}` : ''}.` : `YOU BEAT ${n.loser.toUpperCase()}. +$${n.cash}, +${Math.floor(n.gained)} ACID${n.tobacco?.length ? `, ${n.tobacco.length} SMOKE${n.tobacco.length > 1 ? 'S' : ''}` : ''}${n.fossilStolen ? `, AND THEIR ${n.fossilStolen === 'amber' ? 'AMBER' : 'FOSSIL'}` : ''}.`);
       if (v.shift) { if (battleRef.current && (v.shift.result || Object.hasOwn(v.shift, 'pending'))) afterBattle.current = v.shift; else accept(v.shift); }
+    }
+    // Drill Arm: your bug kept drilling the pool you started after you let go or walked off.
+    if (v.drillDone) { accept(v.drillDone); return; }
+    if (v.drill?.ended && bucketShift) {
+      const prev = bucketRef.current;
+      const next = { ...prev, collected: v.drill.collected, rich: v.drill.rich ?? prev.rich, pools: v.drill.pools ?? prev.pools, currentPoolId: v.drill.currentPoolId ?? prev.currentPoolId, drillAuto: null };
+      bucketRef.current = next; setBucket(next);
+      sceneRef.current?.setDeposits(next.pools, next.currentPoolId);
+      setLine(`${String(shift.bug?.name || 'YOUR BUG').toUpperCase()} FINISHED THE POOL FOR YOU.`);
+      drillSaid.current = false;
+    } else if (v.drill && bucketShift && !v.drillDone) {
+      const prev = bucketRef.current;
+      const next = { ...prev, collected: v.drill.collected, rich: v.drill.rich ?? prev.rich, pools: v.drill.pools ?? prev.pools, currentPoolId: v.drill.currentPoolId ?? prev.currentPoolId, drillAuto: v.drill.drillAuto || null };
+      bucketRef.current = next; setBucket(next);
+      sceneRef.current?.setDeposits(next.pools, next.currentPoolId);
+      if (!drillSaid.current) { drillSaid.current = true; setLine(`${String(shift.bug?.name || 'YOUR BUG').toUpperCase()} KEEPS DRILLING. THE DRILL ARM DOES NOT STOP WHEN YOU DO.`); }
     }
     if (v.worms) {
       const pending = pendingSlash.current;
@@ -2288,6 +2312,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <span>{bucket.capacity > 100 ? 'HAUL' : 'BUCKET'} {Math.floor(bucket.collected)} / {bucket.capacity}{bucket.rich > 1.004 && <span className="m-rich" data-test="bucket-rich"> · ACID ×{bucket.rich.toFixed(2)}</span>}</span>
           <div className="m-bucket" role="progressbar" aria-label="Acid collected" aria-valuemin={0} aria-valuemax={bucket.capacity} aria-valuenow={bucket.collected}><div style={{ width: `${progress * 100}%` }} /></div>
           {bucket.sucking && <div className="m-suck-flecks" aria-hidden="true"><i /><i /><i /><i /></div>}
+          {bucket.drillAuto && <div className="m-drill-auto" data-test="drill-auto">🛠️ YOUR BUG IS DRILLING</div>}
         </div>}
         {bucket.hp < MINER_HP && <div className="m-bucket-status m-health" data-test="health">
           <span>YOU {bucket.hp} / {MINER_HP}</span>

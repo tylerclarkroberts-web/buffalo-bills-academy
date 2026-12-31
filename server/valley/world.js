@@ -7,7 +7,7 @@ import { NuisanceDinosaurManager } from './campaign/nuisanceDinos.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
 import { lifetimeRate } from '../engine/creatures.js';
-import { acidWork, pickRate, equipPick, dropPick, findAcid, nextAcid, acidMarker, leadToAcid, swingPick, lowerPick, stepCut, miningView, atCart } from './acid.js';
+import { acidWork, pickRate, equipPick, dropPick, findAcid, nextAcid, acidMarker, leadToAcid, swingPick, lowerPick, stepCut, miningView, atCart, GUARD_THREAT_M } from './acid.js';
 import { JAR_IDS, JAR_TIERS } from '../engine/jars.js';
 import { isShinySeed } from '../engine/shiny.js';
 import {
@@ -32,6 +32,7 @@ import {
   acidValueTier,
   firstAcidValue,
   drillArmValue,
+  SEEP_REACH,
   medic,
   upgrades,
   missing,
@@ -90,7 +91,7 @@ import {
   treeDescent,
   treeView,
 } from './treeRocks.js';
-import { Goats, takeGoat, throwMeat, meatView, ensureMeat } from './goats.js';
+import { Goats, takeGoat, throwMeat, meatView, ensureMeat, findGoats, stepGoatLead, goatMarker, leadToGoat, goatLead, dropGoatLead } from './goats.js';
 import { isPredator } from './dinosaurField.js';
 import { grappleView, startGrapple } from './grapple.js';
 import { duration as sightingDuration } from './sightings.js';
@@ -132,6 +133,13 @@ import {
 import { DIG_REACH_13, HAZARD_MS, STRIKE_MS, bunkmanjiSpot13, curseBlocked, curseDamage, curseDelayMs, nextHazard } from '../engine/bunkmanji.js';
 import { LEGENDARY_CONFIG, legendaryLevel, ensureLegendaryState, stepLegendaries, retireLegendary, activeLegendaryView } from './legendaries.js';
 const STEP = 0.05;
+// Drill Arm: while the bug drills a seep alone it stays at the seep's lip, facing it.
+const bugDrillSpot = (p) => {
+  const cut = acidWork(p)?.cut;
+  if (!cut?.auto || !p.partner?.hp) return null;
+  const side = Math.atan2(p.x - cut.x, p.z - cut.z);
+  return { x: cut.x + 1.6 * Math.sin(side), z: cut.z + 1.6 * Math.cos(side), look: { x: cut.x, z: cut.z } };
+};
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
 const inspectable = (p, w, sea) => distance(p, w) <= 18 && clearLine(p, w, sea);
@@ -853,6 +861,7 @@ export class World {
     if (!p) return;
     this.lessons.disconnect(p);
     dropPick(p);
+    dropGoatLead(p);
     if (p.tree) {
       const spot = treeDescent(p, this.sky.sea);
       p.x = spot.x;
@@ -1162,6 +1171,17 @@ export class World {
     const next = [p.jarChoice, 'jar', 'jar-mayo', 'jar-shopvac'].find((id) => stock[id] > 0);
     return { jarStock: stock, nextJar: next || null, jars: JAR_IDS.reduce((n, id) => n + (stock[id] || 0), 0) };
   }
+  /** Drill Arm: a seep guard still posted within GUARD_THREAT_M of its seep threatens a bug drilling there alone. */
+  seepGuarded(n) {
+    for (const a of this.dinosaurs.visits.values()) {
+      if (!a.guard || a.mode === 'leave') continue;
+      for (const m of [a, ...(a.wings || a.herd || [])]) {
+        if (m.dead || m.gone) continue;
+        if (distance(m, n) <= GUARD_THREAT_M) return true;
+      }
+    }
+    return false;
+  }
   grappleMidBite(p) {
     for (const a of this.dinosaurs.visits.values()) {
       if (a.target === p && a.mode === 'bite') return true;
@@ -1329,7 +1349,7 @@ export class World {
     if (p.burned) {
       if (m.act === 'climbTree') return note('Too burned to climb — crawl back to Nurse Hikari at camp.');
       if (m.act === 'throwRock') return note('Too burned to throw rocks — crawl back to Nurse Hikari at camp.');
-      if (m.act === 'throwMeat' || m.act === 'takeGoat') return note('Too burned to bother goats — crawl back to Nurse Hikari at camp.');
+      if (m.act === 'throwMeat' || m.act === 'takeGoat' || m.act === 'findGoats' || m.act === 'nextGoat') return note('Too burned to bother goats — crawl back to Nurse Hikari at camp.');
       if (m.act === 'grapple') return note('Too burned to grapple — crawl back to Nurse Hikari at camp.');
       if (m.act === 'mine' || m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'load' || m.act === 'ship' || m.act === 'use') {
         return note('You’re burned — crawl back to Nurse Hikari at camp first.');
@@ -1340,7 +1360,7 @@ export class World {
       if (p.tree) return climbDown(p, t, this.sky.sea, note);
       dropPick(p);
       if (startClimb(p, t, this.sky.sea, note)) {
-        delete acidWork(p)?.target;
+        delete acidWork(p)?.target; dropGoatLead(p);
         this.dirty = true;
       }
       return;
@@ -1352,13 +1372,19 @@ export class World {
     if (m.act === 'grapple') {
       if (startGrapple(p, h, m, t, this.sky.sea, note, this.grappleMidBite(p))) {
         dropPick(p);
-        delete acidWork(p)?.target;
+        delete acidWork(p)?.target; dropGoatLead(p);
         this.dirty = true;
       }
       return;
     }
     if (m.act === 'pickupRocks') {
       if (pickupRockPile(p, h, t, note)) this.dirty = true;
+      return;
+    }
+    if (m.act === 'findGoats' || m.act === 'nextGoat') {
+      // Asking the bug for goats calls off an acid search, and the other way round.
+      if (m.act === 'findGoats' || goatLead(p)) delete acidWork(p)?.target;
+      findGoats(p, this.goats, note, { next: m.act === 'nextGoat' });
       return;
     }
     if (m.act === 'takeGoat') {
@@ -1387,8 +1413,14 @@ export class World {
       return;
     }
     if (m.act === 'findAcid' || m.act === 'nextAcid' || m.act === 'mine') this.ensurePick(p);
-    if (m.act === 'findAcid') return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
-    if (m.act === 'nextAcid') return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    if (m.act === 'findAcid') {
+      dropGoatLead(p);
+      return findAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    }
+    if (m.act === 'nextAcid') {
+      dropGoatLead(p);
+      return nextAcid(p, h, this.doc.nodes, t, this.sky.sea, note);
+    }
     if (m.act === 'acidLesson') {
       const next = m.skip === true ? 3 : Number.isInteger(m.step) ? Math.max(0, Math.min(3, m.step)) : null;
       if (next != null && next > (h.acidLessons || 0)) {
@@ -1403,7 +1435,7 @@ export class World {
       return swingPick(p, h, node, t, this.sky.sea);
     }
     if (m.act === 'stopMining') return lowerPick(p, t);
-    if (['waypoint', 'casefile', 'pin', 'survey', 'recall'].includes(m.act)) delete acidWork(p)?.target;
+    if (['waypoint', 'casefile', 'pin', 'survey', 'recall'].includes(m.act)) { delete acidWork(p)?.target; dropGoatLead(p); }
     // A second tap can arrive while the previous prompt is still on screen.
     if (m.cueAt != null && m.cueAt !== p.drill?.at) return;
     if (practiceAction(h, p, m, t, note) || dressingAction(h, p, m, t, note)) {
@@ -1912,7 +1944,7 @@ export class World {
         delete p.healing;
       }
     }
-    const cutResult = stepCut(p, h, t, this.sky.sea, STEP, chased, text => say(p, text, t), this.geyserRng);
+    const cutResult = stepCut(p, h, t, this.sky.sea, STEP, chased, text => say(p, text, t), this.geyserRng, (n) => this.seepGuarded(n));
     if (cutResult) {
       const { node: mined, geyser } = cutResult;
       const originX = mined.x, originZ = mined.z;
@@ -1921,7 +1953,12 @@ export class World {
       Object.assign(mined, seep(mined.area, this.doc.nodes), { until: t + SEEP_COOLDOWN_S });
       syncSeep(mined);
       this.dirty = true;
-      if (geyser) {
+      if (geyser && cutResult.byBug && distance(p, { x: originX, z: originZ }) > SEEP_REACH + 2) {
+        // The bug was drilling alone: the geyser catches the bug, not the miner who walked off.
+        p.acid = null;
+        b.hp = 0;
+        say(p, 'ACID GEYSER! It blew while ' + b.name + ' was drilling alone. Your bug is knocked out — carry it back to camp.', t);
+      } else if (geyser) {
         p.acid = null;
         p.burned = { at: t, x: p.x, z: p.z };
         h.burned = { at: t, x: p.x, z: p.z };
@@ -1934,7 +1971,8 @@ export class World {
         this.geysers.push({ id: 'geyser-' + mined.id + '-' + Math.round(t * 10), x: originX, z: originZ, at: t, until: t + 5.5 });
         say(p, 'ACID GEYSER! You’re burned — crawl back to Nurse Hikari at camp to heal.', t);
       } else {
-        say(p, 'First Acid · $' + drillArmValue(p.acid.value, p.acid.drill).toLocaleString('en-US') + ' at risk. Heavy canister — predators will hear you.', t);
+        if (cutResult.byBug) say(p, b.name + ' finished the seep! First Acid · $' + drillArmValue(p.acid.value, p.acid.drill).toLocaleString('en-US') + ' is in your pack. Heavy canister — predators will hear you.', t);
+        else say(p, 'First Acid · $' + drillArmValue(p.acid.value, p.acid.drill).toLocaleString('en-US') + ' at risk. Heavy canister — predators will hear you.', t);
       }
     }
     if (!b.hp) {
@@ -1980,13 +2018,13 @@ export class World {
       // Lead the follow point by a fraction of a stride. Otherwise proportional
       // steering leaves the partner several metres behind and off camera at a run.
       const behind = 0.54 - Math.min(10.5, p.speed) * 0.18;
-      const dest = this.dinosaurs.companion(p, t, this.sky.sea) || (this.dinosaurs.hunting(p) ? {
+      const dest = bugDrillSpot(p) || this.dinosaurs.companion(p, t, this.sky.sea) || (this.dinosaurs.hunting(p) ? {
         x: p.x + 0.97 * Math.cos(heading), z: p.z + 0.97 * Math.sin(heading),
       } : p.drill ? {
         x: p.x + 2.8 * Math.sin(p.yaw) + 1.2 * Math.cos(p.yaw),
         z: p.z - 2.8 * Math.cos(p.yaw) + 1.2 * Math.sin(p.yaw),
         look: p,
-      } : leadToAcid(p, this.sky.sea) || !p.swimming && !this.lessons.clearing(h, p) && companion(p, h, this.wilds, t, () => {
+      } : leadToGoat(p, this.goats, this.sky.sea) || leadToAcid(p, this.sky.sea) || !p.swimming && !this.lessons.clearing(h, p) && companion(p, h, this.wilds, t, () => {
         const site = caseSites(h)[0];
         return site && distance(p, site) < 15 ? site : nextSign(h, p, this.wilds, this.sky.sea);
       }) || {
@@ -1999,7 +2037,9 @@ export class World {
       const speed = Math.min(Math.max(b.speed + 2 + recall, p.speed + 1.5), gap * 4.2);
       walk(b, goal, speed, goal === p ? 1.1 : 0.28, this.sky.sea, p.swimming || b.swimming, gap > 2.4 || p.running ? null : follow);
       if (gap < 0.35) b.yaw = dest.look ? face(b, dest.look) : b.behavior === 'joy' ? face(b, p) : heading;
-      if (distance(p, b) > 15) Object.assign(b, point(p));
+      if (distance(p, b) > 15 && !bugDrillSpot(p)) Object.assign(b, point(p));
+      // Visible drilling: the bug pecks at the seep while it works alone.
+      if (bugDrillSpot(p) && !acidWork(p).cut.threatened && Math.floor(t * 2.5) !== Math.floor((t - STEP) * 2.5)) b.attack = 0.3;
       b.swimming = deepWater(b.x, b.z, this.sky.sea);
       return;
     }
@@ -2463,6 +2503,7 @@ export class World {
         if (isPredator(a.species) && a.mode !== 'leave') predators.push(a);
       }
       this.goats.step(players, predators, this.t, STEP, this.sky.sea);
+      for (const p of players) stepGoatLead(p, this.goats, (text) => say(p, text, this.t));
       for (const piece of this.goats.meat) {
         // Keep sniffing while the meat is appetising so predators that wander into range later notice it;
         // each predator judges a given piece only once.
@@ -2862,8 +2903,9 @@ export class World {
       miningSeconds: work?.seconds,
       miningRate: pickRate(p),
       findingAcid: !!work?.target,
+      findingGoats: !!goatLead(p),
       drillArm: p.drillArm ? true : undefined,
-      guide: acidMarker(p, h) || h.waypoint || compassGuide(h, p, () => guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea)),
+      guide: acidMarker(p, h) || goatMarker(p, this.goats) || h.waypoint || compassGuide(h, p, () => guideFor(h, p, population, this.sites, this.supplies, this.t, this.sky.sea)),
       acid: p.acid,
       burned: p.burned ? true : undefined,
       healing: p.healing

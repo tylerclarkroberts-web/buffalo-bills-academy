@@ -247,7 +247,9 @@ export class Pvp {
       ? (this.mines.checkCaveAmbush?.(player.id, shiftId, pr.x, pr.y, now) || null)
       : null;
     if (ambushBug && this.barn?.saw?.(player.id, ambushBug.species)) this.barn.save();
-    return { ...this.view(player, { snap, have: body.have }), ...worms, ...(mazode ? { mazode } : {}), ...(ambushBug ? { ambushBug } : {}) };
+    // Drill Arm: the bug keeps drilling the pool the miner started while the miner is elsewhere in the shift.
+    const drill = this.mines.autoDrillTick?.(player) || null;
+    return { ...this.view(player, { snap, have: body.have }), ...worms, ...(mazode ? { mazode } : {}), ...(ambushBug ? { ambushBug } : {}), ...(drill?.drillDone ? { drillDone: drill.drillDone } : drill ? { drill } : {}) };
   }
 
   /**
@@ -686,7 +688,7 @@ export class Pvp {
       over: battle.over ? { won: battle.over.winner === side, reason: battle.over.reason, ...(battle.over.caught ? { caught: battle.over.caught } : {}), ...(battle.over.caughtId ? { caughtId: battle.over.caughtId } : {}), ...(battle.over.caughtJar ? { caughtJar: battle.over.caughtJar } : {}), ...(battle.over.shiny ? { shiny: true } : {}), ...(battle.over.farm ? { farm: true } : {}), ...(battle.over.duplicate ? { duplicate: true } : {}), ...(battle.over.bumped ? { bumped: battle.over.bumped } : {}), ...(battle.over.replaced ? { replaced: battle.over.replaced } : {}), ...(battle.over.awake ? { awake: true } : {}), ...(battle.over.rage ? { rage: battle.over.rage } : {}), raid: rec ? this.publicRaid(rec, pid) : null,
         // what happened to your own bug: XP (with the win bonus), level change, and whether it fainted
         bug: mine && !mine.skipped ? { xp: mine.xp || 0, bonus: mine.bonus || 0, fainted: !!mine.fainted, levelBefore: mine.levelBefore, levelAfter: mine.levelAfter, xpBar: this.xpBar((xpBefore || 0) + (mine.xp || 0), battle.bugs?.[side]?.cap) } : null,
-        foeFainted: battle.over.winner === side && !!rec?.barn?.loser?.fainted } : null };
+        foeFainted: battle.over.winner === side && !!rec?.barn?.loser?.fainted, killPrompt: this.barn?.killPromptFor?.(battle.id, pid) || null } : null };
   }
   /** Line up your bug's next moves (up to three). */
   move(player, body = {}) {
@@ -723,6 +725,10 @@ export class Pvp {
       loser: battle.bugs?.[loserSide] ? { ...battle.bugs[loserSide], fainted: fight.S.hp[1 - w] === 0 } : null, fought: reason === 'fainted' || reason === 'decision',
       winnerBug: fight.fighters[w].name, loserBug: fight.fighters[1 - w].name };
     battle.over.raid = this.raid('battle', winner, loser, battle.id, bugs).id;
+    if (reason === 'fainted' || reason === 'decision') {
+      const victimBornAt = fight.bugs?.[1 - w] ?? battle.bugs?.[loserSide]?.bornAt ?? null;
+      this.barn?.offerKillPrompt?.({ fightId: battle.id, kind: 'mine', killerId: winner, victimId: loser, killerFighter: fight.fighters[w], victimBornAt });
+    }
     this.logBattle(battle, w, reason);
   }
   /** The leaderboard's battle record (server/battles.js): both corners as they fought, the result, the XP and cash. */

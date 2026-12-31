@@ -35,11 +35,12 @@ export function tableNets(service) {
 export function earningsOf(p, ctx) {
   const blackjack = ctx.bj.earnings(p.id);
   const life = ctx.slots.doc.players[p.id]?.life;
+  const kyleLife = ctx.kyleSlots?.doc?.players?.[p.id]?.life;
   const earnings = {
     mining: num(p.mining?.earned),
     poker: cents(num(ctx.tableNets()[p.id]?.net) + moneyFrom(p, 'poker')),
     blackjack: cents(blackjack.net + moneyFrom(p, 'blackjack')),
-    slots: cents(num(life?.won) - num(life?.wagered)),
+    slots: cents((num(life?.won) - num(life?.wagered)) + (num(kyleLife?.won) - num(kyleLife?.wagered))),
     investing: num(p.invest?.realized),
     bugs: moneyFrom(p, 'bugs'),
     games: moneyFrom(p, 'games'),
@@ -73,7 +74,10 @@ function blackjack(p, ctx) {
 
 function slots(p, ctx) {
   const life = ctx.slots.doc.players[p.id]?.life || {};
-  return { net: cents(num(life.won) - num(life.wagered)), spins: num(life.spins), wagered: cents(num(life.wagered)), won: cents(num(life.won)), biggest: cents(num(life.biggest)) };
+  const kyle = ctx.kyleSlots?.doc?.players?.[p.id]?.life || {};
+  const wagered = cents(num(life.wagered) + num(kyle.wagered));
+  const won = cents(num(life.won) + num(kyle.won));
+  return { net: cents(won - wagered), spins: num(life.spins) + num(kyle.spins), wagered, won, biggest: cents(Math.max(num(life.biggest), num(kyle.biggest))) };
 }
 
 function scum(p, ctx) {

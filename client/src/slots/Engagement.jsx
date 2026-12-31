@@ -295,12 +295,13 @@ export function EngagementModal({ initialTab = 'leaderboard', onClose, onClaimMa
                 })}
               </div>
               <p className="se-streak-note">
-                One free spin per America/Denver calendar day across both slot machines. Pays from the normal paytable at your streak’s bet level; costs $0. Missing a day resets the streak to Day 1.
+                One free spin per America/Denver calendar day across all slot machines. Pays from the normal paytable at your streak’s bet level; costs $0. Missing a day resets the streak to Day 1.
               </p>
               {onClaimMachine && daily.available && (
                 <div className="se-streak-actions">
                   <button type="button" className="se-daily-btn" onClick={() => onClaimMachine('tootin-weenies')} data-test="se-go-squatches">Play on Squatches →</button>
                   <button type="button" className="se-daily-btn" onClick={() => onClaimMachine('hobbit-hole')} data-test="se-go-hobbit">Play on Hobbit Hole →</button>
+                  <button type="button" className="se-daily-btn" onClick={() => onClaimMachine('kyle-the-lamanite')} data-test="se-go-kyle">Play on Kyle →</button>
                 </div>
               )}
             </div>

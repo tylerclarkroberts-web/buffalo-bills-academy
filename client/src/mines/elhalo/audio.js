@@ -1,3 +1,4 @@
+import { musicDuck } from '../../audio/fmBus.js';
 // EL HALO sound. The background music is Tyler's own track (re-encoded to 96 kbps and looped through WebAudio so its
 // volume works on phones too and starts after a tap). Real gunshots live under client/public/elhalo/sfx/, supplied, CC0 and ElevenLabs
 // Foley + character voices under client/public/elhalo/foley/, and Google Lyria cues under client/public/elhalo/lyria/
@@ -92,8 +93,9 @@ export function createAudio() {
     master.connect(ctx.destination);
   }
   const duck = ctx.createGain(); duck.connect(master); // dips the music under your own shots; applyMusic owns music.gain
-  const music = ctx.createGain(); music.gain.value = 0.22; music.connect(duck);
+  const music = ctx.createGain(); music.gain.value = 0.22; music.connect(musicDuck(ctx, duck)); // Bunkmeister FM quiets El Halo's music
   const sfx = ctx.createGain(); sfx.gain.value = 0.55; sfx.connect(master);
+  const fmAmb = musicDuck(ctx, sfx); // Bunkmeister FM quiets the creek, wind and night ambience; effects stay
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const nz = (dest, t, dur, { type = 'bandpass', f = 1200, q = 1, v = 0.5, f2 } = {}) => {
     const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur); fl.Q.value = q;
@@ -607,9 +609,9 @@ export function createAudio() {
         if (ctx.createStereoPanner) {
           creekPan = ctx.createStereoPanner();
           creekPan.pan.value = Math.max(-0.85, Math.min(0.85, Number(pan) || 0));
-          creekSrc.connect(creekGain).connect(creekPan).connect(sfx);
+          creekSrc.connect(creekGain).connect(creekPan).connect(fmAmb);
         } else {
-          creekSrc.connect(creekGain).connect(sfx);
+          creekSrc.connect(creekGain).connect(fmAmb);
         }
         creekSrc.start(t);
       }
@@ -660,7 +662,7 @@ export function createAudio() {
         windSrc.loop = true;
         windGain = ctx.createGain();
         windGain.gain.value = 0;
-        windSrc.connect(windGain).connect(sfx);
+        windSrc.connect(windGain).connect(fmAmb);
         windSrc.start(t);
       }
       if (windGain) {
@@ -673,7 +675,7 @@ export function createAudio() {
         nightSrc.loop = true;
         nightGain = ctx.createGain();
         nightGain.gain.value = 0;
-        nightSrc.connect(nightGain).connect(sfx);
+        nightSrc.connect(nightGain).connect(fmAmb);
         nightSrc.start(t);
       }
       if (nightGain) {

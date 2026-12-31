@@ -206,7 +206,8 @@ test('Stage I (Lv 15+/23+), Stage II (Lv 15+) and Stage III (Lv 23+) give distin
   assert.equal(s2.find((m) => m.id === 'normal').power, s1.find((m) => m.id === 'normal').power);
   assert.equal(s2.find((m) => m.id === 'capstone').uses, s1.find((m) => m.id === 'capstone').uses + 1);
   assert.equal(movesFor('ceroplophana', 23, 0, 0).find((m) => m.id === 'capstone').uses, s2.find((m) => m.id === 'capstone').uses);
-  assert.deepEqual(movesFor('steeze', 25, 0, 2), movesFor('steeze', 25, 0, 0), 'STEEZE only flourishes');
+  assert.ok(movesFor('steeze', 10, 0, 0).every((m) => m.effect === 'flourish' && m.power === 0), 'pre-evo STEEZE only flourishes');
+  assert.ok(movesFor('steeze', 11, 0, 1).some((m) => m.power > 0), 'evolved STEEZE (Lv 11+) has real combat moves');
 
   // Stage III boosts capstone power/heal by +5 and strengthens guard/weaken/venom secondary effects
   const h1 = movesFor('pyrops', 23, 0, 1).find((m) => m.id === 'capstone');

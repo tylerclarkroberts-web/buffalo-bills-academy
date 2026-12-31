@@ -526,7 +526,7 @@ export function createScene(canvas, { onPickStrike, onRockLand, onGoatBleat } = 
     const point = a.mesh.position;
     // Interpolate at render frequency instead of restarting a gait on every
     // 10 Hz packet. The local miner gets at most one tick of visual lead.
-    const cut = miner && p.mining && !p.mining.paused ? p.mining : null;
+    const cut = miner && p.mining && !p.mining.paused && !p.mining.bug ? p.mining : null;
     const gap = cut && distance(p, cut);
     const heading = gap > 0.08 ? atan2(cut.x - p.x, p.z - cut.z) : miner ? (p.heading ?? p.yaw) : p.yaw;
     if (p !== a.sample) {
@@ -899,7 +899,7 @@ export function createScene(canvas, { onPickStrike, onRockLand, onGoatBleat } = 
       targets.delete(id);
     }
     const lead = s.guide;
-    if (s.findingAcid && lead?.kind === 'acid' && me.partner.hp && !me.mining) {
+    if (((s.findingAcid && lead?.kind === 'acid') || (s.findingGoats && lead?.kind === 'goat')) && me.partner.hp && !me.mining) {
       // Follow the partner's actual route around water and cliffs. Keep the
       // floating marker on the scout until they deliver us to the vein.
       const scout = actors.get(me.partner.id), at = scout.mesh.position;
@@ -1091,7 +1091,7 @@ export function createScene(canvas, { onPickStrike, onRockLand, onGoatBleat } = 
     inspection += (approach - inspection) * (1 - exp(-dt * 4));
     // Ease toward the pick side so the glove, striking point and chips
     // stay visible past the helmet. Manual orbit still works during a cut.
-    const digging = me.mining && !me.mining.paused && !reduced && !death && !film;
+    const digging = me.mining && !me.mining.paused && !me.mining.bug && !reduced && !death && !film;
     if (digging) cutYaw = atan2(me.mining.x - body.x, body.z - me.mining.z);
     miningView += ((digging ? 1 : 0) - miningView) * (reduced ? 1 : 1 - exp(-dt * 4.5));
     const boomPitch = max(0.09, pitch) + inspection * 0.16 + miningView * 0.13;

@@ -143,7 +143,7 @@ function info(s, selection) {
     ? hunt || s.wilds.find(a => a.county) || s.nodes.find(a => a.kind === 'inspector')
     : hunt ||
     (s.observation && near.find((a) => a.id === s.observation.id)) ||
-    (me.mining && near.find(a => a.id === me.mining.id)) ||
+    (me.mining && (!me.mining.bug || distance(me, me.mining) <= 6) && near.find(a => a.id === me.mining.id)) ||
     near.find((a) => a.id === (me.duel || selection)) ||
     near.find((a) => (a.kind === 'inspector' && distance(a, me) <= 5) || (a.county && !s.safe && distance(a, me) < 12)) ||
     freight ||
@@ -192,7 +192,7 @@ function info(s, selection) {
 
 // Keep the first crossing to one instruction. The Log has the full checklist.
 function fieldHint(s, guide, jar, outOfJars) {
-  if (s.findingAcid || s.acid || guide?.label === 'Inspector') return null;
+  if (s.findingAcid || s.findingGoats || s.acid || guide?.label === 'Inspector') return null;
   if (guide?.label === 'Arthropleura') return 'Engage the millipede · Your partner will fight';
   if (guide?.label === 'Bank specimen') return 'Cross the camp ring to keep the millipede';
   if (guide?.label === 'Bank catch') return 'Cross the camp ring to keep your catch';
@@ -372,7 +372,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const burned = !!(s?.burned || me?.burned);
   const canSearch = !burned && !!pet?.hp && !s.acid && !s.home.acid && !s.clearing && !s.drill && !s.lesson &&
     !me.swimming && !pursued && !me.duel && !hunt && !s.target;
-  const canMine = canSearch && seep && (me.mining?.id === target.id || distance(me, target) <= SEEP_REACH);
+  const canMine = canSearch && seep && ((me.mining?.id === target.id && !me.mining.bug) || distance(me, target) <= SEEP_REACH);
   const track = s?.nodes
     .filter((n) => n.kind === 'track' && (!s.home.pin || !n.species || n.species === s.home.pin))
     .sort((a, b) => distance(a, me) - distance(b, me))[0];
@@ -633,6 +633,14 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (canSearch && !seep) {
         select(null);
         send({ act: 'findAcid' });
+        audio.cue('tap');
+      }
+      return;
+    }
+    if (action === 'findGoats' || action === 'nextGoat') {
+      if (canSearch) {
+        select(null);
+        send({ act: action });
         audio.cue('tap');
       }
       return;
@@ -1134,7 +1142,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         }}
         onBlur={() => releasePick()}
       >
-        <kbd>E</kbd>{cut ? (cut.paused ? 'Resume' : 'Mining') + ' · ' + percent + '%' : 'Hold to mine'}
+        <kbd>E</kbd>{cut ? (cut.bug ? 'Bug drilling' : cut.paused ? 'Resume' : 'Mining') + ' · ' + percent + '%' : 'Hold to mine'}
       </button>
     );
   }
@@ -1286,7 +1294,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     Math.hypot(pursued.aim.x - me.x, pursued.aim.z - me.z) <= pursued.aim.r + 1.5;
   const guide = pursued
     ? !shelter && !me.swimming && escapePoint(me)
-    : s?.findingAcid || s?.acid ? s.guide
+    : s?.findingAcid || s?.findingGoats || s?.acid ? s.guide
     : newFossil && (me.diving || !s.home.waypoint || (s.home.waypoint.x === pool.x && s.home.waypoint.z === pool.z))
       ? { ...pool, label: me.diving ? 'Fossil' : pool.habitat }
       : s?.guide;
@@ -1624,6 +1632,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </button>
             </nav>
             <aside className="ev-status">
+              {me?.mining?.bug && (
+                <div className="ev-bug-drill" data-test="bug-drill">
+                  <span>🛠️ {pet?.name || 'Your bug'} {me.mining.threatened ? 'paused · seep guard' : me.mining.paused ? 'paused drilling' : 'is drilling'} · {Math.floor((me.mining.progress || 0) * 100)}%</span>
+                  <progress aria-label="Your bug's drilling progress" value={me.mining.progress || 0} max="1" />
+                </div>
+              )}
               <div>
                 You <span>{me.hp}</span>
               </div>
@@ -1935,6 +1949,19 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         <path fill="currentColor" d="M5 6a3 3 0 0 1 6 0zm-1 1h3.4v8C4 14 3 11 4 7m8 0H8.6v8C12 14 13 11 12 7"/>
                       </svg>
                       {s.findingAcid ? 'Stop search' : 'Find acid'}
+                    </button>
+                  )}
+                  {canSearch && !me.treeState && !seep && !incoming && (
+                    <button data-act="findGoats" aria-pressed={!!s.findingGoats} onClick={() => act.current('findGoats')}
+                      aria-label={pet.name + (s.findingGoats ? ', stop looking for goats' : ', find goats')}>
+                      <span aria-hidden="true" className="ev-bug-order">🐐</span>
+                      {s.findingGoats ? 'Stop search' : 'Find goats'}
+                    </button>
+                  )}
+                  {canSearch && s.findingGoats && !s.findingAcid && !incoming && (
+                    <button data-act="nextGoat" onClick={() => act.current('nextGoat')}
+                      aria-label={pet.name + ', find a different goat'}>
+                      Other goat
                     </button>
                   )}
                   {canSearch && (s.findingAcid || seep) && !incoming && (

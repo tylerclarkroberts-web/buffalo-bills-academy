@@ -71,7 +71,7 @@ function Sprite({ bug }) {
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
     drawBug(x, kind, { w: c.width, h: c.height, still: true, style: bug.style, level: bug.level });
   }, [bug.species, bug.level, JSON.stringify(bug.style || null)]);
-  if (bug.species === 'steeze') return <img className="gym-sprite" src="/api/steeze.png" alt="" />;
+  if (bug.species === 'steeze') return <img className="gym-sprite" src={(bug.evo || bug.style?.evo || 0) >= 1 ? '/api/steeze-evo.png' : '/api/steeze.png'} alt="" />;
   return <canvas ref={ref} className="gym-sprite" aria-hidden="true" />;
 }
 
