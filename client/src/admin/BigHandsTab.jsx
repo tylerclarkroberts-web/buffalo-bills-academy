@@ -96,7 +96,7 @@ export default function BigHandsTab({ players }) {
           </button>
         </div>
       </Panel>
-      <Panel title={`Split-pot parodies: 2-way & 3-way (${money(BIG_POT_DOLLARS)}+ contested pot · ${SPLIT_POT_PARODIES_LIVE ? 'live' : 'preview-only'})`}>
+      <Panel title={`Split-pot parodies: 2-way & 3-way (contested pot over ${money(BIG_POT_DOLLARS)}, any stakes · ${SPLIT_POT_PARODIES_LIVE ? 'live' : 'preview-only'})`}>
         <div className="bo-scenes">
           {SPLIT2_SCENES.map((scene) => (
             <button key={scene.id} type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={scene.id} onClick={() => play(scene, 'top30', 2400, 2)}>

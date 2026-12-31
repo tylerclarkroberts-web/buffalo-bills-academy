@@ -21,8 +21,10 @@ export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
  */
 export const BIG_WIN_PARODIES_LIVE = false;
 /**
- * On: live tables play a bowling-alley split-pot parody cutscene when a big showdown pot ($1,000+ at $10/$20+)
- * splits between exactly 2 or exactly 3 winners. Splits of 4+ ways get no animation for now.
+ * On: live tables play a bowling-alley split-pot parody cutscene when a showdown pot bigger than $1,000
+ * splits between exactly 2 or exactly 3 winners, at any stakes and on every poker table type (cash, private,
+ * tourney and bot practice tables all run this engine). $1,000 exactly does not qualify. Splits of 4+ ways get
+ * no animation for now. Tyler, Dec 31, 2026: "any hand bigger than $1000 regardless of type of game".
  */
 export const SPLIT_POT_PARODIES_LIVE = true;
 
@@ -124,8 +126,8 @@ export function pickSplitScene(ways, tableCode, handNo, { live = SPLIT_POT_PAROD
 /** Resolve the split-pot parody scene for a recorded big hand, or null if it does not qualify. */
 export function splitSceneFor(big, tableCode = '', { live = SPLIT_POT_PARODIES_LIVE, lastSceneId = null, random = null } = {}) {
   if (!live || !big || big.endedBy === 'fold') return null;
-  if (big.pot != null && big.pot < BIG_POT_DOLLARS) return null;
-  if (big.bb != null && !stakesAllowBigHand(big.bb)) return null;
+  // Splits: strictly bigger than $1,000, at any stakes. Other big-hand scenes keep their own thresholds.
+  if (big.pot != null && !(big.pot > BIG_POT_DOLLARS)) return null;
   const ways = Array.isArray(big.winners) ? big.winners.length : 0;
   const pool = splitPoolFor(ways, live);
   if (!pool) return null;
@@ -172,6 +174,19 @@ export function sceneFor(big, tableCode, live = BIG_WIN_PARODIES_LIVE, splitLive
   return pickScene(big.tier, tableCode, big.number);
 }
 
+/** True for a recorded 2- or 3-way showdown split with a contested pot bigger than $1,000 (any stakes). */
+export function splitQualifies(big, live = SPLIT_POT_PARODIES_LIVE) {
+  if (!live || !big || big.endedBy === 'fold') return false;
+  const ways = Array.isArray(big.winners) ? big.winners.length : 0;
+  return (ways === 2 || ways === 3) && Number(big.pot) > BIG_POT_DOLLARS;
+}
+
+/** Whether a stored big hand is sent to the table: it meets the normal tier rules, or it is a qualifying split. */
+export function bigHandVisible(big, splitLive = SPLIT_POT_PARODIES_LIVE) {
+  if (!big) return false;
+  return Boolean(tierFor(big.pot, big.bb)) || splitQualifies(big, splitLive);
+}
+
 /** Tier for a contested pot in dollars, or null. Only $10/$20 tables and above qualify. */
 export function tierFor(pot, bb) {
   if (!(bb > 0) || !stakesAllowBigHand(bb)) return null;
@@ -199,7 +214,6 @@ export function bigHandRecord({
 }) {
   const pot = contestedPot(result.winners, contributed);
   const tier = tierFor(pot, bb);
-  if (!tier) return null;
   const contested = new Set((result.pots || []).filter((p) => !p.uncalled).flatMap((p) => p.winners));
   const [top = 0, next = 0] = Object.values(contributed || {}).sort((x, y) => y - x);
   const winners = result.winners.filter((w) => !contested.size || contested.has(w.seat)).map((w) => {
@@ -207,6 +221,9 @@ export function bigHandRecord({
     return { playerId: w.playerId, name: w.name, amount: Math.max(0, w.amount - back) };
   });
   const mode = endedBy === 'fold' ? 'fold' : 'showdown';
+  // A 2- or 3-way showdown split bigger than $1,000 qualifies at any stakes, even when the normal tier does not.
+  const splitQualifiesHere = splitLive && mode === 'showdown' && (winners.length === 2 || winners.length === 3) && pot > BIG_POT_DOLLARS;
+  if (!tier && !splitQualifiesHere) return null;
   // Splits of 4 or more ways get no animation for now.
   if (mode === 'showdown' && winners.length >= 4) return null;
   const won = new Set(winners.map((w) => w.playerId));
@@ -218,10 +235,10 @@ export function bigHandRecord({
   // Skipped-preflop blinds are dead money, so a player can lose chips without a "contribution": add anyone who showed.
   for (const id of shownIds) if (id && !won.has(id) && nameOf.has(id) && !losers.some((l) => l.playerId === id)) losers.push({ playerId: id, name: nameOf.get(id) });
   if (!losers.length) losers = [...nameOf].filter(([id]) => !won.has(id)).map(([id, name]) => ({ playerId: id, name }));
-  const splitScene = mode === 'showdown' && (winners.length === 2 || winners.length === 3) && splitLive
+  const splitScene = splitQualifiesHere
     ? pickSplitScene(winners.length, tableCode, number, { live: splitLive, lastSceneId: lastSplitSceneId, random })
     : null;
-  const rec = { number, endedAt, tier, pot, bb, winners, losers, endedBy: mode };
+  const rec = { number, endedAt, tier: tier || 'top30', pot, bb, winners, losers, endedBy: mode };
   if (splitScene) rec.splitSceneId = splitScene.id;
   return rec;
 }

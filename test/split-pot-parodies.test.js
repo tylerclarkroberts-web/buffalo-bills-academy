@@ -15,6 +15,7 @@ import {
   sceneFor,
   pickScene,
   bigHandRecord,
+  bigHandVisible,
 } from '../server/bigHand.js';
 import { showKey } from '../client/src/table/bighand/watched.js';
 
@@ -47,8 +48,8 @@ test('SPLIT_POT_PARODIES_LIVE is true and all 10 split scenes run 3 to 5 seconds
   assert.equal(isSplitScene('spartan-teabag'), false);
 });
 
-test('2-way split triggers one of the 7 two-way parodies at or above threshold', () => {
-  const { result, contributed } = splitResult(2, BIG_POT_DOLLARS);
+test('2-way split triggers one of the 7 two-way parodies above the threshold', () => {
+  const { result, contributed } = splitResult(2, BIG_POT_DOLLARS + 2);
   const seen = new Set();
   for (let i = 0; i < 7; i++) {
     const rec = bigHandRecord({ number: i + 1, bb: MIN_BIG_BLIND, result, contributed, seats, endedAt: 1000 + i, tableCode: 'TBL1', random: () => i / 7 });
@@ -77,14 +78,47 @@ test('3-way split triggers one of the 3 three-way parodies at or above threshold
   assert.equal(seen.size, 3, 'all 3 three-way scenes are reachable');
 });
 
-test('under threshold: pots below BIG_POT_DOLLARS or stakes below MIN_BIG_BLIND do not trigger', () => {
-  const underPot = splitResult(2, BIG_POT_DOLLARS - 2);
-  assert.equal(bigHandRecord({ number: 1, bb: MIN_BIG_BLIND, ...underPot, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
-  assert.equal(splitSceneFor({ number: 1, pot: BIG_POT_DOLLARS - 1, bb: MIN_BIG_BLIND, endedBy: 'showdown', winners: underPot.result.winners }, 'TBL3'), null);
+test('strictly bigger than $1,000: $1,001 triggers, $1,000 exactly does not', () => {
+  for (const ways of [2, 3]) {
+    const over = splitResult(ways, 1001);
+    const rec = bigHandRecord({ number: 1, bb: MIN_BIG_BLIND, ...over, seats, endedAt: 1000, tableCode: 'TBL3' });
+    assert.ok(rec && rec.splitSceneId, `${ways}-way $1,001 split triggers`);
+    assert.ok(isSplitScene(sceneFor(rec, 'TBL3').id));
 
-  const lowStakes = splitResult(2, 2400);
-  assert.equal(bigHandRecord({ number: 2, bb: MIN_BIG_BLIND - 10, ...lowStakes, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
-  assert.equal(splitSceneFor({ number: 2, pot: 2400, bb: 10, endedBy: 'showdown', winners: lowStakes.result.winners }, 'TBL3'), null);
+    const exact = splitResult(ways, 1000);
+    const recExact = bigHandRecord({ number: 2, bb: MIN_BIG_BLIND, ...exact, seats, endedAt: 1000, tableCode: 'TBL3' });
+    assert.ok(recExact, 'a $1,000 pot at $10/$20 still gets its normal big-hand record');
+    assert.equal(recExact.splitSceneId, undefined, `${ways}-way $1,000 split does not get a split parody`);
+    assert.equal(splitSceneFor(recExact, 'TBL3'), null);
+    assert.deepEqual(sceneFor(recExact, 'TBL3'), pickScene(recExact.tier, 'TBL3', recExact.number));
+    // A record saved before this change with a split scene on a $1,000 pot no longer plays it.
+    assert.equal(splitSceneFor({ ...recExact, splitSceneId: ways === 2 ? SPLIT2_SCENES[0].id : SPLIT3_SCENES[0].id }, 'TBL3'), null);
+  }
+});
+
+test('any stakes and every table type: a $1,001 split at $1/$2 triggers; other scenes keep the $10/$20 rule', () => {
+  for (const bb of [2, 4, 10, 20, 50, 100]) {
+    for (const ways of [2, 3]) {
+      const { result, contributed } = splitResult(ways, 1001);
+      const rec = bigHandRecord({ number: 3, bb, result, contributed, seats, endedAt: 1000, tableCode: 'TBL3' });
+      assert.ok(rec && rec.splitSceneId, `${ways}-way $1,001 split at bb ${bb} triggers`);
+      assert.ok(bigHandVisible(rec), 'qualifying split is sent to the table');
+      assert.ok(isSplitScene(sceneFor(rec, 'TBL3').id));
+    }
+    const exactLow = splitResult(2, 1000);
+    if (bb < MIN_BIG_BLIND) {
+      assert.equal(bigHandRecord({ number: 4, bb, ...exactLow, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
+      // Single-winner showdowns and fold wins below $10/$20 stay off, as before.
+      const solo = splitResult(1, 5000);
+      assert.equal(bigHandRecord({ number: 5, bb, ...solo, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
+      assert.equal(bigHandRecord({ number: 6, bb, ...solo, seats, endedAt: 1000, tableCode: 'TBL3', endedBy: 'fold' }), null);
+      const four = splitResult(4, 5000);
+      assert.equal(bigHandRecord({ number: 7, bb, ...four, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
+    }
+  }
+  assert.equal(MIN_BIG_BLIND, 20, 'normal big-hand stakes rule unchanged');
+  assert.equal(bigHandVisible({ pot: 5000, bb: 2, endedBy: 'showdown', winners: [{}, {}, {}, {}] }), false);
+  assert.equal(bigHandVisible(null), false);
 });
 
 test('4-way split gets no animation for now', () => {
