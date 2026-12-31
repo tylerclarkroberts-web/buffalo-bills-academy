@@ -17,7 +17,7 @@ import { bestHand, compareScores, describeTieBreak } from './engine/evaluator.js
  */
 export const FOLD_REGRET_LIVE = true;
 
-/** Minimum contested final pot (in dollars) for a folded winner to trigger the 3D bookshelf parody cutscene. */
+/** Contested final pot (in dollars) a folded winner must beat to trigger the 3D bookshelf parody cutscene (over $1,000). */
 export const FOLD_REGRET_CUTSCENE_POT = BIG_POT_DOLLARS;
 
 /** Scene descriptor for the bowling-style Interstellar bookshelf parody. */
@@ -104,7 +104,7 @@ export function evaluateFoldRegret({ showdown, foldedCards, playerId, live = FOL
       handName: shownHandName,
     },
     why,
-    cutscene: outcome === 'win' && pot >= FOLD_REGRET_CUTSCENE_POT,
+    cutscene: outcome === 'win' && pot > FOLD_REGRET_CUTSCENE_POT,
   };
 }
 

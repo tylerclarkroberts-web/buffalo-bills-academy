@@ -1,7 +1,7 @@
 // Back office → Big Hands: watch every big-pot cutscene with real faces before a table ever sees it.
 // Nothing here is a hand: no chips move, nothing is written, and no show is marked watched.
 import React, { useState } from 'react';
-import { BIG_POT_DOLLARS, MEGA_POT_DOLLARS, MIN_BIG_BLIND, SCENES, FOLD_SCENES, POWER_SCENE, POWER_POT_DOLLARS, SPLIT2_SCENES, SPLIT3_SCENES, SPLIT_POT_PARODIES_LIVE } from '../../../server/bigHand.js';
+import { BIG_POT_DOLLARS, MEGA_POT_DOLLARS, SCENES, FOLD_SCENES, POWER_SCENE, POWER_POT_DOLLARS, SPLIT2_SCENES, SPLIT3_SCENES, SPLIT_POT_PARODIES_LIVE } from '../../../server/bigHand.js';
 import { FOLD_REGRET_CUTSCENE_POT, FOLD_REGRET_LIVE, FOLD_REGRET_SCENE } from '../../../server/foldRegret.js';
 import { avatarSrc } from '../avatar/Bust.jsx';
 import { useModes } from '../modes/Modes.jsx';
@@ -14,7 +14,7 @@ const MAX_LOSERS = 5;
 const BB = 20;
 const money = (n) => '$' + n.toLocaleString('en-US');
 const TIERS = [
-  { tier: 'top30', label: `First tier: ${money(BIG_POT_DOLLARS)}+ contested pot (6 scenes, ~7.5s)`, pot: 1500 },
+  { tier: 'top30', label: `First tier: contested pot over ${money(BIG_POT_DOLLARS)} (6 scenes, ~7.5s)`, pot: 1500 },
   { tier: 'top5', label: `Top tier: ${money(MEGA_POT_DOLLARS)}+ contested pot (4 scenes, ~13.5–14.5s)`, pot: 6000 },
 ];
 
@@ -72,7 +72,7 @@ export default function BigHandsTab({ players }) {
       </Panel>
       {level() === 0 && <p className="bo-note muted small">Sound is off because your table music is off or muted.</p>}
       {reducedMotion() && <p className="bo-note muted small">Reduce Motion is on, so this device shows one still frame per scene.</p>}
-      <p className="bo-note muted small" data-test="bo-bighand-stakes">Live tables play these only at ${MIN_BIG_BLIND / 2}/${MIN_BIG_BLIND} and above (${MIN_BIG_BLIND}+ big blind), on a contested pot of {money(BIG_POT_DOLLARS)}+ (first tier, 6 scenes) or {money(MEGA_POT_DOLLARS)}+ (top tier, 4 scenes). Previews here work at any stakes.</p>
+      <p className="bo-note muted small" data-test="bo-bighand-stakes">Live tables play these at any stakes, on a contested pot over {money(BIG_POT_DOLLARS)} (first tier, 6 scenes) or {money(MEGA_POT_DOLLARS)}+ (top tier, 4 scenes).</p>
       {TIERS.map(({ tier, label, pot }) => (
         <Panel key={tier} title={label}>
           <div className="bo-scenes">
@@ -84,7 +84,7 @@ export default function BigHandsTab({ players }) {
           </div>
         </Panel>
       ))}
-      <Panel title={`Big-pot fold wins: ${money(BIG_POT_DOLLARS)}+ contested pot (${FOLD_SCENES.length} scenes, rotating)`}>
+      <Panel title={`Big-pot fold wins: contested pot over ${money(BIG_POT_DOLLARS)} (${FOLD_SCENES.length} scenes, rotating)`}>
         <div className="bo-scenes">
           {FOLD_SCENES.map((scene) => (
             <button key={scene.id} type="button" className="bo-btn bo-scene" data-test="bo-bighand-play" data-scene={scene.id} onClick={() => play(scene, 'top30', 2400)}>

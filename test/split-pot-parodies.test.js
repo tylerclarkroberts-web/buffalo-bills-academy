@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   BIG_POT_DOLLARS,
+  FOLD_SCENES,
   MIN_BIG_BLIND,
   SPLIT_POT_PARODIES_LIVE,
   SPLIT2_SCENES,
@@ -87,16 +88,14 @@ test('strictly bigger than $1,000: $1,001 triggers, $1,000 exactly does not', ()
 
     const exact = splitResult(ways, 1000);
     const recExact = bigHandRecord({ number: 2, bb: MIN_BIG_BLIND, ...exact, seats, endedAt: 1000, tableCode: 'TBL3' });
-    assert.ok(recExact, 'a $1,000 pot at $10/$20 still gets its normal big-hand record');
-    assert.equal(recExact.splitSceneId, undefined, `${ways}-way $1,000 split does not get a split parody`);
-    assert.equal(splitSceneFor(recExact, 'TBL3'), null);
-    assert.deepEqual(sceneFor(recExact, 'TBL3'), pickScene(recExact.tier, 'TBL3', recExact.number));
+    assert.equal(recExact, null, `${ways}-way $1,000 split gets no big-hand record at all`);
+    assert.equal(splitSceneFor({ number: 2, pot: 1000, bb: MIN_BIG_BLIND, endedBy: 'showdown', winners: exact.result.winners }, 'TBL3'), null);
     // A record saved before this change with a split scene on a $1,000 pot no longer plays it.
     assert.equal(splitSceneFor({ ...recExact, splitSceneId: ways === 2 ? SPLIT2_SCENES[0].id : SPLIT3_SCENES[0].id }, 'TBL3'), null);
   }
 });
 
-test('any stakes and every table type: a $1,001 split at $1/$2 triggers; other scenes keep the $10/$20 rule', () => {
+test('any stakes and every table type: $1,001 triggers for splits, solo showdowns and fold wins', () => {
   for (const bb of [2, 4, 10, 20, 50, 100]) {
     for (const ways of [2, 3]) {
       const { result, contributed } = splitResult(ways, 1001);
@@ -105,19 +104,20 @@ test('any stakes and every table type: a $1,001 split at $1/$2 triggers; other s
       assert.ok(bigHandVisible(rec), 'qualifying split is sent to the table');
       assert.ok(isSplitScene(sceneFor(rec, 'TBL3').id));
     }
-    const exactLow = splitResult(2, 1000);
-    if (bb < MIN_BIG_BLIND) {
-      assert.equal(bigHandRecord({ number: 4, bb, ...exactLow, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
-      // Single-winner showdowns and fold wins below $10/$20 stay off, as before.
-      const solo = splitResult(1, 5000);
-      assert.equal(bigHandRecord({ number: 5, bb, ...solo, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
-      assert.equal(bigHandRecord({ number: 6, bb, ...solo, seats, endedAt: 1000, tableCode: 'TBL3', endedBy: 'fold' }), null);
-      const four = splitResult(4, 5000);
-      assert.equal(bigHandRecord({ number: 7, bb, ...four, seats, endedAt: 1000, tableCode: 'TBL3' }), null);
-    }
+    assert.equal(bigHandRecord({ number: 4, bb, ...splitResult(2, 1000), seats, endedAt: 1000, tableCode: 'TBL3' }), null);
+    // One winner who took a matched $1,001 from one loser (a lone winner's own unmatched chips are not contested).
+    const heads = (pot) => ({ result: { winners: [{ seat: 0, playerId: 'a', name: 'Tyler', amount: pot }], pots: [{ amount: pot, winners: [0] }], shown: {} }, contributed: { a: pot, b: pot } });
+    const solo = bigHandRecord({ number: 5, bb, ...heads(1001), seats, endedAt: 1000, tableCode: 'TBL3' });
+    assert.equal(solo?.pot, 1001);
+    assert.ok(solo && !solo.splitSceneId, `solo $1,001 showdown at bb ${bb} gets the normal big-hand scene`);
+    assert.ok(!isSplitScene(sceneFor(solo, 'TBL3').id));
+    assert.equal(bigHandRecord({ number: 5, bb, ...heads(1000), seats, endedAt: 1000, tableCode: 'TBL3' }), null, 'solo $1,000 showdown does not');
+    const fold = bigHandRecord({ number: 6, bb, ...heads(1001), seats, endedAt: 1000, tableCode: 'TBL3', endedBy: 'fold' });
+    assert.ok(fold && fold.endedBy === 'fold', `fold win $1,001 at bb ${bb}`);
+    assert.ok(FOLD_SCENES.includes(sceneFor(fold, 'TBL3')), 'fold win plays a fold parody');
+    assert.equal(bigHandRecord({ number: 7, bb, ...splitResult(4, 5000), seats, endedAt: 1000, tableCode: 'TBL3' }), null, '4-way splits still get no animation');
   }
-  assert.equal(MIN_BIG_BLIND, 20, 'normal big-hand stakes rule unchanged');
-  assert.equal(bigHandVisible({ pot: 5000, bb: 2, endedBy: 'showdown', winners: [{}, {}, {}, {}] }), false);
+  assert.equal(bigHandVisible({ pot: 1000, bb: 2, endedBy: 'showdown', winners: [{}, {}] }), false);
   assert.equal(bigHandVisible(null), false);
 });
 

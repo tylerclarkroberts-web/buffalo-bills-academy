@@ -1,16 +1,17 @@
 // Big Hold'em pots get an unskippable 3D cutscene (client/src/table/bighand). Pure helpers, shared with the client.
-// Thresholds are dollar amounts of the contested pot: $1,000+ plays a first-tier show (top30, 6 scenes) and
-// $5,000+ plays a top-tier show (top5, 4 scenes), and only at $10/$20 tables and above.
+// Thresholds are dollar amounts of the contested pot: over $1,000 plays a first-tier show (top30, 6 scenes) and
+// $5,000+ plays a top-tier show (top5, 4 scenes), at any stakes and on every poker table type.
+// Tyler, Dec 31, 2026: "Make that change apply to all big hand animations.
 /**
  * On: live tables record and send big hands, so everyone at the table sees the cutscene. The back office
  * Big Hands preview works either way. Approved by Tyler on Dec 26, 2026 after watching the scenes.
  */
 export const LIVE_TABLE_BIG_HANDS_OPEN = true;
-/** First tier (top30): contested pot of $1,000 or more, at $10/$20 and above. */
+/** First tier (top30): contested pot over $1,000 ($1,000 exactly does not qualify), at any stakes. */
 export const BIG_POT_DOLLARS = 1000;
-/** Top tier (top5): contested pot of $5,000 or more, at $10/$20 and above. */
+/** Top tier (top5): contested pot of $5,000 or more, at any stakes. */
 export const MEGA_POT_DOLLARS = 5000;
-/** Live tables only play the cutscene at $10/$20 and above: the hand's big blind must be at least $20. */
+/** Retired in v296: kept for reference only. Big-hand animations no longer require a minimum big blind. */
 export const MIN_BIG_BLIND = 20;
 /** A table keeps its latest big hand this long, so anyone who opens it soon after still has to watch. */
 export const BIG_HAND_TTL_MS = 24 * 60 * 60 * 1000;
@@ -96,9 +97,9 @@ export function contestedPot(winners, contributed) {
   return Math.max(0, won - Math.max(0, a - b));
 }
 
-/** True when a hand at this big blind is allowed a live cutscene ($10/$20 tables and up). */
+/** Retired in v296: every stakes level is allowed a live cutscene. */
 export function stakesAllowBigHand(bb) {
-  return Number(bb) >= MIN_BIG_BLIND;
+  return Number(bb) > 0;
 }
 
 /** True if sceneId is one of the 10 split-pot parody scenes. */
@@ -187,10 +188,10 @@ export function bigHandVisible(big, splitLive = SPLIT_POT_PARODIES_LIVE) {
   return Boolean(tierFor(big.pot, big.bb)) || splitQualifies(big, splitLive);
 }
 
-/** Tier for a contested pot in dollars, or null. Only $10/$20 tables and above qualify. */
+/** Tier for a contested pot in dollars, or null. Any stakes; the pot must be strictly bigger than $1,000. */
 export function tierFor(pot, bb) {
-  if (!(bb > 0) || !stakesAllowBigHand(bb)) return null;
-  return pot >= MEGA_POT_DOLLARS ? 'top5' : pot >= BIG_POT_DOLLARS ? 'top30' : null;
+  if (!(bb > 0)) return null;
+  return pot >= MEGA_POT_DOLLARS ? 'top5' : pot > BIG_POT_DOLLARS ? 'top30' : null;
 }
 
 /** Same table + hand always gives the same scene, on every screen. */

@@ -14,14 +14,16 @@ test('tiers follow the $1,000 / $5,000 contested-pot thresholds', () => {
   assert.equal(BIG_POT_DOLLARS, 1000);
   assert.equal(MEGA_POT_DOLLARS, 5000);
   assert.equal(tierFor(999, 20), null);
-  assert.equal(tierFor(1000, 20), 'top30');
+  assert.equal(tierFor(1000, 20), null); // exactly $1,000 is not over $1,000
+  assert.equal(tierFor(1001, 20), 'top30');
   assert.equal(tierFor(4999, 20), 'top30');
   assert.equal(tierFor(5000, 20), 'top5');
   assert.equal(tierFor(5000, 0), null);
-  assert.equal(tierFor(5000, 10), null); // $5/$10 stays out even at $5,000
-  assert.equal(tierFor(5000, 2), null);
+  assert.equal(tierFor(5000, 10), 'top5'); // v296: $5/$10 qualifies, any stakes
+  assert.equal(tierFor(5000, 2), 'top5');
   // the dollar thresholds do not scale with the stakes
-  assert.equal(tierFor(1000, 200), 'top30');
+  assert.equal(tierFor(1000, 200), null);
+  assert.equal(tierFor(1001, 200), 'top30');
   assert.equal(tierFor(5000, 200), 'top5');
   assert.equal(tierFor(999, 200), null);
 });
@@ -182,36 +184,29 @@ test('only the back office asks for a preview; the live table never does', () =>
   assert.ok(read('admin/BigHandsTab.jsx').includes('preview={{'));
 });
 
-test('live cutscenes are reserved for $10/$20 tables and above', () => {
-  assert.equal(MIN_BIG_BLIND, 20);
-  assert.equal(stakesAllowBigHand(2), false);   // $1/$2
-  assert.equal(stakesAllowBigHand(10), false);  // $5/$10
-  assert.equal(stakesAllowBigHand(20), true);   // $10/$20
-  assert.equal(stakesAllowBigHand(50), true);   // $25/$50
-  assert.equal(stakesAllowBigHand(200), true);  // $100/$200
-  for (const bb of [2, 10]) {
-    assert.equal(tierFor(1000, bb), null, `$${bb / 2}/$${bb} first tier`);
-    assert.equal(tierFor(5000, bb), null, `$${bb / 2}/$${bb} top tier`);
-    assert.equal(tierFor(100000, bb), null);
-  }
-  for (const bb of [20, 50, 100, 200]) {
-    assert.equal(tierFor(1000, bb), 'top30', `bb ${bb}`);
-    assert.equal(tierFor(5000, bb), 'top5', `bb ${bb}`);
+test('live cutscenes play at every stakes level when the pot is over $1,000', () => {
+  for (const bb of [2, 10, 20, 50, 100, 200]) {
+    assert.equal(stakesAllowBigHand(bb), true, `bb ${bb}`);
+    assert.equal(tierFor(1000, bb), null, `bb ${bb} exactly $1,000`);
+    assert.equal(tierFor(1001, bb), 'top30', `bb ${bb} $1,001`);
+    assert.equal(tierFor(5000, bb), 'top5', `bb ${bb} top tier`);
+    assert.equal(tierFor(100000, bb), 'top5');
     assert.equal(tierFor(999, bb), null, `bb ${bb} just under`);
     assert.equal(tierFor(4999, bb), 'top30', `bb ${bb} just under top tier`);
   }
+  assert.equal(tierFor(5000, 0), null);
 });
 
-test('bigHandRecord is null below $10/$20 even for huge contested pots', () => {
+test('bigHandRecord records huge contested pots below $10/$20 too', () => {
   const win = { winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 100000 }], pots: [{ amount: 100000, winners: [0] }], shown: {} };
   const contributed = { a: 50000, b: 50000 };
   for (const bb of [2, 5, 10]) {
-    assert.equal(record(win, contributed, { bb }), null, `bb ${bb}`);
+    assert.equal(record(win, contributed, { bb }).tier, 'top5', `bb ${bb}`);
   }
   assert.equal(record(win, contributed, { bb: 20 }).tier, 'top5');
   assert.equal(record(win, contributed, { bb: 50 }).tier, 'top5');
   const top30 = { winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 1200 }], pots: [{ amount: 1200, winners: [0] }], shown: {} };
-  assert.equal(record(top30, { a: 600, b: 600 }, { bb: 10 }), null);
+  assert.equal(record(top30, { a: 600, b: 600 }, { bb: 10 }).tier, 'top30');
   assert.equal(record(top30, { a: 600, b: 600 }, { bb: 20 }).tier, 'top30');
   assert.equal(record({ winners: [{ seat: 0, playerId: 'a', name: 'A', amount: 1750 }], pots: [{ amount: 1750, winners: [0] }], shown: {} }, { a: 875, b: 875 }, { bb: 50 }).tier, 'top30');
 });
@@ -219,7 +214,8 @@ test('bigHandRecord is null below $10/$20 even for huge contested pots', () => {
 test('bigHandRecord uses the exact $1,000 and $5,000 contested-pot boundaries', () => {
   const pot = (n) => record({ winners: [{ seat: 0, playerId: 'a', name: 'A', amount: n }], pots: [{ amount: n, winners: [0] }], shown: {} }, { a: n / 2, b: n / 2 });
   assert.equal(pot(999), null);
-  assert.equal(pot(1000).tier, 'top30');
+  assert.equal(pot(1000), null);
+  assert.equal(pot(1001).tier, 'top30');
   assert.equal(pot(4999).tier, 'top30');
   assert.equal(pot(5000).tier, 'top5');
 });
@@ -233,12 +229,12 @@ function allInShowdown(settings) {
   return t;
 }
 
-test('the engine skips the cutscene on $1/$2 and $5/$10 and still records it from $10/$20 up', () => {
+test('the engine records the cutscene on $1/$2 and $5/$10 as well as $10/$20 up', () => {
   for (const [smallBlind, bigBlind] of [[1, 2], [5, 10]]) {
     const t = allInShowdown({ smallBlind, bigBlind });
     assert.equal(t.lastHand.number, 1);
-    assert.equal(t.bigHand ?? null, null, `$${smallBlind}/$${bigBlind}`);
-    assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+    assert.equal(t.bigHand?.bb, bigBlind, `$${smallBlind}/$${bigBlind}`);
+    assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
   }
   for (const [smallBlind, bigBlind] of [[10, 20], [25, 50]]) {
     const t = allInShowdown({ smallBlind, bigBlind });
@@ -248,13 +244,13 @@ test('the engine skips the cutscene on $1/$2 and $5/$10 and still records it fro
   }
 });
 
-test('a big hand already stored on a table below $10/$20 is not sent to the table', () => {
+test('a big hand stored on a table below $10/$20 is sent to the table', () => {
   const t = allInShowdown({ smallBlind: 10, bigBlind: 20 });
   assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
   t.bigHand = { ...t.bigHand, bb: 10 };
-  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
   t.bigHand = { ...t.bigHand, bb: 2 };
-  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
 });
 
 test('a big hand stored under the old BB thresholds below $1,000 is not sent to the table', () => {
@@ -266,14 +262,16 @@ test('a big hand stored under the old BB thresholds below $1,000 is not sent to 
   t.bigHand = { ...stored, pot: 700, tier: 'top30' }; // e.g. a 35 BB pot at $10/$20
   assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null);
   t.bigHand = { ...stored, pot: 1000, tier: 'top30' };
+  assert.equal(G.viewFor(t, 'p0', 2000).bigHand, null); // exactly $1,000 is not over $1,000
+  t.bigHand = { ...stored, pot: 1001, tier: 'top30' };
   assert.equal(G.viewFor(t, 'p0', 2000).bigHand.number, 1);
 });
 
-test('the back office Big Hands tab still previews every scene and notes the $10/$20 floor', () => {
+test('the back office Big Hands tab still previews every scene and notes any stakes', () => {
   const tab = readFileSync(new URL('../client/src/admin/BigHandsTab.jsx', import.meta.url), 'utf8');
   assert.ok(tab.includes('preview={{'));
-  assert.ok(tab.includes('MIN_BIG_BLIND'));
-  assert.ok(tab.includes('$10/$20') || tab.includes('${MIN_BIG_BLIND / 2}/${MIN_BIG_BLIND}'));
+  assert.ok(tab.includes('at any stakes'));
+  assert.ok(!tab.includes('MIN_BIG_BLIND'));
   assert.ok(!tab.includes('tierFor(') && !tab.includes('bigHandRecord('));
   assert.ok(tab.includes('BIG_POT_DOLLARS') && tab.includes('MEGA_POT_DOLLARS'));
   assert.ok(!tab.includes('BIG_POT_BB') && !tab.includes('MEGA_POT_BB'));
