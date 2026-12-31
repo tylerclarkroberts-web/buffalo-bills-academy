@@ -31,16 +31,26 @@ export function maxBetFor(balance) {
 }
 
 export class Slots {
-  constructor({ store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null, engagement = null }) {
+  constructor({
+    store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null, engagement = null,
+    docKey = 'slots', machineId = 'tootin-weenies', title = "Three Lil' Squatches", txnLabel = 'Slots',
+    runSpinFn = runSpin, paytable = M.pays,
+  }) {
     this.store = store; this.accounts = accounts; this.now = now; this.rng = rng;
     this.force = force; // dev/e2e only: 'toot' | 'stash' | 'free' forces the next spins' feature (never set in production)
-    this.doc = store.loadDoc('slots', { players: {} });
+    this.docKey = docKey;
+    this.machineId = machineId;
+    this.title = title;
+    this.txnLabel = txnLabel;
+    this.runSpinFn = runSpinFn;
+    this.paytable = paytable;
+    this.doc = store.loadDoc(this.docKey, { players: {} });
     this.doc.players ||= {};
     this.jackpot = new Progressive({ doc: this.doc, now, rng: jackpotRng, force: jackpotForce });
     this.engagement = engagement;
     this.lastAt = new Map();
   }
-  save() { this.store.saveDoc('slots', this.doc); }
+  save() { this.store.saveDoc(this.docKey, this.doc); }
   forget(pid) { delete this.doc.players[pid]; this.lastAt.delete(pid); this.jackpot.forget(pid); this.save(); }
   rec(pid) {
     const r = (this.doc.players[pid] ||= { life: { spins: 0, wagered: 0, won: 0, biggest: 0 }, session: null, recent: [], breakUntil: 0, muted: false });
@@ -66,7 +76,7 @@ export class Slots {
       rtp: '~95%', session: this.summary(live, p.bankroll), life: r.life, recent: r.recent.slice(-10),
       breakUntil: r.breakUntil > t ? r.breakUntil : 0, minGapMs: SLOTS.minGapMs, serverNow: t,
       limits: { realityEvery: SLOTS.realityEvery, breakAfterSpins: SLOTS.breakAfterSpins, breakAfterMin: SLOTS.breakAfterMs / 60e3, breakMin: SLOTS.breakMs / 60e3 },
-      paytable: Object.fromEntries(Object.entries(M.pays).map(([k, v]) => [k, v.map((x) => Math.round(x * 100) / 100)])), jackpots: CFG.jackpots, maxWinX: CFG.maxWin, progressive: this.jackpot.view(),
+      machine: this.machineId, paytable: Object.fromEntries(Object.entries(this.paytable).map(([k, v]) => [k, v.map((x) => Math.round(x * 100) / 100)])), jackpots: CFG.jackpots, maxWinX: CFG.maxWin, progressive: this.jackpot.view(),
       engagement: this.engagement?.machineView(p) || null,
     };
   }
@@ -85,18 +95,18 @@ export class Slots {
     this.accounts.requireFunds(p, bet, 'that spin');
     this.lastAt.set(p.id, t);
 
-    const res = this.forced() || runSpin(this.rng, M);
+    const res = this.forced() || this.runSpinFn(this.rng, M);
     const win = cents(res.x * bet);
     const s = this.session(r, t, p.bankroll);
     // one money movement per spin; consecutive spins in a session share one rolling statement line
     const before = p.bankroll;
-    this.accounts.change(p, win - bet, 'slots', 'Slots', { save: false });
+    this.accounts.change(p, win - bet, 'slots', this.txnLabel, { save: false });
     this.mergeTxn(p, s, before);
     // the progressive is credited in this same settlement (the pick-em only reveals it), on its own statement line
     const jp = this.jackpot.spin(p, bet);
     const jpWin = jp?.amount || 0;
-    if (jp) this.accounts.change(p, jpWin, 'slots', `${jp.tier.toUpperCase()} progressive jackpot · Three Lil' Squatches`, { save: false });
-    const secret = this.engagement?.rollSecretSymbol('tootin-weenies', { paid: true }) || null;
+    if (jp) this.accounts.change(p, jpWin, 'slots', `${jp.tier.toUpperCase()} progressive jackpot · ${this.title}`, { save: false });
+    const secret = this.engagement?.rollSecretSymbol(this.machineId, { paid: true }) || null;
     const secretWin = secret?.prize || 0;
     if (secret) this.accounts.change(p, secretWin, 'slots', `Secret symbol · ${secret.name}`, { save: false });
     const totalWin = cents(win + jpWin + secretWin);
@@ -115,7 +125,7 @@ export class Slots {
       reality = this.summary(s, p.bankroll); r.lastSummary = reality; r.session = null; // the break ends the session
     }
     const eng = this.engagement?.recordSpin(p, {
-      machine: 'tootin-weenies', bet, win: totalWin, x: res.x,
+      machine: this.machineId, bet, win: totalWin, x: res.x,
       grid: res.grid, feature, progressiveWin: jp, secretSymbol: secret, freeSpin: false,
     }) || null;
     this.accounts.save(); this.save();
@@ -127,10 +137,10 @@ export class Slots {
     this.accounts.ensure(p);
     const t = this.now(); const r = this.rec(p.id);
     const bet = Math.max(1, Number(effectiveBet) || 1);
-    const res = this.forced() || runSpin(this.rng, M);
+    const res = this.forced() || this.runSpinFn(this.rng, M);
     const win = cents(res.x * bet);
     const s = this.session(r, t, p.bankroll);
-    if (win > 0) this.accounts.change(p, win, 'slots', `Daily free spin (Day ${streak} · ${bet}) · Three Lil' Squatches`, { save: false });
+    if (win > 0) this.accounts.change(p, win, 'slots', `Daily free spin (Day ${streak} · ${bet}) · ${this.title}`, { save: false });
     s.lastAt = t; s.spins++; s.won = cents(s.won + win);
     if (win > s.biggest) { s.biggest = win; s.biggestX = Math.round(res.x * 100) / 100; }
     for (const f of ['toot', 'stash', 'free']) if (res[f]) s.features[f]++;
@@ -138,7 +148,7 @@ export class Slots {
     const feature = res.toot ? 'toot' : res.free ? 'free' : res.stash ? 'stash' : null;
     r.recent = [...r.recent, { t, bet: 0, effectiveBet: bet, freeSpin: true, win, x: Math.round(res.x * 100) / 100, feature }].slice(-SLOTS.keep);
     const eng = this.engagement?.recordSpin(p, {
-      machine: 'tootin-weenies', bet, win, x: res.x,
+      machine: this.machineId, bet, win, x: res.x,
       grid: res.grid, feature, progressiveWin: null, secretSymbol: null, freeSpin: true,
     }) || null;
     this.accounts.save(); this.save();
@@ -148,8 +158,8 @@ export class Slots {
   mergeTxn(p, s, before) {
     const txns = p.txns; const cur = txns[txns.length - 1];
     const prev = txns[txns.length - 2];
-    if (prev && prev.type === 'slots' && prev.session === s.id) { prev.amount = cents(prev.amount + cur.amount); prev.balance = cur.balance; prev.t = cur.t; prev.spins = (prev.spins || 1) + 1; prev.note = `Slots: ${prev.spins} spins`; txns.pop(); }
-    else { cur.session = s.id; cur.spins = 1; cur.note = 'Slots: 1 spin'; void before; }
+    if (prev && prev.type === 'slots' && prev.session === s.id) { prev.amount = cents(prev.amount + cur.amount); prev.balance = cur.balance; prev.t = cur.t; prev.spins = (prev.spins || 1) + 1; prev.note = `${this.txnLabel}: ${prev.spins} spins`; txns.pop(); }
+    else { cur.session = s.id; cur.spins = 1; cur.note = `${this.txnLabel}: 1 spin`; void before; }
   }
   end(p) {
     this.accounts.ensure(p);
@@ -160,7 +170,7 @@ export class Slots {
   forced() {
     if (!this.force) return null;
     // dev only: keep drawing with the real RNG until the spin carries the requested feature (bounded)
-    for (let i = 0; i < 200000; i++) { const res = runSpin(this.rng, M); if (res[this.force] && (this.force !== 'toot' || res.x >= 10)) return res; }
+    for (let i = 0; i < 200000; i++) { const res = this.runSpinFn(this.rng, M); if (res[this.force] && (this.force !== 'toot' || res.x >= 10)) return res; }
     return null;
   }
 }

@@ -40,6 +40,7 @@ import { Monorail } from './monorail.js';
 import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
 import { HobbitHoleSlots } from './slots/hobbitHole.js';
+import { KyleLamaniteSlots } from './slots/kyleLamanite.js';
 import { SlotsEngagement } from './slots/engagement.js';
 import { Blackjack } from './blackjack/index.js';
 import { Scum, LIMITS as LIMITS_SCUM } from './scum/index.js';
@@ -191,6 +192,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.slots = slots;
   const hobbitSlots = new HobbitHoleSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['cheapRent', 'fiveInOneBed', 'fiveFull'].includes(env.HOBBIT_SLOTS_FORCE) ? env.HOBBIT_SLOTS_FORCE : null });
   service.hobbitSlots = hobbitSlots;
+  const kyleSlots = new KyleLamaniteSlots({ store: service.store, accounts, now: service.now, jackpotForce, force: barnTest && ['wildCharge', 'rebukeMystery', 'hoardPick', 'holdSpin', 'freeSpins'].includes(env.KYLE_SLOTS_FORCE) ? env.KYLE_SLOTS_FORCE : null });
+  service.kyleSlots = kyleSlots;
   // v44 blackjack (play money). BJ_TICK_MS=0 disables the clock (tests drive it).
   const bj = new Blackjack({ store: service.store, accounts, getPlayer: (id) => service.getPlayer(id), now: service.now, tickMs: env.BJ_TICK_MS !== undefined ? Number(env.BJ_TICK_MS) : 1000, avatars, barn });
   service.blackjack = bj;
@@ -255,6 +258,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   });
   slots.engagement = slotsEngagement;
   hobbitSlots.engagement = slotsEngagement;
+  kyleSlots.engagement = slotsEngagement;
   service.slotsEngagement = slotsEngagement;
   // Turn alerts by email and web push (server/turnAlerts.js): beside Slack, same hooks, each channel a no-op without its key.
   const publicUrl = env.PUBLIC_URL || 'https://buffalobillsacademy.com';
@@ -580,7 +584,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // memoized for that one request only, so a board never serves a figure from before the last hand or bet.
   const once = (fn) => { let done = false, value; return () => (done ? value : ((done = true), (value = fn()))); };
   const boards = () => ({
-    service, avatars, tourney, bj, slots, scum, bichos, colonia, throwdown, party, foff, npcs, foreman, valley, pokerBoard, barn, circuit,
+    service, avatars, tourney, bj, slots, kyleSlots, scum, bichos, colonia, throwdown, party, foff, npcs, foreman, valley, pokerBoard, barn, circuit,
     get elhalo() { return elhalo; },
     eligible: boardEligible,
     tableNets: once(() => tableNets(service)),
@@ -847,7 +851,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); slotsEngagement.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
+    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); hobbitSlots.forget(p.id); kyleSlots.forget(p.id); slotsEngagement.forget(p.id); foff.forget(p.id); bunkmanji.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away
@@ -929,22 +933,27 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   }
   api.post('/scum/tables/:code/royal', needPlayer, wrap((req) => scum.command(req.player, req.params.code, req.body || {})));
   api.post('/scum/tables/:code/royal/seen', needPlayer, wrap((req) => scum.seenRoyal(req.player, req.params.code, req.body || {})));
-  api.get('/slots/jackpots', needPlayer, wrap(() => ({ 'tootin-weenies': slots.jackpot.view(), 'hobbit-hole': hobbitSlots.jackpot.view() })));
+  api.get('/slots/jackpots', needPlayer, wrap(() => ({ 'tootin-weenies': slots.jackpot.view(), 'hobbit-hole': hobbitSlots.jackpot.view(), 'kyle-the-lamanite': kyleSlots.jackpot.view() })));
   api.get('/slots', needPlayer, wrap((req) => slots.view(req.player)));
   api.post('/slots/spin', needPlayer, wrap((req) => slots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
   api.post('/slots/end', needPlayer, wrap((req) => slots.end(req.player)));
   api.get('/slots/hobbit-hole', needPlayer, wrap((req) => hobbitSlots.view(req.player)));
   api.post('/slots/hobbit-hole/spin', needPlayer, wrap((req) => hobbitSlots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
   api.post('/slots/hobbit-hole/end', needPlayer, wrap((req) => hobbitSlots.end(req.player)));
+  api.get('/slots/kyle-the-lamanite', needPlayer, wrap((req) => kyleSlots.view(req.player)));
+  api.post('/slots/kyle-the-lamanite/spin', needPlayer, wrap((req) => kyleSlots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
+  api.post('/slots/kyle-the-lamanite/end', needPlayer, wrap((req) => kyleSlots.end(req.player)));
+  api.post('/slots/kyle-the-lamanite/ack', needPlayer, wrap((req) => kyleSlots.ackReplay(req.player, req.body || {})));
   api.get('/slots/engagement', needPlayer, wrap((req) => slotsEngagement.fullView(req.player)));
   api.post('/slots/daily-spin', needPlayer, wrap((req) => {
-    const machine = req.body?.machine === 'hobbit-hole' ? 'hobbit-hole' : req.body?.machine === 'tootin-weenies' ? 'tootin-weenies' : '';
-    const target = machine === 'hobbit-hole' ? hobbitSlots : machine === 'tootin-weenies' ? slots : null;
+    const machine = req.body?.machine === 'hobbit-hole' ? 'hobbit-hole' : req.body?.machine === 'tootin-weenies' ? 'tootin-weenies' : req.body?.machine === 'kyle-the-lamanite' ? 'kyle-the-lamanite' : '';
+    const target = machine === 'hobbit-hole' ? hobbitSlots : machine === 'tootin-weenies' ? slots : machine === 'kyle-the-lamanite' ? kyleSlots : null;
     if (!target) throw new GameError('Pick a valid slot machine.', 400);
     return slotsEngagement.claimDailySpin(req.player, machine, (effectiveBet, meta) => target.freeSpin(req.player, effectiveBet, meta));
   }));
   api.post('/slots/title', needPlayer, wrap((req) => slotsEngagement.setTitle(req.player, req.body?.titleId ?? null)));
   // Horror Night override for local testing and the e2e: {on: true|false|null}. DEV_LOGIN only; never in production.
+  if (barnTest) api.post('/dev/kyle-force', needPlayer, wrap((req) => { const f = req.body?.feature; kyleSlots.force = ['wildCharge', 'rebukeMystery', 'hoardPick', 'holdSpin', 'freeSpins'].includes(f) ? f : null; return { force: kyleSlots.force }; }));
   if (barnTest) api.post('/dev/horror', needPlayer, wrap((req) => { const v = req.body?.on; mines.horrorForce = v === true || v === false ? v : null; return { force: mines.horrorForce, on: mines.horrorOn() }; }));
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
   if (barnTest) api.post('/dev/legend', needPlayer, wrap((req) => mines.forceStick(req.player.id, req.body?.on)));

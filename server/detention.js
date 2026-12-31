@@ -10,7 +10,7 @@ const png = (svg) => `data:image/png;base64,${new Resvg(svg).render().asPng().to
 const newId = () => crypto.randomBytes(12).toString('base64url');
 const code = () => String(crypto.randomInt(10_000)).padStart(4, '0');
 const PASSIVE = /^\/(detention|admin|usage)(\/|$)/; // never locked
-const TAPS = /^\/(bj\/tables\/[^/]+\/(bet|action)|tables\/[^/]+\/action|slots(\/hobbit-hole)?\/spin)\/?$/; // one person, one tap
+const TAPS = /^\/(bj\/tables\/[^/]+\/(bet|action)|tables\/[^/]+\/action|slots(\/(hobbit-hole|kyle-the-lamanite))?\/spin)\/?$/; // one person, one tap
 const HISTORY_MAX = 200;
 
 export class Detention {
@@ -214,7 +214,7 @@ export class Detention {
     if (this.automation && SCRIPT_AGENT.test(req.get('user-agent') || '')) this.signal(p, 'automation', 'scripted browser');
     // Built-in auto-spin is intentionally regular and uses a stricter server interval.
     // All other security checks still apply to these requests.
-    const slotAuto = req.body?.auto === true && /^\/slots(\/hobbit-hole)?\/spin\/?$/.test(path);
+    const slotAuto = req.body?.auto === true && /^\/slots(\/(hobbit-hole|kyle-the-lamanite))?\/spin\/?$/.test(path);
     if (TAPS.test(path) && !slotAuto) {
       const key = `taps:${p.id}`, times = [...(this.counts.get(key) || []), this.now()].slice(-this.rules.cadenceSamples - 1);
       this.counts.set(key, times);
