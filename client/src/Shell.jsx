@@ -1,3 +1,4 @@
+import { BunkmeisterHeaderPill } from './audio/BunkmeisterPlayer.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { navigate, goToMines } from './App.jsx';
 import Fawn from './fawn/Fawn.jsx';
@@ -168,6 +169,7 @@ export function Shell({ path, children }) {
           {me && <Link to="/store" className="barn-btn store-btn" title="The General Store (play money)" aria-label="General Store" data-test="store-btn"><Ico k="store" /><span>General Store</span></Link>}
           </>}
           <ModeToggles />
+          {!mobileLobbyActive && <BunkmeisterHeaderPill />}
           {me ? <AccountMenu me={me} /> : (config.google ? <a className="btn small light" href={signInUrl()}>Sign in</a> : <Link to="/" className="btn small light">Sign in</Link>)}
         </div>
         <TourneyBanner path={path} />

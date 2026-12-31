@@ -18,8 +18,27 @@ let resumeAfterMine = false;
 let open = false;
 let armed = false;
 let lastSave = 0;
+let snapshot = null;
 
 const store = () => { try { return window.localStorage; } catch { return { getItem: () => null, setItem: () => {} }; } };
+
+function safeNum(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function buildSnapshot() {
+  const t = TRACKS[prefs.track] || TRACKS[0];
+  const time = audio ? Math.floor(safeNum(audio.currentTime, prefs.pos)) : Math.floor(safeNum(prefs.pos, 0));
+  const duration = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : t.duration;
+  const next = {
+    playing, wantOn, blocked, inMine, error, open, vol: prefs.vol, track: prefs.track, title: t.title,
+    time, duration, count: TRACKS.length,
+  };
+  if (snapshot && Object.keys(next).every((k) => Object.is(next[k], snapshot[k]))) return snapshot;
+  snapshot = next;
+  return snapshot;
+}
 
 function init() {
   if (prefs) return;
@@ -27,23 +46,36 @@ function init() {
   wantOn = prefs.on;
   blocked = prefs.on;
   open = prefs.open;
+  buildSnapshot();
 }
 
+/** Always returns a stable cached snapshot reference (safe for React useSyncExternalStore). */
 export function state() {
   init();
-  const t = TRACKS[prefs.track];
-  return {
-    playing, wantOn, blocked, inMine, error, open, vol: prefs.vol, track: prefs.track, title: t.title,
-    time: audio ? audio.currentTime : prefs.pos, duration: audio && Number.isFinite(audio.duration) ? audio.duration : t.duration,
-    count: TRACKS.length,
-  };
+  return snapshot || buildSnapshot();
 }
-function emit() { const s = state(); listeners.forEach((f) => f(s)); }
-export function subscribe(fn) { init(); listeners.add(fn); fn(state()); return () => listeners.delete(fn); }
+
+function emit() {
+  init();
+  const prev = snapshot;
+  const next = buildSnapshot();
+  if (next === prev) return;
+  for (const f of [...listeners]) {
+    try { f(next); } catch { /* isolate listener errors */ }
+  }
+}
+
+/** Subscribe without synchronous callback (required by React useSyncExternalStore). */
+export function subscribe(fn) {
+  init();
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
 function persist(extra = {}) {
   init();
-  prefs = { ...prefs, on: wantOn, open, pos: audio ? audio.currentTime : prefs.pos, ...extra };
+  const pos = audio ? safeNum(audio.currentTime, prefs.pos) : safeNum(prefs.pos, 0);
+  prefs = { ...prefs, on: wantOn, open, pos, ...extra };
   savePrefs(store(), prefs);
 }
 
@@ -55,7 +87,7 @@ function el() {
   audio.src = TRACKS[prefs.track].src;
   if (prefs.pos > 0) { const p = prefs.pos; audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = p; } catch { /* */ } }, { once: true }); }
   audio.addEventListener('ended', () => { if (inMine) return; step(1, { auto: true }); });
-  audio.addEventListener('play', () => { if (inMine) { audio.pause(); return; } playing = true; blocked = false; error = ''; setFmPlaying(true); mediaState(); emit(); });
+  audio.addEventListener('play', () => { if (inMine) { try { audio.pause(); } catch { /* */ } return; } playing = true; blocked = false; error = ''; setFmPlaying(true); mediaState(); emit(); });
   audio.addEventListener('pause', () => { playing = false; setFmPlaying(false); mediaState(); persist(); emit(); });
   audio.addEventListener('error', () => { error = 'This track did not load.'; playing = false; setFmPlaying(false); emit(); });
   audio.addEventListener('timeupdate', () => {
@@ -65,7 +97,7 @@ function el() {
     emit();
   });
   audio.addEventListener('loadedmetadata', () => { position(); emit(); });
-  window.addEventListener('pagehide', () => persist());
+  try { window.addEventListener('pagehide', () => persist()); } catch { /* */ }
   return audio;
 }
 
@@ -80,13 +112,14 @@ function load(i, pos = 0) {
 
 async function start() {
   if (inMine) return;
-  const a = el();
+  let a;
+  try { a = el(); } catch { error = 'Audio unavailable.'; emit(); return; }
   // Mark the intent immediately so entering a mine before playback starts still remembers it.
   pendingPlay = true;
   wantOn = true;
   try {
     await a.play();
-    if (inMine) { a.pause(); return; }
+    if (inMine) { try { a.pause(); } catch { /* */ } return; }
     pendingPlay = false;
     blocked = false;
   } catch (e) {
@@ -112,19 +145,27 @@ function step(dir, { auto = false } = {}) {
 
 export const fm = {
   play() { init(); arm(); return start(); },
-  pause() { init(); if (inMine) resumeAfterMine = false; pendingPlay = false; wantOn = false; blocked = false; if (audio) audio.pause(); persist(); emit(); },
+  pause() { init(); if (inMine) resumeAfterMine = false; pendingPlay = false; wantOn = false; blocked = false; if (audio) { try { audio.pause(); } catch { /* */ } } persist(); emit(); },
   toggle() { init(); if (playing) fm.pause(); else fm.play(); },
   next() { init(); arm(); step(1); },
   prev() {
     init(); arm();
     if (inMine) return;
-    if (audio && audio.currentTime > 4) { audio.currentTime = 0; persist({ pos: 0 }); emit(); return; }
+    if (audio && safeNum(audio.currentTime, 0) > 4) { try { audio.currentTime = 0; } catch { /* */ } persist({ pos: 0 }); emit(); return; }
     step(-1);
+  },
+  playTrack(index) {
+    init(); arm();
+    if (inMine) return;
+    const i = Math.max(0, Math.min(TRACKS.length - 1, Number(index) || 0));
+    load(i, 0);
+    persist({ pos: 0 });
+    return start();
   },
   setVolume(v) {
     init();
     prefs.vol = Math.min(1, Math.max(0, Number(v) || 0));
-    if (audio) audio.volume = prefs.vol;
+    if (audio) { try { audio.volume = prefs.vol; } catch { /* */ } }
     persist(); emit();
   },
   setOpen(v) { init(); open = !!v; persist(); emit(); },
@@ -139,7 +180,7 @@ export const fm = {
     if (on) {
       resumeAfterMine = wantOn && (blocked || (!!audio && (playing || pendingPlay || !audio.paused)));
       if (audio) {
-        audio.pause();
+        try { audio.pause(); } catch { /* */ }
         playing = false;
         pendingPlay = false;
         persist();
@@ -177,29 +218,30 @@ function arm() {
 }
 
 function mediaSession() {
-  const ms = navigator.mediaSession;
+  const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : null;
   if (!ms) return;
   const on = (name, fn) => { try { ms.setActionHandler(name, fn); } catch { /* unsupported action */ } };
   on('play', () => fm.play());
   on('pause', () => { if (!inMine) fm.pause(); });
   on('nexttrack', () => fm.next());
   on('previoustrack', () => fm.prev());
-  on('seekto', (d) => { if (!inMine && audio && d && Number.isFinite(d.seekTime)) { audio.currentTime = d.seekTime; position(); } });
+  on('seekto', (d) => { if (!inMine && audio && d && Number.isFinite(d.seekTime)) { try { audio.currentTime = d.seekTime; } catch { /* */ } position(); } });
   on('stop', () => { if (!inMine) fm.pause(); });
   metadata();
 }
 function metadata() {
-  const ms = navigator.mediaSession;
-  if (!ms || typeof window.MediaMetadata !== 'function' || !prefs) return;
+  const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : null;
+  if (!ms || typeof window === 'undefined' || typeof window.MediaMetadata !== 'function' || !prefs) return;
   try { ms.metadata = new window.MediaMetadata({ title: TRACKS[prefs.track].title, artist: STATION, album: STATION }); } catch { /* */ }
 }
 function mediaState() {
-  try { if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; } catch { /* */ }
+  try { if (typeof navigator !== 'undefined' && navigator.mediaSession) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; } catch { /* */ }
 }
 function position() {
   try {
-    if (navigator.mediaSession?.setPositionState && audio && Number.isFinite(audio.duration) && audio.duration > 0) {
-      navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.playbackRate || 1 });
+    if (typeof navigator !== 'undefined' && navigator.mediaSession?.setPositionState && audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+      const pos = Math.min(safeNum(audio.currentTime, 0), audio.duration);
+      navigator.mediaSession.setPositionState({ duration: audio.duration, position: pos, playbackRate: audio.playbackRate || 1 });
     }
   } catch { /* */ }
 }
