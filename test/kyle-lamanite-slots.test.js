@@ -131,7 +131,7 @@ test('Kyle the Lamanite: ledger conservation across 200 spins including auto-spi
       const bet = 2;
       const out = slots.spin(p, bet, { auto: i >= 75 });
       totalWagered += out.bet;
-      totalWon += out.win;
+      totalWon += out.win + (out.progressiveWin?.amount || 0) + (out.secretSymbol?.prize || 0);
     }
     const expected = Math.round((2500 - totalWagered + totalWon) * 100) / 100;
     assert.equal(p.bankroll, expected);
