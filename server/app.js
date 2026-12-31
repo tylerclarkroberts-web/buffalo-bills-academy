@@ -47,6 +47,7 @@ import { Blackjack } from './blackjack/index.js';
 import { Scum, LIMITS as LIMITS_SCUM } from './scum/index.js';
 import { Avatars } from './avatars.js';
 import { PokerBoard } from './pokerBoard.js';
+import { WatchStipends } from './watchStipends.js';
 import { RareHands } from './rareHands.js';
 import { PRIVACY_HTML, TERMS_HTML } from './legal.js';
 import { Market } from './market.js';
@@ -177,8 +178,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   barn.avatarOf = (p) => avatars.info(p); // the Ring shows each friend's face
   avatars.watchOf = (id) => pokerBoard.watchKind(id);
   service.pokerBoard = pokerBoard;
-  service.onHandsRecorded = () => pokerBoard.update();
+  service.onHandsRecorded = () => { pokerBoard.update(); try { if (watchStipends.live && watchStipends.syncHolds(service.now())) watchStipends.save(); } catch (e) { console.error('[watch-stipends] sync', e?.message || e); } };
   pokerBoard.update();
+  // Watch stipends: daily pay and weekly hold bonuses for the three watch holders (server/watchStipends.js).
+  const watchStipends = new WatchStipends({ store: service.store, accounts, board: pokerBoard, now: service.now });
+  service.watchStipends = watchStipends;
+  watchStipends.start();
   // The Rare Hand leaderboard (server/rareHands.js): backfills from every table's saved history at boot, then keeps up
   // after each table change, and writes what it finds to rare-hands.json so rolled-over logs never lose a rare hand.
   const rareHands = new RareHands({ store: service.store, now: service.now, eligible: (p) => typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true) });
@@ -397,7 +402,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const dying = barn.dyingOf(p.id); // drank the purple acid, not treated yet
     return { id: p.id, name: p.name, kind: p.kind || 'guest', email: p.login?.email || p.google?.email || null, picture: p.google?.picture || null,
       username: p.login?.username || null, hasPassword: !!p.login?.hash, googleLinked: !!p.google && p.kind !== 'dev',
-      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), gold: service.leprechaun?.summary(p), ...(monorail.summary(p) ? { monorail: monorail.summary(p) } : {}), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}), ...(foreman.visitOf(p.id) ? { visit: foreman.visitOf(p.id) } : {}) };
+      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), promptness: promptnessBonus.status(p), pokerStatus: pokerStatus.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(watchStipends.pendingFor(p.id) ? { watchDelivery: watchStipends.pendingFor(p.id) } : {}), gold: service.leprechaun?.summary(p), ...(monorail.summary(p) ? { monorail: monorail.summary(p) } : {}), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}), ...(foreman.visitOf(p.id) ? { visit: foreman.visitOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
@@ -565,9 +570,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; delete worth.partyEscrow; }
     return {
       id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), kind: p.kind || 'guest', since: p.createdAt,
-      ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since } } : {}),
-      ...(pokerBoard.isSecond(p.id) ? { grandCicada: { since: pokerBoard.doc.secondSince } } : {}),
-      ...(pokerBoard.isLast(p.id) ? { casiRoach: { since: pokerBoard.doc.lastSince } } : {}),
+      ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since, ...(watchStipends.info() ? { stipend: watchStipends.info().roly.note } : {}) } } : {}),
+      ...(pokerBoard.isSecond(p.id) ? { grandCicada: { since: pokerBoard.doc.secondSince, ...(watchStipends.info() ? { stipend: watchStipends.info().cicada.note } : {}) } } : {}),
+      ...(pokerBoard.isLast(p.id) ? { casiRoach: { since: pokerBoard.doc.lastSince, ...(watchStipends.info() ? { stipend: watchStipends.info().roach.note } : {}) } } : {}),
       ...(self ? { email: p.login?.email || p.google?.email || null, username: p.login?.username || null, txns: (p.txns || []).slice(-40).reverse() } : {}),
       worth,
       promptness: promptnessBonus.status(p),
@@ -586,7 +591,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return { ...profile(p, { self: req.player?.id === p.id }), roomVisitAvailable: !!((req.player?.google || req.player?.login) && rooms.isOpen(p.id)) };
   }));
   // v179: the poker leaderboard (hands won, money won) and the Roly Polyex moments. Reading is open like /leaderboard.
-  api.get('/poker/board', wrap((req) => pokerBoard.board(req.player?.id || null)));
+  api.get('/poker/board', wrap((req) => ({ ...pokerBoard.board(req.player?.id || null), ...(watchStipends.info() ? { stipends: watchStipends.info() } : {}) })));
+  // Guntrad delivered a watch payout: mark that delivery seen. Display only; the money already settled.
+  api.post('/watch-stipends/ack', needPlayer, wrap((req) => ({ watchDelivery: watchStipends.ack(req.player.id, String(req.body?.id || '')) })));
   // Rare hands: full houses and better that won a showdown, with the pot and who they beat. Reading is open like /poker/board.
   api.get('/poker/rare-hands', wrap((req) => rareHands.board(req.player?.id || null)));
   api.post('/poker/watch/ack', needPlayer, wrap((req) => { pokerBoard.ack(req.player.id, Number(req.body?.id) || 0); return { watch: pokerBoard.viewFor(req.player.id) }; }));
@@ -771,7 +778,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/listings', needPlayer, wrap((req) => trades.post(req.player.id, req.body || {})));
   api.delete('/barn/listings/:id', needPlayer, wrap((req) => trades.unpost(req.player.id, req.params.id)));
   api.post('/barn/listings/:id/buy', needPlayer, wrap((req) => trades.buy(req.player.id, req.params.id, req.body?.ask)));
-  api.get('/barn/waiting', needPlayer, wrap((req) => ({ challenges: barn.challengeCount(req.player.id), watch: pokerBoard.signal(req.player.id) }))); // polled for the Barn button's count
+  api.get('/barn/waiting', needPlayer, wrap((req) => ({ challenges: barn.challengeCount(req.player.id), watch: pokerBoard.signal(req.player.id), delivery: watchStipends.pendingFor(req.player.id)?.id || null }))); // polled for the Barn button's count
   api.post('/barn/bury', needPlayer, wrap((req) => barn.bury(req.player.id, req.body?.bug)));
   api.post('/barn/release', needPlayer, wrap((req) => barn.release(req.player.id, req.body?.bug))); // let a living bug go: a stray in the mines
   api.post('/barn/heal-all', needPlayer, wrap((req) => barn.healAll(req.player.id, { pay: req.body?.pay ?? [], total: req.body?.total }))); // the Bug Center: every knocked-out bug at once, rested ones free
@@ -1264,6 +1271,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); gold.close(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); };
+  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); usageLog.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); gold.close(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); promptnessBonus.shutdown(); watchStipends.stop(); };
   return { app, service, shutdown, leprechaun: gold, monorail, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, promptnessBonus, npcs, detention };
 }

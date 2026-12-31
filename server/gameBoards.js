@@ -220,7 +220,7 @@ function statusOf(game, rows, ctx, meId) {
   if (game === 'poker') {
     const d = ctx.pokerBoard.doc;
     const who = (id) => { const r = id && rows.find((x) => x.id === id); return r ? { id: r.id, name: r.name, avatar: r.avatar, net: r.stats.net, handsWon: r.stats.handsWon } : null; };
-    return { holder: who(d.holder), since: d.since || null, second: who(d.second), secondSince: d.secondSince || null, last: who(d.last), lastSince: d.lastSince || null };
+    return { holder: who(d.holder), since: d.since || null, second: who(d.second), secondSince: d.secondSince || null, last: who(d.last), lastSince: d.lastSince || null, ...(ctx.service?.watchStipends?.info() ? { stipends: ctx.service.watchStipends.info() } : {}) };
   }
   if (game === 'elhalo') return { leaders: ctx.elhalo ? ctx.elhalo.leaderboard(rows, 3) : [] };
   if (game === 'foff') {

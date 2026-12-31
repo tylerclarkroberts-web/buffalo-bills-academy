@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { navigate, goToMines } from './App.jsx';
 import Fawn from './fawn/Fawn.jsx';
 import { WatchMoments, watchSignal } from './WatchMoments.jsx';
+import { WatchDelivery } from './WatchDelivery.jsx';
 import { useSession, signInUrl, signOut, api, refreshSession } from './api.js';
 import { Mark, VENUE, TOANA } from './theme.jsx';
 import { Bust } from './avatar/Bust.jsx';
@@ -150,7 +151,7 @@ export function Shell({ path, children }) {
     if (!me?.id) return undefined;
     const id = setInterval(() => {
       if (document.hidden) return;
-      api('GET', '/barn/waiting').then((r) => { if (r.challenges !== waiting.current || (r.watch && r.watch !== watchSig.current)) refreshSession(); }).catch(() => {});
+      api('GET', '/barn/waiting').then((r) => { if (r.challenges !== waiting.current || (r.watch && r.watch !== watchSig.current) || (r.delivery || null) !== (me?.watchDelivery?.id || null)) refreshSession(); }).catch(() => {});
     }, 60000);
     return () => clearInterval(id);
   }, [me?.id]);
@@ -211,6 +212,7 @@ export function Shell({ path, children }) {
       {me && <PartyMiniBanner path={path} />}
       <BrokeHost me={me} />
       {!arcade && <WatchMoments me={me} work={work} />}
+      {me && !arcade && <WatchDelivery me={me} path={path} />}
       {me?.visit?.kind === 'krampus' && <KrampusVisit key={me.visit.id} visit={me.visit} />}
     </div>
   );

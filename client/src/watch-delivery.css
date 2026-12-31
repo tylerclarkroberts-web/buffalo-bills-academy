@@ -1,0 +1,61 @@
+/* Guntrad's watch-pay delivery. A small card at the bottom of the home page; it never covers the header or blocks play. */
+.wd { position: fixed; left: 0; right: 0; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 60; display: flex; justify-content: center; pointer-events: none; padding: 0 12px; }
+.wd-card { pointer-events: auto; position: relative; display: flex; align-items: flex-end; gap: 6px; width: min(520px, 100%);
+  padding: 12px 16px 12px 8px; border-radius: 14px; cursor: pointer; overflow: visible;
+  background: linear-gradient(180deg, #1d2a24 0%, #121a16 100%); color: #f4ecd8;
+  border: 1px solid rgba(214, 178, 94, .55); box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
+  animation: wd-card-in .45s ease-out both; outline: none; }
+.wd-guntrad { flex: 0 0 auto; width: 118px; margin-bottom: -12px; animation: wd-walk-in .7s cubic-bezier(.2,.8,.3,1) both; }
+.wd-guntrad img { display: block; width: 100%; height: auto; transform-origin: 50% 100%; animation: wd-bob 1.1s ease-in-out .7s infinite; }
+.wd-present { flex: 1 1 auto; display: flex; align-items: center; gap: 12px; min-width: 0; padding-bottom: 4px; }
+.wd-watch { flex: 0 0 auto; animation: wd-present .55s cubic-bezier(.2,.9,.3,1.3) .55s both; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
+.wd-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; animation: wd-fade .4s ease-out .8s both; }
+.wd-kicker { font: 500 10px/1.3 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: #c9a85a; }
+.wd-title { font: 400 19px/1.05 var(--display); text-transform: uppercase; letter-spacing: .01em; }
+.wd-amount { font: 600 26px/1 var(--mono); color: #f2c65a; margin-top: 2px; animation: wd-pop .45s cubic-bezier(.2,.9,.3,1.4) 1.15s both; }
+.wd-list { list-style: none; margin: 2px 0 0; padding: 0; font: 500 11.5px/1.45 var(--mono); color: #d9cfb6; }
+.wd-list li { display: flex; justify-content: space-between; gap: 12px; }
+.wd-list b { color: #f2c65a; font-weight: 600; }
+.wd-skip { position: absolute; right: 12px; top: 8px; font: 500 9px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: rgba(244,236,216,.45); }
+.wd-spark { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #f6d77a; opacity: 0; box-shadow: 0 0 8px #f6d77a; }
+.wd-spark.s1 { left: 34%; top: 18%; animation: wd-spark .9s ease-out 1.3s both; }
+.wd-spark.s2 { left: 46%; top: 8%; animation: wd-spark .9s ease-out 1.5s both; }
+.wd-spark.s3 { left: 26%; top: 30%; animation: wd-spark .9s ease-out 1.65s both; }
+.wd-big .wd-card { border-color: rgba(242, 198, 90, .9); box-shadow: 0 18px 44px rgba(0,0,0,.5), 0 0 0 1px rgba(242,198,90,.25), 0 0 36px rgba(242,198,90,.18); }
+.wd-big .wd-amount { font-size: 32px; }
+.wd-big .wd-title { font-size: 22px; }
+.wd-out .wd-card { animation: wd-card-out .55s ease-in both; }
+.wd-out .wd-guntrad { animation: wd-walk-out .55s ease-in both; }
+
+@keyframes wd-card-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes wd-card-out { to { opacity: 0; transform: translateY(18px); } }
+@keyframes wd-walk-in { from { opacity: 0; transform: translateX(-70px); } to { opacity: 1; transform: none; } }
+@keyframes wd-walk-out { to { opacity: 0; transform: translateX(-80px); } }
+@keyframes wd-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-1.2deg); } }
+@keyframes wd-present { from { opacity: 0; transform: translate(-18px, 10px) scale(.6) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes wd-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes wd-pop { 0% { opacity: 0; transform: scale(.7); } 70% { transform: scale(1.08); } 100% { opacity: 1; transform: none; } }
+@keyframes wd-spark { 0% { opacity: 0; transform: scale(.3) translateY(6px); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.2) translateY(-14px); } }
+
+.pb-stipend-bit { white-space: nowrap; display: inline-block; }
+.pb-stipend-bit + .pb-stipend-bit { margin-left: .4em; }
+@media (max-width: 520px) { .pb-stipend-bit { display: block; } .pb-stipend-bit + .pb-stipend-bit { margin-left: 0; } }
+
+.pb-stipend { display: block; margin-left: auto; padding-left: 14px; text-align: right; white-space: nowrap; align-self: center; font: 500 11px/1.35 var(--mono); letter-spacing: .04em; color: var(--gold, #d6b25e); opacity: .9; }
+.pf-stipend { text-transform: none; letter-spacing: .02em; opacity: .85; }
+
+@media (pointer: coarse) {
+  .wd { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .wd-card { padding: 10px 12px 10px 4px; }
+  .wd-guntrad { width: 92px; }
+  .wd-title { font-size: 16px; }
+  .wd-amount { font-size: 22px; }
+  .wd-big .wd-title { font-size: 18px; }
+  .wd-big .wd-amount { font-size: 26px; }
+  .wd-skip { display: none; }
+}
+@media (max-width: 520px) { .pb-stipend { font-size: 10.5px; padding-left: 8px; } }
+@media (max-width: 360px) { .wd-guntrad { width: 78px; } .wd-watch svg { width: 50px; height: auto; } }
+@media (prefers-reduced-motion: reduce) {
+  .wd-card, .wd-guntrad, .wd-guntrad img, .wd-watch, .wd-text, .wd-amount, .wd-spark { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
