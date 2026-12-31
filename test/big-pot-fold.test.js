@@ -31,7 +31,7 @@ test('fold wins qualify at a $1,000 contested pot and not at $999, same as showd
   assert.equal(at(5000, 10), null); // $5/$10 tables stay out, same floor as showdowns
 });
 
-test('a fold win picks one of the three retreat scenes; a showdown keeps its own scene', () => {
+test('a fold win picks one of the fold scenes; a showdown keeps its own scene', () => {
   const seen = new Set();
   for (let n = 1; n <= 60; n++) {
     const fold = sceneFor({ endedBy: 'fold', tier: 'top30', number: n }, 'TBL001');
@@ -42,9 +42,9 @@ test('a fold win picks one of the three retreat scenes; a showdown keeps its own
     assert.deepEqual(sceneFor({ endedBy: 'showdown', tier: 'top30', number: n }, 'TBL001'), pickScene('top30', 'TBL001', n));
     assert.deepEqual(sceneFor({ tier: 'top5', number: n }, 'TBL001'), pickScene('top5', 'TBL001', n)); // records stored before this change
   }
-  assert.equal(BIG_WIN_PARODIES_LIVE, false);
-  assert.equal(seen.size, 3, 'while the parodies are preview-only, live fold wins stay on the three retreat scenes');
-  assert.deepEqual([...seen].sort(), ['french-retreat', 'orc-flight', 'saloon-getaway']);
+  assert.equal(BIG_WIN_PARODIES_LIVE, true);
+  assert.equal(seen.size, FOLD_SCENES.length, 'with the parodies live, fold wins rotate through every fold show');
+  assert.deepEqual([...seen].sort(), FOLD_SCENES.map((s) => s.id).sort());
 });
 
 test('the engine marks a big fold-out as a fold and a big showdown as a showdown', () => {

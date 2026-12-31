@@ -13,9 +13,9 @@ test('the fold rotation keeps the three retreats and adds the five new big-win s
 
 const RETREATS = ['french-retreat', 'orc-flight', 'saloon-getaway'];
 
-test('the shipped gate keeps the new parodies off live tables', () => {
-  assert.equal(BIG_WIN_PARODIES_LIVE, false);
-  assert.deepEqual(liveFoldScenes().map((s) => s.id), RETREATS);
+test('the shipped gate turns the new parodies on for live tables', () => {
+  assert.equal(BIG_WIN_PARODIES_LIVE, true);
+  assert.deepEqual(liveFoldScenes().map((s) => s.id), FOLD_SCENES.map((s) => s.id));
   assert.deepEqual(liveFoldScenes(false).map((s) => s.id), RETREATS);
   assert.deepEqual(liveFoldScenes(true).map((s) => s.id), FOLD_SCENES.map((s) => s.id));
 });
@@ -28,7 +28,7 @@ test('gate off: fold wins, including over $9,000, pick only the three v280 retre
       const s = sceneFor(big, 'TBL001', false);
       assert.ok(RETREATS.includes(s.id), s.id + ' at pot ' + pot);
       assert.deepEqual(s, pickFoldScene('TBL001', n, false));
-      assert.deepEqual(sceneFor(big, 'TBL001'), s, 'default selection follows the shipped gate');
+      assert.deepEqual(sceneFor(big, 'TBL001', false), s, 'passing false still keeps the old retreat-only selection');
       seen.add(s.id);
     }
     assert.equal(seen.size, 3, 'all three retreats still come up at pot ' + pot);
