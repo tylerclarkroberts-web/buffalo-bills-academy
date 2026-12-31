@@ -111,10 +111,12 @@ function HpTag({ pen }) {
   </span>;
 }
 
-function SteezePic({ className, label }) {
+function SteezePic({ className, label, evo = 0 }) {
   const [ok, setOk] = useState(true);
-  if (!ok) return <div className={`${className} steeze-missing`} aria-label={label}>STEEZE</div>;
-  return <img className={`${className} steeze-art`} src="/api/steeze.png" alt={label || ''} onError={() => setOk(false)} />;
+  const src = Number(evo) >= 1 ? '/api/steeze-evo.png' : '/api/steeze.png';
+  useEffect(() => { setOk(true); }, [src]);
+  if (!ok) return <div className={`${className} steeze-missing`} aria-label={label}>{Number(evo) >= 1 ? 'CLUBHOUSE STEEZE' : 'STEEZE'}</div>;
+  return <img className={`${className} steeze-art`} src={src} alt={label || ''} onError={() => setOk(false)} />;
 }
 
 function Stage({ pen, poke, reduced }) {
@@ -148,7 +150,7 @@ function Stage({ pen, poke, reduced }) {
   }, [pen.stage, pen.fossil, pen.species, pen.level, reduced, poke, JSON.stringify(pen.style || null)]);
   const label = pen.stage === 'egg' ? (pen.fossil === 'amber' ? 'A lump of Shaft 13 amber under a heat lamp' : pen.fossil ? 'A red-veined Shaft 13 fossil slab under a heat lamp' : 'A speckled egg in a straw nest') : pen.stage === 'dead' ? `A small headstone for ${pen.name}` : `${pen.name}, a ${pen.speciesName}`;
   if (pen.stage === 'creature' && pen.species === 'steeze') {
-    return <div className="barn-canvas steeze-art-wrap" data-test="barn-canvas"><SteezePic className="steeze-art" label={label} /></div>;
+    return <div className="barn-canvas steeze-art-wrap" data-test="barn-canvas"><SteezePic className="steeze-art" label={label} evo={pen.evo || pen.style?.evo || 0} /></div>;
   }
   return <canvas ref={ref} className="barn-canvas" data-test="barn-canvas" aria-label={label} />;
 }
@@ -170,7 +172,7 @@ function BugThumb({ bug }) {
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
     drawBug(x, kind, { w: c.width, h: c.height, still: true, style: bug.style, level: bug.level });
   }, [bug.stage, bug.fossil, bug.species, bug.level, JSON.stringify(bug.style || null)]);
-  if (bug.species === 'steeze') return <SteezePic className="barn-thumb" label="" />;
+  if (bug.species === 'steeze') return <SteezePic className="barn-thumb" label="" evo={bug.evo || bug.style?.evo || 0} />;
   return <canvas ref={ref} className="barn-thumb" aria-hidden="true" />;
 }
 
@@ -356,7 +358,7 @@ const HELP = {
  * them you have met. A bug's three stages are marks on its tile. A form you have met (`b.dex`: kept, fought, or spotted
  * down the mine) opens its card; a bug you have met no form of is a question mark, with its type posted either way. */
 const STAGE_MARK = ['I', 'II', 'III'];
-const stagesOf = (bug) => (isSteeze(bug.id) ? [0] : STAGES.map((_, evo) => evo)); // STEEZE has no evolved stages
+const stagesOf = (bug) => (isSteeze(bug.id) ? [0, 1] : STAGES.map((_, evo) => evo)); // STEEZE has Stage I and Stage II (Lv 11+)
 const FORMS = DEX_ORDER.flatMap(({ bug, relic }) => stagesOf(bug).map((evo) => ({ bug, relic, evo, key: formOf(bug.id, evo) })));
 const dexLook = (bug, evo) => ({ species: bug.id, level: 10, style: evo === 1 ? { evo, variety: varietyFor(bug.id, bug.id) } : evo ? { evo } : null });
 const MODERN_HINT = {
@@ -1173,6 +1175,24 @@ function BarnHome({ me }) {
             </p>
           )}
           {b.heesheeHold && <p className="barn-warn small" role="status" data-test="barn-heeshee-afraid">{b.heesheeHold.line}</p>}
+          {b.killNotice && (
+            <div className="barn-warn w3 kill-notice-banner" role="alert" data-test="kill-notice-banner">
+              <span><strong>{b.killNotice.killerName}&apos;s {b.killNotice.killerBugName}</strong> killed your <strong>{b.killNotice.bugName}</strong> after defeating it in PvP.</span>
+              <button type="button" className="btn small ghost" data-test="kill-notice-ack" disabled={busy} onClick={() => act(async () => { take(await api('POST', '/barn/kill-notice/ack', { id: b.killNotice.id })); })}>Acknowledge</button>
+            </div>
+          )}
+          {b.pendingKill && !bout && (
+            <div className="steeze-kill-prompt" role="alertdialog" aria-label="Kill defeated bug" data-test="steeze-kill-prompt">
+              <div className="steeze-kill-copy">
+                <strong>Do you want to kill their bug?</strong>
+                <span className="small">{b.pendingKill.killerBugName} defeated {b.pendingKill.victimName}&apos;s {b.pendingKill.victimBugName}.</span>
+              </div>
+              <div className="steeze-kill-acts">
+                <button type="button" className="btn small steeze-kill-btn" data-test="steeze-kill-btn" disabled={busy} onClick={() => act(async () => { const r = await api('POST', '/barn/kill-decision', { fightId: b.pendingKill.fightId, decision: 'kill' }); take(await api('GET', '/barn')); setMsg(r.decision === 'killed' ? `${r.victimBugName} has been killed.` : `Decision: ${r.decision}.`); })}>Kill</button>
+                <button type="button" className="btn small ghost" data-test="steeze-spare-btn" disabled={busy} onClick={() => act(async () => { const r = await api('POST', '/barn/kill-decision', { fightId: b.pendingKill.fightId, decision: 'spare' }); take(await api('GET', '/barn')); setMsg(r.decision === 'spared' ? `You spared ${r.victimBugName}.` : `Decision: ${r.decision}.`); })}>Spare</button>
+              </div>
+            </div>
+          )}
         </header>
         {backIn && !bout && <div className="barn-back-in" role="status" data-test="back-in"><span className="barn-back-dot" aria-hidden="true" /><span>{backIn.you && backIn.them ? <>Your <b>{backIn.you}</b> is still in the ring with <b>{backIn.them}</b>.</> : 'Your fight is still going.'}</span><button className="btn small" onClick={() => setWalkedOut(null)} data-test="back-in-go">Back in</button></div>}
         {help && <aside id="barn-help" className="barn-help" data-test="barn-help-panel"><ul>{(HELP[view] || HELP.stalls).map((line) => <li key={line}>{line}</li>)}</ul><button className="btn small ghost" onClick={() => setHelp(false)}>Got it</button></aside>}
@@ -1236,7 +1256,9 @@ function BarnHome({ me }) {
             <div className="barn-side barn-rip">
               <h2 className="barn-name" data-test="creature-name">{pen.name}</h2>
               <p className="small barn-kind">{pen.speciesName} · Level {pen.level} · {pen.record.w}W {pen.record.l}L</p>
-              <p className="small">It went without food for {isRarePlus(pen.species) ? 'ten days' : 'three weeks'} and quietly passed on {new Date(pen.diedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.</p>
+              {pen.killedBy
+                ? <p className="small" data-test="dead-killed-by">Killed in PvP by <strong>{pen.killedBy.playerName}&apos;s {pen.killedBy.bugName}</strong> on {new Date(pen.diedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.</p>
+                : <p className="small">It went without food for {isRarePlus(pen.species) ? 'ten days' : 'three weeks'} and quietly passed on {new Date(pen.diedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.</p>}
               <p className="small muted">Bugs live fast. Lay it to rest when you're ready.</p>
               <div className="barn-acts"><button className="btn" onClick={bury} disabled={busy} data-test="bury">Lay to rest</button></div>
             </div>
@@ -1245,7 +1267,7 @@ function BarnHome({ me }) {
         {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} onRename={setRenameBug} setParty={setParty} setHoldForm={setHoldForm} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
           tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} toGrudge={() => { setGrudge(pen.id); setRing(true); }} toSpar={() => openRoom('spar')} onGym={() => openRoom('gym')}
           replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
-        {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? () => sendFightAction('forfeit') : undefined} onLeave={bout.live ? leaveFight : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { leaveFight(); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
+        {bout && !fx && <Bout key={bout.id || bout.at} bout={b.pendingKill && b.pendingKill.fightId === bout.id && !bout.killPrompt ? { ...bout, killPrompt: b.pendingKill } : bout} onKillDecided={load} onLine={lineUp} onForfeit={bout.live ? () => sendFightAction('forfeit') : undefined} onLeave={bout.live ? leaveFight : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { leaveFight(); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
         {renameBug && <FactCard species={renameBug.species} bug={renameBug} renameId={renameBug.id} name={renameBug.name} reduced={reduced} onClose={() => { setRenameBug(null); load(); }} />}
         {hatched && !bout && !renameBug && <FactCard species={hatched.species} bug={hatched} caught renameId={hatched.id} hatchedFossil={hatched.fossil} name={hatched.name} reduced={reduced} onClose={() => { setHatched(null); load(); }} />}
         <div className="barn-msg small" aria-live="polite">

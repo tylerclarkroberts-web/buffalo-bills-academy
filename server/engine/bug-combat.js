@@ -298,6 +298,14 @@ export function evoPerkFor({ evo = 0, donorSpecies = null, species = null } = {}
   return { stage: 2, name: 'Reinforced Frame', description: 'Stage III metal chassis: takes 6% less direct hit damage and boosts capstone mastery.' };
 }
 
+const STEEZE_EVO_STATS = { hp: 8, atk: 8, def: 7, spd: 8 };
+const STEEZE_EVO_MOVES = [
+  { id: 'basic', name: 'Calf Flex', level: 1, tier: 0, effect: 'strike', moveType: 'normal', anim: 'horn', power: 28, accuracy: 0.98, priority: 0, criticalChance: 0.18, description: 'Steps in on absurdly sculpted calves for a heavy, reliable hit.' },
+  { id: 'technique', name: 'Golf Polo Collar', level: 1, tier: 1, effect: 'guard', moveType: 'normal', anim: 'shell', power: 24, accuracy: 0.96, priority: 0, guard: 0.55, fades: true, criticalChance: 0.14, description: 'Pops the collar, strikes hard, and cuts the next incoming hit by 55%.' },
+  { id: 'coverage', name: '$600 Tour Driver', level: 4, tier: 2, effect: 'pierce', moveType: 'normal', anim: 'lance', power: 34, accuracy: 0.94, priority: 0, criticalChance: 0.28, uses: 5, description: 'Shatters braces and counters (1.25× dmg), ignores high Defense and half a guard, with huge crit odds.' },
+  { id: 'signature', name: 'Chicken Finger Recovery', level: 7, tier: 2, effect: 'heal', moveType: 'normal', anim: 'mend', power: 0, accuracy: 1, priority: 0, heal: 34, uses: 2, still: true, signature: true, description: 'Orders chicken fingers mid-round and recovers a massive chunk of HP. Twice a fight.' },
+  { id: 'capstone', name: 'Run Over My Head', level: 10, tier: 3, effect: 'drain', moveType: 'normal', anim: 'beam', power: 38, accuracy: 0.96, priority: 0, drain: 0.5, criticalChance: 0.25, uses: 4, description: 'A devastating self-deprecating finisher that heals half the damage dealt.' },
+];
 const TIER_POWER = [0, 2, 4, 10];
 export const CAPSTONE_USES = 2;
 export const COVERAGE_USES = 4; // the off-type move built to beat its own counters; unlimited, it would come out every turn and type edges would stop mattering
@@ -305,6 +313,9 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const bug = BY_ID[species];
   if (!bug) throw new RangeError('Unknown bug species.');
   if (species === 'steeze') {
+    if (Number(evo) >= 1) {
+      return STEEZE_EVO_MOVES.map((m) => ({ ...m, unlocked: level >= m.level || m.tier < Math.min(3, legacyAbilities) }));
+    }
     const names = [...bug.abilities, 'Flex his big calves', 'Order chicken fingers at a restaurant'];
     const flourishes = ['pose', 'wealth', 'golf', 'calves', 'chicken'];
     return STEEZE_MOVE_IDS.map((id, tier) => ({
@@ -393,7 +404,7 @@ export function battleFor(species, level, legacyAbilities = 0, stored = null, ev
   const speciesMoves = movesFor(species, level, legacyAbilities, evo);
   const unlockedSpecies = speciesMoves.filter((m) => m.unlocked);
   const allowed = new Set(unlockedSpecies.map((m) => m.id));
-  const preferredOrder = species === 'steeze'
+  const preferredOrder = species === 'steeze' && Number(evo) < 1
     ? [...unlockedSpecies.map((m) => m.id).reverse(), 'basic']
     : MOVE_IDS;
   const defaultMoves = [...new Set(preferredOrder.filter((id) => allowed.has(id)))].slice(0, LOADOUT_MAX);
@@ -569,6 +580,7 @@ const clampStat = (n) => Math.max(1, Math.min(8, Math.round(n)));
 export function effectiveStats(species, evo = 0) {
   const bug = BY_ID[species];
   const base = bug?.stats || { hp: 3, atk: 3, def: 3, spd: 3 };
+  if (species === 'steeze' && evo >= 1) return { ...STEEZE_EVO_STATS };
   const raw = { hp: base.hp ?? 3, atk: base.atk ?? 3, def: base.def ?? 3, spd: base.spd ?? 3 };
   if (!bug?.lateBloomer && evo >= 2) {
     return { hp: raw.hp, atk: raw.atk, def: clampStat(raw.def + 1), spd: clampStat(raw.spd - 1) };
@@ -580,6 +592,7 @@ export function effectiveStats(species, evo = 0) {
 export const statTotal = (stats) => (stats?.hp ?? 3) + (stats?.atk ?? 3) + (stats?.def ?? 3) + (stats?.spd ?? 3);
 export function archetypeOf(species, evo = 0) {
   const bug = BY_ID[species];
+  if (species === 'steeze' && evo >= 1) return 'Clubhouse Apex';
   if (bug?.lateBloomer && evo >= 1) return 'Awakened Titan';
   return bug?.archetype || 'Scrapper';
 }

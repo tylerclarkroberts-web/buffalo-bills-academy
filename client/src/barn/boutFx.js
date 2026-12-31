@@ -670,23 +670,24 @@ function arena(fx, W, H, seed, kind) {
   return c;
 }
 
-const steezePhotos = { img: null, tried: false };
-function steezePhoto() {
+const steezePhotos = { base: { img: null, tried: false }, evo: { img: null, tried: false } };
+function steezePhoto(evo = 0) {
   if (typeof Image === 'undefined') return null;
-  if (!steezePhotos.tried) {
-    steezePhotos.tried = true;
+  const slot = Number(evo) >= 1 ? steezePhotos.evo : steezePhotos.base;
+  if (!slot.tried) {
+    slot.tried = true;
     const im = new Image();
-    im.onload = () => { steezePhotos.img = im; };
-    im.onerror = () => { steezePhotos.img = null; };
-    im.src = '/api/steeze.png';
+    im.onload = () => { slot.img = im; };
+    im.onerror = () => { slot.img = null; };
+    im.src = Number(evo) >= 1 ? '/api/steeze-evo.png' : '/api/steeze.png';
   }
-  return steezePhotos.img;
+  return slot.img;
 }
 function drawFighter(x, f, p, size, sideIdx, t = 0) {
   const bug = BY_ID[f?.species]; if (!bug) return;
   const inward = (sideIdx === 0 ? -1 : 1) * (p.turn ? (Math.cos(p.turn) < 0 ? -1 : 1) : 1);
   if (bug.id === 'steeze') {
-    const photo = steezePhoto();
+    const photo = steezePhoto(f?.evo || f?.style?.evo || 0);
     const s = size * (1 + (p.alt / size) * 0.12);
     x.save();
     if (p.alpha != null) x.globalAlpha = p.alpha;

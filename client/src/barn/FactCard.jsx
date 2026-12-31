@@ -17,7 +17,9 @@ import './factcard.css';
 
 function Art({ bug, style, level }) {
   const ref = useRef(null);
-  const [photo, setPhoto] = useState(bug.id === 'steeze' ? '/api/steeze.png' : null);
+  const steezeSrc = bug.id === 'steeze' ? ((style?.evo || 0) >= 1 ? '/api/steeze-evo.png' : '/api/steeze.png') : null;
+  const [photo, setPhoto] = useState(steezeSrc);
+  useEffect(() => { setPhoto(steezeSrc); }, [steezeSrc]);
   useEffect(() => {
     const c = ref.current; if (!c || photo) return;
     c.width = 448; c.height = 190;

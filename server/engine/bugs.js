@@ -1809,8 +1809,9 @@ export const BUGS = [
 export const BUG_BY_ID = Object.fromEntries(BUGS.map((b) => [b.id, b]));
 
 /** Official stall/battle/card name. Species with fixedName keep that name; everyone else can have a nickname. */
-export function givenName(species, stored = '') {
+export function givenName(species, stored = '', evo = 0) {
   const bug = BUG_BY_ID[species];
+  if (species === 'steeze' && Number(evo) >= 1) return 'CLUBHOUSE STEEZE';
   if (bug?.fixedName) return bug.name;
   return stored || bug?.name || 'A bug';
 }

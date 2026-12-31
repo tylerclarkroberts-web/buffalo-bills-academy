@@ -736,6 +736,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   });
   api.post('/barn/fight/:id/leave', needPlayer, wrap((req) => barn.leaveFight(req.player.id, req.params.id)));
   api.post('/barn/fight/:id/forfeit', needPlayer, wrap((req) => barn.forfeitFight(req.player.id, req.params.id, req.body || {})));
+  api.post('/barn/kill-decision', needPlayer, wrap((req) => barn.decideKill(req.player.id, req.body || {})));
+  api.post('/barn/kill-notice/ack', needPlayer, wrap((req) => barn.ackKillNotice(req.player.id, req.body?.id)));
   api.get('/barn/fights/:id', needPlayer, wrap((req) => barn.fight(req.params.id)));
   // The Tri-County Bug Circuit: the Barn's single-player campaign. Its fights are followed with /barn/fight like any other.
   api.get('/circuit', needPlayer, wrap((req) => circuit.view(req.player.id)));
@@ -1078,7 +1080,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     api.get(`/mine-visitor-${n}.png`, (req, res) => (fs.existsSync(art) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(art) : res.status(404).json({ error: 'No art here.' })));
   }
   const steezePath = path.join(import.meta.dirname, 'assets', 'steeze.png');
+  const steezeEvoPath = path.join(import.meta.dirname, 'assets', 'steeze-evo.png');
   api.get('/steeze.png', (req, res) => (fs.existsSync(steezePath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(steezePath) : res.status(404).json({ error: 'No STEEZE' })));
+  api.get('/steeze-evo.png', (req, res) => (fs.existsSync(steezeEvoPath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(steezeEvoPath) : res.status(404).json({ error: 'No evolved STEEZE' })));
 
   const geo = new Geo({ store: service.store, now: service.now, fetchImpl: geoFetch !== undefined ? geoFetch : (env.ADMIN_GEO === '0' ? null : globalThis.fetch) });
   api.get('/admin/bj/pov-preview', (req, res) => {
