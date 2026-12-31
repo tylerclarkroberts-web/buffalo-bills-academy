@@ -52,7 +52,9 @@ import { Market } from './market.js';
 import { cents } from './accounts.js';
 import { canonicalRedirect } from './canonical.js';
 import { verifyPassword } from './passwords.js';
-import { SlackClient, SlackAlerts } from './slack.js';
+import { SlackClient, SlackAlerts, tableHasBots } from './slack.js';
+import { SlackRareHands } from './slackRareHands.js';
+import { DEFAULT_ACADEMY_CHANNEL } from './wanted.js';
 import { createMailer } from './mailer.js';
 import { createPusher } from './push.js';
 import { TurnAlerts } from './turnAlerts.js';
@@ -278,7 +280,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   alerts.challengeOpen = challengeOpen;
   alerts.fightHeld = (id) => { const fight = barn.fights.get(id); return !!fight && barn.fights.held(fight); };
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
-  service.onTableChanged = ((prev) => (t, actorId) => { prev?.(t, actorId); rareHands.onTable(t); })(service.onTableChanged);
+  const slackRareHands = new SlackRareHands({ store: service.store, client: slack.client, channel: String(env.SLACK_ACADEMY_CHANNEL || '').trim() || DEFAULT_ACADEMY_CHANNEL,
+    publicUrl, hasBots: tableHasBots });
+  service.slackRareHands = slackRareHands;
+  service.onTableChanged = ((prev) => (t, actorId) => { prev?.(t, actorId); rareHands.onTable(t); slackRareHands.onTable(t); })(service.onTableChanged);
   barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   barn.onAccepted = (facts) => { slack.accepted(facts); alerts.accepted(facts); };
   barn.onWaiting = (facts) => { slack.waiting(facts); alerts.waiting(facts); };

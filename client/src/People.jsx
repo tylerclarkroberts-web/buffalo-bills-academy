@@ -406,7 +406,7 @@ function SlackAlerts({ me }) {
     <div className="account slack-card">
       <div className="sl-head">
         <span className="sl-mark" aria-hidden="true">#</span>
-        <div><h2 className="display sl-title">Slack alerts</h2><p className="small muted">Guntrad the Pit Boss messages you on Slack when it's your turn at poker or blackjack (your bet, your hand, an insurance call), with a link to the table. One reminder if about 4 hours are left, and a nudge if your table is waiting for you to start it. He also tells you when someone challenges your Barn bug. Never your cards.</p></div>
+        <div><h2 className="display sl-title">Slack alerts</h2><p className="small muted">Slack turn alerts are off. Guntrad the Pit Boss only posts to the Academy Slack channel when a rare poker hand wins a pot of $3,000 or more. Turn alerts still go out by email and push.</p></div>
       </div>
       {!st.enabled ? <p className="muted small">Slack alerts aren't switched on yet. Check back soon.</p> : (
         <>
@@ -414,13 +414,12 @@ function SlackAlerts({ me }) {
             <span><b>Turn alerts on Slack</b> <span className="muted small">{st.on ? (st.source === 'manual' ? 'using your Slack email' : st.email ? 'using your account email' : '') : 'off'}</span></span></label>
           {st.on && !(edit || !st.email || st.matched === false) && <div className="acct-row sl-status"><span className="label">Slack</span><b className="ell">{status}</b></div>}
           {st.on && (edit || !st.email || st.matched === false ? (
-            <form className="sl-form" onSubmit={(e) => { e.preventDefault(); run(() => api('POST', '/me/slack', { email }), 'Saved. Guntrad just sent you a hello on Slack.'); }}>
+            <form className="sl-form" onSubmit={(e) => { e.preventDefault(); run(() => api('POST', '/me/slack', { email }), 'Saved.'); }}>
               <label className="field"><span className="ell">{st.matched === false && !edit ? `No Slack match for ${st.email}. Slack email?` : `Email you use in Slack${st.accountEmail ? ' (if different)' : ''}`}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" required maxLength={200} /></label>
               <button className="btn small primary" disabled={busy}>{busy ? 'Checking…' : 'Save'}</button>
             </form>
           ) : (
             <div className="row sl-btns">
-              {st.matched && <button className="btn small" disabled={busy} onClick={() => run(() => api('POST', '/me/slack/test'), 'Sent. Check your Slack messages from Guntrad.')}>Send test</button>}
               <button className="btn small ghost" disabled={busy} onClick={() => { setEmail(st.override || ''); setEdit(true); }}>Different Slack email</button>
               {st.source === 'manual' && st.accountEmail && <button className="btn small ghost" disabled={busy} onClick={() => run(() => api('DELETE', '/me/slack'), 'Back to your account email.')}>Use account email</button>}
             </div>
