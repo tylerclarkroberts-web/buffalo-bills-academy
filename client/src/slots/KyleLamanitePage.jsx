@@ -14,7 +14,7 @@ import { useAutoSpin, AutoSpinBar } from './AutoSpin.jsx';
 import { markSlotRequest } from './autoSpin.js';
 import { PotBar, PickEm, useJackpotPoll } from './Progressive.jsx';
 import { DailySpinPill, EngagementModal, FindToast, SecretOverlay } from './Engagement.jsx';
-import { WinCelebration, TonightBanner, celebrationTier, runCelebration, fmtX } from './FunLayer.jsx';
+import { WinCelebration, TonightBanner, celebrationTier, runCelebration, fmtX, watchSlotsLeave } from './FunLayer.jsx';
 import './kyleLamanite.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -106,6 +106,7 @@ export default function KyleLamanitePage() {
   const [buyPending, setBuyPending] = useState(false);
   const [now, setNow] = useState(Date.now());
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  useEffect(() => { watchSlotsLeave(); }, []);
   const [jp, setJp] = useState(null);
   const [hotPot, setHotPot] = useState(null);
   const [bonus, setBonus] = useState(null);
