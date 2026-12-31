@@ -1,0 +1,201 @@
+/* Slots fun layer: tiered win celebrations, "Biggest hit tonight", session recap. Minimal, editorial. */
+
+/* ---- celebrations (inside the reel stage) ---- */
+.wc {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: wc-in 220ms ease-out both;
+  -webkit-tap-highlight-color: transparent;
+}
+.wc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 14px 34px 10px;
+  text-align: center;
+  overflow: hidden;
+  animation: wc-rise 420ms cubic-bezier(.2,.8,.2,1) both;
+}
+.wc-rule { display: block; width: 56px; height: 1px; opacity: .7; }
+.wc-title {
+  font-weight: 700;
+  letter-spacing: .22em;
+  text-indent: .22em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.wc-amt { font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.wc-x { letter-spacing: .08em; opacity: .85; font-size: 12px; }
+.wc-skip { margin-top: 4px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; opacity: .55; }
+
+.wc-nice .wc-card { padding: 10px 26px 8px; }
+.wc-nice .wc-title { font-size: 18px; }
+.wc-nice .wc-amt { font-size: 26px; }
+.wc-big .wc-title { font-size: 24px; }
+.wc-big .wc-amt { font-size: 40px; }
+.wc-huge .wc-title { font-size: 30px; }
+.wc-huge .wc-amt { font-size: 52px; }
+.wc-huge .wc-card { padding: 18px 46px 12px; }
+
+/* Tootin' Weenies / Three Lil' Squatches: warm parchment and brass, western display type */
+.wc-squatch { background: radial-gradient(ellipse at center, rgba(28, 14, 6, .62), rgba(20, 9, 4, .38) 70%, rgba(20, 9, 4, .18)); }
+.wc-squatch .wc-card {
+  background: linear-gradient(180deg, #f6e7c4, #ecd5a6);
+  color: #3a1f0d;
+  border: 2px solid #8a5a22;
+  outline: 1px solid rgba(255, 236, 190, .7);
+  outline-offset: -5px;
+  border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 0 24px rgba(150, 96, 30, .18);
+}
+.wc-squatch .wc-title { font-family: var(--display, serif); color: #6b2f12; }
+.wc-squatch .wc-rule { background: #8a5a22; }
+.wc-squatch.wc-big .wc-title { color: #8a3d10; }
+.wc-squatch.wc-huge .wc-card { border-color: #b8862f; box-shadow: 0 12px 36px rgba(0, 0, 0, .5), 0 0 40px rgba(232, 180, 80, .45), inset 0 0 30px rgba(184, 134, 47, .22); }
+.wc-squatch.wc-huge .wc-title { color: #9a5a10; }
+
+/* The Hobbit Hole: basement fluorescent, concrete and amber neon */
+.wc-hobbit { background: radial-gradient(ellipse at center, rgba(8, 10, 12, .7), rgba(8, 10, 12, .45) 70%, rgba(8, 10, 12, .2)); }
+.wc-hobbit .wc-card {
+  background: linear-gradient(180deg, #23262a, #16181b);
+  color: #e8e2d2;
+  border: 1px solid #4a4f55;
+  border-radius: 3px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.wc-hobbit .wc-title { font-family: 'Courier New', ui-monospace, monospace; color: #f2c14e; text-shadow: 0 0 10px rgba(242, 193, 78, .45); }
+.wc-hobbit .wc-rule { background: #f2c14e; opacity: .5; }
+.wc-hobbit.wc-huge .wc-card { border-color: #f2c14e; box-shadow: 0 12px 36px rgba(0, 0, 0, .65), 0 0 44px rgba(242, 193, 78, .35); }
+.wc-hobbit .wc-amt { font-family: 'Courier New', ui-monospace, monospace; }
+
+.wc-rays {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 520px; height: 520px;
+  margin: -260px 0 0 -260px;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 214, 120, .16) 0deg 8deg, transparent 8deg 22deg);
+  animation: wc-spin 14s linear infinite;
+  pointer-events: none;
+  z-index: 0;
+}
+.wc-card > :not(.wc-rays) { position: relative; z-index: 1; }
+.wc-huge .wc-title { animation: wc-pulse 1.4s ease-in-out infinite alternate; }
+
+@keyframes wc-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wc-rise { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes wc-spin { to { transform: rotate(360deg); } }
+@keyframes wc-pulse { from { filter: brightness(1); } to { filter: brightness(1.18); } }
+
+.rm .wc-card, .rm .wc, .rm .wc-rays, .rm .wc-huge .wc-title { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .wc, .wc-card, .wc-rays, .wc-huge .wc-title { animation: none; }
+}
+
+/* ---- biggest hit tonight ---- */
+.tb {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+  padding: 2px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  transition: box-shadow 300ms ease, background-color 300ms ease;
+}
+.tb-label { font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; opacity: .7; }
+.tb-val { font-size: 13px; font-variant-numeric: tabular-nums; }
+.tb-squatch { color: #f3dfb4; border: 1px solid rgba(212, 160, 74, .35); }
+.tb-squatch .tb-val { color: #f6c65b; }
+.tb-hobbit { color: #d8d2c2; border: 1px solid rgba(242, 193, 78, .3); }
+.tb-hobbit .tb-val { color: #f2c14e; }
+.tb-room { color: #f3dfb4; border: 1px solid rgba(212, 160, 74, .4); background: rgba(0, 0, 0, .18); }
+.tb-room .tb-val { color: #f6c65b; }
+.tb-glow { animation: tb-glow 1.8s ease-out both; }
+@keyframes tb-glow {
+  0% { box-shadow: 0 0 0 rgba(246, 198, 91, 0); }
+  20% { box-shadow: 0 0 14px 2px rgba(246, 198, 91, .75); background-color: rgba(246, 198, 91, .14); }
+  100% { box-shadow: 0 0 0 rgba(246, 198, 91, 0); }
+}
+
+/* ---- session recap ---- */
+.rc-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none; /* never blocks the screen underneath */
+}
+.rc-card {
+  pointer-events: auto;
+  width: min(420px, 100%);
+  background: linear-gradient(180deg, #2a140b, #1a0b06);
+  color: #f3e6c8;
+  border: 1px solid rgba(212, 160, 74, .55);
+  border-radius: 8px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .55);
+  padding: 12px 16px 10px;
+  cursor: pointer;
+  animation: wc-rise 320ms cubic-bezier(.2,.8,.2,1) both;
+}
+.rc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.rc-kicker { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: #d4a04a; }
+.rc-x { background: none; border: 0; color: #f3e6c8; font-size: 22px; line-height: 1; cursor: pointer; padding: 0 4px; opacity: .8; }
+.rc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; margin: 0; }
+.rc-grid > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid rgba(212, 160, 74, .16); padding-bottom: 3px; }
+.rc-grid dt { font-size: 12px; opacity: .72; }
+.rc-grid dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rc-grid .pos { color: #7fd18b; }
+.rc-grid .neg { color: #ef7b6b; }
+.rc-best { grid-column: 1 / -1; }
+.rc-game { font-weight: 400; opacity: .75; font-size: 12px; margin-left: 4px; }
+.rc-foot { margin: 8px 0 0; font-size: 10.5px; letter-spacing: .08em; opacity: .55; text-align: center; }
+
+@media (pointer: coarse) {
+  .wc-skip { font-size: 11px; }
+  .rc-x { padding: 4px 8px; }
+}
+@media (max-height: 520px) {
+  .wc-nice .wc-title { font-size: 15px; }
+  .wc-nice .wc-amt { font-size: 20px; }
+  .wc-big .wc-title { font-size: 18px; }
+  .wc-big .wc-amt { font-size: 30px; }
+  .wc-huge .wc-title { font-size: 22px; }
+  .wc-huge .wc-amt { font-size: 36px; }
+  .wc-card { padding: 8px 22px 6px; }
+}
+
+/* In the reel stage: a small plaque pinned to the top-right corner, clear of the reels and the feature ribbon. */
+.sl-stage > .tb, .hh-stage > .tb {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 6;
+  pointer-events: none;
+  background: rgba(12, 8, 4, .55);
+  backdrop-filter: blur(2px);
+}
+.hh-stage { position: relative; }
+
+/* Phones: tighter plaque. */
+@media (pointer: coarse) {
+  .tb { padding: 2px 6px; align-items: center; }
+  .tb-label { font-size: 8.5px; letter-spacing: .1em; }
+  .tb-val { font-size: 12px; }
+  .sl-stage > .tb, .hh-stage > .tb { top: 2px; right: 2px; }
+}
+
+/* The parlor header on phones is already full; the machines show the banner, so it steps aside there. */
+@media (pointer: coarse) {
+  .sr-hud-top .tb { display: none; }
+}

@@ -95,6 +95,10 @@ export default function KyleLamanitePage() {
   const [modal, setModal] = useState(null);
   const [now, setNow] = useState(Date.now());
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  useEffect(() => { watchSlotsLeave(); }, []);
+  const [celebration, setCelebration] = useState(null);
+  const [tonight, setTonight] = useState(null);
+  const [celebX, setCelebX] = useState(0);
   const [jp, setJp] = useState(null);
   const [hotPot, setHotPot] = useState(null);
   const [bonus, setBonus] = useState(null);
@@ -254,17 +258,17 @@ export default function KyleLamanitePage() {
     setShownWin(total);
   }
 
-  /** Clean celebration presentation hook (structured for PR #637 integration). */
-  async function presentWinCelebration({ total, x, feature }) {
+  /** Clean celebration presentation hook wired to FunLayer tiered celebrations. */
+  async function presentWinCelebration({ total, x, feature, bet: spinBet }) {
     const { label } = winTierFor(x);
     setWin({ amount: total, label, feature });
-    if (total > 0) await countUp(total);
-    if (label) {
-      play(sfx.big);
-      setBanner({ title: label, sub: `${money(total)} · ${Math.round(x * 10) / 10}× your bet`, kind: 'big' });
-      skip.current = false;
-      await wait(1750);
-      setBanner(null);
+    const tier = celebrationTier(x, total, spinBet || bet);
+    if (tier) {
+      setCelebX(x);
+      await runCelebration({ tier, setCelebration, skipRef: skip, reduced, sound: (t) => sfx.celebrate(t) });
+      setShownWin(total);
+    } else if (total > 0) {
+      await countUp(total);
     }
   }
 
@@ -607,7 +611,7 @@ export default function KyleLamanitePage() {
 
       if (replayId) saveReplayProgress(replayId, 0, true);
 
-      await presentWinCelebration({ total: r.win, x: r.x, feature: r.feature });
+      await presentWinCelebration({ total: r.win, x: r.x, feature: r.feature, bet: effectiveBet });
 
       if (r.secretSymbol) {
         setSecretHit({ ...r.secretSymbol, cell: 7 });
@@ -625,11 +629,13 @@ export default function KyleLamanitePage() {
         await new Promise((done) => setBonus({ ...hit, bankroll: r.bankroll, pots, done }));
         setBonus(null);
         setJp(r.progressive);
+    setTonight(r.tonight || null);
         setHotPot(hit.tier);
       }
     } finally {
       skip.current = false;
       setBusy(false);
+      setCelebration(null);
       setWave(false);
       setHud(null);
       setChargedReels([]);
@@ -639,6 +645,7 @@ export default function KyleLamanitePage() {
       setShownWin(null);
       setAnticipateReel(-1);
       setCash(r.bankroll);
+      if (r.tonight) setTonight(r.tonight);
       setV((x) => (x ? {
         ...x,
         bankroll: r.bankroll,
@@ -788,6 +795,7 @@ export default function KyleLamanitePage() {
         </div>
 
         <PotBar theme="squatch" jp={jp} hot={hotPot} />
+        <TonightBanner tonight={tonight} theme="squatch" />
 
         {err && <div className="kl-err" role="alert">{err}</div>}
 
@@ -873,6 +881,7 @@ export default function KyleLamanitePage() {
                   </div>
                 </div>
               )}
+              <WinCelebration celebration={celebration} amount={win?.amount ?? 0} x={celebX} theme="squatch" onSkip={() => { skip.current = true; }} />
               {banner && !RIBBON.has(banner.kind) && (
                 <div className={`kl-banner b-${banner.kind}`} role="status" data-test="slots-banner">
                   <b>{banner.title}</b>

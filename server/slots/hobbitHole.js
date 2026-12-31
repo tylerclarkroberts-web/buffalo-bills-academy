@@ -8,9 +8,10 @@ import { cents } from '../accounts.js';
 import { BETS, SLOTS, PLAY_MONEY_NOTE, maxBetFor, cryptoRng } from './index.js';
 import { M, CFG, OCCUPANTS, RENT_LADDER, SCATTER_PAYS, FREE_SPINS_BY_SCAT, spin as runSpin } from './hobbitHoleMath.js';
 import { Progressive } from './progressive.js';
+import { forcedBand } from './fun.js';
 
 export class HobbitHoleSlots {
-  constructor({ store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null, engagement = null }) {
+  constructor({ store, accounts, now, rng = cryptoRng, force = null, jackpotRng, jackpotForce = null, engagement = null, fun = null, forceX = null }) {
     this.store = store;
     this.accounts = accounts;
     this.now = now;
@@ -20,6 +21,8 @@ export class HobbitHoleSlots {
     this.doc.players ||= {};
     this.jackpot = new Progressive({ doc: this.doc, now, rng: jackpotRng, force: jackpotForce });
     this.engagement = engagement;
+    this.fun = fun; // display-only bookkeeping for the tonight banner and session recap
+    this.forceX = forceX; // dev/e2e only: draw until the spin lands in a win band (never set in production)
     this.lastAt = new Map();
   }
 
@@ -119,7 +122,7 @@ export class HobbitHoleSlots {
       rentLadder: RENT_LADDER,
       occupants: OCCUPANTS,
       maxWinX: CFG.maxWin,
-      progressive: this.jackpot.view(),
+      progressive: this.jackpot.view(), tonight: this.fun?.tonightView(p.id) || null,
       engagement: this.engagement?.machineView(p) || null,
     };
   }
@@ -193,6 +196,7 @@ export class HobbitHoleSlots {
 
     const feature = res.cheapRent ? 'cheapRent' : res.fiveInOneBed ? 'fiveInOneBed' : null;
     r.recent = [...r.recent, { t, bet, win, x: Math.round(res.x * 100) / 100, feature }].slice(-SLOTS.keep);
+    const funRec = this.fun?.record(p.id, { machine: 'hobbit-hole', bet, cost: bet, win: totalWin, t }) || null;
 
     let reality = null;
     let breakUntil = 0;
@@ -228,6 +232,7 @@ export class HobbitHoleSlots {
       progressiveWin: jp,
       secretSymbol: secret,
       engagement: eng,
+      tonight: funRec?.tonight || this.fun?.tonightView(p.id) || null,
     };
   }
 
@@ -258,6 +263,7 @@ export class HobbitHoleSlots {
     r.life.biggest = Math.max(r.life.biggest, win);
     const feature = res.cheapRent ? 'cheapRent' : res.fiveInOneBed ? 'fiveInOneBed' : null;
     r.recent = [...r.recent, { t, bet: 0, effectiveBet: bet, freeSpin: true, win, x: Math.round(res.x * 100) / 100, feature }].slice(-SLOTS.keep);
+    const funRec = this.fun?.record(p.id, { machine: 'hobbit-hole', bet, cost: 0, win, t, freeSpin: true }) || null;
     const eng = this.engagement?.recordSpin(p, {
       machine: 'hobbit-hole', bet, win, x: res.x,
       grid: res.grid, finalGrid: res.finalGrid, feature, progressiveWin: null, secretSymbol: null, freeSpin: true,
@@ -282,6 +288,7 @@ export class HobbitHoleSlots {
       progressiveWin: null,
       secretSymbol: null,
       engagement: eng,
+      tonight: funRec?.tonight || this.fun?.tonightView(p.id) || null,
     };
   }
 
@@ -313,6 +320,7 @@ export class HobbitHoleSlots {
   }
 
   forced() {
+    if (this.forceX) return forcedBand(this.forceX, () => runSpin(this.rng, M), (res) => !!(res.cheapRent || res.fiveInOneBed));
     if (!this.force) return null;
     for (let i = 0; i < 200000; i++) {
       const res = runSpin(this.rng, M);

@@ -62,6 +62,13 @@ export const sfx = {
   jackpotTrigger() { [0, 7, 12, 19, 24].forEach((n, i) => tone(330 * 2 ** (n / 12), 330 * 2 ** (n / 12), 0.26, { wave: 'square', vol: 0.05, at: i * 0.09 })); noise(0.5, { vol: 0.06, lp: 6000 }); },
   flip(i = 1) { const f = 520 * 2 ** ((i * 2) / 12); tone(f, f * 1.6, 0.09, { wave: 'triangle', vol: 0.09 }); noise(0.04, { vol: 0.04, lp: 3000 }); },
   jackpot() { [0, 4, 7, 12, 7, 12, 16, 19, 24].forEach((n, i) => tone(440 * 2 ** (n / 12), 440 * 2 ** (n / 12), 0.24, { wave: 'triangle', vol: 0.09, at: i * 0.11 })); for (let i = 0; i < 14; i++) tone(1800 + (i % 4) * 220, 2400, 0.06, { wave: 'sine', vol: 0.035, at: 0.5 + i * 0.07 }); },
+  // tiered win celebrations: soft triangle/sine stingers, louder and fuller as the tier rises (tasteful, never harsh)
+  celebrate(tier = 'nice') {
+    if (tier === 'nice') { [0, 4, 7].forEach((n, i) => tone(523.25 * 2 ** (n / 12), 523.25 * 2 ** (n / 12), 0.22, { wave: 'triangle', vol: 0.07, at: i * 0.09 })); return; }
+    if (tier === 'big') { [0, 4, 7, 12].forEach((n, i) => { const f = 392 * 2 ** (n / 12); tone(f, f, 0.3, { wave: 'triangle', vol: 0.075, at: i * 0.1 }); tone(f * 2, f * 2, 0.18, { wave: 'sine', vol: 0.025, at: i * 0.1 }); }); return; }
+    [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => { const f = 392 * 2 ** (n / 12); tone(f, f, 0.42, { wave: 'triangle', vol: 0.075, at: i * 0.11 }); tone(f / 2, f / 2, 0.5, { wave: 'sine', vol: 0.04, at: i * 0.11 }); });
+    [24, 28, 31].forEach((n, i) => { const f = 392 * 2 ** (n / 12); tone(f, f, 0.9, { wave: 'sine', vol: 0.035, at: 0.8 + i * 0.05 }); });
+  },
   tick(i = 0) { const f = 900 + (i % 8) * 60; tone(f, f, 0.035, { wave: 'sine', vol: 0.045 }); },
   // rare secret symbol celebration chime
   secret() { [0, 4, 7, 11, 12, 16, 19].forEach((n, i) => tone(523.25 * 2 ** (n / 12), 523.25 * 2 ** (n / 12), 0.24, { wave: 'triangle', vol: 0.09, at: i * 0.065 })); },
