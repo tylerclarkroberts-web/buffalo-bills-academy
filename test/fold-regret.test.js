@@ -110,7 +110,11 @@ test('evaluateFoldRegret: threshold logic and uncalled bet exclusion', () => {
   });
   const exactR = evaluateFoldRegret({ showdown: exactSd, foldedCards: ['Kd', '4d'], playerId: 'p2', live: true });
   assert.ok(exactR);
-  assert.equal(exactR.cutscene, true);
+  assert.equal(exactR.cutscene, false); // exactly $1,000 is not over $1,000
+  const overSd = makeShowdown({
+    pots: [{ label: 'Main pot', amount: FOLD_REGRET_CUTSCENE_POT + 1, uncalled: false, winners: [{ seat: 1, amount: FOLD_REGRET_CUTSCENE_POT + 1 }] }],
+  });
+  assert.equal(evaluateFoldRegret({ showdown: overSd, foldedCards: ['Kd', '4d'], playerId: 'p2', live: true }).cutscene, true);
 });
 
 test('regretWatched / markRegretWatched tracks seen state per hand and table', () => {

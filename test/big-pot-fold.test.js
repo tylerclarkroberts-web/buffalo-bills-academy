@@ -20,15 +20,16 @@ test('the record says whether the big pot was won by a fold or at showdown', () 
   assert.equal(bigHandRecord({ number: 3, bb: 20, endedAt: 1, seats, result: foldResult(1700), contributed }).endedBy, 'showdown');
 });
 
-test('fold wins qualify at a $1,000 contested pot and not at $999, same as showdowns', () => {
+test('fold wins qualify over a $1,000 contested pot and not at $1,000, same as showdowns', () => {
   assert.equal(BIG_POT_DOLLARS, 1000);
   // winner put in 1000, the folder matched 1000: contested pot is 2000... build exact boundaries instead
   const at = (pot, bb = 20) => bigHandRecord({ number: 3, bb, endedAt: 1, seats, result: foldResult(pot * 1.5), contributed: { a: pot, b: pot / 2 }, endedBy: 'fold' });
   assert.equal(at(999), null);
-  assert.equal(at(1000)?.pot, 1000);
-  assert.equal(at(1000)?.endedBy, 'fold');
+  assert.equal(at(1000), null); // exactly $1,000 is not over $1,000
+  assert.equal(at(1001)?.pot, 1001);
+  assert.equal(at(1001)?.endedBy, 'fold');
   assert.equal(at(5000)?.tier, 'top5'); // a mega fold still gets a retreat comedy
-  assert.equal(at(5000, 10), null); // $5/$10 tables stay out, same floor as showdowns
+  assert.equal(at(5000, 10)?.tier, 'top5'); // v296: $5/$10 qualifies, same as showdowns
 });
 
 test('a fold win picks one of the fold scenes; a showdown keeps its own scene', () => {
