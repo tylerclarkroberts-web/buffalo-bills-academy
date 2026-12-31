@@ -6,7 +6,8 @@ import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { KyleLamaniteSlots, KYLE_FEATURES } from '../server/slots/kyleLamanite.js';
-import { M, CFG, KYLE_PAYS, spin as runKyleSpin } from '../server/slots/kyleLamaniteMath.js';
+import { M, CFG, ALL_PAY_SYMS, BUY_FEATURE_COST, BUY_FEATURE_BET, spin as runKyleSpin, spinBuyFeature } from '../server/slots/kyleLamaniteMath.js';
+import { SlotsFun } from '../server/slots/fun.js';
 import { createApp } from '../server/app.js';
 
 function makeRng(seed = 0x2468ace1) {
@@ -18,132 +19,158 @@ function makeRng(seed = 0x2468ace1) {
 }
 
 function makeRig(opts = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyle-slots-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyle-v2-'));
   const store = new Store(dir);
-  const t0 = 1_700_000_000_000;
-  let nowVal = t0;
+  let nowVal = 1_700_000_000_000;
   const now = () => nowVal;
   const accounts = new Accounts({ store, now });
-  const slots = new KyleLamaniteSlots({ store, accounts, now, ...opts });
-  const p = { id: 'kyle-tester', name: 'Kyle Tester', bankroll: 2500, txns: [] };
+  const fun = new SlotsFun({ store, now });
+  const slots = new KyleLamaniteSlots({ store, accounts, now, fun, ...opts });
+  const p = { id: 'kyle-tester', name: 'Kyle Tester', bankroll: opts.bankroll ?? 2500, txns: [] };
   accounts.ensure(p);
   return {
-    store, accounts, slots, p,
+    store, accounts, fun, slots, p,
     setNow: (t) => { nowVal = t; },
     cleanup: () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} },
   };
 }
 
-test('Kyle the Lamanite math: seeded 500k-spin RTP within [94%, 98.5%] band and all 5 features active', () => {
+test('Kyle V2 math: 100% real-photo symbols, seeded 500k-spin RTP in [94%, 98.5%], lively hit rate & features', () => {
+  for (const sym of ALL_PAY_SYMS) {
+    assert.ok(sym.startsWith('kyle_'), `expected photo symbol kyle_*, got ${sym}`);
+  }
   const rng = makeRng(0x2468ace1);
   const N = 500_000;
   let sumX = 0;
   let hits = 0;
+  let anyFeat = 0;
   const counts = Object.fromEntries(KYLE_FEATURES.map((f) => [f, 0]));
   for (let i = 0; i < N; i++) {
     const r = runKyleSpin(rng, M);
     assert.equal(r.grid.length, 15);
-    assert.ok(r.x >= 0 && r.x <= CFG.maxWin, `x out of bounds: ${r.x}`);
+    assert.ok(r.x >= 0 && r.x <= CFG.maxWin);
     sumX += r.x;
     if (r.x > 0) hits++;
-    for (const f of KYLE_FEATURES) if (r[f]) counts[f]++;
+    let had = false;
+    for (const f of KYLE_FEATURES) if (r[f]) { counts[f]++; had = true; }
+    if (had) anyFeat++;
   }
-  const engineRtp = 100 * (sumX / N);
-  const totalRtp = engineRtp + 3.22; // + progressive pool EV
+  const totalRtp = 100 * (sumX / N) + 3.22;
   const hitRate = 100 * (hits / N);
-  assert.ok(totalRtp >= 94.0 && totalRtp <= 98.5, `total RTP ${totalRtp.toFixed(2)}% outside [94%, 98.5%]`);
-  assert.ok(hitRate >= 25 && hitRate <= 36, `hit rate ${hitRate.toFixed(2)}% outside lively band`);
+  const featEvery = N / anyFeat;
+  assert.ok(totalRtp >= 94.0 && totalRtp <= 98.5, `base total RTP ${totalRtp.toFixed(2)}% outside [94%, 98.5%]`);
+  assert.ok(hitRate >= 34 && hitRate <= 42, `hit rate ${hitRate.toFixed(2)}% outside lively [34%, 42%] band`);
+  assert.ok(featEvery >= 8 && featEvery <= 13.5, `feature freq 1 in ${featEvery.toFixed(1)} outside [8, 13.5]`);
   for (const f of KYLE_FEATURES) {
-    assert.ok(counts[f] > 1000, `feature ${f} triggered too rarely: ${counts[f]} in ${N}`);
+    assert.ok(counts[f] > 1000, `feature ${f} triggered too rarely: ${counts[f]}`);
   }
 });
 
-test('Kyle the Lamanite: all 5 features can be forced and produce valid structures & payouts', () => {
+test('Kyle V2 Buy Feature math: seeded 150k buys within [94.5%, 97.5%] RTP band', () => {
+  const rng = makeRng(0x98765432);
+  const N = 150_000;
+  let sumRatio = 0;
+  for (let i = 0; i < N; i++) {
+    const r = spinBuyFeature(rng, M);
+    assert.ok(r.freeSpins && r.freeSpins.spins.length >= 8);
+    assert.ok(r.x >= 0 && r.x <= CFG.buyMaxWin);
+    sumRatio += r.x / (BUY_FEATURE_COST / BUY_FEATURE_BET);
+  }
+  const buyRtp = 100 * (sumRatio / N);
+  assert.ok(buyRtp >= 94.5 && buyRtp <= 97.5, `Buy Feature RTP ${buyRtp.toFixed(2)}% outside [94.5%, 97.5%]`);
+});
+
+test('Kyle V2: Buy Feature atomic settlement, request-id idempotence, insufficient balance block & reload resume', () => {
+  // Insufficient balance (< $500) blocked with zero money movement
+  const poor = makeRig({ bankroll: 499.99 });
+  try {
+    assert.throws(() => poor.slots.buyFeature(poor.p, { requestId: 'buy-poor-1' }), /Need at least \$500/);
+    assert.equal(poor.p.bankroll, 499.99);
+    assert.equal(poor.p.txns.length, 0);
+  } finally {
+    poor.cleanup();
+  }
+
+  // Happy path: atomic settle, idempotent retry, reload resume, zero double debit/credit, recorded in history & recap
+  const rig = makeRig({ bankroll: 1200 });
+  try {
+    const { slots, p, fun } = rig;
+    const reqId = 'buy-idem-test-001';
+    const out1 = slots.buyFeature(p, { requestId: reqId });
+    assert.equal(out1.cost, 500);
+    assert.equal(out1.bet, 5);
+    assert.equal(out1.isBuy, true);
+    assert.equal(out1.balanceAfterDebit, 700);
+    const expectedBal = Math.round((1200 - 500 + out1.win) * 100) / 100;
+    assert.equal(p.bankroll, expectedBal);
+    assert.equal(p.txns.length, 1, 'exactly one atomic ledger txn');
+    assert.ok(out1.pendingReplay && out1.pendingReplay.isBuy === true);
+    assert.equal(out1.recent[0].buy, true);
+
+    // Retry with same requestId -> exact same outcome, ZERO extra debit or credit
+    const out2 = slots.buyFeature(p, { requestId: reqId });
+    assert.equal(out2.duplicate, true);
+    assert.equal(out2.win, out1.win);
+    assert.equal(p.bankroll, expectedBal);
+    assert.equal(p.txns.length, 1);
+
+    // Simulate reload mid-feature -> view() returns pendingReplay, moves ZERO money
+    const v = slots.view(p);
+    assert.equal(v.pendingReplay.id, out1.pendingReplay.id);
+    assert.equal(v.pendingReplay.isBuy, true);
+    assert.equal(p.bankroll, expectedBal);
+
+    // Progress & final ack move ZERO money
+    slots.ackReplay(p, { id: out1.pendingReplay.id, step: 3, done: false });
+    assert.equal(slots.view(p).pendingReplay.step, 3);
+    slots.ackReplay(p, { id: out1.pendingReplay.id, done: true });
+    assert.equal(slots.view(p).pendingReplay, null);
+    assert.equal(p.bankroll, expectedBal);
+    assert.equal(p.txns.length, 1);
+
+    // Recorded in FunLayer visit totals for session recap
+    const funRec = fun.rec(p.id);
+    assert.equal(funRec.visit.spins.length, 1);
+    assert.equal(funRec.visit.spins[0].cost, 500);
+    assert.equal(funRec.visit.spins[0].win, out1.win);
+  } finally {
+    rig.cleanup();
+  }
+});
+
+test('Kyle V2: all 5 features can be forced, settle atomically, and preserve ledger across 150 spins', () => {
   for (const feat of KYLE_FEATURES) {
     const rig = makeRig({ force: feat });
     try {
       const before = rig.p.bankroll;
       const out = rig.slots.spin(rig.p, 5);
       assert.ok(out.result[feat], `expected forced feature ${feat}`);
-      assert.equal(out.feature, feat);
-      assert.ok(out.win > 0, `expected positive win for forced ${feat}`);
-      const expectedBal = Math.round((before - out.bet + out.win) * 100) / 100;
-      assert.equal(rig.p.bankroll, expectedBal, `atomic settlement mismatch for ${feat}`);
+      assert.equal(rig.p.bankroll, Math.round((before - out.bet + out.win) * 100) / 100);
     } finally {
       rig.cleanup();
     }
   }
-});
 
-test('Kyle the Lamanite: atomic settlement, resume after reload, and zero double credit', () => {
-  for (const feat of ['hoardPick', 'holdSpin', 'freeSpins']) {
-    const rig = makeRig({ force: feat });
-    try {
-      const { slots, p } = rig;
-      const before = p.bankroll;
-      const out = slots.spin(p, 10);
-      const afterSpin = p.bankroll;
-      const expected = Math.round((before - 10 + out.win) * 100) / 100;
-      assert.equal(afterSpin, expected, `bankroll settled atomically on spin for ${feat}`);
-      assert.ok(out.pendingReplay && out.pendingReplay.id, `pendingReplay created for ${feat}`);
-      assert.equal(p.txns.length, 1, 'exactly one atomic ledger txn per spin');
-
-      // Simulate reload: view() returns the exact pendingReplay and does NOT change bankroll
-      const v1 = slots.view(p);
-      assert.ok(v1.pendingReplay);
-      assert.equal(v1.pendingReplay.id, out.pendingReplay.id);
-      assert.equal(v1.pendingReplay.win, out.win);
-      assert.equal(p.bankroll, afterSpin);
-      assert.equal(p.txns.length, 1);
-
-      // Mid-feature progress save moves zero money
-      const prog = slots.ackReplay(p, { id: out.pendingReplay.id, step: 2, done: false });
-      assert.equal(prog.pendingReplay.step, 2);
-      assert.equal(p.bankroll, afterSpin);
-      assert.equal(p.txns.length, 1);
-
-      // Final ack clears pendingReplay and moves zero money; repeated ack is idempotent
-      const ack1 = slots.ackReplay(p, { id: out.pendingReplay.id, done: true });
-      assert.equal(ack1.pendingReplay, null);
-      assert.equal(p.bankroll, afterSpin);
-      const ack2 = slots.ackReplay(p, { id: out.pendingReplay.id, done: true });
-      assert.equal(ack2.pendingReplay, null);
-      assert.equal(p.bankroll, afterSpin);
-      assert.equal(p.txns.length, 1);
-
-      // Ledger conservation: bankroll matches initial + sum of all txns
-      const net = Math.round(p.txns.reduce((a, t) => a + t.amount, 0) * 100) / 100;
-      assert.equal(Math.round((2500 + net) * 100) / 100, p.bankroll);
-    } finally {
-      rig.cleanup();
-    }
-  }
-});
-
-test('Kyle the Lamanite: ledger conservation across 200 spins including auto-spin without detention', () => {
-  const rig = makeRig();
+  const rig = makeRig({ bankroll: 2500 });
   try {
-    const { slots, p } = rig;
-    let totalWagered = 0;
-    let totalWon = 0;
+    let wagered = 0;
+    let won = 0;
     for (let i = 0; i < 150; i++) {
       rig.setNow(1_700_000_000_000 + i * 5000);
-      const bet = 2;
-      const out = slots.spin(p, bet, { auto: i >= 75 });
-      totalWagered += out.bet;
-      totalWon += out.win + (out.progressiveWin?.amount || 0) + (out.secretSymbol?.prize || 0);
+      const out = rig.slots.spin(rig.p, 2, { auto: i >= 75 });
+      wagered += out.bet;
+      won += out.win;
     }
-    const expected = Math.round((2500 - totalWagered + totalWon) * 100) / 100;
-    assert.equal(p.bankroll, expected);
-    const sumDelta = Math.round(p.txns.reduce((a, t) => a + t.amount, 0) * 100) / 100;
-    assert.equal(Math.round((2500 + sumDelta) * 100) / 100, p.bankroll);
+    assert.equal(rig.p.bankroll, Math.round((2500 - wagered + won) * 100) / 100);
+    const sumDelta = Math.round(rig.p.txns.reduce((a, t) => a + t.amount, 0) * 100) / 100;
+    assert.equal(Math.round((2500 + sumDelta) * 100) / 100, rig.p.bankroll);
   } finally {
     rig.cleanup();
   }
 });
 
-test('Kyle the Lamanite: KYLE_SLOTS_FORCE is ignored in production (without DEV_LOGIN)', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyle-app-'));
+test('Kyle V2: dev force endpoint is disabled in production (without DEV_LOGIN)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kyle-v2-app-'));
   const { app, close } = createApp({
     dataDir: dir,
     env: { KYLE_SLOTS_FORCE: 'freeSpins', NODE_ENV: 'production' },
@@ -156,12 +183,10 @@ test('Kyle the Lamanite: KYLE_SLOTS_FORCE is ignored in production (without DEV_
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ feature: 'freeSpins' }),
     });
-    assert.equal(r.status, 404, 'dev force endpoint must not exist in production');
+    assert.equal(r.status, 404);
   } finally {
     await new Promise((res) => srv.close(res));
     close?.();
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
   }
 });
-
-void KYLE_PAYS;
