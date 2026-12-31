@@ -44,7 +44,7 @@ async function boot() {
   return { clock, slack, service, scum, call, login, stop, idle: () => service.slack.idle() };
 }
 
-test('SCUM tables with bots never Slack seated humans; human-only tables still ping', async (t) => {
+test('SCUM tables with or without bots never Slack seated humans', async (t) => {
   const s = await boot(); t.after(s.stop);
   const ck = { ann: await s.login('Ann'), bob: await s.login('Bob'), cat: await s.login('Cat') };
   for (const n of ['ann', 'bob', 'cat']) await s.call(ck[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
@@ -88,9 +88,6 @@ test('SCUM tables with bots never Slack seated humans; human-only tables still p
     await s.idle();
     facts = scumTurns(s.scum.doc.tables[humanCode], s.clock.t);
   }
-  const nowT = s.scum.doc.tables[humanCode];
-  const waiting = nowT.seats[facts[0].seat];
-  const want = { Ann: 'UANN', Bob: 'UBOB', Cat: 'UCAT' }[waiting.name];
-  assert.ok(s.slack.dms.some((d) => d.to === want && d.text.includes(`/scum/${humanCode}`)), `${waiting.name} should be DMed on a human-only table`);
-  assert.ok(s.slack.dms.every((d) => !d.text.includes(botCode)), 'the bot-table link is never sent');
+  assert.ok(facts.length >= 1);
+  assert.deepEqual(s.slack.dms, [], 'human-only SCUM also sends no Slack DMs');
 });

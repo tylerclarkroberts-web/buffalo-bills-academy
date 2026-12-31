@@ -269,7 +269,7 @@ test('the admin sample route is owner-only and returns a PNG; toggle posts nothi
   assert.equal(service.wanted.enabled, false);
 });
 
-test('SlackClient.uploadImage form-encodes getUploadURLExternal (JSON is rejected by Slack)', async () => {
+test('SlackClient.uploadImage is disabled and makes no requests', async () => {
   const calls = [];
   const buf = Buffer.from([1, 2, 3, 4]);
   const client = new SlackClient({
@@ -294,22 +294,9 @@ test('SlackClient.uploadImage form-encodes getUploadURLExternal (JSON is rejecte
   const r = await client.uploadImage({
     channel: 'CACADEMY99', filename: 'wanted.png', buffer: buf, title: 'WANTED: Ann', comment: 'hi',
   });
-  assert.equal(r.ok, true);
-  const getUrl = calls.find((c) => c.method === 'files.getUploadURLExternal');
-  assert.ok(getUrl);
-  assert.match(getUrl.contentType, /application\/x-www-form-urlencoded/);
-  assert.doesNotMatch(getUrl.contentType, /application\/json/);
-  const params = new URLSearchParams(getUrl.body);
-  assert.equal(params.get('filename'), 'wanted.png');
-  assert.equal(params.get('length'), '4');
-  const done = calls.find((c) => c.method === 'files.completeUploadExternal');
-  assert.match(done.contentType, /application\/json/);
-  const json = JSON.parse(done.body);
-  assert.equal(json.channel_id, 'CACADEMY99');
-  assert.equal(json.files[0].id, 'F1');
-  assert.equal(json.files[0].title, 'WANTED: Ann');
-  assert.equal(json.initial_comment, 'hi');
-  assert.equal(calls.find((c) => c.method === 'UPLOAD_POST').bytes, 4);
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'slack_post_disabled');
+  assert.deepEqual(calls, [], 'disabled uploads make no Slack requests');
 });
 
 test('SlackClient.resolveChannelId returns a pasted C-ID without listing channels', async () => {

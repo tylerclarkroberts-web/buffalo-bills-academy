@@ -82,7 +82,7 @@ A fight is worked out before the blow lands, so the board can show the damage bo
 ## Multiplayer: 24-hour goes
 - A table is 2 to 4 colonies, friends or CPU, joined by its invite link.
 - Each go has 24 hours. A missed go is ended for you; three in a row and the colony walks off.
-- Tables with no CPU show in Up Next and Whose Turn, and send the same opt-in Slack, email and push nudges as Bichos.
+- Tables with no CPU show in Up Next and Whose Turn, and send the same opt-in email and push nudges as Bichos.
 - When you open the game, what the others did since your last look is replayed on the board (and marked `/seen` once watched). Tap the board or the skip pill to skip. You can also play with Arrow/WASD keys, `Enter` to act, `Q`/`R` (or right-drag / two-finger twist) to rotate the map, `C` to recenter, `N` next bug, `T` tech tree, and `E` end turn.
 
 ## Code map

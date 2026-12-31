@@ -58,7 +58,7 @@ async function threeHanded(s, cookies, settings = {}) {
 const toAct = (s, code) => { const t = s.service.store.getTable(code); return t.seats[t.hand.toAct]; };
 const cookieOf = (cookies, seat) => cookies[seat.name.toLowerCase()];
 
-test('connect: prefilled email is looked up, saved, and gets a welcome DM; disconnect and test work', async (t) => {
+test('connect: prefilled email is looked up and saved without a DM; test DMs are off', async (t) => {
   const s = await boot(); t.after(s.stop);
   const ann = await s.login('Ann');
   let me = (await s.call(ann, 'GET', '/api/me')).body;
@@ -67,9 +67,9 @@ test('connect: prefilled email is looked up, saved, and gets a welcome DM; disco
   const r = await s.call(ann, 'POST', '/api/me/slack', { email: ' Ann@X.test ' });
   assert.equal(r.status, 200); assert.equal(r.body.connected, true); assert.equal(r.body.source, 'manual');
   assert.equal(s.service.store.players[me.id].slack.email, 'ann@x.test');
-  assert.equal(s.slack.dms.length, 1); assert.equal(s.slack.dms[0].to, 'UANN'); assert.match(s.slack.dms[0].text, /Howdy Ann/);
-  assert.equal((await s.call(ann, 'POST', '/api/me/slack/test')).status, 200);
-  assert.equal(s.slack.dms.length, 2);
+  assert.equal(s.slack.dms.length, 0);
+  assert.equal((await s.call(ann, 'POST', '/api/me/slack/test')).status, 400);
+  assert.equal(s.slack.dms.length, 0);
   me = (await s.call(ann, 'GET', '/api/me')).body; assert.equal(me.slack.email, 'ann@x.test');
   const d = (await s.call(ann, 'DELETE', '/api/me/slack')).body;
   assert.equal(d.source, 'account', 'removing the Slack email falls back to the account email'); assert.equal(d.connected, true);
@@ -104,121 +104,63 @@ test('disabled without SLACK_BOT_TOKEN: status says so, connect refuses, the gam
   assert.equal(s.slack.calls.length, 0);
 });
 
-test('turn pings: DM the next player with table, hand, what they face, time left and a link; never cards; once per turn', async (t) => {
+test('turn pings: poker turns no longer send Slack DMs', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = { ann: await s.login('Ann'), bob: await s.login('Bob'), cat: await s.login('Cat') };
-  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
-  s.slack.dms.length = 0;
-  const code = await threeHanded(s, c);
+  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: n + '@x.test' });
+  const code = await threeHanded(s, c); await s.idle();
+  let moved = 0;
+  for (let k = 0; k < 3 && s.service.store.getTable(code).hand; k++) {
+    const who = toAct(s, code); const v = await s.call(cookieOf(c, who), 'GET', '/api/tables/' + code);
+    const r = await s.call(cookieOf(c, who), 'POST', '/api/tables/' + code + '/action', { type: v.body.legal?.canCheck ? 'check' : 'call', handNumber: v.body.hand.number });
+    assert.equal(r.status, 200); moved++;
+  }
+  assert.ok(moved > 0);
   await s.idle();
-  const first = toAct(s, code);
-  assert.equal(first.name, 'Ann', 'Ann (host, on the button) acts first three-handed');
-  assert.equal(s.slack.dms.length, 0, 'Ann just pressed Start herself: no ping for her own action');
-
-  // Ann calls: the turn passes to Bob (small blind), who faces 1 to call
-  const act = async (who, type) => { const v = await s.call(c[who], 'GET', `/api/tables/${code}`); return s.call(c[who], 'POST', `/api/tables/${code}/action`, { type, handNumber: v.body.hand.number }); };
-  await act('ann', 'call'); await s.idle();
-  assert.equal(s.slack.dms.length, 1);
-  const dm = s.slack.dms[0];
-  assert.equal(dm.to, 'UBOB');
-  assert.match(dm.text, /^Your turn at Porch <Game>: 1 to call, act within 24 hours\. https:\/\/buffalobillsacademy\.com\/t\//);
-  assert.ok(dm.text.endsWith(`/t/${code}`));
-  const blk = JSON.stringify(dm.blocks);
-  assert.match(blk, /Porch &lt;Game&gt;/); assert.match(blk, /Hand #1/); assert.match(blk, /Pre-flop/); assert.match(blk, /pot 5/);
-  assert.match(blk, new RegExp(`"url":"https://buffalobillsacademy.com/t/${code}"`));
-  const hole = s.service.store.getTable(code).hand.players.flatMap((p) => (p ? p.hole : []));
-  for (const card of hole) assert.equal(new RegExp(`\\b${card}\\b`).test(JSON.stringify(s.slack.dms)), false, 'no hole cards in Slack'); // whole tokens: "Ac" is inside "Act"
-
-  // changes that do not move the turn do not ping again
   s.service.slack.tableChanged(s.service.store.getTable(code));
-  s.service.slack.tableChanged(s.service.store.getTable(code));
-  await s.idle(); assert.equal(s.slack.dms.length, 1, 'deduped');
-
-  // Bob calls: Cat (big blind) may check
-  await act('bob', 'call'); await s.idle();
-  assert.equal(s.slack.dms.length, 2); assert.equal(s.slack.dms[1].to, 'UCAT');
-  assert.match(s.slack.dms[1].text, /you can check/);
-
-  // a timeout passes the turn as well
   s.clock.t += 24 * 3600 * 1000 + 1000; s.service.runDue(); await s.idle();
-  const third = toAct(s, code);
-  assert.equal(s.service.store.getTable(code).hand.street, 'flop', 'Cat timed out (auto-check): flop dealt');
-  assert.equal(s.slack.dms.length, 3); assert.equal(s.slack.dms[2].to, `U${third.name.toUpperCase()}`);
-  assert.match(JSON.stringify(s.slack.dms[2].blocks), /Flop/);
-  assert.ok(s.service.store.loadDoc('slack-alerts', {}).pinged[code], 'dedupe survives restarts');
+  assert.deepEqual(s.slack.dms, []);
 });
 
-test('players without Slack are skipped, and Slack failures never break or slow the game (retry once, logged without the token)', async (t) => {
+test('poker carries on while Slack is down without attempting player DMs', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = { ann: await s.login('Ann'), bob: await s.login('Bob'), cat: await s.login('Cat') };
-  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
+  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: n + '@x.test' });
   const code = await threeHanded(s, c); await s.idle();
-  s.slack.calls.length = 0; s.slack.dms.length = 0;
-  s.slack.fail = 1; // the first Slack call 500s, the retry succeeds
-  { const v = await s.call(c.ann, 'GET', `/api/tables/${code}`); await s.call(c.ann, 'POST', `/api/tables/${code}/action`, { type: 'call', handNumber: v.body.hand.number }); }
-  await s.idle();
-  assert.equal(s.slack.dms.length, 1, 'Bob still pinged after one retry');
-  assert.equal(s.slack.calls.filter((x) => x.method === 'conversations.open').length, 2);
-
+  s.slack.calls.length = 0;
   s.slack.down = true;
-  for (let i = 0; i < 2; i++) {
-    const who = toAct(s, code); const v = await s.call(cookieOf(c, who), 'GET', `/api/tables/${code}`);
-    const r = await s.call(cookieOf(c, who), 'POST', `/api/tables/${code}/action`, { type: v.body.legal?.canCheck ? 'check' : 'call', handNumber: v.body.hand.number });
-    assert.equal(r.status, 200, 'the game carries on while Slack is down');
+  let moved = 0;
+  for (let k = 0; k < 3 && s.service.store.getTable(code).hand; k++) {
+    const who = toAct(s, code); const v = await s.call(cookieOf(c, who), 'GET', '/api/tables/' + code);
+    const r = await s.call(cookieOf(c, who), 'POST', '/api/tables/' + code + '/action', { type: v.body.legal?.canCheck ? 'check' : 'call', handNumber: v.body.hand.number });
+    assert.equal(r.status, 200); moved++;
   }
+  assert.ok(moved > 0);
   await s.idle();
-  assert.ok(s.logs.some((l) => /\[slack\] turn failed: network_error/.test(l)));
-  assert.ok(s.logs.every((l) => !l.includes(TOKEN) && !l.includes('to call')), 'logs carry no token and no message body');
-  s.slack.down = false;
-
-  // Bob switches alerts off: his turns are skipped silently
-  await s.call(c.bob, 'POST', '/api/me/slack/prefs', { on: false });
-  const before = s.slack.dms.length;
-  for (let k = 0; k < 6 && s.service.store.getTable(code).hand; k++) {
-    const who = toAct(s, code); const v = await s.call(cookieOf(c, who), 'GET', `/api/tables/${code}`);
-    await s.call(cookieOf(c, who), 'POST', `/api/tables/${code}/action`, { type: v.body.legal?.canCheck ? 'check' : 'call', handNumber: v.body.hand.number });
-    await s.idle();
-  }
-  assert.ok(s.slack.dms.slice(before).every((d) => d.to !== 'UBOB'));
+  assert.deepEqual(s.slack.calls, []);
+  assert.ok(s.logs.every((l) => !l.includes(TOKEN) && !l.includes('to call')));
 });
 
-test('reminder: one DM about 4 hours before the deadline, once per turn, none after acting or on short clocks', async (t) => {
+test('reminder: no Slack DM when four hours remain on a turn', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = { ann: await s.login('Ann'), bob: await s.login('Bob'), cat: await s.login('Cat') };
-  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
+  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: n + '@x.test' });
   const code = await threeHanded(s, c); await s.idle();
-  const who = toAct(s, code); const uid = `U${who.name.toUpperCase()}`;
-  const n0 = s.slack.dms.length;
-  s.clock.t += 19 * 3600 * 1000; s.service.slack.sweep(); await s.idle();
-  assert.equal(s.slack.dms.length, n0, '5 hours left: not yet');
-  s.clock.t += 1 * 3600 * 1000 + 1000; s.service.slack.sweep(); await s.idle();
-  assert.equal(s.slack.dms.length, n0 + 1);
-  const rem = s.slack.dms.at(-1);
-  assert.equal(rem.to, uid); assert.match(rem.text, /Reminder: still your turn at Porch <Game>.*act within 4 hours/);
-  s.service.slack.sweep(); s.service.slack.sweep(); await s.idle();
-  assert.equal(s.slack.dms.length, n0 + 1, 'only one reminder per turn');
-  assert.ok(s.service.slack.timer === null || s.service.slack.timer, 'scheduler alive');
-
-  // short clocks (1 hour turns) never get a reminder
-  const s2 = await boot(); t.after(s2.stop);
-  const c2 = { ann: await s2.login('Ann'), bob: await s2.login('Bob'), cat: await s2.login('Cat') };
-  for (const n of ['ann', 'bob', 'cat']) await s2.call(c2[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
-  await threeHanded(s2, c2, { turnSeconds: 3600 }); await s2.idle();
-  const m0 = s2.slack.dms.length;
-  s2.clock.t += 50 * 60 * 1000; s2.service.slack.sweep(); await s2.idle();
-  assert.equal(s2.slack.dms.length, m0);
+  s.clock.t += 20 * 3600 * 1000 + 1000; s.service.slack.sweep(); await s.idle();
+  assert.ok(s.service.slack.state.reminded[code], 'the reminder time was reached');
+  assert.deepEqual(s.slack.dms, []);
 });
 
-test('reminder fires from the scheduler on its own (real timer)', async (t) => {
+test('scheduled reminder: the timer sends no Slack DM', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = { ann: await s.login('Ann'), bob: await s.login('Bob'), cat: await s.login('Cat') };
-  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
-  await threeHanded(s, c); await s.idle();
-  const n0 = s.slack.dms.length;
-  s.clock.t += 20 * 3600 * 1000 + 5; // the next timer fires right away once the clock says it's due
+  for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: n + '@x.test' });
+  const code = await threeHanded(s, c); await s.idle();
+  s.clock.t += 20 * 3600 * 1000 + 5;
   s.service.slack.reschedule();
   await new Promise((r) => setTimeout(r, 150)); await s.idle();
-  assert.equal(s.slack.dms.length, n0 + 1);
+  assert.ok(s.service.slack.state.reminded[code]);
+  assert.deepEqual(s.slack.dms, []);
 });
 
 test('message helpers: wording for check vs call and time left', () => {
@@ -242,9 +184,8 @@ test('auto-link: account emails match Slack with no setup; lookups are lazy, cac
   const act = async () => { const who = toAct(s, code); const ck = { Ann: c.ann, Bob: c.bob, Dan: c.dan }[who.name]; const v = await s.call(ck, 'GET', `/api/tables/${code}`);
     await s.call(ck, 'POST', `/api/tables/${code}/action`, { type: v.body.legal?.canCheck ? 'check' : 'call', handNumber: v.body.hand.number }); await s.idle(); };
   for (let k = 0; k < 8 && s.service.store.getTable(code).hand; k++) await act();
-  const dmTo = new Set(s.slack.dms.map((d) => d.to));
-  assert.ok(dmTo.has('UBOB'), 'Bob got turn DMs without connecting anything');
-  assert.equal(dmTo.has('UDAN'), false);
+  assert.deepEqual(s.slack.dms, [], 'game turns no longer send Slack DMs');
+  for (const name of ['Bob', 'Dan']) await s.service.slack.resolve(Object.values(s.service.store.players).find((x) => x.name === name));
   const L = lookups();
   assert.equal(L.filter((e) => e === 'bob@x.test').length, 1, 'one lookup per email, then cached');
   assert.equal(L.filter((e) => e === 'dan@x.test').length, 1, 'a miss is cached too');
@@ -288,9 +229,9 @@ test('auto-link: a manual Slack email overrides, accounts without email have no 
     await s.call(cookieOf(c, who), 'POST', `/api/tables/${code}/action`, { type: v.body.legal?.canCheck ? 'check' : 'call', handNumber: v.body.hand.number }); await s.idle();
     s.clock.t += 21 * 3600 * 1000; s.service.slack.sweep(); await s.idle(); s.clock.t -= 21 * 3600 * 1000;
   }
-  assert.ok(s.slack.dms.length > 0);
-  assert.equal(s.slack.dms.some((d) => d.to === 'UCAT'), false, 'Cat is off: never DMed');
-  assert.ok(s.slack.dms.some((d) => d.to === 'UBOB'), 'Bob reached through his override');
+  assert.deepEqual(s.slack.dms, [], 'no player gets Slack turn DMs');
+  assert.equal(s.service.slack.mayAlert(Object.values(s.service.store.players).find((x) => x.name === 'Cat')), false);
+  assert.equal(s.service.slack.target(pb).email, 'bob@x.test');
   // switching back on works again
   assert.equal((await s.call(c.cat, 'POST', '/api/me/slack/prefs', { on: true })).body.on, true);
 });
@@ -302,23 +243,16 @@ test('auto-link: lookup failures back off and the turn alert is retried; lookups
   sa.state.lookups = {};
   s.slack.down = true;
   const code = await threeHanded(s, c); await s.idle();
-  { const v = await s.call(c.ann, 'GET', `/api/tables/${code}`); const r = await s.call(c.ann, 'POST', `/api/tables/${code}/action`, { type: 'call', handNumber: v.body.hand.number }); assert.equal(r.status, 200); }
+  { const v = await s.call(c.ann, 'GET', '/api/tables/' + code); const r = await s.call(c.ann, 'POST', '/api/tables/' + code + '/action', { type: 'call', handNumber: v.body.hand.number }); assert.equal(r.status, 200); }
   await s.idle();
   assert.equal(s.slack.dms.length, 0);
+  const bob = Object.values(s.service.store.players).find((x) => x.name === 'Bob');
+  assert.ok((await sa.resolve(bob)).error);
   assert.equal(sa.state.lookups['bob@x.test'], undefined, 'an outage is not cached as a miss');
   s.slack.down = false;
   s.clock.t += 6 * 60 * 1000; // past the 5-minute lookup back-off
-  await new Promise((r) => setTimeout(r, 120)); await s.idle();
-  assert.equal(s.slack.dms.filter((d) => d.to === 'UBOB').length, 1, 'retried once Slack was back, still Bob\'s turn');
-  // no retry if the turn moved on meanwhile
-  // the retry must not fire before Cat's check lands: two HTTP calls take longer than 20 ms on a slow disk
-  sa.retryMs = [200, 200];
-  s.slack.down = true; sa.errAt.clear(); delete sa.state.lookups['cat@x.test'];
-  { const v = await s.call(c.bob, 'GET', `/api/tables/${code}`); await s.call(c.bob, 'POST', `/api/tables/${code}/action`, { type: 'call', handNumber: v.body.hand.number }); }
-  await s.idle(); s.slack.down = false; s.clock.t += 6 * 60 * 1000;
-  { const v = await s.call(c.cat, 'GET', `/api/tables/${code}`); await s.call(c.cat, 'POST', `/api/tables/${code}/action`, { type: 'check', handNumber: v.body.hand.number }); }
-  await new Promise((r) => setTimeout(r, 300)); await s.idle();
-  assert.equal(s.slack.dms.filter((d) => d.to === 'UCAT').length, 0, 'stale turn alerts are dropped');
+  assert.deepEqual(await sa.resolve(bob), { id: 'UBOB' });
+  assert.equal(s.slack.dms.length, 0);
   // in-flight dedupe and the per-minute cap
   sa.state.lookups = {}; sa.errAt.clear(); sa.recent = []; s.slack.calls.length = 0;
   const fake = (i) => ({ id: `f${i}`, google: { email: `p${i}@many.test` } });
@@ -342,69 +276,38 @@ async function lobbyWithTwo(s, cookies, name = 'Back <Room>') {
 const nudgesTo = (s, id) => s.slack.dms.filter((d) => d.to === id && /Start the game/.test(d.text));
 const tick = async (s, ms) => { s.clock.t += ms; s.service.slack.sweep(); await s.idle(); };
 
-test('start nudge: host gets one ~10 min after the 2nd player sits, then every 6 h, max 3, in Guntrad\'s voice with a link', async (t) => {
+test('start nudge: a host whose table is waiting gets no Slack DM', async (t) => {
   const s = await boot(); t.after(s.stop);
   const cookies = { ann: await s.login('Ann'), bob: await s.login('Bob') };
   const { code, joinBob } = await lobbyWithTwo(s, cookies);
   await tick(s, 30 * MIN);
-  assert.equal(nudgesTo(s, 'UANN').length, 0, 'a host alone at the table is never nudged');
   await joinBob(); await s.idle();
-  await tick(s, NUDGE_FIRST_MS - MIN);
-  assert.equal(nudgesTo(s, 'UANN').length, 0, 'not before 10 minutes');
-  await tick(s, 2 * MIN);
-  let n = nudgesTo(s, 'UANN'); assert.equal(n.length, 1, 'first nudge at ~10 minutes');
-  assert.match(n[0].text, /2 players are sitting at Back &lt;Room&gt;|2 players are sitting at Back/);
-  assert.match(n[0].text, new RegExp(`https://buffalobillsacademy.com/t/${code}`));
-  assert.equal(n[0].blocks[1].elements[0].url, `https://buffalobillsacademy.com/t/${code}`);
-  assert.match(n[0].blocks[0].text.text, /&lt;Room&gt;/, 'table names are escaped for Slack');
-  assert.equal(nudgesTo(s, 'UBOB').length, 0, 'only the host is nudged');
-  await tick(s, NUDGE_EVERY_MS - MIN); assert.equal(nudgesTo(s, 'UANN').length, 1, 'no second nudge before 6 hours');
-  await tick(s, 2 * MIN); assert.equal(nudgesTo(s, 'UANN').length, 2);
-  await tick(s, NUDGE_EVERY_MS + MIN); n = nudgesTo(s, 'UANN'); assert.equal(n.length, 3); assert.match(n[2].text, /Last call/);
-  for (let i = 0; i < 4; i++) await tick(s, NUDGE_EVERY_MS + MIN);
-  assert.equal(nudgesTo(s, 'UANN').length, NUDGE_MAX, 'never more than 3');
-  // persisted on the volume
-  const doc = JSON.parse(fs.readFileSync(path.join(s.dir, 'slack-alerts.json'), 'utf8'));
-  assert.equal(doc.nudges[code].sent, 3);
+  await tick(s, NUDGE_FIRST_MS + MIN);
+  assert.equal(s.service.slack.state.nudges[code].sent, 1, 'the first nudge time was reached');
+  await tick(s, NUDGE_EVERY_MS + MIN);
+  await tick(s, NUDGE_EVERY_MS + MIN);
+  assert.deepEqual(s.slack.dms, []);
 });
 
-test('start nudge: stops when the game starts or the table closes; none if alerts are off or the host has no Slack; survives a restart without repeating', async (t) => {
+test('start nudge: starting or closing a lobby clears tracking and sends nothing after a restart', async (t) => {
   const s = await boot(); t.after(s.stop);
-  const cookies = { ann: await s.login('Ann'), bob: await s.login('Bob'), dan: await s.login('Dan') };
-  // starts before the first nudge: nothing
+  const cookies = { ann: await s.login('Ann'), bob: await s.login('Bob') };
   const a = await lobbyWithTwo(s, cookies, 'Started'); await a.joinBob();
-  await s.call(cookies.ann, 'POST', `/api/tables/${a.code}/start`);
+  await s.call(cookies.ann, 'POST', '/api/tables/' + a.code + '/start');
   await tick(s, NUDGE_FIRST_MS + MIN);
-  assert.equal(nudgesTo(s, 'UANN').length, 0, 'a started game is never nudged');
-  // one nudge, then the host starts it: no more
+  assert.equal(s.service.slack.state.nudges[a.code], undefined);
   const b = await lobbyWithTwo(s, cookies, 'Later'); await b.joinBob();
-  await tick(s, NUDGE_FIRST_MS + MIN); assert.equal(nudgesTo(s, 'UANN').length, 1);
-  await s.call(cookies.ann, 'POST', `/api/tables/${b.code}/start`); await s.idle();
-  await tick(s, NUDGE_EVERY_MS + MIN); assert.equal(nudgesTo(s, 'UANN').length, 1, 'starting stops the nudges');
-  assert.equal(s.service.slack.state.nudges[b.code], undefined);
-  // closed table: no nudges
-  const c = await lobbyWithTwo(s, cookies, 'Closed'); await c.joinBob();
-  await s.call(cookies.ann, 'POST', `/api/tables/${c.code}/close`);
-  await tick(s, NUDGE_FIRST_MS + MIN); assert.equal(nudgesTo(s, 'UANN').length, 1, 'closing stops the nudges');
-  // alerts switched off: nothing
-  await s.call(cookies.ann, 'POST', '/api/me/slack/prefs', { on: false });
-  const d = await lobbyWithTwo(s, cookies, 'Quiet'); await d.joinBob();
-  await tick(s, NUDGE_FIRST_MS + MIN); assert.equal(nudgesTo(s, 'UANN').length, 1, 'off means no DM');
-  await s.call(cookies.ann, 'POST', '/api/me/slack/prefs', { on: true });
-  // a host Slack doesn't know (dan@x.test isn't in the workspace): skipped silently
-  const tb = await s.call(cookies.dan, 'POST', '/api/tables', { name: 'Dans', settings: { buyIn: 100, smallBlind: 1, bigBlind: 2 } });
-  await s.call(cookies.bob, 'POST', `/api/tables/${tb.body.code}/join`);
-  const before = s.slack.dms.length;
   await tick(s, NUDGE_FIRST_MS + MIN);
-  assert.equal(s.slack.dms.filter((x) => /Start the game/.test(x.text)).length - nudgesTo(s, 'UANN').length, 0, 'unlinked host gets nothing');
-  assert.ok(s.slack.dms.length >= before);
-  // restart: a fresh SlackAlerts over the same volume doesn't re-send nudges already counted
-  const sent = nudgesTo(s, 'UANN').length;
+  await s.call(cookies.ann, 'POST', '/api/tables/' + b.code + '/close');
+  await tick(s, NUDGE_EVERY_MS + MIN);
+  assert.equal(s.service.slack.state.nudges[b.code], undefined);
+  const d = await lobbyWithTwo(s, cookies, 'Saved'); await d.joinBob();
+  await tick(s, NUDGE_FIRST_MS + MIN);
   const { SlackAlerts } = await import('../server/slack.js');
   const again = new SlackAlerts({ service: s.service, client: s.service.slack.client, publicUrl: 'https://buffalobillsacademy.com' });
-  assert.equal(again.state.nudges[d.code].sent, 1, 'the counts were saved on the volume');
+  assert.equal(again.state.nudges[d.code].sent, 1);
   again.sweep(); await again.idle(); again.shutdown();
-  assert.equal(nudgesTo(s, 'UANN').length, sent, 'nothing re-sent after a restart');
+  assert.deepEqual(s.slack.dms, []);
 });
 
 test('start nudge message: three escalating lines, all in Guntrad\'s voice, with a Start button', () => {
@@ -414,32 +317,21 @@ test('start nudge message: three escalating lines, all in Guntrad\'s voice, with
   for (const m of msgs) { assert.match(m.text, /3 players/); assert.match(m.text, /https:\/\/buffalobillsacademy.com\/t\/ABC123$/); assert.equal(m.blocks[1].elements[0].text.text, 'Start the game'); assert.ok(m.text.length < 220); }
 });
 
-test('a Barn challenge messages the challenged player once, with the stake and a link to the Barn', async (t) => {
+test('a Barn challenge reaches the challenged player in the game without a Slack DM', async (t) => {
   const s = await boot(); t.after(s.stop);
   const cookies = { ann: await s.login('Ann'), bob: await s.login('Bob') };
   const ids = Object.fromEntries(await Promise.all(Object.entries(cookies).map(async ([name, cookie]) => [name, (await s.call(cookie, 'GET', '/api/me')).body.id])));
   const barn = s.service.barn;
   for (const id of Object.values(ids)) { barn.layEgg(id); barn.doc.pens[id].hatchAt = s.clock.t; barn.view(id); barn.doc.pens[id].xp = 160; }
   barn.save();
-  const bug = (name) => barn.doc.pens[ids[name]].name;
-
   const sent = await s.call(cookies.ann, 'POST', '/api/barn/challenges', { to: ids.bob, stake: 30 });
   assert.equal(sent.status, 200); await s.idle();
-  assert.equal(s.slack.dms.length, 1); assert.equal(s.slack.dms[0].to, 'UBOB');
-  assert.equal(s.slack.dms[0].text, `Ann's bug ${bug('ann')} has called out your ${bug('bob')} for $30. Accept or decline within a day: https://buffalobillsacademy.com/barn`);
-  // the stakes follow the line: Bob is told what he would put up against Ann's $30
-  const risk = (await s.call(cookies.bob, 'GET', '/api/barn')).body.challenges.incoming[0].risk;
-  assert.ok(risk > 0 && s.slack.dms[0].blocks[0].text.text.includes(`Their $30 against your $${risk.toFixed(2).replace(/\.00$/, '')}, winner takes $`), s.slack.dms[0].blocks[0].text.text);
-  assert.equal(s.slack.dms[0].blocks[1].elements[0].url, 'https://buffalobillsacademy.com/barn');
+  const incoming = (await s.call(cookies.bob, 'GET', '/api/barn')).body.challenges.incoming;
+  assert.equal(incoming.length, 1); assert.ok(incoming[0].risk > 0);
   assert.equal((await s.call(cookies.bob, 'GET', '/api/barn/waiting')).body.challenges, 1);
   assert.equal((await s.call(null, 'GET', '/api/barn/waiting')).status, 401);
-
-  // Asking again is the same challenge, so no second message; a free one says so.
-  await s.call(cookies.ann, 'POST', '/api/barn/challenges', { to: ids.bob, stake: 30 }); await s.idle();
-  assert.equal(s.slack.dms.length, 1);
   await s.call(cookies.bob, 'POST', '/api/barn/challenges', { to: ids.ann, stake: 0 }); await s.idle();
-  assert.equal(s.slack.dms.length, 2); assert.equal(s.slack.dms[1].to, 'UANN');
-  assert.match(s.slack.dms[1].blocks[0].text.text, /No money, just the grudge/); assert.ok(!s.slack.dms[1].text.includes('$'));
+  assert.deepEqual(s.slack.dms, []);
 });
 
 test('challenge alerts respect the off switch and never fail the challenge when Slack is down', async (t) => {
@@ -456,7 +348,7 @@ test('challenge alerts respect the off switch and never fail the challenge when 
   s.slack.down = true;
   const during = await s.call(cookies.ann, 'POST', '/api/barn/challenges', { to: ids.cat, stake: 0 }); await s.idle();
   assert.equal(during.status, 200); assert.equal(during.body.challenges.outgoing.length, 2);
-  assert.equal(s.slack.dms.length, 0); assert.ok(s.logs.some((line) => line.includes('[slack] challenge failed')));
+  assert.equal(s.slack.dms.length, 0); assert.equal(s.service.slack.retryTimers.size, 0);
 });
 
 test('tableHasBots: any bot seat or requested bots count; human-only tables stay false', () => {
@@ -502,7 +394,7 @@ test('turn, blackjack and SCUM fact helpers stay empty when a table has bots', (
   assert.equal(scumTurns({ ...scum, settings: { bots: 0 }, seats: [scum.seats[0]] }, 0).length, 1, 'human-only SCUM still lists the lead');
 });
 
-test('poker tables with bots never Slack, even when a human friend is seated; human-only tables still ping', async (t) => {
+test('poker tables with or without bots never Slack', async (t) => {
   const s = await boot({ botDelayScale: 0 }); t.after(s.stop);
   const c = { ann: await s.login('Ann'), bob: await s.login('Bob'), cat: await s.login('Cat') };
   for (const n of ['ann', 'bob', 'cat']) await s.call(c[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
@@ -523,19 +415,15 @@ test('poker tables with bots never Slack, even when a human friend is seated; hu
   }
   assert.equal(s.slack.dms.length, 0, 'no reminder on a bot table either');
 
-  // Control: a human-only table still pings the player who did not just act.
+  // A human-only table also sends no turn DMs now.
   s.clock.t = 1_800_000_000_000;
   const humanCode = await threeHanded(s, c);
   await s.idle();
-  const hasTurnDm = () => s.slack.dms.some((d) => /Your turn/.test(d.text) && !/Reminder/.test(d.text) && d.text.includes(`/t/${humanCode}`));
-  if (!hasTurnDm()) {
-    const who = toAct(s, humanCode);
-    const v = await s.call(cookieOf(c, who), 'GET', `/api/tables/${humanCode}`);
-    const r = await s.call(cookieOf(c, who), 'POST', `/api/tables/${humanCode}/action`, { type: v.body.legal?.canCheck ? 'check' : 'call', handNumber: v.body.hand.number });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    await s.idle();
-  }
-  assert.ok(hasTurnDm(), 'human-only table still sends a turn DM');
-  assert.ok(s.slack.dms.every((d) => !String(d.text).includes(`/t/${botCode}`)), 'those DMs are not from the bot table');
+  const who = toAct(s, humanCode);
+  const v = await s.call(cookieOf(c, who), 'GET', '/api/tables/' + humanCode);
+  const r = await s.call(cookieOf(c, who), 'POST', '/api/tables/' + humanCode + '/action', { type: 'call', handNumber: v.body.hand.number });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  await s.idle();
+  assert.ok(turnFacts(s.service.store.getTable(humanCode), s.clock.t));
+  assert.deepEqual(s.slack.dms, []);
 });
-

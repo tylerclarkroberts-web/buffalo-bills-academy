@@ -40,7 +40,7 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `PUBLIC_URL` | Public origin for redirects, OAuth, `/robots.txt` and `/sitemap.xml`. Leave unset for ordinary local testing; those two files then name `buffalobillsacademy.com`. |
 | `REDIRECT_HOSTS` | Comma-separated extra hostnames that 301-redirect to `PUBLIC_URL`. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` | Optional Google login requires all three, a random session secret and the configured callback. |
-| `SLACK_BOT_TOKEN` | Optional Slack integration; leave unset when testing without Slack. |
+| `SLACK_BOT_TOKEN` | Optional Slack integration. Posts only rare poker hands (full house or better) that win a pot of $3,000 or more; leave unset when testing without Slack. |
 | `RESEND_API_KEY` / `POSTMARK_SERVER_TOKEN` / `SENDGRID_API_KEY` | Turn-alert email. Whichever one is set picks the provider (`EMAIL_PROVIDER=resend\|postmark\|sendgrid\|none` forces one). None set = email is off and nothing is sent. |
 | `EMAIL_FROM` | Sender, e.g. `Buffalo Bill's Academy <turns@buffalobillsacademy.com>`. The domain must be verified with the provider. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Turn-alert web push. Both keys are required (else push is off); the subject is `mailto:you@example.com` or an https URL (defaults to `PUBLIC_URL`). |

@@ -7,7 +7,7 @@
 import { GameError } from './engine/game.js';
 import { BY_ID, givenName, levelFor } from './engine/creatures.js';
 import { isHeesheeHeld } from './barn.js';
-import { tableHasBots, isBotPlayerId, scumTurns } from './slack.js';
+import { tableHasBots, isBotPlayerId, scumTurns, SLACK_ALLOWED_POSTS } from './slack.js';
 import { bichosTurns } from './bichos/index.js';
 import { coloniaTurns, coloniaHasFriends } from './colonia/index.js';
 import { partyTurns } from './party/index.js';
@@ -146,7 +146,7 @@ export class TurnNudges {
   blocked(viewer, row) {
     if (row.actorId === viewer.id) return 'you';
     if (row.bots || isBotPlayerId(row.actorId)) return 'bots';
-    if (!this.slack?.enabled) return 'off';
+    if (!this.slack?.enabled || !SLACK_ALLOWED_POSTS.has('poke')) return 'off';
     if (!this.slack.mayAlert(this.player(row.actorId))) return 'no-slack';
     const rec = this.doc.pokes[this.recKey(row, viewer.id)];
     if (rec && rec.key === row.key) return 'sent';

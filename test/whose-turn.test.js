@@ -81,7 +81,7 @@ test('GET /api/whose-turn: grouped by who is up, with a running total, the longe
     assert.deepEqual(p.tables.map((x) => [x.code, x.name, x.path, x.game]), [[code, 'Porch Game', `/t/${code}`, 'holdem']]);
     assert.equal(v.top, null, 'no crown with only one player up');
     if (n === up) assert.equal(p.nudge, undefined, 'no nudge on your own turn');
-    else assert.deepEqual(p.nudge, { ok: true, why: null, tables: 1 });
+    else assert.deepEqual(p.nudge, { ok: false, why: 'off', tables: 0 });
   }
   assert.equal(s.slack.calls.length, 0, 'listing never calls Slack');
 });
@@ -104,26 +104,14 @@ test('running total: the same player up at several tables is one row with the co
   const bob = personOf(v, ids.bob);
   assert.deepEqual(bob.tables.map((x) => x.name), ['One', 'Two'], 'oldest wait first');
   assert.equal(bob.since, bob.tables[0].since);
-  assert.deepEqual(bob.nudge, { ok: true, why: null, tables: 2 });
-  // one tap nudges Bob about both tables, in one DM that carries the count
+  assert.deepEqual(bob.nudge, { ok: false, why: 'off', tables: 0 });
   const r = await s.call(c.ann, 'POST', '/api/whose-turn/nudge', { to: ids.bob });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body.sent.tables.length, 2);
-  assert.equal(s.pokes().length, 1);
-  const dm = s.pokes()[0];
-  assert.equal(dm.to, 'UBOB');
-  assert.match(dm.text, /it's your turn at One and Two\. You're holding up 2 games\./);
-  assert.match(dm.blocks[0].text.text, /You're holding up 2 games\. The oldest has waited 3 hours\./);
-  assert.deepEqual(dm.blocks[1].elements.map((b) => b.text.text), ['Open One', 'Open Two']);
-  const after = personOf(r.body, ids.bob);
-  assert.deepEqual(after.nudge, { ok: false, why: 'sent', tables: 0 });
-  assert.equal(after.doorstep.mine, 'Your nudge', 'Ann has no bug: her nudge is on the doorstep');
-  // Bob sees it waiting on him
-  const bv = (await s.call(c.bob, 'GET', '/api/whose-turn')).body;
-  assert.deepEqual(personOf(bv, ids.bob).doorstep.others, [{ name: 'Ann', bug: null }]);
+  assert.equal(r.status, 503, JSON.stringify(r.body));
+  assert.equal(s.pokes().length, 0);
+  assert.equal(personOf((await s.call(c.bob, 'GET', '/api/whose-turn')).body, ids.bob).doorstep.others.length, 0);
 });
 
-test('nudge one table: DMs the player who is up from the game bot, once per turn, then an hour cooldown', async (t) => {
+test('nudge one table: manual Slack nudges are disabled and send nothing', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = await cookies(s, ['Ann', 'Bob', 'Cat']);
   const code = await table(s, c, ['ann', 'bob', 'cat']);
@@ -132,76 +120,42 @@ test('nudge one table: DMs the player who is up from the game bot, once per turn
   const upId = await idOf(s, c[up]);
   const before = s.pokes().length;
   s.clock.t += 3 * 3600e3;
-  const r = await s.call(c[sender], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(personOf(r.body, upId).tables[0].nudge.why, 'sent');
-  assert.equal(s.pokes().length, before + 1);
-  const dm = s.pokes().at(-1);
-  assert.equal(dm.to, USERS[`${up}@x.test`]);
-  assert.match(dm.text, new RegExp(`it's your turn at Porch Game\\. https://buffalobillsacademy\\.com/t/${code}$`));
-  assert.match(dm.blocks[0].text.text, /You've had it for 3 hours\./);
-  assert.doesNotMatch(dm.blocks[0].text.text, /holding up/, 'no count line for a single game');
-  assert.equal(dm.blocks[1].elements[0].url, `https://buffalobillsacademy.com/t/${code}`);
-  assert.equal(dm.blocks[1].elements[0].text.text, 'Open the table');
-  assert.ok(s.slack.calls.every((x) => x.host === 'slack.com'), 'only the stubbed fetch saw these');
-
-  const again = await s.call(c[sender], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code });
-  assert.equal(again.status, 429); assert.match(again.body.error, /Already nudged/);
-  assert.equal((await s.call(c[sender], 'POST', '/api/whose-turn/nudge', { to: upId })).status, 429, 'the per-player button obeys the same limit');
-  assert.equal(s.pokes().length, before + 1);
+  for (const body of [{ game: 'holdem', code }, { to: upId }]) {
+    const r = await s.call(c[sender], 'POST', '/api/whose-turn/nudge', body);
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+  }
   assert.equal((await s.call(c[up], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code })).status, 400, 'not yourself');
   assert.equal((await s.call(c[sender], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code, to: 'someone-else' })).status, 409, 'stale target');
-
-  let guard = 0;
-  do { await act(s, c, code); guard++; } while (actorName(s, code) !== up && guard < 6);
-  assert.equal(actorName(s, code), up, 'the turn came back around');
-  const cool = await s.call(c[sender], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code });
-  assert.equal(cool.status, 429); assert.match(cool.body.error, /less than an hour ago/);
-  assert.equal(personOf((await s.call(c[sender], 'GET', '/api/whose-turn')).body, upId).nudge.why, 'cooldown');
-  s.clock.t += NUDGE_COOLDOWN_MS + 1;
-  const later = await s.call(c[sender], 'POST', '/api/whose-turn/nudge', { to: upId });
-  assert.equal(later.status, 200, JSON.stringify(later.body));
-  assert.equal(s.pokes().length, before + 2);
+  assert.equal(s.pokes().length, before);
+  assert.deepEqual(s.service.store.loadDoc('turn-nudges', { pokes: {} }).pokes, {});
 });
 
-test('rate limit is per sender: two players may each nudge the same person once', async (t) => {
+test('nudges: no player can send a Slack nudge, and none are saved', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = await cookies(s, ['Ann', 'Bob', 'Cat']);
   const code = await table(s, c, ['ann', 'bob', 'cat']);
   const up = actorName(s, code);
   const others = ['ann', 'bob', 'cat'].filter((n) => n !== up);
-  for (const n of others) assert.equal((await s.call(c[n], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code })).status, 200);
-  assert.equal(s.pokes().length, 2);
-  for (const n of others) assert.equal((await s.call(c[n], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code })).status, 429);
-  assert.equal(s.pokes().length, 2);
-  const rec = s.service.store.loadDoc('turn-nudges', {});
-  assert.equal(Object.keys(rec.pokes).length, 2, 'persisted');
-  const upView = (await s.call(c[up], 'GET', '/api/whose-turn')).body;
-  assert.equal(upView.people[0].doorstep.others.length, 2, 'both nudges wait on their doorstep');
+  for (const n of others) assert.equal((await s.call(c[n], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code })).status, 503);
+  assert.equal(s.pokes().length, 0);
+  assert.deepEqual(s.service.store.loadDoc('turn-nudges', { pokes: {} }).pokes, {});
 });
 
-test('no Slack id: a player not in the workspace (or with alerts off) cannot be nudged', async (t) => {
+test('no Slack id: nudges stay disabled without looking up the player', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = await cookies(s, ['Ann', 'Dan']);
   const code = await table(s, c, ['ann', 'dan']);
   let guard = 0;
   while (actorName(s, code) !== 'dan' && guard++ < 6) await act(s, c, code);
   assert.equal(actorName(s, code), 'dan');
-  const r = await s.call(c.ann, 'POST', '/api/whose-turn/nudge', { game: 'holdem', code });
-  assert.equal(r.status, 409); assert.match(r.body.error, /isn't on Slack/);
-  assert.equal(s.pokes().length, 0, 'no DM');
-  const v = (await s.call(c.ann, 'GET', '/api/whose-turn')).body;
-  assert.deepEqual(v.people[0].nudge, { ok: false, why: 'no-slack', tables: 0 }, 'the miss is remembered: the button shows disabled');
-  assert.deepEqual(s.service.store.loadDoc('turn-nudges', { pokes: {} }).pokes, {}, 'a failed nudge does not use up the turn');
-
-  guard = 0;
-  do { await act(s, c, code); } while (actorName(s, code) !== 'ann' && guard++ < 6);
-  assert.equal(actorName(s, code), 'ann');
-  await s.call(c.ann, 'POST', '/api/me/slack/prefs', { on: false });
   const calls = s.slack.calls.length;
-  assert.deepEqual((await s.call(c.dan, 'GET', '/api/whose-turn')).body.people[0].nudge, { ok: false, why: 'no-slack', tables: 0 });
-  assert.equal((await s.call(c.dan, 'POST', '/api/whose-turn/nudge', { game: 'holdem', code })).status, 409);
+  const r = await s.call(c.ann, 'POST', '/api/whose-turn/nudge', { game: 'holdem', code });
+  assert.equal(r.status, 503);
+  const v = (await s.call(c.ann, 'GET', '/api/whose-turn')).body;
+  assert.deepEqual(v.people[0].nudge, { ok: false, why: 'off', tables: 0 });
+  assert.deepEqual(s.service.store.loadDoc('turn-nudges', { pokes: {} }).pokes, {});
   assert.equal(s.slack.calls.length, calls);
+  assert.equal(s.pokes().length, 0);
 });
 
 test('Slack off (no token, as in dev): the panel still lists turns, nudges are disabled and nothing is fetched', async (t) => {
@@ -277,15 +231,16 @@ test('panel helpers: wait heat, labels and the headline', async () => {
   assert.deepEqual(headline(people, 'me'), { lead: 'You', rest: ' are holding up a game.', n: 1 });
 });
 
-test('a sender gets at most NUDGE_SENDER_MAX nudges an hour across all tables', async (t) => {
+test('disabled nudges leave previously saved nudge history alone', async (t) => {
   const s = await boot(); t.after(s.stop);
   const c = await cookies(s, ['Ann', 'Bob']);
   const code = await table(s, c, ['ann', 'bob']);
   const up = actorName(s, code); const other = up === 'ann' ? 'bob' : 'ann';
   const me = await idOf(s, c[other]);
   const tn = s.service.turnNudges;
-  for (let i = 0; i < 10; i++) tn.doc.pokes[`holdem:OLD${i}:${me}:x${i}`] = { key: 'k', at: s.clock.t - 60e3 };
+  for (let i = 0; i < 10; i++) tn.doc.pokes['holdem:OLD' + i + ':' + me + ':x' + i] = { key: 'k', at: s.clock.t - 60e3 };
   const r = await s.call(c[other], 'POST', '/api/whose-turn/nudge', { game: 'holdem', code });
-  assert.equal(r.status, 429); assert.match(r.body.error, /plenty of nudging/);
+  assert.equal(r.status, 503);
+  assert.equal(Object.keys(tn.doc.pokes).length, 10);
   assert.equal(s.pokes().length, 0);
 });

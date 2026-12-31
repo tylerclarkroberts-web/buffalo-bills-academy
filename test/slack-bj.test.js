@@ -48,51 +48,26 @@ async function table(s, ck, settings = {}) {
 }
 const to = (s, who) => s.slack.dms.filter((d) => d.to === who);
 
-test('betting opens: every seated human with Slack gets one DM; never cards; dedupe; own bet and unmatched get none', async (t) => {
+test('betting opens: blackjack players get no Slack DMs', async (t) => {
   const s = await boot(); t.after(s.stop);
   const ck = { ann: await s.login('Ann'), bob: await s.login('Bob'), cat: await s.login('Cat') };
   const code = await table(s, ck);
-  assert.equal(to(s, 'UANN').length, 0, 'Ann pressed Start: her own action, no ping');
-  assert.equal(to(s, 'UBOB').length, 1);
-  assert.equal(s.slack.dms.length, 1, 'cat is not on Slack: nothing sent');
-  const d = to(s, 'UBOB')[0];
-  assert.match(d.text, /place your bet/); assert.match(d.text, new RegExp(`/bj/${code}`));
-  assert.match(JSON.stringify(d.blocks), /Porch &lt;21&gt;/, 'table name escaped');
-  assert.doesNotMatch(JSON.stringify(d), /\b(10|[2-9JQKA])[cdhs]\b/, 'no cards');
-  // Ann bets: starts the 1-day clock, but nobody is re-pinged for the same betting window
-  assert.equal((await s.call(ck.ann, 'POST', `/api/bj/tables/${code}/bet`, { bet: 5 })).status, 200);
+  assert.ok(bjTurns(s.bj.doc.tables[code], s.clock.t).length > 0);
+  assert.equal((await s.call(ck.ann, 'POST', '/api/bj/tables/' + code + '/bet', { bet: 5 })).status, 200);
   s.bj.tick(); s.bj.tick(); await s.idle();
-  assert.equal(s.slack.dms.length, 1, 'dedupe: the betting clock starting is not a new ping');
+  assert.deepEqual(s.slack.dms, []);
 });
 
-test('play turn: the next human is DMed when it is their hand, not the player who just acted; timeout moves the ping on', async (t) => {
+test('play turn: blackjack hands and timeouts send no Slack DMs', async (t) => {
   const s = await boot(); t.after(s.stop);
   const ck = { ann: await s.login('Ann'), bob: await s.login('Bob') };
   const code = await table(s, ck, { turnSec: 30 });
-  s.slack.dms.length = 0;
-  let actor, sawPlay = 0, sawTimeout = false;
-  for (let round = 0; round < 10 && !sawTimeout; round++) {
-  s.slack.dms.forEach((x) => { x.seen = true; });
-  for (const n of ['ann', 'bob']) await s.call(ck[n], 'POST', `/api/bj/tables/${code}/bet`, { bet: 5 });
-  await s.idle(); actor = 'bob';
-  for (let guard = 0; guard < 40; guard++) {
-    const tb = s.bj.doc.tables[code]; const r = tb.round;
-    if (r.phase === 'insurance') { for (const n of ['ann', 'bob']) await s.call(ck[n], 'POST', `/api/bj/tables/${code}/insure`, { yes: false }); actor = 'bob'; continue; }
-    if (r.phase !== 'play') break;
-    const who = tb.seats[r.hands[r.turn].seat].name.toLowerCase(); const id = who === 'ann' ? 'UANN' : 'UBOB';
-    await s.idle();
-    const pinged = s.slack.dms.some((x) => x.to === id && /hand to play/.test(x.text) && !x.seen);
-    s.slack.dms.forEach((x) => { x.seen = true; });
-    assert.equal(pinged, who !== actor, `${who}'s hand: pinged only if someone else moved it there (actor ${actor})`);
-    if (who !== actor) sawPlay++;
-    if (!sawTimeout) { sawTimeout = true; s.clock.t += 31000; s.bj.tick(); actor = null; } // clock runs out: Guntrad stands for them
-    else { await s.call(ck[who], 'POST', `/api/bj/tables/${code}/act`, { action: 'stand' }); actor = who; }
-  }
-  }
+  for (const n of ['ann', 'bob']) await s.call(ck[n], 'POST', '/api/bj/tables/' + code + '/bet', { bet: 5 });
   await s.idle();
-  // round settled into a new betting window: whoever didn't make the last move gets a fresh "place your bet"
-  assert.ok(sawTimeout, 'a hand reached play and timed out');
-  assert.ok(s.slack.dms.some((x) => !x.seen && /place your bet/.test(x.text)), 'new round pings');
+  const tb = s.bj.doc.tables[code];
+  if (tb.round.phase === 'insurance') for (const n of ['ann', 'bob']) await s.call(ck[n], 'POST', '/api/bj/tables/' + code + '/insure', { yes: false });
+  s.clock.t += 31000; s.bj.tick(); await s.idle();
+  assert.deepEqual(s.slack.dms, []);
 });
 
 test('bots, spectators and players who turned alerts off are never DMed', async (t) => {
@@ -112,7 +87,7 @@ test('bots, spectators and players who turned alerts off are never DMed', async 
   assert.equal(s.slack.dms.length, 0, 'no reminder after Bob turns alerts back on');
 });
 
-test('reminder about 4h before a 1-day deadline, once; message builder wording', async (t) => {
+test('reminder about 4h before a 1-day deadline sends no Slack DM; message builder wording', async (t) => {
   const s = await boot(); t.after(s.stop);
   const ck = { ann: await s.login('Ann'), bob: await s.login('Bob') };
   const code = await table(s, ck);
@@ -121,14 +96,15 @@ test('reminder about 4h before a 1-day deadline, once; message builder wording',
   s.clock.t += 19 * 3600000; s.service.slack.sweep(); await s.idle();
   assert.equal(s.slack.dms.length, 0, 'not yet');
   s.clock.t += 1.5 * 3600000; s.service.slack.sweep(); await s.idle();
-  assert.equal(s.slack.dms.length, 1); assert.equal(s.slack.dms[0].to, 'UBOB'); assert.match(s.slack.dms[0].text, /Reminder/);
-  s.service.slack.sweep(); await s.idle(); assert.equal(s.slack.dms.length, 1, 'once');
+  assert.deepEqual(s.slack.dms, []);
+  assert.ok(Object.keys(s.service.slack.state.reminded).some((k) => k.startsWith('bj:')), 'the reminder time was reached');
+  s.service.slack.sweep(); await s.idle(); assert.deepEqual(s.slack.dms, []);
   const m = bjMessage({ code: 'ABC', table: 'T', phase: 'play', deadline: 1, left: 3600000 }, { publicUrl: 'https://x' });
   assert.match(m.blocks[0].text.text, /Guntrad here/); assert.match(m.blocks[0].text.text, /stands for you/);
   assert.equal(m.blocks[1].elements[0].url, 'https://x/bj/ABC');
 });
 
-test('blackjack tables with bots never Slack seated humans; human-only tables still ping', async (t) => {
+test('blackjack tables with or without bots never Slack seated humans', async (t) => {
   const s = await boot(); t.after(s.stop);
   const ck = { ann: await s.login('Ann'), bob: await s.login('Bob') };
   for (const n of ['ann', 'bob']) await s.call(ck[n], 'POST', '/api/me/slack', { email: `${n}@x.test` });
@@ -144,6 +120,7 @@ test('blackjack tables with bots never Slack seated humans; human-only tables st
 
   s.clock.t = 1_800_000_000_000;
   const humanCode = await table(s, ck, { bots: 0 });
-  assert.equal(to(s, 'UBOB').filter((d) => d.text.includes(humanCode)).length, 1, 'human-only table still DMs Bob to bet');
+  assert.ok(bjTurns(s.bj.doc.tables[humanCode], s.clock.t).length > 0);
+  assert.deepEqual(s.slack.dms, []);
   assert.ok(s.slack.dms.every((d) => !d.text.includes(botCode)), 'the bot-table link is never sent');
 });
