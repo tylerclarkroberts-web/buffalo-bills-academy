@@ -1,9 +1,16 @@
 // Bunkmeister FM: the site-wide radio player. Mounted once at the app root, so it stays put while the
 // pages underneath change. Collapsed it is a small pill; tap it to open the controls.
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useSession, currentSession } from '../api.js';
+import { fmAvailable, takeFmUnlockToast } from './fmAccess.js';
 import { fm, state, subscribe, bootFm } from './fmEngine.js';
 import { TRACKS, STATION, fmtTime } from './fmPlaylist.js';
 import './bunkmeister.css';
+
+function useFmAvailable() {
+  const { me, loading } = useSession();
+  return !loading && fmAvailable(me);
+}
 
 export function useFm() { return useSyncExternalStore(subscribe, state, state); }
 
@@ -16,7 +23,15 @@ class FmErrorBoundary extends React.Component {
 }
 
 /** Lobby / games-list entry: opens the player and starts the station. */
-export function BunkmeisterEntry({ variant = 'card' }) {
+export function BunkmeisterEntry(props) {
+  return <FmErrorBoundary><BunkmeisterEntryGate {...props} /></FmErrorBoundary>;
+}
+
+function BunkmeisterEntryGate(props) {
+  return useFmAvailable() ? <BunkmeisterEntryInner {...props} /> : null;
+}
+
+function BunkmeisterEntryInner({ variant = 'card' }) {
   const s = useFm();
   const go = () => { if (s.open && s.playing) fm.setOpen(true); else fm.openAndPlay(); };
   if (variant === 'promo') {
@@ -103,8 +118,12 @@ function BunkmeisterHeaderPillInner() {
   );
 }
 
+function BunkmeisterHeaderPillGate() {
+  return useFmAvailable() ? <BunkmeisterHeaderPillInner /> : null;
+}
+
 export function BunkmeisterHeaderPill() {
-  return <FmErrorBoundary><BunkmeisterHeaderPillInner /></FmErrorBoundary>;
+  return <FmErrorBoundary><BunkmeisterHeaderPillGate /></FmErrorBoundary>;
 }
 
 function Bars({ on }) {
@@ -406,6 +425,32 @@ function BunkmeisterPlayerInner() {
   );
 }
 
+function BunkmeisterPlayerGate() {
+  const { me, loading } = useSession();
+  const available = !loading && fmAvailable(me);
+  const id = me?.id || null;
+  const [toastFor, setToastFor] = useState(null);
+  useLayoutEffect(() => {
+    if (!loading) fm.setAccess(available, { discard: !!id && !available });
+  }, [available, loading, id]);
+  useEffect(() => {
+    if (loading || !id) return;
+    if (takeFmUnlockToast(currentSession().me)) setToastFor(id);
+  }, [available, loading, id]);
+  useEffect(() => {
+    if (!toastFor) return undefined;
+    const timer = setTimeout(() => setToastFor(null), 3200);
+    return () => clearTimeout(timer);
+  }, [toastFor]);
+  if (!available) return null;
+  return (
+    <>
+      <BunkmeisterPlayerInner />
+      {toastFor === id && <div className="toast bmfm-toast" role="status" data-test="bunkmeister-unlocked">Bunkmeister FM unlocked</div>}
+    </>
+  );
+}
+
 export default function BunkmeisterPlayer() {
-  return <FmErrorBoundary><BunkmeisterPlayerInner /></FmErrorBoundary>;
+  return <FmErrorBoundary><BunkmeisterPlayerGate /></FmErrorBoundary>;
 }

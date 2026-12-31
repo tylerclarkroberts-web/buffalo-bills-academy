@@ -13,6 +13,8 @@ let wantOn = false; // the player wants to play (remembered "on"), possibly wait
 let blocked = false; // waiting for a user gesture
 let error = '';
 let inMine = false;
+let allowed = false; // unlocked only after the session confirms a level 2+ player
+let restricted = false;
 let pendingPlay = false;
 let resumeAfterMine = false;
 let open = false;
@@ -74,6 +76,7 @@ export function subscribe(fn) {
 
 function persist(extra = {}) {
   init();
+  if (!allowed) return;
   const pos = audio ? safeNum(audio.currentTime, prefs.pos) : safeNum(prefs.pos, 0);
   prefs = { ...prefs, on: wantOn, open, pos, ...extra };
   savePrefs(store(), prefs);
@@ -86,8 +89,8 @@ function el() {
   audio.volume = prefs.vol;
   audio.src = TRACKS[prefs.track].src;
   if (prefs.pos > 0) { const p = prefs.pos; audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = p; } catch { /* */ } }, { once: true }); }
-  audio.addEventListener('ended', () => { if (inMine) return; step(1, { auto: true }); });
-  audio.addEventListener('play', () => { if (inMine) { try { audio.pause(); } catch { /* */ } return; } playing = true; blocked = false; error = ''; setFmPlaying(true); mediaState(); emit(); });
+  audio.addEventListener('ended', () => { if (!allowed || inMine) return; step(1, { auto: true }); });
+  audio.addEventListener('play', () => { if (!allowed || inMine) { try { audio.pause(); } catch { /* */ } return; } playing = true; blocked = false; error = ''; setFmPlaying(true); mediaState(); emit(); });
   audio.addEventListener('pause', () => { playing = false; setFmPlaying(false); mediaState(); persist(); emit(); });
   audio.addEventListener('error', () => { error = 'This track did not load.'; playing = false; setFmPlaying(false); emit(); });
   audio.addEventListener('timeupdate', () => {
@@ -111,7 +114,7 @@ function load(i, pos = 0) {
 }
 
 async function start() {
-  if (inMine) return;
+  if (!allowed || inMine) return;
   let a;
   try { a = el(); } catch { error = 'Audio unavailable.'; emit(); return; }
   // Mark the intent immediately so entering a mine before playback starts still remembers it.
@@ -119,11 +122,11 @@ async function start() {
   wantOn = true;
   try {
     await a.play();
-    if (inMine) { try { a.pause(); } catch { /* */ } return; }
+    if (!allowed || inMine) { try { a.pause(); } catch { /* */ } return; }
     pendingPlay = false;
     blocked = false;
   } catch (e) {
-    if (inMine) return;
+    if (!allowed || inMine) return;
     pendingPlay = false;
     // NotAllowedError: needs a tap first. Anything else (missing file) surfaces as an error.
     if (e && e.name === 'NotAllowedError') blocked = true;
@@ -135,7 +138,7 @@ async function start() {
 
 function step(dir, { auto = false } = {}) {
   init();
-  if (inMine) return;
+  if (!allowed || inMine) return;
   const i = dir > 0 ? nextIndex(prefs.track) : prevIndex(prefs.track);
   const wasPlaying = playing || auto || wantOn;
   load(i, 0);
@@ -144,18 +147,57 @@ function step(dir, { auto = false } = {}) {
 }
 
 export const fm = {
-  play() { init(); arm(); return start(); },
-  pause() { init(); if (inMine) resumeAfterMine = false; pendingPlay = false; wantOn = false; blocked = false; if (audio) { try { audio.pause(); } catch { /* */ } } persist(); emit(); },
-  toggle() { init(); if (playing) fm.pause(); else fm.play(); },
-  next() { init(); arm(); step(1); },
+  /** Gate the station on the signed-in player's level. Ignore remembered playback for level 1. */
+  setAccess(on, { discard = false } = {}) {
+    init();
+    on = !!on;
+    if (on) {
+      if (allowed) return;
+      allowed = true;
+      if (restricted) {
+        const saved = loadPrefs(store());
+        wantOn = saved.on;
+        blocked = saved.on;
+        open = saved.open;
+        restricted = false;
+      }
+      arm();
+      emit();
+      return;
+    }
+    if (discard) {
+      prefs = { ...prefs, on: false, open: false };
+      savePrefs(store(), prefs);
+    }
+    if (!allowed && restricted) {
+      if (discard) { wantOn = false; blocked = false; open = false; emit(); }
+      return;
+    }
+    allowed = false;
+    restricted = true;
+    pendingPlay = false;
+    resumeAfterMine = false;
+    wantOn = false;
+    blocked = false;
+    open = false;
+    if (audio) { try { audio.pause(); } catch { /* */ } }
+    playing = false;
+    setFmPlaying(false);
+    mediaState();
+    emit();
+  },
+  play() { init(); if (!allowed) return; arm(); return start(); },
+  pause() { init(); if (!allowed) return; if (inMine) resumeAfterMine = false; pendingPlay = false; wantOn = false; blocked = false; if (audio) { try { audio.pause(); } catch { /* */ } } persist(); emit(); },
+  toggle() { init(); if (!allowed) return; if (playing) fm.pause(); else fm.play(); },
+  next() { init(); if (!allowed) return; arm(); step(1); },
   prev() {
-    init(); arm();
+    init(); if (!allowed) return; arm();
     if (inMine) return;
     if (audio && safeNum(audio.currentTime, 0) > 4) { try { audio.currentTime = 0; } catch { /* */ } persist({ pos: 0 }); emit(); return; }
     step(-1);
   },
   playTrack(index) {
-    init(); arm();
+    init(); if (!allowed) return; arm();
     if (inMine) return;
     const i = Math.max(0, Math.min(TRACKS.length - 1, Number(index) || 0));
     load(i, 0);
@@ -163,14 +205,14 @@ export const fm = {
     return start();
   },
   setVolume(v) {
-    init();
+    init(); if (!allowed) return;
     prefs.vol = Math.min(1, Math.max(0, Number(v) || 0));
     if (audio) { try { audio.volume = prefs.vol; } catch { /* */ } }
     persist(); emit();
   },
-  setOpen(v) { init(); open = !!v; persist(); emit(); },
+  setOpen(v) { init(); if (!allowed) return; open = !!v; persist(); emit(); },
   /** Lobby entry: open the player and start the station (called from a tap). */
-  openAndPlay() { init(); open = true; arm(); return start(); },
+  openAndPlay() { init(); if (!allowed) return; open = true; arm(); return start(); },
   /** The mines have their own sound. Suspend the station without losing the listener's track or position. */
   setInMine(on) {
     init();
@@ -201,13 +243,13 @@ export const fm = {
 
 // A remembered "on" resumes on the first tap or key press anywhere, as browsers require a gesture.
 function arm() {
-  if (armed || typeof window === 'undefined') return;
+  if (!allowed || armed || typeof window === 'undefined') return;
   armed = true;
   init();
   mediaSession();
   if (!wantOn) return;
   const resume = (e) => {
-    if (!wantOn || playing) return;
+    if (!allowed || !wantOn || playing) return;
     // Taps on the player itself are handled by its own buttons.
     if (e.target && e.target.closest && e.target.closest('[data-fm-player]')) return;
     start();

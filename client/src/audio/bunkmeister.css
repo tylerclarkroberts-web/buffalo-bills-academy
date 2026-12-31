@@ -265,3 +265,17 @@ body:has(.ev :is(.ev-arrival, .ev-screen, .ev-homecoming, .s13-modal-backdrop, .
     .bmfm-sheet-backdrop, .bmfm-sheet { animation: none; }
   }
 }
+
+.toast.bmfm-toast {
+  position: fixed; top: auto; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  z-index: 400; width: max-content; max-width: calc(100vw - 32px); text-align: center;
+  pointer-events: none; animation: bmfm-toast-in .2s ease-out;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+}
+@keyframes bmfm-toast-in { from { opacity: 0; } to { opacity: 1; } }
+@media (pointer: coarse) {
+  .toast.bmfm-toast { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast.bmfm-toast { animation: none; }
+}
