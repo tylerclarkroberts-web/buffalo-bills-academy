@@ -117,7 +117,7 @@ const machineOf = (path) => {
   const m = /^\/slots\/([^/?#]+)/.exec(path || '');
   if (!m) return null;
   const s = m[1].toLowerCase();
-  return s === 'hobbit-hole' ? 'hobbit-hole' : (s === 'tootin-weenies' || s === 'squatches') ? 'tootin-weenies' : null;
+  return s === 'hobbit-hole' ? 'hobbit-hole' : s === 'kyle-the-lamanite' ? 'kyle-the-lamanite' : (s === 'tootin-weenies' || s === 'squatches') ? 'tootin-weenies' : null;
 };
 
 function fmtDuration(ms) {

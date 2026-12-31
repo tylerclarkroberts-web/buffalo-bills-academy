@@ -959,6 +959,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/slots/kyle-the-lamanite/spin', needPlayer, wrap((req) => kyleSlots.spin(req.player, req.body?.bet, { auto: req.body?.auto === true })));
   api.post('/slots/kyle-the-lamanite/end', needPlayer, wrap((req) => kyleSlots.end(req.player)));
   api.post('/slots/kyle-the-lamanite/ack', needPlayer, wrap((req) => kyleSlots.ackReplay(req.player, req.body || {})));
+  api.post('/slots/kyle-the-lamanite/buy', needPlayer, wrap((req) => kyleSlots.buyFeature(req.player, req.body || {})));
   api.get('/slots/engagement', needPlayer, wrap((req) => slotsEngagement.fullView(req.player)));
   api.post('/slots/daily-spin', needPlayer, wrap((req) => {
     const machine = req.body?.machine === 'hobbit-hole' ? 'hobbit-hole' : req.body?.machine === 'tootin-weenies' ? 'tootin-weenies' : req.body?.machine === 'kyle-the-lamanite' ? 'kyle-the-lamanite' : '';

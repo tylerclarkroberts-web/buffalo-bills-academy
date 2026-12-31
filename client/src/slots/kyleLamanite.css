@@ -708,3 +708,276 @@
   font-size: 10.5px;
   color: #e6d3b3;
 }
+
+/* === V2: 100% Real-Photo Tier Framing, Dopamine Juice, Sticky Wilds & Vegas $500 Buy Feature === */
+.kl-sym.tier-top {
+  border: 2px solid #f4c65a;
+  box-shadow: inset 0 0 0 1px rgba(255, 240, 190, 0.55), 0 2px 10px rgba(244, 198, 90, 0.25);
+  border-radius: 10px;
+}
+.kl-sym.tier-mid {
+  border: 2px solid #c68544;
+  box-shadow: inset 0 0 0 1px rgba(235, 185, 125, 0.32);
+  border-radius: 10px;
+}
+.kl-sym.tier-low {
+  border: 1.5px solid #5c6f7e;
+  border-radius: 9px;
+  padding: 2px;
+  background: #17120e;
+}
+.kl-cell.s-kyle_boat .kl-sym.tier-low { border-color: #4695ad; }
+.kl-cell.s-kyle_bolo .kl-sym.tier-low { border-color: #b58447; }
+.kl-cell.s-kyle_prom .kl-sym.tier-low { border-color: #a65454; }
+.kl-cell.s-kyle_grin .kl-sym.tier-low { border-color: #6b88b4; }
+.kl-sym.tier-low .kl-photo { border-radius: 7px; }
+
+/* Sticky Wild-Eyed Kyle lock */
+.kl-cell.sticky {
+  box-shadow: 0 0 0 2px #5ef0a8, 0 0 18px rgba(94, 240, 168, 0.65);
+  z-index: 3;
+}
+.kl-sym.is-sticky .kl-badge-wild {
+  background: linear-gradient(180deg, #1b9b61, #0d5a37);
+  color: #eafff4;
+  border-color: #84ffca;
+}
+
+/* Anticipation glow */
+.kl-reel.anticipate {
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px #63d7f5, 0 0 24px rgba(99, 215, 245, 0.72);
+  animation: kl-antic-pulse 0.45s ease-in-out infinite alternate;
+}
+@keyframes kl-antic-pulse {
+  from { box-shadow: 0 0 0 2px #63d7f5, 0 0 16px rgba(99, 215, 245, 0.5); }
+  to   { box-shadow: 0 0 0 3px #ffe28a, 0 0 28px rgba(255, 226, 138, 0.85); }
+}
+
+/* Screen shake & gold flash */
+.kl-machine.shake {
+  animation: kl-shake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes kl-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-4px, 2px, 0); }
+  40% { transform: translate3d(4px, -2px, 0); }
+  60% { transform: translate3d(-3px, -1px, 0); }
+  80% { transform: translate3d(3px, 1px, 0); }
+}
+.kl-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: 10;
+  background: radial-gradient(circle, rgba(255, 228, 136, 0.46), rgba(244, 198, 90, 0.12), transparent 72%);
+  animation: kl-flash-out 0.32s ease-out forwards;
+}
+@keyframes kl-flash-out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+/* Real-photo Kyle Coin Shower */
+.kl-coin-shower {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 11;
+}
+.kl-shower-coin {
+  position: absolute;
+  top: -42px;
+  border-radius: 50%;
+  border: 2px solid #f4c65a;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+  object-fit: cover;
+  animation: kl-coin-fall 1.2s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+@keyframes kl-coin-fall {
+  0%   { transform: translateY(0) rotate(0deg) scale(0.85); opacity: 0; }
+  12%  { opacity: 1; }
+  85%  { opacity: 1; }
+  100% { transform: translateY(360px) rotate(var(--rot, 240deg)) scale(1); opacity: 0; }
+}
+
+/* Feature Event Intro Splash with Friberg Painting */
+.kl-splash {
+  position: absolute;
+  inset: 8px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(24, 15, 9, 0.94), rgba(14, 9, 6, 0.96));
+  border: 2px solid #f4c65a;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.88), 0 0 28px rgba(244, 198, 90, 0.35);
+  pointer-events: none;
+  animation: kl-bpop 0.25s ease-out;
+}
+.kl-splash-img {
+  height: min(124px, 74%);
+  width: auto;
+  max-width: 48%;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1.5px solid rgba(244, 198, 90, 0.75);
+}
+.kl-splash-copy { display: flex; flex-direction: column; gap: 3px; }
+.kl-splash-copy small { font-size: 10.5px; letter-spacing: 0.14em; color: #f4c65a; font-weight: 700; }
+.kl-splash-copy b { font-family: 'Fraunces', 'Georgia', serif; font-size: clamp(18px, 2.5vw, 26px); color: #fff0c2; line-height: 1.1; }
+.kl-splash-copy span { font-size: 12px; color: #dfd0b6; max-width: 260px; }
+
+/* Photo-only Hoard Pick Tiles */
+.kl-hoard-back-img {
+  width: min(44px, 68%);
+  height: min(44px, 68%);
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #e6b24c;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.kl-hoard-rev {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+.kl-hoard-mini-img {
+  width: min(36px, 44%);
+  height: min(36px, 44%);
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1.5px solid #f4c65a;
+  flex-shrink: 0;
+}
+.kl-hoard-tile.is-collectAll {
+  background: linear-gradient(180deg, rgba(176, 112, 22, 0.96), rgba(92, 48, 10, 0.98));
+  border-color: #ffe89e;
+  box-shadow: 0 0 18px rgba(255, 228, 128, 0.6);
+}
+.kl-hoard-tile.is-swept {
+  background: linear-gradient(180deg, rgba(36, 98, 72, 0.92), rgba(18, 52, 38, 0.96));
+  border-color: #7df2be;
+}
+
+/* Controls Action Group & Vegas $500 Buy Feature Button */
+.kl-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kl-buy-btn {
+  padding: 9px 13px;
+  border-radius: 10px;
+  border: 1.5px solid #f4c65a;
+  background: linear-gradient(180deg, #543714, #2b1a09);
+  color: #ffe7a3;
+  font-family: 'Fraunces', 'Georgia', serif;
+  font-weight: 700;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.kl-buy-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 0 16px rgba(244, 198, 90, 0.45);
+}
+.kl-buy-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* Buy Feature Confirm Sheet */
+.kl-buy-modal { max-width: 440px; }
+.kl-buy-hero { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.kl-buy-img { width: 96px; height: 74px; object-fit: cover; border-radius: 8px; border: 1.5px solid #f4c65a; flex-shrink: 0; }
+.kl-buy-kicker { font-size: 10.5px; letter-spacing: 0.14em; color: #f4c65a; font-weight: 700; }
+.kl-buy-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(244, 198, 90, 0.25);
+  margin-bottom: 14px;
+}
+.kl-buy-summary span { display: block; font-size: 11px; opacity: 0.72; }
+.kl-buy-summary strong { font-size: 14px; color: #ffe7a3; }
+.kl-buy-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.kl-buy-confirm {
+  padding: 9px 16px;
+  border-radius: 9px;
+  border: 1.5px solid #ffd875;
+  background: linear-gradient(180deg, #d89b2d, #8d5c12);
+  color: #1a1006;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* Recent History inside Paytable Modal */
+.kl-hist { margin: 10px 0 12px; }
+.kl-hist h3 { margin: 0 0 6px; font-size: 13px; color: #fde29b; }
+.kl-hist-list { display: flex; flex-direction: column; gap: 4px; max-height: 110px; overflow-y: auto; }
+.kl-hist-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* Coarse-pointer phone adjustments — zero scroll on 390x844 */
+@media (max-width: 600px) {
+  .kl-buy-btn { padding: 8px 10px; font-size: 11.5px; }
+  .kl-marquee .tb { display: none; }
+}
+
+/* === V2 Visual Polish: Fixed centered modal-bg, square Hoard thumbnails, tight mobile actions === */
+.kyle-slots .modal-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 6, 4, 0.80);
+  backdrop-filter: blur(4px);
+}
+.kyle-slots .modal {
+  background: linear-gradient(180deg, #21150d, #140c07);
+  border: 1.5px solid #e6b24c;
+  border-radius: 14px;
+  padding: 18px 20px;
+  color: #f6e7c9;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.88);
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.kl-hoard-mini-img {
+  width: 34px;
+  height: 34px;
+  aspect-ratio: 1 / 1;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1.5px solid #f4c65a;
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .kl-controls { gap: 6px; padding: 6px 8px; }
+  .kl-actions { gap: 6px; }
+  .kl-buy-btn { padding: 8px 9px; font-size: 11px; }
+  .kl-spin { min-width: 82px; padding: 9px 14px; font-size: 14px; }
+  .kl-sess { font-size: 11px; }
+}
