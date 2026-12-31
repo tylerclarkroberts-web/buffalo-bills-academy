@@ -3,6 +3,7 @@
 // fight is live, the panel under the ring lines up your bug's next moves; nothing else here can change a result.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { money } from '../util.js';
+import { api } from '../api.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { planBout, boutPlayhead, locate, roundStart, drawBout, styleOf, STYLES, EFFECT_COLOR, introLine, verdictLine } from './boutFx.js';
 import { voice, sfx, music, announce, setSound, readStoredSound, writeStoredSound } from './sfx.js';
@@ -477,7 +478,7 @@ function Moves({ bout, resolving, onLine, onForfeit, quit, setQuit, onSparAct, o
   );
 }
 
-export default function Bout({ bout, replay = false, nonModal = false, reduced, sound, onSound, onClose, onLeave, onLine, onForfeit, onJar, onSparAct, onSparReset, onSparNext, onInspectMove, closeLabel = 'Back to the stall' }) {
+export default function Bout({ bout, replay = false, nonModal = false, reduced, sound, onSound, onClose, onKillDecided = null, onLeave, onLine, onForfeit, onJar, onSparAct, onSparReset, onSparNext, onInspectMove, closeLabel = 'Back to the stall' }) {
   const plan = useMemo(() => planBout(bout), [bout]);
   const ref = useRef(null), dialog = useRef(null), closeButton = useRef(null);
   // The fight's own clock: `vt` advances with the page's frames, `rate` times as fast when fast-forwarding a replay.
@@ -497,6 +498,8 @@ export default function Bout({ bout, replay = false, nonModal = false, reduced, 
     return () => clearInterval(id);
   }, []);
   const [quit, setQuit] = useState(false);
+  const [killBusy, setKillBusy] = useState(false);
+  const [killDone, setKillDone] = useState(null);
   const [showMath, setShowMath] = useState(false);
   const [toss, setToss] = useState(null); // a jar in the air, rocking, shut or burst open
   const [factsDismissed, setFactsDismissed] = useState(false);
@@ -616,7 +619,7 @@ export default function Bout({ bout, replay = false, nonModal = false, reduced, 
               <div className={`barn-bar hp ${hidden ? 'dark' : pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''}`} role="progressbar" aria-label={hidden ? `${c.name} health: too dark to see` : `${c.name} health`} aria-valuemin={0} aria-valuemax={maxHp[i]} aria-valuenow={hidden ? undefined : hp[i]}>
                 <b className="ghost" style={{ width: `${pct}%` }} /><i style={{ width: `${pct}%` }} />
               </div>
-              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{live && bout.gritMax && c.species !== 'steeze' && <span className={`bout-grit${(bout.grit?.[i] || 0) >= bout.gritMax ? ' full' : ''}`} data-test={i === 0 ? 'bout-grit' : 'bout-grit-foe'} title="Grit: fills on hits taken, counters, and interrupts">⚡{'●'.repeat(bout.grit?.[i] || 0)}{'○'.repeat(Math.max(0, (bout.gritMax || 3) - (bout.grit?.[i] || 0)))}</span>}{fav === i && !(bout.dark && live) && bout.format !== 'challenge' && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
+              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{live && bout.gritMax && (c.species !== 'steeze' || (c.evo || c.style?.evo || 0) >= 1) && <span className={`bout-grit${(bout.grit?.[i] || 0) >= bout.gritMax ? ' full' : ''}`} data-test={i === 0 ? 'bout-grit' : 'bout-grit-foe'} title="Grit: fills on hits taken, counters, and interrupts">⚡{'●'.repeat(bout.grit?.[i] || 0)}{'○'.repeat(Math.max(0, (bout.gritMax || 3) - (bout.grit?.[i] || 0)))}</span>}{fav === i && !(bout.dark && live) && bout.format !== 'challenge' && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
             </div>
           );
         })}
@@ -688,6 +691,42 @@ export default function Bout({ bout, replay = false, nonModal = false, reduced, 
         {!bout.spar && live && !quit && (onLeave || !onForfeit) && <button className="btn ghost small" onClick={onLeave || onClose} data-test="bout-leave">Leave it to {bout.you.name}</button>}
         {!bout.spar && live && onForfeit && !bout.moves && !quit && <button className="btn ghost small" onClick={() => setQuit(true)} data-test="bout-run">{bout.wild ? 'Run' : 'Throw in towel'}</button>}
         {!bout.spar && live && !bout.moves && quit && <><button className="btn small" onClick={() => setQuit(false)}>Fight on</button><button className="btn ghost small" onClick={() => { setQuit(false); onForfeit(); }} data-test="bout-forfeit">{bout.wild ? 'Give up' : 'Towel in'}</button></>}
+        {done && (() => {
+          const kp = bout.killPrompt || bout.over?.killPrompt || null;
+          if (!kp) return null;
+          const status = killDone?.decision || kp.status;
+          if (status === 'pending') {
+            const decide = async (decision) => {
+              if (killBusy) return;
+              setKillBusy(true);
+              try {
+                const res = await api('POST', '/barn/kill-decision', { fightId: kp.fightId, decision });
+                setKillDone(res);
+                onKillDecided?.(res);
+              } catch { /* ignore */ } finally { setKillBusy(false); }
+            };
+            return (
+              <div className="steeze-kill-prompt bout-kill-prompt" role="alertdialog" aria-label="Kill defeated bug" data-test="steeze-kill-prompt">
+                <div className="steeze-kill-copy">
+                  <strong>Do you want to kill their bug?</strong>
+                  <span className="small">{kp.killerBugName} defeated {kp.victimName}&apos;s {kp.victimBugName}.</span>
+                </div>
+                <div className="steeze-kill-acts">
+                  <button type="button" className="btn small steeze-kill-btn" data-test="steeze-kill-btn" disabled={killBusy} onClick={() => decide('kill')}>Kill</button>
+                  <button type="button" className="btn small ghost" data-test="steeze-spare-btn" disabled={killBusy} onClick={() => decide('spare')}>Spare</button>
+                </div>
+              </div>
+            );
+          }
+          if (status === 'killed' || status === 'spared' || status === 'expired') {
+            return (
+              <p className="steeze-kill-result small" role="status" data-test="steeze-kill-result">
+                {status === 'killed' ? `${kp.victimBugName} has been killed.` : status === 'spared' ? `You spared ${kp.victimBugName}.` : `Time expired — ${kp.victimBugName} was spared.`}
+              </p>
+            );
+          }
+          return null;
+        })()}
         {done && fainted && <button className="btn small bout-center" onClick={() => { onClose(); navigate(bout.kind === 'circuit' ? '/barn/center?from=circuit' : '/barn/center'); }} data-test="bout-fainted">{bout.you.name} fainted — visit the Bug Center →</button>}
         {done && bout.spar && sparCoach?.done && onSparNext && <button type="button" className="btn small" onClick={onSparNext} data-test="spar-next-done">Next drill →</button>}
         {done && <button ref={closeButton} className={`btn small${fainted ? ' ghost' : ''}`} onClick={onClose} data-test="bout-close">{bout.spar ? 'Back to Spar' : fainted ? 'Later' : closeLabel}</button>}

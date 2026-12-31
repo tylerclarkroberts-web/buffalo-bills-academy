@@ -407,7 +407,7 @@ test('purpleChance is zero for STEEZE, and no mine shift starts a first or secon
   assert.equal(pen.species, STEEZE_ID);
   assert.equal(pen.level, LEVEL_CAP, 'he is not held at the pre-evolution cap');
   assert.equal(pen.cap, LEVEL_CAP);
-  assert.equal(pen.evo || 0, 0);
+  assert.equal(pen.evo, 1, 'STEEZE auto-evolves at Lv 11+');
   assert.equal(pen.xpNext, null);
   assert.equal(pen.level, STAGE_CAPS[0]);
   assert.equal(f.barn.due('ann'), null);
@@ -418,7 +418,7 @@ test('purpleChance is zero for STEEZE, and no mine shift starts a first or secon
   assert.equal(f.barn.collect('ann'), null);
   assert.equal(f.barn.doc.pens.ann.sick, undefined);
   assert.equal(f.barn.doc.pens.ann.taken, undefined);
-  assert.equal(f.barn.doc.pens.ann.evo || 0, 0);
+  assert.equal(f.barn.doc.pens.ann.evo, 1);
   // Even a forced Stage II flag does not start the specialist's collection.
   f.barn.doc.pens.ann.evo = 1;
   f.barn.save();
@@ -432,7 +432,7 @@ test('purpleChance is zero for STEEZE, and no mine shift starts a first or secon
   f.mines.quit(f.ann, shift.shiftId, V);
   assert.equal(f.barn.doc.pens.ann.sick, undefined);
   assert.equal(f.barn.doc.pens.ann.taken, undefined);
-  assert.equal(f.barn.doc.pens.ann.evo || 0, 0);
+  assert.equal(f.barn.doc.pens.ann.evo, 1);
   assert.throws(() => f.barn.evolve('ann', f.barn.doc.pens.ann), /sits back down/);
   assert.throws(() => f.barn.rebuild('ann', f.barn.doc.pens.ann), /sits back down/);
   // A leftover sick flag is treated as a faint, not a rebuild.
@@ -441,7 +441,7 @@ test('purpleChance is zero for STEEZE, and no mine shift starts a first or secon
   const healed = f.barn.heal('ann', { mode: 'heal', pay: true });
   assert.equal(healed.evolved, undefined);
   assert.equal(healed.healed, true);
-  assert.equal(f.barn.view('ann').pen.evo || 0, 0);
+  assert.equal(f.barn.view('ann').pen.evo, 1);
   assert.equal(f.barn.view('ann').pen.sick, undefined);
   assert.equal(f.barn.view('ann').pen.fainted, false);
 });

@@ -66,7 +66,7 @@ const raftNeutral = (s, target, moveType = s.ty) => (s.t === 'solenopsis' && tar
 
 const gainGrit = (S, i, n = 1) => {
   const s = S.side[i];
-  if (!s || s.t === 'steeze' || s.c.species === 'steeze') return 0;
+  if (!s || ((s.t === 'steeze' || s.c.species === 'steeze') && s.evo < 1)) return 0;
   const before = s.grit || 0;
   s.grit = Math.min(GRIT_MAX, before + n);
   return s.grit - before;

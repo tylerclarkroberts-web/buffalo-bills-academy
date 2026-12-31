@@ -40,7 +40,9 @@ export function TypeChip({ type, small = false }) {
 
 function Art({ bug, style, level }) {
   const ref = useRef(null);
-  const [photo, setPhoto] = React.useState(bug.id === 'steeze' ? '/api/steeze.png' : null);
+  const steezeSrc = bug.id === 'steeze' ? ((style?.evo || 0) >= 1 ? '/api/steeze-evo.png' : '/api/steeze.png') : null;
+  const [photo, setPhoto] = React.useState(steezeSrc);
+  useEffect(() => { setPhoto(steezeSrc); }, [steezeSrc]);
   useEffect(() => {
     const c = ref.current; if (!c || photo) return;
     c.width = 448; c.height = 252;
@@ -79,7 +81,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const artStyle = bug ? (shiny && !bug.style?.shiny ? { ...bug.style, shiny: true } : bug.style) : evo === 1 ? { evo, variety: varietyFor(species, species) } : evo ? { evo } : null;
   const maxHp = bug?.maxHp || combatStats(bug?.level ?? FROM[stage], species, stage).maxHp;
   const hpText = bug?.hp != null && bug.hp < maxHp ? `${bug.hp}/${maxHp}` : maxHp;
-  const name = evolutionName(bug?.name || b.name, bug);
+  const name = species === 'steeze' && stage >= 1 ? 'CLUBHOUSE STEEZE' : evolutionName(bug?.name || b.name, bug);
   const common = b.name !== name && b.name !== b.sci ? b.name : null;
   const size = b.size?.replace(/\.$/, '');
   const progress = bug ? `Lv ${level}${record ? ` · ${record}` : ''}` : evo ? `Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : null;
