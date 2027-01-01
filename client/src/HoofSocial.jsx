@@ -4,7 +4,8 @@
 // Tyler, Dec 31, 2026: "I want it to look and act more like twitter, it should have its own embedded box where you can
 // scroll through the activity."
 // User text is only ever rendered as React text, so it is escaped and never linkified.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from './api.js';
 import { navigate } from './App.jsx';
 import { Bust } from './avatar/Bust.jsx';
@@ -58,11 +59,12 @@ function Cards({ cards }) {
 }
 
 /** Post body. The author is the big winner, so the body reads as their post. */
-function Body({ it, handle }) {
+function Body({ it, handle, compact = false }) {
   const l = it.loss ? handle(it.loss.name) : null;
-  if (it.win && l && it.covered) return <>took <b className="num">{money(it.win.net)}</b> off {l} <span aria-hidden="true">💰</span></>;
-  if (it.win && l) return <>won <b className="num">{money(it.win.net)}</b> · {l} lost <b className="num">{money(Math.abs(it.loss.net))}</b> <span aria-hidden="true">💰</span></>;
-  if (it.win) return <>won <b className="num">{money(it.win.net)}</b> <span aria-hidden="true">💰</span></>;
+  const icon = compact ? null : <> <span aria-hidden="true">💰</span></>;
+  if (it.win && l && it.covered) return <>took <b className="num">{money(it.win.net)}</b> off {l}{icon}</>;
+  if (it.win && l) return <>won <b className="num">{money(it.win.net)}</b> · {l} lost <b className="num">{money(Math.abs(it.loss.net))}</b>{icon}</>;
+  if (it.win) return <>won <b className="num">{money(it.win.net)}</b>{icon}</>;
   return <>lost <b className="num">{money(Math.abs(it.loss.net))}</b></>;
 }
 
@@ -111,7 +113,6 @@ function Actions({ it, me, reload, onOpen, stop }) {
             </span>
           )}
         </span>
-      </div>
       {chips.length > 0 && (
         <div className="hs-chips" onClick={(e) => e.stopPropagation()}>
           {chips.map((x) => (
@@ -119,7 +120,97 @@ function Actions({ it, me, reload, onOpen, stop }) {
           ))}
         </div>
       )}
+      </div>
     </>
+  );
+}
+
+function CompactPicker({ anchor, r, onPick, onClose }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ left: -9999, top: -9999 });
+  useLayoutEffect(() => {
+    const a = anchor.current?.getBoundingClientRect();
+    const el = ref.current;
+    if (!a || !el) return;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, a.right - w));
+    const top = a.top - h - 6 >= 8 ? a.top - h - 6 : Math.min(window.innerHeight - h - 8, a.bottom + 6);
+    setPos({ left, top });
+  }, [anchor]);
+  useEffect(() => {
+    const outside = (e) => { if (!ref.current?.contains(e.target) && !anchor.current?.contains(e.target)) onClose(); };
+    const key = (e) => { if (e.key === 'Escape') onClose(); };
+    const scroll = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', key);
+    window.addEventListener('scroll', scroll, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', scroll, true);
+    };
+  }, [anchor, onClose]);
+  return createPortal(
+    <div ref={ref} className="hs-picker hs-picker-floating" style={pos} role="menu" data-test="feed-picker" onClick={(e) => e.stopPropagation()}>
+      {r.emoji.map((x) => (
+        <button key={x.e} type="button" role="menuitemcheckbox" aria-checked={x.mine} className={'hs-pick ' + (x.mine ? 'on' : '')} aria-label={'React ' + x.e} data-test={'feed-emoji-' + x.e} onClick={(e) => { e.stopPropagation(); onPick(x.e); }}>{x.e}</button>
+      ))}
+    </div>, document.body);
+}
+
+/** Two-line post for the small home embed. Shows only the same public cards as the full page. */
+function CompactPost({ it, now, me, handle, reload, onOpen }) {
+  const [picker, setPicker] = useState(false);
+  const anchor = useRef(null);
+  const close = useCallback(() => setPicker(false), []);
+  const author = it.win || it.loss;
+  const name = handle(author.name);
+  const [code, hand] = it.id.split(':');
+  const r = it.reactions;
+  const top = r.emoji.filter((x) => x.count > 0).sort((a, b) => b.count - a.count)[0];
+  const act = async (path, body) => { try { await api('POST', '/hoof-social/' + code + '/' + hand + '/' + path, body); await reload(); } catch { /* next refresh shows the truth */ } };
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(e); };
+  const side = (p, kind) => p?.cards ? (
+    <span className={'hs-side hs-' + kind} data-test={'feed-' + kind} title={handle(p.name)}><Cards cards={p.cards} /></span>
+  ) : null;
+  const result = it.win && it.loss
+    ? (it.covered ? 'took ' + money(it.win.net) + ' off ' + handle(it.loss.name) : 'won ' + money(it.win.net) + ' · ' + handle(it.loss.name) + ' lost ' + money(Math.abs(it.loss.net)))
+    : it.win ? 'won ' + money(it.win.net) : 'lost ' + money(Math.abs(it.loss.net));
+  const meta = [money(it.pot) + ' pot', kindLabel(it), ...it.tags].join(' · ');
+  return (
+    <article className="hs-post hs-compact" data-test="feed-item" data-id={it.id} onClick={(e) => { if (e.currentTarget.contains(e.target)) onOpen(it.id); }}>
+      <Avatar p={author} size={28} />
+      <div className="hs-c1">
+        <span className="hs-c1-text" data-test="feed-body" title={name + ' ' + result}>
+          <span className="hs-name">{name}</span>{' '}<Body it={it} handle={handle} compact />
+        </span>
+        <time className="hs-time">{shortAgo(it.at, now)}</time>
+      </div>
+      <div className="hs-c2">
+        <span className="hs-c2-cards" data-test="feed-media" title={meta}>
+          {side(it.win, 'win')}
+          <span className="hs-board" aria-label="Board">{it.board?.length ? <Cards cards={it.board} /> : <span className="hs-mucked">no board</span>}</span>
+          {side(it.loss, 'loss')}
+          {it.shown?.map((p) => <span key={p.id} className="hs-other" title={handle(p.name)}><Cards cards={p.cards} /></span>)}
+        </span>
+        <span className="hs-cpot num" title={meta}>{money(it.pot)}</span>
+        <span className="hs-cacts" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="hs-cact" onClick={stop(() => onOpen(it.id))} data-test="feed-reply" aria-label={it.comments.length + ' replies'}>
+            <span aria-hidden="true">💬</span>{it.comments.length > 0 && <span className="num">{it.comments.length}</span>}
+          </button>
+          <button type="button" className={'hs-cact hs-like ' + (r.mine === 'like' ? 'on' : '')} aria-pressed={r.mine === 'like'} aria-label={'Like, ' + r.likes} onClick={stop(() => act('react', { kind: 'like' }))} data-test="feed-like" disabled={!me}>
+            <span aria-hidden="true">👍</span>{r.likes > 0 && <span className="num">{r.likes}</span>}
+          </button>
+          <button type="button" className={'hs-cact hs-dislike ' + (r.mine === 'dislike' ? 'on' : '')} aria-pressed={r.mine === 'dislike'} aria-label={'Dislike, ' + r.dislikes} onClick={stop(() => act('react', { kind: 'dislike' }))} data-test="feed-dislike" disabled={!me}>
+            <span aria-hidden="true">👎</span>{r.dislikes > 0 && <span className="num">{r.dislikes}</span>}
+          </button>
+          <button ref={anchor} type="button" className={'hs-cact hs-cemoji ' + (top?.mine || picker ? 'on' : '')} aria-expanded={picker} aria-label="React with an emoji" onClick={stop(() => setPicker((v) => !v))} data-test="feed-react" disabled={!me}>
+            {top ? <><span aria-hidden="true">{top.e}</span><span className="num">{top.count}</span></> : <span aria-hidden="true">☺+</span>}
+          </button>
+        </span>
+      </div>
+      {picker && <CompactPicker anchor={anchor} r={r} onClose={close} onPick={async (emoji) => { setPicker(false); await act('emoji', { emoji }); }} />}
+    </article>
   );
 }
 
@@ -130,7 +221,7 @@ function Post({ it, now, me, handle, reload, onOpen, detail = false }) {
   const open = () => { if (!detail) onOpen(it.id); };
   return (
     <article className={`hs-post ${detail ? 'detail' : ''}`} data-test="feed-item" data-id={it.id} onClick={open}>
-      <Avatar p={author} size={detail ? 46 : 40} />
+      <Avatar p={author} size={detail ? 40 : 34} />
       <div className="hs-main">
         <div className="hs-byline">
           <span className="hs-name">{name}</span>
@@ -234,27 +325,59 @@ export function HoofSocialPage({ path = window.location.pathname }) {
   );
 }
 
+const HOME_TAB_KEY = 'asyncPoker.home.socialTab';
+
 /**
- * Home page embed, directly below the leaderboard: a bordered panel with its own inner scroll, holding the same
- * tweet-like timeline. Tapping a post or its reply icon opens the thread page.
+ * Home page module below Up Now: one small bordered box with two tabs, Hoof Social (default) and Leaderboard.
+ * Both tabs use the same fixed height and their own inner scroll. The last tab is remembered on this device.
  */
-export function HoofSocialModule() {
+export function HoofSocialModule({ leaderboard = null }) {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const { d, err, load } = useFeed(30000);
-  if (err) return null;
+  const uid = useId();
+  const [slot, setSlot] = useState(null);
+  const [tab, setTab] = useState(() => {
+    try { return window.localStorage.getItem(HOME_TAB_KEY) === 'leaderboard' ? 'leaderboard' : 'hoof'; }
+    catch { return 'hoof'; }
+  });
   const items = d ? d.items : [];
   const openThread = (id) => navigate(threadPath(id));
+  const current = leaderboard && tab === 'leaderboard' ? 'leaderboard' : 'hoof';
+  const choose = (next) => {
+    setTab(next);
+    try { window.localStorage.setItem(HOME_TAB_KEY, next); } catch { /* private browsing */ }
+  };
+  const onKey = (e) => {
+    if (!leaderboard || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? 'hoof' : e.key === 'End' ? 'leaderboard' : current === 'hoof' ? 'leaderboard' : 'hoof';
+    choose(next);
+    document.getElementById(uid + '-' + next + '-tab')?.focus();
+  };
+  const tabButton = (key, label) => (
+    <button type="button" role="tab" id={uid + '-' + key + '-tab'} aria-controls={uid + '-panel'} aria-selected={current === key} tabIndex={current === key ? 0 : -1}
+      className={'hs-tab ' + (current === key ? 'on' : '')} onClick={() => choose(key)} data-test={'home-tab-' + key}>{label}</button>
+  );
   return (
-    <section className="hs-embed" data-test="hoof-social-module" aria-label="Hoof Social">
+    <section className="hs-embed" data-test="hoof-social-module" aria-label="Hoof Social and Leaderboard">
       <div className="hs-embed-hd">
-        <h2 className="hs-embed-title">Hoof <span className="script neon-pink">Social</span></h2>
-        <button type="button" className="hs-embed-all" onClick={() => navigate('/hoof-social')} data-test="hoof-social-see-all">See all →</button>
+        <div className="hs-tabs" role="tablist" aria-label="Home activity" onKeyDown={onKey}>
+          {tabButton('hoof', 'Hoof Social')}
+          {leaderboard && tabButton('leaderboard', 'Leaderboard')}
+        </div>
+        {current === 'hoof'
+          ? <button type="button" className="hs-embed-all" onClick={() => navigate('/hoof-social')} data-test="hoof-social-see-all">See all →</button>
+          : <div className="hs-embed-slot" ref={setSlot} />}
       </div>
-      <div className="hs-embed-scroll" data-test="hoof-social-module-scroll" tabIndex={0} role="region" aria-label="Hoof Social timeline">
-        {!d ? <p className="hs-embed-empty">Loading…</p>
-          : items.length === 0 ? <p className="hs-embed-empty">No pots over {money(d.minPot)} in the last {d.windowHours} hours.</p>
-            : items.map((it) => <Post key={it.id} it={it} now={d.now} me={d.me} handle={handle} reload={load} onOpen={openThread} />)}
+      <div key={current} id={uid + '-panel'} className={'hs-embed-scroll ' + (current === 'leaderboard' ? 'hs-lb-scroll' : '')}
+        data-test={current === 'hoof' ? 'hoof-social-module-scroll' : 'home-leaderboard-scroll'} tabIndex={0} role="tabpanel" aria-labelledby={uid + '-' + current + '-tab'}>
+        {current === 'leaderboard'
+          ? React.cloneElement(leaderboard, { controls: slot })
+          : err ? <p className="hs-embed-empty" role="status">{err.message || 'Could not load Hoof Social.'}</p>
+            : !d ? <p className="hs-embed-empty">Loading…</p>
+              : items.length === 0 ? <p className="hs-embed-empty">No pots over {money(d.minPot)} in the last {d.windowHours} hours.</p>
+                : items.map((it) => <CompactPost key={it.id} it={it} now={d.now} me={d.me} handle={handle} reload={load} onOpen={openThread} />)}
       </div>
     </section>
   );

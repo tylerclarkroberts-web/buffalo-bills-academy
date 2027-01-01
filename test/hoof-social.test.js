@@ -283,3 +283,23 @@ test('http: gate off returns 404 and stops recording', async () => {
   const off = new HoofSocial({ store: new Store(dir), live: false });
   assert.equal(off.scanAll(), 0);
 });
+
+test('home module: compact tabbed feed below unchanged Up Now, with coarse-pointer hit areas', () => {
+  const read = (f) => fs.readFileSync(new URL('../client/src/' + f, import.meta.url), 'utf8');
+  const jsx = read('HoofSocial.jsx');
+  const css = read('hoof-social.css');
+  const mobile = read('MobileLobby.jsx');
+  const home = read('Home.jsx');
+  const compact = jsx.slice(jsx.indexOf('function CompactPost('), jsx.indexOf('/** One tweet-like post. */'));
+  assert.ok(compact.includes('<Avatar p={author} size={28} />'));
+  assert.ok(!compact.includes('hs-handle') && !compact.includes('hs-chips') && !compact.includes('💰'));
+  assert.ok(jsx.includes("window.localStorage.setItem(HOME_TAB_KEY, next)"));
+  assert.ok(jsx.includes("tabButton('hoof', 'Hoof Social')") && jsx.includes("tabButton('leaderboard', 'Leaderboard')"));
+  assert.ok(css.includes('overscroll-behavior: contain'));
+  assert.deepEqual([...css.matchAll(/@media[^{]+/g)].map((m) => m[0].trim()).filter((m, i, a) => a.indexOf(m) === i), ['@media (pointer: coarse)']);
+  assert.ok(mobile.indexOf('<h2>Up Now') < mobile.indexOf('<HoofSocialModule'));
+  assert.ok(home.includes('<HoofSocialModule leaderboard='));
+  assert.equal(/(^|[},])\s*\.ml-(body|hd|empty|more|games-btn|list|u)\b[^,{]*\{/m.test(css.replace(/\.ml-body \.hs-embed/g, '')), false, 'Hoof Social does not restyle Up Now');
+  const phone = read('mobile-lobby.css');
+  assert.match(phone, /\.ml-hd h2 \{\s*font: 400 28px/);
+});
