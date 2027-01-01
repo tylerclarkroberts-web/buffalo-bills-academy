@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { api } from './api.js';
 import { navigate } from './App.jsx';
 import { Bust } from './avatar/Bust.jsx';
-import { Card } from './Card.jsx';
+import { bestHand } from '../../server/engine/evaluator.js';
 import { useCoarsePointer } from './ui.jsx';
 import { useModes } from './modes/Modes.jsx';
 import { familyHandle } from './modes/family.js';
@@ -53,9 +53,20 @@ function Avatar({ p, size = 40 }) {
   return <span className="hs-av" style={{ width: size, height: size }}><Bust id={p.id} avatar={p.avatar} size={Math.round(size * 0.92)} still /></span>;
 }
 
-function Cards({ cards }) {
-  if (!cards?.length) return null;
-  return <span className="hs-cards">{cards.map((c, i) => <Card key={i} card={c} size="sm" />)}</span>;
+/**
+ * What the winning hand was, in words. The server already names each hand shown at showdown (the same
+ * describeScore text the table uses, e.g. "Full House, Kings full of Fives"); if an older record has the
+ * winner's cards but no name, it is worked out here with the same evaluator. A fold win has no made hand
+ * to name, so it says so instead of inventing one.
+ */
+export function winningHandText(it) {
+  if (it.endedBy === 'fold') return 'Took it on a fold';
+  const w = it.win;
+  if (w?.hand) return w.hand;
+  if (w?.cards?.length === 2 && it.board?.length >= 5) {
+    try { return bestHand([...w.cards, ...it.board]).name; } catch { /* fall through */ }
+  }
+  return it.endedBy === 'showdown' ? 'Won at showdown' : null;
 }
 
 /** Post body. The author is the big winner, so the body reads as their post. */
@@ -68,23 +79,15 @@ function Body({ it, handle, compact = false }) {
   return <>lost <b className="num">{money(Math.abs(it.loss.net))}</b></>;
 }
 
-function Media({ it, handle }) {
-  const side = (p, kind) => p && (
-    <span className={`hs-side hs-${kind}`} data-test={`feed-${kind}`} title={handle(p.name)}>
-      {p.cards ? <Cards cards={p.cards} /> : <span className="hs-mucked">{kind === 'loss' ? 'mucked' : ''}</span>}
-    </span>
-  );
+function Media({ it }) {
+  const text = winningHandText(it);
+  const fold = it.endedBy === 'fold';
   return (
     <div className="hs-media" data-test="feed-media">
-      <div className="hs-media-cards">
-        {side(it.win, 'win')}
-        <span className="hs-board" aria-label="Board">{it.board?.length ? <Cards cards={it.board} /> : <span className="hs-mucked">no board</span>}</span>
-        {side(it.loss, 'loss')}
-        {it.shown?.length > 0 && it.shown.map((p) => <span key={p.id} className="hs-other" title={handle(p.name)}><Cards cards={p.cards} /></span>)}
-      </div>
+      {text && <span className={'hs-handname' + (fold ? ' hs-handname-fold' : '')} data-test="feed-hand">{text}</span>}
       <div className="hs-meta">
         <span className="hs-pot num">{money(it.pot)} pot</span>
-        {it.tags.map((t) => <span key={t} className={`hs-tag hs-tag-${t.replace(/[^a-z]/g, '')}`}>{t}</span>)}
+        {it.tags.map((t) => <span key={t} className={'hs-tag hs-tag-' + t.replace(/[^a-z]/g, '')}>{t}</span>)}
       </div>
     </div>
   );
@@ -170,9 +173,6 @@ function CompactPost({ it, now, me, handle, reload, onOpen }) {
   const top = r.emoji.filter((x) => x.count > 0).sort((a, b) => b.count - a.count)[0];
   const act = async (path, body) => { try { await api('POST', '/hoof-social/' + code + '/' + hand + '/' + path, body); await reload(); } catch { /* next refresh shows the truth */ } };
   const stop = (fn) => (e) => { e.stopPropagation(); fn(e); };
-  const side = (p, kind) => p?.cards ? (
-    <span className={'hs-side hs-' + kind} data-test={'feed-' + kind} title={handle(p.name)}><Cards cards={p.cards} /></span>
-  ) : null;
   const result = it.win && it.loss
     ? (it.covered ? 'took ' + money(it.win.net) + ' off ' + handle(it.loss.name) : 'won ' + money(it.win.net) + ' · ' + handle(it.loss.name) + ' lost ' + money(Math.abs(it.loss.net)))
     : it.win ? 'won ' + money(it.win.net) : 'lost ' + money(Math.abs(it.loss.net));
@@ -187,12 +187,7 @@ function CompactPost({ it, now, me, handle, reload, onOpen }) {
         <time className="hs-time">{shortAgo(it.at, now)}</time>
       </div>
       <div className="hs-c2">
-        <span className="hs-c2-cards" data-test="feed-media" title={meta}>
-          {side(it.win, 'win')}
-          <span className="hs-board" aria-label="Board">{it.board?.length ? <Cards cards={it.board} /> : <span className="hs-mucked">no board</span>}</span>
-          {side(it.loss, 'loss')}
-          {it.shown?.map((p) => <span key={p.id} className="hs-other" title={handle(p.name)}><Cards cards={p.cards} /></span>)}
-        </span>
+        <span className={'hs-c2-hand' + (it.endedBy === 'fold' ? ' hs-handname-fold' : '')} data-test="feed-media" title={meta}>{winningHandText(it)}</span>
         <span className="hs-cpot num" title={meta}>{money(it.pot)}</span>
         <span className="hs-cacts" onClick={(e) => e.stopPropagation()}>
           <button type="button" className="hs-cact" onClick={stop(() => onOpen(it.id))} data-test="feed-reply" aria-label={it.comments.length + ' replies'}>
@@ -232,7 +227,7 @@ function Post({ it, now, me, handle, reload, onOpen, detail = false }) {
           <time className="hs-time">{shortAgo(it.at, now)}</time>
         </div>
         <p className="hs-body" data-test="feed-body"><Body it={it} handle={handle} /></p>
-        <Media it={it} handle={handle} />
+        <Media it={it} />
         <Actions it={it} me={me} reload={reload} onOpen={onOpen} />
       </div>
     </article>
