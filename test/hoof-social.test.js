@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
-import { HoofSocial, feedHandsOfTable, HOOF_SOCIAL_LIVE, FEED_WINDOW_MS } from '../server/hoofSocial.js';
+import { HoofSocial, feedHandsOfTable, HOOF_SOCIAL_LIVE, FEED_WINDOW_MS, FEED_KEEP_MS, rankScore } from '../server/hoofSocial.js';
 
-// Hoof Social (server/hoofSocial.js): big Hold'em wins and losses from the last 6 hours, with reactions and comments.
+// Hoof Social (server/hoofSocial.js): big Hold'em wins and losses from the last 24 hours, with reactions and comments.
 
 const P = { ann: 'p-ann', bo: 'p-bo', cy: 'p-cy' };
 const NAME = { [P.ann]: 'Ann', [P.bo]: 'Bo', [P.cy]: 'Cy' };
@@ -79,12 +79,37 @@ test('selection: contested pot must be strictly over $1,000', () => {
   assert.equal(feed.feed(P.cy).items[0].pot, 1002);
 });
 
-test('selection: only hands from the last 6 hours', () => {
-  const recent = bigShowdown(1, NOW - 6 * H + 60_000);
-  const old = bigShowdown(2, NOW - 6 * H - 60_000);
-  const { feed } = fixture({ tables: [table('BBBBBB', [recent, old])] });
-  assert.deepEqual(feed.feed(P.cy).items.map((i) => i.id), ['BBBBBB:1']);
-  assert.equal(FEED_WINDOW_MS, 6 * H);
+test('selection: only hands from the last 24 hours', () => {
+  const recent = bigShowdown(1, NOW - 24 * H + 60_000);
+  const old = bigShowdown(2, NOW - 24 * H - 60_000);
+  const middle = bigShowdown(3, NOW - 12 * H);
+  const boundary = bigShowdown(4, NOW - 24 * H);
+  const { feed } = fixture({ tables: [table('BBBBBB', [recent, old, middle, boundary])] });
+  const view = feed.feed(P.cy);
+  assert.deepEqual(view.items.map((i) => i.id), ['BBBBBB:3', 'BBBBBB:1']);
+  assert.equal(FEED_WINDOW_MS, 24 * H);
+  assert.equal(view.windowHours, 24);
+  assert.ok(FEED_KEEP_MS >= FEED_WINDOW_MS);
+});
+
+test('ranking: pot size counts, and recency halves the weight every 12 hours', () => {
+  const at = (hours, pot = 3100) => ({ at: NOW - hours * H, pot });
+  assert.equal(rankScore(at(0), NOW), 3100);
+  assert.equal(rankScore(at(12), NOW), 1550);
+  assert.equal(rankScore(at(24), NOW), 775);
+  assert.equal(rankScore(at(-1), NOW), 3100);
+  assert.ok(rankScore(at(23, 8500), NOW) < rankScore(at(5, 4000), NOW));
+  assert.ok(rankScore(at(20, 12000), NOW) > rankScore(at(1, 1500), NOW));
+
+  const older = bigShowdown(1, NOW - 20 * H);
+  const newer = bigShowdown(2, NOW - 2 * H);
+  const { feed } = fixture({ tables: [table('RANKAA', [older, newer])] });
+  assert.deepEqual(feed.feed(P.cy).items.map((i) => i.id), ['RANKAA:2', 'RANKAA:1']);
+});
+
+test('page subtitle: last 24 hours, from the server or as the initial fallback', () => {
+  const jsx = fs.readFileSync(new URL('../client/src/HoofSocial.jsx', import.meta.url), 'utf8');
+  assert.ok(jsx.includes("Big Hold'em wins and losses · last {d?.windowHours || 24} hours"));
 });
 
 test('selection: private tables and tourneys are included, bot practice is excluded', () => {
@@ -215,6 +240,13 @@ test('reactions and comments are pruned 7 days after the hand', () => {
   feed.now = () => now;
   feed.react(P.ann, 'PRUNEA:1', 'like');
   feed.comment(P.ann, 'PRUNEA:1', 'nice');
+  now = NOW + 22 * H;
+  const late = feed.feed(P.ann).items;
+  assert.deepEqual(late.map((i) => i.id), ['PRUNEA:1']);
+  assert.equal(late[0].comments.length, 1);
+  now = NOW + 23 * H;
+  assert.equal(feed.feed(P.ann).items.length, 0);
+  assert.ok(feed.doc.hands['PRUNEA:1']);
   now = NOW + 6 * 24 * H;
   feed.feed(P.ann);
   assert.ok(feed.doc.reactions['PRUNEA:1']);

@@ -1,4 +1,4 @@
-// The Hold'em highlights feed: big wins and big losses from finished Texas Hold'em hands in the last few hours.
+// The Hold'em highlights feed: big wins and big losses from finished Texas Hold'em hands in the last 24 hours.
 // Tyler, Dec 31, 2026: "Make a curated poker feed that highlights the big wins and big losses in Holdem from the last
 // few hours. All people to like, dislike, emoji, and comment on them." And: "Include private tables."
 //
@@ -21,8 +21,10 @@ import { bestHand, compareScores, CATEGORY } from './engine/evaluator.js';
 
 /** On: the highlights feed is served and linked from the poker lobby. Off: every feed route is 404 and the link hides. */
 export const HOOF_SOCIAL_LIVE = true;
-/** "The last few hours": hands that ended within this long. */
-export const FEED_WINDOW_MS = 6 * 60 * 60 * 1000;
+/** Hands that ended within this long (the last 24 hours). */
+export const FEED_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** A hand's ranking weight halves every 12 hours. */
+export const FEED_RANK_HALF_LIFE_MS = 12 * 60 * 60 * 1000;
 /** Hands, reactions and comments are kept this long after the hand ended, then pruned. */
 export const FEED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** Same bar as the big-hand animations: the contested pot must be strictly bigger than $1,000. */
@@ -167,10 +169,10 @@ export function tagsFor(h) {
   return tags;
 }
 
-/** Curated order: bigger pots first, newer hands first. score = pot x (0.5 + 0.5 x share of the window left). */
-export function rankScore(h, now, windowMs = FEED_WINDOW_MS) {
-  const age = Math.max(0, Math.min(1, (now - h.at) / windowMs));
-  return h.pot * (1 - 0.5 * age);
+/** Curated order: bigger pots first, newer hands first. score = pot x recency, halving every 12 hours (full, 1/2 at 12h, 1/4 at 24h). */
+export function rankScore(h, now) {
+  const age = Math.max(0, now - h.at);
+  return h.pot * Math.pow(0.5, age / FEED_RANK_HALF_LIFE_MS);
 }
 
 export class HoofSocial {

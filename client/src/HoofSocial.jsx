@@ -1,4 +1,4 @@
-// Hoof Social (/hoof-social and /hoof-social/<code>/<hand>): big Hold'em wins and losses from the last few hours,
+// Hoof Social (/hoof-social and /hoof-social/<code>/<hand>): big Hold'em wins and losses from the last 24 hours,
 // as a timeline of tweet-like posts with replies, likes, dislikes and emoji reactions. The home page embeds the same
 // timeline in its own scroll box under the leaderboard.
 // Tyler, Dec 31, 2026: "I want it to look and act more like twitter, it should have its own embedded box where you can
@@ -306,7 +306,7 @@ export function HoofSocialPage({ path = window.location.pathname }) {
             ? <button type="button" className="hs-back" onClick={() => navigate('/hoof-social')} data-test="feed-thread-back" aria-label="Back to Hoof Social">←</button>
             : null}
           <h1 className="hs-pagetitle">{threadId ? 'Thread' : <>Hoof <span className="script neon-pink">Social</span></>}</h1>
-          {!threadId && <span className="pf-sub">Big Hold'em wins and losses · last {d?.windowHours || 6} hours</span>}
+          {!threadId && <span className="pf-sub">Big Hold'em wins and losses · last {d?.windowHours || 24} hours</span>}
           <button type="button" className="linkish pf-back" onClick={() => navigate('/')}>Poker lobby →</button>
         </div>
         {err ? <p className="error" role="alert" data-test="feed-error">{errText}</p>
