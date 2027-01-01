@@ -175,6 +175,35 @@ test('Plinko drops award real cash + Diamond Pickaxe, Cool Snail, Bug Gear, and 
   assert.ok(shop.tobaccoOf(player.id).includes(r4.outcome.bonusItem.id));
 });
 
+test('Plinko gear and toy prizes tell the player to equip them in the Barn Gear tab', (t) => {
+  for (const slot of [3, 5]) {
+    for (const [index, id] of BUG_GEAR_POOL.entries()) {
+      const path = Array.from({ length: 8 }, (_, i) => (i < slot ? 1 : 0));
+      const queue = [...path, index, ...path, 0];
+      const { ps, player, shop } = makeFixture(t, { randInt: (n) => (queue.length ? queue.shift() % n : 0) });
+      const rec = ps.ensure(player.id);
+      rec.pendingRewards.push(
+        { id: 'gear', level: 2, lumpSum: 3000, earnedAt: Date.now() },
+        { id: 'duplicate', level: 2, lumpSum: 3000, earnedAt: Date.now() },
+      );
+
+      const { outcome } = ps.claim(player, { mode: 'plinko', rewardId: 'gear' });
+      assert.equal(outcome.slotIndex, slot);
+      assert.equal(outcome.bonusItem.id, id);
+      assert.equal(outcome.bonusItem.alreadyOwned, false);
+      assert.equal(shop.inv(player.id).own[id], 1);
+      assert.ok(['gear', 'defense', 'toy'].includes(ITEM[id].slot), id + ' belongs in the Barn Gear tab');
+      assert.equal(outcome.bonusItem.detail, "Equip it on a bug in the Barn's Gear tab.");
+      assert.equal(outcome.detail, outcome.bonusItem.detail);
+
+      for (const other of BUG_GEAR_POOL) shop.inv(player.id).own[other] = 1;
+      const duplicate = ps.claim(player, { mode: 'plinko', rewardId: 'duplicate' }).outcome;
+      assert.equal(duplicate.bonusItem.alreadyOwned, true);
+      assert.equal(duplicate.detail, 'You already hold ' + ITEM[BUG_GEAR_POOL[0]].name + ' — keeping your full cash payout!');
+    }
+  }
+});
+
 test('High-Roller Diamond Pickaxe actually boosts Acid Mines fill rate (12x) and pool richness (+15%)', (t) => {
   const { store, accounts, player, clock } = makeFixture(t);
   const minesPlain = new Mines({ store, accounts, now: () => clock.now, owned: () => ({}), randInt: () => 20000, scareInt: (n) => n - 1, poolInt: () => 99999, caveInt: () => 99, twinInt: () => 99, vein: () => ({ veinMs: 60000, cells: 7 }) });

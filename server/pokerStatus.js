@@ -388,7 +388,7 @@ export class PokerStatus {
     }
 
     if (bonusKind === 'gear') {
-      return this.#grantFromPool(playerId, BUG_GEAR_POOL, 'gear', '⚔️', 'Moved into your Bug Gear bag in the General Store.');
+      return this.#grantFromPool(playerId, BUG_GEAR_POOL, 'gear', '⚔️', "Equip it on a bug in the Barn's Gear tab.");
     }
 
     if (bonusKind === 'tobacco') {
