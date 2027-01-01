@@ -27,7 +27,8 @@ import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { SatireAds } from './ads/SatireAds.jsx';
 import { PromptnessWheelModal } from './PromptnessWheel.jsx';
 import { LobbyPromptness } from './PromptnessProgress.jsx';
-import MobileLobby from './MobileLobby.jsx';
+import MobileLobby, { MobileLeaderboard } from './MobileLobby.jsx';
+const HoofSocialModule = lazy(() => import('./HoofSocial.jsx').then((m) => ({ default: m.HoofSocialModule })));
 const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
 
 export function SignIn({ compact = false, next, startMode = 'in' }) {
@@ -369,6 +370,8 @@ const TABLE_GAMES = { poker: ['Poker', '/t/', '/new'], blackjack: ['Blackjack', 
 const isOpenTable = (t) => !['closed', 'over'].includes(t.status);
 const openTables = (tables) => tables.filter(isOpenTable);
 function TableList({ tables, loaded, loading, error, pending, retry, setTab, game }) {
+  const { config, me } = useSession();
+  const combined = game === "poker" && !!config?.hoofSocial;
   const { safe: family } = useModes();
   const labelOf = (t) => displayTableName(t, t.name, family);
   const who = (n) => (family ? familyHandle(n) : n);
@@ -401,7 +404,14 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
     </button>
   ) : null;
   const header = <>
-    {scrollList && poker ? (
+    {combined ? (
+      <>
+        {multi && <div className={scrollList ? 'tables-tools' : 'tables-head-row'}>{multi}</div>}
+        <Suspense fallback={<MobileLeaderboard me={me || {}} />}>
+          <HoofSocialModule leaderboard={<MobileLeaderboard me={me || {}} compact />} />
+        </Suspense>
+      </>
+    ) : scrollList && poker ? (
       <div className="tables-tools">
         <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={18} strap={false} glint={false} mini /><GrandCicada size={15} strap={false} glint={false} mini /><CasiRoach size={13} strap={false} glint={false} mini /><span>Leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>
         {multi}

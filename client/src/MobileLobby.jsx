@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, signOut } from './api.js';
+import { api, signOut, useSession } from './api.js';
+import { createPortal } from 'react-dom';
 import { navigate, rememberTable, goToMines } from './App.jsx';
 import { Mark, VENUE } from './theme.jsx';
 import { Bust } from './avatar/Bust.jsx';
@@ -14,6 +15,7 @@ import { PokerStatusBar } from './PokerStatusBar.jsx';
 import { PokerPlinkoModal } from './PokerPlinkoModal.jsx';
 import { InviteGate } from './NotifyCard.jsx';
 import './mobile-lobby.css';
+const HoofSocialModule = React.lazy(() => import('./HoofSocial.jsx').then((m) => ({ default: m.HoofSocialModule })));
 import { BunkmeisterHeaderPill } from './audio/BunkmeisterPlayer.jsx';
 
 function fmtWait(ms) {
@@ -144,7 +146,7 @@ function MobileAccountMenu({ me, onGo }) {
   );
 }
 
-function MobileLeaderboard({ me }) {
+export function MobileLeaderboard({ me, compact = false, controls = null }) {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const [board, setBoard] = useState('poker'); // 'poker' | 'money'
@@ -202,7 +204,23 @@ function MobileLeaderboard({ me }) {
   const loading = board === 'poker' ? !pokerData : !moneyData;
 
   return (
-    <section className="ml-lb-sec" data-test="ml-leaderboard">
+    <section className={compact ? "ml-lb-sec ml-lb-compact" : "ml-lb-sec"} data-test="ml-leaderboard">
+      {compact ? (controls ? createPortal(
+        <div className="ml-lb-ctrls">
+          <div className="ml-lb-seg" role="tablist" aria-label="Leaderboard mode">
+            <button type="button" role="tab" aria-selected={board === 'poker'} className={board === 'poker' ? 'on' : ''} onClick={() => setBoard('poker')} data-test="ml-lb-tab-poker">Poker</button>
+            <button type="button" role="tab" aria-selected={board === 'money'} className={board === 'money' ? 'on' : ''} onClick={() => setBoard('money')} data-test="ml-lb-tab-money">Net</button>
+          </div>
+          <button
+            type="button"
+            className="ml-lb-full"
+            onClick={() => navigate(board === 'poker' ? '/leaderboard/poker' : '/leaderboard')}
+            data-test="ml-lb-full"
+          >
+            Full →
+          </button>
+        </div>
+      , controls) : null) : (
       <div className="ml-lb-hd">
         <h2>Leaderboard</h2>
         <div className="ml-lb-ctrls">
@@ -221,6 +239,7 @@ function MobileLeaderboard({ me }) {
         </div>
       </div>
 
+      )}
       {loading ? (
         <div className="ml-lb"><div className="ml-lb-loading">Loading standings…</div></div>
       ) : (
@@ -276,6 +295,7 @@ export default function MobileLobby({
   renderTurns,
   renderGamesPromos,
 }) {
+  const { config } = useSession();
   const { safe: family } = useModes();
   const who = (n) => (family ? familyHandle(n) : n);
   const partyOk = !!me?.party;
@@ -511,8 +531,10 @@ export default function MobileLobby({
               <span className="ml-games-arrow">All →</span>
             </button>
 
-            {/* Leaderboard: 1st, 2nd, Last + Watches */}
-            <MobileLeaderboard me={me} />
+            {/* Below Up Now: one small module with Hoof Social and Leaderboard tabs */}
+            {config?.hoofSocial === false
+              ? <MobileLeaderboard me={me} />
+              : <React.Suspense fallback={<MobileLeaderboard me={me} />}><HoofSocialModule leaderboard={<MobileLeaderboard me={me} compact />} /></React.Suspense>}
           </>
         )}
 

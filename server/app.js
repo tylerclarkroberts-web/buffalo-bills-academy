@@ -49,6 +49,7 @@ import { Avatars } from './avatars.js';
 import { PokerBoard } from './pokerBoard.js';
 import { WatchStipends } from './watchStipends.js';
 import { RareHands } from './rareHands.js';
+import { HoofSocial, FeedError, HOOF_SOCIAL_LIVE } from './hoofSocial.js';
 import { PRIVACY_HTML, TERMS_HTML } from './legal.js';
 import { Market } from './market.js';
 import { cents } from './accounts.js';
@@ -297,6 +298,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     publicUrl, hasBots: tableHasBots });
   service.slackRareHands = slackRareHands;
   service.onTableChanged = ((prev) => (t, actorId) => { prev?.(t, actorId); rareHands.onTable(t); slackRareHands.onTable(t); })(service.onTableChanged);
+  // The Hold'em highlights feed (server/hoofSocial.js): big wins and losses from the last few hours, with reactions and comments.
+  const hoofSocial = new HoofSocial({ store: service.store, now: service.now, live: HOOF_SOCIAL_LIVE });
+  hoofSocial.avatarOf = (p) => avatars.info(p);
+  service.hoofSocial = hoofSocial;
+  service.onTableChanged = ((prev) => (t, actorId) => { prev?.(t, actorId); hoofSocial.onTable(t); })(service.onTableChanged);
   barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   barn.onAccepted = (facts) => { slack.accepted(facts); alerts.accepted(facts); };
   barn.onWaiting = (facts) => { slack.waiting(facts); alerts.waiting(facts); };
@@ -431,7 +437,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
 
   api.get('/health', (req, res) => res.json({ ok: true, time: service.now() }));
   app.get('/healthz', (req, res) => res.json({ ok: true }));
-  api.get('/auth/config', (req, res) => res.json({ google: googleOn, password: true, dev: config.devLogin, guest: guestAllowed }));
+  api.get('/auth/config', (req, res) => res.json({ hoofSocial: HOOF_SOCIAL_LIVE, google: googleOn, password: true, dev: config.devLogin, guest: guestAllowed }));
   api.post('/players', wrap((req) => {
     if (!guestAllowed) throw new GameError('Please sign in first.', 403);
     return service.createPlayer(req.body?.name, { hidden: req.body?.hidden === true });
@@ -596,6 +602,24 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/watch-stipends/ack', needPlayer, wrap((req) => ({ watchDelivery: watchStipends.ack(req.player.id, String(req.body?.id || '')) })));
   // Rare hands: full houses and better that won a showdown, with the pot and who they beat. Reading is open like /poker/board.
   api.get('/poker/rare-hands', wrap((req) => rareHands.board(req.player?.id || null)));
+  // Hold'em highlights feed. Signed-in players read it and react; the gate HOOF_SOCIAL_LIVE turns it all off (404).
+  const feedCall = (fn) => (req, res) => { try { res.json(fn(req)); } catch (e) { if (e instanceof FeedError) return res.status(e.status).json({ error: e.message }); throw e; } };
+  const feedAdmin = (req) => isAdmin(req, adminCfg);
+  api.get('/hoof-social', needPlayer, feedCall((req) => hoofSocial.feed(req.player.id, { admin: feedAdmin(req) })));
+  api.get('/hoof-social/events', needPlayer, (req, res) => {
+    if (!hoofSocial.live) return res.status(404).end();
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    res.write(`data: ${JSON.stringify({ rev: hoofSocial.rev })}\n\n`);
+    const off = hoofSocial.listen((rev) => res.write(`data: ${JSON.stringify({ rev })}\n\n`));
+    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    req.on('close', () => { clearInterval(ping); off(); });
+  });
+  const feedId = (req) => `${String(req.params.code || '').toUpperCase()}:${Number(req.params.hand)}`;
+  api.post('/hoof-social/:code/:hand/react', needPlayer, feedCall((req) => hoofSocial.react(req.player.id, feedId(req), req.body?.kind)));
+  api.post('/hoof-social/:code/:hand/emoji', needPlayer, feedCall((req) => hoofSocial.emoji(req.player.id, feedId(req), req.body?.emoji)));
+  api.post('/hoof-social/:code/:hand/comments', needPlayer, feedCall((req) => hoofSocial.comment(req.player.id, feedId(req), req.body?.text)));
+  api.delete('/hoof-social/:code/:hand/comments/:id', needPlayer, feedCall((req) => hoofSocial.deleteComment(req.player.id, feedId(req), String(req.params.id), { admin: feedAdmin(req) })));
   api.post('/poker/watch/ack', needPlayer, wrap((req) => { pokerBoard.ack(req.player.id, Number(req.body?.id) || 0); return { watch: pokerBoard.viewFor(req.player.id) }; }));
   let elhalo = null;
   // Every board reads the same players: signed in (when Google sign-in is on), with a bankroll, and not hidden.

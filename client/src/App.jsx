@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import Home from './Home.jsx';
 import StartTablePage from './StartTable.jsx';
 import { Profile, Leaderboard } from './People.jsx';
+const HoofSocialPage = lazy(() => import('./HoofSocial.jsx').then((m) => ({ default: m.HoofSocialPage })));
 import Invest from './Invest.jsx';
 import { Shell } from './Shell.jsx';
 import { useSession, currentSession } from './api.js';
@@ -106,6 +107,7 @@ function Pages() {
   else if (path.startsWith('/profile')) page = <Profile key={`${me?.id || 'signed-out'}.self`} />;
   else if (p) page = <Profile key={`${me?.id || 'signed-out'}.${p[1]}`} id={p[1]} />;
   else if (path === '/worksheet') page = <Suspense fallback={<div className="screen" />}><Worksheet /></Suspense>;
+  else if (path === '/hoof-social' || path.startsWith('/hoof-social/')) page = <Suspense fallback={<div className="screen" />}><HoofSocialPage path={path} /></Suspense>;
   else if (path.startsWith('/leaderboard')) page = <Leaderboard path={path} />;
   else if (path.startsWith('/invest')) page = <Invest />;
   else if (path.startsWith('/briefcase')) page = <Suspense fallback={<div className="screen" />}><Briefcase /></Suspense>;
