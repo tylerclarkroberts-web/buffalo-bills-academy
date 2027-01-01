@@ -14,6 +14,7 @@ import { PokerStatusBar } from './PokerStatusBar.jsx';
 import { PokerPlinkoModal } from './PokerPlinkoModal.jsx';
 import { InviteGate } from './NotifyCard.jsx';
 import './mobile-lobby.css';
+const HoofSocialModule = React.lazy(() => import('./HoofSocial.jsx').then((m) => ({ default: m.HoofSocialModule })));
 import { BunkmeisterHeaderPill } from './audio/BunkmeisterPlayer.jsx';
 
 function fmtWait(ms) {
@@ -513,6 +514,8 @@ export default function MobileLobby({
 
             {/* Leaderboard: 1st, 2nd, Last + Watches */}
             <MobileLeaderboard me={me} />
+            {/* Hoof Social: the scrollable Hold'em highlights feed, directly below the leaderboard */}
+            <React.Suspense fallback={null}><HoofSocialModule /></React.Suspense>
           </>
         )}
 
