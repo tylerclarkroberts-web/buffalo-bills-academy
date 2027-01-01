@@ -254,6 +254,9 @@ export class HoofSocial {
       table: h.visibility === 'private' ? 'Private table' : h.table,
       kind: h.tourney ? 'tourney' : h.visibility === 'private' ? 'private' : 'cash',
       tags: tagsFor(h), win: side(h.win), loss: side(h.loss),
+      // True when the biggest loser lost at least the winner's whole net, so "took $X off Loser" is accurate.
+      covered: !!(h.win && h.loss && -h.loss.net >= h.win.net - 0.005),
+      loserCount: h.players.filter((p) => p.net < 0).length,
       shown: h.players.filter((p) => p.cards && p.playerId !== h.win?.playerId && p.playerId !== h.loss?.playerId)
         .map((p) => ({ ...this.who(p.playerId, p.name), cards: p.cards, hand: p.hand, net: p.net })),
       reactions: this.reactionsView(h.id, meId),

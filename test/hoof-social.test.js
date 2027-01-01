@@ -133,6 +133,30 @@ test('big winner and big loser use net chips, and the feed caps at 25', () => {
   assert.equal(items[0].loss.net, -1500);
 });
 
+test('wording: covered is true only when the biggest loser lost the winner\'s whole net', () => {
+  // Multi-way: Ann +1600, Bo -1500, Cy -100. Bo does not cover Ann's net.
+  const multi = fixture({ tables: [table('MULTI1', [bigShowdown(1, NOW - H)])] });
+  const m = multi.feed.feed(P.cy).items[0];
+  assert.equal(m.win.net, 1600);
+  assert.equal(m.loss.net, -1500);
+  assert.equal(m.covered, false);
+  assert.equal(m.loserCount, 2);
+  // Heads-up: Ann puts in 1500 and wins the pot, Bo puts in 1500. Bo covers Ann's whole net.
+  const hu = handLines(2, {
+    at: NOW - H,
+    seats: [0, 1],
+    acts: [[0, 'post', 10], [1, 'post', 20], [0, 'raise', 1490], [1, 'call', 1480]],
+    winners: [[0, 3000]],
+    shown: { 0: ['Ah', 'Ad'], 1: ['Kc', 'Kh'] },
+  });
+  const heads = fixture({ tables: [table('HEADS1', [hu])] });
+  const h = heads.feed.feed(P.cy).items[0];
+  assert.ok(h.win && h.loss, 'heads-up hand has both sides');
+  assert.equal(h.covered, true);
+  assert.equal(h.loserCount, 1);
+  assert.ok(-h.loss.net >= h.win.net - 0.005);
+});
+
 test('reactions: like and dislike toggle, are mutually exclusive, emoji toggle independently', () => {
   const { feed } = fixture({ tables: [table('REACTA', [bigShowdown(1, NOW - H)])] });
   const id = 'REACTA:1';

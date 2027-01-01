@@ -1,5 +1,9 @@
-// /hoof-social: the Hold'em highlights feed. Big wins and big losses from the last few hours, with likes, dislikes,
-// emoji reactions and comments. User text is only ever rendered as React text, so it is escaped and never linkified.
+// Hoof Social (/hoof-social and /hoof-social/<code>/<hand>): big Hold'em wins and losses from the last few hours,
+// as a timeline of tweet-like posts with replies, likes, dislikes and emoji reactions. The home page embeds the same
+// timeline in its own scroll box under the leaderboard.
+// Tyler, Dec 31, 2026: "I want it to look and act more like twitter, it should have its own embedded box where you can
+// scroll through the activity."
+// User text is only ever rendered as React text, so it is escaped and never linkified.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { navigate } from './App.jsx';
@@ -11,211 +15,247 @@ import { familyHandle } from './modes/family.js';
 import { money } from './util.js';
 import './hoof-social.css';
 
-const ago = (at, now) => {
+const shortAgo = (at, now) => {
   const m = Math.max(0, Math.round((now - at) / 60000));
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m}m ago`;
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
-  return `${h}h ${m % 60 ? `${m % 60}m ` : ''}ago`;
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
 };
+const handleOf = (name) => '@' + String(name || 'player').toLowerCase().replace(/[^a-z0-9_]+/g, '');
+const kindLabel = (it) => (it.kind === 'tourney' ? 'Tourney' : it.kind === 'private' ? 'Private table' : 'Cash');
+const threadPath = (id) => { const [code, hand] = id.split(':'); return `/hoof-social/${code}/${hand}`; };
 
-function Cards({ cards, size = 'sm' }) {
+/** Loads the feed, keeps it live over SSE, and falls back to polling. */
+function useFeed(pollMs = 20000) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(null);
+  const alive = useRef(true);
+  const load = useCallback(async () => {
+    try { const x = await api('GET', '/hoof-social'); if (alive.current) { setD(x); setErr(null); } }
+    catch (e) { if (alive.current) setErr(e); }
+  }, []);
+  useEffect(() => {
+    alive.current = true;
+    load();
+    let es = null;
+    try { es = new EventSource('/api/hoof-social/events'); es.onmessage = () => load(); } catch { /* polling carries it */ }
+    const poll = setInterval(load, pollMs);
+    return () => { alive.current = false; es?.close(); clearInterval(poll); };
+  }, [load, pollMs]);
+  return { d, err, load };
+}
+
+function Avatar({ p, size = 40 }) {
+  if (!p) return <span className="hs-av" style={{ width: size, height: size }} />;
+  return <span className="hs-av" style={{ width: size, height: size }}><Bust id={p.id} avatar={p.avatar} size={Math.round(size * 0.92)} still /></span>;
+}
+
+function Cards({ cards }) {
   if (!cards?.length) return null;
-  return <span className="pf-cards">{cards.map((c, i) => <Card key={i} card={c} size={size} />)}</span>;
+  return <span className="hs-cards">{cards.map((c, i) => <Card key={i} card={c} size="sm" />)}</span>;
 }
 
-function Side({ p, kind, handle }) {
-  if (!p) return <div className={`pf-side pf-${kind} none`} />;
-  return (
-    <div className={`pf-side pf-${kind}`} data-test={`feed-${kind}`}>
-      <Bust id={p.id} avatar={p.avatar} size={34} still />
-      <div className="pf-side-txt">
-        <span className="pf-side-name">{handle(p.name)}</span>
-        <span className={`pf-side-net num ${kind}`}>{p.net > 0 ? '+' : '−'}{money(Math.abs(p.net))}</span>
-      </div>
-      {p.cards ? <Cards cards={p.cards} /> : <span className="pf-mucked">{kind === 'win' ? '' : 'mucked'}</span>}
-    </div>
-  );
-}
-
-function headline(it, handle) {
-  const w = it.win ? handle(it.win.name) : null;
+/** Post body. The author is the big winner, so the body reads as their post. */
+function Body({ it, handle }) {
   const l = it.loss ? handle(it.loss.name) : null;
-  if (w && l) return <><b>{w}</b> took <b className="num">{money(it.win.net)}</b> off <b>{l}</b></>;
-  if (w) return <><b>{w}</b> won <b className="num">{money(it.win.net)}</b></>;
-  return <><b>{l}</b> lost <b className="num">{money(Math.abs(it.loss.net))}</b></>;
+  if (it.win && l && it.covered) return <>took <b className="num">{money(it.win.net)}</b> off {l} <span aria-hidden="true">💰</span></>;
+  if (it.win && l) return <>won <b className="num">{money(it.win.net)}</b> · {l} lost <b className="num">{money(Math.abs(it.loss.net))}</b> <span aria-hidden="true">💰</span></>;
+  if (it.win) return <>won <b className="num">{money(it.win.net)}</b> <span aria-hidden="true">💰</span></>;
+  return <>lost <b className="num">{money(Math.abs(it.loss.net))}</b></>;
 }
 
-function Comments({ it, me, onChange, touch }) {
-  const [text, setText] = useState('');
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [code, hand] = it.id.split(':');
-  const send = async (e) => {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true); setErr('');
-    try { await api('POST', `/hoof-social/${code}/${hand}/comments`, { text }); setText(''); await onChange(); }
-    catch (x) { setErr(x.message || 'Could not post that.'); }
-    finally { setBusy(false); }
-  };
-  const del = async (cid) => {
-    try { await api('DELETE', `/hoof-social/${code}/${hand}/comments/${cid}`); await onChange(); }
-    catch (x) { setErr(x.message || 'Could not delete that.'); }
-  };
+function Media({ it, handle }) {
+  const side = (p, kind) => p && (
+    <span className={`hs-side hs-${kind}`} data-test={`feed-${kind}`} title={handle(p.name)}>
+      {p.cards ? <Cards cards={p.cards} /> : <span className="hs-mucked">{kind === 'loss' ? 'mucked' : ''}</span>}
+    </span>
+  );
   return (
-    <div className="pf-comments" data-test="feed-comments">
-      {it.comments.length === 0 && <p className="pf-none">No comments yet.</p>}
-      {it.comments.map((c) => (
-        <div className="pf-comment" key={c.id} data-test="feed-comment">
-          <Bust id={c.player.id} avatar={c.player.avatar} size={24} still />
-          <div className="pf-comment-body">
-            <span className="pf-comment-name">{c.player.name}</span>
-            <span className="pf-comment-text">{c.text}</span>
-          </div>
-          {c.canDelete && <button type="button" className="pf-del" onClick={() => del(c.id)} aria-label="Delete comment" data-test="feed-comment-delete">Delete</button>}
-        </div>
-      ))}
-      {me && (
-        <form className="pf-form" onSubmit={send}>
-          <input className="pf-input" value={text} maxLength={280} onChange={(e) => setText(e.target.value)} placeholder="Add a comment" aria-label="Add a comment" data-test="feed-comment-input" />
-          <button type="submit" className="btn small" disabled={!text.trim() || busy} data-test="feed-comment-send">Post</button>
-        </form>
-      )}
-      {err && <p className="error small" role="alert" data-test="feed-comment-error">{err}</p>}
+    <div className="hs-media" data-test="feed-media">
+      <div className="hs-media-cards">
+        {side(it.win, 'win')}
+        <span className="hs-board" aria-label="Board">{it.board?.length ? <Cards cards={it.board} /> : <span className="hs-mucked">no board</span>}</span>
+        {side(it.loss, 'loss')}
+        {it.shown?.length > 0 && it.shown.map((p) => <span key={p.id} className="hs-other" title={handle(p.name)}><Cards cards={p.cards} /></span>)}
+      </div>
+      <div className="hs-meta">
+        <span className="hs-pot num">{money(it.pot)} pot</span>
+        {it.tags.map((t) => <span key={t} className={`hs-tag hs-tag-${t.replace(/[^a-z]/g, '')}`}>{t}</span>)}
+      </div>
     </div>
   );
 }
 
-function Item({ it, now, me, handle, open, setOpen, reload, touch }) {
+function Actions({ it, me, reload, onOpen, stop }) {
+  const [picker, setPicker] = useState(false);
   const [code, hand] = it.id.split(':');
   const r = it.reactions;
-  const act = async (path, body) => { try { await api('POST', `/hoof-social/${code}/${hand}/${path}`, body); await reload(); } catch { /* the next refresh shows the truth */ } };
+  const act = async (path, body) => { try { await api('POST', `/hoof-social/${code}/${hand}/${path}`, body); await reload(); } catch { /* next refresh shows the truth */ } };
+  const chips = r.emoji.filter((x) => x.count > 0);
+  const wrap = (fn) => (e) => { e.stopPropagation(); fn(e); };
   return (
-    <article className="pf-item" data-test="feed-item" data-id={it.id}>
-      <header className="pf-top">
-        <span className="pf-pot num">{money(it.pot)} pot</span>
-        <span className="pf-tags">{it.tags.map((t) => <span key={t} className={`pf-tag pf-tag-${t.replace(/[^a-z]/g, '')}`}>{t}</span>)}</span>
-        <span className="pf-when">{it.kind === 'tourney' ? 'Tourney' : it.kind === 'private' ? 'Private' : it.table} · {ago(it.at, now)}</span>
-      </header>
-      <p className="pf-headline">{headline(it, handle)}</p>
-      <div className="pf-sides">
-        <Side p={it.win ? { ...it.win, name: it.win.name } : null} kind="win" handle={handle} />
-        <div className="pf-board" aria-label="Board"><Cards cards={it.board} size="sm" />{!it.board?.length && <span className="pf-mucked">no board</span>}</div>
-        <Side p={it.loss} kind="loss" handle={handle} />
-      </div>
-      {it.shown.length > 0 && (
-        <div className="pf-others">{it.shown.map((p) => <span key={p.id} className="pf-other"><span>{handle(p.name)}</span><Cards cards={p.cards} /></span>)}</div>
-      )}
-      <footer className="pf-actions">
-        <button type="button" className={`pf-react ${r.mine === 'like' ? 'on' : ''}`} aria-pressed={r.mine === 'like'} onClick={() => act('react', { kind: 'like' })} data-test="feed-like" disabled={!me}>👍 <span className="num">{r.likes}</span></button>
-        <button type="button" className={`pf-react ${r.mine === 'dislike' ? 'on' : ''}`} aria-pressed={r.mine === 'dislike'} onClick={() => act('react', { kind: 'dislike' })} data-test="feed-dislike" disabled={!me}>👎 <span className="num">{r.dislikes}</span></button>
-        <span className="pf-emojis">
-          {r.emoji.map((x) => (
-            <button key={x.e} type="button" className={`pf-emoji ${x.mine ? 'on' : ''} ${x.count ? '' : 'zero'}`} aria-pressed={x.mine} aria-label={`React ${x.e}`} onClick={() => act('emoji', { emoji: x.e })} data-test={`feed-emoji-${x.e}`} disabled={!me}>
-              <span aria-hidden="true">{x.e}</span>{x.count > 0 && <span className="num">{x.count}</span>}
-            </button>
-          ))}
+    <>
+      <div className="hs-actions" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="hs-act hs-reply" onClick={wrap(() => onOpen(it.id))} data-test="feed-reply" aria-label={`${it.comments.length} replies`}><span aria-hidden="true">💬</span> <span className="num">{it.comments.length}</span></button>
+        <button type="button" className={`hs-act hs-like ${r.mine === 'like' ? 'on' : ''}`} aria-pressed={r.mine === 'like'} onClick={wrap(() => act('react', { kind: 'like' }))} data-test="feed-like" disabled={!me}><span aria-hidden="true">👍</span> <span className="num">{r.likes}</span></button>
+        <button type="button" className={`hs-act hs-dislike ${r.mine === 'dislike' ? 'on' : ''}`} aria-pressed={r.mine === 'dislike'} onClick={wrap(() => act('react', { kind: 'dislike' }))} data-test="feed-dislike" disabled={!me}><span aria-hidden="true">👎</span> <span className="num">{r.dislikes}</span></button>
+        <span className="hs-react-wrap">
+          <button type="button" className={`hs-act hs-react ${picker ? 'on' : ''}`} aria-expanded={picker} aria-label="React with an emoji" onClick={wrap(() => setPicker((v) => !v))} data-test="feed-react" disabled={!me}><span aria-hidden="true">☺</span><span className="hs-plus" aria-hidden="true">+</span></button>
+          {picker && (
+            <span className="hs-picker" role="menu" data-test="feed-picker">
+              {r.emoji.map((x) => (
+                <button key={x.e} type="button" role="menuitemcheckbox" aria-checked={x.mine} className={`hs-pick ${x.mine ? 'on' : ''}`} aria-label={`React ${x.e}`} data-test={`feed-emoji-${x.e}`} onClick={wrap(async () => { await act('emoji', { emoji: x.e }); setPicker(false); })}>{x.e}</button>
+              ))}
+            </span>
+          )}
         </span>
-        <button type="button" className={`pf-react pf-cbtn ${open ? 'on' : ''}`} onClick={() => setOpen(open ? null : it.id)} data-test="feed-comments-toggle" aria-expanded={open}>
-          💬 <span className="num">{it.comments.length}</span>
-        </button>
-      </footer>
-      {open && <Comments it={{ ...it, comments: it.comments.map((c) => ({ ...c, player: { ...c.player, name: handle(c.player.name) } })) }} me={me} onChange={reload} touch={touch} />}
+      </div>
+      {chips.length > 0 && (
+        <div className="hs-chips" onClick={(e) => e.stopPropagation()}>
+          {chips.map((x) => (
+            <button key={x.e} type="button" className={`hs-chip ${x.mine ? 'on' : ''}`} aria-pressed={x.mine} onClick={() => act('emoji', { emoji: x.e })} data-test={`feed-chip-${x.e}`} disabled={!me}>{x.e} <span className="num">{x.count}</span></button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** One tweet-like post. */
+function Post({ it, now, me, handle, reload, onOpen, detail = false }) {
+  const author = it.win || it.loss;
+  const name = handle(author.name);
+  const open = () => { if (!detail) onOpen(it.id); };
+  return (
+    <article className={`hs-post ${detail ? 'detail' : ''}`} data-test="feed-item" data-id={it.id} onClick={open}>
+      <Avatar p={author} size={detail ? 46 : 40} />
+      <div className="hs-main">
+        <div className="hs-byline">
+          <span className="hs-name">{name}</span>
+          <span className="hs-handle">{handleOf(name)}</span>
+          <span className="hs-dot">·</span>
+          <span className="hs-kind">{kindLabel(it)}</span>
+          <span className="hs-dot">·</span>
+          <time className="hs-time">{shortAgo(it.at, now)}</time>
+        </div>
+        <p className="hs-body" data-test="feed-body"><Body it={it} handle={handle} /></p>
+        <Media it={it} handle={handle} />
+        <Actions it={it} me={me} reload={reload} onOpen={onOpen} />
+      </div>
     </article>
   );
 }
 
-export function HoofSocialPage() {
+function Replies({ it, now, me, handle, reload }) {
+  const [text, setText] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [code, hand] = it.id.split(':');
+  const len = [...text].length;
+  const send = async (e) => {
+    e.preventDefault();
+    if (!text.trim() || busy || len > 280) return;
+    setBusy(true); setErr('');
+    try { await api('POST', `/hoof-social/${code}/${hand}/comments`, { text }); setText(''); await reload(); }
+    catch (x) { setErr(x.message || 'Could not post that.'); }
+    finally { setBusy(false); }
+  };
+  const del = async (cid) => {
+    try { await api('DELETE', `/hoof-social/${code}/${hand}/comments/${cid}`); await reload(); }
+    catch (x) { setErr(x.message || 'Could not delete that.'); }
+  };
+  return (
+    <div className="hs-thread" data-test="feed-comments">
+      {me && (
+        <form className="hs-composer" onSubmit={send}>
+          <textarea className="hs-input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Post your reply" aria-label="Post your reply" rows={1} data-test="feed-comment-input" />
+          <span className={`hs-count num ${len > 280 ? 'over' : ''}`} data-test="feed-comment-count">{280 - len}</span>
+          <button type="submit" className="btn small primary hs-send" disabled={!text.trim() || busy || len > 280} data-test="feed-comment-send">Reply</button>
+        </form>
+      )}
+      {err && <p className="error small hs-err" role="alert" data-test="feed-comment-error">{err}</p>}
+      {it.comments.length === 0 && <p className="hs-none">No replies yet.</p>}
+      {it.comments.map((c) => (
+        <div className="hs-replyrow" key={c.id} data-test="feed-comment">
+          <Avatar p={c.player} size={34} />
+          <div className="hs-replybody">
+            <div className="hs-byline">
+              <span className="hs-name">{handle(c.player.name)}</span>
+              <span className="hs-handle">{handleOf(handle(c.player.name))}</span>
+              <span className="hs-dot">·</span>
+              <time className="hs-time">{shortAgo(c.at, now)}</time>
+            </div>
+            <div className="hs-replytext">{c.text}</div>
+          </div>
+          {c.canDelete && <button type="button" className="hs-del" onClick={() => del(c.id)} aria-label="Delete reply" data-test="feed-comment-delete">Delete</button>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function HoofSocialPage({ path = window.location.pathname }) {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const touch = useCoarsePointer();
-  const [d, setD] = useState(null);
-  const [err, setErr] = useState('');
-  const [open, setOpen] = useState(null);
-  const alive = useRef(true);
-  const load = useCallback(async () => {
-    try { const x = await api('GET', '/hoof-social'); if (alive.current) { setD(x); setErr(''); } }
-    catch (e) { if (alive.current) setErr(e.status === 404 ? 'Hoof Social is off right now.' : e.status === 401 ? 'Sign in to see Hoof Social.' : (e.message || 'Could not load Hoof Social.')); }
-  }, []);
-  useEffect(() => {
-    alive.current = true;
-    document.title = "Hoof Social · Buffalo Bill's Academy";
-    load();
-    let es = null;
-    try { es = new EventSource('/api/hoof-social/events'); es.onmessage = () => load(); } catch { /* polling below carries it */ }
-    const poll = setInterval(load, 20000);
-    return () => { alive.current = false; es?.close(); clearInterval(poll); };
-  }, [load]);
+  const { d, err, load } = useFeed();
+  const m = path.match(/^\/hoof-social\/([A-Za-z0-9]+)\/(\d+)\/?$/);
+  const threadId = m ? `${m[1].toUpperCase()}:${m[2]}` : null;
+  useEffect(() => { document.title = "Hoof Social · Buffalo Bill's Academy"; }, []);
+  const openThread = (id) => navigate(threadPath(id));
+  const errText = err ? (err.status === 404 ? 'Hoof Social is off right now.' : err.status === 401 ? 'Sign in to see Hoof Social.' : (err.message || 'Could not load Hoof Social.')) : '';
+  const thread = threadId && d ? d.items.find((i) => i.id === threadId) : null;
   return (
     <div className={`screen hoof-social ${touch ? 'touch' : ''}`} data-test="hoof-social">
-      <div className="page-head pf-head">
-        <h1 className="display h2">Hoof <span className="script neon-pink">Social</span></h1>
-        <span className="pf-sub">Big Hold'em wins and losses · last {d?.windowHours || 6} hours</span>
-        <button type="button" className="linkish pf-back" onClick={() => navigate('/')}>Poker lobby →</button>
+      <div className="hs-col">
+        <div className="hs-pagehd">
+          {threadId
+            ? <button type="button" className="hs-back" onClick={() => navigate('/hoof-social')} data-test="feed-thread-back" aria-label="Back to Hoof Social">←</button>
+            : null}
+          <h1 className="hs-pagetitle">{threadId ? 'Thread' : <>Hoof <span className="script neon-pink">Social</span></>}</h1>
+          {!threadId && <span className="pf-sub">Big Hold'em wins and losses · last {d?.windowHours || 6} hours</span>}
+          <button type="button" className="linkish pf-back" onClick={() => navigate('/')}>Poker lobby →</button>
+        </div>
+        {err ? <p className="error" role="alert" data-test="feed-error">{errText}</p>
+          : !d ? <p className="muted" role="status">Loading…</p>
+            : threadId ? (
+              !thread ? <p className="muted pf-empty" data-test="feed-thread-missing">This hoof has left the feed.</p> : (
+                <div className="hs-timeline" data-test="feed-thread">
+                  <Post it={thread} now={d.now} me={d.me} handle={handle} reload={load} onOpen={openThread} detail />
+                  <Replies it={thread} now={d.now} me={d.me} handle={handle} reload={load} />
+                </div>
+              )
+            ) : d.items.length === 0 ? <p className="muted pf-empty" data-test="feed-empty">No pots over {money(d.minPot)} in the last {d.windowHours} hours.</p>
+              : <div className="hs-timeline" data-test="feed-list">{d.items.map((it) => <Post key={it.id} it={it} now={d.now} me={d.me} handle={handle} reload={load} onOpen={openThread} />)}</div>}
       </div>
-      {err ? <p className="error" role="alert" data-test="feed-error">{err}</p>
-        : !d ? <p className="muted" role="status">Loading…</p>
-          : d.items.length === 0 ? <p className="muted pf-empty" data-test="feed-empty">No pots over {money(d.minPot)} in the last {d.windowHours} hours.</p>
-            : <div className="pf-list" data-test="feed-list">{d.items.map((it) => <Item key={it.id} it={it} now={d.now} me={d.me} handle={handle} open={open === it.id} setOpen={setOpen} reload={load} touch={touch} />)}</div>}
     </div>
   );
 }
 
 /**
- * Compact Hoof Social module for the home page, directly below the leaderboard (Tyler, Dec 31, 2026:
- * "Add it to the main page right below the leader board."). Shows the top few hoofs with reaction and comment
- * counts; "See all" opens the full page. Renders nothing when the gate is off or the feed cannot load.
+ * Home page embed, directly below the leaderboard: a bordered panel with its own inner scroll, holding the same
+ * tweet-like timeline. Tapping a post or its reply icon opens the thread page.
  */
 export function HoofSocialModule() {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
-  const [d, setD] = useState(null);
-  const [off, setOff] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    const load = () => api('GET', '/hoof-social').then((x) => { if (alive) setD(x); }).catch(() => { if (alive) setOff(true); });
-    load();
-    let es = null;
-    try { es = new EventSource('/api/hoof-social/events'); es.onmessage = () => load(); } catch { /* the poll carries it */ }
-    const poll = setInterval(load, 30000);
-    return () => { alive = false; es?.close(); clearInterval(poll); };
-  }, []);
-  if (off) return null;
+  const { d, err, load } = useFeed(30000);
+  if (err) return null;
   const items = d ? d.items : [];
-  const line = (it) => {
-    const w = it.win ? handle(it.win.name) : null;
-    const l = it.loss ? handle(it.loss.name) : null;
-    if (w && l) return <><b>{w}</b> took <span className="num">{money(it.win.net)}</span> off <b>{l}</b></>;
-    if (w) return <><b>{w}</b> won <span className="num">{money(it.win.net)}</span></>;
-    return <><b>{l}</b> lost <span className="num">{money(Math.abs(it.loss.net))}</span></>;
-  };
-  const emojiTotal = (it) => it.reactions.emoji.reduce((a, x) => a + x.count, 0);
+  const openThread = (id) => navigate(threadPath(id));
   return (
-    <section className="hs-mod" data-test="hoof-social-module" aria-label="Hoof Social">
-      <div className="hs-mod-hd">
-        <h2 className="hs-mod-title">Hoof <span className="script neon-pink">Social</span></h2>
-        <span className="hs-mod-sub">Big Hold'em wins &amp; losses</span>
-        <button type="button" className="hs-mod-all" onClick={() => navigate('/hoof-social')} data-test="hoof-social-see-all">See all →</button>
+    <section className="hs-embed" data-test="hoof-social-module" aria-label="Hoof Social">
+      <div className="hs-embed-hd">
+        <h2 className="hs-embed-title">Hoof <span className="script neon-pink">Social</span></h2>
+        <button type="button" className="hs-embed-all" onClick={() => navigate('/hoof-social')} data-test="hoof-social-see-all">See all →</button>
       </div>
-      {!d ? null : items.length === 0 ? (
-        <p className="hs-mod-empty">No pots over {money(d.minPot)} in the last {d.windowHours} hours.</p>
-      ) : (
-        <div className="hs-mod-list" data-test="hoof-social-module-scroll" tabIndex={0} role="region" aria-label="Hoof Social feed">
-          {items.map((it) => (
-            <button type="button" key={it.id} className="hs-mod-row" onClick={() => navigate('/hoof-social')} data-test="hoof-social-module-row">
-              <span className="hs-mod-faces">
-                {it.win && <Bust id={it.win.id} avatar={it.win.avatar} size={24} still />}
-                {it.loss && <Bust id={it.loss.id} avatar={it.loss.avatar} size={24} still />}
-              </span>
-              <span className="hs-mod-line">{line(it)}</span>
-              <span className="hs-mod-counts num" aria-label={`${it.reactions.likes} likes, ${it.reactions.dislikes} dislikes, ${emojiTotal(it)} emoji, ${it.comments.length} comments`}>
-                <span>👍 {it.reactions.likes}</span>{it.reactions.dislikes > 0 && <span>👎 {it.reactions.dislikes}</span>}{emojiTotal(it) > 0 && <span>🔥 {emojiTotal(it)}</span>}<span>💬 {it.comments.length}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="hs-embed-scroll" data-test="hoof-social-module-scroll" tabIndex={0} role="region" aria-label="Hoof Social timeline">
+        {!d ? <p className="hs-embed-empty">Loading…</p>
+          : items.length === 0 ? <p className="hs-embed-empty">No pots over {money(d.minPot)} in the last {d.windowHours} hours.</p>
+            : items.map((it) => <Post key={it.id} it={it} now={d.now} me={d.me} handle={handle} reload={load} onOpen={openThread} />)}
+      </div>
     </section>
   );
 }

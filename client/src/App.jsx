@@ -107,7 +107,7 @@ function Pages() {
   else if (path.startsWith('/profile')) page = <Profile key={`${me?.id || 'signed-out'}.self`} />;
   else if (p) page = <Profile key={`${me?.id || 'signed-out'}.${p[1]}`} id={p[1]} />;
   else if (path === '/worksheet') page = <Suspense fallback={<div className="screen" />}><Worksheet /></Suspense>;
-  else if (path === '/hoof-social' || path === '/hoof-social/') page = <Suspense fallback={<div className="screen" />}><HoofSocialPage /></Suspense>;
+  else if (path === '/hoof-social' || path.startsWith('/hoof-social/')) page = <Suspense fallback={<div className="screen" />}><HoofSocialPage path={path} /></Suspense>;
   else if (path.startsWith('/leaderboard')) page = <Leaderboard path={path} />;
   else if (path.startsWith('/invest')) page = <Invest />;
   else if (path.startsWith('/briefcase')) page = <Suspense fallback={<div className="screen" />}><Briefcase /></Suspense>;
