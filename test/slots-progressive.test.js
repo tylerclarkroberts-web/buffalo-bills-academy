@@ -19,8 +19,8 @@ const machine = (over = {}) => { const doc = {}; return { doc, jp: new Progressi
 test('two machines keep separate pots', () => {
   const a = machine(), b = machine();
   for (let i = 0; i < 100; i++) a.jp.spin(player, 100);
-  assert.deepEqual([a.jp.view().mini, a.jp.view().major, a.jp.view().grand], [140, 310, 50050]);
-  assert.deepEqual([b.jp.view().mini, b.jp.view().major, b.jp.view().grand], [50, 250, 50000]);
+  assert.deepEqual([a.jp.view().mini, a.jp.view().major, a.jp.view().grand], [140, 310, 100050]);
+  assert.deepEqual([b.jp.view().mini, b.jp.view().major, b.jp.view().grand], [50, 250, 100000]);
 });
 
 test('contributions are whole mills: 100k mixed bets drift by nothing', () => {
@@ -55,12 +55,12 @@ test('the bonus chance is exactly proportional to the bet, and the tier weights 
   assert.equal(PROGRESSIVE.odds * 800, 10_000_000, 'Grand is 1 in 10,000,000 per $1 bet');
 });
 
-test('long-run return added by the progressive is the 2% feed plus 1.22% of seed money', () => {
+test('long-run return added by the progressive is the 2% feed plus 1.72% of seed money ($100k Grand)', () => {
   const feed = TIERS.reduce((a, t) => a + PROGRESSIVE.feedMills[t], 0) / 1000;
   const seeds = TIERS.reduce((a, t) => a + (PROGRESSIVE.seed[t] * PROGRESSIVE.weights[t]) / 800, 0) / PROGRESSIVE.odds;
   assert.equal(money(feed * 100), 2);
-  assert.equal(money(seeds * 100), 1.22);
-  assert.equal(money((PROGRESSIVE.seed.grand / 10_000_000) * 100), 0.5, 'the $50,000 Grand costs 0.5%');
+  assert.equal(money(seeds * 100), 1.72);
+  assert.equal(money((PROGRESSIVE.seed.grand / 10_000_000) * 100), 1.0, 'the $100,000 Grand seed costs 1.0%');
 });
 
 test('a win pays the whole cents, resets that pot only, and records who hit it', () => {
@@ -82,10 +82,10 @@ test('a win pays the whole cents, resets that pot only, and records who hit it',
 test('a document from before progressives (or a damaged one) starts at the seeds and leaves players alone', () => {
   const players = { abc: { life: { spins: 3, wagered: 3, won: 1, biggest: 1 } } };
   const doc = { players: structuredClone(players) };
-  assert.deepEqual(loadProgressive(doc).pots, { mini: 50_000, major: 250_000, grand: 50_000_000 });
+  assert.deepEqual(loadProgressive(doc).pots, { mini: 50_000, major: 250_000, grand: 100_000_000 });
   assert.deepEqual(doc.players, players);
-  const bad = { progressive: { pots: { mini: null, major: 'x', grand: 61_234_567 }, recentWins: 'no' } };
-  assert.deepEqual(loadProgressive(bad).pots, { mini: 50_000, major: 250_000, grand: 61_234_567 });
+  const bad = { progressive: { pots: { mini: null, major: 'x', grand: 111_234_567 }, recentWins: 'no' } };
+  assert.deepEqual(loadProgressive(bad).pots, { mini: 50_000, major: 250_000, grand: 111_234_567 });
   assert.deepEqual(bad.progressive.recentWins, []);
 });
 
@@ -127,7 +127,7 @@ test('HTTP: old saves load, both machines settle wins into the ledger to the cen
   try {
     await s.req('POST', '/auth/dev', { name: 'Spinner', email: 'jp@example.com' });
     const start = (await s.req('GET', '/api/slots')).body;
-    assert.deepEqual([start.progressive.mini, start.progressive.major, start.progressive.grand, start.progressive.lastWin], [50, 250, 50000, null]);
+    assert.deepEqual([start.progressive.mini, start.progressive.major, start.progressive.grand, start.progressive.lastWin], [50, 250, 100000, null]);
     let bankroll = start.bankroll;
     for (const [url, title] of [['/api/slots', "Three Lil' Squatches"], ['/api/slots/hobbit-hole', 'The Hobbit Hole']]) {
       for (let i = 0; i < 3; i++) {

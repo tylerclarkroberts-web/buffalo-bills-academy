@@ -196,6 +196,11 @@ export class KyleLamaniteSlots extends Slots {
     s.features.freeSpins = (s.features.freeSpins || 0) + 1;
     s.features.buyFeature = (s.features.buyFeature || 0) + 1;
 
+    r.life.spins++;
+    r.life.wagered = cents(r.life.wagered + BUY_FEATURE_COST);
+    r.life.won = cents(r.life.won + win);
+    r.life.biggest = Math.max(r.life.biggest, win);
+
     r.recent ||= [];
     r.recent.push({ t, bet: BUY_FEATURE_COST, betEquiv: BUY_FEATURE_BET, win, x: res.x, feature: 'freeSpins', buy: true });
     if (r.recent.length > 40) r.recent.splice(0, r.recent.length - 40);

@@ -16,11 +16,11 @@ function seededRng(seed = 0x9e3779b9) {
   };
 }
 
-test('hobbit-hole math: 500k seeded spins land in ~95.5% safe RTP band, both features fire, cap respected, valid symbols', () => {
+test('hobbit-hole math: 500k seeded spins preserve ~97.3% base RTP with reduced volatility, both features fire, cap respected', () => {
   const rng = seededRng(0x12345678);
   const N = 500000;
   const valid = new Set(ALL_SYMS);
-  let sum = 0, cheapRent = 0, fiveBed = 0, fiveFull = 0, maxX = 0;
+  let sum = 0, sum2 = 0, tail100 = 0, cheapRent = 0, fiveBed = 0, fiveFull = 0, maxX = 0;
 
   for (let i = 0; i < N; i++) {
     const r = spin(rng, M);
@@ -30,6 +30,8 @@ test('hobbit-hole math: 500k seeded spins land in ~95.5% safe RTP band, both fea
       for (const s of r.grid) assert.ok(valid.has(s), `invalid symbol ${s}`);
     }
     sum += r.x;
+    sum2 += r.x * r.x;
+    if (r.x >= 100) tail100 += r.x;
     if (r.x > maxX) maxX = r.x;
     if (r.cheapRent) {
       cheapRent++;
@@ -44,8 +46,13 @@ test('hobbit-hole math: 500k seeded spins land in ~95.5% safe RTP band, both fea
     }
   }
 
-  const rtp = (sum / N) * 100;
-  assert.ok(rtp >= 93.5 && rtp <= 97.5, `RTP ${rtp.toFixed(2)}% outside safe 93.5-97.5% envelope`);
+  const mean = sum / N;
+  const rtp = mean * 100;
+  const sd = Math.sqrt(sum2 / N - mean * mean);
+  const tail100Share = (tail100 / sum) * 100;
+  assert.ok(rtp >= 95.5 && rtp <= 99.0, `RTP ${rtp.toFixed(2)}% outside 95.5-99.0% base envelope`);
+  assert.ok(sd < 6.5, `per-spin SD ${sd.toFixed(2)}x too high (expected de-volatilized < 6.5x)`);
+  assert.ok(tail100Share < 10.0, `100x+ tail share ${tail100Share.toFixed(1)}% too high (expected < 10%)`);
   assert.ok(cheapRent > 2500, `expected frequent cheapRent triggers, got ${cheapRent}`);
   assert.ok(fiveBed > 10000, `expected frequent fiveInOneBed triggers, got ${fiveBed}`);
   assert.ok(fiveFull > 1000, `expected frequent 5/5 full bed triggers, got ${fiveFull}`);
@@ -107,7 +114,7 @@ test('hobbit-hole HTTP: view, spin, bankroll accounting, bet caps, rate limit, s
     assert.equal(view.json.maxWinX, 2500);
     assert.equal(Object.keys(view.json.paytable).length, 7);
     const startBank = view.json.bankroll;
-    assert.deepEqual([view.json.progressive.mini, view.json.progressive.major, view.json.progressive.grand], [50, 250, 50000]);
+    assert.deepEqual([view.json.progressive.mini, view.json.progressive.major, view.json.progressive.grand], [50, 250, 100000]);
 
     // 2. Invalid bet rejected
     const badBet = await req('POST', '/api/slots/hobbit-hole/spin', { bet: 7 });
@@ -119,7 +126,7 @@ test('hobbit-hole HTTP: view, spin, bankroll accounting, bet caps, rate limit, s
     const expected1 = Math.round((startBank - 5 + s1.json.win) * 100) / 100;
     assert.equal(s1.json.bankroll, expected1);
     assert.equal(s1.json.progressiveWin, null);
-    assert.deepEqual([s1.json.progressive.mini, s1.json.progressive.major, s1.json.progressive.grand], [50.04, 250.03, 50000.02]); // $5 fed this machine only
+    assert.deepEqual([s1.json.progressive.mini, s1.json.progressive.major, s1.json.progressive.grand], [50.04, 250.03, 100000.02]); // $5 fed this machine only
     assert.equal((await req('GET', '/api/slots')).json.progressive.mini, 50);
 
     // 4. Rate limit enforced

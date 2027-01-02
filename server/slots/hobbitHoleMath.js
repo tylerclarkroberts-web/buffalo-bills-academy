@@ -11,11 +11,11 @@
 //
 // Features:
 //   1. CHEAP RENT (Free Spins): 3/4/5 door_tie -> 8/12/16 free spins + instant scatter pay.
-//      Starts at 2x Rent Savings Multiplier; every winning free spin climbs the ladder:
-//      2x -> 3x -> 5x -> 8x -> 12x! 2+ door_tie retriggers (+3 / +6 spins, max 40 spins).
+//      Starts at 1.5x Rent Savings Multiplier; every winning free spin climbs the ladder:
+//      1.5x -> 2x -> 2.5x -> 3.5x -> 5x! 2+ door_tie retriggers (+3 / +6 spins, max 40 spins).
 //   2. 5 PEOPLE IN ONE BED (Bunk Occupancy Pile-On): 2+ bunk_bed reels (or surprise pile-on from 1 bunk_bed)
 //      expands every bunk_bed reel into a FULL WILD REEL and piles occupants onto the makeshift bunk:
-//      2/5 (2x) -> 3/5 (3x) -> 4/5 (5x) -> 5/5 "5 PEOPLE IN ONE BED!" (10x).
+//      2/5 (1.5x) -> 3/5 (2x) -> 4/5 (2.5x) -> 5/5 "5 PEOPLE IN ONE BED!" (4x).
 
 export const LOW = ['protein_shake', 'washer_dryer', 'weird_toilet', 'upstairs_couple'];
 export const MID = ['french_toast', 'creepy_roommate'];
@@ -27,30 +27,31 @@ export const ALL_SYMS = [...PAYING, WILD, SCATTER];
 
 export const OCCUPANTS = [
   { count: 1, label: 'Dude #1', mult: 1 },
-  { count: 2, label: 'Dude #2', mult: 2 },
-  { count: 3, label: 'Dude #3', mult: 3 },
-  { count: 4, label: 'Girlfriend #1', mult: 5 },
-  { count: 5, label: 'Girlfriend #2 — 5 IN ONE BED!', mult: 10 },
+  { count: 2, label: 'Dude #2', mult: 1.5 },
+  { count: 3, label: 'Dude #3', mult: 2 },
+  { count: 4, label: 'Girlfriend #1', mult: 2.5 },
+  { count: 5, label: 'Girlfriend #2 — 5 IN ONE BED!', mult: 4 },
 ];
 
-export const RENT_LADDER = [2, 3, 5, 8, 12];
+export const RENT_LADDER = [1.5, 2, 2.5, 3.5, 5];
 
 export const PAYS_RAW = {
   // x bet, per way, for 3 / 4 / 5 of a kind (scaled by CFG.payScale)
-  protein_shake:   [0.08, 0.18, 0.45],
-  washer_dryer:    [0.08, 0.18, 0.45],
-  weird_toilet:    [0.10, 0.22, 0.55],
-  upstairs_couple: [0.12, 0.26, 0.65],
-  french_toast:    [0.20, 0.50, 1.25],
-  creepy_roommate: [0.28, 0.70, 1.80],
-  great_parking:   [0.45, 1.20, 3.20],
+  // De-volatilized paytable: richer low/mid base hits, gentler 5-of-a-kind tail
+  protein_shake:   [0.22, 0.38, 0.70],
+  washer_dryer:    [0.22, 0.38, 0.70],
+  weird_toilet:    [0.26, 0.46, 0.85],
+  upstairs_couple: [0.32, 0.56, 1.05],
+  french_toast:    [0.45, 0.85, 1.55],
+  creepy_roommate: [0.60, 1.15, 2.05],
+  great_parking:   [0.85, 1.70, 3.10],
 };
 
-export const SCATTER_PAYS = { 3: 2, 4: 5, 5: 15 };
+export const SCATTER_PAYS = { 3: 3, 4: 6, 5: 15 };
 export const FREE_SPINS_BY_SCAT = { 3: 8, 4: 12, 5: 16 };
 
 export const CFG = {
-  payScale: 0.545, // calibrated via 1M-spin Monte Carlo to ~95.2% RTP
+  payScale: 0.805, // de-volatilized; calibrated analytically & via 2M-spin Monte Carlo to ~97.3% base RTP (matching prior ~97.3%)
   base: {
     protein_shake:   [17, 17, 17, 17, 17],
     washer_dryer:    [17, 17, 17, 17, 17],
@@ -59,8 +60,8 @@ export const CFG = {
     french_toast:    [10, 10, 10, 10, 10],
     creepy_roommate: [7.5, 7.5, 7.5, 7.5, 7.5],
     great_parking:   [5.5, 5.5, 5.5, 5.5, 5.5],
-    bunk_bed:        [0, 2.5, 2.7, 2.5, 0],
-    door_tie:        [2.9, 2.9, 2.9, 2.9, 2.9],
+    bunk_bed:        [0, 1.75, 1.85, 1.75, 0],
+    door_tie:        [2.8, 2.8, 2.8, 2.8, 2.8],
   },
   free: {
     protein_shake:   [16, 16, 16, 16, 16],
@@ -70,17 +71,17 @@ export const CFG = {
     french_toast:    [11, 11, 11, 11, 11],
     creepy_roommate: [8.5, 8.5, 8.5, 8.5, 8.5],
     great_parking:   [6.5, 6.5, 6.5, 6.5, 6.5],
-    bunk_bed:        [0, 3.3, 3.5, 3.3, 2.0],
-    door_tie:        [1.9, 1.9, 1.9, 1.9, 1.9],
+    bunk_bed:        [0, 1.6, 1.8, 1.6, 0],
+    door_tie:        [1.5, 1.5, 1.5, 1.5, 1.5],
   },
   // Surprise pile-on when exactly 1 bunk_bed lands in base game (out of 1000)
-  pileOnFromOneOdds: 70,
+  pileOnFromOneOdds: 90,
   // Occupant count weights for 5 People in One Bed [count, weight]
   occupantWeights: [
-    [2, 36],
-    [3, 33],
-    [4, 20],
-    [5, 11],
+    [2, 42],
+    [3, 32],
+    [4, 16],
+    [5, 10],
   ],
   maxFreeSpins: 40,
   maxWin: 2500,

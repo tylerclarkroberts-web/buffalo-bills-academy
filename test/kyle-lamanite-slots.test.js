@@ -106,6 +106,11 @@ test('Kyle V2: Buy Feature atomic settlement, request-id idempotence, insufficie
     assert.equal(p.txns.length, 1, 'exactly one atomic ledger txn');
     assert.ok(out1.pendingReplay && out1.pendingReplay.isBuy === true);
     assert.equal(out1.recent[0].buy, true);
+    const lifeAfter1 = slots.rec(p.id).life;
+    assert.equal(lifeAfter1.spins, 1);
+    assert.equal(lifeAfter1.wagered, 500);
+    assert.equal(lifeAfter1.won, out1.win);
+    assert.equal(lifeAfter1.biggest, out1.win);
 
     // Retry with same requestId -> exact same outcome, ZERO extra debit or credit
     const out2 = slots.buyFeature(p, { requestId: reqId });
