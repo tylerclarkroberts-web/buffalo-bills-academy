@@ -237,10 +237,14 @@ export class HoofSocial {
   reactionsView(id, meId) {
     const r = this.doc.reactions[id] || {};
     const likes = r.likes || {}; const dislikes = r.dislikes || {}; const emoji = r.emoji || {};
+    // Who reacted, earliest first, so a held or hovered reaction can list them (Twitter-style). The stored shape
+    // already keys each reaction by player id, so nothing stored changes and older records read the same.
+    const by = (m) => Object.entries(m || {}).sort((a, b) => (Number(a[1]) || 0) - (Number(b[1]) || 0)).map(([pid]) => this.who(pid));
     return {
       likes: Object.keys(likes).length, dislikes: Object.keys(dislikes).length,
       mine: likes[meId] ? 'like' : dislikes[meId] ? 'dislike' : null,
-      emoji: FEED_EMOJIS.map((e) => ({ e, count: Object.keys(emoji[e] || {}).length, mine: !!(meId && emoji[e]?.[meId]) })),
+      emoji: FEED_EMOJIS.map((e) => ({ e, count: Object.keys(emoji[e] || {}).length, mine: !!(meId && emoji[e]?.[meId]), by: by(emoji[e]) })),
+      by: { like: by(likes), dislike: by(dislikes) },
     };
   }
   commentsView(id, meId, admin) {
