@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 
 export const TIERS = ['mini', 'major', 'grand'];
 export const PROGRESSIVE = {
-  seed: { mini: 50, major: 250, grand: 50000 }, // dollars
+  seed: { mini: 50, major: 250, grand: 100000 }, // dollars
   feedMills: { mini: 9, major: 6, grand: 5 }, // mills per $1 bet: 0.9% + 0.6% + 0.5% = 2.0% of every spin
   odds: 12500, // bonus chance = bet / odds, so it scales exactly with the bet ($1: 1 in 12,500; $100: 1 in 125)
   weights: { mini: 639, major: 160, grand: 1 }, // which pot the bonus pays, out of 800 ($1 Grand odds: 1 in 10,000,000)

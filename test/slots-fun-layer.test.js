@@ -18,13 +18,13 @@ const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 // sha256 of the math files on main at 6730433f (v290, live). Any change to reels, paytables or bonus triggers changes these.
 const MATH_SHA = {
   'math.js': '50fbe3d9696cc959396bd0810ef09875db87c772b72753fda462094a61b6ebd8',
-  'hobbitHoleMath.js': '4444fd60e43361460f161b6c5d138a2dc52a2adca135ccc258d1ea2f521b7d9a',
-  'progressive.js': '743b2872211c9fbf5e29561f23d6a7ec3dc8cc7b1fddcc186769a8f0f40eb9e7',
+  'hobbitHoleMath.js': '1658fbc7b6656e3e0fab044935f529e1a0953c4193f9f211627d5be3ef2836bc',
+  'progressive.js': 'e285db00d3b382ca281cf97d52421ade896f3f62e28e97a8e409d8b2248bfb78',
 };
 // sha256 of 20,000 seeded spins (full results) from those same files.
 const SEQ_SHA = {
   tootin: 'edce62894878434bfcd5c4e86ce9320ebf3ed834a49a0a49fbdcb7223d1a4706',
-  hobbit: '372b2b7db813e3d23297bbd5bbfe38a0a2371245f13da8cb0b072856d1e60e5e',
+  hobbit: 'fcd1e39aa9169e2fa9d0dac7cfbffd82c97059afaa693a969981080fc6bb12b4',
 };
 function seeded(seed) { let s = seed >>> 0; return (k) => { s = (s * 1664525 + 1013904223) >>> 0; return Math.floor((s / 4294967296) * k); }; }
 

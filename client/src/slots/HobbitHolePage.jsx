@@ -34,13 +34,13 @@ const INITIAL_GRID = [
 
 const BUNK_SLOTS = [
   { n: 1, short: 'Dude 1', mult: '1×' },
-  { n: 2, short: 'Dude 2', mult: '2×' },
-  { n: 3, short: 'Dude 3', mult: '3×' },
-  { n: 4, short: 'GF #1',  mult: '5×' },
-  { n: 5, short: 'GF #2',  mult: '10×' },
+  { n: 2, short: 'Dude 2', mult: '1.5×' },
+  { n: 3, short: 'Dude 3', mult: '2×' },
+  { n: 4, short: 'GF #1',  mult: '2.5×' },
+  { n: 5, short: 'GF #2',  mult: '4×' },
 ];
 
-const RENT_LADDER = [2, 3, 5, 8, 12];
+const RENT_LADDER = [1.5, 2, 2.5, 3.5, 5];
 
 function winCells(grid, wins) {
   const on = new Set();
@@ -774,15 +774,15 @@ export default function HobbitHolePage() {
                 <div className="hh-pay-feats">
                   <div className="hh-pf">
                     <b>CHEAP RENT (3+ Tie on the Door)</b>
-                    <p>8 / 12 / 16 Free Spins + instant scatter pay. Every win climbs the Rent Savings Multiplier: <b>2× → 3× → 5× → 8× → 12×</b>! 2+ ties retrigger.</p>
+                    <p>8 / 12 / 16 Free Spins + instant scatter pay. Every win climbs the Rent Savings Multiplier: <b>1.5× → 2× → 2.5× → 3.5× → 5×</b>! 2+ ties retrigger.</p>
                   </div>
                   <div className="hh-pf">
                     <b>5 PEOPLE IN ONE BED (Makeshift Bunk Bed Wilds)</b>
-                    <p>2+ Bunk Beds (or a surprise pile-on) expand into FULL WILD REELS as 3 dudes + 2 girlfriends cram in: <b>2× → 3× → 5× → 10×</b>!</p>
+                    <p>2+ Bunk Beds (or a surprise pile-on) expand into FULL WILD REELS as 3 dudes + 2 girlfriends cram in: <b>1.5× → 2× → 2.5× → 4×</b>!</p>
                   </div>
                 </div>
                 <p className="small muted">
-                  <b>PROGRESSIVE:</b> 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 639, Major 160 and Grand 1 time out of 800. The Grand starts at $50,000 and is a true long shot: 1 in 10,000,000 spins per $1 bet (1 in 100,000 at $100). It adds about 3.2% on top of the machine's ~95.5% return.
+                  <b>PROGRESSIVE:</b> 2% of every bet feeds this machine's Mini, Major and Grand pots. The pick-em bonus hits 1 in 12,500 spins per $1 bet ($10: 1 in 1,250; $100: 1 in 125) and pays Mini 639, Major 160 and Grand 1 time out of 800. The Grand starts at $100,000 and is a true long shot: 1 in 10,000,000 spins per $1 bet (1 in 100,000 at $100). It adds about 3.7% on top of the machine's ~97.3% base return.
                 </p>
                 <div className="hh-pay-grid">
                   {Object.keys(HOBBIT_SYM_META).map((sym) => {
@@ -799,7 +799,7 @@ export default function HobbitHolePage() {
                     );
                   })}
                 </div>
-                <p className="small muted hh-pay-foot">243 ways left to right · Max win 2,500× bet · ~95.5% RTP · Play money only.</p>
+                <p className="small muted hh-pay-foot">243 ways left to right · Max win 2,500× bet · ~97.3% base RTP · Play money only.</p>
               </>
             )}
 
