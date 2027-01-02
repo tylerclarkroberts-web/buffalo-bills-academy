@@ -93,7 +93,97 @@ function Media({ it }) {
   );
 }
 
-function Actions({ it, me, reload, onOpen, stop }) {
+const REACTOR_SHOWN = 8;
+const HOLD_MS = 450;
+
+/**
+ * Twitter-style "who reacted": on a fine pointer, hovering (or focusing) a reaction shows a small list of the
+ * players who reacted with it. On touch, press-and-hold opens the same list and the release does not toggle the
+ * reaction. A plain tap or click still toggles, as before.
+ */
+function ReactorButton({ people, label, handle, onClick, className, children, anchorRef, ...rest }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const hold = useRef({ timer: null, held: false, x: 0, y: 0 });
+  const hideTimer = useRef(null);
+  const list = people || [];
+  const canShow = list.length > 0;
+  const setRef = (el) => { ref.current = el; if (anchorRef) anchorRef.current = el; };
+  const cancelHold = () => { clearTimeout(hold.current.timer); hold.current.timer = null; };
+  const cancelHide = () => { clearTimeout(hideTimer.current); hideTimer.current = null; };
+  useEffect(() => () => { cancelHold(); cancelHide(); }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.('[data-test="feed-reactors"]')) setOpen(false); };
+    const key = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const scroll = () => setOpen(false);
+    document.addEventListener('pointerdown', close, true);
+    document.addEventListener('keydown', key);
+    window.addEventListener('scroll', scroll, true);
+    return () => {
+      document.removeEventListener('pointerdown', close, true);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', scroll, true);
+    };
+  }, [open]);
+  const fine = (e) => e.pointerType === 'mouse' && !window.matchMedia('(pointer: coarse)').matches;
+  const handlers = {
+    onPointerEnter: (e) => { if (fine(e) && canShow) { cancelHide(); setOpen(true); } },
+    onPointerLeave: (e) => { if (fine(e)) { cancelHide(); hideTimer.current = setTimeout(() => setOpen(false), 120); } },
+    onFocus: (e) => { if (canShow && e.target.matches?.(':focus-visible') && !window.matchMedia('(pointer: coarse)').matches) setOpen(true); },
+    onBlur: () => setOpen(false),
+    onPointerDown: (e) => {
+      if (e.pointerType === 'mouse' || !canShow) return;
+      hold.current.held = false; hold.current.x = e.clientX; hold.current.y = e.clientY;
+      cancelHold();
+      hold.current.timer = setTimeout(() => { hold.current.held = true; setOpen(true); }, HOLD_MS);
+    },
+    onPointerMove: (e) => { if (Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 10) cancelHold(); },
+    onPointerUp: cancelHold,
+    onPointerCancel: () => { cancelHold(); hold.current.held = false; },
+    onContextMenu: (e) => { if (canShow && window.matchMedia('(pointer: coarse)').matches) e.preventDefault(); },
+    onClick: (e) => {
+      e.stopPropagation();
+      if (hold.current.held) { hold.current.held = false; e.preventDefault(); return; }
+      setOpen(false);
+      onClick?.(e);
+    },
+  };
+  return (
+    <>
+      <button ref={setRef} type="button" className={className} onClick={(e) => e.stopPropagation()} {...rest} {...handlers}>{children}</button>
+      {open && canShow && <ReactorPopover anchor={ref} people={list} label={label} handle={handle} onEnter={cancelHide} onLeave={() => { hideTimer.current = setTimeout(() => setOpen(false), 120); }} />}
+    </>
+  );
+}
+
+function ReactorPopover({ anchor, people, label, handle, onEnter, onLeave }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ left: -9999, top: -9999 });
+  useLayoutEffect(() => {
+    const a = anchor.current?.getBoundingClientRect();
+    const el = ref.current;
+    if (!a || !el) return;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, a.left + a.width / 2 - w / 2));
+    const top = a.top - h - 8 >= 8 ? a.top - h - 8 : Math.min(window.innerHeight - h - 8, a.bottom + 8);
+    setPos({ left, top });
+  }, [anchor, people]);
+  const shown = people.slice(0, REACTOR_SHOWN);
+  const more = people.length - shown.length;
+  return createPortal(
+    <div ref={ref} className="hs-reactors" style={pos} role="tooltip" data-test="feed-reactors" onPointerEnter={onEnter} onPointerLeave={onLeave} onClick={(e) => e.stopPropagation()}>
+      <div className="hs-reactors-hd"><span aria-hidden="true">{label}</span> <span className="num">{people.length}</span> {people.length === 1 ? 'reaction' : 'reactions'}</div>
+      <ul className="hs-reactors-list">
+        {shown.map((p) => (
+          <li key={p.id} className="hs-reactor"><Avatar p={p} size={22} /><span className="hs-reactor-name">{handle(p.name)}</span></li>
+        ))}
+      </ul>
+      {more > 0 && <div className="hs-reactors-more">and {more} more</div>}
+    </div>, document.body);
+}
+
+function Actions({ it, me, handle, reload, onOpen, stop }) {
   const [picker, setPicker] = useState(false);
   const [code, hand] = it.id.split(':');
   const r = it.reactions;
@@ -104,8 +194,8 @@ function Actions({ it, me, reload, onOpen, stop }) {
     <>
       <div className="hs-actions" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="hs-act hs-reply" onClick={wrap(() => onOpen(it.id))} data-test="feed-reply" aria-label={`${it.comments.length} replies`}><span aria-hidden="true">💬</span> <span className="num">{it.comments.length}</span></button>
-        <button type="button" className={`hs-act hs-like ${r.mine === 'like' ? 'on' : ''}`} aria-pressed={r.mine === 'like'} onClick={wrap(() => act('react', { kind: 'like' }))} data-test="feed-like" disabled={!me}><span aria-hidden="true">👍</span> <span className="num">{r.likes}</span></button>
-        <button type="button" className={`hs-act hs-dislike ${r.mine === 'dislike' ? 'on' : ''}`} aria-pressed={r.mine === 'dislike'} onClick={wrap(() => act('react', { kind: 'dislike' }))} data-test="feed-dislike" disabled={!me}><span aria-hidden="true">👎</span> <span className="num">{r.dislikes}</span></button>
+        <ReactorButton people={r.by?.like} label="👍" handle={handle} type="button" className={`hs-act hs-like ${r.mine === 'like' ? 'on' : ''}`} aria-pressed={r.mine === 'like'} onClick={() => act('react', { kind: 'like' })} data-test="feed-like" disabled={!me}><span aria-hidden="true">👍</span> <span className="num">{r.likes}</span></ReactorButton>
+        <ReactorButton people={r.by?.dislike} label="👎" handle={handle} type="button" className={`hs-act hs-dislike ${r.mine === 'dislike' ? 'on' : ''}`} aria-pressed={r.mine === 'dislike'} onClick={() => act('react', { kind: 'dislike' })} data-test="feed-dislike" disabled={!me}><span aria-hidden="true">👎</span> <span className="num">{r.dislikes}</span></ReactorButton>
         <span className="hs-react-wrap">
           <button type="button" className={`hs-act hs-react ${picker ? 'on' : ''}`} aria-expanded={picker} aria-label="React with an emoji" onClick={wrap(() => setPicker((v) => !v))} data-test="feed-react" disabled={!me}><span aria-hidden="true">☺</span><span className="hs-plus" aria-hidden="true">+</span></button>
           {picker && (
@@ -119,7 +209,7 @@ function Actions({ it, me, reload, onOpen, stop }) {
       {chips.length > 0 && (
         <div className="hs-chips" onClick={(e) => e.stopPropagation()}>
           {chips.map((x) => (
-            <button key={x.e} type="button" className={`hs-chip ${x.mine ? 'on' : ''}`} aria-pressed={x.mine} onClick={() => act('emoji', { emoji: x.e })} data-test={`feed-chip-${x.e}`} disabled={!me}>{x.e} <span className="num">{x.count}</span></button>
+            <ReactorButton people={x.by} label={x.e} handle={handle} key={x.e} type="button" className={`hs-chip ${x.mine ? 'on' : ''}`} aria-pressed={x.mine} onClick={() => act('emoji', { emoji: x.e })} data-test={`feed-chip-${x.e}`} disabled={!me}>{x.e} <span className="num">{x.count}</span></ReactorButton>
           ))}
         </div>
       )}
@@ -193,15 +283,15 @@ function CompactPost({ it, now, me, handle, reload, onOpen }) {
           <button type="button" className="hs-cact" onClick={stop(() => onOpen(it.id))} data-test="feed-reply" aria-label={it.comments.length + ' replies'}>
             <span aria-hidden="true">💬</span>{it.comments.length > 0 && <span className="num">{it.comments.length}</span>}
           </button>
-          <button type="button" className={'hs-cact hs-like ' + (r.mine === 'like' ? 'on' : '')} aria-pressed={r.mine === 'like'} aria-label={'Like, ' + r.likes} onClick={stop(() => act('react', { kind: 'like' }))} data-test="feed-like" disabled={!me}>
+          <ReactorButton people={r.by?.like} label="👍" handle={handle} type="button" className={'hs-cact hs-like ' + (r.mine === 'like' ? 'on' : '')} aria-pressed={r.mine === 'like'} aria-label={'Like, ' + r.likes} onClick={() => act('react', { kind: 'like' })} data-test="feed-like" disabled={!me}>
             <span aria-hidden="true">👍</span>{r.likes > 0 && <span className="num">{r.likes}</span>}
-          </button>
-          <button type="button" className={'hs-cact hs-dislike ' + (r.mine === 'dislike' ? 'on' : '')} aria-pressed={r.mine === 'dislike'} aria-label={'Dislike, ' + r.dislikes} onClick={stop(() => act('react', { kind: 'dislike' }))} data-test="feed-dislike" disabled={!me}>
+          </ReactorButton>
+          <ReactorButton people={r.by?.dislike} label="👎" handle={handle} type="button" className={'hs-cact hs-dislike ' + (r.mine === 'dislike' ? 'on' : '')} aria-pressed={r.mine === 'dislike'} aria-label={'Dislike, ' + r.dislikes} onClick={() => act('react', { kind: 'dislike' })} data-test="feed-dislike" disabled={!me}>
             <span aria-hidden="true">👎</span>{r.dislikes > 0 && <span className="num">{r.dislikes}</span>}
-          </button>
-          <button ref={anchor} type="button" className={'hs-cact hs-cemoji ' + (top?.mine || picker ? 'on' : '')} aria-expanded={picker} aria-label="React with an emoji" onClick={stop(() => setPicker((v) => !v))} data-test="feed-react" disabled={!me}>
+          </ReactorButton>
+          <ReactorButton anchorRef={anchor} people={top?.by} label={top?.e} handle={handle} type="button" className={'hs-cact hs-cemoji ' + (top?.mine || picker ? 'on' : '')} aria-expanded={picker} aria-label="React with an emoji" onClick={() => setPicker((v) => !v)} data-test="feed-react" disabled={!me}>
             {top ? <><span aria-hidden="true">{top.e}</span><span className="num">{top.count}</span></> : <span aria-hidden="true">☺+</span>}
-          </button>
+          </ReactorButton>
         </span>
       </div>
       {picker && <CompactPicker anchor={anchor} r={r} onClose={close} onPick={async (emoji) => { setPicker(false); await act('emoji', { emoji }); }} />}
@@ -228,13 +318,14 @@ function Post({ it, now, me, handle, reload, onOpen, detail = false }) {
         </div>
         <p className="hs-body" data-test="feed-body"><Body it={it} handle={handle} /></p>
         <Media it={it} />
-        <Actions it={it} me={me} reload={reload} onOpen={onOpen} />
+        <Actions it={it} me={me} handle={handle} reload={reload} onOpen={onOpen} />
       </div>
     </article>
   );
 }
 
 function Replies({ it, now, me, handle, reload }) {
+  const authorName = (it.win || it.loss)?.name;
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -254,6 +345,7 @@ function Replies({ it, now, me, handle, reload }) {
   };
   return (
     <div className="hs-thread" data-test="feed-comments">
+      {me && authorName && <p className="hs-replying" data-test="feed-replying">Replying to <span className="hs-replying-to">{handleOf(handle(authorName))}</span></p>}
       {me && (
         <form className="hs-composer" onSubmit={send}>
           <textarea className="hs-input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Post your reply" aria-label="Post your reply" rows={1} data-test="feed-comment-input" />

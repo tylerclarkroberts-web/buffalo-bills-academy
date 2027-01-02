@@ -192,3 +192,19 @@
   .hoof-social .hs-actions .hs-chip { min-width: 40px; justify-content: center; padding: 0 6px; }
   .hoof-social .hs-act { padding: 0 5px; }
 }
+
+/* Who reacted: a small Twitter-style list shown on hover (fine pointer) or press-and-hold (touch). */
+.hs-chip, .hs-act.hs-like, .hs-act.hs-dislike, .hs-cact { -webkit-touch-callout: none; }
+.hs-reactors { position: fixed; z-index: 10001; min-width: 150px; max-width: 240px; padding: 8px 10px 7px; border-radius: 10px; border: 1px solid var(--line-2, var(--line)); background: #24101c; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); color: var(--paper); }
+.hs-reactors-hd { font-size: 11px; letter-spacing: .02em; color: var(--mute); padding-bottom: 5px; margin-bottom: 5px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.hs-reactors-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.hs-reactor { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; line-height: 1.2; }
+.hs-reactor-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-reactors-more { margin-top: 5px; font-size: 12px; font-style: italic; color: var(--mute); }
+
+/* Replies read like Twitter: a quiet "Replying to" line, a little more air between replies. */
+.hs-replying { margin: 0; padding: 8px 12px 0 54px; font-size: 12px; color: var(--mute); }
+.hs-replying-to { color: #7fb7e8; }
+.hs-replying + .hs-composer { border-top: 0; padding-top: 2px; }
+.hs-replyrow { padding: 9px 12px; gap: 10px; }
+.hs-replytext { margin-top: 1px; }
